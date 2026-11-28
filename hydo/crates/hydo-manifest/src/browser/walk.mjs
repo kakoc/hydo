@@ -1550,10 +1550,20 @@ const less = (a, b) => [...a].filter(([x, n]) => n > (b.get(x) || 0)).map(([x]) 
 // holds one of them, or is a link to one of the walk's objects: a label of the page's own state
 // (an editor's toolbar, a section opened but still empty, as Vikunja's "Color") is no value that
 // the server stores. A text that a write sent or answered, or that the walk typed (`written`, of
-// both accounts), counts as whole words of any length. A text that only a read answered
-// (`u.values`) counts when it is two words or eight characters at least: a short word of a read
-// ("task", the view "Table") would otherwise make a label of the same word a value.
-const written = new Set();
+// both accounts, kept from step to step in walk/values.json), counts as whole words of any
+// length. A text that only a read answered (`u.values`) counts when it has two words at least: a
+// word of a read ("task", the view "Table", the project "Favorites") would otherwise make a label
+// with the same word ("Add to Favorites") a value.
+const VALUES = path.join(own, 'values.json');
+const written = new Set(
+  (() => {
+    try {
+      return JSON.parse(fs.readFileSync(VALUES, 'utf8'));
+    } catch {
+      return [];
+    }
+  })(),
+);
 function watchValues(u) {
   u.values = new Set();
   u.context.on('response', async (res) => {
@@ -1594,7 +1604,7 @@ function dataLine(u, line) {
   if (line.startsWith('the link to ')) return true;
   for (const raw of written) for (const v of new Set([raw, plainLine(raw)])) if (holds(line, v)) return true;
   for (const raw of u.values || []) {
-    for (const v of new Set([raw, plainLine(raw)])) if ((v.length >= 8 || /\S\s+\S/.test(v)) && holds(line, v)) return true;
+    for (const v of new Set([raw, plainLine(raw)])) if (/\S\s+\S/.test(v) && holds(line, v)) return true;
   }
   return false;
 }
@@ -2218,6 +2228,7 @@ async function main() {
   }
   clockSeen();
   if (reloadCfg || second) fs.writeFileSync(USERS, JSON.stringify(book));
+  if (reloadCfg) fs.writeFileSync(VALUES, JSON.stringify([...written].slice(-4000)));
   // A recording larger than this stays in the guest: the copy out of it must fit the run's copy
   // budget, and a trace's snapshots carry the app's scripts and styles (Memos's: megabytes).
   const keep = (file, why, extra) => {
