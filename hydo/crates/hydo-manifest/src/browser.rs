@@ -1615,7 +1615,7 @@ mod tests {
     fn the_walks_checks_of_two_accounts() {
         let t = "walk step 1";
         let test = json!({"t": 20_000, "kind": "test", "test": t, "status": "passed", "expected": "passed", "ms": 10_500});
-        if check_mjs("leak", 0, &[test.clone()]).is_none() {
+        if check_mjs("leak", 0, std::slice::from_ref(&test)).is_none() {
             eprintln!("no node on this machine: check.mjs not run");
             return;
         }
@@ -1664,7 +1664,7 @@ mod tests {
     fn the_walks_check_of_two_zones() {
         let t = "walk step 1";
         let test = json!({"t": 20_000, "kind": "test", "test": t, "status": "passed", "expected": "passed", "ms": 10_500});
-        if check_mjs("zones", 0, &[test.clone()]).is_none() {
+        if check_mjs("zones", 0, std::slice::from_ref(&test)).is_none() {
             eprintln!("no node on this machine: check.mjs not run");
             return;
         }
