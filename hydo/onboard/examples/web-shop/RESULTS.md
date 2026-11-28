@@ -410,3 +410,28 @@ controls by their row's text, and the records of a reaction inside a step). An i
 fingerprints and minimal walks on this page hold only for images built before. The image of
 `hydo.yaml`, which runs the Playwright tests, keeps its bytes. web-shop did not run with the new
 walker.
+
+## Milestone 396: two browsers, a reload check, and two time zones
+
+The app's variant `users` (`app/src/users.jsx`, built by `build.sh` into `app/dist-users`) has
+three planted bugs, and `users-fixed` the same pages without them. The variants `fixed` and
+`buggy` build to the same bytes as before.
+
+| planted bug in `users` | what `users-fixed` does | the check that sees it |
+|---|---|---|
+| a product being added shows "In cart" at once, and a refused add leaves it so | the refused product shows "Add to cart" again | `browser.reload_same` (`hydo-users.yaml`, `reload_check: all`) |
+| the order page shows any order by its id | it shows only the orders that this browser placed | `browser.no_leak` (`hydo-users.yaml`, a second browser) |
+| the delivery date goes out as midnight UTC of the chosen day | midnight of the browser's own zone | `browser.zones_agree` (`hydo-zones.yaml`, New York and a twin in Tokyo) |
+
+The runs on hvx with this branch's programs (each twice, one fingerprint):
+
+| manifest | schedule | variant | verdict | fingerprint |
+|---|---|---|---|---|
+| `hydo-users.yaml` | `disk=none \| run H=api.add_item@0-4:status=500 I=1` | users | VIOLATION `browser.reload_same`: after the walk's action 0.1 the second browser's page showed "Coffee mug $12.00 In cart", and a fresh load shows "Add to cart" | `9a1bf1341c86c973` |
+| the same | the same | users-fixed | OK; the reload check compared 34 actions | `aeb205b7838fff31` |
+| `hydo-users.yaml` | `disk=none \| run I=2` | users | VIOLATION `browser.no_leak`: the second browser opened the first one's order page, `/orders/o31` | `2dcdbcb2aac67121` |
+| the same | the same | users-fixed | OK; 5 looks | `de0d55e5320bceb2` |
+| `hydo-zones.yaml` | `disk=none \| run I=3` | users | VIOLATION `browser.zones_agree`: the delivery date 2099-12-31 names 2099-12-30 19:00 in New York and 2099-12-31 09:00 in Tokyo | `b24a8cd22a11f217` |
+| the same | the same | users-fixed | OK; 2 fields compared | `ee92e83d3534e701` |
+
+The details are in `docs/HISTORY.md` Milestone 396.

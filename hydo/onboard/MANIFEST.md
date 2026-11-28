@@ -2225,7 +2225,7 @@ browser:
     steps: 4                   # workload.steps (default 4, at least 4)
     actions: 10                # actions per step (default 10; I=<seed>,n<k> takes k)
     setup:                     # the first step without a saved session runs these first
-      - {open: /login}         # one of open, click (with role), fill (with with), press, see, wait
+      - {open: /login}         # one of open, click (with role), fill or type (with with), select (with with), press, see, wait
       - {fill: Username, with: demo}
       - {click: Sign in}
     avoid: ["log ?out", "sign ?out"]   # regular expressions of control names never used (this is the default)
@@ -2314,6 +2314,78 @@ browser:
   shown, or no write named one; 1: one is not shown, or the pages could not be opened to look.
 - A regular expression is checked when the manifest is read, with a word in place of each
   `{name}`.
+
+#### The reload check, a second account and time zones (Milestone 396)
+
+Three keys of `explore:` (format-1 additions) add the walk's own checks of its pages and
+accounts. A walk without them runs as before.
+
+```yaml
+browser:
+  explore:
+    reload_check: true         # true (a quarter of the actions, drawn), all, a share in percent, or {share:, region:, ignore:}
+    zone: {timezone: America/New_York, locale: en-US}   # the walk's browser (default UTC and en-US)
+    second:                    # a second account, whose walk runs beside the first one's
+      setup:                   # required: makes the account or signs it in ([] for an app without accounts)
+        - {open: /register}
+        - {fill: Username, with: hydo2}
+        - {click: Create account}
+      sign_in: [...]           # as explore.sign_in, for the second account
+      share:                   # the first account's steps that share an object with it, once
+        - {open: /projects/1/settings/share}
+        - {type: Search for a user, with: hydo2}       # type: a fill key by key
+        - {select: Permission for hydo2, with: "Read & write"}   # select: an option by its label
+      shares: '^PUT \S*/users$'   # the writes that share the object of their path (default below)
+      zone: {timezone: Asia/Tokyo, locale: ja-JP}
+      twin: false              # true: the second browser repeats the first one's actions in its own zone
+```
+
+- `reload_check` adds the invariant `<name>.reload_same`. After a checked action, a second page of
+  the same account loads the page's address. The texts of the two pages' main region (`region`,
+  default `main`, else the body) are compared as lines, with the links to the objects that the
+  walk made. Overlays, `[role=status]` and `[role=alert]`, `watch.alerts` and `watch.busy`, form
+  fields and `ignore` are left out. Times, generated ids and lines that are only a number are
+  blanked. A line that the walk's page shows and the fresh load does not, or the other way, is
+  a finding when it is still there 2 s later in both pages. Only a line of data counts: one that
+  holds, as whole words, a text that a write under `watch.requests` sent or answered or that the
+  walk typed, a text of two words or more of a read's answer, or a link to one of the walk's
+  objects. Which actions are checked is drawn from the walk's seed,
+  apart from the actions, so a shrink keeps the draw. With `second`, an action whose page loaded
+  before the other account's last acknowledged write is left out.
+- `second` adds `<name>.no_leak`, `<name>.changes_reach` and `<name>.no_lost_update`, or with
+  `twin` `<name>.zones_agree` and `<name>.no_leak`. Each action of a step belongs to one of the two
+  accounts, drawn from the walk's seed (`x<step>.<k>` leaves out one account's action). The second
+  account has its own context, its saved session (`walk/state-b.json`), its own `walk-act` lines
+  (`"u":"b"`) and its own filmstrip frames (`"user":"b"`). Its acknowledged writes add their
+  words to `$HYDO_ACKED` and the same words with the prefix `walk-b:`, by which `read_back` looks
+  for its objects in its own browser.
+- An object belongs to the account whose write returned its id. It is inside the objects of its
+  path (`projects/1` of `POST /api/v2/projects/1/tasks/bulk`) and those that a field `<word>_id`
+  or `parent_<word>_id` of the answer names. It is shared once the first account's acknowledged
+  write that `shares` matches names it or an object it is inside. The default of `shares` is a
+  PUT, POST or PATCH whose path ends in `share`, `shares`, `sharing`, `users`, `members`, `teams`,
+  `collaborators`, `permissions` or `invites`, under the object.
+- `no_leak` fails when a page of one account links to an object that only the other account
+  made and did not share, when the answer of one of its reads names such an object, or when its
+  browser opens such an object's `read_back` page at the end of a step and sees its `shows`.
+- `changes_reach` follows an action that typed a text of three or more characters, whose
+  acknowledged write sent the text for an object that both accounts see. A fresh load of the
+  page in the account that typed it must show the text, and then the other account's fresh load
+  of the same address within 5 s.
+- `no_lost_update` judges each acknowledged write of an object that the other account wrote
+  earlier in the step. It fails when, for a field of the other account's change, the write sends
+  the value it had read before that change. The other account then reads the object again with
+  its own request and headers, and a field it still sees as it saved it (a field of each
+  account, such as a favorite) is no finding. A JSON Patch body (RFC 6902) counts as the object
+  that its `add` and `replace` operations write.
+- `zones_agree` (with `twin`) pairs the writes of the two browsers' same action by method and
+  path. Each field that both sent a date or a time in is compared as the server answered it,
+  else as it was sent. It must name the same local date and time in each browser's zone (a date
+  alone: the same date). Left out: years before 1900, times within the span of the guest clock
+  that the walk saw, writes made while the two zones had other dates, and one instant in both
+  zones within a week of the writes (now plus a duration).
+- `twin` needs a `second.zone` with a time zone other than the first browser's. `share` is
+  refused with `twin`.
 
 ### HTTPS for fakes and proxies (`tls:`)
 

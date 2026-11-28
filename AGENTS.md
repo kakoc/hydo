@@ -2202,6 +2202,34 @@ The reference is `hydo guide web-apps`; the design is the last section of
 `docs/design/ui-exploration.md`; the details are in `docs/HISTORY.md` Milestone 390 (open items
 129, 131, 134 and 137).
 
+**The walk loads its pages again, walks with two accounts, and walks in two time zones (M396,
+tentative number).** The three features that Milestone 391's bug benchmark ranked first, each its
+own commit, as keys of `browser.explore` (format-1 additions). A walk without them runs as before;
+images built from `browser.explore` get new walker bytes, and none of them is in
+`hydo/onboard/recorded.json`:
+- `reload_check` (`true`: a drawn quarter of the actions, `all`, or a share) opens a second page
+  of the same account at the page's address after an action. The texts of both pages' main region
+  and the links to the walk's objects must be the same (`<browser>.reload_same`).
+- `second` walks a second account beside the first one, its actions interleaved by the walk's
+  seed, with `share` steps of the first account. It has three checks. No account sees an object
+  that only the other made and did not share (`no_leak`). A saved text reaches the other account
+  after a fresh load (`changes_reach`). No write stores the older copy of a field over the other
+  account's change (`no_lost_update`, confirmed with the other account's own read).
+- `zone` and `second.zone` give each browser its time zone and locale. With `second.twin` the
+  second browser repeats each action in its own zone, and the dates both saved must name the same
+  local times (`zones_agree`).
+
+On hvx each of web-shop's three planted bugs (the app's variant `users`) failed its check, and
+`users-fixed` passed, each schedule twice with one fingerprint. Vikunja's two accounts showed a
+new candidate, not posted. The web client saves a task with a JSON Patch of every field. So a
+save of the description put back a due date that the other account had changed
+(`no_lost_update`). The first Vikunja runs led to two corrections of the reload check. It counts only lines
+of data, and with two accounts it leaves out a page older than the other account's last write.
+
+The reference is `hydo guide web-apps` and MANIFEST.md; the design is the last section of
+`docs/design/ui-exploration.md`; the details are in `docs/HISTORY.md` Milestone 396 (open item
+202).
+
 **Messaging checks (M196).** A `checks:` entry of `type: messages` checks a
 message-passing system. The project declares the claims; hydo checks exactly those and measures
 the history, and it knows no messaging system or API. The checker is the module `messages` of
@@ -4787,6 +4815,32 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Neither KVM nor the Mac engine ran it (the image has an arm64 build). More than three
       nodes, several regions, epoch leases, and a `--max-offset` other than 500 ms were not
       tried.
+202. What the walk's reload check, second account, and time zones left (M396, tentative number):
+    - The reload check opens a second page and compares texts. It does not compare a page with
+      the server's own answers. It does not reload the walk's own page, so a state that only that
+      page's memory holds after a reload is not judged. A page that changes by itself, such as a
+      feed that polls, can differ from a fresh load for longer than its wait. Vikunja's manifest
+      leaves out a task that was just marked done with `ignore`.
+    - The second account runs in the same walker process, and its actions are interleaved one by
+      one. Two tabs of one account, live updates without a reload, and a replay of one account's
+      write requests with the other's session are not built.
+    - The checks of two accounts know an object's account and what is shared from the paths and
+      the answers. A share that no path names, such as a team or a public link, counts as no
+      share. So does an object inside a shared one that its answer does not name. `second.shares`
+      must name such writes, and only the first account shares.
+    - `no_lost_update` judges writes within one step, and needs the other account's read of the
+      object before the change. A write that sends only the changed fields is never a finding.
+    - `zones_agree` compares the local times in each browser's zone. A server that keeps a
+      floating date in UTC and shows it in UTC everywhere fails it, although its users see one
+      date. A way to leave such a field out is not built. A choice relative to now
+      in two zones with other dates is left out, and so are the twin's actions that it could not
+      repeat. No daylight-saving change was aimed by a clock step.
+    - The twin finds the first account's controls by role, name, and row. A control named after the
+      account, such as its user menu, is not on the twin's page, and the twin leaves it out.
+    - The Vikunja candidate (a save of one field sends every field, so it overwrites another
+      account's concurrent change of another field) is not reported upstream. Its closest issue is
+      the feature request go-vikunja/vikunja#3392 (If-Match on task writes).
+    - Only hvx ran the features; the Mac engine and KVM did not. Memos did not run with them.
 
 ## Milestone index
 
@@ -6134,6 +6188,13 @@ build machine, before 2026-10-13.
   VIOLATION_ILLEGAL_DOWNGRADE`, the page-table monitor refusing a permission change. With the
   sharing off, 34 schedules of the Redis example ran without a panic. `HVM_RAM_SHARE=1` turns it
   on again. Nothing recorded moved
+- M396 (tentative number): the walk loads its pages again, walks with two accounts, and walks in
+  two time zones. `browser.explore.reload_check` compares a fresh load of a page with the walk's
+  page after an action. `second` walks a second account beside the first, with checks of leaks,
+  of changes that reach the other account, and of lost updates. `zone` with `second.twin` repeats
+  the walk in another zone and compares the saved dates. On hvx each planted bug of web-shop failed
+  its check and its fix passed, and Vikunja's two accounts showed a lost update (a candidate).
+  Nothing recorded moved
 
 ## Where to look
 

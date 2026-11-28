@@ -391,9 +391,9 @@ I	hydo/onboard/examples/victoriametrics/hydo/known-errors.yaml	386f0aefc10fd48d8
 I	hydo/onboard/examples/vikunja/docker-compose.yaml	bf9844faa68e86f6b4631c66cf0b93f84fdac43b2054e79f7fcf8c8f59f11c17
 I	hydo/onboard/examples/vikunja/hydo/hydo-compose.lock.json	c4d673b24249044b7fa2b6e34f14c2860b47424c7f31e3c091ed613a9aa023dd
 I	hydo/onboard/examples/vikunja/hydo/hydo-kanban.yaml	74516930dae4ccf6de657da947e4cc273ef82724c7be0a8269f7989665e20f2c
-I	hydo/onboard/examples/vikunja/hydo/hydo-users.yaml	09daace975c41dbda6d003a58353b16a401dfd7be1aecfb40ebbc3f63c457258
+I	hydo/onboard/examples/vikunja/hydo/hydo-users.yaml	65352d6ceb4b7d67dac221689495eb112e4e2c6712b53036551f70a7e4ee78c6
 I	hydo/onboard/examples/vikunja/hydo/hydo-zones.yaml	45ea84c36b3d2529e0e6bf024df3e8bf33f848d174f10e5b6c0dcb73f939ec60
-I	hydo/onboard/examples/vikunja/hydo/hydo.yaml	6752234e84430080793ee6b1bf4d6c28d5e776362072d7f6f06d87a05f6cdc01
+I	hydo/onboard/examples/vikunja/hydo/hydo.yaml	3d9b843c0b9102519dfc911062c4c7d783ed7d8eab4b720d7bc32fc3cd7801d1
 I	hydo/onboard/examples/web-shop/app/package-lock.json	9cf2e4dd43bfd6da00dfd6dbdcb999a7aace67f994b430aa7b029beca2891266
 I	hydo/onboard/examples/web-shop/app/package.json	fabac0ae1c35cb1313afeaaecaf93582ed8714230099aed89b8864eaff64cd4b
 I	hydo/onboard/examples/web-shop/e2e/package-lock.json	1bd677fb86c5282ed7783b24460ff5c05031c71ed0dfc00b4f240354acf391c3

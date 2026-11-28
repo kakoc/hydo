@@ -416,6 +416,71 @@ write, with 0 to 200 ms. The action is a kill, a pause (`stop-<svc>-<ms>`) or a 
 drops the reaction, acts at once, or arms it at the first record, as for any reaction. A network
 fault inside a step has no reaction action yet.
 
+### A fresh load, a second account, and a second time zone (Milestone 396)
+
+The bug benchmark of Milestone 391 (`docs/design/web-bug-benchmark.md`) named three features by the
+bugs they reach: a reload check (stale pages and refused changes that a page keeps, 6 random and
+15 targeted bugs), two browsers (lost updates, leaks between accounts, changes that do not reach
+another session, 8 and 37), and a browser time zone (7 and 27). Each is a key of `explore:`, and a
+walk without them runs as before.
+
+**The reload check.** After a checked action the walker opens a second page in the same browser
+context at the page's address. The second page is a fresh load with the same session; the walk's
+own page stays as it is. So the walk takes the same actions with the check and without it, and a
+shrink of a finding keeps its walk. The two pages' main regions are read as lines: the text of
+each block element, in document order, without overlays, toasts, busy elements, form fields and
+hidden elements. Times and generated ids are blanked, and so is a line that is only a number (a
+badge). The links to the objects that the walk made (from the ids of its acknowledged writes) are
+two more lines each. The two pages differ when one shows a line more often than the other. Such a
+difference counts when it is still there 2 s later in both pages, so a page that is still
+loading is not a finding. It also counts only for a line of data. Such a line holds, as whole
+words, a text that a write sent or answered or that the walk typed, or a text of two words or more
+of a read's answer. The first Vikunja runs showed why. A
+label of the page's own state, such as the heading of a section that the walk opened and left
+empty, differed from a fresh load and was no stored value. With two accounts, the other
+account's write since the page loaded makes the page older than a fresh load in an app without
+live updates, so such an action is left out. Which actions are checked comes from a stream of its own, keyed by the
+step and the action.
+
+**The second account.** One walker process drives two browser contexts, each with its own saved
+session, sign-in steps, zone and counts of the families it used. The k-th action of a step is the
+second account's when a stream of its own says so. So the two walks interleave by the walk's seed,
+and `x<step>.<k>` leaves out one action of one account without moving the others. The walker keeps,
+from step to step, which account's acknowledged write returned each id (`walk/users.json`). It
+also keeps which objects each one is inside: the `<kind>/<id>` pairs of its path, and the fields
+`<word>_id` and `parent_<word>_id` of its answer. An object is shared once a share write of the
+first account (`second.shares`) names it or one it is inside.
+
+Playwright gives no body for a request whose body is a stream, a `Blob` or a buffer. Vikunja's
+client sends each write as a `Request` with such a body. So an init script copies each `fetch` and
+`XMLHttpRequest` body as text to the walker before it goes. Three checks read what both browsers
+saw:
+
+- A leak is a link on one account's page, or an object in the answer of one of its reads, that
+  only the other account made and did not share. At the end of each step each browser also opens
+  up to three such objects at their `read_back` page, the shape of a request with another
+  account's id.
+- A change reaches the other account when a text that one account typed and the server saved on
+  a shared object shows in the other browser's fresh load of the same address within 5 s, once it
+  shows in a fresh load of the account that typed it.
+- A lost update is a write that sends back, for a field, the value its account had read before
+  the other account's acknowledged change of that field. The other account then sends its last
+  read of the object again, with its own headers. A field that it still sees as it saved it is a
+  field of each account (Vikunja's `is_favorite`), and no finding. A JSON Patch body counts as
+  the object its `add` and `replace` operations write.
+
+**The second time zone.** Playwright sets `timezoneId` and `locale` per context. With `twin`, the
+second account's browser repeats each action of the first one right after it, with the
+recording replay's way of finding a control (Milestone 270), on its own objects. The writes of one
+action are paired by method and path with ids as `#`. Each date or time that both sent is
+compared as the server answered it, as the local date and time of each browser's zone. A correct
+app stores 2026-01-01 00:00 of New York and 2026-01-01 00:00 of Tokyo as two instants 14 hours
+apart, and both read back as 2026-01-01 00:00 at home. Four cases are left out, because they are
+no choice of the user: a year before 1900 (Vikunja's empty date `0001-01-01`), a time inside the
+span of the guest clock that the walk saw (a time stamp of the run), a write made while the two
+zones had other dates (a relative choice, such as tomorrow), and one instant in both zones near
+the writes (now plus a duration).
+
 ## Sources
 
 1. Android Developers, UI/Application Exerciser Monkey:

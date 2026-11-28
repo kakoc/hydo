@@ -288,6 +288,103 @@ What the check cannot judge:
   new title;
 - that the page shows the object's content right: only its presence.
 
+### Load the page again, walk with two accounts, and walk in two time zones
+
+Three keys of `explore:` add checks that one browser at a time cannot make:
+
+```yaml
+browser:
+  explore:
+    reload_check: true         # after a quarter of the actions; all: after every action
+    zone: {timezone: America/New_York, locale: en-US}
+    second:                    # a second account, whose walk runs beside the first one's
+      setup:                   # how it gets its account ([] when the app has none)
+        - {open: /register}
+        - {fill: Username, with: hydo2}
+        - {fill: Password, with: hydo-pass-1}
+        - {click: Create account}
+      sign_in: [...]           # as explore.sign_in, for the second account
+      share:                   # the first account shares an object with it, once
+        - {open: /projects/1/settings/share}
+        - {type: Search for a user to share this project with, with: hydo2}
+        - {click: hydo2 Click or press enter to select, role: option}
+        - {click: Share}
+        - {select: Permission for hydo2, with: "Read & write"}
+      zone: {timezone: Asia/Tokyo, locale: ja-JP}
+      twin: false              # true: it repeats the first account's actions instead
+```
+
+**The reload check** (`browser.reload_same`). After a checked action, a second page of the same
+account opens the page's address, as a reload would. Both pages' main region must show the same
+texts and the same links to the objects that the walk made. A text that only the walk's page
+shows is a value shown but not stored, such as a change that the server refused while the page
+kept it. A text that only the fresh load shows is a value stored but not shown, a stale page.
+Toasts, dialogs, menus, busy elements and form fields are left out, and times and generated ids
+are blanked. A difference counts when both pages still show it two seconds later. It counts only
+for a line of data. Such a line holds a text that a write sent or answered, a text that the walk
+typed, or a text of two words or more of a read's answer. A label of the page's own state, such
+as an editor's toolbar, is no stored value. With a second account, an action whose page loaded before the other account's last write is left out.
+In an app without live updates the other account's change shows only after a reload. The walk's
+own page is not reloaded, so the walk takes the same actions with the check and without it.
+
+A page may keep a state until a reload on purpose. Vikunja's list keeps a task that was just
+marked done, with its button Undo, and a fresh load hides it. Leave such a part out with `ignore`:
+
+```yaml
+    reload_check:
+      share: 25                # in percent, or all
+      ignore: [".task:has(.tasktext.done)"]   # CSS selectors; region: names the compared part
+```
+
+```text
+After the walk's action 0.1, the page / of the second account showed "Coffee mug $12.00 In
+cart", which a fresh load of it does not show (shown but not stored); the fresh load shows
+"Coffee mug $12.00 Add to cart", which the page did not show (stored but not shown). The action:
+click twice button "Add Coffee mug to cart" during the test "walk step 0".
+```
+
+**Two accounts** (`browser.no_leak`, `browser.changes_reach`, `browser.no_lost_update`). Each action
+of a step belongs to one of the two accounts, drawn from the walk's seed, and the run prints the
+second account's actions as `(the second account) ...`. hydo keeps which account's write made each
+object, and which objects the first account shared. A write that `second.shares` matches names
+the object of its path, and an object made inside a shared one is shared too.
+
+- `no_leak`: no page of one account links to an object that only the other made and did not
+  share. No answer of its reads names one. At the end of each step its browser opens up to three
+  of them at their `read_back` page, and must not see them there.
+- `changes_reach`: an action typed a text, and the server saved it on a shared object. Then a
+  fresh load shows the text in the account that typed it, and within 5 s in the other one.
+- `no_lost_update`: no write of one account sends, for a field, the value that it read before
+  the other account's acknowledged change of that field. hydo confirms each such write with the
+  other account's own read of the object, so a field that each account keeps for itself, such as
+  a favorite, is no finding.
+
+```text
+The change of due_date of tasks/1 to "2026-11-28T08:00:00.000Z" by the second account is lost:
+the first account wrote back "2026-11-28T09:00:00Z", the value it had read before that change,
+without a conflict, and the server answers "2026-11-28T09:00:00Z" to the second account now. The
+writes: PATCH /api/v2/tasks/1 after the action 2.2, then PATCH /api/v2/tasks/1 after the action
+2.0.
+```
+
+**Two time zones** (`browser.zones_agree`, with `second.twin: true`). The second browser runs in
+its own `zone` and repeats each action of the first one on its own account, right after it. The
+writes of one action are paired by method and path, and every date or time that both sent is
+compared as the server answered it. In each browser's own zone it must be the same local day and
+time. A server that stored a chosen day as midnight UTC fails in a zone west of UTC:
+
+```text
+deliver_on of POST /api/orders names 2099-12-30 19:00 in America/New_York and 2099-12-31 09:00 in
+Asia/Tokyo, where both browsers chose the same local time: the walk saved it as
+"2099-12-31T00:00:00.000Z" and as "2099-12-31T00:00:00.000Z" at 1.7.
+```
+
+The comparison leaves out four kinds of values. They are years before 1900 (an empty date), the
+times of the run itself (a creation's time stamp), and a write made while the two zones had other
+dates. The fourth is one instant in both zones near the run's time (a choice such as "in 20
+hours"). Choose zones that have the same date
+at the guest's clock: `guest.clock_start` at noon UTC gives New York and Tokyo one date.
+
 ## The properties
 
 Each one is an invariant named `<browser>.<property>`; an empty list in `watch:` turns it off.
@@ -300,6 +397,11 @@ Each one is an invariant named `<browser>.<property>`; an empty list in `watch:`
 | `browser.failures_shown` | a request fails (an answer of 500 or more, or no answer) and within `failures_within_ms` (default 5000) the page shows no error element and does not send the request again. With `watch.failures_of`, a regular expression over the path or over `<METHOD> <path>`, only the requests it matches count: `^(POST|PATCH|DELETE) /api/` names the writes of an API whose reads use the same paths. When the pattern matches none of the requests the pages sent, the run warns: `hydo: warning: ... judged no failed request`. |
 | `browser.no_bad_text` | a page prints a watched text (default `NaN`, `undefined`, `[object Object]`, `Invalid Date`) |
 | `browser.acked_shown` | with `browser.read_back`: an object whose id the server returned in an acknowledged write is not on its page. The check runs at the end of the run and after a power cut ("Check that the pages show what the server stored") |
+| `browser.reload_same` | with `explore.reload_check`: after an action, a fresh load of the page shows other texts or other links to the walk's objects. The section "Load the page again, walk with two accounts, and walk in two time zones" says more |
+| `browser.no_leak` | with `explore.second`: one account sees an object that only the other made and did not share |
+| `browser.changes_reach` | with `explore.second`: a text saved on a shared object does not show in the other account's browser after a fresh load |
+| `browser.no_lost_update` | with `explore.second`: a write of one account stores the older copy of a field over the other account's change |
+| `browser.zones_agree` | with `explore.second.twin`: a date or a time that the walk saved in two zones names other local times |
 
 A finding reads like this:
 

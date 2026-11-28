@@ -801,7 +801,7 @@ input	hydo/onboard/examples/vikunja/hydo/hydo.yaml	7ae615f4832b7cc40983c3c3b2173
 input	hydo/onboard/examples/vikunja/hydo/fetch-images.sh	77943ea8bd781ad1d3e0d6c2afa9eabe33fbc40f0b59328590ca962b7746abe8
 input	hydo/onboard/examples/vikunja/hydo/hydo-compose.lock.json	c4d673b24249044b7fa2b6e34f14c2860b47424c7f31e3c091ed613a9aa023dd
 input	hydo/onboard/examples/vikunja/hydo/hydo-kanban.yaml	74516930dae4ccf6de657da947e4cc273ef82724c7be0a8269f7989665e20f2c
-input	hydo/onboard/examples/vikunja/hydo/hydo-users.yaml	09daace975c41dbda6d003a58353b16a401dfd7be1aecfb40ebbc3f63c457258
+input	hydo/onboard/examples/vikunja/hydo/hydo-users.yaml	65352d6ceb4b7d67dac221689495eb112e4e2c6712b53036551f70a7e4ee78c6
 input	hydo/onboard/examples/vikunja/hydo/hydo-zones.yaml	45ea84c36b3d2529e0e6bf024df3e8bf33f848d174f10e5b6c0dcb73f939ec60
 input	hydo/onboard/examples/vikunja/hydo/page-rules/vikunja.mjs	3fc8156802b7de119f6ae31bdd8123af58aec7bb73a6c69f214b042b05a42222
 input	hydo/onboard/examples/yugabyte/hydo/hydo.yaml	49b022282c7f370ee71d4be2a804c2439d3654c18a2061c4645037e460b7747a
