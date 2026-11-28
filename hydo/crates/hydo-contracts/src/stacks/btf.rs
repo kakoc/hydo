@@ -330,6 +330,64 @@ pub mod tests {
         b
     }
 
+    /// A structure for [`structs`]: its name, its size and its members (name, byte offset, type).
+    pub type Struct<'a> = (&'a str, u32, &'a [(&'a str, u32, &'a str)]);
+
+    /// A BTF blob of the structures `list`: each (name, size, members), a member (name, byte
+    /// offset, type), its type `long` (8 bytes) or a structure of the list.
+    pub fn structs(list: &[Struct]) -> Vec<u8> {
+        let mut strs = vec![0u8];
+        let mut s = |x: &str| {
+            let o = strs.len() as u32;
+            strs.extend_from_slice(x.as_bytes());
+            strs.push(0);
+            o
+        };
+        let long = s("long");
+        let names: Vec<u32> = list.iter().map(|x| s(x.0)).collect();
+        let mems: Vec<Vec<(u32, u32, u32)>> = list
+            .iter()
+            .map(|x| {
+                x.2.iter()
+                    .map(|(n, off, ty)| {
+                        let id = match list.iter().position(|y| y.0 == *ty) {
+                            Some(i) => i as u32 + 2,
+                            None => 1,
+                        };
+                        (s(n), id, off * 8)
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut t: Vec<u8> = Vec::new();
+        let mut w = |v: u32| t.extend_from_slice(&v.to_le_bytes());
+        // 1: long
+        w(long);
+        w(KIND_INT << 24);
+        w(8);
+        w(64);
+        for (i, x) in list.iter().enumerate() {
+            w(names[i]);
+            w((KIND_STRUCT << 24) | mems[i].len() as u32);
+            w(x.1);
+            for &(n, id, bits) in &mems[i] {
+                w(n);
+                w(id);
+                w(bits);
+            }
+        }
+        let mut b = Vec::new();
+        b.extend_from_slice(&[0x9f, 0xeb, 1, 0]);
+        b.extend_from_slice(&24u32.to_le_bytes());
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(&(t.len() as u32).to_le_bytes());
+        b.extend_from_slice(&(t.len() as u32).to_le_bytes());
+        b.extend_from_slice(&(strs.len() as u32).to_le_bytes());
+        b.extend_from_slice(&t);
+        b.extend_from_slice(&strs);
+        b
+    }
+
     #[test]
     fn members_through_anonymous_structs_and_bitfields() {
         let b = Btf::parse(&blob()).unwrap();

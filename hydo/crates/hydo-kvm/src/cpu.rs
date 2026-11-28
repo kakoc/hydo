@@ -372,6 +372,10 @@ pub trait Cpu: Send {
     fn rip(&self) -> u64;
     /// The general registers.
     fn regs(&self) -> kvm_regs;
+    /// The special registers (the state dump, `crate::dump`): by default those of [`Cpu::save`].
+    fn sregs(&self) -> crate::abi::kvm_sregs {
+        self.save().sregs
+    }
     /// CR3 (the guest's page tables).
     fn cr3(&self) -> u64;
     /// Where the guest is and which of its threads runs, from the registers only (the

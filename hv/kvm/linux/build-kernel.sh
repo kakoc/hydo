@@ -11,9 +11,12 @@
 # /proc/<pid>/io (kernel-procio.nix, Milestone 376): bzImage-kvm-io, or with SMP=1
 # bzImage-kvm-smp-io, and with CONTAINERS=1 bzImage-kvm-containers-io or
 # bzImage-kvm-smp-containers-io.
+# SYMBOLS=1 builds, for the kernel the other variables name, the files `hydo inspect stacks` reads
+# beside it instead (kernel-symbols.nix): <kernel>.System.map, <kernel>.btf and
+# <kernel>.symbols-check.txt; the kernel itself is not copied and does not change.
 # Low priority on purpose: nice 19, $JOBS compile jobs.
 #
-#   [NIXPKGS=<nixpkgs>] [OUT=<dir>] [JOBS=8] [CHECK=1] [SMP=1] [CGROUPS=1 | CONTAINERS=1] [PROCIO=1] sh hv/kvm/linux/build-kernel.sh
+#   [NIXPKGS=<nixpkgs>] [OUT=<dir>] [JOBS=8] [CHECK=1] [SMP=1] [CGROUPS=1 | CONTAINERS=1] [PROCIO=1] [SYMBOLS=1] sh hv/kvm/linux/build-kernel.sh
 #
 # nix-build must be on PATH (on the bare-metal machine: . ~/hydo-nixb-work/nixenv.sh).
 # Pins: docs/BUILD-PINS.md "The KVM engine's guest kernel".
@@ -48,6 +51,10 @@ if [ "${PROCIO:-0}" = 1 ]; then
   NAME=$NAME-io
 fi
 mkdir -p "$OUT"
+if [ "${SYMBOLS:-0}" = 1 ]; then
+  ARGS="--argstr recipe $RECIPE $ARGS"
+  RECIPE=kernel-symbols.nix
+fi
 build() {
   nice -n 19 nix-build --no-out-link --cores "$JOBS" --max-jobs 1 "$@" \
     "$HERE/$RECIPE" --arg nixpkgs "$NIXPKGS" $ARGS
@@ -56,6 +63,15 @@ r=$(build)
 if [ "${CHECK:-0}" = 1 ]; then
   build --check >/dev/null
   echo "nix-build --check: the second build has the same bytes"
+fi
+if [ "${SYMBOLS:-0}" = 1 ]; then
+  cp -f "$r/$NAME.System.map" "$r/$NAME.btf" "$OUT/"
+  cp -f "$r/symbols-check.txt" "$OUT/$NAME.symbols-check.txt"
+  chmod 644 "$OUT/$NAME.System.map" "$OUT/$NAME.btf" "$OUT/$NAME.symbols-check.txt"
+  echo "store path: $r"
+  sed -n '1,5p' "$OUT/$NAME.symbols-check.txt"
+  cd "$OUT" && sha256sum "$NAME.System.map" "$NAME.btf"
+  exit 0
 fi
 cp -f "$r/$NAME" "$r/$NAME.config" "$OUT/"
 chmod 644 "$OUT/$NAME" "$OUT/$NAME.config"

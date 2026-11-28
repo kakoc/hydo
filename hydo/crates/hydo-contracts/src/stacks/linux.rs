@@ -213,6 +213,15 @@ pub fn state_name(s: u32) -> &'static str {
     }
 }
 
+/// Whether the `list_head` at `head` is a list: its next entry's `prev` is `head`, and so is its
+/// previous entry's `next`.
+pub fn list_fits(k: &dyn Space, head: u64) -> bool {
+    let (Some(next), Some(prev)) = (k.u64(head), k.u64(head + 8)) else {
+        return false;
+    };
+    next != 0 && prev != 0 && k.u64(next + 8) == Some(head) && k.u64(prev) == Some(head)
+}
+
 /// Every task: the thread groups of `init_task`'s list, and each group's threads.
 pub fn tasks(k: &dyn Space, l: &Layout, init_task: u64) -> Vec<Task> {
     let mut out = Vec::new();

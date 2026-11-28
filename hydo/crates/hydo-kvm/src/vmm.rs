@@ -483,6 +483,18 @@ impl Vmm {
         &mut *self.cpus[self.cur]
     }
 
+    /// Write the stop's state to `path` (`DUMP`, docs/design/inspect-stacks.md): every vCPU's
+    /// registers, vCPU 0 first, and guest RAM. It only reads the vCPUs and RAM; the file's length.
+    pub fn dump(&self, path: &str) -> Result<u64, String> {
+        let x = self.m.exits;
+        let cpus: Vec<String> = self
+            .cpus
+            .iter()
+            .map(|c| crate::dump::vcpu_json(&c.regs(), &c.sregs(), x))
+            .collect();
+        crate::dump::write(self.ram.bytes(), &cpus, path)
+    }
+
     /// The vCPU that runs now (0 with one vCPU).
     pub fn current(&self) -> usize {
         self.cur

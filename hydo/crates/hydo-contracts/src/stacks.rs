@@ -35,6 +35,10 @@ use std::path::Path;
 pub struct Inputs<'a> {
     /// The guest kernel's `System.map`.
     pub kernel_map: &'a str,
+    /// The guest kernel's structure layouts as raw BTF, for a kernel that keeps none in its
+    /// image (the KVM engine's kernels: `<kernel>.btf`, made by hv/kvm/linux/kernel-symbols.nix).
+    /// None: the kernel's own BTF, read from guest memory between `__start_BTF` and `__stop_BTF`.
+    pub kernel_btf: Option<&'a [u8]>,
     /// The host's copy of a guest program, by its path in the guest.
     pub find_program: &'a dyn Fn(&str) -> Option<String>,
     /// Only this process.
@@ -135,11 +139,21 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         .gpa(sym("init_top_pgt")?)
         .ok_or("the kernel's page table is not in guest RAM")?;
     let init_task = sym("init_task")?;
-    let btf_a = sym("__start_BTF")?;
-    let btf_b = sym("__stop_BTF")?;
-    let btf_bytes = k
-        .bytes(btf_a, (btf_b - btf_a) as usize)
-        .ok_or("the kernel's BTF is not in guest RAM")?;
+    let btf_bytes = match inp.kernel_btf {
+        Some(b) => b.to_vec(),
+        None => {
+            let (Some(a), Some(b)) = (syms.get("__start_BTF"), syms.get("__stop_BTF")) else {
+                return Err(
+                    "the guest kernel keeps no BTF in its image (its System.map has no \
+                     __start_BTF), and no layouts file was given: keep <kernel>.btf beside the \
+                     kernel (hv/kvm/linux/kernel-symbols.nix) or name it with --kernel-btf"
+                        .into(),
+                );
+            };
+            k.bytes(a, (b - a) as usize)
+                .ok_or("the kernel's BTF is not in guest RAM")?
+        }
+    };
     let btf = btf::Btf::parse(&btf_bytes)?;
     let l = linux::Layout::read(&btf)?;
     let swapper = k.cstr(init_task + l.comm, 16).unwrap_or_default();
@@ -148,22 +162,39 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
             "the System.map does not fit the guest's kernel (init_task's name reads {swapper:?})"
         ));
     }
+    // the layouts fit the kernel: init_task's list of tasks is a list (its next task's previous
+    // task is init_task), which a layouts file of another kernel would not give
+    if !linux::list_fits(&k, init_task + l.tasks) {
+        return Err(
+            "the kernel's layouts do not fit the guest's kernel (init_task.tasks is no list): \
+             the BTF is another kernel's"
+                .into(),
+        );
+    }
     let kernel = syms
         .get("linux_banner")
         .and_then(|a| k.cstr(a, 200))
         .and_then(|b| b.split_whitespace().nth(2).map(str::to_string));
     let orc = linux::Orc::read(&k, &syms);
-    // the task each vCPU runs
+    // the task each vCPU runs: per CPU (`__per_cpu_offset[i]` + `pcpu_hot`), or in a kernel
+    // without SMP (the KVM engine's one-vCPU kernels) the one `pcpu_hot` at its own address
     let mut running: HashMap<u64, usize> = HashMap::new();
-    if let (Some(pco), Some(cur), Some(off)) = (
-        syms.get("__per_cpu_offset"),
-        syms.get("pcpu_hot").or_else(|| syms.get("current_task")),
-        Some(l.pcpu_current.unwrap_or(0)),
-    ) {
-        for i in 0..d.vcpus.len() {
-            if let Some(t) = k.u64(pco + i as u64 * 8).and_then(|b| k.u64(b + cur + off)) {
-                running.insert(t, i);
+    if let Some(cur) = syms.get("pcpu_hot").or_else(|| syms.get("current_task")) {
+        let off = l.pcpu_current.unwrap_or(0);
+        match syms.get("__per_cpu_offset") {
+            Some(pco) => {
+                for i in 0..d.vcpus.len() {
+                    if let Some(t) = k.u64(pco + i as u64 * 8).and_then(|b| k.u64(b + cur + off)) {
+                        running.insert(t, i);
+                    }
+                }
             }
+            None if d.vcpus.len() == 1 => {
+                if let Some(t) = k.u64(cur + off) {
+                    running.insert(t, 0);
+                }
+            }
+            None => {}
         }
     }
     let mut out = InspectStacks {
@@ -777,6 +808,128 @@ mod tests {
                 why: String::new(),
             }],
         }
+    }
+
+    /// The layouts of a small kernel for [`read`]'s tests; `tasks` is `task_struct.tasks`.
+    fn kernel_btf(tasks: u32) -> Vec<u8> {
+        btf::tests::structs(&[
+            (
+                "task_struct",
+                0x200,
+                &[
+                    ("tasks", tasks, "long"),
+                    ("pid", 0x20, "long"),
+                    ("tgid", 0x24, "long"),
+                    ("comm", 0x30, "long"),
+                    ("__state", 0x40, "long"),
+                    ("flags", 0x44, "long"),
+                    ("stack", 0x48, "long"),
+                    ("mm", 0x50, "long"),
+                    ("signal", 0x58, "long"),
+                    ("thread_node", 0x60, "long"),
+                    ("thread", 0x100, "thread_struct"),
+                ],
+            ),
+            ("thread_struct", 8, &[("sp", 0, "long")]),
+            ("signal_struct", 0x40, &[("thread_head", 0x10, "long")]),
+            (
+                "mm_struct",
+                0x40,
+                &[("pgd", 0, "long"), ("exe_file", 8, "long")],
+            ),
+            ("file", 0x40, &[("f_path", 0x10, "path")]),
+            ("path", 16, &[("dentry", 8, "long")]),
+            (
+                "dentry",
+                0x80,
+                &[("d_parent", 0x18, "long"), ("d_name", 0x20, "qstr")],
+            ),
+            ("qstr", 16, &[("name", 8, "long")]),
+            ("pcpu_hot", 64, &[("current_task", 0, "long")]),
+        ])
+    }
+
+    /// A dump of one vCPU of a kernel without SMP (no `__per_cpu_offset`): `init_task` and one
+    /// kernel thread, `kthreadd`, which the vCPU runs; and its `System.map`.
+    fn up_kernel(dir: &Path) -> (std::path::PathBuf, String) {
+        const KM: u64 = 0xffff_ffff_8000_0000;
+        let (it, kt, sig, hot, pgt) = (0x2000u64, 0x3000u64, 0x4000u64, 0x5000u64, 0x6000u64);
+        let mut ram = vec![0u8; 0x10000];
+        let put = |m: &mut Vec<u8>, a: u64, v: u64| {
+            m[a as usize..a as usize + 8].copy_from_slice(&v.to_le_bytes())
+        };
+        // init_task <-> kthreadd on the list of tasks
+        put(&mut ram, it + 0x10, KM + kt + 0x10);
+        put(&mut ram, it + 0x18, KM + kt + 0x10);
+        put(&mut ram, kt + 0x10, KM + it + 0x10);
+        put(&mut ram, kt + 0x18, KM + it + 0x10);
+        ram[(it + 0x30) as usize..(it + 0x39) as usize].copy_from_slice(b"swapper/0");
+        ram[(kt + 0x30) as usize..(kt + 0x38) as usize].copy_from_slice(b"kthreadd");
+        put(&mut ram, kt + 0x20, 2 | (2 << 32)); // pid, tgid
+        put(&mut ram, kt + 0x40, 1 | (0x0020_0000 << 32)); // sleeping, PF_KTHREAD
+        put(&mut ram, kt + 0x48, KM + 0x8000);
+        put(&mut ram, kt + 0x58, KM + sig);
+        // the thread group: one thread
+        put(&mut ram, sig + 0x10, KM + kt + 0x60);
+        put(&mut ram, sig + 0x18, KM + kt + 0x60);
+        put(&mut ram, kt + 0x60, KM + sig + 0x10);
+        put(&mut ram, kt + 0x68, KM + sig + 0x10);
+        put(&mut ram, kt + 0x100, KM + 0x9000);
+        put(&mut ram, hot, KM + kt);
+        let dump = dir.join("up.dump");
+        let head = format!(
+            "HYDODUMP 1\n{{\"arch\":\"x86_64\",\"engine\":\"kvm\",\"vcpus\":[{{\"rip\":{},\"rsp\":{},\"cs\":16}}],\"ram\":[{{\"gpa\":0,\"len\":{},\"off\":4096}}]}}\n",
+            KM + 0x1000,
+            KM + 0x9100,
+            ram.len()
+        );
+        let mut f = head.into_bytes();
+        f.resize(4096, 0);
+        f.extend_from_slice(&ram);
+        std::fs::write(&dump, f).unwrap();
+        let map = format!(
+            "{:016x} D init_task\n{:016x} D pcpu_hot\n{:016x} D init_top_pgt\n",
+            KM + it,
+            KM + hot,
+            KM + pgt
+        );
+        (dump, map)
+    }
+
+    #[test]
+    fn a_kernel_without_btf_and_smp_is_read_with_a_layouts_file() {
+        let d = std::env::temp_dir().join(format!("hydo-stacks-up-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let (dump, map) = up_kernel(&d);
+        fn go(dump: &Path, map: &str, b: Option<&[u8]>) -> Result<InspectStacks, String> {
+            let none = |_: &str| None;
+            read(
+                dump,
+                &Inputs {
+                    kernel_map: map,
+                    kernel_btf: b,
+                    find_program: &none,
+                    pid: None,
+                    kernel_threads: true,
+                    max_frames: 64,
+                },
+            )
+        }
+        let r = go(&dump, &map, Some(&kernel_btf(0x10))).unwrap();
+        assert_eq!(r.engine, "kvm");
+        assert_eq!(r.threads.len(), 1);
+        let t = &r.threads[0];
+        assert_eq!((t.pid, t.tid, t.comm.as_str()), (2, 2, "kthreadd"));
+        assert_eq!(t.state, "sleeping");
+        // the one vCPU runs it: the kernel without SMP has its pcpu_hot at its own address
+        assert_eq!(t.vcpu, Some(0));
+        // the kernel keeps no BTF, and none was given
+        let e = go(&dump, &map, None).unwrap_err();
+        assert!(e.contains("--kernel-btf"), "{e}");
+        // the layouts of another kernel
+        let e = go(&dump, &map, Some(&kernel_btf(0x18))).unwrap_err();
+        assert!(e.contains("do not fit"), "{e}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
