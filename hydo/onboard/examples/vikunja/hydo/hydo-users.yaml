@@ -96,8 +96,12 @@ browser:
       - {fill: Password, with: hydo-pass-1}
       - {click: Login}
       - {see: Current Tasks}
-    # Milestone 396: a fresh load of the page after a quarter of the actions
-    reload_check: true
+    # Milestone 396: a fresh load of the page after a quarter of the actions. Vikunja's list
+    # keeps a task that was just marked done, with its "Undo", until the page loads again, and a
+    # fresh load hides it (the list shows only open tasks): that row is left out
+    reload_check:
+      share: 25
+      ignore: [".task:has(.tasktext.done)"]
     # Milestone 396: the second account, and the first account's share of its Inbox with it
     second:
       setup:
