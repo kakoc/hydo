@@ -1544,6 +1544,38 @@ function lineBag(seen, mine) {
   return bag;
 }
 const less = (a, b) => [...a].filter(([x, n]) => n > (b.get(x) || 0)).map(([x]) => x);
+// The texts of the data that a page shows: every string of the JSON answers under
+// watch.requests, and every text that the walk typed. A line of the comparison counts only when
+// it holds one of them, or is a link to one of the walk's objects: a label of the page's own
+// state (an editor's toolbar, a section opened but still empty, as Vikunja's "Color") is no value
+// that the server stores.
+function watchValues(u) {
+  u.values = new Set();
+  u.context.on('response', async (res) => {
+    const t = res.request().resourceType();
+    if ((t !== 'fetch' && t !== 'xhr') || res.status() < 200 || res.status() > 299 || u.values.size > 4000) return;
+    try {
+      if (watch.requests && !new URL(res.url()).pathname.startsWith(watch.requests)) return;
+      const v = JSON.parse((await res.body()).toString('utf8'));
+      const take = (x, depth) => {
+        if (depth > 6 || u.values.size > 4000) return;
+        if (typeof x === 'string') {
+          const y = x.replace(/\s+/g, ' ').trim();
+          if (y.length >= 3 && y.length <= 200) u.values.add(y);
+        } else if (Array.isArray(x)) x.slice(0, 200).forEach((z) => take(z, depth + 1));
+        else if (x && typeof x === 'object') Object.values(x).forEach((z) => take(z, depth + 1));
+      };
+      take(v, 0);
+    } catch {
+      /* no JSON answer */
+    }
+  });
+}
+function dataLine(u, line) {
+  if (line.startsWith('the link to ')) return true;
+  for (const v of u.values || []) if (line.includes(v) || line.includes(plainLine(v))) return true;
+  return false;
+}
 async function settled(page, ms) {
   await page.waitForLoadState('networkidle', { timeout: ms }).catch(() => {});
 }
@@ -1572,6 +1604,7 @@ async function reloadCheck(u, k, what) {
   let fresh;
   let lost = [];
   let gained = [];
+  let labels = 0;
   try {
     fresh = await u.context.newPage();
     await fresh.goto(url.href, { timeout: 30000 });
@@ -1594,13 +1627,18 @@ async function reloadCheck(u, k, what) {
         gained = gained.filter((x) => g2.has(x));
       }
     }
+    // only the lines of data count: a label of the page's own state is no stored value
+    const all = lost.length + gained.length;
+    lost = lost.filter((x) => dataLine(u, x));
+    gained = gained.filter((x) => dataLine(u, x));
+    labels = all - lost.length - gained.length;
   } catch (e) {
     log(`walk ${step}.${k}: the reload check could not load ${shortPath(url.href)} again: ${String((e && e.message) || e).split('\n')[0].slice(0, 120)}`);
     await fresh?.close().catch(() => {});
     return;
   }
   await fresh.close().catch(() => {});
-  event({ kind: 'reload', test: title, step, k, user: u.id, url: shortPath(url.href), what, lost: lost.slice(0, 10), gained: gained.slice(0, 10), nlost: lost.length, ngained: gained.length });
+  event({ kind: 'reload', test: title, step, k, user: u.id, url: shortPath(url.href), what, lost: lost.slice(0, 10), gained: gained.slice(0, 10), nlost: lost.length, ngained: gained.length, ...(labels ? { labels } : {}) });
   if (lost.length || gained.length) log(`walk ${step}.${k}: the reload check: ${lost.length} texts not shown again, ${gained.length} shown only after the reload`);
 }
 
@@ -1996,6 +2034,7 @@ async function openAccount(browser, u, recording) {
   u.context = await browser.newContext(opts);
   await u.context.tracing.start({ screenshots: false, snapshots: true, title: u.id === 'a' ? title : `${title} (${u.label})` });
   watchAcks(u.context, u);
+  if (reloadCfg) watchValues(u);
   if (second) {
     await watchBodies(u);
     watchServer(u, ackedFile);
@@ -2109,6 +2148,7 @@ async function main() {
       done = await act(u.page, k);
     }
     if (u.id !== 'a') done.act.u = u.id;
+    if (u.values && typeof done.act.value === 'string' && done.act.value.trim().length >= 3) u.values.add(done.act.value.replace(/\s+/g, ' ').trim());
     const by = u.id === 'a' ? '' : `(${u.label}) `;
     log(`walk ${step}.${k}: ${by}${done.what}`);
     log(`walk-act ${step}.${k} ${JSON.stringify(done.act)}`);
