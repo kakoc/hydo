@@ -71,6 +71,27 @@ pub fn kernel_map(kernel: &Path, given: Option<&str>) -> Result<String, Problem>
     ))
 }
 
+/// The layouts of a guest kernel that keeps no BTF in its image (the KVM engine's kernels), as
+/// raw BTF: `--kernel-btf`, or `<kernel>.btf` beside the kernel (hv/kvm/linux/kernel-symbols.nix
+/// makes it). None: the kernel's own BTF, which the reading takes from guest memory (hvx).
+pub fn kernel_btf(kernel: &Path, given: Option<&str>) -> Result<Option<Vec<u8>>, Problem> {
+    if let Some(g) = given {
+        return std::fs::read(g).map(Some).map_err(|e| {
+            Problem::new(
+                "refused",
+                format!("--kernel-btf {g}: {e}"),
+                vec![format!(
+                    "hydo inspect stacks <session> --kernel-btf <the .btf of {}>",
+                    kernel.display()
+                )],
+            )
+        });
+    }
+    let mut k = kernel.as_os_str().to_owned();
+    k.push(".btf");
+    Ok(std::fs::read(PathBuf::from(k)).ok())
+}
+
 /// The image's root tree on the host: `<name>-root` beside `<name>-disk.img` (hydo build keeps
 /// it).
 pub fn root_of(image: &Path) -> Option<PathBuf> {
@@ -134,6 +155,8 @@ pub struct Opts {
     pub pid: Option<u64>,
     pub kernel_threads: bool,
     pub kernel_map: Option<String>,
+    /// `--kernel-btf`: the kernel's layouts as raw BTF.
+    pub kernel_btf: Option<String>,
     /// `GUEST=HOST` pairs.
     pub programs: Vec<(String, String)>,
     pub max_frames: u64,
@@ -144,10 +167,12 @@ pub fn read(o: &Opts) -> Result<InspectStacks, Problem> {
     let e = env().ok_or_else(|| Problem::new("engine", "no engine for the stacks", vec![]))?;
     let dump = dump_path();
     let map = kernel_map(&e.kernel, o.kernel_map.as_deref())?;
+    let btf = kernel_btf(&e.kernel, o.kernel_btf.as_deref())?;
     let root = root_of(&e.image);
     let find = |g: &str| find_program(root.as_deref(), &o.programs, g);
     let inp = hydo_contracts::stacks::Inputs {
         kernel_map: &map,
+        kernel_btf: btf.as_deref(),
         find_program: &find,
         pid: o.pid,
         kernel_threads: o.kernel_threads,
@@ -210,6 +235,14 @@ mod tests {
         assert!(kernel_map(&k, None).is_err());
         std::fs::write(d.join("bzImage.System.map"), "ffffffff81000000 T _stext\n").unwrap();
         assert!(kernel_map(&k, None).unwrap().contains("_stext"));
+        // the layouts beside the kernel, or named
+        assert_eq!(kernel_btf(&k, None).unwrap(), None);
+        std::fs::write(d.join("bzImage.btf"), b"\x9f\xeb").unwrap();
+        assert_eq!(
+            kernel_btf(&k, None).unwrap().as_deref(),
+            Some(&b"\x9f\xeb"[..])
+        );
+        assert!(kernel_btf(&k, Some("/nope.btf")).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

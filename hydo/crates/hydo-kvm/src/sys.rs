@@ -934,6 +934,10 @@ impl Cpu for KvmCpu {
         self.get(KVM_GET_REGS, "KVM_GET_REGS")
     }
 
+    fn sregs(&self) -> kvm_sregs {
+        self.get(KVM_GET_SREGS, "KVM_GET_SREGS")
+    }
+
     fn where_now(&self) -> hydo_hvm::machine::Where {
         let r = self.regs();
         let s = self.get::<kvm_sregs>(KVM_GET_SREGS, "KVM_GET_SREGS");

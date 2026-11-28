@@ -27962,3 +27962,104 @@ only research notes.
 `HVM_RAM_SHARE=0`), the release workflow, the Homebrew tap (`prepared/hydo.rb`), and the release
 index's lines (`prepared/releases-0.8.0.lines`). The branch with the release commit comes to
 `main` with step 7, because Claude Code's marketplace reads the skill's version from `main`.
+
+## Milestone 398 (tentative number): every guest thread's stack on the KVM engine
+
+Status: done on 2026-11-28 from this Mac, with the proofs on GitHub's KVM runners. Milestone 383
+built `hydo inspect stacks` on hvx; this milestone builds the KVM engine's part. The design page
+is `docs/design/inspect-stacks.md`. Nothing recorded moved: the engine command only reads the VM,
+no guest file and no kernel changed, and the fingerprint epoch stays 7.
+
+**What was built.**
+
+- The KVM engine answers `DUMP <path>` (`hydo_kvm::dump`, `Vmm::dump`). It writes the file of
+  hvx's format: each vCPU's registers (`KVM_GET_REGS`, `KVM_GET_SREGS`; the trait `Cpu` gained
+  `sregs`), vCPU 0 first, with `"engine":"kvm"` and the engine's exit count where hvx writes its
+  instruction count, then guest RAM in the blocks of `layout::ram_blocks`, a page of zeros as a
+  hole. Before, it answered `ERR dump not on KVM yet`.
+- `hv/kvm/linux/kernel-symbols.nix`, run by `SYMBOLS=1` of `build-kernel.sh`, makes the two files
+  that the reading needs beside a pinned KVM kernel. `<kernel>.System.map` comes from the pinned
+  build's own `vmlinux`, through the kernel's `scripts/mksysmap`. `<kernel>.btf` is the layouts
+  as raw BTF: pahole 1.26 makes it from a second build of the same sources and list with
+  `CONFIG_DEBUG_KERNEL=y` and `CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT=y`. That build stops when
+  its `.config` sets any option beyond debugging information (the diff it prints set only
+  `DEBUG_KERNEL`, `DEBUG_INFO`, the DWARF choice, `DEBUG_INFO_COMPRESSED_NONE` and two
+  `PAHOLE_HAS_` values; every other new line is `is not set`). It also compares its symbols with
+  the pinned build's. The pins are in `docs/BUILD-PINS.md`, "The KVM kernels' symbols and
+  layouts", for the four kernels of the fingerprint epoch 7.
+- `hydo_contracts::stacks` takes the layouts from a file (`Inputs::kernel_btf`). Without one, and
+  with no `__start_BTF` in the map, it stops and names `--kernel-btf`. It refuses a layouts file
+  of another kernel: `init_task.tasks` must read as a list (`linux::list_fits`). It also reads the
+  running task of a kernel without SMP: such a kernel has no `__per_cpu_offset`, and its
+  `pcpu_hot` is at its own address. `hydo inspect stacks` finds `<kernel>.btf` beside the guest
+  kernel, or `--kernel-btf FILE` names it.
+
+**Why a second build and not the kernel's own BTF.** `CONFIG_DEBUG_INFO_BTF` needs
+`CONFIG_BPF_SYSCALL`, which adds `bpf_storage` and `bpf_ctx` to `struct task_struct`, so a kernel
+built with it has other layouts than the pinned one. Debugging information alone changes no
+structure, and pahole turns its DWARF into BTF without the kernel's BPF options. Changing the
+pinned kernels instead would have moved every KVM fingerprint at a new epoch.
+
+**The proofs on GitHub's KVM runners** (the one-off workflow `tmp-kvm-stacks`, deleted after the
+runs). Each job built this branch's `hydo` and `hydo-kvm` and the example's two programs (Go
+1.27.3, Rust 1.90.0 with the musl target), took the published 0.8.0 Linux release's guest files,
+and put the bare-metal machine's `<kernel>.System.map` and `<kernel>.btf` beside the release's
+`guest/bzImage-kvm-io` and `guest/bzImage-kvm-smp-io`. The image `explore-ob-deadlock-disk.img`
+(`bb39e889…`, fingerprint epoch 7) boots `bzImage-kvm-io`, or `bzImage-kvm-smp-io` with
+`--vcpus 2`. Every schedule ran twice with one fingerprint.
+
+Run 46189011298 had eight jobs. One vCPU ran on an AMD EPYC 7763 and three Xeon 6975P-C hosts,
+two vCPUs on three AMD EPYC 7763 hosts and one Xeon 6975P-C. Each host gave its vendor's
+fingerprint, and the hosts of one vendor agreed:
+
+| Schedule | Verdict | Intel, 1 vCPU | AMD, 1 vCPU | Intel, 2 vCPUs | AMD, 2 vCPUs |
+|---|---|---|---|---|---|
+| `disk=none \| run` | OK | `0088d9ee8852606f` | `d763a1e0902b4937` | `7a890ad006d0c390` | `02acbac1df122665` |
+| `disk=none \| run P=bank_go@3+2` | VIOLATION `[bank_go.progress]`, the count stays at 97 | `ad69f3b45f9dba67` | `d4ccf05bb3ce6a5e` | `7c9c13294bbadb86` | `0595feebd0709879` |
+| `disk=none \| run P=bank_rs@3+2` | VIOLATION `[bank_rs.progress]`, the count stays at 61 | `6f61aea69e05ad83` | `980cac3bc0a499fa` | `a08e9e67b9db265c` | `9231448308df61ff` |
+
+`hydo inspect stacks <run> --at end --text` gave hvx's answer on all eight hosts, in 5 to 9 s
+each:
+
+- Go: goroutine 6 waits on `main.journalMu` (`0x597280`), likely held by goroutine 7 in
+  `main.checkJournal`; goroutine 7 waits on `main.accountsMu` (`0x597278`), likely held by
+  goroutine 6 in `main.transfer (main.go:35)`. The goroutines' frames are hvx's, from
+  `runtime.gopark` to `runtime.goexit`, with the same files and lines.
+- Rust: the `worker` thread waits on `bank::JOURNAL` (`0x272c28`), likely held by the `watchdog`
+  in `bank::check_journal`; the `watchdog` waits on `bank::ACCOUNTS` (`0x273808`), likely held by
+  the `worker` in `bank::transfer (main.rs:23)`. Both are in `futex`, with their kernel stacks
+  from `__schedule` to `entry_SYSCALL_64_after_hwframe` through the KVM kernel's ORC tables, and
+  their user stacks through `.eh_frame` and frame pointers.
+- The run without faults has no cycle; its one lock is the Rust main thread's `join`, as on hvx.
+
+The process and thread ids differ from hvx's; the addresses of the locks do not. With two vCPUs each answer has one thread more. No thread of the
+services ran on a vCPU at the readings, so the running-task path of a kernel without SMP ran in
+the unit test only.
+
+`hydo inspect stacks <run> --check-run --every 10` replayed each failing run with a dump at every
+tenth stop and ended with the recorded fingerprint on every host: with one vCPU 117 dumps over
+1,175 stops (Go) and 146 over 1,463 (Rust), with two vCPUs 152 over 1,527 and 180 over 1,804, in
+29 to 57 s. Run 46188255675 (four Xeon 6975P-C hosts, one vCPU, a dump at every 500th stop) gave
+the same answers and fingerprints. In run 46186818580 the `symbols` job built
+`bzImage-kvm-io`'s two files in a sandboxed Nix 2.18.9 with the bytes of the bare-metal
+machine's build.
+
+**Bugs found on the way.** The first two runs of the workflow (46186818580 and 46187618640) failed before the reading ran: `hydo inspect`
+runs the engine program `bin/hydo-kvm`, not the engine inside `hydo`, and `hydo setup` restores a
+release's own `bin/hydo` and `bin/hydo-kvm` over copies put there before it. Neither is a bug of
+hydo; the workflow copies this branch's programs after the setup.
+
+**Tests.** On this Mac: `cargo fmt --all --check`, `cargo clippy -p hydo-kvm -p hydo-contracts -p
+hydo --all-targets -- -D warnings`, and the tests of hydo-kvm, hydo-contracts and hydo (`--bins`
+and `--test it`) passed. New tests: `hydo_kvm::dump`'s test writes a dump and reads it back with
+the stacks' reader; `stacks::tests::a_kernel_without_btf_and_smp_is_read_with_a_layouts_file`
+reads a small kernel without SMP from a dump made in the test, with the layouts from a file,
+without them, and with another kernel's; the CLI's test finds `<kernel>.btf` beside the kernel.
+No golden changed: `equivalence::cli_matches_golden`, the `docs::` tests and `hydo-agents --test
+it` (with `guide_topics` and `public_content`) passed. `sh ci/vale.sh` passed.
+
+**What is left** (open item 194). The Mac engine still refuses `DUMP`, and its kernels need the same
+files. No release ships the symbol files; they are put beside the kernel by hand or named. The
+epoch-6 and older KVM kernels have no files made yet (`SYMBOLS=1` with their variables makes
+them). For `bzImage-kvm-containers-io` one line of the second build's map differs from the
+pinned one; which symbol was not traced.

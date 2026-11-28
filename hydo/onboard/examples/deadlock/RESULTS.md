@@ -144,3 +144,43 @@ recorded one:
 | `runs/rs` | 94 | 189,359 | `c315abec6fffde94` (wfp `f6565f1b215efe06`) | `c315abec6fffde94` | 266 s |
 
 Each dump holds the guest's 512 MiB of RAM, a page of zeros as a hole of the file.
+
+## On the KVM engine
+
+Milestone 398 ran the example on GitHub's KVM runners (run 46189011298), with this tree's `hydo`
+and `hydo-kvm` over the 0.8.0 Linux release's guest files. The kernel's `System.map` and its
+layouts (`bzImage-kvm-io.btf`, `bzImage-kvm-smp-io.btf`, made by
+`SYMBOLS=1 PROCIO=1 sh hv/kvm/linux/build-kernel.sh`) were put beside the release's guest
+kernels. The image is `bb39e889…`, built at the fingerprint epoch 7 on the runner, with the two
+programs built there. Every schedule ran twice and gave one fingerprint per CPU vendor:
+
+| Schedule | Verdict | Intel, 1 vCPU | AMD, 1 vCPU | Intel, 2 vCPUs | AMD, 2 vCPUs |
+|---|---|---|---|---|---|
+| `disk=none \| run` | OK | `0088d9ee8852606f` | `d763a1e0902b4937` | `7a890ad006d0c390` | `02acbac1df122665` |
+| `disk=none \| run P=bank_go@3+2` | VIOLATION `[bank_go.progress]`, its count stays at 97 | `ad69f3b45f9dba67` | `d4ccf05bb3ce6a5e` | `7c9c13294bbadb86` | `0595feebd0709879` |
+| `disk=none \| run P=bank_rs@3+2` | VIOLATION `[bank_rs.progress]`, its count stays at 61 | `6f61aea69e05ad83` | `980cac3bc0a499fa` | `a08e9e67b9db265c` | `9231448308df61ff` |
+
+`hydo inspect stacks runs/go --at end --text` on KVM, with one vCPU:
+
+```text
+7 threads, 7 goroutines, 3 locks waited on (kvm x86_64 guest, Linux 6.6.35)
+
+A cycle of waits (a deadlock):
+  goroutine 6 (pid 51) waits on main.journalMu (0x597280), held by goroutine 7 (pid 51)
+  goroutine 7 (pid 51) waits on main.accountsMu (0x597278), held by goroutine 6 (pid 51)
+```
+
+and for the Rust service:
+
+```text
+A cycle of waits (a deadlock):
+  tid 58 (worker) waits on bank::JOURNAL (0x272c28), held by tid 59 (watchdog)
+  tid 59 (watchdog) waits on bank::ACCOUNTS (0x273808), held by tid 58 (worker)
+```
+
+The likely holders, the goroutines' frames and the threads' user stacks are hvx's, with the same
+files and lines. The kernel stacks come through the KVM kernel's own ORC tables, with its own
+addresses (`futex_wait+0x16e` here). `--check-run --every 10` replayed the Go run with 117 dumps
+over 1,175 stops and the Rust run with 146 dumps over 1,463 stops, with one vCPU, and with two
+vCPUs 152 and 180 dumps; each replay ended with the recorded fingerprint.
+

@@ -836,6 +836,45 @@ workflow `tmp-m376-kvm`). The RDTSC audit of each
 `KERNEL_SMP_IO`, `KERNEL_CONTAINERS_IO`, `KERNEL_SMP_CONTAINERS_IO`) and in
 `hydo/dist/linux/assets.sha256`. In a tree, put them in `hv/kvm/linux/out/` or `build/`.
 
+## The KVM kernels' symbols and layouts (Milestone 398, tentative number)
+
+`hydo inspect stacks` on the KVM engine reads two files beside the guest kernel
+(docs/design/inspect-stacks.md, Decision 2): `<kernel>.System.map` and `<kernel>.btf`. The KVM
+kernels keep no BTF, so `hv/kvm/linux/kernel-symbols.nix` makes both from the pinned kernel's
+recipe: the map from the pinned build's own `vmlinux` with the kernel's `scripts/mksysmap`, and the
+layouts with nixpkgs's pahole 1.26 (`--btf_encode_detached`) from a second build of the same list
+with `CONFIG_DEBUG_KERNEL=y` and `CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT=y`. The build stops
+when its `.config` sets any option beyond the debugging ones. `SYMBOLS=1` of `build-kernel.sh`,
+with the variables of the kernel, runs it:
+
+```sh
+SYMBOLS=1 PROCIO=1 [SMP=1] [CONTAINERS=1] sh hv/kvm/linux/build-kernel.sh
+```
+
+The kernels themselves, their pins and the release's guest files do not change. No release ships
+these files yet; put them beside the kernel in the release's `guest/`, or name them with
+`--kernel-map` and `--kernel-btf`.
+
+| file | bytes | sha256 |
+|---|---|---|
+| `bzImage-kvm-io.System.map` | 983,915 | `9fa6c8304ecbeb80f7d915406767debc43cbf7f9a9653e78eaed7cfbdfc236d0` |
+| `bzImage-kvm-io.btf` | 1,833,090 | `cdbd57988e31b32821e9ff01e1a030ed584d0ad39d42ce52a7b5b4b27ffbdc48` |
+| `bzImage-kvm-smp-io.System.map` | 1,044,445 | `8cb14c26cf44ee5aa469eae197993edb3918f41763186fc4feb6bd5df7f4ba25` |
+| `bzImage-kvm-smp-io.btf` | 1,903,882 | `6c9a938ba1dfcf3d11cee6024216129870c6c679c878b22050e3209fe506ca3d` |
+| `bzImage-kvm-containers-io.System.map` | 1,186,016 | `01c5c02e934bb87fe7e4b71fcf0cbdaea00304df90fba73aa27427ebbee811a4` |
+| `bzImage-kvm-containers-io.btf` | 2,172,958 | `9ce300e69a0fb0190af3eea7843f43ea1196a7dd3bf93c014d4bd10026915ecd` |
+| `bzImage-kvm-smp-containers-io.System.map` | 1,250,357 | `a10aeb8cab7c71c95527a3c136b8c11182d7ff47ca9fd33096a3c1605682bc6f` |
+| `bzImage-kvm-smp-containers-io.btf` | 2,248,641 | `f967c0e927cb1cb72186bb7695c3650902d3a23c379fdc8a17ee03675b51053e` |
+
+Proof: the bare-metal machine's Nix built each, with the pinned build's store path
+(`7yxpz7r4…`, `q8bcs2hi…`, `dqb2cha3…` and `vvyap1zp…`) as its input. For three of the four
+kernels the second build's symbols are those of the pinned build, line for line (26,137, 27,714
+and 33,018 lines). For `bzImage-kvm-containers-io` one line of its map differs; which symbol was
+not traced, and the map kept is the pinned build's own. Each second build's `bzImage` has other
+bytes than the pin, which no reading uses. A GitHub runner with a sandboxed Nix 2.18.9
+built `bzImage-kvm-io`'s two files with the same bytes (run 46186818580, the one-off workflow
+`tmp-kvm-stacks`).
+
 ## Headless Chromium and the GUI driver (Milestone 166, an experiment)
 
 `hydo/onboard/examples/compose-voting-browser/` (docs/design/gui-testing.md) puts a real browser

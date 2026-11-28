@@ -914,14 +914,18 @@ its own commit; none moves a recorded value:
 
 The details are in `docs/HISTORY.md` Milestone 374 (open items 97, 147, 157, 189, 191 and 192).
 
-**Every guest thread's stack at a stop (M383, tentative number; a first version on hvx).** `hydo
+**Every guest thread's stack at a stop (M383 and M398, tentative numbers; hvx and KVM).** `hydo
 inspect stacks <session | run dir> [--at P] [--pid P] [--text]` answers which lock the threads of
 a hung service wait on, and which function likely holds it. It changes nothing in the guest. The
 engines' protocol has `DUMP <path>`. The hvx engine writes every vCPU's registers and the guest's
-RAM to a file, with no module change, and the Mac and KVM engines refuse it. The host reads the
-file (`hydo_contracts::stacks`):
+RAM to a file, with no module change. Since M398 the KVM engine writes the same file. The Mac
+engine refuses it. The host reads the file (`hydo_contracts::stacks`):
 - the guest kernel's task list, with the layouts of its own BTF in guest memory, and the symbols
-  of the `System.map` beside the kernel (`<kernel>.System.map`, or `--kernel-map`);
+  of the `System.map` beside the kernel (`<kernel>.System.map`, or `--kernel-map`). The KVM
+  kernels keep no BTF: their layouts are `<kernel>.btf` beside the kernel (or `--kernel-btf`).
+  `hv/kvm/linux/kernel-symbols.nix` (`SYMBOLS=1` of `build-kernel.sh`) makes it with pahole from
+  a build of the same list with debugging information, and the map from the pinned `vmlinux`.
+  No release ships them; the pins are in docs/BUILD-PINS.md;
 - each process's page tables (x86_64 and arm64), each thread's saved registers and system call,
   and its kernel stack through the kernel's ORC tables;
 - each user stack through Go's table of frame sizes, `.eh_frame` or frame pointers, named from
@@ -936,8 +940,10 @@ dump at every N-th stop and compares its fingerprint with the recorded one. The 
 `hydo/onboard/examples/deadlock` has a Go and a Rust service that deadlock after a pause. On
 M325's recorded run the command gave the Keeper loop in one call: the two handler threads were
 runnable on `exit_to_user_mode_prepare`. Garnet's hung replica had 78 thread-pool workers, each asleep in
-`futex`. The design is `docs/design/inspect-stacks.md`, the how-to `hydo guide inspect` section
-5; the details are in `docs/HISTORY.md` Milestone 383 (open item 194).
+`futex`. On GitHub's KVM runners (M398, AMD and Intel hosts, 1 and 2 vCPUs) the example gave hvx's
+locks, holders and cycle, and `--check-run --every 10` kept every fingerprint. The design is
+`docs/design/inspect-stacks.md`, the how-to `hydo guide inspect` section 5; the details are in
+`docs/HISTORY.md` Milestones 383 and 398 (open item 194).
 
 **Each image service's own `/tmp` (M331, tentative number; fingerprint epoch 5).** An image
 service of an image built at epoch 5 has a `/tmp` of its own, as a container has. It is the
@@ -4792,13 +4798,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - 5 of 30 sampled places were wrong: a sync behind a documented option, a diagnostic log, an
       analytics id, a dump's temporary folder, and an offline tool's copy.
     - The scan without `--kind` does not list the sync audit's places.
-194. Every guest thread's stack (M383, tentative number; `docs/design/inspect-stacks.md`). What
-    is left:
-    - Only hvx writes the dump. The Mac and KVM engines refuse `DUMP` and need the command.
-      The KVM guest kernels of the fingerprint epoch 6 carry no BTF, and neither do the Mac's. So
-      each such kernel needs its layouts kept beside it.
-    - No release carries a symbol file of its guest kernel yet. For the proofs, the `System.map`
-      of the same nixpkgs build was put beside the kernel by hand.
+194. Every guest thread's stack (M383 and M398, tentative numbers;
+    `docs/design/inspect-stacks.md`). What is left:
+    - hvx and, since M398, KVM write the dump. The Mac engine refuses `DUMP` and needs the
+      command. Its kernels carry no BTF, so each needs its layouts kept beside it, as the KVM
+      kernels have them.
+    - No release carries a symbol file or a layouts file of its guest kernels yet. For the proofs
+      they were put beside the kernel by hand. The KVM files are made for the four kernels of the
+      fingerprint epoch 7 only. For `bzImage-kvm-containers-io` one line of the debug build's map
+      differs from the pinned build's. Which symbol was not traced; the kept map is the pinned
+      build's own.
+    - On KVM no thread of the services ran on a vCPU at the readings, so the running task of a
+      kernel without SMP was read in a unit test only.
     - A likely holder is a guess. It is a function that refers to the lock's global variable, or
       a stack slot with its address. A lock in a heap structure, taken through a pointer, is found
       only by the slot, and named by its address.
@@ -4810,7 +4821,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the image.
     - No stop comes at a fault or a signal of the guest. A stop of the lock-step protocol comes
       at the engine's cadence. So a crash, such as the benchmark's Typesense crash on KVM (case
-      C9), is not read before its process ends. KVM has no dump yet either.
+      C9), is not read before its process ends.
     - A frame's line is the innermost inlined function's (a `Lock` that the compiler inlined
       names the mutex's file); Go's inline tree and DWARF's inlined calls are not read.
     - A live session's stacks call costs one stop. A dump writes the guest's whole RAM, so a
@@ -6390,6 +6401,12 @@ build machine, before 2026-10-13.
   new candidates, not posted. A timer that runs while the clock goes back records a negative
   time. A power cut half a minute after a repository is created with a README leaves its branch
   broken, because Gitea runs Git without `core.fsync`. Nothing recorded moved
+- M398 (tentative number): `hydo inspect stacks` on the KVM engine. The engine answers `DUMP` with
+  hvx's file. `kernel-symbols.nix` makes each epoch-7 KVM kernel's `System.map`, and its layouts
+  as BTF from a build with debugging information, to keep beside the kernel. No kernel or guest
+  file changed. On GitHub's AMD and Intel hosts, with 1 and 2 vCPUs, the deadlock example gave hvx's
+  locks, holders and cycle, and `--check-run --every 10` kept every fingerprint. Nothing recorded
+  moved
 
 ## Where to look
 

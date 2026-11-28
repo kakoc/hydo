@@ -190,7 +190,8 @@ dropped yet.
 
 Use this when a service stopped and its log just stops: no error, no exit. hydo reads every
 guest thread's stack at the stop from the guest's memory and its registers. It does not run
-anything in the guest and does not change the run. It works on hvx today.
+anything in the guest and does not change the run. It works on hvx and on KVM; the Mac engine
+refuses it.
 
 ```sh
 hydo inspect start <run dir> --at end
@@ -223,6 +224,13 @@ for file and line (`debug = "line-tables-only"`). The guest kernel's symbols are
 `<kernel>.System.map` beside the guest kernel; `--kernel-map FILE` names another. No release
 ships that file yet. With a release's guest kernel, give `--kernel-map` the `System.map` of the
 same kernel build; without it, `hydo inspect stacks` stops and names the file it looked for.
+
+The KVM engine's guest kernels keep no type information of their own. So on KVM the reading also
+needs the kernel's structure layouts: the file `<kernel>.btf` beside the guest kernel, or the file
+that `--kernel-btf FILE` names. In a checkout, `SYMBOLS=1 PROCIO=1 sh hv/kvm/linux/build-kernel.sh`
+makes both files of `bzImage-kvm-io` with Nix. Add `SMP=1` for `--vcpus 2` and more, and
+`CONTAINERS=1` for `guest.kernel: containers`. No release ships them yet. A file of another
+kernel is refused with a message that says so.
 
 To check that reading changes nothing, replay the run with a read at one stop in every 25 and
 compare its fingerprint with the recorded one:

@@ -197,6 +197,7 @@ impl Req {
             Req::Advance { ms } => json!({"op": "advance", "ms": ms}),
             Req::Stacks(o) => json!({"op": "stacks", "pid": o.pid,
                 "kernel_threads": o.kernel_threads, "kernel_map": o.kernel_map,
+                "kernel_btf": o.kernel_btf,
                 "programs": o.programs.iter().map(|(g, h)| format!("{g}={h}")).collect::<Vec<_>>(),
                 "max_frames": o.max_frames}),
             Req::Status => json!({"op": "status"}),
@@ -260,6 +261,7 @@ impl Req {
                 pid: v.get("pid").and_then(Value::as_u64),
                 kernel_threads: v.get("kernel_threads").and_then(Value::as_bool) == Some(true),
                 kernel_map: s("kernel_map"),
+                kernel_btf: s("kernel_btf"),
                 programs: v
                     .get("programs")
                     .and_then(Value::as_array)
@@ -383,6 +385,12 @@ impl Req {
                 let pid = a.num("--pid")?;
                 let kernel_threads = a.flag("--kernel-threads");
                 let kernel_map = a.val("--kernel-map")?;
+                let kernel_btf = a
+                    .val("--kernel-btf")?
+                    .map(|f| match std::fs::canonicalize(&f) {
+                        Ok(x) => x.display().to_string(),
+                        Err(_) => f,
+                    });
                 let max_frames = a.num("--frames")?.unwrap_or(STACK_FRAMES).clamp(1, 256);
                 let mut programs = Vec::new();
                 while let Some(p) = a.val("--program")? {
@@ -402,6 +410,7 @@ impl Req {
                     pid,
                     kernel_threads,
                     kernel_map,
+                    kernel_btf,
                     programs,
                     max_frames,
                 })
@@ -1114,10 +1123,11 @@ second to a few seconds each):
   hydo inspect sockets <id> [--service S]
   hydo inspect advance <id> [--ms N]            let the guest run N ms further; later calls start there
   hydo inspect stacks  <id> [--pid P] [--kernel-threads] [--frames N] [--program GUEST=HOST]
-                       [--kernel-map FILE]       every guest thread's user and kernel stack, the
+                       [--kernel-map FILE] [--kernel-btf FILE]
+                                                 every guest thread's user and kernel stack, the
                                                  goroutines of Go programs, the locks they wait on
                                                  and the cycles of waits, read by the engine
-                                                 without a change of the run (hvx)
+                                                 without a change of the run (hvx and KVM)
   hydo inspect stacks  <id> --follow [--steps N] [--ms MS]
                                                  the stacks, then advance, N times (default 5)
   hydo inspect stacks  <run dir> --check-run [--every N]

@@ -686,6 +686,11 @@ schedule from a fresh boot give the same fingerprint (tested on the scripted vCP
 the fix described in "A run from S1 against a fresh boot", only when no interrupt was pending at
 the stop where the host took S1).
 
+`DUMP <path>` at a stop (Milestone 398, tentative number) writes every vCPU's registers
+(`KVM_GET_REGS`, `KVM_GET_SREGS`) and guest RAM to a file in hvx's format, for `hydo inspect
+stacks` (`docs/design/inspect-stacks.md`). It only reads the vCPUs and RAM: a replay with a dump
+at every tenth stop ended with the recorded fingerprint.
+
 ## Using it
 
 - `hydo run --backend kvm …`, `hydo repro --backend kvm …`, `hydo explore --backend kvm …`,
