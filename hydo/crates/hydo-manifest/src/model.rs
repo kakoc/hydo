@@ -2117,6 +2117,11 @@ pub struct BrowserExplore {
     /// drawn from the walk's seed; all after every action; a number is the share in percent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reload_check: Option<BrowserReloadCheck>,
+    /// Milestone 396: a second account, whose walk runs beside the first one's in a browser of
+    /// its own, its actions interleaved with the first one's by the walk's seed. It adds the checks
+    /// <name>.no_leak, <name>.changes_reach and <name>.no_lost_update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<BrowserSecond>,
 }
 
 /// `browser.explore.reload_check` (Milestone 396): true, false, all, a share in percent, or a
@@ -2151,6 +2156,28 @@ pub struct BrowserReloadSpec {
     pub ignore: Option<Vec<Text>>,
 }
 
+/// `browser.explore.second` (Milestone 396): the second account.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, expecting = "a mapping")]
+pub struct BrowserSecond {
+    /// The steps that make the second account or sign it in, as `setup`'s; they run in the
+    /// first step, after the first account's setup. [] for an app without accounts.
+    pub setup: Vec<BrowserSetupStep>,
+    /// Steps that sign the second account in again, as `sign_in`'s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<Vec<BrowserSetupStep>>,
+    /// The first account's steps that share an object with the second account, once, after both
+    /// made their accounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<Vec<BrowserSetupStep>>,
+    /// A regular expression over `<METHOD> <path>` of the writes that share the object of their
+    /// path with the second account (default a PUT, POST or PATCH whose path ends in share,
+    /// users, members, teams, collaborators, permissions or invites). An object made inside a
+    /// shared one is shared too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares: Option<Text>,
+}
+
 /// One entry of `browser.explore.drag` (Milestone 390): CSS selectors of what the walk can drag
 /// and of where it can drop it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -2179,7 +2206,14 @@ pub struct BrowserSetupStep {
     /// Fill the field of this label or placeholder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Text>,
-    /// What fill types.
+    /// Milestone 396: type into the field of this label or placeholder key by key, for a search
+    /// field that answers keys and not a fill.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<Text>,
+    /// Milestone 396: choose, in the list of this label, the option whose label is `with`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub select: Option<Text>,
+    /// What fill or type types, or the option that select chooses.
     #[serde(rename = "with", default, skip_serializing_if = "Option::is_none")]
     pub with: Option<Scalar>,
     /// Press this key, such as Enter.

@@ -3954,6 +3954,17 @@
               "type": "null"
             }
           ]
+        },
+        "second": {
+          "description": "Milestone 396: a second account, whose walk runs beside the first one's in a browser of\nits own, its actions interleaved with the first one's by the walk's seed. It adds the checks\n<name>.no_leak, <name>.changes_reach and <name>.no_lost_update.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BrowserSecond"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -4009,8 +4020,30 @@
             }
           ]
         },
+        "type": {
+          "description": "Milestone 396: type into the field of this label or placeholder key by key, for a search\nfield that answers keys and not a fill.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "select": {
+          "description": "Milestone 396: choose, in the list of this label, the option whose label is `with`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "with": {
-          "description": "What fill types.",
+          "description": "What fill or type types, or the option that select chooses.",
           "anyOf": [
             {
               "$ref": "#/$defs/Scalar"
@@ -4128,6 +4161,54 @@
         }
       },
       "additionalProperties": false
+    },
+    "BrowserSecond": {
+      "description": "`browser.explore.second` (Milestone 396): the second account.",
+      "type": "object",
+      "properties": {
+        "setup": {
+          "description": "The steps that make the second account or sign it in, as `setup`'s; they run in the\nfirst step, after the first account's setup. [] for an app without accounts.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BrowserSetupStep"
+          }
+        },
+        "sign_in": {
+          "description": "Steps that sign the second account in again, as `sign_in`'s.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/BrowserSetupStep"
+          }
+        },
+        "share": {
+          "description": "The first account's steps that share an object with the second account, once, after both\nmade their accounts.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/BrowserSetupStep"
+          }
+        },
+        "shares": {
+          "description": "A regular expression over `<METHOD> <path>` of the writes that share the object of their\npath with the second account (default a PUT, POST or PATCH whose path ends in share,\nusers, members, teams, collaborators, permissions or invites). An object made inside a\nshared one is shared too.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "setup"
+      ]
     },
     "BrowserWatch": {
       "description": "What hydo watches in the pages of `browser:` (Milestone 253). An empty list turns its\ninvariant off.",

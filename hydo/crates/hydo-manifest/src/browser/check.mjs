@@ -18,7 +18,7 @@
 //                    same name in the folder <ref>, pixel for pixel, and every reference has its
 //                    screenshot (Milestone 254, `screens: compare`). A screenshot that differs
 //                    gets <name>.diff.png beside it: the reference in grey, the changed pixels red
-//   reload           the walk's reload check of Milestone 396 (walkRule, below)
+//   reload, leak, reach, lost   the walk's checks of Milestone 396 (walkRule, below)
 //
 // A request fails when it is answered 500 or more, or gets no answer (the network failed, or the
 // page gave up waiting). A request cut off by the end of its test, or by the page going to
@@ -196,16 +196,22 @@ if (rule === 'tests') {
   finish(found, 'no page printed a watched text');
 } else if (rule === 'screens') {
   finish(...compareScreens(msArg));
-} else if (rule === 'reload') {
+} else if (rule === 'reload' || rule === 'leak' || rule === 'reach' || rule === 'lost') {
   finish(...walkRule(rule));
 } else {
   console.log(`check.mjs: unknown rule ${rule}`);
   process.exit(2);
 }
 
-// The walk's check of its pages (Milestone 396), from the walker's own events:
+// The checks of the walk's accounts and pages (Milestone 396), from the walker's own events:
 //   reload  after an action, a fresh load of the page shows what the walk's page showed
 //           (`reload_check`)
+//   leak    no page or read of one account names an object that only the other account made
+//           and did not share (`second`)
+//   reach   a text that one account saved on an object both accounts see shows in the other
+//           account's browser after a fresh load (`second`)
+//   lost    no write of one account stores, for a field, the value it read before the other
+//           account's acknowledged change of that field (`second`)
 function walkRule(r) {
   const of = events.filter((e) => e.kind === r);
   const at = (e) => (typeof e.k !== 'number' ? `the end of step ${e.step}` : e.k < 0 ? `the start of step ${e.step}` : `${e.step}.${e.k}`);
@@ -224,6 +230,38 @@ function walkRule(r) {
       );
     });
     return [found, `after each of the ${of.length} actions it checked, a fresh load of the page showed what the walk's page showed`];
+  }
+  if (r === 'leak') {
+    const judged = of.reduce((n, e) => n + (e.judged || 0), 0);
+    const found = of
+      .filter((e) => e.ok === false)
+      .map(
+        (e) =>
+          `${Acct(e.user)} saw the object ${e.object}, which only ${acct(e.owner || (e.user === 'a' ? 'b' : 'a'))} made and did not share: ` +
+          `${e.how}${e.url && !String(e.how).includes(e.url) ? `, on the page ${e.url}` : ''}, at ${at(e)}${during(e)}.`,
+      );
+    return [found, `no page or read of one account named an object that only the other account made and did not share (${judged} looks)`];
+  }
+  if (r === 'reach') {
+    const found = of
+      .filter((e) => e.ok === false)
+      .map(
+        (e) =>
+          `${Acct(e.user)} saved ${qt(e.value)} on ${e.object} (${e.write}) at ${at(e)}, and a fresh load of ${e.url} showed it there, ` +
+          `but not in the browser of ${acct(e.other)} within 5 s${during(e)}.`,
+      );
+    return [found, `each of the ${of.length} changes saved on an object that both accounts see showed in the other account's browser after a fresh load`];
+  }
+  if (r === 'lost') {
+    const found = of
+      .filter((e) => e.ok === false)
+      .map(
+        (e) =>
+          `${Acct(e.user)} wrote ${e.object} (${e.write}) after its action ${at(e)} with its field ${e.field} = ${qt(e.written)}, the value it had read before ` +
+          `${acct(e.other)} saved ${qt(e.lost)} there (${e.their}, after its action ${e.step}.${e.theirK}): the saved change is lost without a conflict` +
+          `${e.stored !== undefined ? `, and the server answers ${qt(e.stored)} to ${acct(e.other)} now` : ''}${during(e)}.`,
+      );
+    return [found, `no write of one account stored an older copy over a change of the other account (${of.length} writes of an object that the other account wrote before)`];
   }
   return [[], `${r}: not a rule of the walk`];
 }
