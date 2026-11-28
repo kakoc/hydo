@@ -1598,13 +1598,13 @@ mod tests {
         assert_eq!(rc, 1, "{said}");
         assert!(
             said.starts_with(
-                "The page / of the first account differed from a fresh load of it after the walk's action 1.3"
+                "After the walk's action 1.3, the page / of the first account showed \"Coffee mug $12.00 In cart\""
             ),
             "{said}"
         );
         assert!(
             said.contains(
-                "\"Coffee mug $12.00 In cart\", which a fresh load does not show (shown but not stored)"
+                "which a fresh load of it does not show (shown but not stored); the fresh load shows \"Coffee mug $12.00 Add to cart\""
             ),
             "{said}"
         );
@@ -1632,7 +1632,7 @@ mod tests {
         assert_eq!(rc, 1, "{said}");
         assert!(
             said.starts_with(
-                "The second account saw the object orders/o1, which only the first account made and did not share: its page /orders/o1"
+                "The second account saw orders/o1, which only the first account made and did not share: its page /orders/o1"
             ),
             "{said}"
         );
@@ -1645,7 +1645,7 @@ mod tests {
         assert_eq!(rc, 1, "{said}");
         assert!(
             said.contains(
-                "with its field due_date = \"2026-11-29T09:00:00Z\", the value it had read before the second account saved \"2026-11-29T08:00:00.000Z\" there"
+                "The change of due_date of tasks/1 to \"2026-11-29T08:00:00.000Z\" by the second account is lost: the first account wrote back \"2026-11-29T09:00:00Z\""
             ),
             "{said}"
         );
@@ -1695,7 +1695,7 @@ mod tests {
         .unwrap();
         assert_eq!(rc, 1, "{said}");
         assert!(
-            said.contains("2099-12-30 19:00 there against 2099-12-31 09:00"),
+            said.contains("deliver_on of POST /api/orders names 2099-12-30 19:00 in America/New_York and 2099-12-31 09:00 in Asia/Tokyo"),
             "{said}"
         );
     }

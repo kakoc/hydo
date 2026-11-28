@@ -223,13 +223,14 @@ function walkRule(r) {
   const more = (list, n) => (n > 1 ? ` (and ${n - 1} more)` : '');
   if (r === 'reload') {
     const bad = of.filter((e) => e.nlost || e.ngained);
+    // the first ~250 characters are the run's verdict: what differs comes first, the action last
     const found = bad.map((e) => {
-      const lost = e.nlost ? `it showed ${qt(e.lost[0])}${more(e.lost, e.nlost)}, which a fresh load does not show (shown but not stored)` : '';
-      const gained = e.ngained ? `a fresh load shows ${qt(e.gained[0])}${more(e.gained, e.ngained)}, which it did not show (stored but not shown)` : '';
-      return (
-        `The page ${e.url} of ${acct(e.user)} differed from a fresh load of it after the walk's action ${at(e)} (${e.what})${during(e)}: ` +
-        `${[lost, gained].filter(Boolean).join('; ')}.`
-      );
+      const gained = e.ngained ? `${qt(e.gained[0])}${more(e.gained, e.ngained)}, which the page did not show (stored but not shown)` : '';
+      const head = e.nlost
+        ? `After the walk's action ${at(e)}, the page ${e.url} of ${acct(e.user)} showed ${qt(e.lost[0])}${more(e.lost, e.nlost)}, ` +
+          `which a fresh load of it does not show (shown but not stored)${gained ? `; the fresh load shows ${gained}` : ''}`
+        : `After the walk's action ${at(e)}, a fresh load of the page ${e.url} of ${acct(e.user)} shows ${gained}`;
+      return `${head}. The action: ${e.what}${during(e)}.`;
     });
     return [found, `after each of the ${of.length} actions it checked, a fresh load of the page showed what the walk's page showed`];
   }
@@ -239,7 +240,7 @@ function walkRule(r) {
       .filter((e) => e.ok === false)
       .map(
         (e) =>
-          `${Acct(e.user)} saw the object ${e.object}, which only ${acct(e.owner || (e.user === 'a' ? 'b' : 'a'))} made and did not share: ` +
+          `${Acct(e.user)} saw ${e.object}, which only ${acct(e.owner || (e.user === 'a' ? 'b' : 'a'))} made and did not share: ` +
           `${e.how}${e.url && !String(e.how).includes(e.url) ? `, on the page ${e.url}` : ''}, at ${at(e)}${during(e)}.`,
       );
     return [found, `no page or read of one account named an object that only the other account made and did not share (${judged} looks)`];
@@ -249,8 +250,8 @@ function walkRule(r) {
       .filter((e) => e.ok === false)
       .map(
         (e) =>
-          `${Acct(e.user)} saved ${qt(e.value)} on ${e.object} (${e.write}) at ${at(e)}, and a fresh load of ${e.url} showed it there, ` +
-          `but not in the browser of ${acct(e.other)} within 5 s${during(e)}.`,
+          `The browser of ${acct(e.other)} did not show ${qt(e.value)} on ${e.url} within 5 s of a fresh load. ${Acct(e.user)} saved it on ${e.object} ` +
+          `(${e.write}) at ${at(e)}, and its own fresh load showed it${during(e)}.`,
       );
     return [found, `each of the ${of.length} changes saved on an object that both accounts see showed in the other account's browser after a fresh load`];
   }
@@ -259,9 +260,10 @@ function walkRule(r) {
       .filter((e) => e.ok === false)
       .map(
         (e) =>
-          `${Acct(e.user)} wrote ${e.object} (${e.write}) after its action ${at(e)} with its field ${e.field} = ${qt(e.written)}, the value it had read before ` +
-          `${acct(e.other)} saved ${qt(e.lost)} there (${e.their}, after its action ${e.step}.${e.theirK}): the saved change is lost without a conflict` +
-          `${e.stored !== undefined ? `, and the server answers ${qt(e.stored)} to ${acct(e.other)} now` : ''}${during(e)}.`,
+          `The change of ${e.field} of ${e.object} to ${qt(e.lost)} by ${acct(e.other)} is lost: ${acct(e.user)} wrote back ${qt(e.written)}, the value it had read ` +
+          `before that change, without a conflict` +
+          `${e.stored !== undefined ? `, and the server answers ${qt(e.stored)} to ${acct(e.other)} now` : ''}. ` +
+          `The writes: ${e.their} after the action ${e.step}.${e.theirK}, then ${e.write} after the action ${at(e)}${during(e)}.`,
       );
     return [found, `no write of one account stored an older copy over a change of the other account (${of.length} writes of an object that the other account wrote before)`];
   }
@@ -270,8 +272,8 @@ function walkRule(r) {
     .filter((e) => e.ok === false)
     .map(
       (e) =>
-        `The same walk saved ${e.field} of ${e.write} at ${at(e)} as ${qt(e.a.value)} in ${e.a.zone} and as ${qt(e.b.value)} in ${e.b.zone}: ` +
-        `${e.a.local} there against ${e.b.local}, where both browsers chose the same local time${during(e)}.`,
+        `${e.field} of ${e.write} names ${e.a.local} in ${e.a.zone} and ${e.b.local} in ${e.b.zone}, where both browsers chose the same local time: ` +
+        `the walk saved it as ${qt(e.a.value)} and as ${qt(e.b.value)} at ${at(e)}${during(e)}.`,
     );
   return [found, `every date and time that the walk saved in both zones named the same local time (${judged.length} fields compared, ${of.length - judged.length} left out)`];
 }
