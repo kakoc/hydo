@@ -69,10 +69,18 @@ pub const KNOWN_EXPLORE: &[&str] = &[
     "sign_in",
     "signed_out",
     "drag",
+    "reload_check",
 ];
 
 /// The keys of one `browser.explore.drag` entry (Milestone 390).
 pub const KNOWN_DRAG: &[&str] = &["items", "into"];
+
+/// The keys of `browser.explore.reload_check` as a mapping (Milestone 396).
+pub const KNOWN_RELOAD: &[&str] = &["share", "region", "ignore"];
+
+/// The share of a walk's actions after which `reload_check: true` loads the page again, in
+/// percent (Milestone 396).
+pub const RELOAD_SHARE: i64 = 25;
 
 /// The sign-in page's path when `browser.explore.signed_out` does not name it (Milestone 390): a
 /// regular expression, case-insensitive, over the page's path.
@@ -743,6 +751,18 @@ pub fn expand(m: &mut Value) -> R<()> {
             "cmd": check("tests"),
         }));
     }
+    // Milestone 396: the walk's own check of its pages, after the other page checks (it judges
+    // the walker's records, which the other checks do not need)
+    if let Some(x) = &explore {
+        let has = |k: &str| x.cfg.get(k).is_some_and(|v| !v.is_null());
+        if has("reload_check") {
+            invs.push(json!({
+                "id": format!("{name}.reload_same"),
+                "msg": "after an action of the walk, a fresh load of the page shows what the walk's page shows, and the links to the objects the walk made",
+                "cmd": check("reload"),
+            }));
+        }
+    }
     // Milestone 334: the pages show what the server acknowledged. After the other page checks: it
     // makes the record folder in a recovery boot, where they find none and judge nothing
     if read_back.is_some() {
@@ -1134,6 +1154,8 @@ fn explore_cfg(e: &Value, m: &Value) -> R<Explore> {
             }
         }
     }
+    // Milestone 396: the reload check
+    let reload = reload_cfg(get(e, "reload_check"))?;
     let mut cfg = json!({
         "start": start,
         "server": server,
@@ -1157,11 +1179,52 @@ fn explore_cfg(e: &Value, m: &Value) -> R<Explore> {
     if !drag.is_empty() {
         cfg["drag"] = json!(drag);
     }
+    // Milestone 396: only when given, as above
+    if !reload.is_null() {
+        cfg["reload_check"] = reload;
+    }
     Ok(Explore {
         cfg,
         steps,
         actions,
     })
+}
+
+/// `browser.explore.reload_check` (Milestone 396): `true` (a quarter of the actions, drawn),
+/// `all`, a share in percent (1 to 100), or a mapping {share:, region: <CSS selector of the region
+/// compared, default main>, ignore: [<CSS selectors left out>]}. Null when off.
+fn reload_cfg(v: Option<&Value>) -> R<Value> {
+    let wh = "browser.explore.reload_check";
+    let what = "true (after a quarter of the actions, drawn), all, a share of the actions in percent (1 to 100), or a mapping {share:, region: <CSS selector>, ignore: [<CSS selectors>]}";
+    let share = |x: &Value| -> R<i64> {
+        match x {
+            Value::Bool(true) => Ok(RELOAD_SHARE),
+            Value::String(s) if s == "all" => Ok(100),
+            Value::Number(_) => match x.as_i64() {
+                Some(n) if (1..=100).contains(&n) => Ok(n),
+                _ => Err(err(format!("{wh}: {what}"))),
+            },
+            _ => Err(err(format!("{wh}: {what}"))),
+        }
+    };
+    match v {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(Value::Null),
+        Some(Value::Object(_)) => {
+            let o = v.unwrap_or(&Value::Null);
+            crate::validate::unknown(o, KNOWN_RELOAD, wh)?;
+            let mut out = json!({"share": match get(o, "share") { None => RELOAD_SHARE, Some(x) => share(x)? }});
+            match get(o, "region") {
+                None => {}
+                Some(Value::String(s)) if !s.trim().is_empty() => out["region"] = json!(s),
+                Some(_) => return Err(err(format!("{wh}.region: a CSS selector of the part of the page that is compared, such as main or #content"))),
+            }
+            if get(o, "ignore").is_some() {
+                out["ignore"] = json!(strings(get(o, "ignore"), &format!("{wh}.ignore"), &[])?);
+            }
+            Ok(out)
+        }
+        Some(x) => Ok(json!({"share": share(x)?})),
+    }
 }
 
 /// The playwright-core package a build needs for `browser.explore` (none otherwise): its version,
@@ -1336,6 +1399,49 @@ mod tests {
             test,
         ];
         assert_eq!(check_mjs("busy", 10_000, &gone).unwrap().0, 0);
+    }
+
+    /// Milestone 396: check.mjs judges the reload check from the walker's events.
+    #[test]
+    fn the_walks_reload_check() {
+        let t = "walk step 1";
+        let test = json!({"t": 20_000, "kind": "test", "test": t, "status": "passed", "expected": "passed", "ms": 10_500});
+        let reload = |lost: &[&str], gained: &[&str]| {
+            json!({"t": 1, "kind": "reload", "test": t, "step": 1, "k": 3, "user": "a", "url": "/",
+                   "what": "click button \"Add Coffee mug to cart\"", "lost": lost, "gained": gained,
+                   "nlost": lost.len(), "ngained": gained.len()})
+        };
+        let Some((rc, said)) = check_mjs("reload", 0, &[reload(&[], &[]), test.clone()]) else {
+            eprintln!("no node on this machine: check.mjs not run");
+            return;
+        };
+        assert_eq!(rc, 0, "{said}");
+        assert!(said.contains("each of the 1 actions"), "{said}");
+        let (rc, said) = check_mjs(
+            "reload",
+            0,
+            &[
+                reload(
+                    &["Coffee mug $12.00 In cart"],
+                    &["Coffee mug $12.00 Add to cart"],
+                ),
+                test.clone(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(rc, 1, "{said}");
+        assert!(
+            said.starts_with(
+                "The page / of the first account differed from a fresh load of it after the walk's action 1.3"
+            ),
+            "{said}"
+        );
+        assert!(
+            said.contains(
+                "\"Coffee mug $12.00 In cart\", which a fresh load does not show (shown but not stored)"
+            ),
+            "{said}"
+        );
     }
 
     #[test]
@@ -1566,6 +1672,65 @@ mod tests {
             let e = walk(bad.clone()).unwrap_err().to_string();
             assert!(e.contains(says), "{bad}: {e}");
         }
+    }
+
+    /// The walker's configuration and the invariants' ids of a walk with these keys of
+    /// `explore:` (Milestone 396).
+    fn walk_396(x: Value) -> R<(Value, Vec<String>)> {
+        let mut m = json!({"name": "web", "network": "bridge",
+            "browser": {"explore": {"start": "http://localhost:3000/"}}});
+        for (k, v) in x.as_object().unwrap() {
+            m["browser"]["explore"][k] = v.clone();
+        }
+        expand(&mut m)?;
+        let cfg = serde_json::from_str(m["services"][0]["env"]["HYDO_WEB_WALK"].as_str().unwrap())
+            .unwrap();
+        let ids = m["invariants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect();
+        Ok((cfg, ids))
+    }
+
+    fn refused_396(cases: &[(Value, &str)]) {
+        for (bad, says) in cases {
+            let e = walk_396(bad.clone()).unwrap_err().to_string();
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+    }
+
+    /// Milestone 396: `reload_check` reaches the walker's configuration only when given, and adds
+    /// its check after the other page checks; a manifest without it keeps its invariants.
+    #[test]
+    fn explore_takes_a_reload_check() {
+        let (plain, plain_ids) = walk_396(json!({})).unwrap();
+        assert!(plain.get("reload_check").is_none());
+        assert!(!plain_ids.iter().any(|i| i.ends_with("reload_same")));
+        for (v, share) in [
+            (json!(true), 25),
+            (json!("all"), 100),
+            (json!(40), 40),
+            (json!({"share": "all", "region": "#app"}), 100),
+        ] {
+            let (cfg, ids) = walk_396(json!({ "reload_check": v })).unwrap();
+            assert_eq!(cfg["reload_check"]["share"], share, "{v}");
+            assert_eq!(ids.last().unwrap(), "browser.reload_same");
+        }
+        assert!(walk_396(json!({"reload_check": false}))
+            .unwrap()
+            .0
+            .get("reload_check")
+            .is_none());
+        refused_396(&[
+            (json!({"reload_check": 0}), "browser.explore.reload_check"),
+            (
+                json!({"reload_check": "some"}),
+                "browser.explore.reload_check",
+            ),
+            (json!({"reload_check": {"every": 2}}), "every"),
+        ]);
     }
 
     #[test]

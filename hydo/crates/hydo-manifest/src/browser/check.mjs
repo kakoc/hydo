@@ -18,6 +18,7 @@
 //                    same name in the folder <ref>, pixel for pixel, and every reference has its
 //                    screenshot (Milestone 254, `screens: compare`). A screenshot that differs
 //                    gets <name>.diff.png beside it: the reference in grey, the changed pixels red
+//   reload           the walk's reload check of Milestone 396 (walkRule, below)
 //
 // A request fails when it is answered 500 or more, or gets no answer (the network failed, or the
 // page gave up waiting). A request cut off by the end of its test, or by the page going to
@@ -195,9 +196,36 @@ if (rule === 'tests') {
   finish(found, 'no page printed a watched text');
 } else if (rule === 'screens') {
   finish(...compareScreens(msArg));
+} else if (rule === 'reload') {
+  finish(...walkRule(rule));
 } else {
   console.log(`check.mjs: unknown rule ${rule}`);
   process.exit(2);
+}
+
+// The walk's check of its pages (Milestone 396), from the walker's own events:
+//   reload  after an action, a fresh load of the page shows what the walk's page showed
+//           (`reload_check`)
+function walkRule(r) {
+  const of = events.filter((e) => e.kind === r);
+  const at = (e) => (typeof e.k !== 'number' ? `the end of step ${e.step}` : e.k < 0 ? `the start of step ${e.step}` : `${e.step}.${e.k}`);
+  const acct = (u) => (u === 'b' ? 'the second account' : 'the first account');
+  const Acct = (u) => (u === 'b' ? 'The second account' : 'The first account');
+  const qt = (x) => JSON.stringify(String(x));
+  const more = (list, n) => (n > 1 ? ` (and ${n - 1} more)` : '');
+  if (r === 'reload') {
+    const bad = of.filter((e) => e.nlost || e.ngained);
+    const found = bad.map((e) => {
+      const lost = e.nlost ? `it showed ${qt(e.lost[0])}${more(e.lost, e.nlost)}, which a fresh load does not show (shown but not stored)` : '';
+      const gained = e.ngained ? `a fresh load shows ${qt(e.gained[0])}${more(e.gained, e.ngained)}, which it did not show (stored but not shown)` : '';
+      return (
+        `The page ${e.url} of ${acct(e.user)} differed from a fresh load of it after the walk's action ${at(e)} (${e.what})${during(e)}: ` +
+        `${[lost, gained].filter(Boolean).join('; ')}.`
+      );
+    });
+    return [found, `after each of the ${of.length} actions it checked, a fresh load of the page showed what the walk's page showed`];
+  }
+  return [[], `${r}: not a rule of the walk`];
 }
 
 // The screenshots of the run against the references in `ref` (rule `screens`). Deterministic runs

@@ -60,14 +60,17 @@ const quiet = cfg.quiet_ms ?? 3000;
 const start = new URL(cfg.start || 'http://localhost:3000/');
 const within = cfg.within || '/';
 const avoid = (cfg.avoid || ['log ?out', 'sign ?out']).map((a) => new RegExp(a, 'i'));
-// Milestone 390: the steps that sign in again when a page of the walk is the sign-in page
-// (`sign_in`, on a path that `signed_out` matches), and the drags between lists (`drag`)
-const signIn = Array.isArray(cfg.sign_in) && cfg.sign_in.length ? cfg.sign_in : null;
+// Milestone 390: the sign-in page, on which an account's `sign_in` steps sign in again (the
+// accounts below), and the drags between lists (`drag`)
 const signedOut = new RegExp(cfg.signed_out || '(^|/)(login|log-in|signin|sign-in|sign_in)(/|$)', 'i');
 const drags = Array.isArray(cfg.drag) ? cfg.drag : [];
 // Milestone 390: a schedule with a reaction to the walk (A=walk.action..., A=walk.write_acked...)
 // gets the walk's records on the console as they happen; every other run prints what it printed
 const reacting = /(^|\s)A=walk\./.test(guest);
+// Milestone 396: the reload check (`reload_check`: the share of actions, in percent, after which
+// a fresh load of the page must show what the walk's page shows). A walk without it runs as
+// before.
+const reloadCfg = cfg.reload_check || null;
 const title = readingBack ? 'read back' : `walk step ${step}`;
 globalThis.__hydoWalkTest = title; // the stub @playwright/test hands it to hook.cjs
 const own = path.join(dir, 'walk');
@@ -126,6 +129,34 @@ class Stream {
 }
 const WALK_SALT = 0x5741_4c4b_c0ff_ee58n;
 const streamOf = (k) => mix(walk.seed ^ WALK_SALT ^ mix((BigInt(step) << 20n) | BigInt(k)));
+// Milestone 396: whether the reload check follows the k-th action of a step, from a stream of its
+// own, so that leaving one action out (x<step>.<k>) does not change it for the others
+const RELOAD_SALT = 0x7265_6c6f_6164_0396n;
+const drawOf = (salt, k) => mix(walk.seed ^ salt ^ mix((BigInt(step) << 20n) | BigInt(k)));
+
+// ------------------------------------------------------------------ the account (Milestone 396)
+// The walk's browser: its context (cookies, storage), its saved session between steps
+// (walk/state.json), its sign-in steps and its counts of the families it acted on. `who` is the
+// account that acts now.
+function account(id, c) {
+  return {
+    id,
+    label: id === 'a' ? 'the first account' : 'the second account',
+    setup: c.setup || [],
+    signIn: Array.isArray(c.sign_in) && c.sign_in.length ? c.sign_in : null,
+    zone: { locale: 'en-US', timezoneId: 'UTC' },
+    statePath: path.join(path.join(dir, 'walk'), id === 'a' ? 'state.json' : 'state-b.json'),
+    uses: {},
+    before: null,
+    signIns: 0,
+    slot: -1,
+    page: null,
+    context: null,
+  };
+}
+const accounts = [account('a', cfg)];
+let who = accounts[0];
+const userOf = () => accounts[0];
 
 // ------------------------------------------------------------------ records
 const log = (line) => process.stdout.write(`hydo-web: ${line}\n`);
@@ -165,7 +196,8 @@ function indexLine(file, why, extra = {}) {
 const FILM = path.join(shots, 'film.jsonl');
 const EVENTS = path.join(dir, 'events.jsonl');
 let eventsRead = 0;
-let cdp = null;
+// a DevTools session per page (Milestone 396: the reload check opens a second page)
+const cdps = new WeakMap();
 const shortPath = (u) => {
   try {
     const x = new URL(u);
@@ -215,7 +247,8 @@ async function frame(page, k, what, extra = {}) {
   let file;
   for (let i = 0; i < 2 && !file; i++) {
     try {
-      cdp ??= await page.context().newCDPSession(page);
+      if (!cdps.has(page)) cdps.set(page, await page.context().newCDPSession(page));
+      const cdp = cdps.get(page);
       const m = await cdp.send('Page.getLayoutMetrics');
       const v = m.cssVisualViewport || m.visualViewport;
       const r = await cdp.send('Page.captureScreenshot', {
@@ -228,7 +261,7 @@ async function frame(page, k, what, extra = {}) {
       file = name;
       extra = { ...extra, bytes: jpeg.length };
     } catch {
-      cdp = null; // a new document in another process: a new session, once
+      cdps.delete(page); // a new document in another process: a new session, once
     }
   }
   const line = { step: readingBack ? null : step, k, file, what, url: shortPath(page.url()), t: Date.now(), notes: newNotes(), ...extra };
@@ -237,6 +270,7 @@ async function frame(page, k, what, extra = {}) {
 
 // The walk as Playwright code, for repro.spec.ts: each step's lines in walk/repro-<step>.json.
 const code = [];
+const emit = (...lines) => code.push(...lines);
 const q = (s) => JSON.stringify(s);
 const locate = (page, c) => (c.name ? page.getByRole(c.role, { name: c.name, exact: true }).nth(c.m) : page.getByRole(c.role).nth(c.j));
 function locatorCode(c) {
@@ -382,7 +416,7 @@ const family = (c) => `${c.role}\u0000${c.key.replace(/\d+/g, '#')}`;
 // step to step; once two walks parted, their counts parted, and so did every later choice of the
 // walk. Since Milestone 267 each step starts with none, so a step that starts on the same page
 // makes the same choices.
-const uses = {};
+// (the counts are each account's own, `who.uses`, since Milestone 396)
 
 // Three times in four the walk prefers the families it used least in the step, so that it
 // reaches new pages instead of pressing the first button again; the fourth time any family may
@@ -396,8 +430,8 @@ const TRIES = 4;
 async function choose(list, r, s, ok) {
   let pool = list;
   if (r.below(4) > 0) {
-    const least = Math.min(...list.map((c) => uses[family(c)] || 0));
-    pool = list.filter((c) => (uses[family(c)] || 0) === least);
+    const least = Math.min(...list.map((c) => who.uses[family(c)] || 0));
+    pool = list.filter((c) => (who.uses[family(c)] || 0) === least);
   }
   const fams = [...new Set(pool.map(family))]
     .map((f) => [mix(s ^ fnv(f)), f])
@@ -419,7 +453,7 @@ async function choose(list, r, s, ok) {
     if (chosen || !ok || tries >= TRIES) break;
   }
   const c = ok ? chosen : first;
-  if (c) uses[family(c)] = (uses[family(c)] || 0) + 1;
+  if (c) who.uses[family(c)] = (who.uses[family(c)] || 0) + 1;
   return c;
 }
 
@@ -453,12 +487,11 @@ function pick(list, s) {
 // page alone. A front of the controls new on the whole page was tried and left out: it depends
 // on two pages, and without its clock step Memos's seed 46 then took 38 of 72 actions otherwise.
 const sig = (c) => `${c.role}\u0000${c.key}`;
-// the controls of the snapshot before, in this step
-let before = null;
+// the controls of the snapshot before, in this step (each account's own, `who.before`)
 function front(all) {
   const top = Math.max(0, ...all.flatMap((c) => c.over));
   if (top === 0) return [];
-  const fresh = before ? all.filter((c) => !before.has(sig(c))) : [];
+  const fresh = who.before ? all.filter((c) => !who.before.has(sig(c))) : [];
   const inside = all.filter((c) => c.over.includes(top));
   const newer = inside.filter((c) => fresh.includes(c));
   return newer.length && newer.length < inside.length ? newer : inside;
@@ -614,7 +647,7 @@ async function act(page, k) {
   }
   const seen = controls(snap).filter(allowed);
   const ahead = front(seen);
-  before = new Set(seen.map(sig));
+  who.before = new Set(seen.map(sig));
   const ks = r.next();
   // seven times in eight the action stays in the overlay, when it has a control to act on (an
   // action elsewhere closes it); the draw comes from the action's own stream. There the walk does
@@ -1022,7 +1055,6 @@ async function replay(page, a) {
 // matches, at a step's start or after an action, runs those steps, at most three times a step.
 // A sign-in is part of the walk: it takes no action's place, and a recording replay signs in
 // where its page asks.
-let signIns = 0;
 // whether the page is the sign-in page. An app that finds its session ended sends a page that
 // just opened there after its first requests, so on a page that just opened the requests end
 // first (at most 3 s); after an action the wait after it (settle_ms) has passed.
@@ -1035,21 +1067,21 @@ async function askedToSignIn(page, opened) {
   }
 }
 async function signInAgain(page, at) {
-  if (!signIn || signIns >= 3) return;
+  if (!who.signIn || who.signIns >= 3) return;
   if (!(await askedToSignIn(page, at === 'start'))) return;
   const p = new URL(page.url()).pathname;
-  signIns++;
+  who.signIns++;
   const where = typeof at === 'number' ? `after ${step}.${at}` : `at the start of step ${step}`;
-  code.push(`// hydo signed in again here (${where}): the page ${p} asked for it`);
+  emit(`// hydo signed in again here (${where}): the page ${p} asked for it`);
   let what;
   try {
-    await setup(page, signIn);
+    await setup(page, who.signIn);
     what = `sign in again: the page ${p} asked for it ${where}`;
   } catch (e) {
     what = `sign in again: the page ${p} asked for it ${where}; not done (${String((e && e.message) || e).split('\n')[0].slice(0, 120)})`;
   }
   log(`walk ${step}: ${what}`);
-  await frame(page, `sign-in-${signIns}`, what);
+  await frame(page, `sign-in-${who.signIns}`, what);
 }
 
 // ------------------------------------------------------------------ setup steps (sign in)
@@ -1059,29 +1091,29 @@ async function setup(page, steps = cfg.setup || []) {
   for (const s of steps) {
     if (s.open !== undefined) {
       await page.goto(new URL(s.open, start).href, { timeout: 30000 });
-      code.push(`await page.goto(${q(s.open)});`);
+      emit(`await page.goto(${q(s.open)});`);
     } else if (s.click !== undefined) {
       const loc = s.role
         ? page.getByRole(s.role, { name: s.click, exact: true })
         : page.getByRole('button', { name: s.click, exact: true }).or(page.getByRole('link', { name: s.click, exact: true }));
       await loc.first().click({ timeout: 10000 });
-      code.push(
+      emit(
         s.role
           ? `await page.getByRole(${q(s.role)}, { name: ${q(s.click)}, exact: true }).first().click();`
           : `await page.getByRole('button', { name: ${q(s.click)}, exact: true }).or(page.getByRole('link', { name: ${q(s.click)}, exact: true })).first().click();`,
       );
     } else if (s.fill !== undefined) {
       await page.getByLabel(s.fill, { exact: true }).or(page.getByPlaceholder(s.fill, { exact: true })).first().fill(String(s.with ?? ''), { timeout: 10000 });
-      code.push(`await page.getByLabel(${q(s.fill)}, { exact: true }).or(page.getByPlaceholder(${q(s.fill)}, { exact: true })).first().fill(${q(String(s.with ?? ''))});`);
+      emit(`await page.getByLabel(${q(s.fill)}, { exact: true }).or(page.getByPlaceholder(${q(s.fill)}, { exact: true })).first().fill(${q(String(s.with ?? ''))});`);
     } else if (s.press !== undefined) {
       await page.keyboard.press(s.press);
-      code.push(`await page.keyboard.press(${q(s.press)});`);
+      emit(`await page.keyboard.press(${q(s.press)});`);
     } else if (s.see !== undefined) {
       await page.getByText(s.see).first().waitFor({ timeout: 15000 });
-      code.push(`await page.getByText(${q(s.see)}).first().waitFor();`);
+      emit(`await page.getByText(${q(s.see)}).first().waitFor();`);
     } else if (s.wait !== undefined) {
       await page.waitForTimeout(Number(s.wait));
-      code.push(`await page.waitForTimeout(${Number(s.wait)});`);
+      emit(`await page.waitForTimeout(${Number(s.wait)});`);
     }
   }
 }
@@ -1160,6 +1192,252 @@ function reproSpec(steps) {
   return out.join('\n') + '\n';
 }
 
+// ------------------------------------------------------------------ what the walk made (Milestone 396)
+// walk/users.json keeps, from step to step, the objects that a write of the walk returned an id
+// of, the objects of its path (`projects/1` of `POST /api/v2/projects/1/tasks/bulk`), and the guest
+// clock's span of the walk. The reload check looks for the links to them.
+const USERS = path.join(own, 'users.json');
+const book = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(USERS, 'utf8'));
+  } catch {
+    return { owner: {}, parents: {}, made: {}, shared: [], shared_done: false, t_min: 0, t_max: 0 };
+  }
+})();
+const clockSeen = () => {
+  const now = Date.now();
+  book.t_min = book.t_min ? Math.min(book.t_min, now) : now;
+  book.t_max = Math.max(book.t_max || 0, now);
+};
+clockSeen();
+// the `<kind>/<id>` pairs of a path, in order (`/api/v2/projects/1/tasks/bulk`: projects/1)
+function pairsOf(p) {
+  const seg = p.split('/').filter(Boolean);
+  const out = [];
+  for (let i = 0; i + 1 < seg.length; i++) {
+    if (/^[a-z][a-z_-]*$/i.test(seg[i]) && !/^(api|v\d+)$/i.test(seg[i]) && /^(\d+|(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,})$/.test(seg[i + 1])) {
+      out.push(`${seg[i]}/${seg[i + 1]}`);
+    }
+  }
+  return out;
+}
+// The objects of a write's answer, and inside which objects of its path (Milestone 396): the
+// reload check looks for the links to them.
+function madeBy(u, method, p, raw, ids) {
+  const pairs = pairsOf(p);
+  if (method !== 'DELETE') {
+    const kind = kindOf(p);
+    // the objects it is inside: those of its path, and those that a field `<word>_id` or
+    // `parent_<word>_id` of the answer names (Vikunja's project inside a shared project:
+    // POST /api/v2/projects answers {"parent_project_id": 1})
+    const holder = (o) => {
+      const out = [];
+      for (const [f, x] of Object.entries(scalars(o))) {
+        const m = /^(?:parent_)?([a-z]+)_id$/.exec(f);
+        if (m && (typeof x === 'number' ? x > 0 : typeof x === 'string' && /^[A-Za-z0-9_-]+$/.test(x))) out.push(`${m[1]}s/${x}`);
+      }
+      return out;
+    };
+    const answer = jsonOf(raw);
+    const listed = Array.isArray(answer) ? answer : answer && typeof answer === 'object' && answer.id === undefined ? Object.values(answer).flatMap((f) => (Array.isArray(f) ? f : [f])) : [answer];
+    for (const id of ids) {
+      const key = `${kind}/${id}`;
+      if (pairs.includes(key) || book.owner[key]) continue;
+      const obj = listed.find((o) => o && typeof o === 'object' && String(o.id) === id);
+      book.owner[key] = u.id;
+      book.parents[key] = [...new Set([...pairs, ...holder(obj)])].filter((x) => x !== key);
+      book.made[key] = `${method} ${p}`;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ the reload check (Milestone 396)
+// After an action (`reload_check`: a drawn share of them, or all), a second page of the same
+// account loads the page's address again, and the texts of the two pages' main regions are
+// compared, with the links to the objects the walk made. A text that the walk's page shows and a
+// fresh load does not is a value shown but not stored (an optimistic change that the server
+// refused, a value the page kept); a text that the fresh load shows and the walk's page did not
+// is a value stored but not shown (a stale page). Overlays, toasts, busy elements, form fields
+// and `reload_check.ignore` are left out; times, generated ids and badges are blanked. A
+// difference counts when it is still there 2 s later in both pages.
+const reloadShare = reloadCfg ? Number(reloadCfg.share ?? 25) : 0;
+const reloadWants = (k) => reloadShare >= 100 || (reloadShare > 0 && Number(drawOf(RELOAD_SALT, k) % 100n) < reloadShare);
+const LEFT_OUT_OF_PAGES = [
+  '[role=dialog]',
+  '[role=alertdialog]',
+  '[role=menu]',
+  '[role=listbox]',
+  '[role=tooltip]',
+  '[role=status]',
+  '[role=alert]',
+  '[aria-live]',
+  'dialog',
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable]:not([contenteditable=false])',
+  'script',
+  'style',
+  'noscript',
+  '[aria-hidden=true]',
+  ...(watch.alert || []),
+  ...(watch.busy || []),
+  ...((reloadCfg && reloadCfg.ignore) || []),
+];
+async function pageLines(page) {
+  try {
+    return await page.evaluate(
+      ({ region, out }) => {
+        const root = (region && document.querySelector(region)) || document.querySelector('main, [role=main]') || document.body;
+        if (!root) return { lines: [], links: [] };
+        const skip = (el) => {
+          for (const s of out) {
+            try {
+              if (el.closest(s)) return true;
+            } catch {
+              /* a selector this browser does not take */
+            }
+          }
+          return false;
+        };
+        const seen = (el) => (el.checkVisibility ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : !!el.getClientRects().length);
+        const blocks = new Map();
+        const order = [];
+        const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+          const text = n.nodeValue.replace(/\s+/g, ' ').trim();
+          const el = n.parentElement;
+          if (!text || !el || skip(el) || !seen(el)) continue;
+          let b = el;
+          while (b !== root && /^(inline|contents)/.test(getComputedStyle(b).display)) b = b.parentElement;
+          if (!blocks.has(b)) {
+            blocks.set(b, []);
+            order.push(b);
+          }
+          blocks.get(b).push(text);
+        }
+        const links = [...root.querySelectorAll('a[href]')]
+          .filter((a) => !skip(a) && seen(a))
+          .map((a) => {
+            try {
+              return new URL(a.href).pathname;
+            } catch {
+              return '';
+            }
+          })
+          .filter(Boolean);
+        return { lines: order.map((b) => blocks.get(b).join(' ').slice(0, 200)), links };
+      },
+      { region: (reloadCfg && reloadCfg.region) || '', out: LEFT_OUT_OF_PAGES },
+    );
+  } catch {
+    return null;
+  }
+}
+// a line as the comparison sees it: times as <time>, generated ids as <id>, badges as <count>
+function plainLine(l) {
+  let x = timeless(l)
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<id>')
+    .replace(/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{10,}\b/g, '<id>')
+    .replace(/\b\d{5,}\b/g, '<n>')
+    .replace(/\((\d+)\)/g, '(<count>)');
+  if (/^\d+\+?$/.test(x.trim())) x = '<count>';
+  return x;
+}
+function lineBag(seen, mine) {
+  const bag = new Map();
+  for (const l of seen.lines) {
+    const x = plainLine(l);
+    bag.set(x, (bag.get(x) || 0) + 1);
+  }
+  // the links to the objects the walk made: `the link to tasks/7`
+  for (const key of mine) {
+    const [kind, id] = key.split('/');
+    if (seen.links.some((p) => new RegExp(`/${esc(kind)}/${esc(id)}(/|$)`).test(p))) bag.set(`the link to ${key}`, 1);
+  }
+  return bag;
+}
+const less = (a, b) => [...a].filter(([x, n]) => n > (b.get(x) || 0)).map(([x]) => x);
+async function settled(page, ms) {
+  await page.waitForLoadState('networkidle', { timeout: ms }).catch(() => {});
+}
+async function reloadCheck(u, k, what) {
+  const page = u.page;
+  let url;
+  try {
+    url = new URL(page.url());
+  } catch {
+    return;
+  }
+  if (!/^https?:$/.test(url.protocol) || signedOut.test(url.pathname)) return;
+  await settled(page, 5000);
+  const mine = Object.keys(book.owner).filter((x) => book.owner[x] === u.id);
+  const b1 = await pageLines(page);
+  if (!b1) return;
+  let fresh;
+  let lost = [];
+  let gained = [];
+  try {
+    fresh = await u.context.newPage();
+    await fresh.goto(url.href, { timeout: 30000 });
+    await settled(fresh, 10000);
+    await fresh.waitForTimeout(settle);
+    const f1 = await pageLines(fresh);
+    if (!f1) throw new Error('the fresh page went away');
+    const [bb, fb] = [lineBag(b1, mine), lineBag(f1, mine)];
+    lost = less(bb, fb);
+    gained = less(fb, bb);
+    if (lost.length || gained.length) {
+      await page.waitForTimeout(2000);
+      const b2 = await pageLines(page);
+      const f2 = await pageLines(fresh);
+      if (b2 && f2) {
+        const [bb2, fb2] = [lineBag(b2, mine), lineBag(f2, mine)];
+        const l2 = new Set(less(bb2, fb2));
+        const g2 = new Set(less(fb2, bb2));
+        lost = lost.filter((x) => l2.has(x));
+        gained = gained.filter((x) => g2.has(x));
+      }
+    }
+  } catch (e) {
+    log(`walk ${step}.${k}: the reload check could not load ${shortPath(url.href)} again: ${String((e && e.message) || e).split('\n')[0].slice(0, 120)}`);
+    await fresh?.close().catch(() => {});
+    return;
+  }
+  await fresh.close().catch(() => {});
+  event({ kind: 'reload', test: title, step, k, user: u.id, url: shortPath(url.href), what, lost: lost.slice(0, 10), gained: gained.slice(0, 10), nlost: lost.length, ngained: gained.length });
+  if (lost.length || gained.length) log(`walk ${step}.${k}: the reload check: ${lost.length} texts not shown again, ${gained.length} shown only after the reload`);
+}
+
+const scalars = (o) => {
+  const out = {};
+  if (o && typeof o === 'object' && !Array.isArray(o)) for (const [f, x] of Object.entries(o)) if (x === null || typeof x !== 'object') out[f] = x;
+  return out;
+};
+// a body as an object: JSON, and a JSON Patch (RFC 6902, Vikunja's PATCH) as the object its add
+// and replace operations write
+const jsonOf = (s) => {
+  let v;
+  try {
+    v = JSON.parse(s);
+  } catch {
+    return undefined;
+  }
+  if (Array.isArray(v) && v.length && v.every((o) => o && typeof o === 'object' && typeof o.op === 'string' && typeof o.path === 'string')) {
+    const out = {};
+    for (const o of v) {
+      if (o.op !== 'add' && o.op !== 'replace') continue;
+      const keys = o.path.split('/').slice(1).map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'));
+      let at = out;
+      keys.forEach((k, i) => {
+        if (i === keys.length - 1) at[k] = o.value;
+        else at = at[k] && typeof at[k] === 'object' ? at[k] : (at[k] = {});
+      });
+    }
+    return out;
+  }
+  return v;
+};
 // ------------------------------------------------------------------ one step of the walk
 // explore.server: the app's web server, started in this service for the step (as Playwright's
 // webServer), and stopped at the step's end
@@ -1179,66 +1457,38 @@ async function startServer() {
   return child;
 }
 
-async function main() {
-  const t0 = Date.now();
-  const server = await startServer();
-  const statePath = path.join(own, 'state.json');
-  let state = null;
+// What the server acknowledged: every write, answered 2xx. A write is a request under
+// watch.requests whose path matches watch.failures_of, or without that key every request that
+// is not a GET. Each goes to walk/acks.jsonl with the printable text of the request and the
+// answer. $HYDO_ACKED gets one word per resource name in them, `<the path's last part>:<name>`
+// (such as CreateMemo:memos/T5k4x8o5), or the path's last part alone: the file is a list of
+// words, and a power cut keeps it for the recovery boot. A project's own checks read them.
+// Since Milestone 273 each write also adds `<METHOD>:<path>=<id>` for every id of the objects
+// that a JSON answer returns (its own `id`, and the `id` of each object in a field or a list of
+// it), or `<METHOD>:<path>` without one: a REST API names a new object by a number, as Vikunja's
+// `POST /api/v2/projects/1/tasks/bulk` answers {"tasks":[{"id":6,...}]}. watch.failures_of
+// matches the path or `<METHOD> <path>` (an API whose reads and writes share a path).
+const writesRe = watch.failures_of ? new RegExp(watch.failures_of) : null;
+const isWrite = (method, p) => (writesRe ? writesRe.test(p) || writesRe.test(`${method} ${p}`) : method !== 'GET');
+function idsOf(text) {
+  let v;
   try {
-    state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    v = JSON.parse(text);
   } catch {
-    state = null;
+    return [];
   }
-  const browser = await chromium.launch({ headless: true });
-  const opts = { viewport: { width: 1280, height: 720 }, locale: 'en-US', timezoneId: 'UTC' };
-  if (state && state.storage) opts.storageState = state.storage;
-  // the controller copies these files out through the agent, about 1.5 KB per call, after the
-  // verdict: with rec, a video of the last step that takes an action, where a walk's failure
-  // shows most often (Milestone 264: a shrunk walk leaves the steps after its failure without
-  // actions). Since Milestone 334 every step records a trace (DOM snapshots, no screenshots),
-  // which the controller copies only when the run fails; with rec the recorded step's trace is
-  // copied always, as before.
-  const nsteps = cfg.steps || 1;
-  const acts = (s) => Array.from({ length: actions }, (_, k) => k).some((k) => !walk.skip.has(`${s}.${k}`));
-  let lastActive = nsteps - 1;
-  while (lastActive > 0 && !acts(lastActive)) lastActive--;
-  // rec<s> names the step to record (Milestone 267: the step whose failure the replay shows)
-  const recording = walk.rec && step === (walk.recStep ?? lastActive);
-  if (recording) opts.recordVideo = { dir: path.join(own, 'video'), size: { width: 640, height: 360 } };
-  const context = await browser.newContext(opts);
-  await context.tracing.start({ screenshots: false, snapshots: true, title });
-  eventsSoFar();
-  // What the server acknowledged: every write, answered 2xx. A write is a request under
-  // watch.requests whose path matches watch.failures_of, or without that key every request that
-  // is not a GET. Each goes to walk/acks.jsonl with the printable text of the request and the
-  // answer. $HYDO_ACKED gets one word per resource name in them, `<the path's last part>:<name>`
-  // (such as CreateMemo:memos/T5k4x8o5), or the path's last part alone: the file is a list of
-  // words, and a power cut keeps it for the recovery boot. A project's own checks read them.
-  // Since Milestone 273 each write also adds `<METHOD>:<path>=<id>` for every id of the objects
-  // that a JSON answer returns (its own `id`, and the `id` of each object in a field or a list of
-  // it), or `<METHOD>:<path>` without one: a REST API names a new object by a number, as Vikunja's
-  // `POST /api/v2/projects/1/tasks/bulk` answers {"tasks":[{"id":6,...}]}. watch.failures_of
-  // matches the path or `<METHOD> <path>` (an API whose reads and writes share a path).
-  const writes = watch.failures_of ? new RegExp(watch.failures_of) : null;
-  const isWrite = (method, p) => (writes ? writes.test(p) || writes.test(`${method} ${p}`) : method !== 'GET');
-  const idsOf = (text) => {
-    let v;
-    try {
-      v = JSON.parse(text);
-    } catch {
-      return [];
-    }
-    const out = [];
-    const take = (o) => {
-      if (o && typeof o === 'object' && !Array.isArray(o) && (typeof o.id === 'number' || (typeof o.id === 'string' && /^[A-Za-z0-9_-]+$/.test(o.id)))) out.push(String(o.id));
-    };
-    if (Array.isArray(v)) v.forEach(take);
-    else if (v && typeof v === 'object') {
-      take(v);
-      if (out.length === 0) for (const f of Object.values(v)) Array.isArray(f) ? f.forEach(take) : take(f);
-    }
-    return [...new Set(out)].slice(0, 20);
+  const out = [];
+  const take = (o) => {
+    if (o && typeof o === 'object' && !Array.isArray(o) && (typeof o.id === 'number' || (typeof o.id === 'string' && /^[A-Za-z0-9_-]+$/.test(o.id)))) out.push(String(o.id));
   };
+  if (Array.isArray(v)) v.forEach(take);
+  else if (v && typeof v === 'object') {
+    take(v);
+    if (out.length === 0) for (const f of Object.values(v)) Array.isArray(f) ? f.forEach(take) : take(f);
+  }
+  return [...new Set(out)].slice(0, 20);
+}
+function watchAcks(context, u) {
   context.on('response', async (res) => {
     const req = res.request();
     const t = req.resourceType();
@@ -1268,8 +1518,17 @@ async function main() {
     }
     const sent = printable(req.postDataBuffer());
     const names = [...new Set(`${sent} ${answer}`.match(/\b[a-z][a-z0-9_-]*\/[A-Za-z0-9_-]{6,}\b/g) || [])].slice(0, 6);
-    fs.appendFileSync(path.join(own, 'acks.jsonl'), JSON.stringify({ t: Date.now(), step, method: req.method(), path: p, status: res.status(), names, ids, sent, answer }) + '\n');
+    fs.appendFileSync(path.join(own, 'acks.jsonl'), JSON.stringify({ t: Date.now(), step, ...(u.id === 'a' ? {} : { user: u.id }), method: req.method(), path: p, status: res.status(), names, ids, sent, answer }) + '\n');
     record('walk.write_acked', 'the server answered a write of the walk', { step, method: req.method(), path: p });
+    if (reloadCfg) {
+      let raw = '';
+      try {
+        raw = (await res.body()).toString('utf8');
+      } catch {
+        raw = '';
+      }
+      madeBy(u, req.method(), p, raw, ids);
+    }
     if (ackedFile) {
       try {
         const last = p.split('/').filter(Boolean).pop() || p;
@@ -1282,69 +1541,132 @@ async function main() {
       }
     }
   });
-  const page = await context.newPage();
-  let status = 'passed';
+}
+
+// One account's browser for the step: its context (with its saved session and, with
+// rec, the video), its page, and the setup or the page where its last step ended.
+async function openAccount(browser, u, recording) {
+  let state = null;
+  try {
+    state = JSON.parse(fs.readFileSync(u.statePath, 'utf8'));
+  } catch {
+    state = null;
+  }
+  u.state = state;
+  const opts = { viewport: { width: 1280, height: 720 }, ...u.zone };
+  if (state && state.storage) opts.storageState = state.storage;
+  if (recording && u.id === 'a') opts.recordVideo = { dir: path.join(own, 'video'), size: { width: 640, height: 360 } };
+  u.context = await browser.newContext(opts);
+  await u.context.tracing.start({ screenshots: false, snapshots: true, title: u.id === 'a' ? title : `${title} (${u.label})` });
+  watchAcks(u.context, u);
+  u.page = await u.context.newPage();
+  u.signedIn = false;
+}
+async function openPage(u) {
+  who = u;
+  const page = u.page;
+  const state = u.state;
   let error = '';
   try {
     if (!state || !state.signedIn) {
-      if ((cfg.setup || []).length) log(`walk ${step}: setup (${cfg.setup.length} steps)`);
-      if (!(cfg.setup || []).some((s) => s.open !== undefined)) {
+      if (u.setup.length) log(`walk ${step}: ${u.id === 'a' ? '' : `(${u.label}) `}setup (${u.setup.length} steps)`);
+      if (!u.setup.some((s) => s.open !== undefined)) {
         await page.goto(start.href, { timeout: 30000 });
-        code.push(`await page.goto(${q(start.pathname + start.search)});`);
+        emit(`await page.goto(${q(start.pathname + start.search)});`);
       }
-      await setup(page);
+      await setup(page, u.setup);
+      u.didSetup = true;
     } else {
       await page.goto(state.url, { timeout: 30000 });
-      code.push(`await page.goto(${q(new URL(state.url).pathname + new URL(state.url).search)});`);
+      emit(`await page.goto(${q(new URL(state.url).pathname + new URL(state.url).search)});`);
     }
+    u.signedIn = true;
   } catch (e) {
-    status = 'failed';
     error = `the walk could not open its page: ${String(e.message || e).split('\n')[0].slice(0, 200)}`;
-    log(`walk ${step}: ${error}`);
-    code.push(`// not done in hydo's run: ${error}`);
+    log(`walk ${step}: ${u.id === 'a' ? '' : `(${u.label}) `}${error}`);
+    emit(`// not done in hydo's run: ${error}`);
   }
-  const signedIn = status === 'passed';
-  await frame(page, 'start', signedIn ? `open ${shortPath(page.url())}` : error, signedIn ? {} : { failed: true });
-  if (signedIn) await signInAgain(page, 'start');
+  await frame(page, 'start', u.signedIn ? `open ${shortPath(page.url())}` : error, u.signedIn ? {} : { failed: true });
+  if (u.signedIn) await signInAgain(page, 'start');
+  return error;
+}
+
+async function main() {
+  const t0 = Date.now();
+  const server = await startServer();
+  const browser = await chromium.launch({ headless: true });
+  // the controller copies these files out through the agent, about 1.5 KB per call, after the
+  // verdict: with rec, a video of the last step that takes an action, where a walk's failure
+  // shows most often (Milestone 264: a shrunk walk leaves the steps after its failure without
+  // actions). Since Milestone 334 every step records a trace (DOM snapshots, no screenshots),
+  // which the controller copies only when the run fails; with rec the recorded step's trace is
+  // copied always, as before.
+  const nsteps = cfg.steps || 1;
+  const acts = (s) => Array.from({ length: actions }, (_, k) => k).some((k) => !walk.skip.has(`${s}.${k}`));
+  let lastActive = nsteps - 1;
+  while (lastActive > 0 && !acts(lastActive)) lastActive--;
+  // rec<s> names the step to record (Milestone 267: the step whose failure the replay shows)
+  const recording = walk.rec && step === (walk.recStep ?? lastActive);
+  for (const u of accounts) await openAccount(browser, u, recording);
+  eventsSoFar();
+  let status = 'passed';
+  let error = '';
+  for (const u of accounts) {
+    const e = await openPage(u);
+    if (e && u.id === 'a') {
+      status = 'failed';
+      error = e;
+    }
+  }
   if (walk.rec && !script) {
     log(`walk ${step}: this recording has no script of the run it replays (${SCRIPT}), so the walk chooses its actions again and may take others`);
   }
   let missed = 0;
   for (let k = 0; k < actions; k++) {
     if (walk.skip.has(`${step}.${k}`)) continue;
-    record('walk.action', 'the walk starts an action', { step, k });
+    const scripted = script ? script.get(`${step}.${k}`) : undefined;
+    const u = scripted ? accounts.find((x) => x.id === (scripted.u || 'a')) || accounts[0] : userOf(k);
+    who = u;
+    u.slot = k;
+    record('walk.action', 'the walk starts an action', u.id === 'a' ? { step, k } : { step, k, user: u.id });
     let done;
     if (script) {
-      const a = script.get(`${step}.${k}`);
-      if (!a) {
+      if (!scripted) {
         missed++;
         log(`walk ${step}.${k}: not in the script: the run that this replays took no action ${step}.${k}, so the replay takes none`);
-        code.push(`// left out in hydo's recording replay: the run that it replays took no action ${step}.${k}`);
+        emit(`// left out in hydo's recording replay: the run that it replays took no action ${step}.${k}`);
         continue;
       }
-      done = await replay(page, a);
+      done = await replay(u.page, scripted);
       if (done.act.missing) missed++;
     } else {
-      done = await act(page, k);
+      done = await act(u.page, k);
     }
-    log(`walk ${step}.${k}: ${done.what}`);
+    if (u.id !== 'a') done.act.u = u.id;
+    const by = u.id === 'a' ? '' : `(${u.label}) `;
+    log(`walk ${step}.${k}: ${by}${done.what}`);
     log(`walk-act ${step}.${k} ${JSON.stringify(done.act)}`);
-    code.push(...done.lines);
-    await frame(page, k, done.what, done.act.failed || done.act.missing ? { failed: true } : {});
-    await signInAgain(page, k);
+    emit(...done.lines);
+    await frame(u.page, k, done.what, done.act.failed || done.act.missing ? { failed: true } : {});
+    await signInAgain(u.page, k);
+    if (reloadCfg && reloadWants(k)) await reloadCheck(u, k, done.what);
   }
   if (script) {
     log(`walk ${step}: the recording replay ${missed ? `left out ${missed} action${missed === 1 ? '' : 's'}` : 'repeated every action'} of the run it replays`);
   }
-  await page.waitForTimeout(quiet);
-  try {
-    const url = page.url();
-    if (url.startsWith('http')) {
-      fs.writeFileSync(statePath, JSON.stringify({ url, signedIn: signedIn || !!(state && state.signedIn), storage: await context.storageState() }));
+  await accounts[0].page.waitForTimeout(quiet);
+  for (const u of accounts) {
+    try {
+      const url = u.page.url();
+      if (url.startsWith('http')) {
+        fs.writeFileSync(u.statePath, JSON.stringify({ url, signedIn: u.signedIn || !!(u.state && u.state.signedIn), storage: await u.context.storageState() }));
+      }
+    } catch {
+      /* the page went away: the next step starts where this one started */
     }
-  } catch {
-    /* the page went away: the next step starts where this one started */
   }
+  clockSeen();
+  if (reloadCfg) fs.writeFileSync(USERS, JSON.stringify(book));
   // A recording larger than this stays in the guest: the copy out of it must fit the run's copy
   // budget, and a trace's snapshots carry the app's scripts and styles (Memos's: megabytes).
   const keep = (file, why, extra) => {
@@ -1360,14 +1682,15 @@ async function main() {
     }
     indexLine(file, why, extra);
   };
-  {
-    const trace = `walk-step-${step}.trace.zip`;
-    await context.tracing.stop({ path: path.join(shots, trace) }).catch(() => {});
+  for (const u of accounts) {
+    const trace = u.id === 'a' ? `walk-step-${step}.trace.zip` : `walk-step-${step}-${u.id}.trace.zip`;
+    await u.context.tracing.stop({ path: path.join(shots, trace) }).catch(() => {});
     // only: failed (Milestone 334): the controller copies it when the run fails, or at a power cut
-    keep(trace, `the Playwright trace of step ${step} of the walk (npx playwright show-trace)`, recording ? {} : { only: 'failed', step });
+    const whose = u.id === 'a' ? '' : ` (${u.label})`;
+    keep(trace, `the Playwright trace of step ${step} of the walk${whose} (npx playwright show-trace)`, recording && u.id === 'a' ? {} : { only: 'failed', step });
   }
-  const video = page.video();
-  await context.close();
+  const video = accounts[0].page.video();
+  for (const u of accounts) await u.context.close();
   if (video) {
     const file = `walk-step-${step}.webm`;
     await video.saveAs(path.join(shots, file)).catch(() => {});

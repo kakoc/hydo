@@ -2111,6 +2111,44 @@ pub struct BrowserExplore {
     /// entry names the items that can be dragged and the places they can be dropped on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drag: Option<Vec<BrowserDrag>>,
+    /// Milestone 396: the check <name>.reload_same. After an action, a second page of the same
+    /// account loads the page again, and the texts of the two pages' main regions and their links
+    /// to the objects the walk made must be the same. true checks after a quarter of the actions,
+    /// drawn from the walk's seed; all after every action; a number is the share in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reload_check: Option<BrowserReloadCheck>,
+}
+
+/// `browser.explore.reload_check` (Milestone 396): true, false, all, a share in percent, or a
+/// mapping.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    untagged,
+    expecting = "true, false, all, a share in percent (1 to 100), or a mapping with share:, region: and ignore:"
+)]
+pub enum BrowserReloadCheck {
+    On(bool),
+    Share(i64),
+    All(Text),
+    Spec(BrowserReloadSpec),
+}
+
+/// The mapping of `browser.explore.reload_check`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, expecting = "a mapping")]
+pub struct BrowserReloadSpec {
+    /// The share of the actions after which the page is loaded again, in percent, or all
+    /// (default 25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<Scalar>,
+    /// A CSS selector of the part of the page that is compared (default the page's main, else
+    /// its body).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<Text>,
+    /// CSS selectors of parts that the comparison leaves out, besides overlays, toasts, busy
+    /// elements and form fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignore: Option<Vec<Text>>,
 }
 
 /// One entry of `browser.explore.drag` (Milestone 390): CSS selectors of what the walk can drag

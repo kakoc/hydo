@@ -103,7 +103,7 @@ pub fn signature(v: &str) -> String {
 /// (`VIOLATION [<browser>.no_page_errors] ...`, hydo-manifest's `browser` expansion): only their
 /// signatures blank ids, so that every other finding keeps the signature it had.
 pub fn page_violation(v: &str) -> bool {
-    const PAGE: [&str; 7] = [
+    const PAGE: [&str; 8] = [
         "no_page_errors",
         "busy_ends",
         "failures_shown",
@@ -112,6 +112,8 @@ pub fn page_violation(v: &str) -> bool {
         "tests_pass",
         // Milestone 334: its sentence names the object's id, as `the task 4` or `the order o1`
         "acked_shown",
+        // Milestone 396: the walk's reload check names pages and texts too
+        "reload_same",
     ];
     verdict_kind(v) == "violation"
         && v.split_once("VIOLATION [")
