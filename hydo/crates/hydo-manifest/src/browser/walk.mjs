@@ -1449,6 +1449,7 @@ function watchServer(u, ackedFile) {
 const reloadShare = reloadCfg ? Number(reloadCfg.share ?? 25) : 0;
 const reloadWants = (k) => reloadShare >= 100 || (reloadShare > 0 && Number(drawOf(RELOAD_SALT, k) % 100n) < reloadShare);
 const LEFT_OUT_OF_PAGES = [
+  '[role=toolbar]',
   '[role=dialog]',
   '[role=alertdialog]',
   '[role=menu]',
@@ -1544,36 +1545,57 @@ function lineBag(seen, mine) {
   return bag;
 }
 const less = (a, b) => [...a].filter(([x, n]) => n > (b.get(x) || 0)).map(([x]) => x);
-// The texts of the data that a page shows: every string of the JSON answers under
-// watch.requests, and every text that the walk typed. A line of the comparison counts only when
-// it holds one of them, or is a link to one of the walk's objects: a label of the page's own
-// state (an editor's toolbar, a section opened but still empty, as Vikunja's "Color") is no value
-// that the server stores.
+// The texts of the data that a page shows: the strings of the JSON answers under
+// watch.requests, and the texts that the walk typed. A line of the comparison counts only when it
+// holds one of them, or is a link to one of the walk's objects: a label of the page's own state
+// (an editor's toolbar, a section opened but still empty, as Vikunja's "Color") is no value that
+// the server stores. A text that a write sent or answered, or that the walk typed (`written`, of
+// both accounts), counts as whole words of any length. A text that only a read answered
+// (`u.values`) counts when it is two words or eight characters at least: a short word of a read
+// ("task", the view "Table") would otherwise make a label of the same word a value.
+const written = new Set();
 function watchValues(u) {
   u.values = new Set();
   u.context.on('response', async (res) => {
-    const t = res.request().resourceType();
-    if ((t !== 'fetch' && t !== 'xhr') || res.status() < 200 || res.status() > 299 || u.values.size > 4000) return;
+    const req = res.request();
+    const t = req.resourceType();
+    if ((t !== 'fetch' && t !== 'xhr') || res.status() < 200 || res.status() > 299 || u.values.size + written.size > 8000) return;
     try {
       if (watch.requests && !new URL(res.url()).pathname.startsWith(watch.requests)) return;
-      const v = JSON.parse((await res.body()).toString('utf8'));
+      const into = req.method() === 'GET' ? u.values : written;
       const take = (x, depth) => {
-        if (depth > 6 || u.values.size > 4000) return;
+        if (depth > 6 || into.size > 4000) return;
         if (typeof x === 'string') {
           const y = x.replace(/\s+/g, ' ').trim();
-          if (y.length >= 3 && y.length <= 200) u.values.add(y);
+          if (y.length >= 3 && y.length <= 200) into.add(y);
         } else if (Array.isArray(x)) x.slice(0, 200).forEach((z) => take(z, depth + 1));
         else if (x && typeof x === 'object') Object.values(x).forEach((z) => take(z, depth + 1));
       };
-      take(v, 0);
+      take(JSON.parse((await res.body()).toString('utf8')), 0);
+      if (into === written) take(jsonOf(req.postData() || ''), 0);
     } catch {
       /* no JSON answer */
     }
   });
 }
+// whether the line holds v as whole words
+function holds(line, v) {
+  if (line === v) return true;
+  let i = line.indexOf(v);
+  while (i >= 0) {
+    const before = i === 0 ? '' : line[i - 1];
+    const after = line[i + v.length] || '';
+    if (!/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after)) return true;
+    i = line.indexOf(v, i + 1);
+  }
+  return false;
+}
 function dataLine(u, line) {
   if (line.startsWith('the link to ')) return true;
-  for (const v of u.values || []) if (line.includes(v) || line.includes(plainLine(v))) return true;
+  for (const raw of written) for (const v of new Set([raw, plainLine(raw)])) if (holds(line, v)) return true;
+  for (const raw of u.values || []) {
+    for (const v of new Set([raw, plainLine(raw)])) if ((v.length >= 8 || /\S\s+\S/.test(v)) && holds(line, v)) return true;
+  }
   return false;
 }
 async function settled(page, ms) {
@@ -2148,7 +2170,7 @@ async function main() {
       done = await act(u.page, k);
     }
     if (u.id !== 'a') done.act.u = u.id;
-    if (u.values && typeof done.act.value === 'string' && done.act.value.trim().length >= 3) u.values.add(done.act.value.replace(/\s+/g, ' ').trim());
+    if (reloadCfg && typeof done.act.value === 'string' && done.act.value.trim().length >= 3) written.add(done.act.value.replace(/\s+/g, ' ').trim());
     const by = u.id === 'a' ? '' : `(${u.label}) `;
     log(`walk ${step}.${k}: ${by}${done.what}`);
     log(`walk-act ${step}.${k} ${JSON.stringify(done.act)}`);
