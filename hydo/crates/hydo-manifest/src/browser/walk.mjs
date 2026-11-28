@@ -1550,8 +1550,8 @@ const less = (a, b) => [...a].filter(([x, n]) => n > (b.get(x) || 0)).map(([x]) 
 // holds one of them, or is a link to one of the walk's objects: a label of the page's own state
 // (an editor's toolbar, a section opened but still empty, as Vikunja's "Color") is no value that
 // the server stores. A text that a write sent or answered, or that the walk typed (`written`, of
-// both accounts, kept from step to step in walk/values.json), counts as whole words of any
-// length. A text that only a read answered (`u.values`) counts when it has two words at least: a
+// both accounts, kept from step to step in walk/values.json), counts as whole words, or as the
+// whole line when it is one word. A text that only a read answered (`u.values`) counts when it has two words at least: a
 // word of a read ("task", the view "Table", the project "Favorites") would otherwise make a label
 // with the same word ("Add to Favorites") a value.
 const VALUES = path.join(own, 'values.json');
@@ -1600,12 +1600,13 @@ function holds(line, v) {
   }
   return false;
 }
+// A value of one word counts only as the whole line (a title "beta" in its own row): a word of a
+// write's answer ("task") inside a label ("No task relations yet.") is no value of the line.
 function dataLine(u, line) {
   if (line.startsWith('the link to ')) return true;
-  for (const raw of written) for (const v of new Set([raw, plainLine(raw)])) if (holds(line, v)) return true;
-  for (const raw of u.values || []) {
-    for (const v of new Set([raw, plainLine(raw)])) if (/\S\s+\S/.test(v) && holds(line, v)) return true;
-  }
+  const words = (v) => /\S\s+\S/.test(v);
+  for (const raw of written) for (const v of new Set([raw, plainLine(raw)])) if (words(v) ? holds(line, v) : line === v) return true;
+  for (const raw of u.values || []) for (const v of new Set([raw, plainLine(raw)])) if (words(v) && holds(line, v)) return true;
   return false;
 }
 async function settled(page, ms) {
