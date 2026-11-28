@@ -1557,6 +1557,15 @@ async function reloadCheck(u, k, what) {
   }
   if (!/^https?:$/.test(url.protocol) || signedOut.test(url.pathname)) return;
   await settled(page, 5000);
+  // with two accounts: a write of the other account since this page loaded can make the page
+  // older than a fresh load without any fault of the page (an app without live updates), so the
+  // check waits for a page that loaded after the other account's last write
+  const other = second && !twin ? otherOf(u) : null;
+  const theirs = other && other.writes ? Math.max(0, ...other.writes.map((w) => w.t)) : 0;
+  if (theirs > (u.loadedAt || 0)) {
+    event({ kind: 'reload', test: title, step, k, user: u.id, url: shortPath(url.href), what, skipped: true });
+    return;
+  }
   const mine = Object.keys(book.owner).filter((x) => book.owner[x] === u.id);
   const b1 = await pageLines(page);
   if (!b1) return;
@@ -1992,6 +2001,11 @@ async function openAccount(browser, u, recording) {
     watchServer(u, ackedFile);
   }
   u.page = await u.context.newPage();
+  // when the page last loaded a document (the reload check with two accounts)
+  u.loadedAt = Date.now();
+  u.page.on('domcontentloaded', () => {
+    u.loadedAt = Date.now();
+  });
   u.signedIn = false;
 }
 async function openPage(u) {

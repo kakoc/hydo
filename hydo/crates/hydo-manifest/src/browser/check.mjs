@@ -222,6 +222,7 @@ function walkRule(r) {
   const qt = (x) => JSON.stringify(String(x));
   const more = (list, n) => (n > 1 ? ` (and ${n - 1} more)` : '');
   if (r === 'reload') {
+    const skipped = of.filter((e) => e.skipped).length;
     const bad = of.filter((e) => e.nlost || e.ngained);
     // the first ~250 characters are the run's verdict: what differs comes first, the action last
     const found = bad.map((e) => {
@@ -232,7 +233,8 @@ function walkRule(r) {
         : `After the walk's action ${at(e)}, a fresh load of the page ${e.url} of ${acct(e.user)} shows ${gained}`;
       return `${head}. The action: ${e.what}${during(e)}.`;
     });
-    return [found, `after each of the ${of.length} actions it checked, a fresh load of the page showed what the walk's page showed`];
+    const left = skipped ? `; ${skipped} left out, because the other account wrote after the page loaded` : '';
+    return [found, `after each of the ${of.length - skipped} actions it checked, a fresh load of the page showed what the walk's page showed${left}`];
   }
   if (r === 'leak') {
     const judged = of.reduce((n, e) => n + (e.judged || 0), 0);

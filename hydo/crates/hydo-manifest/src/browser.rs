@@ -771,18 +771,20 @@ pub fn expand(m: &mut Value) -> R<()> {
             }));
         }
         if let Some(sec) = x.cfg.get("second") {
-            invs.push(json!({
-                "id": format!("{name}.no_leak"),
-                "msg": "no page or read of one account names an object that only the other account made and did not share",
-                "cmd": check("leak"),
-            }));
+            // with a twin, the zones' check is the point of the second browser: first
             if sec.get("twin").is_some() {
                 invs.push(json!({
                     "id": format!("{name}.zones_agree"),
                     "msg": "the dates and times that the same walk saved in two time zones name the same local times",
                     "cmd": check("zones"),
                 }));
-            } else {
+            }
+            invs.push(json!({
+                "id": format!("{name}.no_leak"),
+                "msg": "no page or read of one account names an object that only the other account made and did not share",
+                "cmd": check("leak"),
+            }));
+            if sec.get("twin").is_none() {
                 invs.push(json!({
                     "id": format!("{name}.changes_reach"),
                     "msg": "a text that one account saved on an object both accounts see shows in the other account's browser after a fresh load",
@@ -1583,6 +1585,16 @@ mod tests {
         };
         assert_eq!(rc, 0, "{said}");
         assert!(said.contains("each of the 1 actions"), "{said}");
+        // Milestone 396: an action after the other account's write is left out and counted
+        let skipped = json!({"t": 2, "kind": "reload", "test": t, "step": 1, "k": 4, "user": "b", "url": "/", "what": "wait 1 s", "skipped": true});
+        let (rc, said) =
+            check_mjs("reload", 0, &[reload(&[], &[]), skipped, test.clone()]).unwrap();
+        assert_eq!(rc, 0, "{said}");
+        assert!(said.contains("each of the 1 actions it checked"), "{said}");
+        assert!(
+            said.contains("1 left out, because the other account wrote after the page loaded"),
+            "{said}"
+        );
         let (rc, said) = check_mjs(
             "reload",
             0,
@@ -2060,7 +2072,7 @@ mod tests {
         assert_eq!(cfg["second"]["twin"], true);
         assert_eq!(
             ids[ids.len() - 2..],
-            ["browser.no_leak", "browser.zones_agree"]
+            ["browser.zones_agree", "browser.no_leak"]
         );
         refused_396(&[
             (json!({"zone": {"timezone": "New York"}}), "IANA"),
