@@ -390,12 +390,17 @@ I	hydo/onboard/examples/victoriametrics/hydo/hydo.yaml	97ec0d99baf0039b5ee148757
 I	hydo/onboard/examples/victoriametrics/hydo/known-errors.yaml	386f0aefc10fd48d89a75a4ba72f54aafcbee49f47d55b49e2e5f2ab1e9fa92e
 I	hydo/onboard/examples/vikunja/docker-compose.yaml	bf9844faa68e86f6b4631c66cf0b93f84fdac43b2054e79f7fcf8c8f59f11c17
 I	hydo/onboard/examples/vikunja/hydo/hydo-compose.lock.json	c4d673b24249044b7fa2b6e34f14c2860b47424c7f31e3c091ed613a9aa023dd
-I	hydo/onboard/examples/vikunja/hydo/hydo.yaml	99d1e69e4c874d24828b8307a0876b808157074f6c1831181cfddb154ed1dc0f
+I	hydo/onboard/examples/vikunja/hydo/hydo-kanban.yaml	74516930dae4ccf6de657da947e4cc273ef82724c7be0a8269f7989665e20f2c
+I	hydo/onboard/examples/vikunja/hydo/hydo-users.yaml	09daace975c41dbda6d003a58353b16a401dfd7be1aecfb40ebbc3f63c457258
+I	hydo/onboard/examples/vikunja/hydo/hydo-zones.yaml	45ea84c36b3d2529e0e6bf024df3e8bf33f848d174f10e5b6c0dcb73f939ec60
+I	hydo/onboard/examples/vikunja/hydo/hydo.yaml	6752234e84430080793ee6b1bf4d6c28d5e776362072d7f6f06d87a05f6cdc01
 I	hydo/onboard/examples/web-shop/app/package-lock.json	9cf2e4dd43bfd6da00dfd6dbdcb999a7aace67f994b430aa7b029beca2891266
 I	hydo/onboard/examples/web-shop/app/package.json	fabac0ae1c35cb1313afeaaecaf93582ed8714230099aed89b8864eaff64cd4b
 I	hydo/onboard/examples/web-shop/e2e/package-lock.json	1bd677fb86c5282ed7783b24460ff5c05031c71ed0dfc00b4f240354acf391c3
 I	hydo/onboard/examples/web-shop/e2e/package.json	e68c669db70f8df0c96334cac70dac3de23b81a7f9e51186407c6780c1f52c4d
+I	hydo/onboard/examples/web-shop/hydo-users.yaml	dab845a56a319742220869af552f60ca3028907de171765610b866874181dc0d
 I	hydo/onboard/examples/web-shop/hydo-walk.yaml	f39ff9797a66369092f370d4135cb9ffe84fca54f4c922a73d6868af7db07581
+I	hydo/onboard/examples/web-shop/hydo-zones.yaml	1eed75aad4a8b903519d0771bebc8d316aee00cd762c58dcb2f1519fb84f1e44
 I	hydo/onboard/examples/web-shop/hydo.yaml	15a3d43c3de0e43da32d581a5bb199ed139ccde4349e777dbd868170183fc52f
 I	hydo/onboard/examples/yugabyte/bigtxn/hydo/hydo.yaml	1ee55745c9b0a1e49fb32a4988b9c18bd87a5f1bff6b08fcb8040d3b49e5c6b0
 I	hydo/onboard/examples/yugabyte/docker-compose.yaml	bff78dc0085f9c3cd9a420ae0e1a6bf823b14156b172821896c9665efc37089e
@@ -1235,6 +1240,12 @@ R	^	<root>/hydo/onboard/examples/vikunja/docker-compose.yaml --set version=zz --
 R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
 R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo-compose.lock.json --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#c37a0be20138383f"
 R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
+R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo-kanban.yaml --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#c37a0be20138383f"
+R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
+R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo-users.yaml --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#c37a0be20138383f"
+R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
+R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo-zones.yaml --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#c37a0be20138383f"
+R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
 R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo.yaml --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#c37a0be20138383f"
 R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
 R	^	<root>/hydo/onboard/examples/web-shop/app/package-lock.json --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#c37a0be20138383f"
@@ -1245,7 +1256,11 @@ R	^	<root>/hydo/onboard/examples/web-shop/e2e/package-lock.json --set version=zz
 R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
 R	^	<root>/hydo/onboard/examples/web-shop/e2e/package.json --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#c37a0be20138383f"
 R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
+R	^	<root>/hydo/onboard/examples/web-shop/hydo-users.yaml --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#414f2157f873b0f1"
+R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
 R	^	<root>/hydo/onboard/examples/web-shop/hydo-walk.yaml --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#414f2157f873b0f1"
+R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
+R	^	<root>/hydo/onboard/examples/web-shop/hydo-zones.yaml --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#414f2157f873b0f1"
 R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
 R	^	<root>/hydo/onboard/examples/web-shop/hydo.yaml --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#9f72e424b5b005c1"
 R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
@@ -12037,100 +12052,100 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant375.15.json --arch x86_64 --check	run	1	""	"hydo-build: services[1]: storage: a directory under /data, o…#646f80d6731ef8a9"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.0.json --arch arm64 --check	run	1	""	"hydo-build: services[2]: unknown field(s) bogus (known: addr…#92ec80caf4b812f5"
+R	^	<tmp>/mutant391.0.json --arch arm64 --check	run	1	""	"hydo-build: services[2]: unknown field(s) bogus (known: addr…#92ec80caf4b812f5"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.1.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
+R	^	<tmp>/mutant391.1.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.2.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant391.2.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.3.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant391.3.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant391.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.5.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
+R	^	<tmp>/mutant391.5.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.6.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant391.6.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.7.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant391.7.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.8.json --arch arm64 --check	run	1	""	"hydo-build: services[2]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant391.8.json --arch arm64 --check	run	1	""	"hydo-build: services[2]: storage: size_mib: a number from 16 to 3072\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.9.json --arch x86_64 --check	run	1	""	"hydo-build: services[3]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant391.9.json --arch x86_64 --check	run	1	""	"hydo-build: services[3]: storage: size_mib: a number from 16 to 3072\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
+R	^	<tmp>/mutant391.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.11.json --arch x86_64 --check	run	1	""	"hydo-build: services[5].image_ref: {{p}} is not a declared parameter\n"
+R	^	<tmp>/mutant391.11.json --arch x86_64 --check	run	1	""	"hydo-build: services[5].image_ref: {{p}} is not a declared parameter\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.12.json --arch arm64 --check	run	1	""	"hydo-build: services[3]: addr 10.89.0.14 is used by two services\n"
+R	^	<tmp>/mutant391.12.json --arch arm64 --check	run	1	""	"hydo-build: services[3]: addr 10.89.0.14 is used by two services\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
+R	^	<tmp>/mutant391.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.14.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#82f68f2f3a5c3a1e"
+R	^	<tmp>/mutant391.14.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#82f68f2f3a5c3a1e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant386.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
+R	^	<tmp>/mutant391.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.0.json --arch arm64 --check	run	1	""	^
+R	^	<tmp>/mutant394.0.json --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.1.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant394.1.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.2.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant394.2.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.3.json --arch x86_64 --check	run	1	""	"hydo-build: services[0].cmd[4]: {{p}} is not a declared parameter\n"
+R	^	<tmp>/mutant394.3.json --arch x86_64 --check	run	1	""	"hydo-build: services[0].cmd[4]: {{p}} is not a declared parameter\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.4.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
+R	^	<tmp>/mutant394.4.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.5.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: missing required field 'ready'\n"
+R	^	<tmp>/mutant394.5.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: missing required field 'ready'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.6.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
+R	^	<tmp>/mutant394.6.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.7.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant394.7.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.8.json --arch arm64 --check	run	1	""	^
+R	^	<tmp>/mutant394.8.json --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.9.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant394.9.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.10.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant394.10.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.11.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant394.11.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.12.json --arch arm64 --check	run	1	""	^
+R	^	<tmp>/mutant394.12.json --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.13.json --arch x86_64 --check	run	1	""	^
+R	^	<tmp>/mutant394.13.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.14.json --arch x86_64 --check	run	1	""	"hydo-build: services[3]: unknown field(s) bogus (known: addr…#338cf733b27b0703"
+R	^	<tmp>/mutant394.14.json --arch x86_64 --check	run	1	""	"hydo-build: services[3]: unknown field(s) bogus (known: addr…#338cf733b27b0703"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant389.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
+R	^	<tmp>/mutant394.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	tracked manifest candidates	<root>/.claude-plugin/marketplace.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) owner, plugins (know…#17954ba947fef49c"
@@ -14407,6 +14422,24 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
+R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo-kanban.yaml --arch x86_64 --check	run	1	""	"hydo-build: services[0] (vikunja): image <root>/hydo/onboard…#e3c78113070160b4"
+R	^	^ --arch x86_64 --print-shell	run	1	""	^
+R	^	^ --arch x86_64 --print-world	run	1	""	^
+R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (vikunja): image <root>/hydo/onboard…#44b72e7552bd8de0"
+R	^	^ --arch arm64 --print-shell	run	1	""	^
+R	^	^ --arch arm64 --print-world	run	1	""	^
+R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo-users.yaml --arch x86_64 --check	run	1	""	"hydo-build: services[0] (vikunja): image <root>/hydo/onboard…#e3c78113070160b4"
+R	^	^ --arch x86_64 --print-shell	run	1	""	^
+R	^	^ --arch x86_64 --print-world	run	1	""	^
+R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (vikunja): image <root>/hydo/onboard…#44b72e7552bd8de0"
+R	^	^ --arch arm64 --print-shell	run	1	""	^
+R	^	^ --arch arm64 --print-world	run	1	""	^
+R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo-zones.yaml --arch x86_64 --check	run	1	""	"hydo-build: services[0] (vikunja): image <root>/hydo/onboard…#e3c78113070160b4"
+R	^	^ --arch x86_64 --print-shell	run	1	""	^
+R	^	^ --arch x86_64 --print-world	run	1	""	^
+R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (vikunja): image <root>/hydo/onboard…#44b72e7552bd8de0"
+R	^	^ --arch arm64 --print-shell	run	1	""	^
+R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo.yaml --arch x86_64 --check	run	1	""	"hydo-build: services[0] (vikunja): image <root>/hydo/onboard…#e3c78113070160b4"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
@@ -14437,7 +14470,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
+R	^	<root>/hydo/onboard/examples/web-shop/hydo-users.yaml --arch x86_64 --check	run	1	""	"hydo-build: services[0] (browser): image <root>/hydo/onboard…#1aef6eb96f35792a"
+R	^	^ --arch x86_64 --print-shell	run	1	""	^
+R	^	^ --arch x86_64 --print-world	run	1	""	^
+R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (browser): image <root>/hydo/onboard…#75309cc0e17bdfb1"
+R	^	^ --arch arm64 --print-shell	run	1	""	^
+R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<root>/hydo/onboard/examples/web-shop/hydo-walk.yaml --arch x86_64 --check	run	1	""	"hydo-build: services[0] (browser): image <root>/hydo/onboard…#1aef6eb96f35792a"
+R	^	^ --arch x86_64 --print-shell	run	1	""	^
+R	^	^ --arch x86_64 --print-world	run	1	""	^
+R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (browser): image <root>/hydo/onboard…#75309cc0e17bdfb1"
+R	^	^ --arch arm64 --print-shell	run	1	""	^
+R	^	^ --arch arm64 --print-world	run	1	""	^
+R	^	<root>/hydo/onboard/examples/web-shop/hydo-zones.yaml --arch x86_64 --check	run	1	""	"hydo-build: services[0] (browser): image <root>/hydo/onboard…#1aef6eb96f35792a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (browser): image <root>/hydo/onboard…#75309cc0e17bdfb1"

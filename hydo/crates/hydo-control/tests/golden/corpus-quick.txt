@@ -60,7 +60,9 @@ input	hydo/onboard/examples/stack/hydo-read.yaml	d3899b9ac926be02576d0f8e9b950bc
 input	hydo/onboard/examples/stack/hydo.yaml	369ed2074d0024dcbb5bf2218731bee7526fa006ff0e900aef339cc6cf69fb24
 input	hydo/onboard/examples/swupdate/hydo-devices.yaml	bb839f541c8475c32388e5f088c572e7d08e0f6936f8fea090910e66be24b4ed
 input	hydo/onboard/examples/swupdate/hydo.yaml	2c13d3b1ddef5d7e964d371a7cf999f3dba2b637b0bf406b6a78ecf93d7bd0b1
+input	hydo/onboard/examples/web-shop/hydo-users.yaml	dab845a56a319742220869af552f60ca3028907de171765610b866874181dc0d
 input	hydo/onboard/examples/web-shop/hydo-walk.yaml	f39ff9797a66369092f370d4135cb9ffe84fca54f4c922a73d6868af7db07581
+input	hydo/onboard/examples/web-shop/hydo-zones.yaml	1eed75aad4a8b903519d0771bebc8d316aee00cd762c58dcb2f1519fb84f1e44
 input	hydo/onboard/examples/web-shop/hydo.yaml	15a3d43c3de0e43da32d581a5bb199ed139ccde4349e777dbd868170183fc52f
 input	hydo/onboard/examples/blnk/hydo/hydo.yaml	7e97e5e2f1ff496ca70bf59e69bf32a213acbfe5b793f72d56bb293771353a9c
 input	hydo/onboard/examples/clickhouse/hydo/hydo.yaml	8345a545d5208fa175d21ddc0c1c728cede18b5923a6f9705c46f6f0e6a52658
@@ -3557,6 +3559,66 @@ chunk	hydo/onboard/examples/stack/hydo.yaml	132	500	b22847044666c9c622451d442941
 chunk	hydo/onboard/examples/stack/hydo.yaml	133	39	3df1c4e362731428cec1f38c8dedf928ae9bf4949b9129304c5aaba67a89b8ca
 manifest	hydo/onboard/examples/swupdate/hydo-devices.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/swupdate/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
+manifest	hydo/onboard/examples/web-shop/hydo-users.yaml	core
+boot	hydo/onboard/examples/web-shop/hydo-users.yaml	hydo/onboard/examples/web-shop/hydo-users.yaml#0	error	ab383005fbd61602
+boot	hydo/onboard/examples/web-shop/hydo-users.yaml	hydo/onboard/examples/web-shop/hydo-users.yaml#1	snapshot	fefa58d2710b5c52
+counts	hydo/onboard/examples/web-shop/hydo-users.yaml	identity=140 recovery:error=5 recovery:ok=6 recovery:violation=22 refused=1 run:cut=33 run:error=41 run:ok=40 run:violation=159 token:C=34 token:H=198 token:I=244 token:K=5 token:P=6 token:Q=1 token:T=79 token:X=4 token:Z=1 written=133
+boot-transcript	hydo/onboard/examples/web-shop/hydo-users.yaml	fefa58d2710b5c52
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	0	500	32dd8daca52d4df97f696618125e9a4717d57b607a33de97f5d0436ff86f6daf
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	1	500	090341fab5053a68b799936bd56b03ae4e139241e3692db1de97514f1e8b709d
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	2	500	1e20ffef2b5d4cca82650a6cf583ea75a46d1bd5af9907929a01cea0015dc148
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	3	500	7d045fc524bc642abc2d9c5655ad3f005fcc1b0067956d3979e317eb40d97c40
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	4	500	d00ed6d8c40975c9192e31b0e78c7d4bb8ff56b566951649651ed3bba1696e94
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	5	500	4a52d43d6b7411a417efa5beccda799789919e0ac0f9a4af2201e613ea21f9ca
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	6	500	8d8e551f20d128dd9a60c0124a7ac03a848cdfe95a4c38375edee35feea3ca3e
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	7	500	8da80a8f2cf497bac5b01efaf405f51f2cfdfd0d30f395bb25d61c43fd015a44
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	8	500	9435e32f4991cfdc67f307f9fd91804956ca315332a27b9ee1a333bc331d08bc
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	9	500	c4a62d51f6279622dae1cfbdd83d4c83f0eeb52749aa3e606652a0524d0c925b
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	10	500	0407fb065f857a477b8e5857eeea4edd8b4466193ed0b024d13c08007551a331
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	11	500	595a153ea36a77b6e0e2a73ff376ffabc8464c7065021cf08fd7c1cb3adedf4c
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	12	500	135e3c216921b20ff1d77d28d3de1a8e4bbc9cea27e19fad6a34bfd8b24a61d2
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	13	500	27ae66f8ea5cfe10894fbe7c5998646c9e384efd01deca2cd3fcf75d8a78f77d
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	14	500	537996d7421f1aba7660350e3e06517c5038995b7f44299821dbd505aeb7ccc4
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	15	500	8ee12bf715231726813c2ad1b5d90f92378df6c6d019d23b4445f4fd90f1c00c
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	16	500	2099e77bd7e9da5bfe4e439dd043e174123d5f80a5889bf01152b467d753e3ab
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	17	500	bbd7b240232652165dcbd6c0acf3ddc8a7dec4c4ec9436d6ef93644ce72a8e07
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	18	500	4bb175c5113b75358ae96f0d62a2529f59d306e8ddce82b2e48b1175ccc95378
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	19	500	582c2f4acd3643f07bf666380296fa51ea3147c702b06d2e1fb33c2ee9393aab
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	20	500	c4153a08db85f5dab49f11387f5f5d7332017a05e81902f63dfb770829654229
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	21	500	bf052b988eeecfd5627921f40f5cc565854efadd82b6619fdb4bdfa54e999f64
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	22	500	12ae0d19575b49098ef75e7fd7d5669065c95215506dcc9485214e01db035b2b
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	23	500	f9a405273556e5bc1f4f4fde536ec26a7d06f71e2b3b5397b09dfd6cb98a8b8c
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	24	500	0b1721f88d711dd224f69cbcceaf4a16ab8f18affbaee18197718b2a92b5ea74
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	25	500	08f6fe12e1fc14c7530d51f7b031886b1f0605acbcf6fc2654b26a3f42e5701a
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	26	500	0ae88655f353adf365507a90462f0a1517a9f3cfa6ad628a71f7f1f840393ab8
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	27	500	b926bec4da23f359b98f4ad7efd1c21145cef33e104ff9e5dcd13f1cfd769399
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	28	500	2af7f881d2ad898612a827b8a4e47388540f86236f4ee763acaa718327eba9f7
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	29	500	44d526a67d7339e603ec6edf73783804aa1a20164c9d923403a98600f688c495
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	30	500	d749c5b15bba68ea0ca44327a7dd59a09d5ac38af8fea867e5a25ae2baf438b2
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	31	500	3efddf146ee486de13f51855790eaa5abaa7271b625057b3c17589161b65e90b
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	32	500	592957462a0edefe96089b83f957d2d883cf9e7519af76123d703c21e2318de6
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	33	500	6f2caa789728affa62741ec40b50243c4487bdf38c541eefd107dc7a7afc6d67
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	34	500	ccd52d08c8e1d36d6eed4894caa975e519af6b3210df61cee9819a339cabee66
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	35	500	e149ed27f6a9012d5458b36078a7c49949b755b0c4b5d3ea770b99aa3f68f20f
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	36	500	62db0e9c180f4e506c70477e05716d6dbc92078609c6453990c58394b2dcf455
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	37	500	2834038a92ff865af42ec063dbde336f07e31d2c1a58a0d42ae8cafa4d7aac3b
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	38	500	56ad19d8d7d3d9ddf0412d9fb1ff3abef99ee67fd44b5072e51e5f0a970ab4a6
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	39	500	5afe171c7964bc56b25992459978c3e24f646500ceec48727416eba13a9ad503
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	40	500	28e57448e730622a0719b3db8965baca45c4c8f27d67f70f69018afbd58c5fe2
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	41	500	7ba3bc1366afe9aff0852c31104a39b65a18e0e72df210e5c399918de80c744e
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	42	500	f658916762e0461667df29bcba83833a6e93b44283f9bd9ca62e2fb258d29253
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	43	500	e115aa08f4a064fb02060fb0b87aa75147cf87801b8b77195d8e2aeb5ee17f9c
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	44	500	5586b656d20153d3ac538dfdfab0231b30118ae3c71a49e7bbc4a07821ffa5ce
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	45	500	338af04563922b578f40f1dd88609e3f8f4a9406f48529fc55c46afcf4fc3f39
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	46	500	76bb53f16c77c7ea5bb2ad8ceec2c02e0954a0948a5cefbc264dc3a0c9b6912d
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	47	500	52f0473f42a5d2b774b71aba9cf98b4e16ec8181998f8775ff7c3f9cbd7f252a
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	48	500	b0127871201773a98b0c31014535aab8f101912d1bffc580812a50f45b3a78ad
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	49	500	708c23f5692be1c6f887640881a97c3bdfa8edbf97450124b83e7af12798350f
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	50	500	60db700e4b391fdbc00420c17acd93d55e4834628b0592d721f8ddf1815ab4bc
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	51	500	f75a2ec65e4a975bebba61d797c5dab6699731ff8d7361267a5082bbb2159cc9
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	52	500	8ff43813d7da1eb003140448eb6f5a1d280cd7e3905ec2a4a57356d3350d8cc1
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	53	500	688c6ce20e982db74a60426c969362dccf68be63e206f881b40b01f143f31261
+chunk	hydo/onboard/examples/web-shop/hydo-users.yaml	54	216	00b657e3a218931608ad95754ff20662ceabbc6288c95f66e04e021aee08566a
 manifest	hydo/onboard/examples/web-shop/hydo-walk.yaml	core
 boot	hydo/onboard/examples/web-shop/hydo-walk.yaml	hydo/onboard/examples/web-shop/hydo-walk.yaml#0	snapshot	00d075623c618d08
 counts	hydo/onboard/examples/web-shop/hydo-walk.yaml	identity=132 recovery:error=5 recovery:ok=13 recovery:violation=15 refused=1 run:cut=33 run:error=40 run:ok=80 run:violation=112 token:C=34 token:H=191 token:I=236 token:K=5 token:P=6 token:Q=1 token:T=70 token:X=4 token:Z=1 written=133
@@ -3610,6 +3672,59 @@ chunk	hydo/onboard/examples/web-shop/hydo-walk.yaml	45	500	9fd43f7f19558587f25c4
 chunk	hydo/onboard/examples/web-shop/hydo-walk.yaml	46	500	05577c1709bec3d88ae34595c3ee1d8bd3804581e6c5dd89074c694c7c7035f6
 chunk	hydo/onboard/examples/web-shop/hydo-walk.yaml	47	500	991289d4f6f46a0252f2f998672d63ed56f8669dd7971221cbf0dd678f7fce15
 chunk	hydo/onboard/examples/web-shop/hydo-walk.yaml	48	91	4f0434106cc08dc77ebfb7d998525f110b567e2f9d62b0f119b812484b57c14b
+manifest	hydo/onboard/examples/web-shop/hydo-zones.yaml	core
+boot	hydo/onboard/examples/web-shop/hydo-zones.yaml	hydo/onboard/examples/web-shop/hydo-zones.yaml#0	snapshot	309416035ab2ede0
+counts	hydo/onboard/examples/web-shop/hydo-zones.yaml	identity=130 recovery:error=5 recovery:ok=9 recovery:violation=19 refused=1 run:cut=33 run:error=39 run:ok=55 run:violation=136 token:C=34 token:H=188 token:I=234 token:K=5 token:P=6 token:Q=1 token:T=67 token:X=4 token:Z=1 written=133
+boot-transcript	hydo/onboard/examples/web-shop/hydo-zones.yaml	309416035ab2ede0
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	0	500	e6861dff85522fa014a787a97488800c8a7dc097ae0ad6c587aa44f3fb5f6edc
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	1	500	272ecf82069f3cb5af864d28b3aa46335dfcec25f691d4c05bb07bb627a291cf
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	2	500	d877ce3daf3891c53889833015fb36fa88fb939b75bc88fb8cf4ec00d7da4da9
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	3	500	6e609f1c3c38b6a3fe57f125c3ae9eda1f67a1f304cf9c025fcee5dbf3c205d4
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	4	500	c195660037071f2ab9481ffe0464fdd95bbc7d257800badb86968606ad406dbd
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	5	500	7641abee18178b31080ef97ad023a6839b6485b740fc580c69d5e5d6c74ee6cb
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	6	500	98be05034edf6f463bb2a1935eeb02859b3daf261d555b266b2840e68e35cf54
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	7	500	3a745f7597452a630126cdfc5b92528af800d42047632c1f64618962e602832a
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	8	500	f095de99ee33f0b0bab9bc9690f8f8eb99bec1160609404a3c0e6981e90039db
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	9	500	4c9a495da984f942d81f885a187dcd5b73a68b6bf9cd461bfee0a204fd3b190c
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	10	500	3a822bf026127e07eaafd106c68ccfedfaec7507fc4a85558bb02bee30fba425
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	11	500	9942fd1041ed7de7ca19c5cd3ed6fa939632d5529f25241851429d91323b96e6
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	12	500	20571e1ea34777f6030f33fc9a3cb67591f5160edd6536e7a658332665ec5705
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	13	500	0209fb07d1aea434421cd839c031a9391b5d5fc213c7f36db48469474c968662
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	14	500	46d3256fae51c3fdf7d262c28eb31fee00af0c6def25fce50044d0d7ae123a36
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	15	500	f7c91d16ab98b3d1075a0165e2a98b34cc47e6ecc84c8a2287c18875dd143f42
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	16	500	cf5c05a3ea50bc8772f09c100162882c48ba171bf11db79ec665d5dda91a32d8
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	17	500	3dd80c9592872ae6c8874f5cf8b0009b2a68e73ae1dd534bc720c7f6230bbd9c
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	18	500	02b5342239d15df409a22fe79b7d4dfb003f8e8bb0ad227def4083d435e6fcb7
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	19	500	ca7474365cbd1780951a0de272dad8c4fbf90f05527d96036ae2989cc1d197da
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	20	500	344ca41515b59b5a5089c2e8a04253beaba92cc5899b577113b2ad30d3bfb8fa
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	21	500	4f77cfd09729608fc68246b1771c33bc5b50cd46492c32b1966483ad703d2f5a
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	22	500	2b38ba88322c937e8903013691c5765bb2e5e65ba45db70aa740173bd7f5b874
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	23	500	67cfdf3ef3af6d78b9d75f46f94ab476a57cfa0dad56e55a4c26c4d803f725bc
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	24	500	61c3961cdf90adca1613a163adbc6a31010c0215861e8237da64e6350750af60
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	25	500	62f4a3ab49e210e97290dc7dee4aad347b8ac24dd4dd717fd88332ec1e34a9a3
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	26	500	c2fe77d843471d565ff6beaa694dde08699d8f83237d79000436f39d9079915d
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	27	500	3276a974920121f50a383ca7867fc16f409cea6afa4c7d1ba857a1293c2c78d1
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	28	500	ee4ecb00d143f511b3e3b1b5a7e0276a18f78fd462145870b738cf4d2c21debe
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	29	500	9ae4e4130ba87af0515353fad53832e69e19594a6e9154c94d2520e602df9fe0
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	30	500	fea095999cf99c222977ad6c7671fa8f0f5789f07355a2d018a1bc11bfed6222
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	31	500	c3f975be742c08b340c699bab78d640bf221e477d587b4e103065fcc4affd763
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	32	500	e1bad53c0f54b2db1e52c53c1d72b992899266c93beaba407efe05e7ea035f49
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	33	500	2408bebcf8621951621dfed8a0988dd5b47160c0110b2d4d77ee8d90df8beada
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	34	500	27f1c010410a944c2b63f6418b5aa94bc5ff706025d8f4114b97ddbe1c36ec5b
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	35	500	9771d96b09e196b03957d1a01d05cffe58304386505a9c12e0abf4f8e4495571
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	36	500	f901e4c96b18cc073549c8110ebd1e29fdbe2b3986d4266d553c0c90fe65ac6b
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	37	500	37b3113598a734b9af8bf96fdd3a284f55022ef6ba10fca5b224d16fd4140936
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	38	500	da3634c7c53c5b5c099624e2a78abd916b8606dec834bb20b39ec318ebbb24af
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	39	500	9d3d1ed905af22f1ee894828646eb616e1b46a30ae81ad1ad65497aa716f18d4
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	40	500	5730e7137f8e52747163c5c076db9572f71e0ba341650840bc0318ad3b773b49
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	41	500	bc029b268b8bb85d499d1ada94ceffd0bc1865a7f36c62225ac5f5540dc6edc8
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	42	500	7f706f4e06583f73662faac9dd9bad64048498c7c6c1519b2cb1fca5963521f2
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	43	500	2bf0c0f423d9b3c474e5be968a84d8d949d6c2d15d19d11f2842f548f92c735d
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	44	500	c79eae80a7d8bb72f2f4de4dec1f1ed1866b0b94bf260e5f2228a91087e36acb
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	45	500	2b5beccba926556f81326e1bdd7fdc7b9c23c8defb21766fcd329dead6cf6dd2
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	46	500	7a2baad516d25d4a22cac34b59632c2501362555f5164d04eb623ee1e3bb3cae
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	47	500	d60b26de8f0cbfeb1a16b8ffedcf700fb6e79de80409828be855f5f4008e976d
+chunk	hydo/onboard/examples/web-shop/hydo-zones.yaml	48	440	84372b307130cbb5f957cde0edb34f546f57dc16a83fc8a1dcb7f154d0704d92
 manifest	hydo/onboard/examples/web-shop/hydo.yaml	core
 boot	hydo/onboard/examples/web-shop/hydo.yaml	hydo/onboard/examples/web-shop/hydo.yaml#0	snapshot	099a0af8d75e9649
 counts	hydo/onboard/examples/web-shop/hydo.yaml	identity=78 recovery:error=2 recovery:ok=8 recovery:violation=16 refused=1 run:cut=26 run:error=17 run:ok=64 run:violation=97 token:C=34 token:H=190 token:K=5 token:P=6 token:Q=1 token:T=52 token:X=4 token:Z=1 written=126
@@ -8994,4 +9109,4 @@ chunk	hydo/onboard/examples-mac/redis/hydo.yaml	51	500	e02ba73a9415c9ac4e7e25a04
 chunk	hydo/onboard/examples-mac/redis/hydo.yaml	52	500	8d00fac468029554551fba8d3992ca9d724791f31e8bf5eaa501ccc9186a8eba
 chunk	hydo/onboard/examples-mac/redis/hydo.yaml	53	500	e22eb348ab9122fa5e9f51a4e5178da4197e9b7a81f2ccfc684c8d4526a798bd
 chunk	hydo/onboard/examples-mac/redis/hydo.yaml	54	198	af95ed52789fee7243d56afd40ad8ad646c910c0e9ab9367d109dea204e4f5f0
-refused	other=73
+refused	other=75
