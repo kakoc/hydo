@@ -2117,9 +2117,15 @@ pub struct BrowserExplore {
     /// drawn from the walk's seed; all after every action; a number is the share in percent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reload_check: Option<BrowserReloadCheck>,
+    /// Milestone 396: the time zone and the locale of the walk's browser (default UTC and
+    /// en-US).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<BrowserZone>,
     /// Milestone 396: a second account, whose walk runs beside the first one's in a browser of
     /// its own, its actions interleaved with the first one's by the walk's seed. It adds the checks
-    /// <name>.no_leak, <name>.changes_reach and <name>.no_lost_update.
+    /// <name>.no_leak, <name>.changes_reach and <name>.no_lost_update; with twin, the second
+    /// browser repeats the first one's actions in its own zone, and <name>.zones_agree replaces
+    /// the last two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second: Option<BrowserSecond>,
 }
@@ -2156,6 +2162,18 @@ pub struct BrowserReloadSpec {
     pub ignore: Option<Vec<Text>>,
 }
 
+/// A browser's time zone and locale (Milestone 396), which Playwright sets for its context.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, expecting = "a mapping")]
+pub struct BrowserZone {
+    /// An IANA time zone, such as America/New_York (default UTC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<Text>,
+    /// A language tag, such as de-DE (default en-US).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<Text>,
+}
+
 /// `browser.explore.second` (Milestone 396): the second account.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, expecting = "a mapping")]
@@ -2166,6 +2184,9 @@ pub struct BrowserSecond {
     /// Steps that sign the second account in again, as `sign_in`'s.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in: Option<Vec<BrowserSetupStep>>,
+    /// The time zone and the locale of the second account's browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<BrowserZone>,
     /// The first account's steps that share an object with the second account, once, after both
     /// made their accounts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2176,6 +2197,10 @@ pub struct BrowserSecond {
     /// shared one is shared too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shares: Option<Text>,
+    /// The second browser repeats each action of the first one in its own zone, and the check
+    /// <name>.zones_agree compares the dates and times both saved (default false).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub twin: Option<bool>,
 }
 
 /// One entry of `browser.explore.drag` (Milestone 390): CSS selectors of what the walk can drag

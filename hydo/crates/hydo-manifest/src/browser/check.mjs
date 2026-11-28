@@ -18,7 +18,7 @@
 //                    same name in the folder <ref>, pixel for pixel, and every reference has its
 //                    screenshot (Milestone 254, `screens: compare`). A screenshot that differs
 //                    gets <name>.diff.png beside it: the reference in grey, the changed pixels red
-//   reload, leak, reach, lost   the walk's checks of Milestone 396 (walkRule, below)
+//   reload, leak, reach, lost, zones   the walk's checks of Milestone 396 (walkRule, below)
 //
 // A request fails when it is answered 500 or more, or gets no answer (the network failed, or the
 // page gave up waiting). A request cut off by the end of its test, or by the page going to
@@ -196,7 +196,7 @@ if (rule === 'tests') {
   finish(found, 'no page printed a watched text');
 } else if (rule === 'screens') {
   finish(...compareScreens(msArg));
-} else if (rule === 'reload' || rule === 'leak' || rule === 'reach' || rule === 'lost') {
+} else if (rule === 'reload' || rule === 'leak' || rule === 'reach' || rule === 'lost' || rule === 'zones') {
   finish(...walkRule(rule));
 } else {
   console.log(`check.mjs: unknown rule ${rule}`);
@@ -212,6 +212,8 @@ if (rule === 'tests') {
 //           account's browser after a fresh load (`second`)
 //   lost    no write of one account stores, for a field, the value it read before the other
 //           account's acknowledged change of that field (`second`)
+//   zones   the dates and times that the same walk saved in two time zones name the same local
+//           times (`second.twin`)
 function walkRule(r) {
   const of = events.filter((e) => e.kind === r);
   const at = (e) => (typeof e.k !== 'number' ? `the end of step ${e.step}` : e.k < 0 ? `the start of step ${e.step}` : `${e.step}.${e.k}`);
@@ -263,7 +265,15 @@ function walkRule(r) {
       );
     return [found, `no write of one account stored an older copy over a change of the other account (${of.length} writes of an object that the other account wrote before)`];
   }
-  return [[], `${r}: not a rule of the walk`];
+  const judged = of.filter((e) => !e.skipped);
+  const found = judged
+    .filter((e) => e.ok === false)
+    .map(
+      (e) =>
+        `The same walk saved ${e.field} of ${e.write} at ${at(e)} as ${qt(e.a.value)} in ${e.a.zone} and as ${qt(e.b.value)} in ${e.b.zone}: ` +
+        `${e.a.local} there against ${e.b.local}, where both browsers chose the same local time${during(e)}.`,
+    );
+  return [found, `every date and time that the walk saved in both zones named the same local time (${judged.length} fields compared, ${of.length - judged.length} left out)`];
 }
 
 // The screenshots of the run against the references in `ref` (rule `screens`). Deterministic runs

@@ -70,6 +70,7 @@ pub const KNOWN_EXPLORE: &[&str] = &[
     "signed_out",
     "drag",
     "reload_check",
+    "zone",
     "second",
 ];
 
@@ -79,8 +80,11 @@ pub const KNOWN_DRAG: &[&str] = &["items", "into"];
 /// The keys of `browser.explore.reload_check` as a mapping (Milestone 396).
 pub const KNOWN_RELOAD: &[&str] = &["share", "region", "ignore"];
 
+/// The keys of `browser.explore.zone` and `browser.explore.second.zone` (Milestone 396).
+pub const KNOWN_ZONE: &[&str] = &["timezone", "locale"];
+
 /// The keys of `browser.explore.second` (Milestone 396).
-pub const KNOWN_SECOND: &[&str] = &["setup", "sign_in", "share", "shares"];
+pub const KNOWN_SECOND: &[&str] = &["setup", "sign_in", "zone", "share", "shares", "twin"];
 
 /// The share of a walk's actions after which `reload_check: true` loads the page again, in
 /// percent (Milestone 396).
@@ -766,22 +770,30 @@ pub fn expand(m: &mut Value) -> R<()> {
                 "cmd": check("reload"),
             }));
         }
-        if x.cfg.get("second").is_some() {
+        if let Some(sec) = x.cfg.get("second") {
             invs.push(json!({
                 "id": format!("{name}.no_leak"),
                 "msg": "no page or read of one account names an object that only the other account made and did not share",
                 "cmd": check("leak"),
             }));
-            invs.push(json!({
-                "id": format!("{name}.changes_reach"),
-                "msg": "a text that one account saved on an object both accounts see shows in the other account's browser after a fresh load",
-                "cmd": check("reach"),
-            }));
-            invs.push(json!({
-                "id": format!("{name}.no_lost_update"),
-                "msg": "no write of one account stores, for a field, the value it read before the other account's acknowledged change of that field",
-                "cmd": check("lost"),
-            }));
+            if sec.get("twin").is_some() {
+                invs.push(json!({
+                    "id": format!("{name}.zones_agree"),
+                    "msg": "the dates and times that the same walk saved in two time zones name the same local times",
+                    "cmd": check("zones"),
+                }));
+            } else {
+                invs.push(json!({
+                    "id": format!("{name}.changes_reach"),
+                    "msg": "a text that one account saved on an object both accounts see shows in the other account's browser after a fresh load",
+                    "cmd": check("reach"),
+                }));
+                invs.push(json!({
+                    "id": format!("{name}.no_lost_update"),
+                    "msg": "no write of one account stores, for a field, the value it read before the other account's acknowledged change of that field",
+                    "cmd": check("lost"),
+                }));
+            }
         }
     }
     // Milestone 334: the pages show what the server acknowledged. After the other page checks: it
@@ -1183,11 +1195,15 @@ fn explore_cfg(e: &Value, m: &Value) -> R<Explore> {
             }
         }
     }
-    // Milestone 396: the reload check and the second account
+    // Milestone 396: the reload check, the browsers' zones, and the second account
     let reload = reload_cfg(get(e, "reload_check"))?;
+    let zone = match get(e, "zone") {
+        None => Value::Null,
+        Some(z) => zone_cfg(z, "browser.explore.zone")?,
+    };
     let second = match get(e, "second") {
         None => Value::Null,
-        Some(x) => second_cfg(x)?,
+        Some(x) => second_cfg(x, &zone)?,
     };
     let mut cfg = json!({
         "start": start,
@@ -1215,6 +1231,9 @@ fn explore_cfg(e: &Value, m: &Value) -> R<Explore> {
     // Milestone 396: only when given, as above
     if !reload.is_null() {
         cfg["reload_check"] = reload;
+    }
+    if !zone.is_null() {
+        cfg["zone"] = zone;
     }
     if !second.is_null() {
         cfg["second"] = second;
@@ -1263,16 +1282,60 @@ fn reload_cfg(v: Option<&Value>) -> R<Value> {
     }
 }
 
+/// A browser's time zone and locale (`browser.explore.zone`, `second.zone`, Milestone 396):
+/// {timezone: <an IANA name such as America/New_York>, locale: <a language tag such as de-DE>}.
+fn zone_cfg(v: &Value, wh: &str) -> R<Value> {
+    if !v.is_object() {
+        return Err(err(format!(
+            "{wh}: a mapping {{timezone: <an IANA time zone such as America/New_York>, locale: <a language tag such as en-US>}}"
+        )));
+    }
+    crate::validate::unknown(v, KNOWN_ZONE, wh)?;
+    let mut out = Map::new();
+    match get(v, "timezone") {
+        None => {}
+        Some(Value::String(s))
+            if s == "UTC"
+                || crate::pyre::fullmatch(r"[A-Za-z][A-Za-z_]*(/[A-Za-z0-9_+-]+){1,2}", s) =>
+        {
+            out.insert("timezone".into(), json!(s));
+        }
+        Some(_) => {
+            return Err(err(format!(
+                "{wh}.timezone: an IANA time zone such as America/New_York, Asia/Tokyo or UTC"
+            )))
+        }
+    };
+    match get(v, "locale") {
+        None => {}
+        Some(Value::String(s))
+            if crate::pyre::fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*", s) =>
+        {
+            out.insert("locale".into(), json!(s));
+        }
+        Some(_) => {
+            return Err(err(format!(
+                "{wh}.locale: a language tag such as en-US, de-DE or ja-JP"
+            )))
+        }
+    };
+    if out.is_empty() {
+        return Err(err(format!("{wh}: timezone:, locale: or both")));
+    }
+    Ok(Value::Object(out))
+}
+
 /// `browser.explore.second` (Milestone 396): a second account, whose walk runs beside the first
 /// one's in a browser of its own. `setup` makes its account or signs it in (it may be empty for an
-/// app without accounts), `sign_in` signs it in again, `share` names the first account's steps
-/// that share an object with it, once, and `shares` the writes that share (a regular expression
-/// over `<METHOD> <path>`).
-fn second_cfg(v: &Value) -> R<Value> {
+/// app without accounts), `sign_in` signs it in again, `zone` gives its browser a zone, `share`
+/// names the first account's steps that share an object with it, once, `shares` the writes that
+/// share (a regular expression over `<METHOD> <path>`), and `twin: true` makes the second browser
+/// repeat the first one's actions in its own zone.
+fn second_cfg(v: &Value, first_zone: &Value) -> R<Value> {
     let wh = "browser.explore.second";
     if !v.is_object() {
         return Err(err(
-            "browser.explore.second: a mapping {setup: [<the second account's sign-up or sign-in steps>], sign_in: [...], share: [...]}",
+            "browser.explore.second: a mapping {setup: [<the second account's sign-up or sign-in steps>], sign_in: [...], zone: {...}, share: [...], twin: false}",
         ));
     }
     crate::validate::unknown(v, KNOWN_SECOND, wh)?;
@@ -1300,6 +1363,32 @@ fn second_cfg(v: &Value) -> R<Value> {
                 "browser.explore.second.shares: a regular expression over `<METHOD> <path>` of the writes that share an object with the second account, such as ^PUT /api/v1/projects/\\d+/users$",
             ))
         }
+    }
+    let zone = match get(v, "zone") {
+        None => Value::Null,
+        Some(z) => zone_cfg(z, "browser.explore.second.zone")?,
+    };
+    let twin = flag(get(v, "twin"), "browser.explore.second.twin", false)?;
+    if twin {
+        let tz = |z: &Value| {
+            z.get("timezone")
+                .map(str_of)
+                .unwrap_or_else(|| "UTC".into())
+        };
+        if zone.is_null() || tz(&zone) == tz(first_zone) {
+            return Err(err(
+                "browser.explore.second.twin: the twin repeats the first browser's actions in another time zone; give second.zone a timezone other than the first browser's (browser.explore.zone, default UTC)",
+            ));
+        }
+        if !share.is_empty() {
+            return Err(err(
+                "browser.explore.second.share: not with twin (the twin makes its own objects, and nothing is shared)",
+            ));
+        }
+        out["twin"] = json!(true);
+    }
+    if !zone.is_null() {
+        out["zone"] = zone;
     }
     Ok(out)
 }
@@ -1568,6 +1657,47 @@ mod tests {
                            "ok": true, "value": "Hello from hydo", "object": "tasks/2", "url": "/tasks/2",
                            "write": "PATCH /api/v2/tasks/2"});
         assert_eq!(check_mjs("reach", 0, &[reach, test.clone()]).unwrap().0, 0);
+    }
+
+    /// Milestone 396: check.mjs judges the check of two zones from the walker's events.
+    #[test]
+    fn the_walks_check_of_two_zones() {
+        let t = "walk step 1";
+        let test = json!({"t": 20_000, "kind": "test", "test": t, "status": "passed", "expected": "passed", "ms": 10_500});
+        if check_mjs("zones", 0, &[test.clone()]).is_none() {
+            eprintln!("no node on this machine: check.mjs not run");
+            return;
+        }
+        let zone = |a: &str, b: &str| {
+            json!({"t": 5, "kind": "zones", "test": t, "step": 1, "k": 7, "ok": a == b, "field": "deliver_on",
+                   "write": "POST /api/orders",
+                   "a": {"zone": "America/New_York", "value": "2099-12-31T00:00:00.000Z", "local": a},
+                   "b": {"zone": "Asia/Tokyo", "value": "2099-12-31T00:00:00.000Z", "local": b}})
+        };
+        let skipped = json!({"t": 6, "kind": "zones", "test": t, "step": 1, "k": 8, "ok": true, "skipped": true, "field": "due_date"});
+        let (rc, said) = check_mjs(
+            "zones",
+            0,
+            &[
+                zone("2099-12-31 00:00", "2099-12-31 00:00"),
+                skipped.clone(),
+                test.clone(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(rc, 0, "{said}");
+        assert!(said.contains("1 fields compared, 1 left out"), "{said}");
+        let (rc, said) = check_mjs(
+            "zones",
+            0,
+            &[zone("2099-12-30 19:00", "2099-12-31 09:00"), skipped, test],
+        )
+        .unwrap();
+        assert_eq!(rc, 1, "{said}");
+        assert!(
+            said.contains("2099-12-30 19:00 there against 2099-12-31 09:00"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -1905,6 +2035,48 @@ mod tests {
             (
                 json!({"second": {"setup": [{"select": "Permission"}]}}),
                 "the option's label",
+            ),
+        ]);
+    }
+
+    /// Milestone 396: `zone` and `second.zone` reach the walker's configuration only when given,
+    /// and `second.twin` replaces the checks of the shared objects by the zones' check.
+    #[test]
+    fn explore_takes_zones_and_a_twin() {
+        let (plain, _) = walk_396(json!({})).unwrap();
+        assert!(plain.get("zone").is_none());
+        let (cfg, _) = walk_396(json!({
+            "zone": {"timezone": "America/New_York", "locale": "en-US"},
+            "second": {"setup": [], "zone": {"timezone": "Asia/Tokyo"}},
+        }))
+        .unwrap();
+        assert_eq!(cfg["zone"]["timezone"], "America/New_York");
+        assert_eq!(cfg["second"]["zone"], json!({"timezone": "Asia/Tokyo"}));
+        assert!(cfg["second"].get("twin").is_none());
+        let (cfg, ids) = walk_396(json!({
+            "second": {"setup": [], "zone": {"timezone": "Asia/Tokyo", "locale": "ja-JP"}, "twin": true},
+        }))
+        .unwrap();
+        assert_eq!(cfg["second"]["twin"], true);
+        assert_eq!(
+            ids[ids.len() - 2..],
+            ["browser.no_leak", "browser.zones_agree"]
+        );
+        refused_396(&[
+            (json!({"zone": {"timezone": "New York"}}), "IANA"),
+            (json!({"zone": {"locale": "en_US"}}), "language tag"),
+            (json!({"zone": {}}), "timezone:, locale: or both"),
+            (
+                json!({"second": {"setup": [], "twin": true}}),
+                "another time zone",
+            ),
+            (
+                json!({"zone": {"timezone": "Asia/Tokyo"}, "second": {"setup": [], "twin": true, "zone": {"timezone": "Asia/Tokyo"}}}),
+                "another time zone",
+            ),
+            (
+                json!({"second": {"setup": [], "twin": true, "zone": {"timezone": "Asia/Tokyo"}, "share": [{"click": "x"}]}}),
+                "not with twin",
             ),
         ]);
     }

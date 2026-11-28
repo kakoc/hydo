@@ -3955,8 +3955,19 @@
             }
           ]
         },
+        "zone": {
+          "description": "Milestone 396: the time zone and the locale of the walk's browser (default UTC and\nen-US).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BrowserZone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "second": {
-          "description": "Milestone 396: a second account, whose walk runs beside the first one's in a browser of\nits own, its actions interleaved with the first one's by the walk's seed. It adds the checks\n<name>.no_leak, <name>.changes_reach and <name>.no_lost_update.",
+          "description": "Milestone 396: a second account, whose walk runs beside the first one's in a browser of\nits own, its actions interleaved with the first one's by the walk's seed. It adds the checks\n<name>.no_leak, <name>.changes_reach and <name>.no_lost_update; with twin, the second\nbrowser repeats the first one's actions in its own zone, and <name>.zones_agree replaces\nthe last two.",
           "anyOf": [
             {
               "$ref": "#/$defs/BrowserSecond"
@@ -4162,6 +4173,35 @@
       },
       "additionalProperties": false
     },
+    "BrowserZone": {
+      "description": "A browser's time zone and locale (Milestone 396), which Playwright sets for its context.",
+      "type": "object",
+      "properties": {
+        "timezone": {
+          "description": "An IANA time zone, such as America/New_York (default UTC).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locale": {
+          "description": "A language tag, such as de-DE (default en-US).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "BrowserSecond": {
       "description": "`browser.explore.second` (Milestone 396): the second account.",
       "type": "object",
@@ -4183,6 +4223,17 @@
             "$ref": "#/$defs/BrowserSetupStep"
           }
         },
+        "zone": {
+          "description": "The time zone and the locale of the second account's browser.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BrowserZone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "share": {
           "description": "The first account's steps that share an object with the second account, once, after both\nmade their accounts.",
           "type": [
@@ -4202,6 +4253,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "twin": {
+          "description": "The second browser repeats each action of the first one in its own zone, and the check\n<name>.zones_agree compares the dates and times both saved (default false).",
+          "type": [
+            "boolean",
+            "null"
           ]
         }
       },

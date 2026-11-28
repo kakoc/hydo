@@ -68,10 +68,15 @@ const drags = Array.isArray(cfg.drag) ? cfg.drag : [];
 // gets the walk's records on the console as they happen; every other run prints what it printed
 const reacting = /(^|\s)A=walk\./.test(guest);
 // Milestone 396: the reload check (`reload_check`: the share of actions, in percent, after which
-// a fresh load of the page must show what the walk's page shows), and a second account whose
-// walk runs beside the first one (`second`). A walk without these keys runs as before.
+// a fresh load of the page must show what the walk's page shows), a second account whose walk
+// runs beside the first one (`second`), and each browser's time zone and locale (`zone`, and
+// `second.zone`). With `second.twin` the second browser repeats the first one's actions in its
+// own zone, and the dates both saved must name the same local times. A walk without these keys
+// runs as before.
 const reloadCfg = cfg.reload_check || null;
 const second = cfg.second || null;
+const twin = !!(second && second.twin);
+const contextZone = (z) => ({ locale: (z && z.locale) || 'en-US', timezoneId: (z && z.timezone) || 'UTC' });
 const title = readingBack ? 'read back' : `walk step ${step}`;
 globalThis.__hydoWalkTest = title; // the stub @playwright/test hands it to hook.cjs
 const own = path.join(dir, 'walk');
@@ -139,7 +144,7 @@ const drawOf = (salt, k) => mix(walk.seed ^ salt ^ mix((BigInt(step) << 20n) | B
 
 // ------------------------------------------------------------------ the accounts (Milestone 396)
 // Each browser of the walk: the first account's, and with `second` the second account's. A
-// browser has its own context (cookies, storage), its own saved session
+// browser has its own context (cookies, storage, time zone, locale), its own saved session
 // between steps (walk/state.json, walk/state-b.json), its own sign-in steps and its own counts of
 // the families it acted on. `who` is the account that acts now.
 function account(id, c) {
@@ -148,7 +153,7 @@ function account(id, c) {
     label: id === 'a' ? 'the first account' : 'the second account',
     setup: c.setup || [],
     signIn: Array.isArray(c.sign_in) && c.sign_in.length ? c.sign_in : null,
-    zone: { locale: 'en-US', timezoneId: 'UTC' },
+    zone: contextZone(c.zone),
     statePath: path.join(path.join(dir, 'walk'), id === 'a' ? 'state.json' : 'state-b.json'),
     uses: {},
     before: null,
@@ -161,7 +166,7 @@ function account(id, c) {
 const accounts = [account('a', cfg)];
 if (second) accounts.push(account('b', second));
 let who = accounts[0];
-const userOf = (k) => (second && drawOf(USER_SALT, k) & 1n ? accounts[1] : accounts[0]);
+const userOf = (k) => (second && !twin && drawOf(USER_SALT, k) & 1n ? accounts[1] : accounts[0]);
 
 // ------------------------------------------------------------------ records
 const log = (line) => process.stdout.write(`hydo-web: ${line}\n`);
@@ -1183,7 +1188,10 @@ function reproSpec(steps) {
   out.push('// comment at the step where hydo injected it: do the same to your instance there.');
   out.push("import { expect, test } from '@playwright/test';");
   out.push('');
-  out.push(`test.use({ baseURL: process.env.BASE_URL || ${q(start.origin)} });`);
+  // Milestone 396: the first browser's zone, and the second account's browser
+  const [za, zb] = [accounts[0].zone, second ? accounts[1].zone : null];
+  const zoned = cfg.zone ? `, timezoneId: ${q(za.timezoneId)}, locale: ${q(za.locale)}` : '';
+  out.push(`test.use({ baseURL: process.env.BASE_URL || ${q(start.origin)}${zoned} });`);
   out.push(`test.setTimeout(${(steps.length + 1) * 120000});`);
   out.push('');
   out.push(`test(${q(`hydo walk ${process.argv[3] || '0'}`)}, async ({ page${second ? ', browser' : ''} }) => {`);
@@ -1191,8 +1199,8 @@ function reproSpec(steps) {
   out.push("  page.on('pageerror', (e) => uncaught.push(e.message));");
   out.push("  page.on('console', (m) => m.type() === 'error' && console.log(`console.error: ${m.text()}`));");
   if (second) {
-    out.push("  // the second account's browser, whose actions are interleaved with the first one's");
-    out.push(`  const contextB = await browser.newContext({ baseURL: process.env.BASE_URL || ${q(start.origin)} });`);
+    out.push(`  // ${twin ? 'the twin: the second account repeats each action in its own zone' : "the second account's browser, whose actions are interleaved with the first one's"}`);
+    out.push(`  const contextB = await browser.newContext({ baseURL: process.env.BASE_URL || ${q(start.origin)}, timezoneId: ${q(zb.timezoneId)}, locale: ${q(zb.locale)} });`);
     out.push('  const pageB = await contextB.newPage();');
     out.push("  pageB.on('pageerror', (e) => uncaught.push(e.message));");
   }
@@ -1416,7 +1424,7 @@ function watchServer(u, ackedFile) {
       const key = pairs[pairs.length - 1];
       if (!book.shared.includes(key)) book.shared.push(key);
     }
-    if (second) await lostUpdate(u, one);
+    if (second && !twin) await lostUpdate(u, one);
     // the second account's objects carry its mark in $HYDO_ACKED too, for the read-back check
     if (u.id !== 'a' && ackedFile) {
       try {
@@ -1782,6 +1790,82 @@ async function lostUpdate(v, w2) {
   });
 }
 
+// ------------------------------------------------------------------ the time zones (Milestone 396)
+// With `second.twin`, the second account's browser repeats each action of the first one in its
+// own zone. The writes of one action are paired in order of their method and path (ids as #),
+// and every field whose sent value is a date or a time is compared: the value the server
+// answered (or, without one, the value sent), as the local date and time of each browser's own
+// zone, must be the same. Left out: years before 1900 (an empty date), times inside the span of
+// the guest clock that the walk saw (a creation's or a change's time stamp), a write made while
+// the two zones had other dates (a relative choice, such as tomorrow), and one instant in both
+// zones within a week of the writes (a choice of now plus a duration).
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const INSTANT = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+const NAIVE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+function datesOf(v, at = '', out = {}, depth = 0) {
+  if (depth > 3 || v === null || v === undefined) return out;
+  if (typeof v === 'string') {
+    if (DATE_ONLY.test(v) || INSTANT.test(v) || NAIVE.test(v)) out[at] = v;
+  } else if (Array.isArray(v)) v.slice(0, 20).forEach((x, i) => datesOf(x, `${at}[${i}]`, out, depth + 1));
+  else if (typeof v === 'object') for (const [f, x] of Object.entries(v)) datesOf(x, at ? `${at}.${f}` : f, out, depth + 1);
+  return out;
+}
+function localOf(value, zone) {
+  if (DATE_ONLY.test(value)) return { local: value, date: true };
+  if (NAIVE.test(value)) return { local: value.replace('T', ' ').slice(0, 16), naive: true };
+  const d = new Date(value.replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return null;
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const parts = Object.fromEntries(f.formatToParts(d).map((p) => [p.type, p.value]));
+  return { local: `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`, t: d.getTime() };
+}
+const today = (zone, t) => localOf(new Date(t).toISOString(), zone).local.slice(0, 10);
+const shapeOf = (w) => `${w.method} ${w.path.replace(/\/(\d+|(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,})(?=\/|$)/g, '/#')}`;
+function zonesAgree(k) {
+  const [a, b] = accounts;
+  const wa = a.writes.filter((x) => x.slot === k);
+  const wb = b.writes.filter((x) => x.slot === k);
+  const used = new Set();
+  for (const x of wa) {
+    const y = wb.find((z) => !used.has(z) && shapeOf(z) === shapeOf(x));
+    if (!y) continue;
+    used.add(y);
+    const sa = datesOf(jsonOf(x.sent));
+    const sb = datesOf(jsonOf(y.sent));
+    const aa = datesOf(jsonOf(x.answer));
+    const ab = datesOf(jsonOf(y.answer));
+    const otherDay = today(a.zone.timezoneId, x.t) !== today(b.zone.timezoneId, y.t);
+    for (const f of Object.keys(sa)) {
+      if (!(f in sb)) continue;
+      const va = aa[f] ?? sa[f];
+      const vb = ab[f] ?? sb[f];
+      const la = localOf(va, a.zone.timezoneId);
+      const lb = localOf(vb, b.zone.timezoneId);
+      if (!la || !lb) continue;
+      const span = (t) => t !== undefined && t >= book.t_min - 600000 && t <= book.t_max + 600000;
+      // a time chosen as now plus a duration ("in 20 hours"): one instant in both zones, as far
+      // apart as the two writes, within a week of them
+      const fromNow = la.t !== undefined && lb.t !== undefined && Math.abs(la.t - lb.t) <= Math.abs(y.t - x.t) + 60000 && Math.abs(la.t - x.t) < 7 * 86400000;
+      if (Number(va.slice(0, 4)) < 1900 || Number(vb.slice(0, 4)) < 1900 || span(la.t) || span(lb.t) || otherDay || fromNow) {
+        event({ kind: 'zones', test: title, step, k, ok: true, skipped: true, field: f });
+        continue;
+      }
+      const same = la.date || lb.date ? la.local.slice(0, 10) === lb.local.slice(0, 10) : la.local === lb.local;
+      event({
+        kind: 'zones',
+        test: title,
+        step,
+        k,
+        ok: same,
+        field: f,
+        write: shapeOf(x),
+        a: { zone: a.zone.timezoneId, value: va, local: la.local },
+        b: { zone: b.zone.timezoneId, value: vb, local: lb.local },
+      });
+    }
+  }
+}
+
 // ------------------------------------------------------------------ one step of the walk
 // explore.server: the app's web server, started in this service for the step (as Playwright's
 // webServer), and stopped at the step's end
@@ -1887,7 +1971,7 @@ function watchAcks(context, u) {
   });
 }
 
-// One account's browser for the step: its context (with its saved session and, with
+// One account's browser for the step: its context (with its zone, its saved session and, with
 // rec, the video), its page, and the setup or the page where its last step ended.
 async function openAccount(browser, u, recording) {
   let state = null;
@@ -2017,10 +2101,28 @@ async function main() {
     emit(...done.lines);
     await frame(u.page, k, done.what, done.act.failed || done.act.missing ? { failed: true } : {});
     await signInAgain(u.page, k);
+    if (twin) {
+      // the second browser repeats the action in its own zone
+      const b = accounts[1];
+      who = b;
+      b.slot = k;
+      const a2 = { ...done.act };
+      delete a2.failed;
+      delete a2.missing;
+      const tw = await replay(b.page, a2);
+      log(`walk ${step}.${k}: (the twin in ${b.zone.timezoneId}) ${tw.what}`);
+      emit(...tw.lines);
+      await frame(b.page, `${String(k).padStart(3, '0')}-twin`, tw.what, tw.act.failed || tw.act.missing ? { failed: true } : {});
+      await signInAgain(b.page, k);
+      await accounts[0].page.waitForTimeout(500);
+      zonesAgree(k);
+      await noLeak(b, k);
+      who = u;
+    }
     if (reloadCfg && reloadWants(k)) await reloadCheck(u, k, done.what);
     if (second) {
       await noLeak(u, k);
-      await changeReaches(u, k, done.act);
+      if (!twin) await changeReaches(u, k, done.act);
     }
   }
   if (script) {
