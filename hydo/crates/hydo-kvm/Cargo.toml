@@ -34,7 +34,7 @@ hydo-image = { workspace = true }
 
 [dev-dependencies]
 # the state dump's test reads the file with the stacks' reader (docs/design/inspect-stacks.md)
-hydo-contracts = { workspace = true, features = ["compile"] }
+hydo-contracts = { path = "../hydo-contracts", features = ["compile"] }
 
 [[bin]]
 name = "hydo-kvm"
