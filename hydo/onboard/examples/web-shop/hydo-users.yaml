@@ -1,0 +1,89 @@
+# The web-shop app walked by two browsers with the reload check (Milestone 396, `hydo guide
+# web-apps`, docs/design/ui-exploration.md). The app is built as the variant `users` (three planted
+# bugs, app/src/users.jsx) or `users-fixed` (the same pages without them); build.sh makes both.
+#
+# - `reload_check: all`: after every action of the walk, a second page loads the page's address
+#   again, and both must show the same texts. The planted bug: a product that the API refused
+#   keeps its "In cart" (H=api.add_item@0-4:status=500).
+# - `second`: a second browser walks beside the first one, its actions interleaved by the walk's
+#   seed. The shop has no accounts; an order belongs to the browser that placed it. The planted bug:
+#   the order page shows any order by its id, so one browser sees the other's order.
+#
+#   disk=none | run H=api.add_item@0-4:status=500 I=<seed>  -> browser.reload_same on users
+#   disk=none | run I=<seed>                                 -> browser.no_leak on users
+# (RESULTS.md, the section "Milestone 396", has every run)
+name: web-shop-users
+description: the web-shop app walked by two browsers, with a fresh load of the page after every action; its API is a fake
+
+params:
+  variant: users                # users | users-fixed: the planted bugs of Milestone 396, or their fixes
+
+network: bridge                 # the browser runs in its own network namespace
+
+root:
+  files:
+    - {src: "app/dist-{{variant}}", dst: /opt/hydo/web/app/dist}
+    - {src: app/serve.mjs, dst: /opt/hydo/web/app/serve.mjs}
+
+browser:
+  explore:
+    start: http://localhost:3000/
+    server: node /opt/hydo/web/app/serve.mjs   # as the tests' webServer: started for each step
+    steps: 4
+    actions: 10
+    reload_check: all           # a fresh load of the page after every action
+    second:
+      setup: []                 # the shop has no accounts: the second browser starts on the shop
+  env:
+    APP_DIST: /opt/hydo/web/app/dist
+    API_URL: http://10.89.0.1:9001
+  watch:
+    busy: [.spinner]
+    alerts: ["[role=alert]"]
+    requests: /api/
+  # every order that the API acknowledged opens on its own page in the browser that placed it;
+  # the second browser's check opens the other browser's orders there too
+  read_back:
+    objects:
+      - writes: '^POST /api/orders$'
+        name: order
+        page: /orders/{id}
+        shows: 'text=Order {id} confirmed'
+
+fakes:
+  - name: api                   # the shop's API: its four routes and their usual answers
+    port: 9001
+    addr: 10.89.0.1
+    idempotency: header:Idempotency-Key
+    ref: json:cart
+    routes:
+      - name: products
+        method: GET
+        path: /api/products
+        headers: {Content-Type: application/json}
+        body: '[{"id":"p1","name":"Coffee mug","price":1200},{"id":"p2","name":"Tea pot","price":3000},{"id":"p3","name":"Notebook","price":550}]'
+      - name: add_item
+        method: POST
+        path: /api/cart/items
+        headers: {Content-Type: application/json}
+        body: '{"ok":true,"product":"{json:product}"}'
+      - name: place_order
+        method: POST
+        path: /api/orders
+        idempotent: true
+        save: {key: 'o{seq}', fields: {total: '{json:total}'}}
+        headers: {Content-Type: application/json}
+        body: '{"id":"o{seq}","deliver_on":"{json:deliver_on}"}'
+      - name: get_order
+        method: GET
+        path: /api/orders/{id}
+        load: '{path:id}'
+        headers: {Content-Type: application/json}
+        body: '{"id":"{path:id}","total":{obj:total}}'
+
+invariants:
+  - id: api.order_placed_once
+    msg: the API took each cart's order at most once
+    cmd: hydo-world check at-most-once api.place_order
+
+faults: [protocol, clock, pause]

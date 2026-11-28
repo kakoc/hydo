@@ -1,0 +1,88 @@
+# The web-shop app walked in two time zones (Milestone 396, `hydo guide web-apps`,
+# docs/design/ui-exploration.md). The first browser runs in America/New_York, and a twin in
+# Asia/Tokyo repeats each of its actions (`second.twin`). The dates that both saved must name the
+# same local day and time in each browser's zone. The variant `users` has the planted bug: the
+# checkout sends the delivery date as midnight UTC of the chosen day, which is the day before in
+# New York. `users-fixed` sends midnight of the browser's own zone.
+#
+#   disk=none | run I=<seed>   -> browser.zones_agree on users, and it holds on users-fixed
+# (RESULTS.md, the section "Milestone 396", has every run)
+name: web-shop-zones
+description: the web-shop app walked in New York and, by a twin, in Tokyo; the dates both saved must name the same local times
+
+params:
+  variant: users                # users | users-fixed: the planted bugs of Milestone 396, or their fixes
+
+network: bridge                 # the browser runs in its own network namespace
+
+guest:
+  clock_start: 1794830400       # 2026-11-16 12:00 UTC: one date in New York and in Tokyo
+
+root:
+  files:
+    - {src: "app/dist-{{variant}}", dst: /opt/hydo/web/app/dist}
+    - {src: app/serve.mjs, dst: /opt/hydo/web/app/serve.mjs}
+
+browser:
+  explore:
+    start: http://localhost:3000/
+    server: node /opt/hydo/web/app/serve.mjs   # as the tests' webServer: started for each step
+    steps: 4
+    actions: 10
+    zone: {timezone: America/New_York, locale: en-US}
+    second:
+      setup: []                 # the shop has no accounts: the twin starts on the shop
+      zone: {timezone: Asia/Tokyo, locale: ja-JP}
+      twin: true                # it repeats each action of the first browser
+  env:
+    APP_DIST: /opt/hydo/web/app/dist
+    API_URL: http://10.89.0.1:9001
+  watch:
+    busy: [.spinner]
+    alerts: ["[role=alert]"]
+    requests: /api/
+  # every order that the API acknowledged opens on its own page in the browser that placed it
+  read_back:
+    objects:
+      - writes: '^POST /api/orders$'
+        name: order
+        page: /orders/{id}
+        shows: 'text=Order {id} confirmed'
+
+fakes:
+  - name: api                   # the shop's API: its four routes and their usual answers
+    port: 9001
+    addr: 10.89.0.1
+    idempotency: header:Idempotency-Key
+    ref: json:cart
+    routes:
+      - name: products
+        method: GET
+        path: /api/products
+        headers: {Content-Type: application/json}
+        body: '[{"id":"p1","name":"Coffee mug","price":1200},{"id":"p2","name":"Tea pot","price":3000},{"id":"p3","name":"Notebook","price":550}]'
+      - name: add_item
+        method: POST
+        path: /api/cart/items
+        headers: {Content-Type: application/json}
+        body: '{"ok":true,"product":"{json:product}"}'
+      - name: place_order
+        method: POST
+        path: /api/orders
+        idempotent: true
+        save: {key: 'o{seq}', fields: {total: '{json:total}'}}
+        headers: {Content-Type: application/json}
+        body: '{"id":"o{seq}","deliver_on":"{json:deliver_on}"}'
+      - name: get_order
+        method: GET
+        path: /api/orders/{id}
+        load: '{path:id}'
+        headers: {Content-Type: application/json}
+        body: '{"id":"{path:id}","total":{obj:total}}'
+
+invariants:
+  - id: api.order_placed_once
+    msg: the API took each cart's order at most once
+    cmd: hydo-world check at-most-once api.place_order
+
+faults: [protocol, clock, pause]

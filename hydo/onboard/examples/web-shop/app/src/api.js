@@ -5,6 +5,9 @@
 // retried without an idempotency key, so an order whose answer was lost is placed twice.
 
 export const BUGGY = import.meta.env.VITE_VARIANT === 'buggy';
+// Milestone 396: the variants of the walk's two browsers and its reload check (users.jsx)
+export const USERS = import.meta.env.VITE_VARIANT === 'users' || import.meta.env.VITE_VARIANT === 'users-fixed';
+export const PLANTED = import.meta.env.VITE_VARIANT === 'users';
 const TIMEOUT_MS = 3000;
 
 export class HttpError extends Error {
@@ -30,7 +33,7 @@ async function once(path, init) {
   }
 }
 
-async function call(path, init = {}) {
+export async function call(path, init = {}) {
   try {
     return await once(path, init);
   } catch (e) {
@@ -39,7 +42,7 @@ async function call(path, init = {}) {
   }
 }
 
-function post(body, headers = {}) {
+export function post(body, headers = {}) {
   return {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },

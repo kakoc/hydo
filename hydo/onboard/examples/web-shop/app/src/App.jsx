@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as api from './api.js';
+import * as users from './users.jsx';
 
-const fmt = (cents) => `$${(cents / 100).toFixed(2)}`;
-const newCart = () => ({ id: `cart-${Date.now()}-${Math.floor(Math.random() * 1e6)}`, items: [] });
+export const fmt = (cents) => `$${(cents / 100).toFixed(2)}`;
+export const newCart = () => ({ id: `cart-${Date.now()}-${Math.floor(Math.random() * 1e6)}`, items: [] });
 
 function loadCart() {
   try {
@@ -27,7 +28,7 @@ function usePath() {
   return [path, go];
 }
 
-function Link({ to, go, children }) {
+export function Link({ to, go, children }) {
   return (
     <a
       href={to}
@@ -41,7 +42,7 @@ function Link({ to, go, children }) {
   );
 }
 
-function Spinner({ children }) {
+export function Spinner({ children }) {
   return (
     <div className="spinner" aria-busy="true">
       {children}
@@ -145,7 +146,9 @@ export default function App() {
   useEffect(() => localStorage.setItem('cart', JSON.stringify(cart)), [cart]);
   const toast = useCallback((message) => setError(message), []);
   let page;
-  if (path === '/checkout') page = <Checkout cart={cart} setCart={setCart} go={go} toast={toast} />;
+  // Milestone 396: the variants users and users-fixed take their pages from users.jsx
+  if (api.USERS) page = users.page(path, { cart, setCart, go, toast });
+  else if (path === '/checkout') page = <Checkout cart={cart} setCart={setCart} go={go} toast={toast} />;
   else if (path.startsWith('/orders/')) page = <Order id={path.slice(8)} toast={toast} />;
   else page = <Products setCart={setCart} toast={toast} />;
   return (
