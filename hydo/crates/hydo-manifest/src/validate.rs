@@ -180,6 +180,7 @@ pub const FAULT_KINDS: &[&str] = &[
     "protocol",
     "corrupt",
     "powerloss",
+    "term",
 ];
 pub const NET_MODES: &[&str] = &["loopback", "bridge"];
 pub const NET_BRIDGE: &str = "10.89.0.0/16";

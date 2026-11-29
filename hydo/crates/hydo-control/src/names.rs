@@ -413,6 +413,7 @@ fn check_token(plan: &Plan, t: &GuestToken) -> Result<(), String> {
             ReactAction::Stop(svc, _) if svc == WORKLOAD => Ok(()),
             ReactAction::Kill(svc)
             | ReactAction::KillNow(svc)
+            | ReactAction::Term(svc)
             | ReactAction::Stop(svc, _)
             | ReactAction::Cont(svc) => service(plan, t, svc),
             // Milestone 355: one service's power loss needs its own file system, as L= does

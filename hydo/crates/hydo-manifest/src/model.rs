@@ -421,6 +421,7 @@ choice!(
         Protocol = "protocol",
         Corrupt = "corrupt",
         Powerloss = "powerloss",
+        Term = "term",
     }
 );
 choice!(

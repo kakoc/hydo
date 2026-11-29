@@ -171,6 +171,15 @@ pub const NOW_TAKE_PCT: i64 = 50;
 pub const POWERLOSS_SALT: u64 = 0x504C_0551_C0FF_E360;
 /// The share, in percent, of the fault reactions that take a power loss of one service.
 pub const POWERLOSS_TAKE_PCT: i64 = 25;
+/// Milestone 401: the stream of the graceful stops. For a manifest whose `faults:` has `term`,
+/// [`TERM_K_PCT`] percent of the schedules with a `K=` make it `K=...:term`, and in
+/// [`TERM_TAKE_PCT`] percent of the schedules with a fault reaction that neither `--kill-now` nor
+/// a power loss took, the reaction is `term-<svc>` with a short delay of [`REACT_NOW_DELAYS`]: a
+/// graceful stop right after an acknowledgement meets the work that the service has answered and
+/// not yet finished. Nothing is drawn from it for a manifest without `term`.
+pub const TERM_SALT: u64 = 0x7E2A_5709_C0FF_E401;
+pub const TERM_K_PCT: i64 = 40;
+pub const TERM_TAKE_PCT: i64 = 50;
 /// A heal reaction's delay after its event.
 pub const HEAL_DELAYS: [i64; 5] = [0, 100, 500, 2000, 10000];
 /// How long a `stop-<svc>-<ms>` reaction stops its service.
@@ -1181,6 +1190,20 @@ impl Ex {
             let mut n = SplitMix::new(seed ^ POWERLOSS_SALT);
             (n.below(100) < POWERLOSS_TAKE_PCT, n.next())
         });
+        // Milestone 401: whether a graceful stop takes this schedule's fault reaction, of which
+        // service and after which delay, from a stream of its own; nothing is drawn without `term`
+        let term_take = self
+            .space
+            .as_ref()
+            .filter(|sp| sp.has_fault("term"))
+            .map(|_| {
+                let mut n = SplitMix::new(seed ^ TERM_SALT ^ REACT_SALT);
+                (
+                    n.below(100) < TERM_TAKE_PCT,
+                    n.next(),
+                    n.pick(&REACT_NOW_DELAYS),
+                )
+            });
         let pick = |l: &[String], r: u64| -> Option<String> {
             (!l.is_empty()).then(|| l[(r % l.len() as u64) as usize].clone())
         };
@@ -1275,9 +1298,17 @@ impl Ex {
                     Some((true, r)) if taken.is_none() && s.cf.is_none() => pick(&pl_svcs, r),
                     _ => None,
                 };
+                // Milestone 401: a graceful stop of any service, with a short delay
+                let term = match term_take {
+                    Some((true, r, _)) if taken.is_none() && powerloss.is_none() => {
+                        pick(&self.pause_svcs, r).filter(|v| v != "-")
+                    }
+                    _ => None,
+                };
                 let action = match (f_kind, pick(&svcs, f_svc)) {
                     _ if taken.is_some() => taken.map(|v| format!("kill-now-{v}")),
                     _ if powerloss.is_some() => powerloss.map(|v| format!("powerloss-{v}")),
+                    _ if term.is_some() => term.map(|v| format!("term-{v}")),
                     (0, _) if cut_ok => Some("cut".to_string()),
                     (1, Some(v)) => Some(format!("{kill}-{v}")),
                     (2, Some(v)) => Some(format!("stop-{v}-{f_ms}")),
@@ -1289,8 +1320,9 @@ impl Ex {
                     if action == "cut" {
                         s.disk = "cut".into();
                     }
-                    let delay = match f_now_delay {
-                        Some(d) if action.starts_with("kill-now-") => d,
+                    let delay = match (f_now_delay, term_take) {
+                        (Some(d), _) if action.starts_with("kill-now-") => d,
+                        (_, Some((_, _, d))) if action.starts_with("term-") => d,
                         _ => f_delay,
                     };
                     s.a.push(Ra {
@@ -1854,6 +1886,22 @@ impl Ex {
         s
     }
 
+    /// Milestone 401: graceful stops. For a manifest whose `faults:` has `term`, a share of the
+    /// schedules' `K=` ([`TERM_K_PCT`]) stop gracefully (`K=...:term`), from a stream of their own
+    /// ([`TERM_SALT`]); a manifest without `term` draws nothing from it. (The reactions'
+    /// `term-<svc>` are drawn in [`Ex::add_reactive`].)
+    pub fn add_term(&self, mut s: S, seed: u64) -> S {
+        if !self.space.as_ref().is_some_and(|sp| sp.has_fault("term")) {
+            return s;
+        }
+        let mut t = SplitMix::new(seed ^ TERM_SALT);
+        let on = t.below(100) < TERM_K_PCT;
+        if on && s.k.is_some() {
+            s.kt = true;
+        }
+        s
+    }
+
     /// Simpler targets for a list or a group's selector (M195): a selector shrinks towards one
     /// member (`<g>.majority` -> `<g>.one`, `<g>.one.<i>` -> that member), a list loses a member
     /// (two left: each alone), a partition shape becomes the isolation of one member.
@@ -1922,6 +1970,7 @@ impl Ex {
         s = self.add_corrupt_several(s, seed);
         s = self.add_block_faults(s, seed);
         s = self.add_cluster_faults(s, seed);
+        s = self.add_term(s, seed);
         s = self.add_workload_pauses(s, seed);
         s = self.add_freeze_call(s, seed);
         s = self.add_protocol_faults(s, seed);
@@ -2124,7 +2173,10 @@ impl Ex {
         }
         let mut g = vec!["run".to_string()];
         if let Some((svc, at, down)) = &s.k {
-            g.push(format!("K={svc}@{at}+{down}"));
+            g.push(format!(
+                "K={svc}@{at}+{down}{}",
+                if s.kt { ":term" } else { "" }
+            ));
         }
         if let Some((svc, a, b, kinds)) = &s.n {
             g.push(format!("N={svc}@{a}-{b}:{}", netem_args(kinds)));
@@ -2335,9 +2387,15 @@ impl Ex {
                 .ok_or_else(|| format!("not enough values to unpack: {t}"))?;
             match k {
                 "K" => {
+                    // Milestone 401: `:term`, a graceful stop
+                    let (v, term) = match v.strip_suffix(":term") {
+                        Some(x) => (x, true),
+                        None => (v, false),
+                    };
                     let (svc, rest) = split2(v, '@')?;
                     let (at, down) = split2(rest, '+')?;
                     s.k = Some((svc.to_string(), pint(at)?, pint(down)?));
+                    s.kt = term;
                 }
                 "N" if v.contains('~') => {
                     // Milestone 393: `N=<svc>@<at>~<off>:<dur>`, a timed cut of one link
@@ -2581,7 +2639,10 @@ impl Ex {
             out.push(t);
         };
         if s.k.is_some() {
-            var(&|t| t.k = None);
+            var(&|t| {
+                t.k = None;
+                t.kt = false;
+            });
         }
         if s.n.is_some() {
             var(&|t| t.n = None);

@@ -184,6 +184,8 @@ pub struct S {
     pub dseed: u64,
     /// K=svc@at+down
     pub k: Option<(String, i64, i64)>,
+    /// Milestone 401: `K=...:term`, the K= stop is graceful (SIGTERM, then SIGKILL after 10 s).
+    pub kt: bool,
     /// N=svc@a-b:netem
     pub n: Option<(String, i64, i64, Kinds)>,
     /// C=at

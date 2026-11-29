@@ -91,6 +91,8 @@ pub mod dump;
 mod threads;
 // Milestone 238: upgrades, U=<target>@<at>[/<gap>][+<back>]:<version>
 pub mod upgrade;
+// Milestone 401: graceful stops (K=...:term, term-<svc>)
+mod term;
 
 /// What the host knows about the guest at a snapshot, carried into the conversations that resume
 /// from it (the design: host state at a snapshot is the schedule, the seeds and the events so far).
@@ -157,8 +159,9 @@ struct RunCfg {
     /// The tokens explore_run's token loop hands to set_knob (every letter its `case` does not
     /// assign itself), typed, in token order.
     knobs: Vec<GuestToken>,
-    /// K=: (target, at, up); a target is a service, a list or a group selector (M195).
-    k: Option<(Target, i64, i64)>,
+    /// K=: (target, at, up, graceful); a target is a service, a list or a group selector
+    /// (M195); a graceful stop is `K=...:term` (Milestone 401).
+    k: Option<(Target, i64, i64, bool)>,
     c: Option<i64>,
     p: Option<PauseCfg>,
     x: Option<(Target, i64, u64)>,
@@ -391,6 +394,11 @@ enum Part {
         svc: String,
         spawn: u64,
     },
+    /// A graceful stop's grace period after SIGTERM (`K=...:term`, `term-<svc>`, Milestone 401).
+    TermGrace {
+        svc: String,
+        spawn: u64,
+    },
     /// Milestone 392: the switches of `U=<target>@<at>~<off>` due before step `step`, each
     /// (offset in ms, service, version or None for a rollback), made while the step runs.
     UpgradeTimer {
@@ -415,6 +423,7 @@ fn label(p: &Part) -> String {
         Part::Restart(s) => restart::label(s),
         Part::React(i) => format!("react:a{i}"),
         Part::UpgradeGrace { svc, .. } => upgrade::label(svc),
+        Part::TermGrace { svc, .. } => term::label(svc),
         Part::UpgradeTimer { .. } => "upgrade-timer".into(),
         Part::DiskCut => "cut".into(),
     }
@@ -829,8 +838,13 @@ fn run_cfg(plan: &Plan, s: &Schedule) -> Result<RunCfg, Unsupported> {
     let (mut ns, mut os) = (Vec::new(), Vec::new());
     for t in &s.guest {
         match t {
-            GuestToken::Kill { target, at, down } => {
-                c.k = Some((target.clone(), *at as i64, (*at + *down) as i64));
+            GuestToken::Kill {
+                target,
+                at,
+                down,
+                term,
+            } => {
+                c.k = Some((target.clone(), *at as i64, (*at + *down) as i64, *term));
             }
             GuestToken::Pause(Pause::Steps { target, at, steps }) => {
                 c.p = Some(PauseCfg::Steps {
@@ -1152,6 +1166,7 @@ fn body(fx: &mut F<'_>, part: &Part) -> Step<()> {
         Part::Restart(s) => restart::watch(fx, &ctx, s),
         Part::React(i) => react::watch(fx, &ctx, *i),
         Part::UpgradeGrace { svc, spawn } => upgrade::grace(fx, &ctx, svc, *spawn),
+        Part::TermGrace { svc, spawn } => term::grace(fx, &ctx, svc, *spawn),
         Part::UpgradeTimer { step, switches } => upgrade::timer(fx, &ctx, *step, switches),
         Part::DiskCut => disk_cut(fx, &ctx),
     }
@@ -3233,6 +3248,15 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         let (t, id, msg) = upgrade::UPGRADE_DECL;
         fx.report(decl(t, id, msg));
     }
+    // Milestone 401: a graceful stop (K=...:term, or a reaction's term-<svc>)
+    let react_term = cfg
+        .a
+        .iter()
+        .any(|r| matches!(r.action, hydo_schedule::ReactAction::Term(_)));
+    if cfg.k.as_ref().is_some_and(|k| k.3) || react_term {
+        let (t, id, msg) = term::TERM_DECL;
+        fx.report(decl(t, id, msg));
+    }
     // M139: the reactions (A=), armed before their step
     let reactions = react::armed(fx, ctx);
     if !cfg.a.is_empty() {
@@ -3244,7 +3268,8 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     // K=: the target, its services once resolved (a selector at its step), and those still down
     let (mut ktarget, mut kat, mut kup) = (None::<Target>, -1i64, -1i64);
     let mut kdown: Vec<String> = Vec::new();
-    if let Some((t, at, up)) = &cfg.k {
+    let kterm = cfg.k.as_ref().is_some_and(|k| k.3);
+    if let Some((t, at, up, _)) = &cfg.k {
         (kat, kup) = (*at, *up);
         match targets::read(fx, ctx, 'K', t) {
             Some(t) => ktarget = Some(t),
@@ -3513,8 +3538,13 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                     // a restart policy's start in progress ends first (M134; never waits
                     // without a policy)
                     fx.until(|h, _| !h.starting.contains(&ksvc))?;
-                    svc_sig(fx, &ksvc, Sig::Kill)?;
-                    log(fx, format!("KILLED {ksvc} before step {p}"));
+                    if kterm {
+                        // Milestone 401: a graceful stop (SIGTERM, SIGKILL after the grace)
+                        term::stop(fx, &ksvc, &format!("before step {p}"))?;
+                    } else {
+                        svc_sig(fx, &ksvc, Sig::Kill)?;
+                        log(fx, format!("KILLED {ksvc} before step {p}"));
+                    }
                     kdown.push(ksvc);
                 }
             }

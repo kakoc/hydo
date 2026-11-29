@@ -655,6 +655,11 @@ pub enum ReactAction {
     /// loses what was not written back, and the service stays down until the heal's restart
     /// pass, as after `kill-<svc>`. The service needs `storage:` with a file system of its own.
     PowerLoss(String),
+    /// `term-<svc>` (Milestone 401): a graceful stop of the service at the reaction point, as
+    /// `K=...:term` makes it before a step: SIGTERM to its process tree, SIGKILL when it has not
+    /// ended 10 s of guest time later, and the service stays down until the heal's restart pass,
+    /// as after `kill-<svc>`.
+    Term(String),
 }
 
 impl ReactAction {
@@ -665,8 +670,8 @@ impl ReactAction {
         let bad = || {
             err(format!(
                 "{what}: the action is cut, kill-<svc>, stop-<svc>-<ms>, cont-<svc>, \
-                 clock+<s> or clock-<s>, stop-workload/<thread>-<ms>, kill-workload/<name> or \
-                 powerloss-<svc>"
+                 clock+<s> or clock-<s>, stop-workload/<thread>-<ms>, kill-workload/<name>, \
+                 powerloss-<svc> or term-<svc>"
             ))
         };
         // Milestone 296: a clock step at the reaction point
@@ -692,6 +697,11 @@ impl ReactAction {
         if let Some(svc) = v.strip_prefix("powerloss-") {
             name(svc, what)?;
             return Ok(ReactAction::PowerLoss(svc.to_string()));
+        }
+        // Milestone 401: one service's graceful stop
+        if let Some(svc) = v.strip_prefix("term-") {
+            name(svc, what)?;
+            return Ok(ReactAction::Term(svc.to_string()));
         }
         let (kind, rest) = v.split_once('-').ok_or_else(bad)?;
         // Milestone 296: threads or processes of the workload
@@ -741,6 +751,7 @@ impl ReactAction {
             ReactAction::Kill(s)
             | ReactAction::KillNow(s)
             | ReactAction::PowerLoss(s)
+            | ReactAction::Term(s)
             | ReactAction::Stop(s, _)
             | ReactAction::Cont(s) => Some(s),
         }
@@ -754,6 +765,7 @@ impl fmt::Display for ReactAction {
             ReactAction::Kill(s) => write!(f, "kill-{s}"),
             ReactAction::KillNow(s) => write!(f, "kill-now-{s}"),
             ReactAction::PowerLoss(s) => write!(f, "powerloss-{s}"),
+            ReactAction::Term(s) => write!(f, "term-{s}"),
             ReactAction::Stop(s, ms) => write!(f, "stop-{s}-{ms}"),
             ReactAction::Cont(s) => write!(f, "cont-{s}"),
             ReactAction::Clock(d) if *d > 0 => write!(f, "clock+{d}"),
@@ -865,8 +877,16 @@ impl fmt::Display for React {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum GuestToken {
     /// `K=<target>@<at>+<down>`: SIGKILL before step at, restart before step at+down. The
-    /// target is a service, a list or a group selector (`target.rs`).
-    Kill { target: Target, at: u64, down: u64 },
+    /// target is a service, a list or a group selector (`target.rs`). With `:term` (Milestone
+    /// 401, `K=<target>@<at>+<down>:term`) the stop is graceful, as `docker stop` or a rolling
+    /// restart makes it: SIGTERM to each service's process tree, SIGKILL when it has not ended
+    /// 10 s of guest time later.
+    Kill {
+        target: Target,
+        at: u64,
+        down: u64,
+        term: bool,
+    },
     /// `P=`: a pause.
     Pause(Pause),
     /// `N=<target>@<from>-<to>:<netem>`: netem on a service's port or a link for steps [from, to).
@@ -1040,8 +1060,23 @@ impl GuestToken {
         let what = word;
         Ok(match letter {
             'K' => {
+                // Milestone 401: `:term`, a graceful stop
+                let (v, term) = match v.split_once(':') {
+                    Some((x, "term")) => (x, true),
+                    Some(_) => {
+                        return Err(err(format!(
+                            "{what}: <target>@<at>+<n>[:term] (the only word after : is term)"
+                        )))
+                    }
+                    None => (v, false),
+                };
                 let (target, at, down) = target_at_plus(v, what)?;
-                GuestToken::Kill { target, at, down }
+                GuestToken::Kill {
+                    target,
+                    at,
+                    down,
+                    term,
+                }
             }
             'P' => {
                 if v.contains('~') {
@@ -1293,7 +1328,18 @@ impl GuestToken {
 impl fmt::Display for GuestToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            GuestToken::Kill { target, at, down } => write!(f, "K={target}@{at}+{down}"),
+            GuestToken::Kill {
+                target,
+                at,
+                down,
+                term,
+            } => {
+                write!(f, "K={target}@{at}+{down}")?;
+                if *term {
+                    f.write_str(":term")?;
+                }
+                Ok(())
+            }
             GuestToken::Pause(Pause::Steps { target, at, steps }) => {
                 write!(f, "P={target}@{at}+{steps}")
             }

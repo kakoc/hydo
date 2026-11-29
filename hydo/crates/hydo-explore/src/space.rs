@@ -208,6 +208,7 @@ pub fn kind_words(k: &str) -> &'static str {
         "protocol" => "faults of the outside services",
         "corrupt" => "corrupted files",
         "powerloss" => "one service's power losses",
+        "term" => "graceful stops",
         _ => "",
     }
 }
@@ -558,11 +559,14 @@ impl Space {
         let all = new_faults || matches!(strategy, "swarm-pos" | "process");
         let mut on: Vec<String> = Vec::new();
         let mut more: Vec<&str> = Vec::new();
-        for k in ["kill", "network", "cut", "disk", "pause", "clock", "oneway"] {
+        // Milestone 401: `term`, the graceful stops, come as a share of the kills
+        for k in [
+            "kill", "network", "cut", "disk", "pause", "clock", "oneway", "term",
+        ] {
             if !self.has_fault(k) {
                 continue;
             }
-            if all || matches!(k, "kill" | "network" | "cut" | "disk") {
+            if all || matches!(k, "kill" | "network" | "cut" | "disk" | "term") {
                 on.push(words(k).to_string());
             } else {
                 more.push(words(k));
@@ -813,6 +817,13 @@ impl Space {
         if !self.has_fault("kill") {
             s.k = None;
         }
+        // Milestone 401: a graceful stop needs `term` in faults:
+        if s.kt && !self.has_fault("term") {
+            s.k = None;
+        }
+        if s.k.is_none() {
+            s.kt = false;
+        }
         // a pause of the workload's own tree (`--pause-workload`, Milestone 216) is no fault
         // kind of `faults:`: the option asks for it, as `--timing` asks for tick jitter
         // (Milestone 400: `--without pause` leaves it out too)
@@ -918,6 +929,10 @@ impl Space {
             }
             "stop" | "cont" => {
                 self.has_fault("pause") && a.svc().is_some_and(|v| self.svcs.iter().any(|x| x == v))
+            }
+            // Milestone 401: one service's graceful stop
+            "term" => {
+                self.has_fault("term") && a.svc().is_some_and(|v| self.svcs.iter().any(|x| x == v))
             }
             // Milestone 355: one service's power loss, where L= may go
             "powerloss" => {

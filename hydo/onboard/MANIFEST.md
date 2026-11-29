@@ -329,7 +329,7 @@ checks:                        # ready-made checkers for recorded histories (see
     consistency: strict-serializable   # list-append: the level the system claims (HISTORIES.md)
 
 faults: [kill, pause, network, oneway, cut, clock, disk]   # which kinds make sense here (also
-                               # freeze, protocol, corrupt, powerloss; see their sections);
+                               # freeze, protocol, corrupt, powerloss, term; see their sections);
                                # network/oneway also pull iproute2 into the image. An item may
                                # be a {{param}}: its value is a list of kinds split at commas and
                                # blanks, one, several or none. `hydo explore --without KIND`
@@ -794,6 +794,7 @@ verdict rules are in `hydo/HISTORIES.md`.
 | token | effect |
 |---|---|
 | `K=<svc>@<at>+<down>` | SIGKILL the service before step `at`; restart it (setup + cmd + ready) before step `at+down` |
+| `K=<svc>@<at>+<down>:term` | a graceful stop (Milestone 401): SIGTERM to the service before step `at`, as `docker stop` or a rolling restart sends it, and SIGKILL when it has not ended 10 s of guest time later; it starts again before step `at+down`. Only with `term` in `faults:`; see "Graceful stops" |
 | `K=<a>,<b>@...`, `K=<group>.<selector>@...` | the same for every service of the list, or for the members of a group that the selector picks (`one`, `minority`, `majority`, `all`, `primary`); also for `P=` and `X=`; see "Groups of services and partitions" |
 | `P=<svc>@<at>+<n>` | SIGSTOP before step `at`, SIGCONT before step `at+n` |
 | `P=<svc>@<at>~<off>:<dur>` | pause after `off` ms of guest time for `dur` ms, while steps run (whole milliseconds) |
@@ -811,7 +812,7 @@ verdict rules are in `hydo/HISTORIES.md`.
 | `N=<a>,<b>/<c>@...`, `N=<group>.<shape>@...` | a partition: netem on every link between two components, or the links that a shape over a group cuts (`halves`, `isolate`, `ring`, `bridge`, `primary`); see "Groups of services and partitions" |
 | `F=<svc>><peer>@<step>[#<n>][:<match>]:<dur>` | freeze `<svc>` at the n-th packet it **sends** to `<peer>` (`<` = **receives** from) at/after step `<step>`, for `<dur>` ms; only with `freeze` in `faults:` (see "Freeze at a call") |
 | `H=<target>@<from>-<to>:<rule>[,<rule>...]` | a protocol fault on a fake or proxy for steps `[from,to)`: an error, slow, missing or reset answer, or a duplicated / reordered / late / lost webhook; see "Fake outside services" |
-| `A=<event>[@<step>][+<ms>]:<action>` | a reaction (M139): from before step `step` (0 when not written) the host watches the console for the first SDK assertion record of `event` (`ok:true` of a `sometimes`/`reachable`, `ok:false` of the others), waits `ms` of guest time and does `<action>`: `cut` (a power cut at that instant: the workload and every service frozen, then the recovery boot), `kill-<svc>` (down until the heal), `kill-now-<svc>` (Milestone 305: the same kill, at the moment the record is written or `ms` after it, before the service runs on; see "Reactions" below), `stop-<svc>-<ms>` or `cont-<svc>` (resume a paused service: a pause healed at the first sign of no progress); since Milestone 296 also `clock+<s>` or `clock-<s>` (a clock step at that instant), `stop-workload-<ms>` (a stop of the workload's own tree), `stop-workload/<thread>[#<k>]-<ms>` (a freeze of the workload's threads of that name) and `kill-workload/<name>[#<k>]` (a kill of the workload's processes of that name, the workload going on); since Milestone 355 `powerloss-<svc>` (the power loss of one service, as `L=` makes it, down until the heal); reactions live during the steps only; see "Reactions" below |
+| `A=<event>[@<step>][+<ms>]:<action>` | a reaction (M139): from before step `step` (0 when not written) the host watches the console for the first SDK assertion record of `event` (`ok:true` of a `sometimes`/`reachable`, `ok:false` of the others), waits `ms` of guest time and does `<action>`: `cut` (a power cut at that instant: the workload and every service frozen, then the recovery boot), `kill-<svc>` (down until the heal), `kill-now-<svc>` (Milestone 305: the same kill, at the moment the record is written or `ms` after it, before the service runs on; see "Reactions" below), `stop-<svc>-<ms>` or `cont-<svc>` (resume a paused service: a pause healed at the first sign of no progress); since Milestone 296 also `clock+<s>` or `clock-<s>` (a clock step at that instant), `stop-workload-<ms>` (a stop of the workload's own tree), `stop-workload/<thread>[#<k>]-<ms>` (a freeze of the workload's threads of that name) and `kill-workload/<name>[#<k>]` (a kill of the workload's processes of that name, the workload going on); since Milestone 355 `powerloss-<svc>` (the power loss of one service, as `L=` makes it, down until the heal); since Milestone 401 `term-<svc>` (a graceful stop of one service, as `K=...:term` makes it, down until the heal); reactions live during the steps only; see "Reactions" below |
 | `G=<target>@<at>[+<down>]:<kind>[,...]` | corrupt one file in the service's `storage:` directory before step `at` (`flip`, `zero` or `trunc`), or on the Mac and KVM engines make the disk sectors under a range of it bad (`bad`: reads fail; `rot`: reads return damaged bytes; Milestone 313); with `+<down>` while the service is killed, started again before step `at+down`; the target is a service, a list or a group's selector, as for `K=`; see "Storage faults of one service" |
 | `L=<svc>@<at>+<down>[:strict]` | a power loss of one service before step `at`: its own file system shut down (what was not written back is lost), the service killed and started again before step `at+down`; `:strict` loses every write it had not synced and cuts its links while it is down; see "Storage faults of one service" |
 | `<X>=<value>` | a knob from `knobs:` |
@@ -846,6 +847,36 @@ services, network and one-way faults from services with a `port:`, knob values f
 any other image. A knob token that collides with a built-in token (K P N O C T Q X F) is
 rejected. `hydo explore --freeze-call` draws `F=` for a manifest whose `faults:` lists `freeze`;
 `hydo explore --grpc-faults` draws gRPC-level `H=` tokens for a manifest with a gRPC proxy (see "gRPC faults").
+
+### Graceful stops (`K=...:term`, `term-<svc>`, `faults: [term]`)
+
+A kill (`K=`) is a crash: SIGKILL, and the service loses whatever it held in memory. A planned
+restart, an upgrade, a scale-down or `docker stop` sends SIGTERM instead, and a system promises
+that a graceful stop keeps what it has answered: it drains its queues, flushes its buffers and
+leaves its cluster cleanly. Some systems keep that promise only for a crash's window, or not at
+all. The kind `term` in `faults:` (Milestone 401) lets hydo stop services gracefully:
+
+```yaml
+faults: [kill, pause, network, cut, clock, term]
+```
+
+`K=<target>@<at>+<down>:term` sends SIGTERM to each service of the target before step `at` and
+waits until it ends. A service that still runs 10 s of guest time later (Docker's stop timeout)
+gets SIGKILL. hydo starts it again before step `at+down`, as after `K=`, and a restart policy
+does not start it earlier, as after any of hydo's kills. The guest's log shows `STOPPING <svc>
+gracefully before step <at> (SIGTERM)` and `STOPPED <svc> gracefully before step <at>`, and the
+record `fault.stopped_gracefully`. The reaction `term-<svc>` makes the same stop right after an
+event (see "Reactions").
+
+The explorer draws graceful stops only for a manifest whose `faults:` has `term`, each from a
+stream of its own, so every other manifest gives the schedules it gave before. Two in five of the
+schedules with a `K=` stop gracefully instead of killing, in every strategy and also for
+`--cluster-faults`' kills, and with `--reactive fault` half of the fault reactions that no other
+option took are a `term-<svc>` of any service, 0 to 50 ms after the event.
+
+`hydo/onboard/examples/rqlite/faults/hydo.yaml` explores rqlite with `term`. A graceful stop of a
+node 5 ms after it acknowledged a queued write loses the write: the node closes its queue
+without writing the batch it holds.
 
 ### Storage faults of one service (`services[].storage`, `G=`, `L=`)
 
@@ -1115,6 +1146,16 @@ every delay with a power loss of each service with `storage:`. Since Milestone 3
 are the power loss of a service with `storage:`, from a stream of their own, when `faults:`
 allows `powerloss` (not with `cf=`). A project without such a service draws the schedules it
 drew before.
+
+`term-<svc>` (Milestone 401) is a graceful stop of one service at the reaction point, as
+`K=<svc>@<step>+<down>:term` makes it before a step: SIGTERM to the service's process tree, and
+SIGKILL when it still runs 10 s of guest time later. The service stays down until the heal, as
+after `kill-<svc>`. A graceful stop right after an acknowledgement meets the work that the
+service has answered and not yet finished, such as writes it holds in a queue. The manifest's
+`faults:` must allow `term` for the explorer to keep the action. `hydo explore --reactive fault`
+draws it for such a manifest: half of the fault reactions that `--kill-now` and a power loss do
+not take are `term-<svc>` of any service, with a short delay (0 to 50 ms), from a stream of their
+own. `--react-actions term` names one graceful stop per service.
 
 A reaction acts at the first record of its event after it is armed. `A=<event>#<k>...` (Milestone
 345) acts at the k-th record instead, for example `A=meili.swap_acked#3+12:kill-now-meilisearch`

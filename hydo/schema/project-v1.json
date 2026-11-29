@@ -2875,7 +2875,8 @@
         "freeze",
         "protocol",
         "corrupt",
-        "powerloss"
+        "powerloss",
+        "term"
       ]
     },
     "FreezeMatch": {
