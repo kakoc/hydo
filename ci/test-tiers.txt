@@ -114,6 +114,7 @@ hydo-explore::liveness_deadline          fast
 hydo-explore::messages_results           fast
 hydo-explore::names                      fast
 hydo-explore::netns_links                fast
+hydo-explore::param_faults               fast
 hydo-explore::reactive                   fast
 hydo-explore::protocol_cover             fast
 hydo-explore::refusals                   fast
@@ -124,6 +125,7 @@ hydo-explore::storage_faults             fast
 hydo-explore::upgrades                   fast
 hydo-explore::value_properties           fast
 hydo-explore::walks                      fast
+hydo-explore::without                    fast
 hydo-explore::workload_pauses            fast
 hydo-grpc                                fast
 hydo-grpc-gen                            fast
