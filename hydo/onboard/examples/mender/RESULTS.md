@@ -429,7 +429,7 @@ tried.
 
 ## What hydo lacked
 
-These are open item 136 of `AGENTS.md`. Open items 125 and 128 already list the device gaps of
+These are open item 136 of `docs/OPEN-ITEMS.md`. Open items 125 and 128 already list the device gaps of
 the RAUC and SWUpdate examples: `cf=` runs on hvx only and not with `guest.reboot`, hvx has no
 added disks, and `G=` and `L=` do not reach an added disk.
 

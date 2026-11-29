@@ -364,7 +364,7 @@ its disk writes by polling io_uring's completion queue from user space, with no 
 so no VM exit. The KVM engine delivers interrupts only at VM exits, so the disk's completion never
 reaches the guest; with `HYDO_KVM_SPIN_SECS=600` it spun until stopped. On hvx the PMU clock
 interrupts such a loop, which is why the cluster runs there. This is a limit of the KVM engine
-for any program that busy-polls without system calls (AGENTS.md open item 45 (c)), not of the v3
+for any program that busy-polls without system calls (docs/OPEN-ITEMS.md open item 45 (c)), not of the v3
 CPU; TigerBeetle stays an hvx example (docs/design/kvm-engine.md, "x86-64-v3").
 
 ## Issue 3960: two holds that expire on the same nanosecond (Milestone 217)

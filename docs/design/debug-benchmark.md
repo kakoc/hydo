@@ -30,7 +30,7 @@ session that keeps a replayed run at one stop.
 
 ## How the cases were collected
 
-The sources are `docs/HISTORY.md`, the open items of `AGENTS.md`, every
+The sources are `docs/HISTORY.md`, the open items (`docs/OPEN-ITEMS.md`), every
 `hydo/onboard/examples/*/RESULTS.md`, and the findings ledger of Milestone 380
 (`docs/design/findings-ledger.md` and its CSV). A search for these phrases found the
 candidates:

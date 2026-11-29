@@ -339,7 +339,7 @@ Six hand schedules on the Mac tried the disk faults that the explorer did not dr
 
 ## What hydo lacked
 
-None of these is fixed here; open item 140 in AGENTS.md lists them.
+None of these is fixed here; open item 140 in docs/OPEN-ITEMS.md lists them.
 
 1. **An exploration cannot leave out one fault kind.** The fault kinds come from `faults:` in the
    manifest file. A build parameter there (`faults: [..., "{{clockfault}}"]`) builds, but `hydo

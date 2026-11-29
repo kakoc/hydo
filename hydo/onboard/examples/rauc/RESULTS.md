@@ -234,7 +234,7 @@ loses until hydo has it.
    durable. `guest.disks` adds disks with caches of their own. The SWUpdate example's
    `hydo-devices.yaml` puts the slots on an eMMC and the environment on SPI NOR flash. This
    example keeps its loop devices over files. The hvx engine has one block device, in its kernel
-   module, and refuses added disks (AGENTS.md open item 128).
+   module, and refuses added disks (docs/OPEN-ITEMS.md open item 128).
 3. **The device's kernel command line.** RAUC and other tools read the booted slot from
    `/proc/cmdline`; the example binds a file over it.
 4. **A power cut inside a step on the Mac.** `cf=` (a cut at the k-th flush) runs on hvx only.

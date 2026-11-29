@@ -449,7 +449,7 @@ Directed runs, before the explorations:
 
 ## What hydo lacked
 
-None of these is fixed here; open item 148 in AGENTS.md lists them.
+None of these is fixed here; open item 148 in docs/OPEN-ITEMS.md lists them.
 
 1. **A kill reaction does not come between two commits that a power cut finds.** Finding 1 needs
    the server stopped between two LMDB commits. A plain SIGKILL does it in Docker, and in hydo

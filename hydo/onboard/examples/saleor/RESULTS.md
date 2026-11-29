@@ -397,7 +397,7 @@ twice with the same rows and `fp=bd67c9fd8169cb50` both times.
 
 That schedule stopped reproducing when the image was rebuilt. `hydo build` stages every saved
 regression into the image, so saving it gave the image of the committed folder other bytes
-(open item 132 in AGENTS.md). On that image `cf=270` passed twice, already before Milestone 261.
+(open item 132 in docs/OPEN-ITEMS.md). On that image `cf=270` passed twice, already before Milestone 261.
 On the image that Milestone 268 built from hydo's `main` at `588c76dd`, the 270th flush comes
 before the card's balance commit: the run broke only `[placed_orders_are_paid]`, twice with
 `fp=b22074e7b10e9078`.
@@ -521,7 +521,7 @@ during the order's transaction of a checkout with a single-use code).
 
 ## What hydo lacked
 
-None of these is fixed here; open item 122 in AGENTS.md lists them.
+None of these is fixed here; open item 122 in docs/OPEN-ITEMS.md lists them.
 
 1. **`hydo rules scan` does not read Django's model files.** A Django project keeps its models in
    files named `models.py`. The scan takes a code file as schema only in a folder named

@@ -9,7 +9,7 @@ from a fresh boot; the fix passed its proof run on Intel and AMD. The sections o
 have the numbers. The
 engine runs several vCPUs with `--vcpus N` and the pinned SMP guest kernel `bzImage-kvm-smp`; with
 one vCPU it runs the code of before. It answers
-AGENTS.md open item 45 ("The KVM engine: one vCPU only"). The engine it extends is
+docs/OPEN-ITEMS.md open item 45 ("The KVM engine: one vCPU only"). The engine it extends is
 described in `docs/design/kvm-engine.md`; this page uses that page's terms (the exit clock, the
 spin observer, the rewind mode, the full-state cycles) and does not repeat them.
 

@@ -824,7 +824,7 @@ raised 16 exits after the request, and a completion reaches user space only when
 is entered again; a loop with no exit and no system call gets neither, so it waits forever. On hvx
 the PMU clock interrupts it. The spin observer cannot prove the loop a cycle (it stores to memory,
 calls functions and uses VEX instructions), so it is the class "anything else that runs without
-exits ends the run as invalid" (AGENTS.md open item 45 (c)), not a v3 problem. A remedy needs an
+exits ends the run as invalid" (docs/OPEN-ITEMS.md open item 45 (c)), not a v3 problem. A remedy needs an
 exit at a point the guest alone fixes inside such a loop: a proof of exact cycles that also
 covers stores (writes that put back the same bytes) and AVX registers, or a branch-counting
 interrupt as hvx's. Milestone 194 built the first as a prototype (`HYDO_KVM_SPIN_STATE=1`, "Loops
@@ -917,7 +917,7 @@ On AMD, KVM's cross-vendor support covers what a 64-bit Linux guest with this ta
 the hardware's (undefined flags, as above) and one gap: AMD has no RDRAND or RDSEED exiting, so a
 user program that executes RDRAND without checking CPUID gets hardware random bits there (glibc,
 OpenSSL and the Go and Rust runtimes check CPUID first). GitHub's AMD runners ran it at v2 on
-2026-11-08 (AGENTS.md, open item 45): the same verdicts as on Intel, fingerprints of their own. At
+2026-11-08 (docs/OPEN-ITEMS.md, open item 45): the same verdicts as on Intel, fingerprints of their own. At
 v3 the standard XSAVE format is the same on both vendors (the engine checks the AVX offset on the
 host); which components a core tracks as initial, and MXCSR_MASK, are the core's, so a v3 guest's
 fingerprints are per CPU kind there too. A v3 guest ran on AMD in Milestone 194 (GitHub's runners,

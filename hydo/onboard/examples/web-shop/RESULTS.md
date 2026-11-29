@@ -213,7 +213,7 @@ hydo-build: service browser from image /mnt/w/web-shop/browser/playwright-v1.65.
 The config digest is the one in `docs/BUILD-PINS.md`. The file that `hydo-fetch-image` fetched
 for the hvx runs on this page is 1,012,681,216 bytes with sha256 `6c535d9b038b3d8d…`. That build then
 stopped at `HYDO_IPROUTE2 not found`, because the workflow had not run `hydo setup` for the
-unpacked release (AGENTS.md open item 98).
+unpacked release (docs/OPEN-ITEMS.md open item 98).
 
 ## Runs on KVM (Milestone 254)
 

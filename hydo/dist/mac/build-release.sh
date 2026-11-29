@@ -226,7 +226,7 @@ cp -R "$A/tc" "$REL/guest/tc"
 printf '#!/bin/sh\n# stands in for `busybox --list` (hydo-build asks it for the applet set)\ncat "$(dirname "$0")/busybox-applets.txt"\n' > "$REL/guest/busybox-applets"
 chmod 755 "$REL/guest/busybox-applets"
 # the freeze helper hydo-build stages for `faults: [freeze]` (agent images freeze with the agent's
-# own packet trigger, but the builder still stages it, AGENTS.md open item 30)
+# own packet trigger, but the builder still stages it, docs/OPEN-ITEMS.md open item 30)
 cp "$A/hydo_fc" "$REL/guest/hydo_fc"; chmod 755 "$REL/guest/hydo_fc"
 # guest/hydo-read (hydo-read and, through a link, hydo-check, for manifests whose commands call
 # them; M112): hydo/crates/hydo-read/build.sh, pure Rust, the pinned bytes on any Mac

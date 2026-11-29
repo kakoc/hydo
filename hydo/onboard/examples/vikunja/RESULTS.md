@@ -245,7 +245,7 @@ task command`, `unhandled rejection`, `unhandled promise`, `task title lost`, `q
 
 ## What the walk lacked on Vikunja
 
-The first two are built in this milestone; the rest is open item 137 of `AGENTS.md`.
+The first two are built in this milestone; the rest is open item 137 of `docs/OPEN-ITEMS.md`.
 
 - The walk recorded no acknowledged write of Vikunja. It wrote words only for resource names of
   the shape `memos/<id>`, and Vikunja's answers name a new object by a number. Each write now

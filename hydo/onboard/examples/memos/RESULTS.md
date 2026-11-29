@@ -270,7 +270,7 @@ neither did the ten walks of the measure.
 ## What hydo lacked
 
 The first four fixes are in Milestone 258, the next four in Milestone 264 (the section above);
-the rest is open items 124 and 129 of `AGENTS.md`.
+the rest is open items 124 and 129 of `docs/OPEN-ITEMS.md`.
 
 - Background reads made `failures_shown` fail; `watch.failures_of` (new) narrows it to writes.
 - Chromium's ResizeObserver error event counted as an uncaught exception; `hook.cjs` ignores it.

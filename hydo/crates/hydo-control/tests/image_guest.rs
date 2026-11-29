@@ -1,4 +1,4 @@
-//! The guest settings every boot path reads from an image (M207, AGENTS.md open item 76).
+//! The guest settings every boot path reads from an image (M207, docs/OPEN-ITEMS.md open item 76).
 //!
 //! A worker pool and a fresh boot must boot the same guest: `hydo run` read the manifest with the
 //! test composer's plan meta (`/etc/hydo/compose.json`), hydo-bench read it without the meta. For

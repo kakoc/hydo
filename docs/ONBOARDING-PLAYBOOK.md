@@ -483,9 +483,10 @@ timing-sensitive regression into a pass (Lago's `cancel-before-billing-tick`, op
 ### The milestone and the open items
 
 1. Add a milestone section to the end of `docs/HISTORY.md`, with the words `(tentative number)`.
-2. Add its one-line entry to the milestone index of `AGENTS.md`.
-3. Add a paragraph to "Current state" in `AGENTS.md`.
-4. Add one open item that lists what hydo lacked and what stays open.
+2. Add its one-line entry to the end of the milestone index, `docs/MILESTONES.md`.
+3. Add the example's summary to the end of its `RESULTS.md`, and the new values of hydo's
+   features to `docs/CURRENT-STATE.md`.
+4. Add one open item to `docs/OPEN-ITEMS.md` that lists what hydo lacked and what stays open.
 
 Recorded fingerprints are re-recorded in batches, not per change. A change that moves recorded
 values names them in its milestone and in open item 105. Before a merge, run these checks:
@@ -579,7 +580,7 @@ Turn each gap into one of three fixes:
   Milestone 222 fixed four gaps of Formance, and Milestone 225 fixed six gaps of Lago.
 - **Guide text.** A gap that a reader can avoid becomes text in `hydo/guide/`, as Milestone 240
   added "Write the drain" to `hydo guide messages`.
-- **An open item.** Every other gap goes into the onboarding's open item in `AGENTS.md`.
+- **An open item.** Every other gap goes into the onboarding's open item in `docs/OPEN-ITEMS.md`.
 
 Some reference values for the retro:
 

@@ -17,10 +17,10 @@ Each row has one of these status words:
 - `idea`: the capability is not built. The section [The ideas](#the-ideas) describes it.
 
 A row says "not hydo's job" when the technique needs something that a VM cannot give. Examples
-are production traffic and real users. Every status comes from `AGENTS.md`, a milestone of
+are production traffic and real users. Every status comes from `docs/CURRENT-STATE.md`, a milestone of
 `docs/HISTORY.md`, or an example's results page (`hydo/onboard/examples/<name>/RESULTS.md`).
-"M238" is short for Milestone 238 of `docs/HISTORY.md`, and "open item 13" is item 13 of the list
-"Open items" in `AGENTS.md`.
+"M238" is short for Milestone 238 of `docs/HISTORY.md`, and "open item 13" is item 13 of
+`docs/OPEN-ITEMS.md`.
 
 ## The map against the testing stages
 
@@ -719,5 +719,5 @@ that a milestone builds moves into the tables of this page with its new status.
 Every milestone that builds or changes a capability updates its rows here: the status, the
 command or key, and the evidence. A milestone that builds an idea moves it from
 [The ideas](#the-ideas) into the tables. A new idea from an open item, a design page, or a
-conversation gets its entry here in the same commit. `AGENTS.md` "How to record new work" step 4
+conversation gets its entry here in the same commit. `AGENTS.md` "How to record new work" step 5
 gives the rule.

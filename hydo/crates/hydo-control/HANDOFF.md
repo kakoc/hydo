@@ -758,7 +758,7 @@ only. M136 explained the first and found the second to be a hang (next section).
 - **stack-grpc planted seed 6 of M127** ("TIMEOUT workload" on the agent image only) is a hang,
   not a slow run: with a 3600 s wall limit instead of 900 s the run stops at nearly the same stop
   and guest clock (step range 11..16, 178 periodic checks, the agent's last frame cut in the
-  middle) on M127's and M136's images. The cause is not found yet (AGENTS.md open item 30 d;
+  middle) on M127's and M136's images. The cause is not found yet (docs/OPEN-ITEMS.md open item 30 d;
   docs/HISTORY.md "Milestone 136").
 
 ## Reactions: the schedule token `A=` (M139, design step D2; docs/HISTORY.md "Milestone 139")

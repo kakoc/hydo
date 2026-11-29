@@ -284,7 +284,7 @@ millisecond from 320 to 400 ms gave:
 
 The ERROR starts fall where the test process ends: the freeze script listed the test's thread,
 and the thread had exited before the script moved it into the cgroup. The script then reports
-an error instead of stopping nothing (AGENTS.md open item 80).
+an error instead of stopping nothing (docs/OPEN-ITEMS.md open item 80).
 
 ### On the KVM engine: a pause of the test's thread (Milestone 234)
 

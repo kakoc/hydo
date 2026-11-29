@@ -199,7 +199,7 @@ linux_prepare() {
           --hints hydo/stack/grpc-hints.yaml --out "$ST/$X/stackgen/grpcgen" );;
     rust-kv)   # rkv with build-rkv.sh's flags from a checkout at <home>/hydo, <home> = $RKV_HOME
       # (rkv's bytes depend on where it is built, even with the remaps: Cargo hashes a path
-      # dependency's absolute path into the symbols; AGENTS.md open item 24), so always one path
+      # dependency's absolute path into the symbols; docs/OPEN-ITEMS.md open item 24), so always one path
       local fh=$RKV_HOME
       rm -rf "$fh/hydo"; mkdir -p "$fh/hydo/$X"
       cp -R "$T/$X/rust-kv" "$fh/hydo/$X/"; cp -R "$T/sdk" "$fh/hydo/sdk"; rm -rf "$fh"/hydo/sdk/*/target

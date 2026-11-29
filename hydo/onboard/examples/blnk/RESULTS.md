@@ -849,7 +849,7 @@ once per place that ran, 24 to 54 times per run.
 
 ## What hydo lacked
 
-In the order in which they cost time. Each is an open item in `AGENTS.md`.
+In the order in which they cost time. Each is an open item in `docs/OPEN-ITEMS.md`.
 
 1. **A failing `.sql` check's verdict carries no rows.** Every violation of a SQL rule read
    `db: 2 rows where none may be`: in the verdict, in `result.json`, and in the report. It was so

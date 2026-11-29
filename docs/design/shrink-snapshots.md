@@ -122,4 +122,4 @@ numbers are in `docs/HISTORY.md` Milestone 340.
 
 ## What is left
 
-The list is in open item 172 of `AGENTS.md`.
+The list is in open item 172 of `docs/OPEN-ITEMS.md`.

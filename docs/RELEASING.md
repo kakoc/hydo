@@ -13,7 +13,7 @@ docs/PUBLISHING.md lists every place hydo is published.
 
 ## 1. Before building
 
-1. Decide the version (`hydo/VERSION`, and `HYDO_VERSION` for the release scripts; AGENTS.md open
+1. Decide the version (`hydo/VERSION`, and `HYDO_VERSION` for the release scripts; docs/OPEN-ITEMS.md open
    item 40 says what a version change moves). The SDKs carry the same version (docs/PUBLISHING.md,
    "The next version", lists the files and the images a version change moves). So does the
    onboarding skill since Milestone 332: raise its four version fields in the same commit (the
@@ -204,7 +204,8 @@ as they are. Scan the signed Mac tarball (not only the unsigned one) and the sig
   `hydo/dist/out/` of the main checkout (the previous ones into `hydo/dist/out/before/`). Write
   `SHA256SUMS` with all six lines. `hydo skill update` and `hydo update` find the skill's
   sha256 in this file.
-- Record the values: AGENTS.md (the current tarballs, a milestone line and the index),
+- Record the values: AGENTS.md (the current tarballs in "Current state"), docs/MILESTONES.md (a
+  line for the release), docs/CURRENT-STATE.md (the older release's paragraph, which moves there),
   docs/HISTORY.md (a milestone section), the release READMEs (`hydo/dist/*/README.md`).
 
 ## 6a. Docs review (since 0.3.0)

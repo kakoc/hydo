@@ -3302,7 +3302,7 @@ Every image whose bytes did not change gives its recorded values on 0.3.0 (check
 engines), so no engine, controller, agent or kernel moved a recorded fingerprint, which is the
 rule for raising the epoch. What moved is the bytes of images, as for 0.2.0: the workspace version
 is in Cargo's `-C metadata` of `guest/hydo-world` and `guest/hydo-grpc` (and `hydo-grpc` sends
-`hydo-grpc/0.3.0` as its user agent), `hydo-world`'s sources changed with M180 and M181 (AGENTS.md
+`hydo-grpc/0.3.0` as its user agent), `hydo-world`'s sources changed with M180 and M181 (docs/OPEN-ITEMS.md
 open item 59), the SDK versions are in rust-kv's and redis-composed-rs's programs, node-kv's
 `package.json` and python-kv's `__init__.py`, and the composed plans pin `hydo_version: "0.3"`.
 An image built by 0.2.0 still gives its own values under 0.3.0.
@@ -3347,7 +3347,7 @@ values moved, because the CPUID cache leaves change the guest's timing. Every ru
 values twice from fresh boots, and every image built twice to the same bytes.
 
 **Three hvx verdicts changed, and the list keeps their epoch-1 values until the user decides**
-(AGENTS.md open item 74, decided in section 20): `hvx/etcd-3.5.5` `disk=none dseed=1 | run K=etcd1@10+1 P=etcd3@26+1`
+(docs/OPEN-ITEMS.md open item 74, decided in section 20): `hvx/etcd-3.5.5` `disk=none dseed=1 | run K=etcd1@10+1 P=etcd3@26+1`
 (recorded VIOLATION, revision 82 after 83; now OK `aef7cfa89a40a28a`), `hvx/miniflux`
 `disk=none dseed=1 | run P=postgres@10~50:4000` (recorded OK; now VIOLATION, acked c14 missing
 from the API, `7b12415767cbb079`) and `hvx/stack-errors-fix` `disk=ioerr:5 dseed=1 | run`
@@ -3404,7 +3404,7 @@ nats-flaky-8363 example is in the list with its epoch-2 boundary: `hvx/nats-flak
 **What the hvx check still reports.** The fast `--check` on hvx reports four schedules whose run
 in the worker pool (from S1) differs from a fresh boot: the three composed Redis images'
 `disk=cut dseed=1 | run C=12 R=everysec W=...` and redis-errors' `disk=ioerr:1 ... W=...` (the
-same verdicts; AGENTS.md open item 76). The list keeps the fresh boots' values, and `--thorough`
+same verdicts; docs/OPEN-ITEMS.md open item 76). The list keeps the fresh boots' values, and `--thorough`
 gives them. Milestone 207 found the cause in hydo-bench, not in the engine: its pools booted
 those composed images without the CPUID cache leaves. Since then the pool gives the recorded
 values, and the fast check runs each image's first schedule both ways. It also reports new bytes for the shop's two images when the inputs folder is not
@@ -3432,7 +3432,7 @@ engines checks every value (docs/HISTORY.md).
 
 **A tree's file modes are in the images.** A first hvx pass in a tree unpacked under umask 002
 gave every image built from the tree new bytes: `hydo build` copies the manifest into the image
-as `/etc/hydo/hydo.yaml` with the checkout's mode, 0664 instead of git's 0644 (AGENTS.md open
+as `/etc/hydo/hydo.yaml` with the checkout's mode, 0664 instead of git's 0644 (docs/OPEN-ITEMS.md open
 item 58 (h)). The pass was stopped, the tree's modes were set to git's, and the values above come
 from the second pass. Unpack a tree for `hydo-bench rebaseline` or a release build under umask
 022, or set its modes to git's.
@@ -3490,7 +3490,7 @@ The user decided (2026-11-14) that a pause of threads must run on the Mac and KV
 knowing that this is an epoch change (docs/design/guest-cgroups.md, docs/HISTORY.md "Milestone
 234"). This section records the decisions. Under the rule "Re-recording runs in batches"
 (AGENTS.md), the values are not re-recorded with the change: `hydo/onboard/recorded.json` keeps
-its epoch-2 values and its `epoch` 2 until the next re-recording pass (AGENTS.md open item 105).
+its epoch-2 values and its `epoch` 2 until the next re-recording pass (docs/OPEN-ITEMS.md open item 105).
 
 **The fingerprint epoch is 3.** An image built at epoch 3 boots guest kernels with cgroups on the
 Mac engine (`Image-explore-cg`, `Image-explore-netns-cg`) and on the KVM engine (`bzImage-kvm-cg`,
@@ -3510,7 +3510,7 @@ ctl value moves; at epoch 2 none did on the Mac and KVM.
 their values `a76d7fe857fdb37c` and `efbde7b57264be0f`: this hydo boots them as before.
 
 **DR6's host bits (M252).** KVM fingerprints of images built at epoch 3 or later hash DR6 with
-bits 11 and 16 set, so that Intel CPU models give one value (AGENTS.md open item 102). An image
+bits 11 and 16 set, so that Intel CPU models give one value (docs/OPEN-ITEMS.md open item 102). An image
 built before keeps the host's bits. Record the epoch-3 KVM values with a hydo that has
 Milestone 252.
 
@@ -3573,7 +3573,7 @@ image, comments included, and put each schedule and `# expect:` value into
 and an `# expect: fp=` line could not hold its own image's value. This section records the
 decision. Under the rule "Re-recording runs in batches" (AGENTS.md), the values are not
 re-recorded with the change: `hydo/onboard/recorded.json` keeps its epoch-3 values and its
-`epoch` 3 until the next re-recording pass, before the 0.4.0 release (AGENTS.md open item 105).
+`epoch` 3 until the next re-recording pass, before the 0.4.0 release (docs/OPEN-ITEMS.md open item 105).
 
 **The fingerprint epoch is 4.** An image built at epoch 4 carries no saved regression: no
 `/hydo/regressions/`, an empty `regressions` list in `/etc/hydo/compose.json`, no
@@ -3666,7 +3666,7 @@ finding that a schedule no longer shows gets a new schedule that shows it.
   `etcd.members_agree`. One of them, `K=etcd2@25+1 P=etcd1@23+1`, replaces the schedule in both
   releases' entries: 3.5.5 ends VIOLATION `members disagree: revisions 100 101 100`
   (`485e22a75d37bda7`), and 3.5.6, which has the fix, passes. The list now shows issue 14685 by
-  its first symptom only (AGENTS.md open item 8).
+  its first symptom only (docs/OPEN-ITEMS.md open item 8).
 - `hvm/redis-composed-racy` `W=0000002a,p4,q2,r100`: the racy transfer now conserves the total.
   Of 24 composition seeds with `p4,q2,r100`, 13 break `total_conserved`, and the seed `0000002a`
   breaks it with `q3` and `q4`. `W=0000002a,p4,q4,r100` replaces it (VIOLATION `balances sum to
@@ -3757,7 +3757,7 @@ tmpfs hid the tmpfs (docs/HISTORY.md Milestone 317). The fix changes the launche
 hydo-build writes into every image with an image service, so it is a change of the images' bytes.
 This section records the decision. Under the rule "Re-recording runs in batches" (AGENTS.md),
 the values are not re-recorded with the change: `hydo/onboard/recorded.json` keeps its epoch-4
-values and its `epoch` 4 until the re-recording pass before the 0.5.0 release (AGENTS.md open
+values and its `epoch` 4 until the re-recording pass before the 0.5.0 release (docs/OPEN-ITEMS.md open
 item 105). Since 0.4.1 was merged into `main`, these epoch-4 values are the ones of section 28.
 
 **The fingerprint epoch is 5.** An image built at epoch 5 has the new launcher: one block per
@@ -3891,7 +3891,7 @@ anything. 28 manifests of 21 examples set the key by hand. Milestone 348 made `g
 keyed it on the next epoch. This section records the decision of the first step of 0.6.0: both
 defaults are on from epoch 6. Under the rule "Re-recording runs in batches" (AGENTS.md), the
 values are not re-recorded with the change. `hydo/onboard/recorded.json` keeps its epoch-5 values
-of section 29 and its `epoch` 5 until the re-recording pass before the 0.6.0 release (AGENTS.md
+of section 29 and its `epoch` 5 until the re-recording pass before the 0.6.0 release (docs/OPEN-ITEMS.md
 open item 105).
 
 **The fingerprint epoch is 6.** For an image built at epoch 6 or later, an absent key means on
@@ -4016,7 +4016,7 @@ The release Redis image (`502d7540…`) gives `f7d1de1935d77df4` without faults 
 `da264396142d8e52` at `C=12`, the values of docs/HISTORY.md Milestone 353. Its `C=12 R=everysec`
 loses `k:0` (`6a3d1a0456e48e01`).
 
-With the three engines done the list's `epoch` is 6, and AGENTS.md open item 105 is empty.
+With the three engines done the list's `epoch` is 6, and docs/OPEN-ITEMS.md open item 105 is empty.
 
 **The pinned reproducers.** Their epoch-6 images are the list's `stack-old` (`38f503b1…`) and
 `stack-fix` (`cd7d31c8…`), copied to `~/hydo/build/rel060`. They give `db33d71069816103`
@@ -4099,7 +4099,7 @@ did for the kernels with cgroups. A new kernel moves every fingerprint of the en
 epoch rises. This section records the decision. Under the rule "Re-recording runs in batches"
 (AGENTS.md), the values are not re-recorded with the change. `hydo/onboard/recorded.json` keeps
 its epoch-6 values of sections 31 to 33 and its `epoch` 6 until the re-recording pass before the
-0.8.0 release (AGENTS.md open item 105).
+0.8.0 release (docs/OPEN-ITEMS.md open item 105).
 
 **The fingerprint epoch is 7.** An image built at epoch 7 or later boots the Mac and KVM guest
 kernels with `/proc/<pid>/io` (`hydo_image::defaults`: `proc_io`):
@@ -4214,7 +4214,7 @@ containers`; with `guest.proc_io: false`, and built by hydo 0.7.0, it ended `VIO
 `7ba8e0d68df64e1d` at `C=12`.
 
 With the three engines done the list's `epoch` is 7, and every value of the list is an epoch-7
-value. AGENTS.md open item 105 is empty.
+value. docs/OPEN-ITEMS.md open item 105 is empty.
 
 **The release files** (docs/HISTORY.md "The 0.8.0 release, prepared for publication"). The final
 files of the release commit `21710089` gave every value of the list with `hydo-bench rebaseline
@@ -4244,7 +4244,7 @@ this section records only the decisions.
 
 **The fingerprint epoch stays 7.** Milestones 389, 390, 392 to 394 and 396 to 398 moved no
 recorded value but one: Milestone 393 changed `hydo-world`'s source (answers in another order and
-requests sent twice), so its bytes differ from the 0.8.0 pin (AGENTS.md open item 105). The
+requests sent twice), so its bytes differ from the 0.8.0 pin (docs/OPEN-ITEMS.md open item 105). The
 version moves the same programs, as at 0.6.0 to 0.8.0: `guest/hydo-world`, `guest/hydo-world-tls`
 and `guest/hydo-grpc` have new pins (docs/BUILD-PINS.md), and the SDK versions are in rust-kv's
 program, node-kv's `package.json` and python-kv's `__init__.py`. One re-pin covers both changes.

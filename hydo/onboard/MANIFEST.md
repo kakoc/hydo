@@ -3175,7 +3175,7 @@ Limits: cleartext HTTP/2 only (no TLS); the client must be pointed at the proxy;
 `idempotency:` taken from the message (`pb:`) reads the call's first message before the decision
 (a protobuf field holding its default value, such as an id of 0, is absent, so the ref is empty);
 messages up to 64 MiB; compressed messages are passed through and counted, not decoded. A
-known flaw, kept from the first version and to be fixed later (AGENTS.md open item 33): when the
+known flaw, kept from the first version and to be fixed later (docs/OPEN-ITEMS.md open item 33): when the
 real service answers a call trailers-only (an error status and no message), the proxy forwards
 the status in the first headers and ends the stream without trailers, so the client probably
 reports INTERNAL instead of the service's status; the call record's `status=` and `upstream=`

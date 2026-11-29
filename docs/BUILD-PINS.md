@@ -265,12 +265,12 @@ the `hydo` command of both releases. The pins:
   and a Linux machine otherwise compile different code). Proof (M111 sources): this Mac and the
   bare-metal machine built the same files, x86_64 `082592ae…` (2,285,944 bytes, static-pie)
   and arm64 `fefcca66…` (1,902,328 bytes); two checkouts at different paths gave the same files.
-  Since 0.2.0 (the workspace version is in Cargo's `-C metadata` of every crate, AGENTS.md open
+  Since 0.2.0 (the workspace version is in Cargo's `-C metadata` of every crate, docs/OPEN-ITEMS.md open
   item 40) the pins are x86_64 `bdafadb3…` (`bdafadb3d65b0e742c1b0b238fab8c95f8f8f20d65efa4f27249a613006cb08c`)
   and arm64 `60c7c9c4…` (`60c7c9c4f92ac7cb1af94189a64485169e6b186ee174777656a184bf0e2613e1`),
   the same sizes, built on this Mac and on the bare-metal machine.
   Since 0.3.0 (the version again, and the sources of M180's TLS front and M181's fake objects and
-  signed webhooks, AGENTS.md open item 59) the pins are x86_64 `9d36c8d2…`
+  signed webhooks, docs/OPEN-ITEMS.md open item 59) the pins are x86_64 `9d36c8d2…`
   (`9d36c8d2d3719741895e02e878550eb141d8a6f9035536fe6190030643ca9bc7`, 2,330,712 bytes) and arm64
   `c247d595…` (`c247d59550363c0c6cfcc8aef11873eef8016be3a390686a40c36ae82ddca4df`, 1,935,760
   bytes), built on this Mac (the Linux release builds the x86_64 one on the bare-metal machine and
@@ -496,7 +496,7 @@ The images of `examples/libsql-replica` and `examples/postgres-sql` in their RES
 first. Both releases ship `guest/hydo-sql` since 0.3.0, pinned in `guest-programs.sha256`.
 
 **The checkout path was in its bytes until 0.3.0.** Cargo's `-C metadata` hashes the path of the
-path dependency `hydo-read` (as for rust-kv, AGENTS.md open item 24), so the same commit built in
+path dependency `hydo-read` (as for rust-kv, docs/OPEN-ITEMS.md open item 24), so the same commit built in
 two checkouts gave two programs: the Linux release built in a new tree did not give the bytes of
 the same commit built in another tree, and the Milestone 182 values above are those of one
 checkout. Since 0.3.0 `build.sh` uses the gRPC client's recipe (`hydo/grpcgen/rustc-stable` as
@@ -624,7 +624,7 @@ entries) evaluates from the pinned nixpkgs to the recorded output, with two corr
 lists: the bootstrap GCC's `xgcc-13.2.0-libgcc` (`nda0h04b…`) is the pinned tree's
 `stdenv.__bootPackages.stdenv.__bootPackages.stdenv.__bootPackages.stdenv.cc.cc` (now its own
 entry), and the Mac list's util-linux path lacks its `-bin` suffix (`y065hayr…-2.39.4-bin`;
-left until the Mac release is rebuilt, AGENTS.md open item 44).
+left until the Mac release is rebuilt, docs/OPEN-ITEMS.md open item 44).
 
 ## The KVM engine's guest kernel (Milestone 159)
 
