@@ -95,8 +95,10 @@ the `hydo` program's own commands, so you can run them again:
 
 The run engine needs no compiling: it runs inside `hydo` itself when you can open
 `/dev/hvx` (as root, or after `hydo module udev install`), or as the program `bin/hydo-hvx` under
-`sudo` when you cannot. The installer writes nothing outside `~/.hydo` except your shell startup
-file (only with `--add-to-path`) and the udev rule (only with `--udev`). If the module is already
+`sudo` when you cannot. Outside `~/.hydo` the installer writes only three files: your shell
+startup file (only with `--add-to-path`), the udev rule (only with `--udev`), and the module lock
+`~/.hvx-module.lock` ("The module lock" below). Without `--no-module` it also builds and loads the
+kernel module. If the module is already
 loaded (a machine where someone else manages it), `./hydo-linux-0.9.0/install.sh --no-module`
 skips `hydo module install`; `hydo doctor` then warns that `hvx.ko` was not built by this
 release. In that case run `hydo module build`, not `hydo module install`: it builds this
@@ -367,7 +369,8 @@ invariants (`hydo guide numbered-steps`).
 placeholder files are still there, because every run fails with them.
 `hydo skill install --agent claude|codex|cursor|copilot|gemini|all` copies the skill to where
 that tool reads skills: `.claude/skills/` for Claude Code, `.agents/skills/` for the others.
-Review the checks it proposes: that is the one step that needs your judgement.
+Then, in the AI tool, review the checks that the skill proposes: that is the one step that needs
+your judgement.
 
 Your programs must be x86_64 Linux programs. Each can be a static build, the files of a package
 with the shared libraries the program loads, or a Docker/OCI image saved with `docker save`
@@ -458,7 +461,8 @@ The exploration finds 10 failures, and its report gives five minimal schedules:
   guest network tools), so remove a project's outputs with `chmod -R u+w hydo-out; rm -rf
   hydo-out`. Without the udev rule every run uses `sudo` for the engine, so each run leaves
   agent logs (`*.agent.log`) that belong to root. `chmod` then prints "Operation not permitted"
-  for them, and `rm -rf hydo-out` still removes them; if it does not, use `sudo rm -rf hydo-out`. After sections 2 to 4, `~/hydo-redis` holds about 580 MB.
+  for them, and `rm -rf hydo-out` still removes them; if it does not, use `sudo rm -rf hydo-out`.
+- After sections 2 to 4, `~/hydo-redis` holds about 580 MB.
 
 ## Licenses and source code
 
