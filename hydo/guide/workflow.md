@@ -423,7 +423,8 @@ line; this list is for rounds with different options.
 ### Watch the code an exploration reaches
 
 An image built with `all_functions: true` in a `contracts:` entry records which functions of the
-program each run reached. `--live` serves a page with them while the exploration runs:
+program each run reached. The Mac engine records them; hvx and KVM do not yet, and a run there
+says so. `--live` serves a page with them while the exploration runs:
 
 ```sh
 hydo explore --seeds 1-30 --strategy process --live          # http://127.0.0.1:8394/
