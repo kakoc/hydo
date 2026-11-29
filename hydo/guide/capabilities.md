@@ -7,7 +7,7 @@ hydo runs a guest on one of three engines. Check this table before using a featu
 - A run refuses a schedule token its engine cannot apply (`UNSUPPORTED on kvm: host token cf=20
   needs hvx`), and a token that names a service, link, fake, or knob the image does not have.
 
-State of hydo 0.8.0 (2026-11-27).
+State of hydo 0.9.0 (2026-11-29).
 
 - **hvx** (the Linux release, `hydo-linux-<version>`): x86_64 guests on an Intel VT-x machine,
   through hydo's kernel module (`hydo module install`). The reference engine: every feature.
@@ -66,6 +66,8 @@ is Rust programs only and needs no Python.
 | guest tokens `K= P= X= N= O= C= T= F= H= A= W= B=` and knobs | yes | yes | yes |
 | storage faults of one service `G=`, `L=` (services with `storage:`; `L=` needs `size_mib:`) | yes | yes | yes |
 | upgrades and rollbacks `U=` (services with `versions:`), `--upgrades` | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
+| versions of a service from an image, and an upgrade inside a step (`U=<target>@<at>~<ms>:<version>`) | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
+| answers in another order and double submits (`H=...:order=<k>`, `H=...:twice`, `--answer-faults`), a link cut inside a step (`N=<svc>@<at>~<off>:<dur>`, `--link-cuts`) | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
 | disk faults `disk=cut`, `disk=ioerr:<p>`, `disk=lying:<p>` | yes | yes | yes |
 | a power cut at the k-th disk FLUSH (`cf=`), `--more-faults` (it draws `cf=`) | yes | no | no |
 | several vCPUs (`--vcpus N`, `--turns`, `--sweep turns`) | yes (turns of guest branches) | yes (turns of VM exits, the SMP guest kernel `bzImage-kvm-smp-io`) | no |
@@ -74,6 +76,8 @@ is Rust programs only and needs no Python.
 | pauses of the workload (`P=workload@<at>~<off>:<dur>`, `--pause-workload`) | yes | yes (not run on kvm yet) | yes |
 | pauses of threads of the workload (`P=workload/<thread>@<at>~<off>:<dur>`, `--pause-thread`) | yes | yes for an image built at fingerprint epoch 3 or later (the guest kernel `bzImage-kvm-cg`, from epoch 7 `bzImage-kvm-io`); an older image is refused before any VM | yes for an image built at fingerprint epoch 3 or later (`Image-explore-cg`, from epoch 7 `Image-explore-io`); an older image is refused before any VM |
 | code coverage (Intel Processor Trace) | yes | no | no |
+| error paths and the live map of the code (`error_paths: true`, `all_functions: true`, `--live`, `--showcase`) | no (a run says that nothing was watched) | no (a run says so) | yes |
+| every guest thread's stack at a stop (`hydo inspect stacks`) | yes | yes (with the kernel's `.btf` file, `hydo guide inspect`) | no (refused) |
 | a counter loop with no VM exits (`while (flag) n++`) | interrupted by the PMU clock | resolved in the rewind mode (`spin=rewind`, automatic) | resolved in the rewind mode (automatic) |
 
 Where a feature is missing, say so in the report and offer the closest substitute:

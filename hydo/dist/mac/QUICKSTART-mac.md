@@ -43,22 +43,23 @@ The formula (in the tap https://github.com/kakoc/homebrew-tap) installs this rel
 into `$(brew --prefix hydo)/libexec`, puts `hydo` on your PATH and runs `hydo setup` there. With
 Homebrew, `~/.hydo` in the rest of this guide is that `libexec` directory:
 `cp -R "$(brew --prefix hydo)/libexec/examples/redis" ~/hydo-redis` copies the first example.
-`brew uninstall hydo` removes it again.
+`brew uninstall hydo` removes it again. After `install.sh`, `rm -rf ~/.hydo` removes hydo, and
+`rm -rf hydo-out .hydo` removes a project's outputs.
 
 With `cargo install hydo` (the README), `hydo setup` puts the release into
-`~/.hydo/versions/0.8.0`, and `~/.hydo` in the rest of this guide is that folder:
-`cp -R ~/.hydo/versions/0.8.0/examples/redis ~/hydo-redis` copies the first example.
+`~/.hydo/versions/0.9.0`, and `~/.hydo` in the rest of this guide is that folder:
+`cp -R ~/.hydo/versions/0.9.0/examples/redis ~/hydo-redis` copies the first example.
 
 Without Homebrew, download the release and its checksums, check the tarball, unpack it, and run
 its installer. The installer copies hydo into `~/.hydo` and runs `hydo setup` there, then
 `hydo doctor`.
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.8.0/hydo-mac-0.8.0.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.8.0/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.9.0/hydo-mac-0.9.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.9.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
-tar xzf hydo-mac-0.8.0.tar.gz
-./hydo-mac-0.8.0/install.sh
+tar xzf hydo-mac-0.9.0.tar.gz
+./hydo-mac-0.9.0/install.sh
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
@@ -194,7 +195,8 @@ can compute. hydo switches to it on its own. The second pauses the example's web
 client's retry stores entry 10 twice, and the invariant catches it
 (`entry 10 stored 2 times`). This example's server is deliberately not idempotent. Each command
 gives the same fingerprint every time. A busy-wait run takes several times as long as a run
-without counter loops: about eight seconds instead of two on an idle M2 Pro.
+without counter loops: about eight seconds instead of two on an idle M2 Pro. A failing run takes
+longer again, because `hydo run` replays it once more for its diagnosis.
 
 ## 3. Explore
 
@@ -275,7 +277,8 @@ hydo run "disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20"
 ```
 
 `disk=lying:3` is a disk that drops some writes it acknowledged, at the rate 3 (larger drops
-more), with the seed `dseed=`. It ends with the same verdict and the same fingerprint every time.
+more), with the seed `dseed=`. It ends with the same verdict and the same fingerprint
+(`f7a668787021abba`) every time.
 The run's folder under `hydo-out/runs/` keeps the console, `one.log`, so you can read what the
 software printed, and the engine's log, `engine.log`. To run every failure of
 the exploration again and compare each fingerprint with the recorded one:
@@ -285,7 +288,8 @@ hydo repro hydo-out/explore
 ```
 
 It ends `hydo: 15 of 15 reproduced with the recorded fingerprint` (the 11 failures and the 4
-minimal schedules).
+minimal schedules). One of the 3 problems covers two kinds of failure, each with a minimal
+schedule of its own; `hydo report --details` lists all four.
 
 ## 5. Onboard your own project
 
@@ -318,8 +322,8 @@ holds a numbered-steps workload and its invariants (`hydo guide numbered-steps`)
 
 `hydo skill install --agent claude|codex|cursor|copilot|gemini|all` also copies the skill into the
 directory that tool reads skills from (`.claude/skills/` for Claude Code, `.agents/skills/` for
-the others), so the tool finds it by itself. Then review the checks it proposes: that is the one
-step that needs your judgement.
+the others), so the tool finds it by itself. Then, in the AI tool, review the checks that the
+skill proposes: that is the one step that needs your judgement.
 
 **Your programs must be arm64 Linux binaries**, because the guest is arm64 Linux. Three ways to
 get them:
@@ -366,7 +370,7 @@ The release carries every guest file the arm64 build stages, so these work from 
 hydo is licensed under the Apache License 2.0 (`LICENSE`). The release also contains this
 third-party software:
 
-- the two arm64 guest kernels, busybox, and mke2fs;
+- the arm64 guest kernels (eight builds in `hv/hvm/explore/out/`), busybox, and mke2fs;
 - the tc, ip, and iptables tools with their libraries;
 - the Redis example's binaries;
 - the GNU C library and the GCC runtime linked into `guest/hydo_fc`;
@@ -375,7 +379,7 @@ third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-mac-0.8.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-mac-0.9.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and

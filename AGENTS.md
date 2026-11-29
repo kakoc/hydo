@@ -218,7 +218,18 @@ The user decided this policy (updated 2026-10-30).
 
 Each paragraph gives the current values and where the details are.
 
-**Releases.** hydo 0.8.0 was published on 2026-11-28 from the release commit `21710089` (the
+**Releases.** hydo 0.9.0 is prepared for publication from the release commit `77ed1b96` (the
+branch `release-0.9.0`), and publishing waits for the user's word (docs/RELEASING.md steps 7 to
+10). Its six files and `SHA256SUMS` are in `hydo/dist/out/0.9.0/` of the main checkout:
+`hydo-linux-0.9.0.tar.gz` `05927817…`, `hydo-mac-0.9.0.tar.gz` (signed and notarized) `7305d4ba…`
+and `hydo-skill-0.9.0.tar.gz` `ccaf39a4…`. Each platform was built twice to the same bytes, and a
+KVM runner rebuilt the Linux tarball byte for byte. 0.9.0 holds Milestones 389, 390, 392 to 394 and
+396 to 398 at the fingerprint epoch 7. The re-pin of `hydo-world`, `hydo-world-tls` and
+`hydo-grpc` moved 9 hvx and 9 Mac images and no KVM image (docs/REBASELINE.md section 36). The
+final files reproduce every recorded value on the Mac, on hvx and on KVM (AMD hosts). The record
+is the section "The 0.9.0 release, prepared for publication" of `docs/HISTORY.md`.
+
+hydo 0.8.0 was published on 2026-11-28 from the release commit `21710089` (the
 branch `release-0.8.0`, merged into `main`). The GitHub release `v0.8.0` holds both tarballs, their
 sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
 `hydo-linux-0.8.0.tar.gz` `4953dfcd…`, `hydo-mac-0.8.0.tar.gz` (signed and notarized) `82eb06f5…`
@@ -229,7 +240,7 @@ crates.io, PyPI and npm, and the Go tag `sdk/go/v0.8.0`; the Homebrew tap names 
 `hydo/dist/out/0.8.0/` of the main checkout. 0.8.0 holds Milestones 368 to 388, 391, and 395 at
 the fingerprint epoch 7. Every recorded value was re-recorded at epoch 7 for it (docs/REBASELINE.md
 section 35). The final files reproduce every recorded value on the Mac, on hvx and on KVM (AMD
-hosts). Milestones 389, 390, 392 to 394 and 397 are on `main` only and wait for 0.9.0. The record
+hosts). Milestones 389, 390, 392 to 394 and 396 to 398 are in 0.9.0. The record
 is the section "The 0.8.0 release, prepared for publication" of `docs/HISTORY.md`.
 
 hydo 0.7.0 was published on 2026-11-27 from the release commit `7d1b66e2` (the
@@ -3221,12 +3232,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     `skill-v1.0.0` to `skill-v2.4.0` wait for deletion after 0.5.0 is published.
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
-    milestone and the values it moves; the pass removes the lines. The lines since the 0.8.0
-    re-recording pass (docs/REBASELINE.md section 35):
-    - M393, `hydo-world`'s source (answers in another order and requests sent twice). `main`'s
-      source differs from the 0.8.0 pin, which stays the pin of the released bytes. The re-pin of
-      0.9.0 builds it again. The 9 hvx and 9 Mac images that every re-pin moves (those that carry
-      `hydo-world`, `hydo-grpc` or an SDK's version) move then; no KVM image moves.
+    milestone and the values it moves; the pass removes the lines. Since the 0.9.0 pass
+    (docs/REBASELINE.md section 36) no line is open.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -6468,6 +6475,14 @@ build machine, before 2026-10-13.
   the walk in another zone and compares the saved dates. On hvx each planted bug of web-shop failed
   its check and its fix passed, and Vikunja's two accounts showed a lost update (a candidate).
   Nothing recorded moved
+- The 0.9.0 release (no milestone number): prepared, not published. The version is raised with
+  the skill's four version fields, `hydo-world`, `hydo-world-tls` and `hydo-grpc` are re-pinned,
+  and the released project and results schemas are copied. The re-pins and Milestone 393's
+  `hydo-world` moved 9 hvx and 9 Mac images (docs/REBASELINE.md section 36), and no KVM image.
+  Release step 6a fixed the guide's engine notes, the quickstarts and the skill's compatibility
+  line. Both releases were built twice to the same bytes, and the Mac one is signed and notarized.
+  They were verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for
+  byte. Open item 105 is empty
 
 ## Where to look
 

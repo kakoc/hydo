@@ -163,9 +163,9 @@ The live map's limits are those of section 5, and four more:
 - On macOS 27 a program that reads its own file can read the breakpoints. A Go program with
   protobuf does at every start, so a run that starts it again gives another fingerprint with the
   watch than without it. On macOS 26 the engine makes each page with breakpoints execute-only
-  and puts its instructions back before such a read. On macOS 27 that is off, because the
-  kernel's panic of `HVM_RAM_SHARE` names a change of a page's permissions; `HVM_BRK_PROTECT=1`
-  turns it on, at that risk.
+  and puts its instructions back before such a read. On macOS 27 that is off: the
+  kernel panicked there on shared guest RAM (`HVM_RAM_SHARE`), and the panic names a change of a
+  page's permissions. `HVM_BRK_PROTECT=1` turns it on, at that risk.
 
 - A function that the compiler copied into every caller has no first instruction of its own, and
   it is no tile.

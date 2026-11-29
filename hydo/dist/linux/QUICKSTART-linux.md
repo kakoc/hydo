@@ -69,13 +69,13 @@ Download the tarball and check it as [docs/INSTALL.md](https://github.com/kakoc/
 shows (`curl` and `sha256sum -c`), then:
 
 ```sh
-tar xzf hydo-linux-0.8.0.tar.gz
-./hydo-linux-0.8.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
+tar xzf hydo-linux-0.9.0.tar.gz
+./hydo-linux-0.9.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
 The installer copies the release into `~/.hydo` (with `--prefix DIR`, read `DIR` wherever this
-page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.8.0`)
+page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.9.0`)
 and runs the steps below; you do not run them yourself after it. They are
 the `hydo` program's own commands, so you can run them again:
 
@@ -95,9 +95,11 @@ the `hydo` program's own commands, so you can run them again:
 
 The run engine needs no compiling: it runs inside `hydo` itself when you can open
 `/dev/hvx` (as root, or after `hydo module udev install`), or as the program `bin/hydo-hvx` under
-`sudo` when you cannot. The installer writes nothing outside `~/.hydo` except your shell startup
-file (only with `--add-to-path`) and the udev rule (only with `--udev`). If the module is already
-loaded (a machine where someone else manages it), `./hydo-linux-0.8.0/install.sh --no-module`
+`sudo` when you cannot. Outside `~/.hydo` the installer writes only three files: your shell
+startup file (only with `--add-to-path`), the udev rule (only with `--udev`), and the module lock
+`~/.hvx-module.lock` ("The module lock" below). Without `--no-module` it also builds and loads the
+kernel module. If the module is already
+loaded (a machine where someone else manages it), `./hydo-linux-0.9.0/install.sh --no-module`
 skips `hydo module install`; `hydo doctor` then warns that `hvx.ko` was not built by this
 release. In that case run `hydo module build`, not `hydo module install`: it builds this
 release's module without loading it, and `hydo module status` then says whether the loaded module
@@ -367,7 +369,8 @@ invariants (`hydo guide numbered-steps`).
 placeholder files are still there, because every run fails with them.
 `hydo skill install --agent claude|codex|cursor|copilot|gemini|all` copies the skill to where
 that tool reads skills: `.claude/skills/` for Claude Code, `.agents/skills/` for the others.
-Review the checks it proposes: that is the one step that needs your judgement.
+Then, in the AI tool, review the checks that the skill proposes: that is the one step that needs
+your judgement.
 
 Your programs must be x86_64 Linux programs. Each can be a static build, the files of a package
 with the shared libraries the program loads, or a Docker/OCI image saved with `docker save`
@@ -392,7 +395,7 @@ and AMD CPUs. Its fingerprints differ between Intel and AMD CPUs; its
 verdicts do not.
 
 ```sh
-./hydo-linux-0.8.0/install.sh --no-module     # nothing to build or load
+./hydo-linux-0.9.0/install.sh --no-module     # nothing to build or load
 export PATH="$HOME/.hydo/bin:$PATH"
 hydo doctor --backend kvm
 cp -R ~/.hydo/examples/redis ~/hydo-redis && cd ~/hydo-redis
@@ -458,7 +461,8 @@ The exploration finds 10 failures, and its report gives five minimal schedules:
   guest network tools), so remove a project's outputs with `chmod -R u+w hydo-out; rm -rf
   hydo-out`. Without the udev rule every run uses `sudo` for the engine, so each run leaves
   agent logs (`*.agent.log`) that belong to root. `chmod` then prints "Operation not permitted"
-  for them, and `rm -rf hydo-out` still removes them; if it does not, use `sudo rm -rf hydo-out`. After sections 2 to 4, `~/hydo-redis` holds about 580 MB.
+  for them, and `rm -rf hydo-out` still removes them; if it does not, use `sudo rm -rf hydo-out`.
+- After sections 2 to 4, `~/hydo-redis` holds about 580 MB.
 
 ## Licenses and source code
 
@@ -475,7 +479,7 @@ this third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-linux-0.8.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-linux-0.9.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and
