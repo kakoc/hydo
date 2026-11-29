@@ -337,6 +337,29 @@ then named by the faults it keeps. And a reaction's delay (`A=<event>+<ms>:...`)
 every number left out. A shorter delay can reach another cause's window and fail the same check
 with other words; the shrink then keeps the longer delay.
 
+### Leave known findings and fault kinds out
+
+A known bug that most schedules reach takes the shrinks of every exploration and hides the
+other failures. Name it in a file of known findings, in the format of `hydo/known-findings.yaml`
+(`hydo ci accept` writes it):
+
+```
+hydo ci accept f1:invariant:2b50f4def0 --reason "a duplicate after a retry, upstream issue 7790"
+hydo explore --strategy process --known-findings hydo/known-findings.yaml
+```
+
+The key is the one that `hydo report` prints after `If it is expected:`. A failure with a key of
+the file is counted as known:
+
+- it gets no re-run and no shrink, and it takes no shrink from a failure of the same kind;
+- its shrink state in `exploration.json` is `known`, with the key and the reason, and the summary
+  counts such failures as `known`;
+- `report.md`, `hydo report` and its web page list it apart from the problems, in the section
+  of known findings that are not shrunk.
+
+To leave a fault kind out of one exploration, `--without <kind>` draws none of it (`hydo guide
+faults`, "Leave a kind out of one exploration").
+
 ### The report comes before the shrinks
 
 A shrink runs a failing schedule many times with fewer or smaller faults, so it takes most of an
@@ -362,10 +385,11 @@ again as each shrink ends.
   shrinks as it goes.
 
 Each failure in `exploration.json` has `shrink_state`: `pending` (it waits for `hydo shrink`),
-`shrinking` (the explorer was shrinking it when it wrote the file), `done`, or `skipped` (hydo
-does not shrink it). A failure that is not `done` also has `repro_command`. The summary's
-`first_report_s` is the number of seconds from the start to the first report. The shrinks that
-have not ended are listed in the folder's `unshrunk.json`, which `hydo shrink` reads.
+`shrinking` (the explorer was shrinking it when it wrote the file), `done`, `skipped` (hydo does
+not shrink it), or `known` (a known finding of `--known-findings`). A failure that is not `done`
+also has `repro_command`. The summary's `first_report_s` is the number of seconds from the start to
+the first report. The shrinks that have not ended are listed in the folder's `unshrunk.json`, which
+`hydo shrink` reads.
 
 What reads an exploration reads one that is not shrunk yet:
 

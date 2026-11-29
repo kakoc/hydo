@@ -28224,3 +28224,109 @@ own tests are `browser::tests` of hydo-manifest (the keys, the refusals, and `ch
 and `walks::` of hydo-explore (the signatures).
 
 **What is left** is in open item 202.
+
+## Milestone 400 (tentative number): an exploration without a fault kind or a known finding
+
+Status: done on 2026-11-29 on this Mac, with the proofs on the scripted engine and in the
+explorer's tests. No VM ran, nothing recorded moved, and the fingerprint epoch stays 7. The
+number is 400 and not 399, because a milestone of guided videos was built at the same time from
+the same base.
+
+**Why.** Eight onboardings explored without one fault kind, and each did it by hand (open items
+140, 141, 158, 170, 181, 191, 192 and 196):
+
+- SurrealDB, Dragonfly and VictoriaMetrics kept a copy of `hydo.yaml` whose `faults:` left out
+  clock steps or corrupted files (`explore-noclock.yaml`, `explore-nocorrupt.yaml`). A copy in
+  another folder does not work, because the explorer then finds no `workload/`.
+- SurrealDB wrote `faults: [..., "{{clockfault}}"]`, and Pulsar `after_ack: "{{afterack}}"`.
+  `hydo build` took both, and `hydo explore` refused the image with `faults: unknown kind
+  '{{clockfault}}'` and `checks[0]: claims.after_ack: one of allowed, no-redelivery, not
+  '{{afterack}}'`. It read the manifest without the build's parameters.
+- RocketMQ kept `hydo-offsets.yaml`, the manifest with one more claim.
+- The shrinker spent hours on known causes: 27 runs on Pulsar's first clock failure, 81 runs on
+  one power cut of Garnet's default device.
+
+**What was built.** Each part is its own commit.
+
+- `hydo explore --without <kind>[,<kind>...]` (`Space::leave_out`). The kinds leave the fault
+  space: they are gone from `faults`, and `Space::restrict` drops what only the list can say.
+  That is `corrupt` and `powerloss` of a manifest without `faults:`, `H=` for `protocol`, and a pause of the
+  workload for `pause`. Every schedule the explorer renders goes through `restrict`, a shrink
+  candidate's too, so the shrinker never adds a fault of a kind left out. The first line ends
+  with `It leaves out clock jumps (--without clock).`, and `fault-space.json` has `without`. An
+  unknown kind, or one that `faults:` does not allow, stops the exploration with one line each
+  and the exit status 5, with the refusal's JSON line for a program. The command line is in
+  `exploration.json`, so `hydo shrink` shrinks later with the same kinds left out.
+- `hydo explore --known-findings FILE` reads a `hydo/known-findings.yaml` (the file of `hydo ci
+  accept`). A failing first run whose finding key the file names is counted as known: no re-run,
+  no shrink, and no shrink slot of its class and signature. The finding key moved from `hydo ci`
+  into `hydo_explore::findkey`, which `hydo ci` now uses. Results additions: `Failure.known` (the
+  key and the reason), `Summary.known`, and the shrink state `known`. `report.md` has a section of
+  the known findings, which are not shrunk. `hydo report`, its web page and the end of `hydo explore` list
+  the known findings apart from the problems. The sentence about replayed runs counts only the
+  failures that were replayed.
+- An item of `faults:` that names a parameter is the parameter's value read as a list of kinds,
+  split at commas and blanks: one kind, several, or none. A check's claim that names a parameter
+  whose value is empty is left out (`apply_params`, so `hydo build` does the same). `hydo
+  explore` reads `faults:` and the checks' `claims:` with the image's parameter values
+  (`/etc/hydo/params`), as it reads `guest:` since Milestone 303. With `--manifest` and in the
+  explorer's corpus it reads them with the defaults of `params:`. A manifest whose `faults:` and
+  claims name no parameter is read as before.
+
+**The proofs.**
+
+- `--without corrupt` on the VictoriaMetrics manifest against its copy `explore-nocorrupt.yaml`
+  (`fake_engine`'s scenario `without_equals_the_manifest_copy`). Seeds 1-40 with `--strategy
+  process --storage-faults` gave the copy's `exploration.json`, `events.jsonl` and `report.md`,
+  file for file; only the command line differs. Both had 25 failures and 6 shrinks, with 111
+  shrink runs. The manifest without the option drew a `G=` in 22 of the 40 first runs and had 9
+  shrinks with 165 shrink runs.
+- The explorer's draws (`without::`). For the VictoriaMetrics copy the test draws seeds 1-200 of
+  the four strategies, for hvx and for the Mac engine, with five sets of the options
+  `--new-faults`, `--storage-faults`, `--cluster-faults` and `--reactive`. Every first run and
+  every shrink candidate of every tenth seed is the copy's, and none has a `G=`. The same
+  holds for `--without clock` on the manifests of Pulsar, SurrealDB, Dragonfly, RabbitMQ and
+  Garnet, against each manifest with `clock` left out of `faults:`: seeds 1-120 and no `T=`.
+- On the scripted engine, `--without clock` on Pulsar's manifest (seeds 1-40, the process
+  strategy) left out the problem `VIOLATION assertion clock.monotonic`. The exploration ran 60
+  shrink runs instead of 75 and 21 re-runs instead of 24.
+- The known findings (`fake_engine`'s scenario `known_findings_are_neither_rerun_nor_shrunk`).
+  The scenario makes the finding of the costliest shrink known. Seeds 1-40 with `--strategy
+  process --new-faults --more-faults` gave these counts:
+
+  | Exploration | known finding | known failures | shrink runs | re-runs | confirmations of minimal schedules |
+  |---|---|---|---|---|---|
+  | the built-in stack | `f1:invariant:2b50f4def0`, `VIOLATION duplicate in kafka` (43 tries) | 2 | 84 → 63 | 17 → 15 | 10 → 8 |
+  | Garnet's manifest | `f1:invariant:a77fc164ba`, `VIOLATION duplicate in g#` (97 tries) | 2 | 73 → 61 | 22 → 20 | 10 → 8 |
+
+  Every other problem kept its minimal schedule, and the first runs were the same.
+- The parameters (`param_faults::`). A copy of RocketMQ's `hydo/` folder whose checks claim
+  `after_ack: "{{afterack}}"` reads with the main manifest's claims by default. An image built
+  with `afterack=no-redelivery` reads with the claims of `hydo-offsets.yaml`. A copy of
+  SurrealDB's with `"{{clockfault}}"` in `faults:` reads with its own kinds by default. With
+  `clockfault=` it has no `clock` and draws what `--without clock` draws on the manifest. With
+  `clock, freeze` it has both kinds. On the reader before this milestone both copies fail with the
+  onboardings' two refusals. `validate::tests::faults_and_claims_take_parameters` checks the
+  build's side.
+
+**Goldens.** The explorer's corpus and identity goldens and the scripted engine's 27 goldens gave
+their answers unchanged; the corpus reads no new manifest. `hydo/schema/results-v1.json` gained
+the three additions. `equivalence::cli_matches_golden` changed in two lines. They are the length
+and the hash of `hydo guide manifest` on Linux and on the Mac, for the new sentences of the
+manifest reference.
+
+**Tests.** `cargo fmt`, `cargo clippy -D warnings` of hydo-explore, hydo-manifest, hydo-results
+and hydo, and the tests of hydo-explore (`it` and `fake_engine`), hydo-manifest, hydo-results and
+hydo passed on this Mac.
+
+**What is left.**
+
+- The examples keep their copies. VictoriaMetrics's `explore-nocorrupt.yaml` and RocketMQ's
+  `hydo-offsets.yaml` can go, with the explorer's corpus golden recorded again, because each
+  copy is in the inputs that the golden pins.
+- `hydo ci run` does not pass its `hydo/known-findings.yaml` to its explorations. It still re-runs
+  and shrinks an accepted finding, and marks it accepted afterwards.
+- A finding key names the check, not the cause (open item 123). Two causes that fail one check
+  share a key, so `--known-findings` leaves both out.
+- A failure of a known finding has no re-run, so its runs are not known to repeat.
+- The claims of an `include:` bundle do not take parameters.

@@ -40,6 +40,34 @@ a file system of its own.
 A schedule looks like `disk=none dseed=1 | run K=db@5+2 C=12 W=0000002a,p4,q2,r200`: host tokens
 before the `|`, guest tokens after `run`.
 
+### Leave a kind out of one exploration
+
+`hydo explore --without <kind>[,<kind>...]` draws no fault of those kinds of `faults:`. The
+shrinker never puts one back. So you need no copy of `hydo.yaml` to explore without clock steps
+or without damaged files:
+
+```
+hydo explore --strategy process --without clock,corrupt
+```
+
+The first line of the exploration ends with `It leaves out clock jumps and corrupted files
+(--without clock,corrupt).`, and `fault-space.json` names the kinds under `without`. The
+schedules are those of a copy of the manifest whose `faults:` leaves the kinds out. A kind that
+`faults:` does not allow, or a word that is no kind, stops the exploration with one line and the
+exit status 5.
+
+An item of `faults:` can also be a build parameter (`params:` in `hydo.yaml`, set with `hydo
+build --set`), when each build of one manifest is explored with other kinds:
+
+```yaml
+params:
+  clockfault: clock      # hydo build --set clockfault= builds an image explored without clock steps
+faults: [kill, pause, network, cut, "{{clockfault}}", corrupt]
+```
+
+The parameter's value is read as a list of kinds, split at commas and blanks: one kind, several
+(`clock,disk`), or none. `hydo explore` reads `faults:` with the values the image was built with.
+
 ## Host tokens
 
 The host tokens set up the machine the guest runs on. Each is one `key=value` word before the

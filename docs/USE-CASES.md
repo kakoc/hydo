@@ -119,6 +119,7 @@ last line names the ideas that would answer more.
 | Does every accepted operation end, and does a completed result stay readable? | An `eventually_` check for each type of outcome that the client records as unknown, with `within=` longer than the system's own timeout. A second check reads each completed result after the heal (`hydo guide strategies`, "How each unknown outcome ends"). | built; the same onboarding, where the two checks found both bugs (M330) |
 | Which checks and faults should a new project start with? | The section "The first hour of exploring" of `hydo guide workflow` gives the order that found most of 105 bugs in 47 onboardings. It starts with production's shape and the default checks before the first run. Then come 20 seeds of the process strategy without shrinks, the operator's actions, aimed reactions, and the audits as reading aids. `hydo guide strategies` ranks the techniques and the checks by their yield, with each one's evidence, its cost, and its false findings. | built; M293, M330, M380, M386 |
 | Which code of the program have the runs reached so far, and what did only the faults reach? | `all_functions: true` in a `contracts:` entry, and `hydo explore --live` or `hydo report --live`. They serve a page with a map of the program's code by module, by file, and by function. Its color says whether a run reached each function before its first fault, only under faults, or never. It shows the runs in seed order and the curve of functions reached, and names the run that first reached a function with its `hydo run` command. `--showcase` serves a page for people new to hydo. It has the map and the tree of first calls from each entry point (each route that `hydo rules scan --kind writes` lists, `main`, the background work). It also has the runs with their faults, and each bug in one sentence with its replay command. | partly built; the Mac engine, on Blnk and the Rust ledger of `contracts-ledger` (M394, M397; open item 201) |
+| Can an exploration leave out a fault kind or a known bug, without a copy of the manifest? | `hydo explore --without <kind>` draws no fault of the kinds it names, and the shrinker never adds one. `--known-findings hydo/known-findings.yaml` counts the failures of the keys it names as known and neither re-runs nor shrinks them. An item of `faults:` and a messages check's claim may be a build parameter, which `hydo explore` reads with the image's values. | built; on the scripted engine and the explorer's corpus with the VictoriaMetrics, Pulsar, SurrealDB, Dragonfly, RabbitMQ, Garnet and RocketMQ manifests (M400) |
 | Has the exploration seen enough, or should it run longer? | `hydo stats` prints the curve of new behaviour: the distinct verdicts, property outcomes, error kinds, and error paths after each run in seed order. It says whether the last quarter of the runs showed anything new. It also lists the fault kinds that `faults:` allows and no schedule drew; since M360 a reaction counts as the fault that its action makes. | built; the Redis quickstart on the Mac engine (M336), and on hvx and KVM, also as two shards merged (M341) |
 | Do the books still match the client's operations? | The generic rule and domain rules, proposed by `hydo rules scan` and validated by `hydo rules check`. | built; `blnk`, `lago`, `formance-ledger` |
 | Does the workload call every operation that writes? | `hydo rules scan --kind writes` lists the API's write routes and RPC methods, each with its handler, grouped by resource and ranked from durable data to logins and metrics. The onboarding skill gives each route of class `data` or `admin` a workload command. | partly built; on six examples' sources every known write of the RESULTS pages was listed, and 109 of 114 sampled routes were writes (M344; open item 175). On Garage it listed none (M349); since M350 it lists 42, every write of Garage's workload among them. Since M355 it lists the 142 write commands of Kvrocks's command tables. Since M368 it reads C and C++ route registrations, and lists 54 of Typesense's 57 routes as writes and the other 3 as reads by their names |
@@ -577,16 +578,6 @@ that a milestone builds moves into the tables of this page with its new status.
   one request of a step, not on the whole step's window.
 - **Where it came from.** Milestones 391 and 393 (`docs/design/web-bug-benchmark.md`, open item
   200).
-
-### Leaving a fault kind or a known bug out of an exploration
-
-- **What it is.** An option that leaves one fault kind out, and a way to keep a known finding
-  from coming back in every schedule.
-- **Why it matters.** The SurrealDB and Dragonfly examples needed copies of the manifest for this.
-  In SurrealDB, half of the drawn clock steps reached a known bug.
-- **What it needs.** An explorer option, and `hydo explore` that reads `faults:` with the build's
-  parameters.
-- **Where it came from.** Open items 140 and 141.
 
 ### Several upgrades per schedule
 

@@ -50,6 +50,21 @@ checks:
 
 Unknown keys are errors, so a misspelled claim stops the build.
 
+A claim can be a build parameter, so that one manifest builds a strict and a relaxed check:
+
+```yaml
+params:
+  afterack: ""                       # hydo build --set afterack=no-redelivery claims it
+checks:
+  - id: jobs
+    type: messages
+    claims:
+      after_ack: "{{afterack}}"
+```
+
+A claim whose parameter is empty is left out, as if it were not written. `hydo explore` reads
+the claims with the values that the image was built with.
+
 ## Share declarations: `include:`
 
 A bundle is a YAML file of the project with the keys of a declaration. It cannot have `id`,
