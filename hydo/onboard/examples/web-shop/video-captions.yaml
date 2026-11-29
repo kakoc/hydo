@@ -1,0 +1,20 @@
+# The words of the guided video of the planted double order (Milestone 399, tentative number),
+# for the run of hydo-video.yaml's image with "disk=none | run I=2 H=api.place_order@2-3:drop":
+#
+#   hydo report --video runs/video --captions video-captions.yaml -o web-shop-double-order.mp4
+#
+# The shots are the video's default ones: the walk's steps 2 and 3. Each key of steps: is a line
+# `<step>.<k>` of the run's screens/film.jsonl.
+title: When the shop's API drops its answer, one cart is ordered 5 times
+lead: >-
+  hydo's walk shops in the web-shop example. During step 2 the fake API takes each order and
+  drops its answer, and the page sends the order again without an idempotency key.
+groups:
+  2.setup-1: Step 2, while the API drops the answers of orders
+  3.setup-1: Step 3, when the API answers again
+  after.1: At the end of the run, the order's own page
+steps:
+  2.5: They click “Place order”; the API takes the order, and its answer is dropped
+  2.8: They click “Place order” again; the page sends the same cart's order without a key
+  3.1: They click “Place order” once more, and the page shows the order confirmed
+bug: The page shows one order, and the API took this cart's order 5 times

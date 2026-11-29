@@ -1,0 +1,36 @@
+# The words of the guided video of finding 2 (Milestone 399, tentative number):
+#
+#   hydo report --video runs/video --captions video-captions.yaml -o gitea-power-cut.mp4
+#
+# The shots are lines of the run's screens/film.jsonl: `0.setup-<n>` are the setup steps of the
+# walk's step 0, `after.<k>` the lines of the recovery boot. The image is hydo-video.yaml's. The
+# walk's 12 actions on the issues, between the new repository and the cut, are left out.
+title: A power cut soon after a new repository leaves it broken in Gitea
+lead: >-
+  The first user of a new Gitea creates a repository with a README, and Gitea answers that it
+  is there. Then hydo cuts the power of the whole virtual machine.
+shots:
+  - 0.setup-7
+  - 0.setup-8
+  - 0.setup-9
+  - 0.setup-10
+  - after.setup-2
+  - after.setup-3
+  - after.setup-4
+  - after.show-1
+  - after.show-2
+groups:
+  0.setup-7: Create a repository with a README
+  after.setup-2: Gitea starts again, and the user signs in
+  after.show-2: The repository cannot be read
+steps:
+  0.setup-7: The first user of a new Gitea opens the form for a new repository
+  0.setup-8: They name it `demo`
+  0.setup-9: They check “Initialize Repository”, so Gitea adds a README
+  0.setup-10: They click “Create Repository”, and Gitea shows the repository with its README
+  after.setup-2: hydo boots the machine again from its disk; the user types their name
+  after.setup-3: and their password
+  after.setup-4: They click “Sign In”
+  after.show-1: Their page still lists the repository `demo`
+  after.show-2: They open the repository
+bug: Its page shows only this error, and git finds no commit on its branch

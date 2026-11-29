@@ -2343,6 +2343,19 @@ The reference is `hydo guide web-apps` and MANIFEST.md; the design is the last s
 `docs/design/ui-exploration.md`; the details are in `docs/HISTORY.md` Milestone 396 (open item
 202).
 
+**Guided videos of web-app findings (M399, tentative number).** `browser.explore.film: full` (a
+format-1 addition) keeps a frame of 1920 by 1080 pixels after every action and setup step of a
+walk. A frame comes with the element's box, the click point, and the scroll position (`film.cjs`,
+loaded beside the walker, which does not change). `browser.explore.show` names the pages that a pass opens,
+signed in, in the recovery boot of a failed run, with the boxes of the error elements and of
+named texts. The frames leave the guest within a boot's 5 MiB, at a power cut too. `hydo report
+--video <run dir> [--captions captions.yaml]` makes an MP4 from them with this machine's Chrome
+and ffmpeg, in the words of `hydo report`. On hvx it made videos of Gitea's power cut, Vikunja's lost
+tasks, and web-shop's double order. Each schedule ran twice with one fingerprint and the same
+frames.
+The reference is `hydo guide web-apps`, "A guided video of a finding"; the details are in
+`docs/HISTORY.md` Milestone 399 (open item 203).
+
 **Messaging checks (M196).** A `checks:` entry of `type: messages` checks a
 message-passing system. The project declares the claims; hydo checks exactly those and measures
 the history, and it knows no messaging system or API. The checker is the module `messages` of
@@ -5068,6 +5081,27 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the feature request go-vikunja/vikunja#3392 (If-Match on task writes).
     - Only hvx ran the features; the Mac engine and KVM did not. Memos did not run with them.
 
+203. Guided videos of web-app findings (M399, tentative number). What is left:
+    - Only hvx ran the walks with full-size frames; the Mac engine and KVM did not. The videos
+      were made on this Mac with Google Chrome 158; no Linux host made one.
+    - The default choice of lines shows the walk's last lines before a power cut. Gitea's walk
+      creates the repository in its setup, 12 actions before the cut, so its video needs the
+      captions file's `shots:`. A choice by the writes that the failing check names is not built.
+    - A boot copies at most 5 MiB of files. Vikunja's five steps left 2 full-size frames and the
+      trace of the failing step in the guest. A larger budget for `film: full` needs a measure of
+      the agent's channel on each engine.
+    - The frames cost guest time, so a walk with `film: full` takes other moments than without it.
+      web-shop's schedule of Milestone 258 passed under it, and the proof used another step.
+    - The pass after a power cut runs only in a recovery boot. A failure without a cut shows the
+      walk's own frames, and a page that only a later visit shows is not opened.
+    - A box is drawn for an element the run measured, an error element, or a named text. A
+      failure that a page shows without such an element, such as web-shop's order taken 5 times,
+      is said in the caption only. The video draws no box around a part of the page that the
+      check names in other words.
+    - The walk records no keystrokes, so a fill shows the field before and after, not the typing.
+    - The copy of full-size frames has no test in hydo-control's tests; only the hvx runs ran it.
+    - The Gitea candidate is reported as go-gitea/gitea#40575 (open item 198 says not posted).
+
 ## Milestone index
 
 Details of each milestone are in `docs/HISTORY.md`. Milestones 1–32 ran inside a nested VM on the
@@ -6468,6 +6502,12 @@ build machine, before 2026-10-13.
   the walk in another zone and compares the saved dates. On hvx each planted bug of web-shop failed
   its check and its fix passed, and Vikunja's two accounts showed a lost update (a candidate).
   Nothing recorded moved
+- M399 (tentative number): guided videos of web-app findings. `browser.explore.film: full` keeps
+  a frame of 1920 by 1080 pixels after every action, with the element's box and click point.
+  `show` opens the pages after a power cut, signed in, with the error boxed. `hydo report --video`
+  makes an MP4 from a run's frames in the words of `hydo report`; Chrome and ffmpeg draw it. On hvx it
+  made videos of Gitea's power cut, Vikunja's lost tasks, and web-shop's double order, each run
+  twice with one fingerprint. Nothing recorded moved
 
 ## Where to look
 
