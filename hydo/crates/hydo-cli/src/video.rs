@@ -26,7 +26,9 @@ use std::path::{Path, PathBuf};
 
 const COMPOSE: &str = include_str!("video/compose.html");
 const ENGINE: &str = include_str!("video/engine.js");
-const ICON: &str = include_str!("video/icon.svg");
+/// The icon of the cards: the brand file for a dark background
+/// (`docs/brand/hydo-icon-on-dark.svg`).
+const ICON: &str = hydo_explore::brand::ICON_ON_DARK;
 
 /// Frames a second.
 const FPS: u32 = 30;
@@ -1236,7 +1238,7 @@ pub fn cmd(ctx: &Ctx, argv: &[String]) -> i32 {
         std::fs::write(work.join(name), body)
             .unwrap_or_else(|e| die(&format!("{}: {e}", work.join(name).display())))
     };
-    write("compose.html", COMPOSE);
+    write("compose.html", &hydo_explore::brand::fill(COMPOSE));
     write("engine.js", ENGINE);
     write("icon.svg", ICON);
     write(

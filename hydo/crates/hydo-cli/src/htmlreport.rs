@@ -589,9 +589,7 @@ pub fn schedule_change(a: &str, b: &str) -> String {
 
 /// The top of a page: a small line naming the report, the title, and the lead paragraph (HTML).
 fn top(eyebrow: &str, title: &str, lead: &str) -> String {
-    format!(
-        "<header>\n<p class=\"eyebrow\">{eyebrow}</p>\n<h1>{title}</h1>\n<p class=\"lead\">{lead}</p>\n</header>\n"
-    )
+    page::header(eyebrow, title, lead)
 }
 
 /// A heading of the plain part.

@@ -312,7 +312,7 @@ impl Server {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         match path {
             "/" | "/index.html" => {
-                let page = if self.opts.showcase { SHOWCASE } else { PAGE };
+                let page = crate::brand::fill(if self.opts.showcase { SHOWCASE } else { PAGE });
                 reply(&mut c, 200, "text/html; charset=utf-8", page.as_bytes())
             }
             "/entries.json" => {
@@ -667,6 +667,18 @@ mod tests {
     }
 
     #[test]
+    fn both_pages_have_the_icon_in_their_header_and_a_favicon() {
+        for page in [PAGE, SHOWCASE] {
+            assert_eq!(page.matches(crate::brand::FAVICON_SLOT).count(), 1);
+            assert_eq!(page.matches(crate::brand::ICON_SLOT).count(), 1);
+            let head = &page[..page.find("</head>").unwrap()];
+            assert!(head.contains(crate::brand::FAVICON_SLOT));
+            let header = &page[page.find("<header>").unwrap()..page.find("</header>").unwrap()];
+            assert!(header.contains(&format!("{}hydo", crate::brand::ICON_SLOT)));
+        }
+    }
+
+    #[test]
     fn the_page_reads_the_runs_as_the_stream_grows() {
         let d = std::env::temp_dir().join(format!("hydo-live-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -683,7 +695,12 @@ mod tests {
         )
         .unwrap();
         let url = start(&d, 0, None).unwrap();
-        assert!(get(&url, "/").contains("<title>"));
+        let page = get(&url, "/");
+        assert!(page.contains("<title>"));
+        // the icon in the header and the favicon, both inline
+        assert!(page.contains(&crate::brand::favicon_link()));
+        assert!(page.contains(&format!("{}hydo</span>", crate::brand::inline_icon())));
+        assert!(!page.contains("<!-- hydo:"));
         let v: Value = serde_json::from_str(&get(&url, "/runs?from=0")).unwrap();
         assert_eq!(v["total"], 1);
         assert_eq!(v["image"], "blnk.img");

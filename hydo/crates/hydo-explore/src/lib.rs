@@ -25,6 +25,7 @@
 pub mod advice;
 pub mod aim;
 pub mod args;
+pub mod brand;
 pub mod compose;
 pub mod contracts;
 pub mod cover;

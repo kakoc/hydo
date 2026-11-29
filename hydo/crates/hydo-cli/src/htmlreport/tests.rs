@@ -63,9 +63,17 @@ fn golden(name: &str, got: &str) {
 }
 
 /// Nothing on the page is fetched: no external script, style sheet, font, image or frame, and no
-/// address of another site at all.
+/// address of another site at all. The one `<link>` is the favicon, a `data:` URI of hydo's icon
+/// in the page's head, and the header has the icon inline.
 fn loads_nothing(html: &str) {
-    let low = html.to_lowercase();
+    let favicon = hydo_explore::brand::favicon_link();
+    let head = &html[..html.find("</head>").expect("a head")];
+    assert_eq!(head.matches(&favicon).count(), 1, "the head has no favicon");
+    assert!(html.contains(&format!(
+        "<p class=\"eyebrow\">{}hydo ",
+        hydo_explore::brand::inline_icon()
+    )));
+    let low = html.replacen(&favicon, "", 1).to_lowercase();
     for bad in [
         "http://",
         "https://",

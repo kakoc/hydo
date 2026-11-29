@@ -28651,3 +28651,30 @@ hydo passed on this Mac.
   share a key, so `--known-findings` leaves both out.
 - A failure of a known finding has no re-run, so its runs are not known to repeat.
 - The claims of an `include:` bundle do not take parameters.
+
+## The logo in the product (2026-11-29)
+
+hydo has a logo: a wordmark, and an icon of three runs from one start. The files and the colors
+are in `docs/brand/`, whose README.md names each file and the meaning of each color. The name is
+always lowercase, `hydo`.
+
+- `README.md` opens with the wordmark, in place of its plain heading. A `<picture>` element
+  shows the file for a dark background in GitHub's dark theme, and the file for a light
+  background otherwise.
+- The pages that hydo writes show the icon next to the name hydo in their header, and have it as
+  their favicon. These pages are `hydo report --html` and `hydo ci page`, the live map and its
+  showcase, and the guided video's compose page.
+- The pages still load nothing. The icon is inline SVG, and its ink follows the page's light or
+  dark theme. The favicon is a `data:` URI of the icon, whose ink turns light when the reader's
+  system is dark.
+
+The module `brand` of hydo-explore holds copies of the two icon files, and its test
+`the_icons_are_the_brand_files` keeps them equal to `docs/brand/`. The guided video takes its
+card icon from there instead of its own copy. The live map's header gains the name with the
+icon. The showcase's gradient square becomes the icon.
+
+The three report goldens of `hydo report --html` are recorded again. Their diff is the favicon
+link, three style rules of the icon, and the icon in the line above each page's title. No
+recorded value moved. `cargo fmt`, `cargo clippy -D warnings` of hydo-explore and hydo, the tests
+of hydo-explore, hydo, and hydo-release, `public_content::`, and `sh ci/vale.sh` passed on this
+Mac.

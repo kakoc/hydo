@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="hydo report --html">
 <title>hydo found 3 problems in your system (hydo report)</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTIwIj48c3R5bGU+QG1lZGlhIChwcmVmZXJzLWNvbG9yLXNjaGVtZTpkYXJrKXtbc3Ryb2tlPSIjMWIyMjMwIl17c3Ryb2tlOiNkZmU1ZWV9W2ZpbGw9IiMxYjIyMzAiXXtmaWxsOiNkZmU1ZWV9fTwvc3R5bGU+PGcgc3Ryb2tlPSIjMWIyMjMwIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSI+PHBhdGggZD0iTTIyIDYwIEMgNDYgNjAsIDQ0IDMwLCA3MCAzMCBMIDk4IDMwIi8+PHBhdGggZD0iTTIyIDYwIEwgOTggNjAiLz48cGF0aCBkPSJNMjIgNjAgQyA0NiA2MCwgNDQgOTAsIDcwIDkwIEwgODYgOTAiLz48L2c+PGNpcmNsZSBjeD0iMjIiIGN5PSI2MCIgcj0iMTEiIGZpbGw9IiMxYjIyMzAiLz48cmVjdCB4PSI2My41IiB5PSI1My41IiB3aWR0aD0iMTMiIGhlaWdodD0iMTMiIHJ4PSIxLjUiIGZpbGw9IiNmZjlhM2MiLz48Y2lyY2xlIGN4PSI5NCIgY3k9IjkwIiByPSIxMSIgZmlsbD0iI2ZmNGQ1ZSIvPjwvc3ZnPg==">
 <style>
 :root{--bg:#fbfbfa;--fg:#1d1d1f;--muted:#5f5f66;--card:#fff;--line:#e5e5e2;--code:#f3f3f1;
 --bad:#b3261e;--bad-bg:#fdecea;--warn:#8f5200;--warn-bg:#fff4e0;--ok:#1e7a3c;--ok-bg:#e8f6ec;
@@ -73,6 +74,9 @@ tr.same td{color:var(--muted)}
 .tl label{cursor:pointer;color:var(--muted);font-size:14px}
 .tl input.all:not(:checked)~.scroll tr.minor{display:none}
 footer{margin-top:28px;font-size:13px;color:var(--muted)}
+.hydo-icon{width:20px;height:20px;vertical-align:-5px;margin-right:7px;color:#1b2230}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .hydo-icon{color:#dfe5ee}}
+:root[data-theme="dark"] .hydo-icon{color:#dfe5ee}
 a{color:var(--note)}
 @media (max-width:640px){h1{font-size:24px}.lead{font-size:17px}dl.facts{grid-template-columns:minmax(0,1fr)}dl.facts dd{margin-bottom:8px}
 .c-clock{display:none}.cmdrow{flex-direction:column}.cmdrow button{align-self:flex-end;padding:6px 14px}
@@ -82,7 +86,7 @@ a{color:var(--note)}
 <body>
 <main>
 <header>
-<p class="eyebrow">hydo report · exploration of 12 runs</p>
+<p class="eyebrow"><svg class="hydo-icon" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><g stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M22 60 C 46 60, 44 30, 70 30 L 98 30"/><path d="M22 60 L 98 60"/><path d="M22 60 C 46 60, 44 90, 70 90 L 86 90"/></g><circle cx="22" cy="60" r="11" fill="currentColor"/><rect x="63.5" y="53.5" width="13" height="13" rx="1.5" fill="#ff9a3c"/><circle cx="94" cy="90" r="11" fill="#ff4d5e"/></svg>hydo report · exploration of 12 runs</p>
 <h1>hydo found 3 problems in your system</h1>
 <p class="lead">hydo ran your system 12 times with different faults: disk errors, crashes, network faults, a faulty disk and power cuts. 4 runs failed. Each failing run failed again the same way when hydo replayed it. Your services also wrote error lines that your list of known errors does not have.</p>
 </header>
