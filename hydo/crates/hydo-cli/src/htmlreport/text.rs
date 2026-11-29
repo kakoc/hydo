@@ -436,3 +436,72 @@ pub fn explore_end(dir: &Path, shown: &str) -> Option<String> {
     });
     Some(o)
 }
+
+/// The words of a run for its guided video (Milestone 399, `hydo report --video`): the same
+/// sentences as [`run`] and the web page, so that the video never says what the report does not.
+pub struct VideoWords {
+    /// The system's name for a sentence.
+    pub system: String,
+    /// The problem's title (a failed run) or the line of a pass.
+    pub title: String,
+    /// What happened, in one or two sentences, with backquotes.
+    pub lead: String,
+    /// The last line of "When it happens", with backquotes.
+    pub outcome: String,
+    /// The command that runs the schedule again.
+    pub replay: String,
+    /// Each token of the schedule with its sentence and the step it acts at.
+    pub said: Vec<hydo_schedule::describe::Said>,
+}
+
+/// [`VideoWords`] of a run directory.
+pub fn video_words(dir: &Path, run: &Run) -> VideoWords {
+    let evs = super::events_of(dir, run, &RunFiles::default());
+    let notes: Vec<&str> = evs.iter().map(|e| e.text.as_str()).collect();
+    let image = run.image.as_ref().map(|i| i.path.as_str());
+    let pr = story::project(dir, image, &notes);
+    let what = story::what_of(run, &pr);
+    let class = story::class_of(run, &pr);
+    let sched = Schedule::parse(&run.schedule).ok();
+    let failed = run.verdict.kind != "ok";
+    let problem = advice::problem(&class, &what, &pr.system, sched.as_ref(), &pr.knobs);
+    let recovered = evs.iter().any(|e| e.conversation == "recovery");
+    VideoWords {
+        system: pr.system.clone(),
+        title: if failed {
+            problem.title.clone()
+        } else {
+            format!("{} passed every check in this run", pr.system)
+        },
+        lead: story::lead_words(run, &evs, &what, &pr),
+        outcome: story::outcome_line(run, &what, recovered),
+        replay: video_replay(image, run),
+        said: hydo_schedule::describe::describe_text(&run.schedule, &pr.knobs),
+    }
+}
+
+/// The replay command of a video: always with its image, named by its folder and file in the
+/// project (`hydo-out/<file>` or `.hydo/<file>`), so that the command names no machine's path.
+fn video_replay(image: Option<&str>, run: &Run) -> String {
+    let mut w = vec!["hydo run".to_string()];
+    if run.engine.as_ref().and_then(|e| e.backend.as_deref()) == Some("kvm") {
+        w.push("--backend kvm".into());
+    }
+    if let Some(i) = image {
+        let p = Path::new(i);
+        let file = p.file_name().map(|f| f.to_string_lossy().to_string());
+        let folder = p
+            .parent()
+            .and_then(Path::file_name)
+            .map(|f| f.to_string_lossy().to_string())
+            .filter(|f| f == "hydo-out" || f == ".hydo");
+        if let Some(f) = file {
+            w.push(format!(
+                "--image {}",
+                quote(&folder.map_or(f.clone(), |d| format!("{d}/{f}")))
+            ));
+        }
+    }
+    w.push(format!("\"{}\"", run.schedule));
+    w.join(" ")
+}

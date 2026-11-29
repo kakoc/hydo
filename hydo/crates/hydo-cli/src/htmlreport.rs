@@ -831,7 +831,7 @@ fn footer(source: &str) -> String {
 
 /// A run's events: the timeline of `hydo inspect events` when the run has control transcripts,
 /// else the events `hydo diff` reads from its consoles alone.
-fn events_of(dir: &Path, run: &Run, files: &RunFiles) -> Vec<TimelineEvent> {
+pub(crate) fn events_of(dir: &Path, run: &Run, files: &RunFiles) -> Vec<TimelineEvent> {
     if let Ok(rec) = Recorded::of(dir, run.clone(), files.clone()) {
         if !rec.transcripts.is_empty() {
             let mut evs = timeline::events(&rec);

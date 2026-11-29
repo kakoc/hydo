@@ -825,6 +825,10 @@ pub fn cmd_report(_ctx: &Ctx, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "--paths") {
         return report_paths(argv);
     }
+    // `--video`: a guided video of one run of a walk (Milestone 399, src/video.rs)
+    if argv.iter().any(|a| a == "--video") {
+        return crate::video::cmd(_ctx, argv);
+    }
     // `--html`: one web page instead (src/htmlreport.rs)
     if argv.iter().any(|a| a == "--html") {
         let rest: Vec<String> = argv.iter().filter(|a| *a != "--html").cloned().collect();

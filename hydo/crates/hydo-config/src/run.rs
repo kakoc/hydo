@@ -131,6 +131,12 @@ pub struct Cli {
     /// `HYDO_FINDINGS_STORE`: the findings store (Milestone 365). Default (unset or empty): the
     /// folder `findings` of the install cache's root (`~/.hydo/findings`).
     pub findings_store: PathBuf,
+    /// `HYDO_CHROME`: the browser `hydo report --video` draws with (Milestone 399); None (unset or
+    /// empty): Google Chrome or Chromium of this machine.
+    pub chrome: Option<PathBuf>,
+    /// `HYDO_FFMPEG`: the encoder of `hydo report --video` (Milestone 399); None (unset or
+    /// empty): `ffmpeg` on PATH.
+    pub ffmpeg: Option<PathBuf>,
 }
 
 /// The default of `HYDO_RELEASE_URL`: the project's GitHub releases.
@@ -222,6 +228,8 @@ impl Cli {
             },
             host_root: e.path_nonempty(HYDO_CLI_HOST_ROOT),
             release_dir: e.path_nonempty(HYDO_RELEASE_DIR),
+            chrome: e.path_nonempty(HYDO_CHROME),
+            ffmpeg: e.path_nonempty(HYDO_FFMPEG),
             findings_store: e
                 .path_nonempty(HYDO_FINDINGS_STORE)
                 .unwrap_or_else(|| Cache::from_env(e).home.join("findings")),

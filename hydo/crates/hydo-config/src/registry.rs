@@ -449,6 +449,13 @@ variables! {
     /// section 2, builds one. A released or cargo-installed `hydo` ignores it. An empty value
     /// means the default.
     HYDO_RELEASE_DIR: Cli, Developer, "path", "~/.hydo/versions/<version>", "hydo-cli";
+    /// The Chrome or Chromium program that `hydo report --video` draws the video's frames with
+    /// (Milestone 399). The default looks for Google Chrome and Chromium in their usual places and
+    /// on PATH. An empty value means the default.
+    HYDO_CHROME: Cli, User, "path", "Google Chrome or Chromium of this machine", "hydo-cli";
+    /// The ffmpeg program that `hydo report --video` encodes the frames with (Milestone 399). The
+    /// default is `ffmpeg` on PATH. An empty value means the default.
+    HYDO_FFMPEG: Cli, User, "path", "ffmpeg on PATH", "hydo-cli";
     /// The `guest.clock_start` (Unix seconds) that `hydo init` and `hydo compose` write into a
     /// new project. The default is today at 00:00 UTC, so a new project's guest clock does not
     /// start before the software it runs was built; the tests set a fixed value.
