@@ -2360,6 +2360,10 @@ browser:
   adds one word `<METHOD>:<path>=<id>` per id of the objects that a JSON answer returns (its
   `id`, or the `id` of each object in one of its fields), or `<METHOD>:<path>` without an id,
   such as `POST:/api/v2/projects/1/tasks/bulk=6` and `DELETE:/api/v2/tasks/6` (Milestone 273).
+  Since Milestone 401 an answer without an id that names a `redirect` (Gitea's
+  `{"redirect": "/hydo/demo/issues/3"}`) gives the last part of that path as the id, and a form's
+  POST that the server answered with a redirect (303 and the others of 3xx) is a write too, with
+  the last part of its `Location` as the id (`POST:/hydo/demo/issues/new=3`).
   A write is a request under `watch.requests` that `watch.failures_of` matches (its path, or
   `<METHOD> <path>`), or without that key that is not a GET. A line with the request's and the
   answer's text goes to `/tmp/hydo/web/walk/acks.jsonl`.

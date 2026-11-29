@@ -1978,6 +1978,18 @@ async function startServer() {
 // matches the path or `<METHOD> <path>` (an API whose reads and writes share a path).
 const writesRe = watch.failures_of ? new RegExp(watch.failures_of) : null;
 const isWrite = (method, p) => (writesRe ? writesRe.test(p) || writesRe.test(`${method} ${p}`) : method !== 'GET');
+// Milestone 401: the last part of a path that a write's answer redirects to names the new object
+// (Gitea's `{"redirect": "/hydo/demo/issues/3"}`, or a form's `Location: /hydo/demo/issues/3`).
+function idOfPath(p) {
+  if (typeof p !== 'string' || !p) return '';
+  let last = '';
+  try {
+    last = new URL(p, start).pathname.split('/').filter(Boolean).pop() || '';
+  } catch {
+    return '';
+  }
+  return /^[A-Za-z0-9_-]+$/.test(last) ? last : '';
+}
 function idsOf(text) {
   let v;
   try {
@@ -1993,14 +2005,38 @@ function idsOf(text) {
   else if (v && typeof v === 'object') {
     take(v);
     if (out.length === 0) for (const f of Object.values(v)) Array.isArray(f) ? f.forEach(take) : take(f);
+    // Milestone 401: an answer without an id that redirects to the new object's page
+    if (out.length === 0 && typeof v.redirect === 'string') {
+      const id = idOfPath(v.redirect);
+      if (id) out.push(id);
+    }
   }
   return [...new Set(out)].slice(0, 20);
 }
+// Milestone 401: the writes of the setup steps (sign-up, a new repository, ...), counted from 1
+// in each run. A write of the setup is any request but a GET that the server answered 2xx, or a
+// form's POST that it answered with a redirect, whatever watch.requests and failures_of say.
+// Each gives the record `walk.setup_acked` (in a run whose schedule reacts to the walk), so that
+// `A=walk.setup_acked#<k>[+<ms>]:cut` cuts the power right after the k-th of them.
+let setupWrites = 0;
 function watchAcks(context, u) {
   context.on('response', async (res) => {
     const req = res.request();
     const t = req.resourceType();
-    if ((t !== 'fetch' && t !== 'xhr') || res.status() < 200 || res.status() > 299) return;
+    const st = res.status();
+    // Milestone 401: a form's POST answered with a redirect is a write the server answered too
+    const redirected = t === 'document' && req.method() !== 'GET' && st >= 300 && st <= 399;
+    if (u.inSetup && req.method() !== 'GET' && (t === 'fetch' || t === 'xhr' || t === 'document') && ((st >= 200 && st <= 299) || redirected)) {
+      setupWrites++;
+      let sp = '';
+      try {
+        sp = new URL(req.url()).pathname;
+      } catch {
+        sp = '';
+      }
+      record('walk.setup_acked', 'the server answered a write of the walk\'s setup', { step, k: setupWrites, method: req.method(), path: sp });
+    }
+    if (!redirected && ((t !== 'fetch' && t !== 'xhr') || st < 200 || st > 299)) return;
     let p;
     try {
       p = new URL(req.url()).pathname;
@@ -2017,12 +2053,20 @@ function watchAcks(context, u) {
         .slice(0, 600);
     let answer = '';
     let ids = [];
-    try {
-      const body = await res.body();
-      answer = printable(body);
-      ids = idsOf(body.toString('utf8'));
-    } catch {
-      answer = '';
+    if (redirected) {
+      // Milestone 401: a redirect has no body; its Location names the new object's page
+      const loc = res.headers()['location'] || '';
+      answer = printable(Buffer.from(`Location: ${loc}`));
+      const id = idOfPath(loc);
+      if (id) ids = [id];
+    } else {
+      try {
+        const body = await res.body();
+        answer = printable(body);
+        ids = idsOf(body.toString('utf8'));
+      } catch {
+        answer = '';
+      }
     }
     const sent = printable(req.postDataBuffer());
     const names = [...new Set(`${sent} ${answer}`.match(/\b[a-z][a-z0-9_-]*\/[A-Za-z0-9_-]{6,}\b/g) || [])].slice(0, 6);
@@ -2092,7 +2136,12 @@ async function openPage(u) {
         await page.goto(start.href, { timeout: 30000 });
         emit(`await page.goto(${q(start.pathname + start.search)});`);
       }
-      await setup(page, u.setup);
+      u.inSetup = true;
+      try {
+        await setup(page, u.setup);
+      } finally {
+        u.inSetup = false;
+      }
       u.didSetup = true;
     } else {
       await page.goto(state.url, { timeout: 30000 });

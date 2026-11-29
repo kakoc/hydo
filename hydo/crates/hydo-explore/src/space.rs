@@ -59,6 +59,8 @@ pub struct Drawn {
     pub answer_faults: bool,
     /// `--link-cuts` (Milestone 393).
     pub link_cuts: bool,
+    /// `--setup-faults` (Milestone 401).
+    pub setup_faults: bool,
     /// `--reactive-at` (Milestone 345): each schedule is one aimed reaction, and nothing is drawn.
     pub aimed: bool,
 }
@@ -631,6 +633,10 @@ impl Space {
         }
         if o.link_cuts && link_cut_target(self).is_some() {
             on.push("cuts of the browser's network while a step runs".to_string());
+        }
+        // Milestone 401: named only when given
+        if o.setup_faults && hydo_manifest::browser::walks(&self.m) {
+            on.push("power cuts and kills right after the writes of the walk's setup".to_string());
         }
         if !self.knobs.is_empty() {
             let toks: Vec<&str> = self.knobs.iter().map(|(t, _, _)| t.as_str()).collect();

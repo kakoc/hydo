@@ -84,6 +84,13 @@ pub const WALK_FAULT_PCT: i64 = 40;
 /// write that the server answered.
 pub const WALK_ACTION_DELAYS: [i64; 5] = [0, 0, 100, 300, 1000];
 pub const WALK_WRITE_DELAYS: [i64; 4] = [0, 10, 50, 200];
+/// Milestone 401: the stream of `--setup-faults`: in [`SETUP_FAULT_PCT`] percent of a walking
+/// image's schedules, a reaction to the k-th write that the server answered during the walk's
+/// setup steps (`A=walk.setup_acked#<k>[+<ms>]:<action>`), a power cut (two in three) or a kill
+/// of a service, `ms` from [`SETUP_FAULT_DELAYS`].
+pub const SETUP_FAULT_SALT: u64 = 0x5E70_FA17_C0FF_E401;
+pub const SETUP_FAULT_PCT: i64 = 50;
+pub const SETUP_FAULT_DELAYS: [i64; 6] = [0, 10, 200, 1000, 5000, 20000];
 /// The upgrades' own stream (`--upgrades`, Milestone 238).
 pub const UPGRADE_SALT: u64 = 0x0B6EADEC0FFEE0B6;
 /// Milestone 392: how far into its step a drawn upgrade of a web app's backend comes, in ms of
@@ -271,6 +278,9 @@ pub struct Ex {
     /// `--link-cuts` (Milestone 393): cuts of the browser's link while a step runs, from their
     /// own stream (LINK_CUT_SALT).
     pub link_cuts: bool,
+    /// `--setup-faults` (Milestone 401): a power cut or a kill right after a write of the walk's
+    /// setup steps, from its own stream (SETUP_FAULT_SALT).
+    pub setup_faults: bool,
     pub pause_max: i64,
     /// `--pause-thread` (Milestone 226): the targets a drawn pause names, `workload/<name>`
     /// (and `workload` with `--pause-workload`); empty: `workload` only.
@@ -361,6 +371,7 @@ impl Default for Ex {
             service_clocks: false,
             answer_faults: false,
             link_cuts: false,
+            setup_faults: false,
             pause_max: WP_MAX,
             pause_targets: Vec::new(),
             pause_min: 0,
@@ -1965,6 +1976,7 @@ impl Ex {
         }
         s = self.add_more_faults(s, seed, strategy);
         s = self.add_reactive(s, seed);
+        s = self.add_setup_faults(s, seed);
         s = self.add_walk_faults(s, seed);
         s = self.add_storage_faults(s, seed);
         s = self.add_corrupt_several(s, seed);
@@ -2081,6 +2093,93 @@ impl Ex {
                 "walk.action".into()
             },
             at,
+            delay,
+            action,
+        });
+        s
+    }
+
+    /// The writes a walk's setup steps can make: its steps that click or press a key (an upper
+    /// bound; a click that only opens a page writes nothing). The steps are in the walk's
+    /// configuration, the browser service's `HYDO_WEB_WALK`.
+    fn setup_writes(&self) -> i64 {
+        let Some(sp) = &self.space else {
+            return 0;
+        };
+        let names = hydo_manifest::browser::services(&sp.m);
+        let walk =
+            sp.m.get("services")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter(|v| {
+                    v.get("name")
+                        .and_then(|n| n.as_str())
+                        .is_some_and(|n| names.iter().any(|x| x == n))
+                })
+                .find_map(|v| {
+                    v.get("env")?
+                        .get("HYDO_WEB_WALK")?
+                        .as_str()
+                        .map(str::to_string)
+                });
+        let Some(cfg) = walk.and_then(|w| serde_json::from_str::<serde_json::Value>(&w).ok())
+        else {
+            return 0;
+        };
+        cfg.get("setup")
+            .and_then(|s| s.as_array())
+            .map(|l| {
+                l.iter()
+                    .filter(|x| x.get("click").is_some() || x.get("press").is_some())
+                    .count() as i64
+            })
+            .unwrap_or(0)
+    }
+
+    /// Milestone 401: `--setup-faults`. A walk's setup steps (an account, a repository, the data
+    /// the walk works on) run once, at the start of the first step, and the faults between steps
+    /// come after them, so a power cut right after one of their writes (Gitea's new repository,
+    /// whose branch a cut half a minute later breaks) needed a written schedule. In
+    /// [`SETUP_FAULT_PCT`] percent of a walking image's schedules, from a stream of their own
+    /// ([`SETUP_FAULT_SALT`]), a reaction acts after the k-th write that the server answered
+    /// during the setup, k from 1 to the setup's clicks and key presses: a power cut (two in
+    /// three, as `faults:` allows) or a kill of a service. A schedule that has a reaction
+    /// already, a cut at a flush (`cf=`), or `--no-faults`, keeps what it has.
+    pub fn add_setup_faults(&self, mut s: S, seed: u64) -> S {
+        if !self.setup_faults || !self.walks() {
+            return s;
+        }
+        let n = self.setup_writes();
+        if n == 0 {
+            return s;
+        }
+        let mut t = SplitMix::new(seed ^ SETUP_FAULT_SALT);
+        let on = t.below(100) < SETUP_FAULT_PCT;
+        let nth = 1 + t.below(n);
+        let delay = t.pick(&SETUP_FAULT_DELAYS);
+        let kill = t.below(3) == 0;
+        let svc = t.next();
+        if !on || self.no_faults || !s.a.is_empty() || s.cf.is_some() {
+            return s;
+        }
+        let allowed = |k: &str| self.space.as_ref().is_none_or(|sp| sp.has_fault(k));
+        let cut_ok = allowed("cut") && (s.disk == "none" || s.disk == "cut");
+        let svcs: Vec<&String> = self.pause_svcs.iter().filter(|v| *v != "-").collect();
+        let action = if (kill || !cut_ok) && allowed("kill") && !svcs.is_empty() {
+            format!("kill-{}", svcs[(svc % svcs.len() as u64) as usize])
+        } else if cut_ok {
+            "cut".to_string()
+        } else {
+            return s;
+        };
+        if action == "cut" {
+            s.disk = "cut".into();
+        }
+        s.a.push(Ra {
+            nth,
+            event: "walk.setup_acked".into(),
+            at: 0,
             delay,
             action,
         });

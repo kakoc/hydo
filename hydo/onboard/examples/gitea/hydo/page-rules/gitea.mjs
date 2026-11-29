@@ -3,7 +3,9 @@
 // 2xx: `<METHOD>:<path>`, such as POST:/hydo/demo/issues/new or POST:/hydo/demo/issues/2/comments.
 // Gitea's pages send their forms with fetch and answer {"redirect": "/hydo/demo/issues/3"}, with
 // no `id` field, so a word names the kind of write and the issue of a comment, not the new object.
-// A power cut keeps the file for the recovery boot.
+// Since Milestone 401 the walk adds the last part of such a redirect as the word's id
+// (POST:/hydo/demo/issues/new=3); the rules count the words with or without it. A power cut keeps
+// the file for the recovery boot.
 //
 //   saved     every issue that Gitea answered as created is in its repository: a repository has
 //             at least as many issues as the walk created there (the walk never deletes an
@@ -48,10 +50,10 @@ if (rule === 'saved') {
   const commented = new Map(); // owner/repo#index -> comment posts
   for (const w of words) {
     let m;
-    if ((m = /^POST:\/([^/]+)\/([^/]+)\/issues\/new$/.exec(w))) {
+    if ((m = /^POST:\/([^/]+)\/([^/]+)\/issues\/new(?:=[A-Za-z0-9_-]+)?$/.exec(w))) {
       const k = `${m[1]}/${m[2]}`.toLowerCase();
       made.set(k, (made.get(k) || 0) + 1);
-    } else if ((m = /^POST:\/([^/]+)\/([^/]+)\/issues\/(\d+)\/comments$/.exec(w))) {
+    } else if ((m = /^POST:\/([^/]+)\/([^/]+)\/issues\/(\d+)\/comments(?:=[A-Za-z0-9_-]+)?$/.exec(w))) {
       const k = `${m[1]}/${m[2]}#${m[3]}`.toLowerCase();
       commented.set(k, (commented.get(k) || 0) + 1);
     }

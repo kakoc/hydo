@@ -173,7 +173,7 @@ type Draws = (
     &'static str,
 );
 
-const DRAWING: [Draws; 10] = [
+const DRAWING: [Draws; 11] = [
     (
         "--new-faults",
         |e| e.new_faults,
@@ -233,6 +233,13 @@ const DRAWING: [Draws; 10] = [
         |e, v| e.link_cuts = v,
         "it cuts the network of the browser of browser:, and this manifest has no browser, no \
          network: bridge, or a faults: that does not allow network",
+    ),
+    (
+        "--setup-faults",
+        |e| e.setup_faults,
+        |e, v| e.setup_faults = v,
+        "it acts on the writes of the setup steps of browser.explore, and this manifest has no \
+         walk with setup: steps, or a faults: that allows neither cut nor kill",
     ),
     (
         "--corrupt-several",

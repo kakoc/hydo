@@ -224,6 +224,7 @@ a step:
 | `A=walk.action#4@2:kill-app` | the service `app` is killed when the walk starts its fourth action, counted from step 2 on |
 | `A=walk.action#1@3+300:stop-app-3000` | 300 ms after the first action of step 3, `app` is paused for 3 s |
 | `A=walk.write_acked@1+50:cut` | 50 ms after the server answers a write, from step 1 on, the power is cut |
+| `A=walk.setup_acked#2+1000:cut` | 1 s after the server answers the second write of the walk's setup steps, the power is cut |
 
 The walker writes these records to the console only in a run whose schedule has such a
 reaction, so other runs print what they printed. `hydo explore` gives 40 % of a walking image's
@@ -231,6 +232,19 @@ schedules such a reaction, from a stream of its own, with a kill, a pause or a p
 `faults:` allows. The shrinker treats it as any reaction: it drops it, makes it act at once, or
 arms it at the first record. A killed service stays down until the heal, so the rest of the walk
 meets a server that refuses its writes.
+
+The setup steps (an account, a project, the data the walk works on) run once, at the start of the
+first step, before the walk's actions. Their writes are the start of everything the walk does
+later. A power cut half a minute after one of them can break what it made, as Gitea's new
+repository loses its branch (go-gitea/gitea#40575). The walker writes `walk.setup_acked` after
+each write of the setup that the server answered, counted from 1 in each run. A
+write of the setup is any request but a GET that the server answered 2xx, or a form's POST that
+it answered with a redirect, whatever `watch.requests` says. `hydo explore --setup-faults` gives
+half of a walking image's schedules a reaction `A=walk.setup_acked#<k>[+<ms>]:<action>`, from a
+stream of its own. The action is a power cut (two in three) or a kill of a service that `faults:`
+allows. It comes after the k-th write, k from 1 to the setup's clicks and key presses, 0 ms to
+20 s later. Without the
+option an exploration draws what it drew before.
 
 ### Check that the pages show what the server stored
 
