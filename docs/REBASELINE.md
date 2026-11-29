@@ -4234,3 +4234,31 @@ epoch gave their recorded values on hvx: `a76d7fe857fdb37c` and `efbde7b57264be0
 `b6e78273b1d21304` and `b531d6bcaa8489b7` (epoch 5, `rel050`), and the values above for epochs 6
 (`rel060`) and 7. Both builds of the quickstart's Redis image gave `245920356063c32a…`, and its
 two cited schedules gave `2f5a6dc34e0c8ba6` and `f2715295eae4d5a2` with both programs.
+
+## 36. hydo 0.9.0 (2026-11-29)
+
+Made with `hydo-bench rebaseline --write --thorough --changed-only` on the bare-metal machine and
+on a Mac, with the quick 0.9.0 candidates as `--release` (docs/HISTORY.md "The 0.9.0 release,
+prepared for publication"), as in section 33. The values are in `hydo/onboard/recorded.json`, and
+this section records only the decisions.
+
+**The fingerprint epoch stays 7.** Milestones 389, 390, 392 to 394 and 396 to 398 moved no
+recorded value but one: Milestone 393 changed `hydo-world`'s source (answers in another order and
+requests sent twice), so its bytes differ from the 0.8.0 pin (AGENTS.md open item 105). The
+version moves the same programs, as at 0.6.0 to 0.8.0: `guest/hydo-world`, `guest/hydo-world-tls`
+and `guest/hydo-grpc` have new pins (docs/BUILD-PINS.md), and the SDK versions are in rust-kv's
+program, node-kv's `package.json` and python-kv's `__init__.py`. One re-pin covers both changes.
+
+**What moved.** hvx (the bare-metal machine, the Linux candidate `ad3205ea…` unpacked under umask
+022, the module `91D86B693F4D4035C368F9B`, 4,112 s): 9 of 43 images have new bytes and 30 of 141
+runs new values (redis-proxy, redis-bridge, rust-kv, the shop's two images, the three gRPC stack
+images and the generated-driver stack). The Mac (the unsigned Mac candidate `dd4787d4…`, one VM
+at a time, 882 s): 9 of 21 images and 36 of 76 runs (redis-bridge, node-kv, python-kv,
+python-kv-hist, rust-kv, the shop's two images, the gRPC demo's two images). These are the images
+and runs that moved at 0.6.0 to 0.8.0. Every verdict is unchanged, every image built twice with
+the same bytes (also `hvm/voting`, whose bytes are the recorded ones), and every moved run gave
+the same values twice from fresh boots. The other 34 hvx and 12 Mac images built with their
+recorded bytes, so their runs keep their values.
+
+**KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
+workflow `tmp-rel090-kvm` checks it with the final Linux tarball (docs/HISTORY.md).
