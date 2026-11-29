@@ -245,7 +245,7 @@ to the repository's server. The pinned version is sccache 0.18.0 (from its GitHu
 `308184519b646f5125289e8515b36f6ca65a13a041923994aebe702348674e8e`; Linux musl
 `45f1447fbe231e3037bde351ef70677dd212216c8d62ae7ca409fecc4d6acc89`), installed as one file on
 PATH (`~/.cargo/bin/sccache` on this Mac). The directory is excluded from everything that copies
-the tree: git (`.gitignore`), `dev.sh`'s rsync to the build machine; `hv/hvx/deploy-metal.sh`
+the tree: git (`.gitignore`); `hv/hvx/deploy-metal.sh`
 copies named paths only, and the release scripts and `cargo package` take tracked files only.
 
 What it shares, measured: sccache caches libraries only (Cargo's programs, test programs and

@@ -1,4 +1,4 @@
-# machines.sh -- how the repository's scripts reach the two machines (sourced, never run).
+# tools/machines.sh -- how the repository's scripts reach the two machines (sourced, never run).
 #
 # hydo's development uses two machines besides the computer the scripts run on:
 #   the bare-metal machine   runs the hvx kernel module and its VMs (an x86_64 host with VT-x
@@ -18,9 +18,10 @@
 # remote step; either stops with a message that names the missing file or definition.
 
 if [ -z "${HYDO_MACHINES:-}" ]; then
-  # this file's directory: bash knows it; a POSIX sh caller sets HYDO_REPO (the repository root) first
+  # the repository root, the parent of this file's directory tools/: bash knows it; a POSIX sh
+  # caller sets HYDO_REPO (the repository root) first
   _hydo_machines_dir="${HYDO_REPO:-.}"
-  if [ -n "${BASH_VERSION:-}" ]; then eval '_hydo_machines_dir="$(dirname "${BASH_SOURCE[0]}")"'; fi
+  if [ -n "${BASH_VERSION:-}" ]; then eval '_hydo_machines_dir="$(dirname "${BASH_SOURCE[0]}")/.."'; fi
   _hydo_machines_dir="$(cd "$_hydo_machines_dir" && pwd)"
   HYDO_MACHINES="$_hydo_machines_dir/machines.local.sh"
   # in a git worktree without its own copy, the main checkout's file
@@ -44,7 +45,7 @@ hydo_machines_missing() {   # what, variable, function
   fi
   echo "    $2=<the host part of an rsync destination for $1>" >&2
   echo "    $3() { <a remote-shell command for $1> \"\$@\"; }" >&2
-  echo "  (machines.sh at the repository root describes the file)." >&2
+  echo "  (tools/machines.sh describes the file)." >&2
   exit 2
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stage a real Linux kernel + minimal busybox initramfs images for the hvx L2 boot.
-# Run this on the KVM host (via ./dev.sh "hv/hvx/images/build-linux.sh"). It writes into build/,
-# which dev.sh excludes from rsync, so the artifacts persist on the host.
+# Run this on the build machine, in a copy of the tree there (bash hv/hvx/images/build-linux.sh).
+# It writes into build/, which git ignores, so the artifacts persist there between runs.
 #
 #   build/bzImage               a real x86-64 kernel (the NixOS host kernel)
 #   build/initramfs.cpio.gz     busybox initramfs whose /init drops to a shell

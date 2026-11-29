@@ -7,7 +7,7 @@
 # building it does NOT rebuild the slow spread/JVM/redis closures or clobber their images.
 # The heavy JDK closure + kafka jars staged onto build/rootfs-kafka-root are PRESERVED across
 # runs by §2l.2's own reuse logic (rm -rf build/rootfs-kafka-root to force a fresh copy).
-# Run on the build machine via ./dev.sh "hv/hvx/images/build-kafka.sh"  (or copy it over and run it directly).
+# Run on the build machine, in a copy of the tree there:  bash hv/hvx/images/build-kafka.sh
 set -euo pipefail
 cd "$(dirname "$0")/../../.."   # M100: this script lives in hv/hvx/images; every path below is relative to the repository root
 mkdir -p build

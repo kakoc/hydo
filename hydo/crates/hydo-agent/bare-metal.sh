@@ -6,12 +6,12 @@
 # calling user:
 #   hydo/crates/hydo-agent/bare-metal.sh [<tree>] [-- <command>]
 # (default tree hydo-ga2; the command defaults to the tests: cargo test --locked). The machine is
-# reached through machines.local.sh (machines.sh at the repository root).
+# reached through machines.local.sh (tools/machines.sh).
 # Examples: `-- cargo test --locked --test native pid1 -- --ignored` (the PID-1 check; sudo -n),
 # `-- ./build.sh all` (the static binaries). Rust there is its private rustup: . ~/hydo-rust/env.sh.
 set -euo pipefail
 TOP="$(cd "$(dirname "$0")/../../.." && pwd)"
-. "$TOP/machines.sh"
+. "$TOP/tools/machines.sh"
 need_bare_metal
 TREE=hydo-ga2
 [ $# -gt 0 ] && [ "$1" != "--" ] && { TREE=$1; shift; }

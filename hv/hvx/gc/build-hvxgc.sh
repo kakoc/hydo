@@ -8,7 +8,7 @@
 # removes it after, so other sessions can see that a side module is being (re)loaded. A reload
 # waits (up to 10 minutes) until no process has /dev/hvxgc open.
 set -euo pipefail
-. "$(cd "$(dirname "$0")/../../.." && pwd)/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
+. "$(cd "$(dirname "$0")/../../.." && pwd)/tools/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 what="${1:-build}"
 case "$what" in

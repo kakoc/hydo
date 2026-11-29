@@ -2,13 +2,13 @@
 # Stage the aarch64-linux Node.js for hydo-mac.yaml into files/ (git-ignored): nodejs-slim 22.2.0
 # from the pinned nixpkgs (NixOS 24.05, revision 89c4987; docs/BUILD-PINS.md), fetched from the
 # nixpkgs binary cache on a Linux machine with nix (the build machine, or with
-# HYDO_NIX_MACHINE=bare-metal the bare-metal machine; machines.sh at the repository root), and only the shared libraries its loader opens (found with hydo-elfdeps, hydo/crates/hydo-tools).
+# HYDO_NIX_MACHINE=bare-metal the bare-metal machine; tools/machines.sh), and only the shared libraries its loader opens (found with hydo-elfdeps, hydo/crates/hydo-tools).
 # The one absolute symlink (libgcc_s.so.1 into another store path) is made relative, as the
 # Redis example of the Mac release does; in the guest it resolves to the same file.
 # Usage: hydo/onboard/examples/node-kv/fetch-node-arm64.sh     (checks files.sha256 at the end)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-. "$(cd "$HERE/../../../.." && pwd)/machines.sh"; need_nix_machine
+. "$(cd "$HERE/../../../.." && pwd)/tools/machines.sh"; need_nix_machine
 NODE=/nix/store/vh315js3yiw2j58jfm5m934snawzzykw-nodejs-slim-22.2.0
 FILES="
 $NODE/bin/node

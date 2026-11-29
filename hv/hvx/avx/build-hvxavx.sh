@@ -3,7 +3,7 @@
 # ~/hydo-avx/hvxavx; with "load" (re)load it next to the main hvx.ko; with "unload" remove it.
 # Never touches hvx.ko or any other side module.
 set -euo pipefail
-. "$(cd "$(dirname "$0")/../../.." && pwd)/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
+. "$(cd "$(dirname "$0")/../../.." && pwd)/tools/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ "${1:-}" = "unload" ]; then
   on_bare_metal "lsmod | grep -q '^hvxavx ' && sudo rmmod hvxavx; lsmod | grep '^hvx' || true"

@@ -21,13 +21,13 @@
 # (~/hydo-rust/env.sh), waits while /var/tmp/hydo-QUIET exists, and runs the check program as a
 # whole under ~/bin/hvx-run sudo (the shared module lock), so the engine runs in its process
 # (M137; ENGINE=process runs the hydo-hvx program per VM instead). No module is loaded or reloaded.
-# The bare-metal machine is reached through machines.local.sh (machines.sh at the repository root).
+# The bare-metal machine is reached through machines.local.sh (tools/machines.sh).
 # Env: HVX_METAL_TREE (default hydo; a session's own tree, for
 # example hydo-ls, keeps the main tree's binaries untouched); OUT (default
 # /var/tmp/lockstep-<mode>-<date>-<time>, a new directory per run).
 set -euo pipefail
 
-. "$(cd "$(dirname "$0")/../.." && pwd)/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
+. "$(cd "$(dirname "$0")/../.." && pwd)/tools/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
 TREE="${HVX_METAL_TREE:-hydo}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 MODE="${1:-check}"

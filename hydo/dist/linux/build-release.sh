@@ -9,7 +9,7 @@
 # guest and host-tool pieces are fetched once into hydo/dist/linux/assets/ (pinned by sha256 in
 # assets.sha256) from a Linux machine with the pinned nixpkgs store paths below (docs/BUILD-PINS.md):
 # the build machine, or with HYDO_NIX_MACHINE=bare-metal the bare-metal machine, reached through
-# machines.local.sh (machines.sh at the repository root):
+# machines.local.sh (tools/machines.sh):
 #   guest/bzImage, guest/initramfs-kafka.cpio.gz   the guest kernel + its switch_root initramfs
 #                                                  (~/hydo/build on the build machine, build-linux.sh)
 #   guest/bzImage-kvm                              the KVM engine's guest kernel (M172; ~/hydo/build on
@@ -59,7 +59,7 @@ VERSION=${HYDO_VERSION:-0.9.0}
 OUTDIR=${1:-$D/out}
 A=$D/assets
 GB=$TOP/target/dist-linux     # the guest programs built from this tree (not assets: they are not pinned here)
-HYDO_REPO=$TOP; . "$TOP/machines.sh"   # the machine with the store paths (only to fetch assets)
+HYDO_REPO=$TOP; . "$TOP/tools/machines.sh"   # the machine with the store paths (only to fetch assets)
 BUSYBOX=/nix/store/ahw5fkq085k5ppdsylyd475xlxb18pz1-busybox-static-x86_64-unknown-linux-musl-1.37.0/bin/busybox
 E2FS=/nix/store/24s0phlx9kly7x7qb8gal3mmn51ndmlx-e2fsprogs-1.47.0-bin
 FAKETIME=/nix/store/fs0gp7zyfjnbvaq82yvwbcsvqh7876d1-libfaketime-0.9.10

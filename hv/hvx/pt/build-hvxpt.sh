@@ -5,7 +5,7 @@
 #   ./build-hvxpt.sh load     build, then rmmod hvxpt (if loaded) and insmod it
 # Extra insmod parameters (e.g. pt_force=2 pt_force_lo0=... ) can be given in HVXPT_PARAMS.
 set -euo pipefail
-. "$(cd "$(dirname "$0")/../../.." && pwd)/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
+. "$(cd "$(dirname "$0")/../../.." && pwd)/tools/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 on_bare_metal 'mkdir -p ~/hydo/hvxpt'
 rsync -az "$HERE/../hvx.c" "$HERE/../hvx_abi.h" "$BOX:hydo/hvxpt/"

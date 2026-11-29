@@ -6,9 +6,9 @@
 # range contains this program only (busybox and other static binaries also live at 0x400000).
 #   output on the bare-metal machine: ~/hydo/build/pt-stack-disk.img and ~/hydo/hvxpt/pt/hydostack-pt
 # Run from the Mac. Uses the build machine only for the pinned Go toolchain. Both machines are
-# reached through machines.local.sh (machines.sh at the repository root).
+# reached through machines.local.sh (tools/machines.sh).
 set -euo pipefail
-. "$(cd "$(dirname "$0")/../../.." && pwd)/machines.sh"; need_bare_metal; need_build_machine
+. "$(cd "$(dirname "$0")/../../.." && pwd)/tools/machines.sh"; need_bare_metal; need_build_machine
 BOX="$BARE_METAL"
 BUILD="$BUILD_MACHINE"
 REV="${PT_STACK_REV:-HEAD}"

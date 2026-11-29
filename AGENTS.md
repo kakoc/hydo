@@ -45,9 +45,9 @@ reaches each machine are only in two git-ignored files at the repository root:
 - `machines.local.sh`, which defines `BARE_METAL`, `on_bare_metal`, `BUILD_MACHINE` and
   `on_build_machine`.
 
-Every script that works on a machine sources the tracked `machines.sh`, which reads
-`machines.local.sh`. In a git worktree without its own copy, it reads the main checkout's file.
-It stops with a message that names the file when the file is missing (M151).
+Every script that works on a machine sources the tracked `tools/machines.sh`, which reads
+`machines.local.sh` at the repository root. In a git worktree without its own copy, it reads the
+main checkout's file. It stops with a message that names the file when the file is missing (M151).
 
 ### The bare-metal machine
 
@@ -91,7 +91,6 @@ It stops with a message that names the file when the file is missing (M151).
   built without these pins are not reproducible (M61).
 - The disk fills up. Run `df -h ~` before you build. One stack image needs about 6 GB at its
   peak.
-- `./dev.sh "<cmd>"` syncs the tree to the build machine's `~/hydo/` and runs the command there.
 
 ### This Mac
 
@@ -121,7 +120,7 @@ These rules are in force. Do not break them.
   - Never write such a detail, or a value from that list, into a tracked file or a commit
     message. Never quote one when you describe a change. Paths such as `~/hydo` inside a
     machine's home are allowed.
-  - Scripts reach a machine only through `machines.sh` (`on_bare_metal`, `on_build_machine`).
+  - Scripts reach a machine only through `tools/machines.sh` (`on_bare_metal`, `on_build_machine`).
   - The test `cargo test -p hydo-agents --test it public_content::` checks every tracked file. It
     looks for generic patterns: a remote-shell command, an IPv4 address outside the loopback,
     guest and documentation ranges, and the hosting company's words. When `AGENTS.local.md`

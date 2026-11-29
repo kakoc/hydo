@@ -34,7 +34,7 @@
 #   - busybox, mke2fs, the applet list, the tc closure and the Redis example's files: the
 #     aarch64-linux nixpkgs store paths below, copied from a Linux machine with nix: the build
 #     machine, or with HYDO_NIX_MACHINE=bare-metal the bare-metal machine, reached through
-#     machines.local.sh (machines.sh at the repository root).
+#     machines.local.sh (tools/machines.sh).
 # Built from this tree on every run, with the workspace's pinned Rust toolchain: bin/hydo,
 # bin/hydo-build, bin/hydo-fetch-image and bin/hydo-hvm (aarch64-apple-darwin, or taken from
 # $HYDO_RUST_BIN_DIR), guest/hydo-agent (hydo-build checks its pinned sha256), guest/hydo-world,
@@ -52,7 +52,7 @@ OUTDIR=${1:-$D/out}
 mkdir -p "$OUTDIR"
 OUTDIR=$(cd "$OUTDIR" && pwd)
 A=$D/assets
-HYDO_REPO=$TOP; . "$TOP/machines.sh"   # the machine with the store paths (only to fetch assets)
+HYDO_REPO=$TOP; . "$TOP/tools/machines.sh"   # the machine with the store paths (only to fetch assets)
 BUSYBOX=/nix/store/zbc5fx2yszji1a4aw2ff46m0p99c6yxb-busybox-static-aarch64-unknown-linux-musl-1.36.1/bin/busybox
 MKE2FS=/nix/store/gnavnl9lh7lwi3kzvf0rzlw3zzplg32i-e2fsprogs-static-aarch64-unknown-linux-musl-1.47.0-bin/bin/mke2fs
 LISTER=/nix/store/ahw5fkq085k5ppdsylyd475xlxb18pz1-busybox-static-x86_64-unknown-linux-musl-1.37.0/bin/busybox

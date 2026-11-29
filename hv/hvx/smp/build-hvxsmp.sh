@@ -6,7 +6,7 @@
 #   ./build-hvxsmp.sh load     also rmmod hvxsmp (if loaded) and insmod it
 #   ./build-hvxsmp.sh unload   rmmod hvxsmp only
 set -euo pipefail
-. "$(cd "$(dirname "$0")/../../.." && pwd)/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
+. "$(cd "$(dirname "$0")/../../.." && pwd)/tools/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ "${1:-}" = "unload" ]; then
   on_bare_metal "if lsmod | grep -q '^hvxsmp '; then sudo rmmod hvxsmp; fi; lsmod | grep '^hvxsmp ' || echo 'hvxsmp not loaded'"

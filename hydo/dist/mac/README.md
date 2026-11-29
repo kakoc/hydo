@@ -104,7 +104,7 @@ The first run fills `hydo/dist/mac/assets/` (git-ignored), and every asset is ch
   --root` lists for them (`assets/netns/`, `assets/netns-closure.txt`); no Linux machine needed;
 - busybox, `mke2fs`, the applet list, the `tc` closure and the Redis example's files from
   the build machine, which has these nixpkgs store paths (reached through the git-ignored
-  `machines.local.sh`, see `machines.sh`).
+  `machines.local.sh`, see `tools/machines.sh`).
 
 After that the release builds offline in about a minute (most of it the Rust builds).
 The Redis files are copied with `tar`, so the libraries' symlinks survive; the one absolute

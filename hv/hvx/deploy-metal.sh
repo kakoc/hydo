@@ -21,13 +21,13 @@
 # epoch 2 in M204, which turns the CPUID cache leaves on: the module needs HVX_VM_CPU_CACHE). The run engine
 # and `hydo` are built with the bare-metal machine's Rust (~/hydo-rust/env.sh) in ~/$HVX_METAL_TREE (cargo build
 # --release -p hydo-hvx -p hydo).
-# The bare-metal machine is reached through machines.local.sh (machines.sh at the repository root).
+# The bare-metal machine is reached through machines.local.sh (tools/machines.sh).
 # Env: HVX_METAL_TREE, the repository's directory in the bare-metal machine's home
 # (default hydo, the main tree; another session's own tree, e.g. hydo-layout, for a run that must
 # not touch the main tree). The engine sources go to ~/$HVX_METAL_TREE/hv/hvx on the bare-metal machine.
 set -euo pipefail
 
-. "$(cd "$(dirname "$0")/../.." && pwd)/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
+. "$(cd "$(dirname "$0")/../.." && pwd)/tools/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
 TREE="${HVX_METAL_TREE:-hydo}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LOAD=0; FLAG=0

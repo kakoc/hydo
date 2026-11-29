@@ -22,7 +22,7 @@
 #                          go.dev's darwin-arm64 1.26.5)
 #   HYDO_HVX_RUN           Linux: the shared module lock wrapper (default ~/bin/hvx-run)
 #   HYDO_NIX_MACHINE       the Mac: where node-kv's and python-kv's aarch64 store paths are fetched
-#                          from (default bare-metal; machines.sh)
+#                          from (default bare-metal; tools/machines.sh)
 # Inputs that cannot be made from the tree alone (upstream programs and images) are fetched by
 # digest or sha256 and checked; each stage says which below. Every image build takes
 # ~/.hydo-imgbuild.lock (one image build at a time on a shared machine).

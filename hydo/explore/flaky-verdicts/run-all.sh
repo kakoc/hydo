@@ -11,12 +11,12 @@
 # computer has less than 20 GB free or the build machine's script stopped for its disk.
 # INFLIGHT=<id>: a task already running on the build machine (from an interrupted run): wait for
 # it and collect it first. The build machine needs ~/hydo-flaky/pfx (a hydo release prefix).
-# On the build machine every command goes through on_build_machine (machines.sh), whose local
+# On the build machine every command goes through on_build_machine (tools/machines.sh), whose local
 # definition keeps it inside the machine's shared budget for hydo work; nothing here starts a
 # scope of its own, which would leave that budget.
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
-. "$D/../../../machines.sh"
+. "$D/../../../tools/machines.sh"
 need_build_machine
 WD=$1
 LIST=$2

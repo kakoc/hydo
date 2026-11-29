@@ -6,7 +6,7 @@
 # its extension modules, and exactly the shared libraries the loader opens for them
 # (hydo-elfdeps, hydo/crates/hydo-tools), at their /nix/store paths.
 # Needs a Linux machine with nix (the build machine, or with HYDO_NIX_MACHINE=bare-metal the
-# bare-metal machine; reached through machines.local.sh, machines.sh at the repository root) that has (or can substitute) the store path:
+# bare-metal machine; reached through machines.local.sh, tools/machines.sh) that has (or can substitute) the store path:
 #     nix build --max-jobs 0 --system aarch64-linux nixpkgs#python3   (prints the path below)
 # Also copies the SDK (sdk/python/src/hydo_assert, without __pycache__) to files/opt/pykv/.
 # Usage: fetch-python-arm64.sh   (checks the python files against files.sha256; FETCH_WRITE_SUMS=1 rewrites it)
@@ -14,7 +14,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
-. "$REPO/machines.sh"; need_nix_machine
+. "$REPO/tools/machines.sh"; need_nix_machine
 PY=/nix/store/ic0l2ykss28lr7r4by14inb3pqw87yza-python3-3.11.9     # aarch64-linux, nixpkgs#python3
 # hydo-elfdeps (hydo/crates/hydo-tools), built here as a static x86_64 program that runs on that machine
 (cd "$REPO" && cargo build --release --locked -p hydo-tools --no-default-features --bin hydo-elfdeps --target x86_64-unknown-linux-musl) >&2

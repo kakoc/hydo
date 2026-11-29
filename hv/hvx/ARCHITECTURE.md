@@ -81,10 +81,6 @@ Key operational facts (from `CLAUDE.md`):
 - A guest that runs with `RFLAGS.IF=1` can *steal L1's physical timer interrupts*
   and RCU-stall L1; `run-l1.sh` restarts it. The module's pin-control design (see
   §4) is what prevents this in normal operation.
-- Rebuild/reload from the build machine: `./dev.sh "~/hydo/hv/hvx/deploy-hvx.sh load"` — syncs
-  the tree, copies into L1, builds the module and every `hvx_*_test`, `rmmod
-  kvm_intel`, `insmod hvx`, runs the tests against `/dev/hvx`, prints dmesg,
-  `rmmod`.
 
 ---
 

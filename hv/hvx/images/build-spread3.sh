@@ -4,7 +4,7 @@
 # (busybox, hvx_seedrng, the mke2fs+libfaketime+ctime-zero ext2/ext4 helpers, the virtio
 # module set), then runs the AUTHORITATIVE spread §2m block by extracting it verbatim from
 # build-linux.sh — so there is ONE source of truth for the spread target, and building it
-# does NOT rebuild the slow JVM/Kafka closures. Run on the build machine via ./dev.sh "hv/hvx/images/build-spread.sh".
+# does NOT rebuild the slow JVM/Kafka closures. Run on the build machine, in a copy of the tree there: bash hv/hvx/images/build-spread3.sh.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."   # M100: this script lives in hv/hvx/images; every path below is relative to the repository root
 mkdir -p build

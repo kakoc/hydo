@@ -6,7 +6,7 @@
 # snapshot); MySQL's datadir, Kafka's log.dirs and Redis's AOF share one small
 # journaled-ext4 rw disk (p2 = the fault target). The switch_root initramfs is the
 # generic build/initramfs-kafka.cpio.gz. The prelude (sections 1-5) is build-kafka.sh's.
-# Run on the build machine:  ./dev.sh "bash hv/hvx/images/build-stack.sh"  (the first run downloads the
+# Run on the build machine:  bash hv/hvx/images/build-stack.sh  in a copy of the tree there  (the first run downloads the
 # Go modules pinned by hydo/stack/go.sum into build/stack-gomod).
 set -euo pipefail
 cd "$(dirname "$0")/../../.."   # M100: this script lives in hv/hvx/images; every path below is relative to the repository root

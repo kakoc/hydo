@@ -264,5 +264,5 @@ The scripts:
 - `collect.py`: grades the runs.
 - `report.py`: prints the table and the totals.
 - `logs.py`: writes one kind's logs to files, to compare with `diff`.
-- `bm.sh`, `wait-remote.sh`: reach the build machine through `machines.sh`.
+- `bm.sh`, `wait-remote.sh`: reach the build machine through `tools/machines.sh`.
 - `imgsize.sh`, `list.py`, `peek.py`: choose tasks.

@@ -13,9 +13,9 @@
 # The build machine only builds (it never boots a VM: on the bare-metal machine KVM would turn VMX
 # on next to the shared hvx module); the run machine needs nested KVM. Both use ~/hydo-safety.
 # The build step runs on the bare-metal machine, the run steps on the build machine; both are
-# reached through machines.local.sh (machines.sh at the repository root).
+# reached through machines.local.sh (tools/machines.sh).
 set -euo pipefail
-. "$(cd "$(dirname "$0")/../../.." && pwd)/machines.sh"
+. "$(cd "$(dirname "$0")/../../.." && pwd)/tools/machines.sh"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HVX="$(cd "$HERE/.." && pwd)"
 ROOT="$(cd "$HVX/.." && pwd)"

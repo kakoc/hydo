@@ -6,7 +6,7 @@
 # directory on a small rw disk (p2 = the fault target). The switch_root initramfs is the
 # Kafka one (build/initramfs-kafka.cpio.gz, built by build-kafka.sh) -- it is generic.
 # The prelude (sections 1-5) is the same pinned, byte-reproducible one build-kafka.sh uses.
-# Run on the build machine:  ./dev.sh "bash hv/hvx/images/build-mysql.sh"
+# Run on the build machine:  bash hv/hvx/images/build-mysql.sh  (in a copy of the tree there)
 set -euo pipefail
 cd "$(dirname "$0")/../../.."   # M100: this script lives in hv/hvx/images; every path below is relative to the repository root
 mkdir -p build

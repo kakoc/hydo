@@ -8,7 +8,7 @@
 # A reload waits (up to 10 minutes) until no process has /dev/NAME open.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-. "$ROOT/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
+. "$ROOT/tools/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
 NAME=${1:?name}; SRC=${2:?src}; what=${3:-build}
 case "$NAME" in hvx) echo "refusing: hvx is the shared main module" >&2; exit 2;; esac
 case "$what" in

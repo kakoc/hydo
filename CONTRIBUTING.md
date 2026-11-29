@@ -118,7 +118,7 @@ make those runs on the project's test machine, an Intel server with the module l
 
 - [hv/hvx/deploy-metal.sh](hv/hvx/deploy-metal.sh) runs the module's regression suite. It needs
   `machines.local.sh`, a file that git ignores and that says how to reach the machine
-  ([machines.sh](machines.sh) describes it).
+  ([tools/machines.sh](tools/machines.sh) describes it).
 - `hydo-bench rebaseline` runs every recorded example and compares the values
   ([docs/REBASELINE.md](docs/REBASELINE.md), "How to re-baseline"). It needs an unpacked release
   of the platform:

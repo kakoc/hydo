@@ -6,7 +6,7 @@
 //! bytes) and in the few files listed in `ALLOWED`. A line fails when it holds
 //!
 //! 1. a remote-shell or remote-copy command word followed by a blank (the scripts reach a machine
-//!    only through `machines.sh`, whose details live in the git-ignored `machines.local.sh`);
+//!    only through `tools/machines.sh`, whose details live in the git-ignored `machines.local.sh`);
 //! 2. an IPv4 address outside the ranges that name no machine: 0.0.0.0/8, 10.0.0.0/8 (the
 //!    guests' own networks), 127.0.0.0/8, the netmasks 255.x.x.x and the documentation ranges of
 //!    RFC 5737, and not counting an image tag (`alpine/socat:1.8.0.3`: right after a name and `:`);

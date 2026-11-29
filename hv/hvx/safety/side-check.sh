@@ -9,7 +9,7 @@
 #   side-check.sh [build|run|unload|all]   (default all = build, load, run; unload is separate)
 # It waits (up to 2 hours) while /var/tmp/hydo-QUIET exists on the bare-metal machine.
 set -euo pipefail
-. "$(cd "$(dirname "$0")/../../.." && pwd)/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
+. "$(cd "$(dirname "$0")/../../.." && pwd)/tools/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HVX="$(cd "$HERE/.." && pwd)"
 what=${1:-all}
