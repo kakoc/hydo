@@ -481,6 +481,57 @@ span of the guest clock that the walk saw (a time stamp of the run), a write mad
 zones had other dates (a relative choice, such as tomorrow), and one instant in both zones near
 the writes (now plus a duration).
 
+### Guided videos of a finding (Milestone 399)
+
+A guided video shows one failing run to a person who does not know hydo: what the walk did, the
+fault, and what the pages showed after it. The user approved a video made by hand for Gitea's
+finding 2. That video needed data that hydo did not keep: frames at full size, the box and the
+click point of each action, frames that survive a power cut, and the pages after the restart with
+the box of the error. `hydo report --video` makes such a video from a run's own files.
+
+**Full-size frames without a change of the walker.** `browser.explore.film: full` loads `film.cjs`
+with `NODE_OPTIONS=--require` beside the watcher. The walker's own file stays as it is, so every
+image without the key keeps its bytes. `film.cjs` wraps playwright-core's actions on a locator and
+on a page:
+
+- before an element action it waits for the element, scrolls it into view as Playwright does,
+  and measures its box and the page's scroll position;
+- when the page scrolled or changed its address since the last frame, it saves a frame of the page
+  just before the action;
+- when the walker takes its small frame (its `Page.captureScreenshot` with the clip's scale
+  0.375), it takes a full one through its own DevTools session first, and adds the fields to the
+  line that the walker then appends.
+
+A capture whose clip scales by 1.5 gives 1920 by 1080 pixels of the viewport of 1280 by 720. The
+page keeps its device pixel ratio of 1. With Google Chrome 158 on the Mac the capture had the same bytes at a
+device pixel ratio of 1 and of 1.5. The walk's own action starts with a read of the page's tree
+(`locator('body').ariaSnapshot()`). Actions outside such a read are steps of the setup or of a
+sign-in, and each becomes a line of its own. The second click of the walk's double click keeps
+its timeout of 300 ms and takes no measurement, so it stays as fast as a user's.
+
+**The pages after a power cut.** In the recovery boot the guest's `/tmp` is new, and the walk's
+session is gone. In a recovery boot whose verdict is not OK, the controller runs `show.mjs` after
+the verdict, with the verdict as `$HYDO_VERDICT`. It signs in with `sign_in` and opens the pages
+of `browser.explore.show`, or the paths that the verdict names, or `start`. `film.cjs` saves each
+page with the boxes of the watched error elements and of the entry's texts. The pass comes after
+the verdict, so it changes nothing the run decided. It runs before the copy of the boot's files,
+so its frames leave the guest with them.
+
+**The copy.** The full-size frames go out within the filmstrip's budget of 5 MiB per boot. They
+come after the small frames, the newest line first, so a long walk keeps the frames nearest to the
+fault. At a power cut the copy comes before the cut, as for the small frames (Milestone 334).
+
+**The video.** `hydo report --video` reads `result.json`, `one.log` and `screens/film.jsonl`. It
+writes a timeline of shots and a page that draws any moment of it (`video/compose.html` and
+`video/engine.js` of hydo-cli), as the hand-made video's compositor did. The words come from
+`hydo report`: the problem's title, the schedule's sentences, the check's sentence and the replay
+command. The walk's sentence of an action becomes a caption ("click button "Create Repository""
+is "Click “Create Repository”"). Chrome without a window draws each frame over its DevTools pipe
+(`--remote-debugging-pipe`), and ffmpeg encodes the frames as H.264. Neither program runs in the
+guest: the Chromium of the Playwright image is a Linux program inside an OCI image, which the Mac
+cannot run, and hydo starts no container on the host. A captions file chooses the lines and
+replaces any of the words.
+
 ## Sources
 
 1. Android Developers, UI/Application Exerciser Monkey:

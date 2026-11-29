@@ -28430,6 +28430,122 @@ and the release index's lines (`prepared/releases-0.9.0.lines`). The branch with
 commit comes to `main` with step 7, because Claude Code's marketplace reads the skill's version
 from `main`.
 
+## Milestone 399 (tentative number): guided videos of web-app findings
+
+The user approved a video of Gitea's finding 2 that an agent had made by hand
+(`gitea-power-cut-guided-1920x1080.mp4`, from a variant manifest with a Playwright test of its
+own). Its notes named what hydo lacked for such a video: frames at full size, each action's
+element box and click point, frames that survive a power cut, the pages after the restart with
+the box of the error, and a command. This milestone builds them, each its own commit, and proves
+the command on three findings that the examples already had: Gitea's power cut, Vikunja's lost
+tasks, and web-shop's planted double order.
+
+### What changed
+
+1. **Full-size frames** (`browser.explore.film: full`, a format-1 addition, `small` by default).
+   `film.cjs` is loaded with `NODE_OPTIONS=--require` into the walker and the read-back check. The
+   walker's own file does not change, so every image without the key keeps its bytes.
+   - `film.cjs` wraps playwright-core's actions on a locator and on a page. Before an element
+     action it waits for the element and scrolls it into view as Playwright does. It measures the
+     element's box and the page's scroll position. When the page scrolled or changed its address
+     since the last frame, it saves a frame just before the action.
+   - When the walker takes its small frame, `film.cjs` takes one of 1920 by 1080 pixels through a
+     DevTools session of its own, a clip of the viewport at 1.5 times its CSS size, JPEG quality
+     75. It adds to the filmstrip's line `full`, `aims` (each action's kind, box, click point,
+     scroll position and frame before), `marks` (the watched error and busy elements in view),
+     `scale`, `viewport`, and `fulls` (each full-size file with its size).
+   - The steps of the setup and of a sign-in, which have no line of the walker, get a line each
+     (`k: "setup-<n>"`). A walk action starts with the walker's read of the page's tree
+     (`locator('body').ariaSnapshot()`), and that read tells them apart.
+   - The page keeps its device pixel ratio of 1: with Google Chrome 158 on the Mac a capture whose
+     clip scales by 1.5 had the same bytes at a ratio of 1 and of 1.5.
+2. **The pages after a power cut** (`browser.explore.show`, with `film: full`). In the recovery
+   boot of a run whose verdict is not OK, after the verdict, the controller runs `show.mjs` with
+   the verdict as `$HYDO_VERDICT`. It signs in with `sign_in` (else `read_back.setup`) and opens
+   the entries whose `when` matches the failing check's id, else the app paths that the verdict
+   names, else `start`. Each page is a line `k: "show-<n>"` whose `marks` box the entry's `text`.
+   An entry without a page names texts that every frame after the restart boxes, in the read-back
+   check too. The plan gets the pass's command from the image's manifest
+   (`hydo_manifest::browser::show_command`); every other plan sends what it sent.
+3. **Frames out of the guest at a power cut.** The copy of Milestone 334 copies, after the small
+   frames, the full-size files of each line's `fulls`, the newest line first, within the same 5
+   MiB per boot. A note `HYDO-SCREEN-LEFT` counts the ones left. A filmstrip without `fulls`
+   copies what it copied.
+4. **`hydo report --video <run dir> [-o file.mp4] [--captions captions.yaml] [--link URL]
+   [--still <s>:<file.png>]`** (`hydo-cli/src/video.rs`). It reads `result.json`, `one.log` and
+   `screens/film.jsonl` and writes a timeline that a page draws (`video/compose.html`,
+   `video/engine.js`, the brand's icon and colours). Google Chrome or Chromium without a window
+   draws each frame over its DevTools pipe, and ffmpeg encodes H.264 at 1920 by 1080 and 30
+   frames a second. The words are those of `hydo report`: the problem's title, the schedule's
+   sentences, the check's sentence, and the walk's sentence of each action in plain words. A
+   captions file chooses the lines and replaces any words. A missing Chrome or ffmpeg stops the
+   command with one line that names it (`HYDO_CHROME`, `HYDO_FFMPEG`).
+5. **The records**: the three example manifests `hydo-video.yaml` (Gitea, Vikunja, web-shop),
+   the `video-captions.yaml` of Gitea and of web-shop, `hydo report --help`, MANIFEST.md, `hydo
+   guide web-apps`, and `docs/design/ui-exploration.md`.
+
+### The proofs
+
+The runs used hvx on the bare-metal machine, with this branch's programs over the 0.8.0 Linux
+release's guest files, at the fingerprint epoch 7. Each image was built from its example's
+`hydo-video.yaml`, and each schedule ran twice from a fresh boot, one VM at a time. Both runs of
+each schedule gave one fingerprint, the same `film.jsonl` and the same bytes of every full-size
+frame. The videos were made on this Mac with Google Chrome 158 and ffmpeg.
+
+| example | image | schedule | verdict | fingerprint (twice) | full-size frames |
+|---|---|---|---|---|---|
+| Gitea | `0da06abf…` | `disk=none \| run C=1 I=1` | VIOLATION `gitea.repository_readable`: `refs/heads/main of hydo/demo does not name a commit` | `ad5330f789dc811b` | 41, all copied out |
+| Vikunja | `ad9623a8…` | `disk=none \| run C=5 I=1` | VIOLATION `vikunja.saved_work_survives`: the task 4 and one more saved object are missing | `65d5681141a577bc` | all but 2 of the first boot |
+| web-shop | `a788ee24…` | `disk=none \| run I=2 H=api.place_order@2-3:drop` | VIOLATION `api.order_placed_once`: one cart took effect 5 times | `8977e64d06d1ce9a` | 45, all copied out |
+
+- **Gitea.** The power cut came 30 s of guest time after the frame of the new repository, and
+  the repository's branch was broken in the recovery boot, as in Milestone 389. The pass signed in
+  and opened `/hydo` and `/hydo/demo`, and the frame of `/hydo/demo` boxes "An error occurred"
+  and "The Git data underlying this repository cannot be read". The first run of the pass clicked
+  the header's link "Sign In" instead of the form's button, and its frames showed the empty form
+  again, so `hydo-video.yaml` names the button's role. The video with `video-captions.yaml` shows
+  the repository's creation, the cut, the sign-in and the error, in 56 s.
+- **Vikunja.** Vikunja lost the tasks 4 and 5 that it had answered as saved, as in Milestone 273.
+  The read-back check's pages after the restart are full-size frames too: `/tasks/4` and
+  `/tasks/5` show "Not found", which the entry `{text: [Not found]}` of `show` boxes. The full-size
+  frames took the boot's room, so the trace of step 4 stayed in the guest
+  (`HYDO-SCREEN-LEFT`), with 2 full-size frames of the first boot's early steps.
+- **web-shop.** Milestone 258's directed schedule `H=api.place_order@0-1:drop` passed with the
+  walker under `film.cjs`: the frames take guest time, and the walk placed its first order in step
+  2. So the schedule drops the answers in step 2. The page shows "Placing your order…" after the
+  first click, sends the order again without a key, and the fake took it 5 times. The video shows
+  steps 2 and 3, the spinner boxed, and the order's page at the end.
+- **The cost.** A run's time (`secs` of `result.json`) was 62.9 s for Gitea, against 36.0 s of
+  the run `b-1` of the example's own image with hydo 0.8.0, and 31.7 s against 22.9 s for
+  web-shop's walk without the key. A full-size frame of Gitea had 50 to 180 KB, of web-shop 13 to
+  37 KB.
+
+### What did not change
+
+Nothing in `hydo/onboard/recorded.json` moved: no `browser:` image is in it. The walker
+(`walk.mjs`) did not change, and an image without `film: full` stages no new file. The same tree
+built web-shop's `hydo-walk.yaml` from `origin/main` and from this branch to the same image
+(`6807b628…`), and `disk=none | run I=1` gave `1877d243986603c8` on both. A first build from
+`origin/main` gave other bytes, because its tree was unpacked with group-writable files (open item
+78); with the files' modes of the branch's tree the images were the same. The controller sends
+the pass's command only for a plan with it, and copies full-size frames only for lines that name
+them, so its identity corpus gave every transcript it gave before.
+
+### Tests
+
+`cargo fmt --all` and `cargo clippy -p hydo -p hydo-manifest -p hydo-control -p hydo-config
+--all-targets -- -D warnings` were clean. `cargo test -p hydo-manifest -p hydo-build -p
+hydo-explore -p hydo-control -p hydo-agents -p hydo` passed, after `HYDO_BLESS=1` recorded again
+what the new files change: the schema (`hydo/schema/project-v1.json`), `INVENTORY.md`, the CLI's
+answer of `hydo guide manifest`, and the explorer's and the controller's corpora, which read the
+three new manifests. The test fake of the controller's corpus ends the pass at once. The copy of
+full-size frames has no test of the controller's own; it ran in the six runs on hvx. New tests:
+`browser::tests::explore_takes_full_frames` and `the_film_scripts_parse` of hydo-manifest, and
+`video::tests` of the `hydo` program (the walk's sentences in plain words, the fault colours and
+steps, a filmstrip's shots from its own boxes). `sh ci/vale.sh` found nothing.
+
+**What is left** is in open item 203.
+
 ## Milestone 400 (tentative number): an exploration without a fault kind or a known finding
 
 Status: done on 2026-11-29 on this Mac, with the proofs on the scripted engine and in the

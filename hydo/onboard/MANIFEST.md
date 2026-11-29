@@ -2454,6 +2454,49 @@ browser:
 - `twin` needs a `second.zone` with a time zone other than the first browser's. `share` is
   refused with `twin`.
 
+#### Full-size frames and the pages after a power cut (Milestone 399)
+
+Two keys of `explore:` (format-1 additions) keep what `hydo report --video` needs. A walk
+without them runs as before, and its image keeps its bytes.
+
+```yaml
+browser:
+  explore:
+    film: full                 # small (default): the filmstrip's small frames only
+    sign_in: [...]             # the pass after a power cut signs in with these steps
+    show:                      # only with film: full
+      - page: /hydo/demo       # a path of the app
+        when: '^gitea\.repository_readable$'   # a regular expression over the failing check's id
+        text: [cannot be read] # texts whose elements the frame boxes
+```
+
+- `film: full` loads `film.cjs` into the walker, the read-back check and the pass after a power
+  cut, with `NODE_OPTIONS=--require`. The walker itself does not change. Each line of
+  `screens/film.jsonl` gets a JPEG of 1920 by 1080 pixels of the page after the action
+  (`full-<step>-<n>.jpg`, the viewport of 1280 by 720 CSS pixels at 1.5 times its size, quality
+  75), and these fields:
+  - `aims`: each Playwright action of the line, with its kind, the element's `box` and the click
+    `point` in CSS pixels of the viewport, the page's `scroll` position, and `before`, a frame of
+    the page just before the action, when the page scrolled or changed its address since the
+    frame before;
+  - `marks`: the boxes and texts of the `watch.alerts` and `watch.busy` elements in view;
+  - `scale` (1.5), `viewport`, and `fulls`, each full-size file of the line with its size.
+- With `film: full`, each step of `setup` and `sign_in` that acts on an element or opens a page
+  gets a line of its own, `k: "setup-<n>"`, with a small frame and a full one of the page after
+  it. A password field's value is not in the line's sentence.
+- `show` runs in the recovery boot of a run whose verdict is not OK, after the verdict, so it
+  changes nothing that the run decided. The pass signs in with `sign_in`, else with
+  `read_back.setup`. It opens each entry whose `when` matches the failing check's id. Without such
+  an entry it opens the app paths that the verdict names (not `/data`, `/var` or another folder
+  of the guest), else `start`. Each page is a line `k: "show-<n>"` with `step: null`, whose
+  `marks` also box the entry's `text`.
+- The frames cost the walk guest time: a walk with `film: full` takes other moments than the same
+  walk without it, so its runs have fingerprints of their own.
+- A boot copies its frames within the filmstrip's 5 MiB (`screens::BOOT_BYTES`): the small
+  frames first, then the full-size ones, the newest line first. A note `HYDO-SCREEN-LEFT` counts
+  the full-size frames that stayed in the guest. At a power cut the copy comes before the cut, as
+  for the small frames.
+
 ### HTTPS for fakes and proxies (`tls:`)
 
 Real providers speak HTTPS only, and their SDKs usually call one fixed host name and check its

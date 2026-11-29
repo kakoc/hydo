@@ -104,6 +104,7 @@ The explorer's options (hydo explore passes them on; --image and --out have the 
        hydo report DIR DIR... [--html [-o FILE]]
        hydo report --paths [DIR] [--against DIR]
        hydo report --html [DIR] [-o FILE] [--against RUN_DIR] [--diff DIFF]
+       hydo report --video RUN_DIR [-o FILE.mp4] [--captions FILE] [--link URL] [--still S:FILE.png]
   prints the problems an exploration found (DIR's exploration.json): for each, what happens,
   whether it is a bug, and the command that shows it again; then what held and what to run
   next. --details prints the technical report instead (DIR/report.md's text: classes,
@@ -134,7 +135,13 @@ The explorer's options (hydo explore passes them on; --image and --out have the 
   exploration or a `hydo ci run` output directory: each failure with its minimal schedule and
   the command that replays it, the failing run's timeline, where it first differs from a
   passing run (--against, --diff, or the exploration's shrink runs), and the property table.
-  The page loads nothing, so it opens from disk and can be attached to an issue."
+  The page loads nothing, so it opens from disk and can be attached to an issue.
+  --video makes an MP4 video of one run of a walk whose image was built with
+  `browser.explore.film: full` (FILE, default RUN_DIR/video.mp4): the walk's actions on the run's
+  own screenshots with a pointer and a caption each, the fault, the pages after the restart with
+  the failure boxed, and the replay command. --captions FILE chooses the lines and replaces the
+  words (`hydo guide web-apps`), --link URL adds a link to the end card, and --still writes the
+  frame at S seconds. It needs Google Chrome or Chromium and ffmpeg (HYDO_CHROME, HYDO_FFMPEG)."
             .to_string(),
         "doctor" if linux => "usage: hydo doctor [--backend kvm]
   checks this machine and the installation for the hvx engine: the CPU, the kernel module and

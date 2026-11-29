@@ -32,9 +32,17 @@
 //! own files after its verdict. The engines' channels hold it: hvx keeps 16 MiB of the agent's
 //! lines per boot, and the Mac and KVM engines 32 MiB of console since Milestone 334 (4 MiB
 //! before). An image built before keeps the copy of Milestone 264, with the same commands.
+//!
+//! Milestone 399: full-size frames (`browser.explore.film: full`). A filmstrip line of such a walk
+//! names its full-size files with their sizes (`fulls`). After the small frames, the controller
+//! copies those files, the newest line first, as many as the boot's [`BOOT_BYTES`] leave room
+//! for; a note `HYDO-SCREEN-LEFT` counts the ones left in the guest. A filmstrip without `fulls`
+//! copies what it copied. In the recovery boot of a failed run of such an image, [`show`] first
+//! opens the app's pages after the restart (hydo-manifest's `browser/show.mjs`), whose frames this
+//! copy then takes.
 
 use super::text::{read_hex_files, read_hex_sized, read_hex_window};
-use super::{read_all, Ctx, F};
+use super::{env, read_all, spawn_wait, timeout_argv, Ctx, F};
 use crate::flow::Step;
 use serde_json::Value;
 
@@ -153,20 +161,39 @@ pub(super) fn collect(fx: &mut F<'_>, ctx: &Ctx, at: At<'_>) -> Step<()> {
                 }
             }
         }
-        for part in known.chunks(32) {
-            let hexes = read_hex_files(fx, part)?;
-            for ((path, _), hex) in part.iter().zip(hexes) {
-                if hex.is_empty() {
+        copy_known(fx, &known)?;
+        // Milestone 399: the full-size frames, the newest line first, in the room that is left
+        let mut fulls: Vec<(String, u64)> = Vec::new();
+        let mut left = 0usize;
+        for line in film.lines().rev() {
+            let Ok(v) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            let Some(Value::Object(m)) = v.get("fulls") else {
+                continue;
+            };
+            for (f, n) in m {
+                let Some(n) = n.as_u64() else {
+                    continue;
+                };
+                if !plain_name(f) || c.seen.contains(f.as_str()) {
                     continue;
                 }
-                let file = path.rsplit('/').next().unwrap_or(path);
-                let mut e = serde_json::Map::new();
-                e.insert("file".into(), Value::String(file.into()));
-                e.insert("film".into(), Value::Bool(true));
-                e.insert("bytes".into(), Value::from(hex.len() / 2));
-                e.insert("hex".into(), Value::String(hex));
-                fx.note(format!("{NOTE} {}", Value::Object(e)));
+                c.seen.insert(f.clone());
+                if c.total + n as usize > c.max || n as usize > FILE_MAX {
+                    left += 1;
+                    continue;
+                }
+                c.total += n as usize;
+                fulls.push((format!("{dir}/{f}"), n));
             }
+        }
+        copy_known(fx, &fulls)?;
+        if left > 0 {
+            fx.note(format!(
+                "{NOTE}-LEFT {{\"file\":\"full-*.jpg\",\"count\":{left},\"why\":\"a boot copies at most {} bytes of files out of the guest; the newest full-size frames came first\"}}",
+                c.max
+            ));
         }
     }
     // the traces of a failed run: the step that the verdict names first, then the latest
@@ -196,6 +223,55 @@ pub(super) fn collect(fx: &mut F<'_>, ctx: &Ctx, at: At<'_>) -> Step<()> {
             c.copy(fx, e.clone())?;
         }
     }
+    Ok(())
+}
+
+/// Files of known sizes, many at a time, each as a note of the filmstrip.
+fn copy_known(fx: &mut F<'_>, known: &[(String, u64)]) -> Step<()> {
+    for part in known.chunks(32) {
+        let hexes = read_hex_files(fx, part)?;
+        for ((path, _), hex) in part.iter().zip(hexes) {
+            if hex.is_empty() {
+                continue;
+            }
+            let file = path.rsplit('/').next().unwrap_or(path);
+            let mut e = serde_json::Map::new();
+            e.insert("file".into(), Value::String(file.into()));
+            e.insert("film".into(), Value::Bool(true));
+            e.insert("bytes".into(), Value::from(hex.len() / 2));
+            e.insert("hex".into(), Value::String(hex));
+            fx.note(format!("{NOTE} {}", Value::Object(e)));
+        }
+    }
+    Ok(())
+}
+
+/// Milestone 399: in the recovery boot of a failed run whose walk keeps full-size frames, the
+/// pass that signs in and opens the app's pages after the restart (hydo-manifest's
+/// `browser/show.mjs`), with the verdict as `$HYDO_VERDICT`. It comes after the verdict, so it
+/// changes nothing that the run decided; its output's first lines go to the log. Every other run
+/// sends nothing here.
+pub(super) fn show(fx: &mut F<'_>, ctx: &Ctx, verdict: &str) -> Step<()> {
+    let Some(cmd) = ctx.plan.show.clone() else {
+        return Ok(());
+    };
+    if verdict.starts_with("HYDO-ORACLE: OK") {
+        return Ok(());
+    }
+    let out = format!("{}/show.out", ctx.plan.layout.dir);
+    let e = env(fx, ctx, &[("HYDO_VERDICT", verdict.to_string())]);
+    let rc = spawn_wait(fx, "show", timeout_argv(ctx, &cmd), e, &out, false)?;
+    let text = read_all(fx, &out)?;
+    for l in text
+        .lines()
+        .filter(|l| l.starts_with("hydo-web: show: "))
+        .take(12)
+    {
+        fx.note(l.to_string());
+    }
+    fx.note(format!(
+        "hydo-web: show: the pass after the restart exited {rc}"
+    ));
     Ok(())
 }
 

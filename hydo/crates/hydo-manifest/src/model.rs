@@ -2149,6 +2149,37 @@ pub struct BrowserExplore {
     /// the last two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second: Option<BrowserSecond>,
+    /// Milestone 399: small (the default) keeps the filmstrip's small frames only; full also keeps
+    /// a frame of 1920 by 1080 pixels after every action and every setup step, with the box and
+    /// the click point of the element it acted on and the page's scroll position, for `hydo
+    /// report --video`. The frames cost the walk guest time, so its timing differs from the walk
+    /// without them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = "small"))]
+    pub film: Option<Text>,
+    /// Milestone 399: the pages that a pass in the recovery boot of a failed run opens after the
+    /// checks, signed in with `sign_in`, each saved as a full-size frame with the boxes of the
+    /// watched error elements and of the texts it names; only with `film: full`. Without an entry
+    /// that fits, the pass opens the paths that the failing check's output names, else `start`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<Vec<BrowserShow>>,
+}
+
+/// One entry of `browser.explore.show` (Milestone 399).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, expecting = "a mapping")]
+pub struct BrowserShow {
+    /// A path of the app, such as /hydo/demo. An entry without a page names texts that every
+    /// frame after a restart boxes, in the read-back check and in the pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<Text>,
+    /// A regular expression over the id of the failing check; the entry is opened only when it
+    /// matches (default: for any failing check).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Text>,
+    /// Texts whose elements the frame boxes, such as an error message that proves the failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<Vec<Text>>,
 }
 
 /// `browser.explore.reload_check` (Milestone 396): true, false, all, a share in percent, or a

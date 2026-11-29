@@ -602,6 +602,86 @@ It also fails when a screenshot has no reference, and when a reference has no sc
 the example, the screenshots had the same bytes on Intel and AMD hosts. Other guest CPUs or
 kernels can draw differently, so record the references on the engine that runs the comparison.
 
+## A guided video of a finding
+
+`hydo report --video <run dir>` makes an MP4 video of one run of a walk. It is for a bug report,
+or for a person who does not know hydo. It is 1920 by 1080 pixels and 30 frames a second. It has these parts:
+
+- A title card with the problem in the words of `hydo report`.
+- The walk's actions on the run's own screenshots, about 4 s each. The element the action used
+  is boxed, and a pointer moves to the click point and shows a ring at the click.
+- A plain caption under each action, and the workload step it belongs to.
+- The fault as a card of its own: a power cut in yellow, with the guest's seconds since the last
+  screen.
+- The pages after the restart, with the error zoomed, boxed in red, and held for 8 s.
+- An end card with the command that runs the schedule again and the run's fingerprint.
+
+Every app screen in the video is a screenshot of that run. What the video draws on top only points
+at a box or a point that the run recorded next to its screenshot.
+
+1. Add `film: full` to `browser.explore`, and `sign_in` steps for the pages after a power cut:
+
+   ```yaml
+   browser:
+     explore:
+       film: full
+       sign_in:
+         - {open: /user/login}
+         - {fill: Username or Email Address, with: hydo}
+         - {fill: Password, with: hydo-pass-1}
+         - {click: Sign In, role: button}
+       show:                      # optional: the pages to open after a power cut
+         - {page: /hydo/demo, when: '^gitea\.repository_readable$', text: [cannot be read]}
+   ```
+
+2. Build the image, and run the finding's schedule into a folder:
+
+   ```sh
+   hydo build hydo-video.yaml
+   hydo run --image .hydo/explore-ob-gitea-video-disk.img "disk=none | run C=1 I=1" --out runs/video
+   ```
+
+3. Make the video:
+
+   ```sh
+   hydo report --video runs/video -o gitea-power-cut.mp4
+   ```
+
+The command needs Google Chrome or Chromium and ffmpeg on the machine that runs it. Without one
+of them it stops with one line that names it. `HYDO_CHROME` and `HYDO_FFMPEG` name other programs.
+The Chromium inside the Playwright image is a Linux program in an image, so hydo does not use it.
+
+By default the video chooses these lines of the run's filmstrip:
+
+- the walk step that the verdict names, when it names one;
+- else the lines from the first step that a fault of the schedule acts in, at most the last 24;
+- else the walk's last 12 lines;
+- after the restart, the steps of the first sign-in, and the lines that show the failure. Such a
+  line is a page where the read-back check did not find its object, or a page with an error
+  element or a `show` text in view.
+
+The title card says how many earlier actions the video leaves out. The failure's line is zoomed
+and held for 8 s, with the check's sentence in red. A captions file chooses the lines and replaces
+any words:
+
+```yaml
+title: A power cut soon after a new repository leaves it broken in Gitea
+shots: [0.setup-7, 0.setup-8, 0.setup-9, 0.setup-10, after.setup-2, after.show-2]
+groups: {0.setup-7: Create a repository with a README}
+steps: {0.setup-8: They name it `demo`}
+bug: Its page shows only this error, and git finds no commit on its branch
+```
+
+A line is `<step>.<k>` of `screens/film.jsonl`, or `after.<k>` for a line of the recovery boot.
+`hydo report --video runs/video --captions captions.yaml` uses it. The other keys are `system`
+(the system's name), `lead` (the line under the title), `fault` (`big` and `small`, the words of
+the power cut's card), `link` and `end` (two lines of the end card). The Gitea example's
+`video-captions.yaml` is a whole file. `--still <seconds>:<file.png>`
+writes single frames, and `--link <URL>` adds the link to the end card.
+
+The video's file has a note with the run's schedule, its fingerprint, and the list of what is
+drawn: `ffprobe -show_format <file.mp4>` prints it as `comment`.
+
 ## Limits
 
 - On a Mac the image's root file system is on its disk (`guest.root: disk`, the default with

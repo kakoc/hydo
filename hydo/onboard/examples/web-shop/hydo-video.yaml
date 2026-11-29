@@ -1,0 +1,82 @@
+# The guided video of the planted double order (Milestone 399, tentative number):
+# hydo-walk.yaml with full-size frames. The walk keeps a frame of 1920 by 1080 pixels after every
+# action, with the box and the click point of the element it acted on. The frames cost the walk
+# guest time, so this image's runs have fingerprints of their own. The image has its own name.
+#
+#   sh build.sh
+#   hydo build hydo-video.yaml
+#   hydo run --image hydo-out/explore-ob-web-shop-video-disk.img "disk=none | run I=2 H=api.place_order@2-3:drop" --out runs/video
+#   hydo report --video runs/video --captions video-captions.yaml
+name: web-shop-video
+description: the web-shop app explored by hydo's own walk through its pages; its API is a fake
+
+params:
+  variant: buggy                # fixed | buggy: which build of the app goes into the image
+
+network: bridge                 # the browser runs in its own network namespace
+
+root:
+  files:
+    - {src: "app/dist-{{variant}}", dst: /opt/hydo/web/app/dist}
+    - {src: app/serve.mjs, dst: /opt/hydo/web/app/serve.mjs}
+
+browser:
+  explore:
+    start: http://localhost:3000/
+    server: node /opt/hydo/web/app/serve.mjs   # as the tests' webServer: started for each step
+    steps: 4
+    actions: 10
+    film: full                  # Milestone 399: a frame of 1920 by 1080 pixels of every action
+  env:
+    APP_DIST: /opt/hydo/web/app/dist
+    API_URL: http://10.89.0.1:9001
+  watch:
+    busy: [.spinner]
+    alerts: ["[role=alert]"]
+    requests: /api/
+  # Milestone 334: every order that the API acknowledged opens on its own page, at the end of the
+  # walk; an order is the {"id":"o1"} answer of POST /api/orders
+  read_back:
+    objects:
+      - writes: '^POST /api/orders$'
+        name: order
+        page: /orders/{id}
+        shows: 'text=Order {id} confirmed'
+
+fakes:
+  - name: api                   # the shop's API: its four routes and their usual answers
+    port: 9001
+    addr: 10.89.0.1
+    idempotency: header:Idempotency-Key
+    ref: json:cart
+    routes:
+      - name: products
+        method: GET
+        path: /api/products
+        headers: {Content-Type: application/json}
+        body: '[{"id":"p1","name":"Coffee mug","price":1200},{"id":"p2","name":"Tea pot","price":3000},{"id":"p3","name":"Notebook","price":550}]'
+      - name: add_item
+        method: POST
+        path: /api/cart/items
+        headers: {Content-Type: application/json}
+        body: '{"ok":true,"product":"{json:product}"}'
+      - name: place_order
+        method: POST
+        path: /api/orders
+        idempotent: true
+        save: {key: 'o{seq}', fields: {total: '{json:total}'}}
+        headers: {Content-Type: application/json}
+        body: '{"id":"o{seq}"}'
+      - name: get_order
+        method: GET
+        path: /api/orders/{id}
+        load: '{path:id}'
+        headers: {Content-Type: application/json}
+        body: '{"id":"{path:id}","total":{obj:total}}'
+
+invariants:
+  - id: api.order_placed_once
+    msg: the API took each cart's order at most once
+    cmd: hydo-world check at-most-once api.place_order
+
+faults: [protocol, clock, pause]

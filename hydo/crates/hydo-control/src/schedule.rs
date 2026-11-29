@@ -2642,6 +2642,11 @@ fn finish(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     cost::probe(fx, ctx, "final", false)?;
     // compare: (Milestone 298): each service's stored state, after the verdict and the counters
     dump::collect(fx, ctx)?;
+    // browser.explore.film: full (Milestone 399): in the recovery boot of a failed run, the app's
+    // pages after the restart, as frames, before they are copied
+    if matches!(ctx.conv, Conversation::Recovery { .. }) {
+        screens::show(fx, ctx, &v)?;
+    }
     // browser: (Milestone 254): the pages' screenshots, last, so that their reads change
     // neither the verdict nor the counters
     screens::collect(fx, ctx, screens::At::Verdict(&v))?;
