@@ -4988,8 +4988,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       nodes, several regions, epoch leases, and a `--max-offset` other than 500 ms were not
       tried.
 198. What the example `gitea` left (M389, tentative number):
-    - Both candidates are reported upstream (2026-11-29): the power cut after a repository is
-      created as go-gitea/gitea#40575, and the stopwatch's negative time as #40576. Finding 2's
+    - Both candidates are reported upstream (2026-11-29). The power cut after a repository is
+      created is go-gitea/gitea#40575, and the stopwatch's negative time is #40576. Finding 2's
       symptom is #31834, closed as a power outage's damage.
     - The runs used the walker before M390, which wrote no console record at an acknowledged
       write. M390's `walk.write_acked` and its reactions inside a step did not run on Gitea.
