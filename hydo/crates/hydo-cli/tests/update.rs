@@ -1,5 +1,5 @@
 //! `hydo update` (Milestone 315) end to end, without the network or a real install: a local HTTP
-//! server serves a fake release list, a fake hydo 0.9.0 archive (its `bin/hydo` and `install.sh`
+//! server serves a fake release list, a fake hydo 0.99.0 archive (its `bin/hydo` and `install.sh`
 //! are shell scripts that record their arguments) with its SHA256SUMS, and a fake skill release
 //! 2.9.0. Fake `brew`, `cargo` and `claude` programs record their arguments too. Each case is a
 //! scratch folder with its own HOME, PATH and temporary directory; the hydo under test is this
@@ -22,7 +22,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-const NEW: &str = "0.9.0";
+const NEW: &str = "0.99.0"; // newer than every real release (0.9.0 was a real one)
 
 fn platform() -> &'static str {
     if cfg!(target_os = "macos") {
