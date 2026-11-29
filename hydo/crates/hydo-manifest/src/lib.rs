@@ -459,15 +459,52 @@ pub fn from_embedded_meta_params(
 
 /// The `guest:` section with the parameter values applied (the defaults of `params:`, then
 /// `values`), the rest of the manifest as written: the explorer's fault space reads the manifest
-/// literally, and only `guest:` is validated against fixed values (Milestone 303).
+/// literally, and only `guest:` is validated against fixed values (Milestone 303). Milestone 400:
+/// also `faults:` and the checks' `claims:`, where they name a parameter, so that one manifest
+/// serves the explorations of several builds (`hydo build --set`).
 fn guest_from_params(m: &mut Value, values: &[(String, String)]) -> Result<(), ManifestError> {
-    if m.get("params").is_none() || m.get("guest").is_none() {
+    if m.get("params").is_none() {
+        return Ok(());
+    }
+    let names = |v: Option<&Value>| v.is_some_and(|v| v.to_string().contains("{{"));
+    let faults = names(m.get("faults"));
+    // the checks whose claims name a parameter
+    let claims: Vec<usize> = match m.get("checks") {
+        Some(Value::Array(cs)) => cs
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| names(c.get("claims")))
+            .map(|(i, _)| i)
+            .collect(),
+        _ => Vec::new(),
+    };
+    if m.get("guest").is_none() && !faults && claims.is_empty() {
         return Ok(());
     }
     let mut applied = m.clone();
     validate::apply_params(&mut applied, values)?;
-    if let (Some(obj), Some(g)) = (m.as_object_mut(), applied.get("guest")) {
+    let Some(obj) = m.as_object_mut() else {
+        return Ok(());
+    };
+    if let Some(g) = applied.get("guest") {
         obj.insert("guest".into(), g.clone());
+    }
+    if faults {
+        if let Some(f) = applied.get("faults") {
+            obj.insert("faults".into(), f.clone());
+        }
+    }
+    for i in claims {
+        let new = applied
+            .get("checks")
+            .and_then(|c| c.get(i))
+            .and_then(|c| c.get("claims"))
+            .cloned();
+        if let (Some(Value::Object(c)), Some(v)) =
+            (obj.get_mut("checks").and_then(|cs| cs.get_mut(i)), new)
+        {
+            c.insert("claims".into(), v);
+        }
     }
     Ok(())
 }
