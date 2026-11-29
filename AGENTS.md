@@ -2218,7 +2218,8 @@ self-hosted task manager (one Go server with its Vue frontend, SQLite), runs in
 reads use the same paths. Two rules read the words and the database. The first says that every
 task, project, comment, label, saved filter and team that Vikunja answered as saved is in it.
 The second says that a Kanban board's done bucket holds exactly the done tasks. The blind
-exploration on hvx found two new candidates, not posted:
+exploration on hvx found two new candidates. The first is reported as go-vikunja/vikunja#4502
+(2026-11-29); the second is not posted:
 
 - A power cut loses the tasks that Vikunja acknowledged in the last seconds. Since v2.2.0 its
   SQLite runs in WAL mode with the driver's `synchronous=NORMAL`. The shrunk walk types one
@@ -2237,7 +2238,8 @@ setup registers the first account and creates a repository with a README. It add
 milestone, and an issue, and it starts the issue's timer. `within:` keeps the walk on the
 repository's issues. Rules
 over the database and the API judge the saved issues and comments, Gitea's counts, the search,
-the Git repository, and the tracked times. Two new candidates, not posted:
+the Git repository, and the tracked times. Two new candidates, both reported upstream on
+2026-11-29 as go-gitea/gitea#40576 (the first) and #40575 (the second):
 
 - A timer that runs while the wall clock goes back records a negative time when it stops
   (`models/issues/stopwatch.go`, line 140), which the form "Add Time" refuses. Blind on KVM in 2
@@ -3618,6 +3620,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       rarely: none of 4 walks of `hydo.yaml` on hvx and 13 in Docker dragged a card. So
       `hydo-kanban.yaml` starts the walk on the Kanban view; its walk of `I=1` dragged 5 times.
       The Kanban rule says how many places of tasks it judged, not how many of them were done.
+    - The power cut's lost tasks are reported as go-vikunja/vikunja#4502 (2026-11-29); the quick
+      actions dialog's lost task is not posted.
 138. The branch tick (M274, `docs/design/exit-free-loops.md`). What is left:
     - It ran on the Xeon 6975P-C only. The other Intel event (`0x01c4`, Skylake to Comet Lake)
       and hybrid CPUs were not measured. AMD is refused, because its exact count needs root.
@@ -4984,9 +4988,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       nodes, several regions, epoch leases, and a `--max-offset` other than 500 ms were not
       tried.
 198. What the example `gitea` left (M389, tentative number):
-    - Neither candidate is reported upstream. Finding 2's symptom is #31834, closed as a power
-      outage's damage; a report would name `initRepoCommit`, Git's default `core.fsync`, and the
-      contrast with `core.fsync=committed`.
+    - Both candidates are reported upstream (2026-11-29): the power cut after a repository is
+      created as go-gitea/gitea#40575, and the stopwatch's negative time as #40576. Finding 2's
+      symptom is #31834, closed as a power outage's damage.
     - The runs used the walker before M390, which wrote no console record at an acknowledged
       write. M390's `walk.write_acked` and its reactions inside a step did not run on Gitea.
     - The walk takes ids only from a JSON field named `id`. Gitea answers its fetch forms with
@@ -5136,7 +5140,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       check names in other words.
     - The walk records no keystrokes, so a fill shows the field before and after, not the typing.
     - The copy of full-size frames has no test in hydo-control's tests; only the hvx runs ran it.
-    - The Gitea candidate is reported as go-gitea/gitea#40575 (open item 198 says not posted).
+    - Gitea's two candidates are reported as go-gitea/gitea#40575 and #40576 (open item 198).
 
 ## Milestone index
 

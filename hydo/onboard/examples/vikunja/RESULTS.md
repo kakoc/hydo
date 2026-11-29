@@ -200,6 +200,8 @@ tasks`, `tasks disappeared`, `data lost`, `data loss`, `unclean shutdown`, `corr
 crash`, `busy_timeout`, `database is locked`. None names it. Pull request 2336 restored the busy
 timeout, and issue 2379 is about locks under concurrent writes.
 
+**Reported** as go-vikunja/vikunja#4502 (2026-11-29).
+
 ## Finding 2 (new candidate, small): a task of the quick action bar that the server refuses is lost and throws
 
 **What a user meets.** The user opens the quick action bar (the search button, or Ctrl+K), picks

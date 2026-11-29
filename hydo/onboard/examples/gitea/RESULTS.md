@@ -10,11 +10,13 @@ pages" is the how-to. The earlier apps explored this way are Memos
 
 - **Finding 1, new, a clock effect.** A timer of an issue that runs while the server's wall clock
   goes back records a negative time when it stops. Found blind on KVM and on hvx; the regression
-  is `timer-after-a-step-back-records-a-negative-time.schedule`. Not posted.
+  is `timer-after-a-step-back-records-a-negative-time.schedule`. Reported as go-gitea/gitea#40576
+  (2026-11-29).
 - **Finding 2, new.** A power cut within about half a minute after a repository is created with a
   README leaves its branch broken, while Gitea's database says it is not empty. Found by directed
   power cuts; the regression is `power-cut-after-a-new-repository-breaks-its-branch.schedule`. The
-  symptom is that of #31834, which was closed as a power outage's damage. Not posted.
+  symptom is that of #31834, which was closed as a power outage's damage. Reported as
+  go-gitea/gitea#40575 (2026-11-29).
 - **What held.** Every issue, comment, close, and reopen that Gitea answered as saved stayed
   saved. Gitea's counts matched its rows, and the search found every issue. That held in 200
   schedules of kills, pauses, network faults, clock steps, and power cuts.
