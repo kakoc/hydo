@@ -99,6 +99,9 @@ struct Cx {
     /// the x86_64 images hvx boots.
     kvm: bool,
     known: Option<Known>,
+    /// `--known-findings FILE` (Milestone 400): the findings whose failures are neither re-run
+    /// nor shrunk.
+    known_findings: Option<hydo_manifest::known_findings::KnownFindings>,
     /// The explorer's command line (the results' configuration).
     argv: Vec<String>,
     /// events.jsonl (opened when the run starts).
@@ -369,12 +372,21 @@ fn setup(a: Args, env: &Env) -> Cx {
         hvm_kernel: a.hvm_kernel.as_ref().map(PathBuf::from),
         kvm,
         known: Some(known),
+        known_findings: None,
         argv: Vec::new(),
         ev: Events::none(),
         steer: None,
         a,
     };
     let a = cx.a.clone();
+    // Milestone 400: the known findings, read before any VM
+    if let Some(f) = &a.known_findings {
+        let text = std::fs::read_to_string(f)
+            .unwrap_or_else(|e| die(&format!("hydo explore: --known-findings {f}: {e}")));
+        let kf = hydo_manifest::known_findings::parse(&text, f)
+            .unwrap_or_else(|e| die(&format!("hydo explore: --known-findings: {}", e.message)));
+        cx.known_findings = Some(kf);
+    }
     // the scripted engine of the tests opens no image (`hydo explore --configs`' tests give it
     // stand-in arm64 images)
     if cx.arm() && cx.env.config.pool.scripted_engine.is_none() {
@@ -495,7 +507,7 @@ fn setup(a: Args, env: &Env) -> Cx {
             cx.build.join(&a.image)
         };
         // Milestone 238: the version names as the image was built (its parameter values)
-        let sp = if a.manifest.is_none() {
+        let mut sp = if a.manifest.is_none() {
             let params = hydo_engine::image::embedded_file(&img, "etc/hydo/params")
                 .map(|t| hydo_manifest::parse_params_file(&t))
                 .unwrap_or_default();
@@ -503,6 +515,10 @@ fn setup(a: Args, env: &Env) -> Cx {
         } else {
             sp
         };
+        // Milestone 400: the kinds `--without` leaves out, refused when faults: has none of them
+        if let Err(lines) = sp.leave_out(&a.without) {
+            die(&lines.join("\n"));
+        }
         if cx.env.config.pool.scripted_engine.is_none() {
             agent_space(&img, a.schedule.as_deref());
         }
@@ -521,6 +537,9 @@ fn setup(a: Args, env: &Env) -> Cx {
             }
         );
         sp.apply(&mut cx.ex);
+    }
+    if !a.without.is_empty() && cx.ex.space.is_none() {
+        die("hydo explore: --without: the exploration has no project's fault space (no manifest), so there is no faults: list to leave a kind out of");
     }
     let m = cx.ex.space.as_ref().map(|s| s.m.clone());
     let guest = m
@@ -2965,7 +2984,7 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
         .map(|(i, (t, _))| (t.clone(), i))
         .collect();
     let mut slot: Vec<Option<(String, Res)>> = vec![None; items.len()];
-    let mut fails: Vec<(Rec, Run)> = Vec::new();
+    let mut fails: Vec<(Rec, Run, Option<hydo_results::KnownFinding>)> = Vec::new();
     // the (class, signature) keys seen, each with the fault kinds of the failures chosen to shrink
     let mut reps: Vec<((String, String), Vec<String>)> = Vec::new();
     let mut t_sweep = 0.0;
@@ -3026,7 +3045,13 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                     nrefused += 1;
                 }
                 cx.ev.write(&run);
-                if verdict_kind(&v) != "ok" && !refused {
+                // Milestone 400: a failure of a known finding is counted, not re-run or shrunk
+                let known = (verdict_kind(&v) != "ok" && !refused)
+                    .then(|| cx.known_of(&run))
+                    .flatten();
+                if let Some(k) = known {
+                    fails.push((rec, run, Some(k)));
+                } else if verdict_kind(&v) != "ok" && !refused {
                     let ritems: Vec<(String, String)> = (0..nrep)
                         .map(|k| {
                             let tag = if k == 0 {
@@ -3084,7 +3109,7 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                             });
                         }
                     }
-                    fails.push((rec, run));
+                    fails.push((rec, run, None));
                 }
                 next += 1;
             }
@@ -3152,10 +3177,10 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                 // damage is not shrunk without --shrink-detected-damage
                 let damaged: Vec<i64> = fails
                     .iter()
-                    .filter(|(rec, _)| {
+                    .filter(|(rec, _, _)| {
                         report::detected_damage(&py_str(&rec["verdict"]), &py_str(&rec["class"]))
                     })
-                    .filter_map(|(rec, _)| rec["seed"].as_i64())
+                    .filter_map(|(rec, _, _)| rec["seed"].as_i64())
                     .collect();
                 for x in errlog::to_shrink(&agg)
                     .into_iter()
@@ -3396,15 +3421,18 @@ impl Cx {
     /// The failures in seed order, each with its re-runs (written to the event stream).
     fn failures_of(
         &self,
-        fails: &[(Rec, Run)],
+        fails: &[(Rec, Run, Option<hydo_results::KnownFinding>)],
         rep: &HashMap<String, Res>,
         nrep: i64,
     ) -> Vec<Failure> {
         let mut failures = Vec::new();
-        for (f, run) in fails {
+        for (f, run, known) in fails {
             let sd = f["seed"].as_i64().unwrap_or(0);
             let mut reproductions = Vec::new();
             let mut ok = true;
+            // Milestone 400: a known finding is not re-run (as with `--repro 0`, nothing
+            // contradicts its run)
+            let nrep = if known.is_some() { 0 } else { nrep };
             for k in 0..nrep {
                 let tag = if k == 0 {
                     format!("repro-{sd}")
@@ -3432,9 +3460,21 @@ impl Cx {
                 run: run.clone(),
                 shrink_state: None,
                 repro_command: None,
+                known: known.clone(),
             });
         }
         failures
+    }
+
+    /// The known finding a failing first run is (Milestone 400): its finding key (the key of
+    /// `hydo ci`, [`crate::findkey::of_verdict`]) in the file of `--known-findings`.
+    fn known_of(&self, run: &Run) -> Option<hydo_results::KnownFinding> {
+        let kf = self.known_findings.as_ref()?;
+        let (_, _, key) = crate::findkey::of_verdict(&run.verdict.text, &run.findings)?;
+        kf.get(&key).map(|a| hydo_results::KnownFinding {
+            key,
+            reason: a.reason.clone(),
+        })
     }
 
     /// Write exploration.json, stats.json and report.md, each replaced at once (Milestone 387:
@@ -3483,6 +3523,10 @@ impl Cx {
             total_wall_s: Some(round1(total)),
             failures: failures.len() as u64,
             reproduced: Some(failures.iter().filter(|f| f.reproduced).count() as u64),
+            known: {
+                let n = failures.iter().filter(|f| f.known.is_some()).count() as u64;
+                (n > 0).then_some(n)
+            },
             repro_runs: (d.nrep != 1).then_some(d.nrep as u64),
             quiet_wait_s: {
                 let qw = pool::quiet_waited();

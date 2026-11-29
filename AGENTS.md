@@ -2708,6 +2708,28 @@ first report after 1.1 minutes and their final report after 2.1 minutes. Nothing
 moved. The reference is `hydo guide workflow`, "The report comes before the shrinks"; the
 details are in `docs/HISTORY.md` Milestone 387 (open item 195).
 
+**An exploration without a fault kind or a known finding (M400, tentative number).** Eight
+onboardings kept copies of their manifest for this, and their shrinks spent hours on known causes.
+Each part is its own commit; nothing recorded moved:
+- `hydo explore --without <kind>[,<kind>...]` draws no fault of those kinds of `faults:`, and the
+  shrinker never adds one. The first line names what it left out, and a kind that `faults:` does
+  not allow is refused with one line and the exit status 5.
+- `hydo explore --known-findings hydo/known-findings.yaml` counts a failure whose finding key the
+  file names as known, and neither re-runs nor shrinks it (results additions `Failure.known`,
+  `Summary.known`, the shrink state `known`). The reports list such failures apart from the
+  problems. The key moved into `hydo_explore::findkey`.
+- An item of `faults:` may name a build parameter, read as a list of kinds (one, several or none),
+  and a check's claim whose parameter is empty is left out. `hydo explore` reads `faults:` and the
+  claims with the image's parameter values, as it reads `guest:`.
+
+On the scripted engine the VictoriaMetrics manifest with `--without corrupt` gave the exploration
+of its copy `explore-nocorrupt.yaml` file for file. With the costliest shrink's finding known, the
+stack's process exploration ran 63 shrink runs instead of 84, and Garnet's manifest 61 instead of
+73. RocketMQ's manifest with `after_ack: "{{afterack}}"` reads with the claims of its copy
+`hydo-offsets.yaml`. The references are the section "Leave a kind out of one exploration" of
+`hydo guide faults` and the section "Leave known findings and fault kinds out" of `hydo guide
+workflow`. The details are in `docs/HISTORY.md` Milestone 400.
+
 **The fixes of the 0.4.0 trial (M301, tentative number).** What hydo tells a user is true again
 where M297's trial found it false (`docs/design/0.4.0-user-trial.md`, "After the fixes of M301"):
 
@@ -3652,11 +3674,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       - A panic inside a macro-generated implementation is placed at the macro's call.
 140. The SurrealDB example (M277). What is left:
     - The SurrealKV candidate is reported as surrealdb/surrealkv#536 (2026-11-17).
-    - An exploration cannot leave out one fault kind, and `hydo explore` reads `faults:` without
-      the build's parameters. The example explores without clock steps through a copy of
-      `hydo.yaml` (`explore-noclock.yaml`).
-    - No way to keep a known bug out of a blind exploration: half of the drawn clock steps go
-      back, and each reached a known finding. The example turns the changefeeds off instead.
+    - Since M400 `hydo explore --without clock` leaves clock steps out, `faults:` may name a
+      build parameter, and `--known-findings` keeps a known finding from being re-run or shrunk.
+      The example did not run again with them, and it still turns the changefeeds off for clock
+      steps (`feeds=no`).
     - The explorer shrank every error of detected corruption. On hvx seed 3's shrink then wrote
       nothing for 25 minutes, and the exploration was stopped before its report. Since M339 such
       an error and its error kinds are shrunk only with `--shrink-detected-damage`; no hvx
@@ -3672,8 +3693,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A restarted service's earlier log (`<svc>.log.old`) is not copied into the run directory.
     - `guest.cpu` cannot be a parameter: `{{cpu}}` passes `hydo build --check`, and the
       explorer's corpus test refuses it. The example is for x86_64 only.
-    - An exploration cannot leave a fault kind out. The takeover search used a copy of the
-      manifest with `faults: [kill, pause, network, oneway]`.
+    - The takeover search used a copy of the manifest with `faults: [kill, pause, network,
+      oneway]`. Since M400 `hydo explore --without cut,clock,disk` draws the same schedules; it
+      did not run on the example.
     - The experimental AOF (`--aof`), cluster mode, and `REPLTAKEOVER` together with clock
       steps or power cuts did not run. The Mac engine and KVM did not run the example.
     - The example is not in `hydo/onboard/recorded.json`.
@@ -4005,7 +4027,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       writes 6 samples per write. Nothing warns while a run's history records are cut off.
     - The explorer shrank every error of detected corruption; the second exploration left `G=`
       out through `explore-nocorrupt.yaml`. Since M339 it shrinks them only with
-      `--shrink-detected-damage`. The swarm exploration ran without shrinks.
+      `--shrink-detected-damage`. The swarm exploration ran without shrinks. Since M400
+      `--without corrupt` on `hydo.yaml` gives the copy's exploration file for file on the
+      scripted engine, so the copy can go when the corpus golden is recorded again.
     - The last `T=` of a schedule wins (open item 65), so no schedule steps the clock back and
       forward again. That the deleted month stays deleted is read from the code and the files.
     - Since M382 the clock audit names all three places among 73 functions. The flush
@@ -4282,7 +4306,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       minutes stay below both limits.
     - A check cannot tell which faults its run had. A power loss of the server alone (`L=`) may
       lose what the WAL had not synced, a kill may not. So the rules take the build parameter
-      `powerloss`, and the explorations with `--storage-faults` use an image of their own.
+      `powerloss`, and the explorations with `--storage-faults` use an image of their own. Since
+      M400 `faults:` may name a build parameter too, so one manifest can give that image its
+      kinds; the example did not change.
     - On hvx one explorer worker with a guest of 2,048 MiB held about 5 GB of the host, and the
       explorer's warning estimated 10 GB. Beside another onboarding the host's out-of-memory
       killer ended an engine of the first exploration, so the rest ran with one worker.
@@ -4520,18 +4546,19 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - hvx keeps 64 KiB of the guest's console per boot. Since M368 a run that fills it warns,
       and a messages claim that the missing records break is an ERROR that names the cut. The
       limit itself is the kernel module's and stays; the Pulsar example did not run again.
-    - `hydo explore` reads a check's claims without the build's parameters, so a claim cannot be
-      a parameter (as open item 140 for `faults:`). `kill-workload/<name>` finds no process of
-      a composed workload's commands.
+    - Since M400 `hydo explore` reads a check's claims with the image's parameter values, and an
+      empty value leaves the claim out; the example still writes `after_ack: allowed`.
+      `kill-workload/<name>` finds no process of a composed workload's commands.
     - A process had one operation in flight. Since M368 a token `<process>#<op>` gives each
       operation its own completion; the claims still judge the acknowledgement inside a
       transaction as a plain acknowledgement. The idea
       "Transactions across messages" of `docs/USE-CASES.md` would judge a transaction whole.
     - `hydo rules scan --kind writes` lists the 256 routes of the administrator's API. It lists
       none of the binary protocol's operations: produce, acknowledge, and transactions.
-    - The explorations cannot leave clock steps out without a copy of the manifest. Every step
-      back near an open transaction fails with finding 2, and the shrinker spent 27 runs on the
-      first such failure. For the same reason the configs exploration was stopped after its
+    - Every step back near an open transaction fails with finding 2, and the shrinker spent 27
+      runs on the first such failure. Since M400 `--without clock` leaves the steps out and
+      `--known-findings` leaves the finding unshrunk; no exploration of the example ran with
+      them. For the same reason the configs exploration was stopped after its
       first combination. `journalSyncData=false` ran in directed runs only, and the ack quorums
       1 and 3 did not run.
     - `journalSyncData=false` lost nothing in three power cuts, also 5 ms after an acknowledged
@@ -4761,8 +4788,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Since M374 the order of a run's end is in `hydo guide messages` and MANIFEST.md, and a
       messages check without `final:` takes another check's drain; the example keeps its
       placeholders `final: "true"`.
-    - An exploration cannot leave out one fault kind (as open items 140 and 141), and two images
-      of one folder need `--image` on every run (as open item 188).
+    - Two images of one folder need `--image` on every run (as open item 188). Since M400
+      `--without <kind>` leaves a fault kind out; the example did not run with it.
     - Since M382 the clock audit reads Erlang and Ra in `deps/ra`. It names finding 3's
       `retry_reconcile_delay` second of 32 functions and `park_action` sixth, through Ra's
       command timestamp.
@@ -4782,7 +4809,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       kill of the replica before the failover is needed was not separated.
     - A run took 200 to 350 s on GitHub's KVM runners and 50 to 60 s on hvx. A shrink of a
       power cut on the default device took 81 runs, so the first exploration was stopped.
-    - Open items 140 and 141 say it too: no exploration leaves out one fault kind.
+    - Since M400 `--without <kind>` leaves a fault kind out and `--known-findings` keeps a
+      known finding from its shrinks; no exploration of the example ran with them.
     - The example names every earlier node in each node's `depends_on`, because the explorer
       seemed to draw no link fault between the imported nodes. M374 found that an import whose
       services name no `depends_on` gets every pair already; a node pair loses its link once any
@@ -4896,8 +4924,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       signature `ERROR worker: ''`; only its `explore.txt` names the cause. Why the boot loops
       there was not looked at.
     - `L=` takes no group selector, so one broker's power loss names a broker, not the master.
-    - A claim cannot be a build parameter (as open items 140 and 181), so `after_ack` lives in a
-      second manifest with an inline regression.
+    - `after_ack` lives in a second manifest with an inline regression. Since M400 a claim may
+      be a build parameter (`after_ack: "{{afterack}}"`). Such a manifest built with
+      `afterack=no-redelivery` reads with the claims of `hydo-offsets.yaml`. The example kept
+      the copy, because the corpus golden pins its inputs.
     - `hydo build --check` passed a data disk and storage file systems over 4,096 MiB, which the
       build then refused.
     - The import moved every address of the Compose file by one (as open item 188) and gave each
@@ -6482,6 +6512,12 @@ build machine, before 2026-10-13.
   line. Both releases were built twice to the same bytes, and the Mac one is signed and notarized.
   They were verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for
   byte. Open item 105 is empty
+- M400 (tentative number): an exploration without a fault kind or a known finding. `hydo explore
+  --without <kind>` draws none of a kind and the shrinker never adds one. `--known-findings FILE`
+  counts the failures of known keys and neither re-runs nor shrinks them. `faults:` and a check's
+  claims take build parameters, which `hydo explore` reads with the image's values. On the
+  scripted engine `--without corrupt` gave VictoriaMetrics's manifest copy file for file. A known
+  finding saved 21 of 84 shrink runs. Nothing recorded moved
 
 ## Where to look
 

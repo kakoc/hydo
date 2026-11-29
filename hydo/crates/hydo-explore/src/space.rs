@@ -125,6 +125,10 @@ pub struct Space {
     /// The services with `clock: own` (Milestones 372 and 375), in the manifest's order: the
     /// targets of `--service-clocks`'s `T=<svc>@<at>:<change>`.
     pub clock_svcs: Vec<String>,
+    /// The fault kinds `hydo explore --without` leaves out (Milestone 400), in the order given:
+    /// they are gone from [`Space::faults`] too, and [`Space::restrict`] drops what only this
+    /// list can say (the storage kinds of a manifest without `faults:`, `H=` of `protocol`).
+    pub without: Vec<String>,
 }
 
 /// `{{name}}` in the version names replaced by the image's parameter values (`params`), else by
@@ -187,6 +191,24 @@ fn pstr(v: &Value) -> String {
         Value::Bool(b) => if *b { "True" } else { "False" }.into(),
         Value::Number(_) => crate::py::py_str(v),
         _ => str_of(v),
+    }
+}
+
+/// A fault kind of `faults:` in words, for the first line of an exploration.
+pub fn kind_words(k: &str) -> &'static str {
+    match k {
+        "kill" => "crashes",
+        "network" => "network faults",
+        "cut" => "power cuts",
+        "disk" => "disk faults",
+        "pause" => "pauses",
+        "clock" => "clock jumps",
+        "oneway" => "one-way network faults",
+        "freeze" => "freezes at a packet",
+        "protocol" => "faults of the outside services",
+        "corrupt" => "corrupted files",
+        "powerloss" => "one service's power losses",
+        _ => "",
     }
 }
 
@@ -345,6 +367,7 @@ impl Space {
             .collect();
         let versions = resolve_versions(&versions_raw, &m, &[]);
         Ok(Space {
+            without: Vec::new(),
             clock_svcs,
             versions,
             versions_raw,
@@ -406,9 +429,67 @@ impl Space {
         self.faults.iter().any(|f| f == k)
     }
 
+    /// Whether the project's `faults:` lets the explorer draw kind `k` at all (Milestone 400):
+    /// the storage kinds also without a `faults:` list, `protocol` where the project has fakes,
+    /// proxies or emulators to fault.
+    pub fn kind_allowed(&self, k: &str) -> bool {
+        match k {
+            "corrupt" => self.storage_fault_allowed(k) && !self.storage_svcs.is_empty(),
+            "powerloss" => self.storage_fault_allowed(k) && !self.own_fs_svcs.is_empty(),
+            "protocol" => !self.pf_targets.is_empty(),
+            _ => self.has_fault(k),
+        }
+    }
+
+    /// `hydo explore --without <kind>[,<kind>...]` (Milestone 400): the explorer draws no fault
+    /// of these kinds, and since every schedule it renders, a shrink candidate's too, goes
+    /// through [`Space::restrict`], the shrinker never puts one back. The schedules are those of
+    /// a copy of the manifest whose `faults:` leaves the kinds out. Err: one line per kind that
+    /// is unknown or that the project's `faults:` does not allow.
+    pub fn leave_out(&mut self, kinds: &[String]) -> Result<(), Vec<String>> {
+        let mut bad = Vec::new();
+        for k in kinds {
+            if !hydo_manifest::FAULT_KINDS.contains(&k.as_str()) {
+                bad.push(format!(
+                    "hydo explore: --without {k}: no such fault kind (the kinds: {})",
+                    hydo_manifest::FAULT_KINDS.join(", ")
+                ));
+            } else if !self.kind_allowed(k) {
+                bad.push(format!(
+                    "hydo explore: --without {k}: the project's faults: does not allow {k}, so \
+                     the explorer draws none; leave it out of --without (faults: {})",
+                    if self.faults.is_empty() {
+                        "none".to_string()
+                    } else {
+                        self.faults.join(", ")
+                    }
+                ));
+            }
+        }
+        if !bad.is_empty() {
+            return Err(bad);
+        }
+        for k in kinds {
+            if !self.without.contains(k) {
+                self.without.push(k.clone());
+            }
+        }
+        self.faults.retain(|f| !kinds.contains(f));
+        Ok(())
+    }
+
+    /// Whether `hydo explore --without` names kind `k`.
+    pub fn left_out(&self, k: &str) -> bool {
+        self.without.iter().any(|w| w == k)
+    }
+
     /// A storage fault kind (`corrupt`, `powerloss`) is drawn when the manifest's `faults:` lists
     /// it, or when the manifest has no `faults:` list (its `storage:` is then the opt-in).
+    /// Never when `--without` names it (Milestone 400).
     pub fn storage_fault_allowed(&self, k: &str) -> bool {
+        if self.left_out(k) {
+            return false;
+        }
         match self.m.get("faults") {
             Some(v) if truthy(v) => self.has_fault(k),
             _ => true,
@@ -473,18 +554,7 @@ impl Space {
             );
         }
         let (new_faults, strategy) = (o.new_faults, o.strategy.as_str());
-        let words = |k: &str| -> &'static str {
-            match k {
-                "kill" => "crashes",
-                "network" => "network faults",
-                "cut" => "power cuts",
-                "disk" => "disk faults",
-                "pause" => "pauses",
-                "clock" => "clock jumps",
-                "oneway" => "one-way network faults",
-                _ => "",
-            }
-        };
+        let words = kind_words;
         let all = new_faults || matches!(strategy, "swarm-pos" | "process");
         let mut on: Vec<String> = Vec::new();
         let mut more: Vec<&str> = Vec::new();
@@ -593,6 +663,15 @@ impl Space {
         for (opt, w) in ask {
             s.push_str(&format!(" {opt} adds {w}."));
         }
+        // Milestone 400: what `--without` left out
+        if !self.without.is_empty() {
+            let gone: Vec<String> = self.without.iter().map(|k| kind_words(k).into()).collect();
+            s.push_str(&format!(
+                " It leaves out {} (--without {}).",
+                list(&gone),
+                self.without.join(",")
+            ));
+        }
         s
     }
 
@@ -606,6 +685,9 @@ impl Space {
         d.insert("network".into(), json!(net));
         d.insert("steps".into(), json!(self.steps));
         d.insert("faults".into(), json!(self.faults));
+        if !self.without.is_empty() {
+            d.insert("without".into(), json!(self.without));
+        }
         let mut k = Map::new();
         for (t, s, v) in &self.knobs {
             k.insert(t.clone(), json!({"safe": s, "relaxed": v}));
@@ -733,7 +815,9 @@ impl Space {
         }
         // a pause of the workload's own tree (`--pause-workload`, Milestone 216) is no fault
         // kind of `faults:`: the option asks for it, as `--timing` asks for tick jitter
-        let wp = matches!(&s.p, Some(Pause::Timed(t, ..)) if is_workload(t));
+        // (Milestone 400: `--without pause` leaves it out too)
+        let wp =
+            matches!(&s.p, Some(Pause::Timed(t, ..)) if is_workload(t)) && !self.left_out("pause");
         if !self.has_fault("pause") && !wp {
             s.p = None;
         }
@@ -767,6 +851,10 @@ impl Space {
         }
         if !s.h.is_empty() {
             s.h.retain(|h| self.pf_targets.iter().any(|t| t.name == h.target));
+        }
+        // Milestone 400: `--without protocol`
+        if self.left_out("protocol") {
+            s.h.clear();
         }
         if s.k
             .as_ref()

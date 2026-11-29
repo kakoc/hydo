@@ -2574,6 +2574,15 @@
             "null"
           ],
           "format": "double"
+        },
+        "known": {
+          "description": "The failures that are known findings (added in Milestone 400, `hydo explore\n--known-findings`): counted in `failures`, never re-run or shrunk. Absent: none.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
         }
       },
       "required": [
@@ -3006,12 +3015,41 @@
             "string",
             "null"
           ]
+        },
+        "known": {
+          "description": "The known finding this failure is (added in Milestone 400): its finding key is in the\nfile of `hydo explore --known-findings`, so the explorer neither re-ran nor shrank it,\nand its shrink state is `known`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnownFinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "signature",
         "reproduced",
         "run"
+      ]
+    },
+    "KnownFinding": {
+      "description": "A failure's entry of the known findings (`hydo/known-findings.yaml`, added in Milestone 400).",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The finding key, `f1:<kind>:<10 hex>`.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why it is expected, as the file says.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "reason"
       ]
     },
     "Shrink": {

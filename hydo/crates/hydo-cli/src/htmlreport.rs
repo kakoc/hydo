@@ -2538,6 +2538,9 @@ pub struct ExStory<'a> {
     new_kinds: Vec<&'a hydo_results::ErrorKind>,
     /// The runs of the event stream by tag.
     pub(crate) by_tag: BTreeMap<String, &'a Run>,
+    /// The known findings of `hydo explore --known-findings` (Milestone 400), each with its
+    /// failing runs: no problem of [`ExStory::items`], since none was re-run or shrunk.
+    pub known: Vec<(&'a hydo_results::KnownFinding, Vec<&'a Failure>)>,
 }
 
 /// "What held" in numbers.
@@ -2619,7 +2622,16 @@ pub fn exploration_story<'a>(
         .unwrap_or_default();
     // failures grouped by class and signature, in the order of their first seed
     let mut groups: Vec<((String, String), Vec<&Failure>)> = Vec::new();
+    // Milestone 400: a known finding's failures are listed apart, as known
+    let mut known: Vec<(&hydo_results::KnownFinding, Vec<&Failure>)> = Vec::new();
     for f in &doc.failures {
+        if let Some(kf) = &f.known {
+            match known.iter_mut().find(|(x, _)| x.key == kf.key) {
+                Some((_, v)) => v.push(f),
+                None => known.push((kf, vec![f])),
+            }
+            continue;
+        }
         let k = (
             advice::shrink_group(&class_of(f)).to_string(),
             f.signature.clone(),
@@ -2754,6 +2766,9 @@ pub fn exploration_story<'a>(
         "your system".to_string()
     };
     let title = match n_problems {
+        0 if !known.is_empty() => {
+            format!("hydo found only known findings in {total} runs of {setup}")
+        }
         0 => format!("hydo found no problem in {total} runs of {setup}"),
         1 => format!("hydo found 1 problem in {setup}"),
         n => format!("hydo found {n} problems in {setup}"),
@@ -3034,8 +3049,31 @@ pub fn exploration_story<'a>(
         problem_of,
         new_kinds,
         by_tag,
+        known,
     }
 }
+
+/// Milestone 400: the known findings of an exploration in words, one line each: its key, its
+/// signature, its runs and why it is known.
+pub fn known_lines(st: &ExStory) -> Vec<String> {
+    st.known
+        .iter()
+        .map(|(k, fs)| {
+            format!(
+                "{} ({} run{}): {}. Why it is known: {}",
+                k.key,
+                fs.len(),
+                if fs.len() == 1 { "" } else { "s" },
+                fs[0].signature,
+                k.reason
+            )
+        })
+        .collect()
+}
+
+/// The sentence before [`known_lines`].
+pub const KNOWN_HEAD: &str =
+    "Known findings, not re-run or shrunk (the file of --known-findings names them):";
 
 fn exploration_page(
     dir: &Path,
@@ -3067,6 +3105,18 @@ fn exploration_page(
     }
     for (n, it) in st.items.iter().enumerate() {
         body.push_str(&item_card(n + 1, it, it.runs, "", Some(it.link.clone())));
+    }
+    // Milestone 400: the known findings, apart from the problems
+    if !st.known.is_empty() {
+        body.push_str(&h2("known", "Known findings, not shrunk"));
+        body.push_str(&format!(
+            "<div class=\"card\"><p>{}</p>\n<ul>\n{}</ul></div>\n",
+            esc(KNOWN_HEAD),
+            known_lines(&st)
+                .iter()
+                .map(|l| format!("<li>{}</li>\n", esc(l)))
+                .collect::<String>()
+        ));
     }
     // what held
     body.push_str(&h2("held", "What held"));

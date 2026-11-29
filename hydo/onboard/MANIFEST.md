@@ -212,6 +212,9 @@ params:                        # build parameters: {{name}} in any string value 
                                #   buggy and a fixed release). Values are strings; a {{name}}
                                #   that is not declared, or a --set of an undeclared name, is an
                                #   error. The values are recorded in the image as /etc/hydo/params.
+                               #   hydo explore reads guest:, faults: and the checks' claims:
+                               #   with them; a claim whose {{name}} is empty is left out, so
+                               #   `after_ack: "{{afterack}}"` with afterack= claims nothing.
 
 configs:                       # settings that `hydo explore --configs` explores (Milestone 299; see
   version:                     #   "Settings to explore"): a parameter of params:, the values to
@@ -327,7 +330,10 @@ checks:                        # ready-made checkers for recorded histories (see
 
 faults: [kill, pause, network, oneway, cut, clock, disk]   # which kinds make sense here (also
                                # freeze, protocol, corrupt, powerloss; see their sections);
-                               # network/oneway also pull iproute2 into the image
+                               # network/oneway also pull iproute2 into the image. An item may
+                               # be a {{param}}: its value is a list of kinds split at commas and
+                               # blanks, one, several or none. `hydo explore --without KIND`
+                               # leaves kinds out of one exploration (Milestone 400).
 
 errors: true                   # error logs as findings (see "Error logs as findings" below): scan
                                #   every service's log; or a mapping: level: error|warning,

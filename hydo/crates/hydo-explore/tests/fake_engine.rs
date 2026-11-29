@@ -333,6 +333,12 @@ fn scenario(name: &str, args: &[&str]) {
     if name == SHRINK_STOP_SCENARIO {
         return shrink_stop_scenario();
     }
+    if name == WITHOUT_SCENARIO {
+        return without_scenario();
+    }
+    if name == KNOWN_SCENARIO {
+        return known_scenario();
+    }
     let dir = scratch(name);
     let out = dir.join("out");
     let mut cmd = match std::env::var("HYDO_FAKE_EXPLORER") {
@@ -707,6 +713,11 @@ const SCENARIOS: &[(&str, &[&str])] = &[
     (SHRINK_LATER_SCENARIO, &[]),
     // no golden: shrink_stop_scenario() stops an exploration after its first report
     (SHRINK_STOP_SCENARIO, &[]),
+    // no golden: without_scenario() compares `--without corrupt` with the manifest's copy
+    // without `corrupt` (Milestone 400)
+    (WITHOUT_SCENARIO, &[]),
+    // no golden: known_scenario() leaves a known finding unshrunk (Milestone 400)
+    (KNOWN_SCENARIO, &[]),
 ];
 
 const GUARD_SCENARIO: &str = "guard_shrinks_keep_the_cause";
@@ -833,6 +844,199 @@ const REPEATS_SCENARIO: &str = "repeats_take_the_earlier_result";
 const RESTART_SCENARIO: &str = "restart_errors_are_shrunk";
 const SHRINK_LATER_SCENARIO: &str = "shrink_later_equals_shrinking_as_it_goes";
 const SHRINK_STOP_SCENARIO: &str = "a_stopped_exploration_keeps_its_report";
+const WITHOUT_SCENARIO: &str = "without_equals_the_manifest_copy";
+const KNOWN_SCENARIO: &str = "known_findings_are_neither_rerun_nor_shrunk";
+
+/// Milestone 400: an exploration with `--known-findings` counts the failures of a finding that
+/// `hydo/known-findings.yaml` names, and neither re-runs nor shrinks them. The stack's process
+/// exploration finds several problems; the one whose shrink took the most runs is made known.
+/// Then it has no re-run and no shrink, every other problem keeps its shrink and minimal
+/// schedule, the report lists it as known, and the shrink runs it took are gone.
+fn known_scenario() {
+    let dir = scratch(KNOWN_SCENARIO);
+    let garnet = "hydo/onboard/examples/garnet/hydo/hydo.yaml";
+    for (case, man) in [("stack", None), ("garnet", Some(garnet))] {
+        known_case(&dir, case, man);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// One exploration with and without its most costly shrink's finding known.
+fn known_case(dir: &Path, case: &str, manifest: Option<&str>) {
+    let mut args: Vec<&str> = vec![
+        "--seeds",
+        "1-40",
+        "--strategy",
+        "process",
+        "--new-faults",
+        "--more-faults",
+    ];
+    if let Some(m) = manifest {
+        args.extend(["--manifest", m]);
+    }
+    let explore = |name: &str, extra: &[&str]| -> PathBuf {
+        let out = dir.join(format!("{case}-{name}"));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hydo-explore"));
+        c.args(&args)
+            .args(extra)
+            .args(IMAGE)
+            .args(["--workers", "3", "--out"])
+            .arg(&out);
+        run(&mut c, dir, &out);
+        out
+    };
+    let doc = |out: &Path| -> hydo_results::Exploration {
+        serde_json::from_str(&std::fs::read_to_string(out.join("exploration.json")).unwrap())
+            .unwrap()
+    };
+    // the runs of each role in the event stream
+    let roles = |out: &Path| -> std::collections::BTreeMap<String, usize> {
+        let mut m = std::collections::BTreeMap::new();
+        for l in std::fs::read_to_string(out.join("events.jsonl"))
+            .unwrap()
+            .lines()
+        {
+            let v: serde_json::Value = serde_json::from_str(l).unwrap();
+            if v["type"] == "run" {
+                *m.entry(v["role"].as_str().unwrap_or("first").to_string())
+                    .or_default() += 1;
+            }
+        }
+        m
+    };
+    let before = explore("before", &[]);
+    let d0 = doc(&before);
+    // the problem whose shrink took the most candidate runs
+    let sh = d0
+        .shrinks
+        .iter()
+        .max_by_key(|s| s.tries)
+        .expect("the scenario shrinks");
+    let f0 = d0
+        .failures
+        .iter()
+        .find(|f| f.signature == sh.signature)
+        .expect("the shrunk failure");
+    let (_, _, key) =
+        hydo_explore::findkey::of_verdict(&f0.run.verdict.text, &f0.run.findings).unwrap();
+    let kf = dir.join(format!("{case}-known-findings.yaml"));
+    std::fs::write(
+        &kf,
+        format!("format: 1\naccepted:\n  - key: {key}\n    reason: \"the scenario's known bug\"\n"),
+    )
+    .unwrap();
+    let after = explore("after", &["--known-findings", kf.to_str().unwrap()]);
+    let d1 = doc(&after);
+    assert_eq!(
+        d0.failures.len(),
+        d1.failures.len(),
+        "every failure is counted"
+    );
+    let mine: Vec<&hydo_results::Failure> = d1
+        .failures
+        .iter()
+        .filter(|f| f.known.as_ref().is_some_and(|k| k.key == key))
+        .collect();
+    let n_known = mine.len();
+    assert!(n_known > 0);
+    assert_eq!(d1.summary.known, Some(n_known as u64));
+    for f in &mine {
+        assert_eq!(f.shrink_state.as_deref(), Some("known"), "{}", f.signature);
+        assert!(f.reproductions.is_empty());
+        assert!(f.repro_command.is_some());
+        assert_eq!(f.known.as_ref().unwrap().reason, "the scenario's known bug");
+    }
+    assert!(
+        !d1.shrinks.iter().any(|s| s.signature == sh.signature),
+        "the known finding was shrunk"
+    );
+    // every other problem: its shrink as before
+    let others = |d: &hydo_results::Exploration| -> Vec<(String, String)> {
+        d.shrinks
+            .iter()
+            .filter(|s| s.signature != sh.signature)
+            .map(|s| (s.signature.clone(), s.minimal.clone()))
+            .collect()
+    };
+    assert_eq!(others(&d0), others(&d1));
+    let (r0, r1) = (roles(&before), roles(&after));
+    let less = |k: &str| r0.get(k).copied().unwrap_or(0) - r1.get(k).copied().unwrap_or(0);
+    assert_eq!(r0.get("first"), r1.get("first"), "the same first runs");
+    assert_eq!(less("rerun"), n_known, "{r0:?} {r1:?}");
+    assert!(less("shrink") > 0 && less("minimal") > 0, "{r0:?} {r1:?}");
+    let md = std::fs::read_to_string(after.join("report.md")).unwrap();
+    assert!(md.contains("## Known findings, not shrunk"), "{md}");
+    assert!(md.contains(&format!("### `{key}`")), "{md}");
+    println!(
+        "{KNOWN_SCENARIO} {case}: {key} ({}, its shrink tried {}): {n_known} failures known; runs before {r0:?}, after {r1:?}",
+        sh.signature, sh.tries
+    );
+}
+
+/// Milestone 400: the VictoriaMetrics example kept `explore-nocorrupt.yaml`, its manifest with
+/// `corrupt` left out of `faults:`, for explorations without corrupted files (open item 158).
+/// `hydo explore --without corrupt` on the manifest itself gives that copy's exploration, run for
+/// run, shrink for shrink, file for file; only the command line differs.
+fn without_scenario() {
+    let dir = scratch(WITHOUT_SCENARIO);
+    let vm = "hydo/onboard/examples/victoriametrics/hydo";
+    let explore = |name: &str, manifest: &str, extra: &[&str]| -> PathBuf {
+        let out = dir.join(name);
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hydo-explore"));
+        c.args([
+            "--seeds",
+            "1-40",
+            "--strategy",
+            "process",
+            "--storage-faults",
+            "--manifest",
+            &format!("{vm}/{manifest}"),
+        ])
+        .args(extra)
+        .args(IMAGE)
+        .args(["--workers", "3", "--out"])
+        .arg(&out);
+        run(&mut c, &dir, &out);
+        out
+    };
+    let with = explore("without", "hydo.yaml", &["--without", "corrupt"]);
+    let copy = explore("copy", "explore-nocorrupt.yaml", &[]);
+    let plain = explore("plain", "hydo.yaml", &[]);
+    let argv = regex::Regex::new(r#"\s*"--without",\s*"corrupt","#).unwrap();
+    for f in ["exploration.json", "events.jsonl", "report.md"] {
+        let clean = |out: &Path| {
+            let t = std::fs::read_to_string(out.join(f)).unwrap();
+            let t = argv.replace_all(&t, "").into_owned();
+            norm(
+                &t.replace(&out.display().to_string(), "<out>")
+                    .replace("explore-nocorrupt.yaml", "hydo.yaml"),
+            )
+        };
+        let (a, b) = (clean(&with), clean(&copy));
+        if a != b {
+            let (la, lb): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
+            let i = la
+                .iter()
+                .zip(&lb)
+                .position(|(x, y)| x != y)
+                .unwrap_or(la.len().min(lb.len()));
+            panic!(
+                "{f}: --without corrupt differs from the copy at line {}:\n  without: {}\n  copy:    {}",
+                i + 1,
+                la.get(i).unwrap_or(&"<end>"),
+                lb.get(i).unwrap_or(&"<end>")
+            );
+        }
+    }
+    // not vacuous: the manifest itself draws corrupted files with --storage-faults
+    let ev = |out: &Path| std::fs::read_to_string(out.join("events.jsonl")).unwrap();
+    assert!(!ev(&with).contains(" G="), "a G= with --without corrupt");
+    assert!(ev(&plain).contains(" G="), "the manifest drew no G=");
+    // the exploration's fault space names what it left out
+    let fs = std::fs::read_to_string(with.join("fault-space.json")).unwrap();
+    assert!(fs.contains(r#""without": ["corrupt"]"#), "{fs}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
 /// Milestone 339: an error of the system is shrunk like a violation, by its signature. On the
 /// RAUC example's manifest the scripted engine ends a run whose service was killed for 3 steps

@@ -2389,10 +2389,64 @@ pub fn apply_params(m: &mut Value, overrides: &[(String, String)]) -> R<Vec<(Str
     }
     let keys: Vec<String> = obj.keys().cloned().collect();
     for k in keys {
-        let v = sub(&obj[&k], &k, &vals)?;
+        let mut v = sub(&obj[&k], &k, &vals)?;
+        // Milestone 400: one manifest for several explorations
+        match k.as_str() {
+            "faults" => v = param_kinds(&obj[&k], v),
+            "checks" => drop_empty_claims(&obj[&k], &mut v),
+            _ => {}
+        }
         obj.insert(k, v);
     }
     Ok(vals)
+}
+
+/// Whether a value of the manifest as written names a parameter (`{{name}}`).
+fn names_param(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| s.contains("{{"))
+}
+
+/// `faults:` with its parameters applied (Milestone 400): an item that names a parameter is the
+/// parameter's value read as a list of kinds, split at commas and blanks, so a parameter may name
+/// one kind, several (`clock,corrupt`) or none (the empty value leaves the item out). Items
+/// written as kinds stay as they are.
+fn param_kinds(written: &Value, applied: Value) -> Value {
+    let (Value::Array(w), Value::Array(a)) = (written, &applied) else {
+        return applied;
+    };
+    let mut out = Vec::new();
+    for (x, y) in w.iter().zip(a) {
+        match y.as_str() {
+            Some(s) if names_param(x) => out.extend(
+                s.split(|c: char| c == ',' || c.is_whitespace())
+                    .filter(|k| !k.is_empty())
+                    .map(|k| Value::String(k.to_string())),
+            ),
+            _ => out.push(y.clone()),
+        }
+    }
+    Value::Array(out)
+}
+
+/// A check's claim that names a parameter whose value is empty is left out (Milestone 400), as
+/// if the claim were not written: `after_ack: "{{afterack}}"` with `afterack=` claims nothing.
+fn drop_empty_claims(written: &Value, applied: &mut Value) {
+    let (Value::Array(w), Value::Array(a)) = (written, applied) else {
+        return;
+    };
+    for (x, y) in w.iter().zip(a.iter_mut()) {
+        let (Some(wc), Some(Value::Object(ac))) = (
+            x.get("claims").and_then(Value::as_object),
+            y.get_mut("claims"),
+        ) else {
+            continue;
+        };
+        for (k, v) in wc {
+            if names_param(v) && ac.get(k).and_then(Value::as_str) == Some("") {
+                ac.shift_remove(k);
+            }
+        }
+    }
 }
 
 /// `guest.disks` (Milestone 263, docs/design/devices.md): 1 to 4 added disks.
@@ -2456,6 +2510,46 @@ fn guest_disks(d: &Value) -> Result<(), ManifestError> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Milestone 400: `faults:` and a check's claims from build parameters.
+    #[test]
+    fn faults_and_claims_take_parameters() {
+        let doc = || {
+            json!({
+                "params": {"more": "clock,corrupt", "clk": "clock", "ack": ""},
+                "faults": ["kill", "{{more}}", "pause"],
+                "checks": [{"id": "q", "type": "messages", "history": "h",
+                            "claims": {"delivery": "at-least-once", "after_ack": "{{ack}}"}},
+                           {"id": "plain", "cmd": "true"}],
+            })
+        };
+        let mut m = doc();
+        apply_params(&mut m, &[]).unwrap();
+        assert_eq!(m["faults"], json!(["kill", "clock", "corrupt", "pause"]));
+        // an empty claim from a parameter is not written
+        assert_eq!(
+            m["checks"][0]["claims"],
+            json!({"delivery": "at-least-once"})
+        );
+        assert_eq!(m["checks"][1], json!({"id": "plain", "cmd": "true"}));
+        let mut m = doc();
+        apply_params(
+            &mut m,
+            &[
+                ("more".into(), "".into()),
+                ("ack".into(), "no-redelivery".into()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(m["faults"], json!(["kill", "pause"]));
+        assert_eq!(m["checks"][0]["claims"]["after_ack"], "no-redelivery");
+        // a kind written as itself stays; an empty value written by hand is not a parameter's
+        let mut m = json!({"params": {"x": "1"}, "faults": ["kill", ""],
+                           "checks": [{"claims": {"after_ack": ""}}]});
+        apply_params(&mut m, &[]).unwrap();
+        assert_eq!(m["faults"], json!(["kill", ""]));
+        assert_eq!(m["checks"][0]["claims"], json!({"after_ack": ""}));
+    }
 
     /// A bridge project with one service on 10.89.0.11:443, and these fakes and proxies.
     fn project(fakes: Value, proxies: Value, svc: Value) -> Value {
