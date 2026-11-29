@@ -373,6 +373,23 @@ The page's address took `#title=NSQ&pace=2&hold=3.6&start=1.5`, and the view cha
 graph after the first banner. The video, the GIF, the stills and their captions are outside the
 repository, for the user to review.
 
+## A graceful stop keeps what a kill loses (Milestone 401)
+
+NSQ's maintainers answer that `nsqd` must exit gracefully for its in-flight messages and its
+queues to be saved (finding 2). Milestone 401 made the graceful stop a fault, `K=...:term` before
+a step and `term-<svc>` after an event. On hvx, with this tree's programs and an image built with
+`--set arch=amd64`, the two regressions of a kill fail, once each, and their graceful twins
+pass, twice each with one fingerprint:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none dseed=0 \| run K=nsqd@4+1 W=:p1,r200,...` (`topic-queue-restarts-empty-after-kill`) | `VIOLATION [jobs.no-loss] m0 was acknowledged ... and never delivered` | `1212567491fb9ef7` |
+| the same with `K=nsqd@4+1:term` | OK | `d449129fc966a951` |
+| `disk=none dseed=0 \| run A=nsq.msg_received+2200:kill-nsqd` | `VIOLATION [jobs.acked-outcome] m1 was acknowledged and has no final state` | `578a8d2b87d8f26f` |
+| `disk=none dseed=0 \| run A=nsq.msg_received+2200:term-nsqd` | OK | `52891ec1aa6b38a2` |
+
+So at SIGTERM `nsqd` writes its queues' metadata and keeps the message in flight, as promised.
+
 ## The duplicate searches
 
 `gh search issues --include-prs`, open and closed, on 2026-11-26:

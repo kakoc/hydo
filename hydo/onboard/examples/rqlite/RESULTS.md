@@ -42,6 +42,10 @@ for bugs that nobody reported.
 - **What did hydo lack?** The section "What hydo lacked": a list-append check in a file was
   dropped without a word, no fault stops a service gracefully, no fault removes a node from a
   cluster, and a pause by steps lasted as long as a serial driver.
+- **What changed since?** Milestone 401 made the graceful stop and the removal faults that hydo
+  draws. The variant `faults/hydo.yaml` found finding 2 blind and shrank it to the graceful stop
+  alone, and reached finding 3 blind in seed 61 (section "Graceful stops and removals that hydo
+  draws").
 
 ## The version
 
@@ -352,6 +356,82 @@ kills at steps 12, 18 and 28 passed; why each one passed was not traced either.
   `N=nodes.primary@17-20:delay,500ms W=2da25f11,p3,q1,r2000,oanytime_backup`: finding 1 without
   any kill.
 
+## Graceful stops and removals that hydo draws (Milestone 401)
+
+Findings 2 and 3 came from the client's own serial drivers: `serial_driver_qstop` sent SIGTERM to
+a node, and `serial_driver_remove` called `/remove`. The explorer could not draw either, and the
+shrinker could not drop or move them. Since Milestone 401 hydo makes both faults itself, and the
+variant `faults/hydo.yaml` (the name `rqlite-faults`) explores rqlite with them. It is
+`hydo/hydo.yaml` with three changes, so that the image of `hydo/hydo.yaml` and its runs above
+stay:
+
+- `faults:` has `term`, so hydo stops a node gracefully before a step (`K=<node>@<at>+<down>:term`)
+  or right after an event (`A=<event>+<ms>:term-<node>`).
+- The group `nodes` has `remove: /bin/rqc member-remove "$HYDO_MEMBER"`: rqlite's own `DELETE
+  /remove` through a node that answers and, when the node still runs, the end of its process
+  30 s later, so that it starts again with its `-join` flags. hydo's `J=<node>@<at>` runs it, and
+  `--cluster-faults` draws it.
+- The workload has queued writes without `wait` (`parallel_driver_qnowait`, the history kind
+  `n`), each followed by the event `rq.queued_acked`, and neither of the two drivers. A key of
+  such a write is never written again, and the read-back waits 1 s for the queue, because rqlite
+  applies the write up to 50 ms after its answer.
+
+Each run below ran on hvx with this tree's programs and the 0.8.0 release's guest files. The
+explorations used the images of the client's versions then; the final image is `46d9ee40…`, and
+each schedule below that names its fingerprint ran twice on it with that one fingerprint.
+
+**Finding 2 with hydo's graceful stop.** Without faults the run passes: `disk=none | run` gave
+`e0f50b29d6c3fd5b` (OK). An aimed grid over the first five queued writes,
+the delays 0, 5 and 20 ms, and `term-rq1`, `term-rq2` and `term-rq3` (`--reactive-at
+rq.queued_acked,...#5 --react-delays 0,5,20 --react-actions term`, 45 cells in 167 s) failed in
+15 cells: for each queued write, the stop of the node that took it, at every delay, and no
+other cell. `disk=none dseed=0 | run A=rq.queued_acked:term-rq1` lost `n.k7.1.w7`
+(`8bffb9dd8e3427ae`).
+
+Then blind. `hydo explore --seeds 1-60 --strategy process --reactive fault --react-events
+rq.queued_acked --without kill,cut,powerloss` drew a graceful stop in 17 of the 60 schedules. A
+crash and a power cut lose queued writes by rqlite's own documentation, so the exploration left
+those kinds out (Milestone 400). Seed 9 lost `n.k6.1.w6`, and the shrinker reduced
+`P=rq1@13+1 O=rq2-rq3@47-50:resp:delay,2282ms W=5372f125,p3,q1,r2000 A=rq.queued_acked+1:term-rq2`
+in 94 runs to the graceful stop alone:
+
+```text
+disk=none dseed=0 | run W=5372f125,p3,q1,r2000,oanytime_backup+anytime_leader A=rq.queued_acked:term-rq2
+HYDO-ORACLE: VIOLATION [writes.acked-outcome] 1 of 22 judged operations did not end as the system
+answered them: n.k6.1.w6 was acknowledged and ended succeeded, but its effect is not there
+```
+
+The minimal schedule fails with `849de5d555808e65`. The same
+exploration also lost queued writes after a pause of a node and after a delay of the leader's
+links: a follower's queue that cannot reach the leader twice drops its batch, finding 1's path
+for a queued write without `wait`. The first exploration with kills left in (seeds 1-40) found
+seed 9's stop too, but its schedule also lost a write to a kill, and the shrinker kept both.
+
+**Finding 3 with hydo's removal.** The removal of hydo's `J=` reached finding 3's symptom, but
+the shrinker could not reduce it to the removal and the power loss. The window is narrow: the
+removed node has to start again while the leader still replicates the removal entry to it.
+
+- Directed, on the image before the read-back's wait: `disk=none | run
+  A=rq.write_acked@20+10:powerloss-rq2 J=rq2@46` failed as the finding does. `rq2` lost its power
+  at the first acknowledged write of step 20, `J=` removed it before step 46, and the heal started
+  it again. Its log has `boot operation marked done` and then `not part of stable configuration,
+  aborting election`, and `eventually_converge` says `the leader rq3 does not list rq2 as a
+  reachable voter`. The same schedule with the removal before step 22, 25, 28, 31, 34, 37, 40 or
+  43 passed, and on the final image it passes before step 46 too.
+- Blind: `hydo explore --seeds 1-120 --strategy process --reactive fault --react-events
+  rq.write_acked --cluster-faults --storage-faults` drew a removal in 58 of the 120 schedules.
+  Seven of them ended with a node that never joined again: `the leader <node> does not list
+  <node> as a reachable voter`. In seed 61 the node was down: a power loss of `rq3` before step
+  19 (`L=rq3@19+3`), its removal at once (`J=rq3@19`), and its restart before step 22. In the
+  other six the removed node still ran, and the removal command restarted it 30 s later.
+- Seed 61, explored again alone, shrank in 83 runs to
+  `K=nodes.primary@16+1 N=rq2-*@19-29:loss,43% P=nodes.primary@4+1 W=061a5ced,p2,q3,r1000
+  A=rq.write_acked:powerloss-rq3 L=rq3@19+3 J=rq3@19`: it dropped the clock step only. Its first
+  schedule fails with `b61599b681769ecc`. Without the other faults the removal and the power
+  loss passed: `L=rq3@19+3 J=rq3@19`, with the reaction's power loss, with the down time 2 to 5
+  steps, and with the removal a step later. The other faults move the moment of the restart and
+  the leader's state, and the window needs both.
+
 ## The duplicate searches
 
 `gh search issues --include-prs` and `gh issue list --search`, open and closed, on 2026-11-26.
@@ -408,11 +488,14 @@ In the order of the time each cost:
 3. **No fault stops a service gracefully.** `K=` kills with SIGKILL. Finding 2 needs SIGTERM and
    a restart. The client sends the signal itself to the process whose command line names the
    node, in `/proc`, so the explorer cannot draw it or move it, and the shrinker cannot drop it.
+   Since Milestone 401 hydo has the graceful stop as a fault (section "Graceful stops and
+   removals that hydo draws").
 4. **No fault changes a cluster's members.** Finding 3 needs a removal while a node is down.
    hydo has no token that removes a node or adds one, so the client's serial driver calls
    `/remove` itself, and only the grid's power loss put the removal inside a node's down time.
-   The explorer cannot draw a removal at a chosen step, and the shrinker cannot drop or move it
-   (the idea "Repeated fault windows and membership changes" of `docs/USE-CASES.md`).
+   The explorer cannot draw a removal at a chosen step, and the shrinker cannot drop or move it.
+   Since Milestone 401 hydo has the token `J=` (section "Graceful stops and removals that hydo
+   draws").
 5. **Two images in one folder.** The image of finding 2 is a copy of `hydo.yaml` built with
    `--set qstop=yes` (`explore-qstop.yaml`, name `rqlite-qstop`). After that, `hydo run` without
    `--image` stopped with `no image given, and there are 2 images`, and the scripts had to name

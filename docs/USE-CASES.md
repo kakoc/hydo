@@ -128,6 +128,8 @@ last line names the ideas that would answer more.
 | Did the faults reach the error handling at all? | `error_paths: true` records which `if err != nil` bodies, `Err` returns, `?` branches, panics and retry functions ran in each run. `hydo report --paths` lists what only faults reached, against `hydo explore --no-faults`, and what no run reached. | partly built; `blnk` on the Mac engine (M306; open item 155) |
 | What is the smallest schedule after which a service never starts again? | `hydo explore` shrinks a service that does not start again (`ERROR <svc> restart failed`) and a workload or a check that does not end (`TIMEOUT workload`, the Mac engine's `exit budget exhausted`) by the error's signature, as it shrinks a violation. A system's detection of the damage that hydo made is shrunk only with `--shrink-detected-damage`. | built; M339; the Redis quickstart on the Mac engine, hvx and KVM, the scripted engine; TIMEOUT shrinks on hvx and exit-budget shrinks on KVM (M341) |
 | Does the cluster upgrade in place? | `U=` switches a member's version during a run, and `hydo explore --upgrades` draws it. | built; `etcd-upgrade` (M238) |
+| Does a planned restart keep what the service answered? | With `term` in `faults:`, `K=<svc>@<at>+<down>:term` stops a service gracefully before a step (SIGTERM, and SIGKILL 10 s later), and `A=<event>+<ms>:term-<svc>` right after an event. The explorer draws both. | built; `rqlite/faults` finding 2 found blind on hvx, NSQ's `nsqd` drains on SIGTERM (M401; open item 204) |
+| Does the cluster take a node back that an operator removed while it was down? | `groups[].remove:` and `add:` name the system's own commands, and `J=<member>@<at>[+<back>]` runs them before a step. `hydo explore --cluster-faults` draws removals, half of them of a member that the schedule has down then. | partly built; `rqlite/faults` reached finding 3 blind on hvx, and its shrink kept five other faults (M401; open item 204) |
 | Can hydo run the team's images from a private registry? | `hydo compose` and fetch-images.sh log in with the credential that `docker login` saved: an `auths` entry, or the helper that `credHelpers` or `credsStore` names. `hydo compose --from-docker` saves an image from the local Docker when hydo cannot log in, and pins its digest. | built; tests with a registry in the test process and Docker's `registry:2` (M320; open item 165). No real private registry ran. |
 
 Ideas that would answer more:
@@ -136,7 +138,7 @@ Ideas that would answer more:
 - [Soak tests with exact resource counts](#soak-tests-with-exact-resource-counts);
 - [Value properties over two values and over call order](#value-properties-over-two-values-and-over-call-order);
 - [Clocks per service](#clocks-per-service);
-- [Repeated fault windows and membership changes](#repeated-fault-windows-and-membership-changes);
+- [A fault that repeats](#a-fault-that-repeats);
 - [Resource limits per service](#resource-limits-per-service);
 - [Faults of the disk's blocks on hvx and on added disks](#faults-of-the-disks-blocks-on-hvx-and-on-added-disks); and
 - [Transactions across messages](#transactions-across-messages).
@@ -151,6 +153,7 @@ Ideas that would answer more:
 | Does the page show an error when the server refuses a write in the middle of what the user does? | A reaction to the walk's own records kills, pauses or cuts the power at the k-th action of a step (`A=walk.action#<k>@<step>`) or right after an acknowledged write (`A=walk.write_acked`). `hydo explore` draws one for 40 % of a walking image's schedules. | partly built; `vikunja` (M390); no network fault inside a step |
 | Does the page still show what the server said it saved? | `browser.read_back` opens the pages at the end of the run and after a power cut, and looks for every object whose id the server returned in an acknowledged write. | built; `vikunja`, `web-shop` (M334); both on KVM (M341); open item 168 |
 | Is a saved object still saved after a crash? | A rule over the database, with power cuts of the whole guest. | built; `vikunja` finding 1 (M273), `gitea` finding 2, a repository's branch (M389) |
+| Does what the walk's setup made survive a power cut right after it? | The walker writes `walk.setup_acked` after each write of the setup steps, and `hydo explore --setup-faults` draws a power cut or a kill right after the k-th of them. A form's redirect and a JSON `redirect` name the new object's id. | built; `gitea` finding 2 found blind on hvx (M401; open item 204) |
 | Does the page keep a value that the server did not store, or miss one that it stored? | `explore.reload_check` loads the page again in a second page after a drawn share of the walk's actions, and compares the texts and the links to the walk's objects (`<browser>.reload_same`). | partly built; `web-shop`, `vikunja` (M396); open item 202 |
 | Can one user see or overwrite another user's data? | `explore.second` walks a second account beside the first, its actions interleaved by the seed, with a share of an object between them. Three checks: no leak of a private object, a saved change reaches the other account after a reload, and no lost update of a field. | partly built; `web-shop`, `vikunja` (M396); open item 202 |
 | Does a date that a user in one time zone saves mean the same day for the server? | `explore.zone` gives each browser a time zone and a locale, and `second.twin` repeats the walk in a second zone; `<browser>.zones_agree` compares the dates both saved as local times. | partly built; `web-shop`, `vikunja` (M396); open item 202 |
@@ -454,14 +457,13 @@ that a milestone builds moves into the tables of this page with its new status.
   The Prometheus example (M342) needed it too: its agent and its server share the guest's clock,
   so a server whose clock alone steps ahead of its senders cannot be tested.
 
-### Repeated fault windows and membership changes
+### A fault that repeats
 
-- **What it is.** One token that repeats a fault (`K=n1@3+2/7+2`), and faults that add or remove
-  a cluster's members during a run.
+- **What it is.** One token that repeats a fault (`K=n1@3+2/7+2`). Since Milestone 401 a
+  cluster's members can be removed and added again during a run (`J=`, `groups[].remove:`).
 - **Why it matters.** Some bugs need a fault that comes back, or a member that joins during a
   failure.
-- **What it needs.** New schedule syntax, an explorer option, and the system's own commands for
-  membership.
+- **What it needs.** New schedule syntax and an explorer option.
 - **Where it came from.** Items 6 and 10 of the section "Ranked plan" of
   `docs/design/jepsen-gaps.md`.
 
@@ -699,20 +701,6 @@ that a milestone builds moves into the tables of this page with its new status.
   compared run matched on the Mac engine and on KVM (M340).
 - **Where it came from.** Milestone 337 (tentative number), `hydo/explore/RESEARCH-shared-prefix.md`;
   open item 167.
-
-### A graceful stop as a fault
-
-- **What it is.** A fault token that stops a service with SIGTERM, waits for it to end, and
-  starts it again, as `docker stop`, a rolling restart, or an upgrade does. `K=` kills with
-  SIGKILL, and `U=` stops with SIGTERM only to switch to another version.
-- **Why it matters.** A system that answers before its writes are durable may keep them at a
-  crash and lose them at a clean stop, or the reverse. rqlite's queued writes were lost at a
-  graceful stop in a run without any fault (Milestone 369, finding 2). The client sent the
-  signal itself, by the process's command line in `/proc`, so the explorer could not draw it
-  and the shrinker could not move it.
-- **What it needs.** A token such as `S=<svc>@<at>+<down>`, the restart through the service's
-  own start, an explorer option that draws it, and a reaction action `stop-<svc>`.
-- **Where it came from.** Milestone 369 (tentative number); open item 189.
 
 ## How to keep this page current
 

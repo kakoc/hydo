@@ -243,6 +243,24 @@ before Gitea answers, or `core.fsync`. #19551 mentions `core.fsyncObjectFiles` i
 configuration. The cause is plain in the code and in Git's documentation of `core.fsync`, so no
 reproduction without hydo was made.
 
+**Found blind since Milestone 401.** The walker writes `walk.setup_acked` after each write of
+the setup steps that the server answered, and `hydo explore --setup-faults` draws a power cut or
+a kill right after the k-th of them. On hvx, `hydo explore --seeds 1-20 --strategy process
+--setup-faults --shrink-later` (one worker, 23 minutes) gave 12 of the 20 schedules such a
+reaction. Four of them broke the branch: seeds 6, 9, 12 and 18, with `A=walk.setup_acked#3+200:cut`,
+`#6+5000`, `#6+10` and `#3+10`. The setup's six writes are the account, the new repository
+(`POST /repo/create`, a form answered with a redirect), the labels, the milestone, the issue,
+and the issue's timer, so the third comes right after the repository and the sixth about 20 s
+later. Seed 5 broke it
+too, with the reaction of Milestone 390 at the walk's sixth action of step 0. Each of these
+failed again on its re-run with one fingerprint (seed 6: `3d81d8d9ba73ca00`). The directed
+`disk=none | run A=walk.setup_acked#2+1000:cut I=1` fails the same way (`531b722967fd8902`).
+
+Seeds 7 and 14, with `A=walk.setup_acked#5:cut` (a cut right after the issue of the setup), broke
+the rule `gitea.issues_found_by_search`: the issue is in the database, and the search of its
+repository does not find it within 60 s. Gitea fills its issue index from a queue of its own, and
+that entry did not outlive the cut. It is a candidate, not traced and not posted.
+
 ## The regressions
 
 `hydo repro --regressions .hydo/explore-ob-gitea-disk.img` on the final image (sha256
@@ -340,10 +358,11 @@ The gaps are in the order of the time they cost. The ones of the walk go to open
   `clock_start`, and the timer rule then recorded a negative time in four KVM schedules, one of
   them without any clock step. The import does not write the key, and the guide names it for
   checks that compare times across a cut, not for a running timer of the system.
-- **No id in a redirect.** The walk takes ids only from a JSON field named `id`. Gitea answers
-  each write of its fetch forms with `{"redirect": "/hydo/demo/issues/3"}`, which names the new
-  issue in a path. So `$HYDO_ACKED` has no id, `browser.read_back` cannot be used, and the rule
-  counts the issues of a repository instead of naming each one.
+- **No event at the setup's writes and no id in a redirect (both built in Milestone 401).** The
+  walk took ids only from a JSON field named `id`. Gitea answers each write of its fetch forms with
+  `{"redirect": "/hydo/demo/issues/3"}`, which names the new issue in a path. So `$HYDO_ACKED` has
+  no id, `browser.read_back` cannot be used, and the rule counts the issues of a repository instead
+  of naming each one.
 - **No body in the walk's words.** A word names the method and the path, not what was sent. Gitea's
   comment form posts a comment, a close, or both, to one path, so the rule cannot tell which, and
   it counts comments, closes, and reopens together.

@@ -1848,6 +1848,29 @@ stack's process exploration ran 63 shrink runs instead of 84, and Garnet's manif
 `hydo guide faults` and the section "Leave known findings and fault kinds out" of `hydo guide
 workflow`. The details are in `docs/HISTORY.md` Milestone 400.
 
+**Three faults that the explorer draws by itself (M401, tentative number).** Three findings had
+come only from schedules or clients written by hand. Each part is its own commit; nothing
+recorded moved:
+- A graceful stop: `K=<target>@<at>+<down>:term` sends SIGTERM before a step and SIGKILL when the
+  service still runs 10 s later, and the reaction `term-<svc>` does it right after an event. With
+  `term` in `faults:` (a format-1 addition) the explorer draws both, from streams of their own.
+- Power cuts after a walk's setup: the walker writes `walk.setup_acked` after each write of its
+  setup steps, and `hydo explore --setup-faults` cuts the power or kills a service right after
+  the k-th of them. A form's redirect and a JSON `redirect` give a write's id.
+- A membership change: `groups[].remove:` and `add:` (format-1 additions) name the system's own
+  commands, and `J=<target>@<at>[+<back>]` runs them before a step. `--cluster-faults` draws
+  removals, half of them of a member that the schedule has down then, and the shrinker drops
+  them.
+
+On hvx rqlite's variant `rqlite/faults/` lost a queued write at a graceful stop. The explorer drew
+it blind and shrank it to the stop alone. NSQ's `nsqd` kept its messages at a graceful stop where
+a kill lost them. Gitea's broken branch after a new repository came blind in 4 of 20 schedules. A
+removal of a down rqlite node that never joined again came blind in seed 61 of 120. Its shrink
+kept five other faults, because the restart has to meet a narrow window. The references are the
+sections "Graceful stops" and "Groups of services and partitions" of MANIFEST.md, and `hydo guide
+faults` and `hydo guide web-apps`. The details are in `docs/HISTORY.md` Milestone 401 (open item
+204).
+
 **Explorations on many KVM runners (M304, tentative number).** `hydo explore --shard I/N`
 explores the I-th of N contiguous parts of `--seeds`, with the split of `hydo ci run --shard`.
 `hydo explore --merge DIR... --out DIR` makes one exploration of the parts without a VM. It
