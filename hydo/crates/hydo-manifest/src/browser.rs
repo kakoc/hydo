@@ -73,16 +73,22 @@ pub const KNOWN_EXPLORE: &[&str] = &[
     "zone",
     "second",
     "film",
+    "show",
 ];
 
 /// The values of `browser.explore.film` (Milestone 399): the filmstrip's small frames only (the
 /// default), or full-size frames as well.
 pub const FILM_KINDS: &[&str] = &["small", "full"];
 
+/// The keys of one `browser.explore.show` entry (Milestone 399).
+pub const KNOWN_SHOW: &[&str] = &["page", "when", "text"];
+
 /// Milestone 399: the watcher of the walk's actions that saves full-size frames, loaded with
-/// NODE_OPTIONS=--require into the walker and the read-back check. Staged only with `browser.explore.film: full`, so that every other image keeps
+/// NODE_OPTIONS=--require into the walker, the read-back check and the pass after a power cut;
+/// and that pass. Staged only with `browser.explore.film: full`, so that every other image keeps
 /// its bytes (the walker itself does not change).
 pub const FILM_FULL: &str = include_str!("browser/film.cjs");
+pub const SHOW: &str = include_str!("browser/show.mjs");
 
 /// The keys of one `browser.explore.drag` entry (Milestone 390).
 pub const KNOWN_DRAG: &[&str] = &["items", "into"];
@@ -960,6 +966,7 @@ pub fn expand(m: &mut Value) -> R<()> {
             format!("{WALK_DIR}/film.cjs"),
             Value::String(FILM_FULL.into()),
         );
+        t.insert(format!("{WALK_DIR}/show.mjs"), Value::String(SHOW.into()));
     }
     let guest = o.entry("guest").or_insert_with(|| json!({}));
     if let Some(g) = guest.as_object_mut() {
@@ -983,9 +990,12 @@ pub fn expand(m: &mut Value) -> R<()> {
             "actions": x.actions,
             "core": {"version": c.version, "url": c.url, "sha256": c.sha256, "dir": core_dir(c.version)},
         });
-        // Milestone 399: only with the key
+        // Milestone 399: the pass after a power cut, only with the key
         if x.film_full {
             meta["explore"]["film"] = json!("full");
+            meta["explore"]["show_cmd"] = json!(format!(
+                "hydo-oci {name} /bin/sh -c 'mkdir -p {RECORD_DIR}/home && cd {WALK_DIR} && NODE_OPTIONS=\"--require {WALK_DIR}/film.cjs\" exec node show.mjs \"$1\"' sh \"$HYDO_VERDICT\""
+            ));
         }
     }
     o.insert(META.into(), meta);
@@ -1297,6 +1307,15 @@ fn explore_cfg(e: &Value, m: &Value) -> R<Explore> {
             ))
         }
     };
+    let show = match get(e, "show") {
+        None => Value::Null,
+        Some(_) if !film_full => {
+            return Err(err(
+                "browser.explore.show: only with browser.explore.film: full (the pass after a power cut saves full-size frames)",
+            ))
+        }
+        Some(v) => show_cfg(v)?,
+    };
     let mut cfg = json!({
         "start": start,
         "server": server,
@@ -1334,12 +1353,70 @@ fn explore_cfg(e: &Value, m: &Value) -> R<Explore> {
     if film_full {
         cfg["film"] = json!("full");
     }
+    if !show.is_null() {
+        cfg["show"] = show;
+    }
     Ok(Explore {
         cfg,
         steps,
         actions,
         film_full,
     })
+}
+
+/// `browser.explore.show` (Milestone 399): the pages that the pass after a power cut opens when a
+/// check failed, each `{page: <path>, when: <regular expression over the failing check's id>,
+/// text: [<texts to box on the page>]}`.
+fn show_cfg(v: &Value) -> R<Value> {
+    let wh = "browser.explore.show";
+    let Value::Array(a) = v else {
+        return Err(err(
+            "browser.explore.show: a list of entries, each {page: <path>, when: <check id>, text: [<texts>]}",
+        ));
+    };
+    let mut out = Vec::new();
+    for (i, e) in a.iter().enumerate() {
+        let w = format!("{wh}[{i}]");
+        if !e.is_object() {
+            return Err(err(format!(
+                "{w}: a mapping such as {{page: /hydo/demo, when: gitea.repository_readable, text: [cannot be read]}}"
+            )));
+        }
+        crate::validate::unknown(e, KNOWN_SHOW, &w)?;
+        // an entry without a page names texts that every frame after a restart boxes
+        let mut one = json!({});
+        match get(e, "page") {
+            None => {}
+            Some(Value::String(s)) if s.starts_with('/') && !s.contains(char::is_whitespace) => {
+                one["page"] = json!(s)
+            }
+            _ => {
+                return Err(err(format!(
+                    "{w}.page: a path of the app, such as /hydo/demo"
+                )))
+            }
+        }
+        match get(e, "when") {
+            None => {}
+            Some(Value::String(s)) if regex::Regex::new(s).is_ok() => one["when"] = json!(s),
+            Some(_) => {
+                return Err(err(format!(
+                    "{w}.when: a regular expression over the id of the failing check, such as ^gitea\\.repository_readable$"
+                )))
+            }
+        }
+        let text = strings(get(e, "text"), &format!("{w}.text"), &[])?;
+        if !text.is_empty() {
+            one["text"] = json!(text);
+        }
+        if one.get("page").is_none() && text.is_empty() {
+            return Err(err(format!(
+                "{w}: a page:, or a text: whose elements every frame after a restart boxes"
+            )));
+        }
+        out.push(one);
+    }
+    Ok(json!(out))
 }
 
 /// `browser.explore.reload_check` (Milestone 396): `true` (a quarter of the actions, drawn),
@@ -1501,6 +1578,16 @@ pub fn walk_core(m: &Value) -> Option<(String, String, String, String)> {
 /// Whether a validated manifest walks through its pages (`browser.explore`).
 pub fn walks(m: &Value) -> bool {
     m.get(META).and_then(|x| x.get("explore")).is_some()
+}
+
+/// Milestone 399: the command of the pass that opens the pages after a power cut, for a walk with
+/// `browser.explore.film: full` (none otherwise). It takes the verdict as `$HYDO_VERDICT`.
+pub fn show_command(m: &Value) -> Option<String> {
+    m.get(META)
+        .and_then(|x| x.get("explore"))
+        .and_then(|x| x.get("show_cmd"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }
 
 /// The guest folder of the screenshots that the controller copies out (none without `browser:`).
@@ -2617,8 +2704,8 @@ mod tests {
         assert_eq!(sh_quote("$x"), "\"\\$x\"");
     }
 
-    /// Milestone 399: `film: full` stages the frames' watcher, loads it into the walker and the
-    /// read-back check, and reaches the walker's
+    /// Milestone 399: `film: full` stages the frames' watcher and the pass after a power cut,
+    /// loads the watcher into the walker and the read-back check, and reaches the walker's
     /// configuration; a walk without it keeps every staged file, command and configuration it had.
     #[test]
     fn explore_takes_full_frames() {
@@ -2634,6 +2721,7 @@ mod tests {
         let plain = walk(json!({})).unwrap();
         let text = plain["root"]["text"].as_object().unwrap();
         assert!(!text.contains_key(&format!("{WALK_DIR}/film.cjs")));
+        assert!(show_command(&plain).is_none());
         assert!(!plain["workload"]["run"]
             .as_str()
             .unwrap()
@@ -2644,13 +2732,20 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert!(cfg.get("film").is_none());
+        assert!(cfg.get("film").is_none() && cfg.get("show").is_none());
         // the same manifest with film: small is the same expansion
         assert_eq!(walk(json!({"film": "small"})).unwrap(), plain);
 
-        let m = walk(json!({"film": "full"})).unwrap();
+        let m = walk(json!({"film": "full", "show": [
+            {"page": "/hydo/demo", "when": "^gitea\\.repository_readable$", "text": ["cannot be read"]},
+            {"page": "/"},
+            {"text": ["Not found"]},
+        ]}))
+        .unwrap();
         let text = m["root"]["text"].as_object().unwrap();
         assert_eq!(text[&format!("{WALK_DIR}/film.cjs")], json!(FILM_FULL));
+        assert_eq!(text[&format!("{WALK_DIR}/show.mjs")], json!(SHOW));
+        assert!(show_command(&m).unwrap().contains("node show.mjs"));
         // the walker as before, with the watcher after hook.cjs
         assert_eq!(text[&format!("{WALK_DIR}/walk.mjs")], json!(WALK));
         assert!(m["workload"]["run"].as_str().unwrap().contains(&format!(
@@ -2667,36 +2762,60 @@ mod tests {
             serde_json::from_str(m["services"][0]["env"]["HYDO_WEB_WALK"].as_str().unwrap())
                 .unwrap();
         assert_eq!(cfg["film"], "full");
+        assert_eq!(cfg["show"][0]["text"], json!(["cannot be read"]));
+        assert_eq!(cfg["show"][1], json!({"page": "/"}));
+        assert_eq!(cfg["show"][2], json!({"text": ["Not found"]}));
         for (bad, says) in [
             (json!({"film": "big"}), "browser.explore.film"),
-            (json!({"film": true}), "browser.explore.film"),
+            (
+                json!({"show": [{"page": "/"}]}),
+                "only with browser.explore.film: full",
+            ),
+            (
+                json!({"film": "full", "show": [{"page": "x"}]}),
+                "browser.explore.show[0].page",
+            ),
+            (
+                json!({"film": "full", "show": [{"when": "x"}]}),
+                "a page:, or a text:",
+            ),
+            (
+                json!({"film": "full", "show": [{"page": "/", "when": "(x"}]}),
+                ".when",
+            ),
+            (
+                json!({"film": "full", "show": [{"page": "/", "texts": []}]}),
+                "texts",
+            ),
         ] {
             let e = walk(bad.clone()).unwrap_err().to_string();
             assert!(e.contains(says), "{bad}: {e}");
         }
     }
 
-    /// Milestone 399: the frames' watcher parses as a script, so a typo shows here and not in a
-    /// guest. Skipped on a machine without `node`.
+    /// Milestone 399: the frames' watcher and the pass after a power cut parse as scripts, so a
+    /// typo shows here and not in a guest. Skipped on a machine without `node`.
     #[test]
     fn the_film_scripts_parse() {
         let dir = std::env::temp_dir().join(format!("hydo-manifest-film-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("film.cjs"), FILM_FULL).unwrap();
-        let f = "film.cjs";
-        let Ok(out) = std::process::Command::new("node")
-            .arg("--check")
-            .arg(dir.join(f))
-            .output()
-        else {
-            let _ = std::fs::remove_dir_all(&dir);
-            return;
-        };
-        assert!(
-            out.status.success(),
-            "{f}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        std::fs::write(dir.join("show.mjs"), SHOW).unwrap();
+        for f in ["film.cjs", "show.mjs"] {
+            let Ok(out) = std::process::Command::new("node")
+                .arg("--check")
+                .arg(dir.join(f))
+                .output()
+            else {
+                let _ = std::fs::remove_dir_all(&dir);
+                return;
+            };
+            assert!(
+                out.status.success(),
+                "{f}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

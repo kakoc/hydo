@@ -308,6 +308,11 @@ pub struct Plan {
     /// [`hydo_manifest::browser::FILM_MARK`], which hydo-build stages with such a walker, so an
     /// image built before keeps every command and value it had.
     pub film: bool,
+    /// Milestone 399: the command of the pass that opens the app's pages in the recovery boot of
+    /// a failed run, after the verdict (`browser.explore.film: full`,
+    /// [`hydo_manifest::browser::show_command`]); None for every other plan, whose runs send what
+    /// they sent.
+    pub show: Option<String>,
     /// Milestone 328: the sizes that decide whether an image's root fits into guest RAM, for an
     /// image whose root is its initramfs (the Mac engine's `*-arm64.cpio.gz`). The controller
     /// names them when the guest kernel says that it could not unpack the initramfs. Not a
@@ -787,6 +792,7 @@ impl Plan {
             walk: hydo_manifest::browser::walks(d),
             walk_script: None,
             film: false,
+            show: hydo_manifest::browser::show_command(d),
             root_fit: None,
             invariants,
             knobs,

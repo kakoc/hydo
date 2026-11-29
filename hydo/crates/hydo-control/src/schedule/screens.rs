@@ -32,9 +32,13 @@
 //! own files after its verdict. The engines' channels hold it: hvx keeps 16 MiB of the agent's
 //! lines per boot, and the Mac and KVM engines 32 MiB of console since Milestone 334 (4 MiB
 //! before). An image built before keeps the copy of Milestone 264, with the same commands.
+//!
+//! Milestone 399: in the recovery boot of a failed run of an image whose walk keeps full-size
+//! frames (`browser.explore.film: full`), [`show`] first opens the app's pages after the restart
+//! (hydo-manifest's `browser/show.mjs`), whose frames this copy then takes.
 
 use super::text::{read_hex_files, read_hex_sized, read_hex_window};
-use super::{read_all, Ctx, F};
+use super::{env, read_all, spawn_wait, timeout_argv, Ctx, F};
 use crate::flow::Step;
 use serde_json::Value;
 
@@ -196,6 +200,35 @@ pub(super) fn collect(fx: &mut F<'_>, ctx: &Ctx, at: At<'_>) -> Step<()> {
             c.copy(fx, e.clone())?;
         }
     }
+    Ok(())
+}
+
+/// Milestone 399: in the recovery boot of a failed run whose walk keeps full-size frames, the
+/// pass that signs in and opens the app's pages after the restart (hydo-manifest's
+/// `browser/show.mjs`), with the verdict as `$HYDO_VERDICT`. It comes after the verdict, so it
+/// changes nothing that the run decided; its output's first lines go to the log. Every other run
+/// sends nothing here.
+pub(super) fn show(fx: &mut F<'_>, ctx: &Ctx, verdict: &str) -> Step<()> {
+    let Some(cmd) = ctx.plan.show.clone() else {
+        return Ok(());
+    };
+    if verdict.starts_with("HYDO-ORACLE: OK") {
+        return Ok(());
+    }
+    let out = format!("{}/show.out", ctx.plan.layout.dir);
+    let e = env(fx, ctx, &[("HYDO_VERDICT", verdict.to_string())]);
+    let rc = spawn_wait(fx, "show", timeout_argv(ctx, &cmd), e, &out, false)?;
+    let text = read_all(fx, &out)?;
+    for l in text
+        .lines()
+        .filter(|l| l.starts_with("hydo-web: show: "))
+        .take(12)
+    {
+        fx.note(l.to_string());
+    }
+    fx.note(format!(
+        "hydo-web: show: the pass after the restart exited {rc}"
+    ));
     Ok(())
 }
 

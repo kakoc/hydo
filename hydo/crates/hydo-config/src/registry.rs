@@ -714,6 +714,9 @@ variables! {
     HYDO_WEB_WALK: Guest, Guest, "JSON", "", "set by browser:'s service; read by its walk.mjs";
     /// With `browser.explore` (Milestone 258): the schedule's `I=` value, the walk.
     HYDO_WALK: Guest, Guest, "text", "", "set by hydo-control; read by browser.explore's workload";
+    /// With `browser.explore.film: full` (Milestone 399): the verdict of a failed recovery boot, for
+    /// the pass that opens the app's pages after the restart.
+    HYDO_VERDICT: Guest, Guest, "text", "", "set by hydo-control; read by browser.explore's show.mjs";
     /// With `browser.explore` (Milestone 258): the schedule's guest part, for repro.spec.ts.
     HYDO_GUEST: Guest, Guest, "text", "", "set by hydo-control; read by browser.explore's workload";
     /// A knob's value.

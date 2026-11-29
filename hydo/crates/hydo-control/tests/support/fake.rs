@@ -938,6 +938,9 @@ impl Fake {
                             }
                         }
                     }
+                } else if h == "show" {
+                    // Milestone 399: the pass that opens the pages after a power cut ends at once
+                    self.emit(t + 6, Self::exit_ev(&h, id, 0, None));
                 } else if h.starts_with("setup:") || h == "provision" {
                     let bad = self.h(&[&h, "fails"]).is_multiple_of(41);
                     self.emit(t + 6, Self::exit_ev(&h, id, if bad { 1 } else { 0 }, None));

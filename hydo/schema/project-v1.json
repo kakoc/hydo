@@ -4038,6 +4038,16 @@
             }
           ],
           "default": "small"
+        },
+        "show": {
+          "description": "Milestone 399: the pages that a pass in the recovery boot of a failed run opens after the\nchecks, signed in with `sign_in`, each saved as a full-size frame with the boxes of the\nwatched error elements and of the texts it names; only with `film: full`. Without an entry\nthat fits, the pass opens the paths that the failing check's output names, else `start`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/BrowserShow"
+          }
         }
       },
       "additionalProperties": false,
@@ -4329,6 +4339,45 @@
       "required": [
         "setup"
       ]
+    },
+    "BrowserShow": {
+      "description": "One entry of `browser.explore.show` (Milestone 399).",
+      "type": "object",
+      "properties": {
+        "page": {
+          "description": "A path of the app, such as /hydo/demo. An entry without a page names texts that every\nframe after a restart boxes, in the read-back check and in the pass.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "when": {
+          "description": "A regular expression over the id of the failing check; the entry is opened only when it\nmatches (default: for any failing check).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "Texts whose elements the frame boxes, such as an error message that proves the failure.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Text"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "BrowserWatch": {
       "description": "What hydo watches in the pages of `browser:` (Milestone 253). An empty list turns its\ninvariant off.",
