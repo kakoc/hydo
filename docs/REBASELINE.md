@@ -4261,4 +4261,11 @@ the same values twice from fresh boots. The other 34 hvx and 12 Mac images built
 recorded bytes, so their runs keep their values.
 
 **KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
-workflow `tmp-rel090-kvm` checks it with the final Linux tarball (docs/HISTORY.md).
+workflow `tmp-rel090-kvm` checked it with the final Linux tarball (below).
+
+**The release files** (docs/HISTORY.md "The 0.9.0 release, prepared for publication"). The final
+files of the release commit `77ed1b96` gave every value of the list with `hydo-bench rebaseline
+--check --thorough` and their own programs: the Mac's 21 images and 76 schedules (1,752 s), hvx's
+43 images and 141 schedules (9,105 s), and KVM's 6 images and 19 schedules on three AMD hosts of
+run 46244248701 (the three Intel hosts gave the same verdicts with Intel's own fingerprints).
+Every image built twice with the same bytes, and every run gave one value twice from fresh boots.
