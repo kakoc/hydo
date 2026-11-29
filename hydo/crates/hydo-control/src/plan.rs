@@ -392,6 +392,10 @@ pub struct PlanGroup {
     pub primary: String,
     /// `restart: together` (Milestone 374): members that one fault killed come back together.
     pub together: bool,
+    /// Milestone 401: the system's own commands that remove a member and add it again (`""` =
+    /// none), for `J=`.
+    pub remove: String,
+    pub add: String,
 }
 
 impl PlanGroup {
@@ -411,6 +415,8 @@ impl PlanGroup {
                     .collect(),
                 primary: get(g, "primary").map(py::str_of).unwrap_or_default(),
                 together: get(g, "restart").and_then(Value::as_str) == Some("together"),
+                remove: get(g, "remove").map(py::str_of).unwrap_or_default(),
+                add: get(g, "add").map(py::str_of).unwrap_or_default(),
             })
             .collect()
     }

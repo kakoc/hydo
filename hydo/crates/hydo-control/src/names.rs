@@ -268,6 +268,60 @@ fn check_token(plan: &Plan, t: &GuestToken) -> Result<(), String> {
         GuestToken::Kill { target: x, .. }
         | GuestToken::TimedKill { target: x, .. }
         | GuestToken::Pause(Pause::Steps { target: x, .. }) => target(plan, t, x),
+        // Milestone 401: a change of a cluster's members needs a group with remove: (and add:
+        // for +back) that each member it can name belongs to
+        GuestToken::Member { target: x, back, .. } => {
+            target(plan, t, x)?;
+            let with_remove = || {
+                list(
+                    plan.groups
+                        .iter()
+                        .filter(|g| !g.remove.is_empty())
+                        .map(|g| g.name.clone()),
+                )
+            };
+            // the group each member's change runs in (schedule/members.rs, group_of)
+            let mut groups: Vec<&crate::plan::PlanGroup> = Vec::new();
+            match x {
+                Target::Group { group, .. } => groups.extend(plan.group(group)),
+                x => {
+                    for s in x.named() {
+                        match plan
+                            .groups
+                            .iter()
+                            .find(|g| !g.remove.is_empty() && g.services.iter().any(|m| m == s))
+                        {
+                            Some(g) => groups.push(g),
+                            None => {
+                                return Err(format!(
+                                    "{t} removes {s} from its cluster, and no group with \
+                                     remove: has it as a member (groups with remove:: {})",
+                                    with_remove()
+                                ))
+                            }
+                        }
+                    }
+                }
+            }
+            for g in groups {
+                if g.remove.is_empty() {
+                    return Err(format!(
+                        "{t} removes a member of the group {}, which has no remove: command \
+                         (groups with remove:: {})",
+                        g.name,
+                        with_remove()
+                    ));
+                }
+                if back.is_some() && g.add.is_empty() {
+                    return Err(format!(
+                        "{t} adds a member of the group {} again, which has no add: command \
+                         (write J=<member>@<at> without +<back>, or give the group add:)",
+                        g.name
+                    ));
+                }
+            }
+            Ok(())
+        }
         GuestToken::Net { target, .. } | GuestToken::OneWay { target, .. } => {
             net_target(plan, t, target)
         }
@@ -413,6 +467,7 @@ fn check_token(plan: &Plan, t: &GuestToken) -> Result<(), String> {
             ReactAction::Stop(svc, _) if svc == WORKLOAD => Ok(()),
             ReactAction::Kill(svc)
             | ReactAction::KillNow(svc)
+            | ReactAction::Term(svc)
             | ReactAction::Stop(svc, _)
             | ReactAction::Cont(svc) => service(plan, t, svc),
             // Milestone 355: one service's power loss needs its own file system, as L= does
@@ -487,6 +542,7 @@ fn check_token(plan: &Plan, t: &GuestToken) -> Result<(), String> {
 fn start_step(t: &GuestToken) -> Option<u64> {
     match t {
         GuestToken::Kill { at, .. }
+        | GuestToken::Member { at, .. }
         | GuestToken::TimedKill { at, .. }
         | GuestToken::Pause(Pause::Steps { at, .. })
         | GuestToken::Pause(Pause::Timer { at, .. })

@@ -84,6 +84,13 @@ pub const WALK_FAULT_PCT: i64 = 40;
 /// write that the server answered.
 pub const WALK_ACTION_DELAYS: [i64; 5] = [0, 0, 100, 300, 1000];
 pub const WALK_WRITE_DELAYS: [i64; 4] = [0, 10, 50, 200];
+/// Milestone 401: the stream of `--setup-faults`: in [`SETUP_FAULT_PCT`] percent of a walking
+/// image's schedules, a reaction to the k-th write that the server answered during the walk's
+/// setup steps (`A=walk.setup_acked#<k>[+<ms>]:<action>`), a power cut (two in three) or a kill
+/// of a service, `ms` from [`SETUP_FAULT_DELAYS`].
+pub const SETUP_FAULT_SALT: u64 = 0x5E70_FA17_C0FF_E401;
+pub const SETUP_FAULT_PCT: i64 = 50;
+pub const SETUP_FAULT_DELAYS: [i64; 6] = [0, 10, 200, 1000, 5000, 20000];
 /// The upgrades' own stream (`--upgrades`, Milestone 238).
 pub const UPGRADE_SALT: u64 = 0x0B6EADEC0FFEE0B6;
 /// Milestone 392: how far into its step a drawn upgrade of a web app's backend comes, in ms of
@@ -171,6 +178,23 @@ pub const NOW_TAKE_PCT: i64 = 50;
 pub const POWERLOSS_SALT: u64 = 0x504C_0551_C0FF_E360;
 /// The share, in percent, of the fault reactions that take a power loss of one service.
 pub const POWERLOSS_TAKE_PCT: i64 = 25;
+/// Milestone 401: the stream of the graceful stops. For a manifest whose `faults:` has `term`,
+/// [`TERM_K_PCT`] percent of the schedules with a `K=` make it `K=...:term`, and in
+/// [`TERM_TAKE_PCT`] percent of the schedules with a fault reaction that neither `--kill-now` nor
+/// a power loss took, the reaction is `term-<svc>` with a short delay of [`REACT_NOW_DELAYS`]: a
+/// graceful stop right after an acknowledgement meets the work that the service has answered and
+/// not yet finished. Nothing is drawn from it for a manifest without `term`.
+pub const TERM_SALT: u64 = 0x7E2A_5709_C0FF_E401;
+pub const TERM_K_PCT: i64 = 40;
+pub const TERM_TAKE_PCT: i64 = 50;
+/// Milestone 401: the stream of the membership changes (`J=`) that `--cluster-faults` draws for a
+/// group with `remove:`. In [`MEMBER_PCT`] percent of the schedules a member is removed; half of
+/// those aim at a member that the schedule has down then (an operator removes a node that
+/// failed), the others at a member that a selector picks, at any step. With `add:` half of the
+/// removals add the member again 1 to 4 steps later. Nothing is drawn from it for a manifest
+/// without `remove:`.
+pub const MEMBER_SALT: u64 = 0x4D3B_E125_C0FF_E401;
+pub const MEMBER_PCT: i64 = 40;
 /// A heal reaction's delay after its event.
 pub const HEAL_DELAYS: [i64; 5] = [0, 100, 500, 2000, 10000];
 /// How long a `stop-<svc>-<ms>` reaction stops its service.
@@ -262,6 +286,9 @@ pub struct Ex {
     /// `--link-cuts` (Milestone 393): cuts of the browser's link while a step runs, from their
     /// own stream (LINK_CUT_SALT).
     pub link_cuts: bool,
+    /// `--setup-faults` (Milestone 401): a power cut or a kill right after a write of the walk's
+    /// setup steps, from its own stream (SETUP_FAULT_SALT).
+    pub setup_faults: bool,
     pub pause_max: i64,
     /// `--pause-thread` (Milestone 226): the targets a drawn pause names, `workload/<name>`
     /// (and `workload` with `--pause-workload`); empty: `workload` only.
@@ -352,6 +379,7 @@ impl Default for Ex {
             service_clocks: false,
             answer_faults: false,
             link_cuts: false,
+            setup_faults: false,
             pause_max: WP_MAX,
             pause_targets: Vec::new(),
             pause_min: 0,
@@ -1181,6 +1209,20 @@ impl Ex {
             let mut n = SplitMix::new(seed ^ POWERLOSS_SALT);
             (n.below(100) < POWERLOSS_TAKE_PCT, n.next())
         });
+        // Milestone 401: whether a graceful stop takes this schedule's fault reaction, of which
+        // service and after which delay, from a stream of its own; nothing is drawn without `term`
+        let term_take = self
+            .space
+            .as_ref()
+            .filter(|sp| sp.has_fault("term"))
+            .map(|_| {
+                let mut n = SplitMix::new(seed ^ TERM_SALT ^ REACT_SALT);
+                (
+                    n.below(100) < TERM_TAKE_PCT,
+                    n.next(),
+                    n.pick(&REACT_NOW_DELAYS),
+                )
+            });
         let pick = |l: &[String], r: u64| -> Option<String> {
             (!l.is_empty()).then(|| l[(r % l.len() as u64) as usize].clone())
         };
@@ -1275,9 +1317,17 @@ impl Ex {
                     Some((true, r)) if taken.is_none() && s.cf.is_none() => pick(&pl_svcs, r),
                     _ => None,
                 };
+                // Milestone 401: a graceful stop of any service, with a short delay
+                let term = match term_take {
+                    Some((true, r, _)) if taken.is_none() && powerloss.is_none() => {
+                        pick(&self.pause_svcs, r).filter(|v| v != "-")
+                    }
+                    _ => None,
+                };
                 let action = match (f_kind, pick(&svcs, f_svc)) {
                     _ if taken.is_some() => taken.map(|v| format!("kill-now-{v}")),
                     _ if powerloss.is_some() => powerloss.map(|v| format!("powerloss-{v}")),
+                    _ if term.is_some() => term.map(|v| format!("term-{v}")),
                     (0, _) if cut_ok => Some("cut".to_string()),
                     (1, Some(v)) => Some(format!("{kill}-{v}")),
                     (2, Some(v)) => Some(format!("stop-{v}-{f_ms}")),
@@ -1289,8 +1339,9 @@ impl Ex {
                     if action == "cut" {
                         s.disk = "cut".into();
                     }
-                    let delay = match f_now_delay {
-                        Some(d) if action.starts_with("kill-now-") => d,
+                    let delay = match (f_now_delay, term_take) {
+                        (Some(d), _) if action.starts_with("kill-now-") => d,
+                        (_, Some((_, _, d))) if action.starts_with("term-") => d,
                         _ => f_delay,
                     };
                     s.a.push(Ra {
@@ -1854,6 +1905,102 @@ impl Ex {
         s
     }
 
+    /// Milestone 401: graceful stops. For a manifest whose `faults:` has `term`, a share of the
+    /// schedules' `K=` ([`TERM_K_PCT`]) stop gracefully (`K=...:term`), from a stream of their own
+    /// ([`TERM_SALT`]); a manifest without `term` draws nothing from it. (The reactions'
+    /// `term-<svc>` are drawn in [`Ex::add_reactive`].)
+    pub fn add_term(&self, mut s: S, seed: u64) -> S {
+        if !self.space.as_ref().is_some_and(|sp| sp.has_fault("term")) {
+            return s;
+        }
+        let mut t = SplitMix::new(seed ^ TERM_SALT);
+        let on = t.below(100) < TERM_K_PCT;
+        if on && s.k.is_some() {
+            s.kt = true;
+        }
+        s
+    }
+
+    /// Milestone 401: changes of a cluster's members, with `--cluster-faults`, for a group whose
+    /// manifest names its `remove:` command: `J=<member or selector>@<at>[+<back>]`, from a stream
+    /// of its own ([`MEMBER_SALT`]), so every other field of a seed's schedule stays as it was.
+    /// Half of the removals aim at a member of the group that the schedule has down then (a
+    /// `K=` or `L=` of one member, or a reaction's kill, graceful stop or power loss of it), at
+    /// one of the last five steps before it comes back: an operator removes the node that
+    /// failed, and the node's machine comes back soon after. The others take a selector at a
+    /// drawn step. With the group's `add:`, half of them add the member again 1 to 4 steps later.
+    pub fn add_members(&self, mut s: S, seed: u64) -> S {
+        if !self.cluster_faults {
+            return s;
+        }
+        let Some(sp) = &self.space else {
+            return s;
+        };
+        let groups: Vec<&crate::space::SpaceGroup> =
+            sp.groups.iter().filter(|g| g.remove).collect();
+        if groups.is_empty() {
+            return s;
+        }
+        let n_ = self.norders;
+        let mut t = SplitMix::new(seed ^ MEMBER_SALT);
+        let on = t.below(100) < MEMBER_PCT;
+        let aim = t.below(2) == 0;
+        let g_r = t.next();
+        let sel = t.below(3);
+        let idx = t.below(8);
+        let at = t.rng(0, (n_ - 4).max(0));
+        let in_down = t.next();
+        let back_on = t.below(2) == 0;
+        let back = t.rng(1, 4);
+        if !on || self.no_faults {
+            return s;
+        }
+        let g = groups[(g_r % groups.len() as u64) as usize];
+        let member = |v: &str| g.members.iter().any(|m| m == v);
+        // a member that the schedule has down: (member, first step it is down, last step)
+        let mut down: Vec<(String, i64, i64)> = Vec::new();
+        let react_after = 1;
+        if let Some((v, a, d)) = &s.k {
+            if member(v) {
+                down.push((v.clone(), *a, a + (d - 1).max(0)));
+            }
+        }
+        if let Some((v, a, d, _)) = &s.l {
+            if member(v) {
+                down.push((v.clone(), *a, a + (d - 1).max(0)));
+            }
+        }
+        for r in &s.a {
+            let v = r.svc().unwrap_or("");
+            if matches!(r.kind(), "kill" | "powerloss" | "term") && member(v) {
+                // down from its event on (at or after its arming step) until the heal
+                down.push((v.to_string(), r.at + react_after, n_ - 1));
+            }
+        }
+        down.retain(|(_, a, b)| *a <= *b && *a < n_);
+        let (target, jat) = if aim && !down.is_empty() {
+            // one of the last five steps it is down
+            let (v, a, b) = down[(in_down % down.len() as u64) as usize].clone();
+            (v, (b - (in_down / 7 % 5) as i64).max(a))
+        } else {
+            let w = ["one", "one", "primary"][sel as usize];
+            let w = if w == "primary" && !g.primary {
+                "one"
+            } else {
+                w
+            };
+            let t = if w == "one" && idx > 0 {
+                format!("{}.one.{idx}", g.name)
+            } else {
+                format!("{}.{w}", g.name)
+            };
+            (t, at)
+        };
+        let back = (g.add && back_on && jat + back < n_).then_some(back);
+        s.j = Some((target, jat, back));
+        s
+    }
+
     /// Simpler targets for a list or a group's selector (M195): a selector shrinks towards one
     /// member (`<g>.majority` -> `<g>.one`, `<g>.one.<i>` -> that member), a list loses a member
     /// (two left: each alone), a partition shape becomes the isolation of one member.
@@ -1917,11 +2064,14 @@ impl Ex {
         }
         s = self.add_more_faults(s, seed, strategy);
         s = self.add_reactive(s, seed);
+        s = self.add_setup_faults(s, seed);
         s = self.add_walk_faults(s, seed);
         s = self.add_storage_faults(s, seed);
         s = self.add_corrupt_several(s, seed);
         s = self.add_block_faults(s, seed);
         s = self.add_cluster_faults(s, seed);
+        s = self.add_members(s, seed);
+        s = self.add_term(s, seed);
         s = self.add_workload_pauses(s, seed);
         s = self.add_freeze_call(s, seed);
         s = self.add_protocol_faults(s, seed);
@@ -2038,6 +2188,93 @@ impl Ex {
         s
     }
 
+    /// The writes a walk's setup steps can make: its steps that click or press a key (an upper
+    /// bound; a click that only opens a page writes nothing). The steps are in the walk's
+    /// configuration, the browser service's `HYDO_WEB_WALK`.
+    fn setup_writes(&self) -> i64 {
+        let Some(sp) = &self.space else {
+            return 0;
+        };
+        let names = hydo_manifest::browser::services(&sp.m);
+        let walk =
+            sp.m.get("services")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter(|v| {
+                    v.get("name")
+                        .and_then(|n| n.as_str())
+                        .is_some_and(|n| names.iter().any(|x| x == n))
+                })
+                .find_map(|v| {
+                    v.get("env")?
+                        .get("HYDO_WEB_WALK")?
+                        .as_str()
+                        .map(str::to_string)
+                });
+        let Some(cfg) = walk.and_then(|w| serde_json::from_str::<serde_json::Value>(&w).ok())
+        else {
+            return 0;
+        };
+        cfg.get("setup")
+            .and_then(|s| s.as_array())
+            .map(|l| {
+                l.iter()
+                    .filter(|x| x.get("click").is_some() || x.get("press").is_some())
+                    .count() as i64
+            })
+            .unwrap_or(0)
+    }
+
+    /// Milestone 401: `--setup-faults`. A walk's setup steps (an account, a repository, the data
+    /// the walk works on) run once, at the start of the first step, and the faults between steps
+    /// come after them, so a power cut right after one of their writes (Gitea's new repository,
+    /// whose branch a cut half a minute later breaks) needed a written schedule. In
+    /// [`SETUP_FAULT_PCT`] percent of a walking image's schedules, from a stream of their own
+    /// ([`SETUP_FAULT_SALT`]), a reaction acts after the k-th write that the server answered
+    /// during the setup, k from 1 to the setup's clicks and key presses: a power cut (two in
+    /// three, as `faults:` allows) or a kill of a service. A schedule that has a reaction
+    /// already, a cut at a flush (`cf=`), or `--no-faults`, keeps what it has.
+    pub fn add_setup_faults(&self, mut s: S, seed: u64) -> S {
+        if !self.setup_faults || !self.walks() {
+            return s;
+        }
+        let n = self.setup_writes();
+        if n == 0 {
+            return s;
+        }
+        let mut t = SplitMix::new(seed ^ SETUP_FAULT_SALT);
+        let on = t.below(100) < SETUP_FAULT_PCT;
+        let nth = 1 + t.below(n);
+        let delay = t.pick(&SETUP_FAULT_DELAYS);
+        let kill = t.below(3) == 0;
+        let svc = t.next();
+        if !on || self.no_faults || !s.a.is_empty() || s.cf.is_some() {
+            return s;
+        }
+        let allowed = |k: &str| self.space.as_ref().is_none_or(|sp| sp.has_fault(k));
+        let cut_ok = allowed("cut") && (s.disk == "none" || s.disk == "cut");
+        let svcs: Vec<&String> = self.pause_svcs.iter().filter(|v| *v != "-").collect();
+        let action = if (kill || !cut_ok) && allowed("kill") && !svcs.is_empty() {
+            format!("kill-{}", svcs[(svc % svcs.len() as u64) as usize])
+        } else if cut_ok {
+            "cut".to_string()
+        } else {
+            return s;
+        };
+        if action == "cut" {
+            s.disk = "cut".into();
+        }
+        s.a.push(Ra {
+            nth,
+            event: "walk.setup_acked".into(),
+            at: 0,
+            delay,
+            action,
+        });
+        s
+    }
+
     /// Milestone 258: for a manifest whose workload walks through its pages, every schedule
     /// gets a walk of its own (I=<seed>), from its own stream (WALK_SALT), so every other field
     /// of a seed's schedule stays as it was. A manifest without `browser.explore` draws nothing.
@@ -2124,7 +2361,10 @@ impl Ex {
         }
         let mut g = vec!["run".to_string()];
         if let Some((svc, at, down)) = &s.k {
-            g.push(format!("K={svc}@{at}+{down}"));
+            g.push(format!(
+                "K={svc}@{at}+{down}{}",
+                if s.kt { ":term" } else { "" }
+            ));
         }
         if let Some((svc, a, b, kinds)) = &s.n {
             g.push(format!("N={svc}@{a}-{b}:{}", netem_args(kinds)));
@@ -2196,6 +2436,13 @@ impl Ex {
                 "L={svc}@{at}+{down}{}",
                 if *strict { ":strict" } else { "" }
             ));
+        }
+        // Milestone 401: a change of a cluster's members (nothing without remove: in a group)
+        if let Some((tg, at, back)) = &s.j {
+            match back {
+                Some(b) => g.push(format!("J={tg}@{at}+{b}")),
+                None => g.push(format!("J={tg}@{at}")),
+            }
         }
         for u in &s.u {
             g.push(format!("U={u}"));
@@ -2335,9 +2582,23 @@ impl Ex {
                 .ok_or_else(|| format!("not enough values to unpack: {t}"))?;
             match k {
                 "K" => {
+                    // Milestone 401: `:term`, a graceful stop
+                    let (v, term) = match v.strip_suffix(":term") {
+                        Some(x) => (x, true),
+                        None => (v, false),
+                    };
                     let (svc, rest) = split2(v, '@')?;
                     let (at, down) = split2(rest, '+')?;
                     s.k = Some((svc.to_string(), pint(at)?, pint(down)?));
+                    s.kt = term;
+                }
+                "J" => {
+                    let (tg, rest) = split2(v, '@')?;
+                    let (at, back) = match rest.split_once('+') {
+                        Some((a, b)) => (pint(a)?, Some(pint(b)?)),
+                        None => (pint(rest)?, None),
+                    };
+                    s.j = Some((tg.to_string(), at, back));
                 }
                 "N" if v.contains('~') => {
                     // Milestone 393: `N=<svc>@<at>~<off>:<dur>`, a timed cut of one link
@@ -2525,7 +2786,9 @@ impl Ex {
             return "durable-defaults".into();
         }
         let mut had = [false; 6];
+        // Milestone 401: a membership change (J=) is an operator's action on a process
         had[0] = s.k.is_some()
+            || s.j.is_some()
             || s.p.is_some()
             || s.x.is_some()
             || s.f.is_some()
@@ -2581,7 +2844,10 @@ impl Ex {
             out.push(t);
         };
         if s.k.is_some() {
-            var(&|t| t.k = None);
+            var(&|t| {
+                t.k = None;
+                t.kt = false;
+            });
         }
         if s.n.is_some() {
             var(&|t| t.n = None);
@@ -2713,6 +2979,19 @@ impl Ex {
                         z.svc = t2.clone();
                     }
                 });
+            }
+        }
+        // Milestone 401: a change of a cluster's members goes, keeps its member out (no add
+        // again), and aims at fewer members
+        if let Some((tg, at, back)) = &s.j {
+            var(&|t| t.j = None);
+            if back.is_some() {
+                let j = (tg.clone(), *at, None);
+                var(&|t| t.j = Some(j.clone()));
+            }
+            for t2 in self.shrink_target(tg, false) {
+                let j = (t2, *at, *back);
+                var(&|t| t.j = Some(j.clone()));
             }
         }
         if let Some((svc, at, down, strict)) = &s.l {

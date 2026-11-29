@@ -1,0 +1,8 @@
+# A new candidate in rqlite 10.8.0 (RESULTS.md, finding 2), found blind by `hydo explore
+# --strategy process --reactive fault --react-events rq.queued_acked --without kill,cut,powerloss`
+# (seed 9) and shrunk to hydo's graceful stop alone (Milestone 401). Right after the first queued
+# write without wait that rqlite answered, rq2 gets SIGTERM. It closes its HTTP service, whose
+# write queue returns without writing the batch it holds, so the acknowledged write n.k6.1.w6 is on
+# no node at the end.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=0 | run W=5372f125,p3,q1,r2000,oanytime_backup+anytime_leader A=rq.queued_acked:term-rq2

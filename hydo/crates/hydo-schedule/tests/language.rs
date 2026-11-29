@@ -134,7 +134,8 @@ fn types() {
         GuestToken::Kill {
             target: Target::Service("redis".into()),
             at: 3,
-            down: 2
+            down: 2,
+            term: false
         }
     );
     assert_eq!(
@@ -520,7 +521,8 @@ fn several_services_and_partitions() {
         GuestToken::Kill {
             target: Target::List(vec!["n1".into(), "n2".into()]),
             at: 5,
-            down: 2
+            down: 2,
+            term: false
         }
     );
     assert_eq!(
@@ -1399,4 +1401,58 @@ fn a_forward_clock_step_takes_its_plus_sign() {
     refused("disk=none | run T=10:+0", "a forward step is +<seconds>");
     round_trip("disk=none | run T=10:-120");
     assert_eq!(Schedule::canonical("no bar"), None);
+}
+
+/// Milestone 401: a graceful stop (`K=...:term`, the reaction `term-<svc>`) and a change of a
+/// cluster's members (`J=`).
+#[test]
+fn graceful_stops_and_membership_changes() {
+    for s in [
+        "disk=none | run K=rq3@20+3:term",
+        "disk=none | run K=nodes.majority@5+2:term",
+        "disk=none | run A=rq.queued_acked+5:term-rq3",
+        "disk=none | run J=rq2@22",
+        "disk=none | run J=nodes.one.1@22+4",
+        "disk=none | run J=rq1,rq2@3+1 L=rq2@20+5",
+    ] {
+        round_trip(s);
+    }
+    let s = Schedule::parse("disk=none | run K=rq3@20+3:term J=nodes.primary@4+2").unwrap();
+    assert_eq!(
+        s.guest[0],
+        GuestToken::Kill {
+            target: Target::Service("rq3".into()),
+            at: 20,
+            down: 3,
+            term: true
+        }
+    );
+    assert_eq!(
+        s.guest[1],
+        GuestToken::Member {
+            target: Target::Group {
+                group: "nodes".into(),
+                sel: hydo_schedule::Selector::Primary
+            },
+            at: 4,
+            back: Some(2)
+        }
+    );
+    assert_eq!(s.guest[1].letter(), 'J');
+    assert!(RESERVED.contains('J'));
+    let r = Schedule::parse("disk=none | run A=rq.queued_acked+5:term-rq3").unwrap();
+    match &r.guest[0] {
+        GuestToken::React(a) => {
+            assert_eq!(a.action, hydo_schedule::ReactAction::Term("rq3".into()));
+            assert_eq!(a.action.svc(), Some("rq3"));
+        }
+        t => panic!("not a reaction: {t:?}"),
+    }
+    refused(
+        "disk=none | run K=rq3@20+3:soft",
+        "the only word after : is term",
+    );
+    refused("disk=none | run J=rq2", "<target>@<at>[+<back>]");
+    refused("disk=none | run J=rq2@3+0", "+<back> is at least 1");
+    refused("disk=none | run A=e:term-", "not a service name");
 }

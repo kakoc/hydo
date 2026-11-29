@@ -1,0 +1,10 @@
+# A new candidate in rqlite 10.8.0 (RESULTS.md, finding 3), found blind by `hydo explore
+# --strategy process --reactive fault --react-events rq.write_acked --cluster-faults
+# --storage-faults` (seed 61) and shrunk only by its clock step (Milestone 401). rq3 loses its
+# power before step 19, hydo's J= removes it with rqlite's DELETE /remove while it is down, and it
+# starts again before step 22. It hears the leader at its start, takes its boot as done, never
+# sends a join, and stays out of the cluster. eventually_converge: "the leader rq2 does not list
+# rq3 as a reachable voter". The other faults set the moment of the restart; without them the
+# removal and the power loss pass.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=0 | run K=nodes.primary@16+1 N=rq2-*@19-29:loss,43% P=nodes.primary@4+1 W=061a5ced,p2,q3,r1000 A=rq.write_acked:powerloss-rq3 L=rq3@19+3 J=rq3@19

@@ -59,6 +59,8 @@ pub struct Drawn {
     pub answer_faults: bool,
     /// `--link-cuts` (Milestone 393).
     pub link_cuts: bool,
+    /// `--setup-faults` (Milestone 401).
+    pub setup_faults: bool,
     /// `--reactive-at` (Milestone 345): each schedule is one aimed reaction, and nothing is drawn.
     pub aimed: bool,
 }
@@ -71,6 +73,10 @@ pub struct SpaceGroup {
     pub members: Vec<String>,
     pub primary: bool,
     pub linked: bool,
+    /// Milestone 401: the group names the system's commands that remove a member (`remove:`)
+    /// and add it again (`add:`), so `J=` can change its members.
+    pub remove: bool,
+    pub add: bool,
 }
 
 /// An H= target: a fake's route, a proxy, or a proxy's route.
@@ -208,6 +214,7 @@ pub fn kind_words(k: &str) -> &'static str {
         "protocol" => "faults of the outside services",
         "corrupt" => "corrupted files",
         "powerloss" => "one service's power losses",
+        "term" => "graceful stops",
         _ => "",
     }
 }
@@ -261,6 +268,8 @@ impl Space {
                     name: str_of(g.get("name").unwrap_or(&Value::Null)),
                     linked: members.iter().all(|s| addr.contains(s)),
                     primary: get(g, "primary").is_some_and(truthy),
+                    remove: get(g, "remove").is_some_and(truthy),
+                    add: get(g, "add").is_some_and(truthy),
                     members,
                 }
             })
@@ -558,11 +567,14 @@ impl Space {
         let all = new_faults || matches!(strategy, "swarm-pos" | "process");
         let mut on: Vec<String> = Vec::new();
         let mut more: Vec<&str> = Vec::new();
-        for k in ["kill", "network", "cut", "disk", "pause", "clock", "oneway"] {
+        // Milestone 401: `term`, the graceful stops, come as a share of the kills
+        for k in [
+            "kill", "network", "cut", "disk", "pause", "clock", "oneway", "term",
+        ] {
             if !self.has_fault(k) {
                 continue;
             }
-            if all || matches!(k, "kill" | "network" | "cut" | "disk") {
+            if all || matches!(k, "kill" | "network" | "cut" | "disk" | "term") {
                 on.push(words(k).to_string());
             } else {
                 more.push(words(k));
@@ -627,6 +639,10 @@ impl Space {
         }
         if o.link_cuts && link_cut_target(self).is_some() {
             on.push("cuts of the browser's network while a step runs".to_string());
+        }
+        // Milestone 401: named only when given
+        if o.setup_faults && hydo_manifest::browser::walks(&self.m) {
+            on.push("power cuts and kills right after the writes of the walk's setup".to_string());
         }
         if !self.knobs.is_empty() {
             let toks: Vec<&str> = self.knobs.iter().map(|(t, _, _)| t.as_str()).collect();
@@ -813,6 +829,20 @@ impl Space {
         if !self.has_fault("kill") {
             s.k = None;
         }
+        // Milestone 401: a graceful stop needs `term` in faults:
+        if s.kt && !self.has_fault("term") {
+            s.k = None;
+        }
+        if s.k.is_none() {
+            s.kt = false;
+        }
+        // Milestone 401: a change of members needs a group with remove: (and add: for +back)
+        if s.j
+            .as_ref()
+            .is_some_and(|j| !self.member_target_ok(&j.0, j.2.is_some()))
+        {
+            s.j = None;
+        }
         // a pause of the workload's own tree (`--pause-workload`, Milestone 216) is no fault
         // kind of `faults:`: the option asks for it, as `--timing` asks for tick jitter
         // (Milestone 400: `--without pause` leaves it out too)
@@ -919,6 +949,10 @@ impl Space {
             "stop" | "cont" => {
                 self.has_fault("pause") && a.svc().is_some_and(|v| self.svcs.iter().any(|x| x == v))
             }
+            // Milestone 401: one service's graceful stop
+            "term" => {
+                self.has_fault("term") && a.svc().is_some_and(|v| self.svcs.iter().any(|x| x == v))
+            }
             // Milestone 355: one service's power loss, where L= may go
             "powerloss" => {
                 self.has_fault("powerloss")
@@ -995,6 +1029,9 @@ impl Space {
             l.1 = at(l.1);
             l.2 = l.2.clamp(1, (n - l.1).max(1));
         }
+        if let Some(j) = s.j.as_mut() {
+            j.1 = at(j.1);
+        }
         for a in s.a.iter_mut() {
             a.at = at(a.at);
         }
@@ -1026,6 +1063,20 @@ impl Space {
 
     /// A K=, P= or X= target this project has (M195): a plain service is left to the other
     /// filters (as before); a list names only its services, a selector only its groups.
+    /// Milestone 401: a `J=` target: a selector of a group with `remove:`, or members that are
+    /// each in such a group; with `+back` (`back`) the group has `add:` too.
+    pub fn member_target_ok(&self, t: &str, back: bool) -> bool {
+        let ok = |g: &SpaceGroup| g.remove && (!back || g.add);
+        if let Some((g, _)) = t.split_once('.') {
+            return self.groups.iter().any(|x| x.name == g && ok(x));
+        }
+        t.split(',').all(|m| {
+            self.groups
+                .iter()
+                .any(|g| ok(g) && g.members.iter().any(|x| x == m))
+        })
+    }
+
     fn target_ok(&self, t: &str) -> bool {
         if is_workload(t) {
             return true;

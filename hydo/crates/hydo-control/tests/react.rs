@@ -209,7 +209,9 @@ fn a_reaction_acts_where_its_event_is_seen_and_replays() {
                             )
                         }
                         // Milestone 305: its own test below
-                        ReactAction::KillNow(_) | ReactAction::PowerLoss(_) => {
+                        ReactAction::KillNow(_)
+                        | ReactAction::PowerLoss(_)
+                        | ReactAction::Term(_) => {
                             unreachable!("not in SCHEDULES")
                         }
                         ReactAction::Cut => {

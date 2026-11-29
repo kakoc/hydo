@@ -960,9 +960,26 @@ pub fn guest(t: &GuestToken, knobs: &[KnobInfo]) -> Said {
 /// A guest token as a noun phrase, where the gloss is not one.
 fn guest_noun(t: &GuestToken, knobs: &[KnobInfo]) -> Option<String> {
     Some(match t {
+        GuestToken::Kill {
+            target,
+            at,
+            term: true,
+            ..
+        } => {
+            format!(
+                "a graceful stop of {} {}",
+                target_words(target).0,
+                after(*at)
+            )
+        }
         GuestToken::Kill { target, at, .. } => {
             format!("a crash of {} {}", target_words(target).0, after(*at))
         }
+        GuestToken::Member { target, at, .. } => format!(
+            "a removal of {} from the cluster {}",
+            target_words(target).0,
+            after(*at)
+        ),
         GuestToken::TimedKill { target, at, off_ms } => format!(
             "a crash of {} {} into {}",
             target_words(target).0,
@@ -1068,7 +1085,68 @@ fn guest_said(t: &GuestToken, knobs: &[KnobInfo]) -> Said {
     let setup =
         |sentence: String, gloss: String| Said::new(w.clone(), Part::Setup, sentence, gloss);
     match t {
-        GuestToken::Kill { target, at, down } => {
+        GuestToken::Kill {
+            target,
+            at,
+            down,
+            term: true,
+        } => {
+            let (who, pl) = target_words(target);
+            fault(
+                format!(
+                    "hydo stops {who} gracefully {}, as `docker stop` or a rolling restart \
+                     does (SIGTERM, and SIGKILL when {} has not ended 10 s later), and starts \
+                     {} again {}.",
+                    after(*at),
+                    if pl { "a service" } else { "it" },
+                    it_them(pl),
+                    after(at + down)
+                ),
+                format!("stop {who} gracefully {}", after(*at)),
+            )
+            .at(*at)
+            .fault(
+                "graceful stops",
+                format!(
+                    "after {who} {} stopped gracefully",
+                    if pl { "were" } else { "was" }
+                ),
+            )
+        }
+        GuestToken::Member { target, at, back } => {
+            let (who, pl) = target_words(target);
+            let again = match back {
+                Some(b) => format!(
+                    " The group's `add:` command adds {} again {}.",
+                    it_them(pl),
+                    after(at + b)
+                ),
+                None => format!(
+                    " hydo does not add {} again: the system has to take {} back itself.",
+                    it_them(pl),
+                    it_them(pl)
+                ),
+            };
+            fault(
+                format!(
+                    "{}, the group's `remove:` command removes {who} from the cluster, as an \
+                     operator does.{again}",
+                    cap(&after(*at))
+                ),
+                format!("remove {who} from the cluster {}", after(*at)),
+            )
+            .at(*at)
+            .fault(
+                "membership changes",
+                format!(
+                    "after {who} {} removed from the cluster",
+                    if pl { "were" } else { "was" }
+                ),
+            )
+        }
+        GuestToken::Kill {
+            target, at, down, ..
+        } => {
             let (who, pl) = target_words(target);
             fault(
                 format!(
@@ -1411,6 +1489,10 @@ fn guest_said(t: &GuestToken, knobs: &[KnobInfo]) -> Said {
                     format!("kills {} at that moment, before it runs on", code(s))
                 }
                 ReactAction::PowerLoss(s) => format!("cuts the power of {}", code(s)),
+                ReactAction::Term(s) => format!(
+                    "stops {} gracefully (SIGTERM, and SIGKILL if it still runs 10 s later)",
+                    code(s)
+                ),
                 ReactAction::Stop(s, n) => format!("pauses {} for {}", code(s), ms(*n)),
                 ReactAction::Cont(s) => format!("lets {} continue", code(s)),
                 ReactAction::Clock(d) if *d < 0 => {
@@ -1444,6 +1526,10 @@ fn guest_said(t: &GuestToken, knobs: &[KnobInfo]) -> Said {
                 ReactAction::PowerLoss(s) => (
                     "power losses",
                     format!("after {} lost its power", code(s)),
+                ),
+                ReactAction::Term(s) => (
+                    "graceful stops",
+                    format!("after {} stopped gracefully", code(s)),
                 ),
                 ReactAction::Stop(s, _) => ("pauses", format!("while {} was paused", code(s))),
                 ReactAction::Cont(s) => ("pauses", format!("after {} continued", code(s))),

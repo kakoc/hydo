@@ -23,6 +23,7 @@ call`, `Clock steps to a time`, `Clock after a power cut`, `Link faults`, `One-s
 | `protocol` | faults on fakes and proxies (`hydo guide outside-services`) | `H=...` |
 | `corrupt` | bit flips, zeroed ranges or truncation of one file in a service's `storage:` directory, while the service runs or while it is down. On the Mac and KVM it also makes bad disk sectors under a range of the file. | `G=<svc>@<step>[+<down>]:flip\|zero\|trunc\|bad\|rot[,n=][,len=][,range=][,file=][,seed=]` |
 | `powerloss` | a power loss of one service: what it had not written back to its own file system (`storage: {dir:, size_mib:}`) is lost, the others run on | `L=<svc>@<step>+<down>[:strict]` |
+| `term` | a graceful stop, as `docker stop` or a rolling restart makes it. hydo sends SIGTERM, then SIGKILL when the service still runs 10 s later, and starts it again later (section "Graceful stops"). It is not in the default list | `K=<svc>@<step>+<down>:term`, the reaction `term-<svc>` |
 
 `<step>` counts the workload's steps: a step is one numbered part of `workload.run`, or one round
 of commands of the test composer (`workload.steps` sets how many). A fault at step n happens
@@ -238,6 +239,49 @@ groups:
 A partition needs `addr:` on its services. The run's log names the services each selector chose
 (`K: nodes.primary = n2`), and the schedule keeps the selector. `hydo explore --cluster-faults`
 draws these tokens for a manifest with `groups:` and shrinks a selector towards one member.
+
+### Remove a member from the cluster
+
+An operator removes a node that failed and adds it again later. Give the group the system's own
+commands for both, and hydo makes the change as a fault:
+
+```yaml
+groups:
+  - name: nodes
+    services: [rq1, rq2, rq3]
+    remove: /bin/rqc member-remove "$HYDO_MEMBER"   # the member's service name
+    add: /bin/rqc member-add "$HYDO_MEMBER"         # optional
+```
+
+| token | what it does |
+|---|---|
+| `J=rq2@22` | runs `remove:` for `rq2` before round 22; hydo adds nothing, so `rq2` comes back only as the system brings it back |
+| `J=nodes.one.1@22+4` | removes one member before round 22 and runs `add:` for it before round 26 |
+| `L=rq2@20+5 J=rq2@22` | removes `rq2` while it is down after a power loss, as an operator removes a failed node |
+
+The commands run in the guest with `$HYDO_MEMBER`, `$HYDO_MEMBER_ADDR` and `$HYDO_GROUP`, after
+the round's kills and power losses. A command that fails leaves the cluster as it left it, and the
+log names its exit status. `hydo explore --cluster-faults` draws removals for a group with
+`remove:`, half of them aimed at a member that the schedule has down then, a few steps before
+it comes back. The shrinker drops a
+removal, drops its add, or moves it to one member.
+
+## Graceful stops
+
+`K=` kills: the service loses what it held in memory, as in a crash. A planned restart, an
+upgrade or a scale-down stops a service with SIGTERM. Most systems promise that such a stop keeps
+what they answered, such as a queue's pending batch, a buffer, or a lease. Put `term` in `faults:` to
+let hydo test that promise:
+
+| token | what it does |
+|---|---|
+| `K=rq3@20+3:term` | SIGTERM to `rq3` before round 20, SIGKILL if it still runs 10 s later; `rq3` starts again before round 23 |
+| `A=rq.queued_acked+5:term-rq3` | the same stop 5 ms after the client's record `rq.queued_acked`; `rq3` stays down until the heal |
+
+With `term` in `faults:`, two in five of the drawn `K=` stop gracefully, and `--reactive fault`
+draws `term-<svc>` with delays of 0 to 50 ms. A graceful stop right after an acknowledgement is the
+case that finds a lost write: the system answered the write and had not written it when the
+signal came. A system that drains on SIGTERM passes the same schedules.
 
 ## Upgrades and rollbacks
 

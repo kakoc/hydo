@@ -18,6 +18,7 @@ mod liveness_deadline;
 mod messages_results;
 mod names;
 mod netns_links;
+mod new_faults;
 mod param_faults;
 mod protocol_cover;
 mod reactive;

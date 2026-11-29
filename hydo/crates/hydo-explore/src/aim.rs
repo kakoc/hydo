@@ -276,6 +276,8 @@ pub fn actions(
         let expanded: Vec<String> = match it.as_str() {
             "kill-now" | "kill" => svcs.iter().map(|v| format!("{it}-{v}")).collect(),
             "powerloss" => storage.iter().map(|v| format!("powerloss-{v}")).collect(),
+            // Milestone 401: one service's graceful stop
+            "term" => svcs.iter().map(|v| format!("term-{v}")).collect(),
             _ => vec![it.clone()],
         };
         for a in expanded {

@@ -1831,9 +1831,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Nothing is posted. Finding 1 is the open pull request rqlite#3027. Findings 2 and 3 are new
       as far as the search found. In finding 2 a graceful stop loses the queued writes that the
       node answered. In finding 3 a node removed while it was down never joins again.
-    - No fault stops a service gracefully: `K=` sends SIGKILL. The client sends SIGTERM itself,
-      so the explorer cannot draw the stop and the shrinker cannot drop it (the idea "A
-      graceful stop as a fault" of `docs/USE-CASES.md`).
+    - No fault stopped a service gracefully: `K=` sends SIGKILL, and the client sent SIGTERM
+      itself. Since M401 `K=...:term` and `term-<svc>` are faults that the explorer draws, and
+      the variant `rqlite/faults/` found finding 2 with them blind (open item 204).
     - A pause by steps lasts as long as a serial driver holds the round: `P=rq3@10+1` lasted 90
       s behind a driver that waited, and `hydo guide faults` does not say so.
     - A file system of `storage:` belongs to root, so an image that runs as another user cannot
@@ -1843,8 +1843,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       with `strings.HasPrefix`. The clock audit listed no wall-clock reading kept as an order:
       the staged WAL files of an incremental snapshot are named by `time.Now().UnixNano()`.
     - Two images in one folder stop `hydo run` without `--image` (as open item 188).
-    - No fault removes or adds a member of a cluster; finding 3's removal is the client's serial
-      driver, which the explorer cannot place and the shrinker cannot drop.
+    - No fault removed or added a member of a cluster; finding 3's removal was the client's
+      serial driver. Since M401 `J=` with the group's `remove:` is a fault that `--cluster-faults`
+      draws, and `rqlite/faults/` reached finding 3 with it blind (open item 204).
     - Not run: KVM and the Mac engine, five nodes, read replicas, `/db/load` and `/boot` (a
       restore), automatic backups, CDC, and a clock step between two staged WAL files of one
       snapshot. A damaged Raft log of one node (`G=` on `raft.db`) left that node without an
@@ -2081,10 +2082,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       created is go-gitea/gitea#40575, and the stopwatch's negative time is #40576. Finding 2's
       symptom is #31834, closed as a power outage's damage.
     - The runs used the walker before M390, which wrote no console record at an acknowledged
-      write. M390's `walk.write_acked` and its reactions inside a step did not run on Gitea.
-    - The walk takes ids only from a JSON field named `id`. Gitea answers its fetch forms with
-      `{"redirect": "/hydo/demo/issues/3"}`, so `browser.read_back` cannot be used, and the rule
-      counts issues per repository instead of naming each.
+      write. Since M401 the walker writes `walk.setup_acked` after the setup's writes. `hydo
+      explore --setup-faults` found finding 2 blind in 4 of 20 schedules on hvx, and one of
+      M390's reactions at a walk's action found it too (open item 204).
+    - The walk took ids only from a JSON field named `id`. Since M401 a `redirect` field and a
+      form's `Location` give the id, and the rules read words with an id. `browser.read_back`
+      was not set up for Gitea and did not run, and the rule still counts issues per repository.
     - A word of the walk's acknowledged writes names the method and the path, not the request's
       body. So a post of Gitea's comment form is a comment, a close or a reopen, and the rule
       counts them together.
@@ -2095,7 +2098,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       accessibility tree.
     - A failing setup step's error names no step: `locator.click: Timeout 10000ms exceeded`.
     - The process strategy put all 47 of its power cuts after the walk's last step (as open item
-      186), so finding 2 came from directed runs only. Without `guest.clock_after_cut` a power cut
+      186), so finding 2 came from directed runs only, until M401's `--setup-faults`. Without `guest.clock_after_cut` a power cut
       set the clock back to `clock_start`, and a running timer stopped with a negative time; the
       import does not write the key.
     - `hydo build --check` passed a root of 3,584 MiB and a data disk of 512 MiB, a disk 1 MiB over
@@ -2230,3 +2233,38 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The walk records no keystrokes, so a fill shows the field before and after, not the typing.
     - The copy of full-size frames has no test in hydo-control's tests; only the hvx runs ran it.
     - Gitea's two candidates are reported as go-gitea/gitea#40575 and #40576 (open item 198).
+204. Faults that the explorer draws by itself (M401, tentative number). What is left:
+    - Only hvx ran them; the Mac engine and KVM did not.
+    - The graceful stop sends SIGTERM to every process of the service. Docker sends it to the
+      first process of a container. A child process that handles SIGTERM itself can then stop
+      in another way than in Docker.
+    - The grace period is always 10 s, and hydo reads no `stop_signal` of the service.
+    - The reaction `term-<svc>` acts when the host has seen the event's record, 1 to 13 ms of
+      guest time after it on hvx. rqlite's window was 50 ms, and every delay of 0 to 20 ms met
+      it. A window of a millisecond needs a form at the event's moment, as `kill-now-<svc>` is.
+    - The queued writes of rqlite without `wait` are lost when their node is killed or loses its
+      power, as documented. A pause or a slow link of the leader loses them too (finding 1's
+      path). So the blind exploration of finding 2 left `kill`, `cut` and `powerloss` out
+      (`--without`). With them, seed 9's schedule also lost a write to a kill. The shrinker kept
+      both faults, because the signature counts the lost writes.
+    - The record `walk.setup_acked` counts a setup's writes in each run, and `--setup-faults`
+      draws k up to the setup's clicks and key presses. A click that writes nothing makes some
+      draws never fire (a note says so). The records reach the console only in a run that reacts
+      to the walk.
+    - The redirect's id is the last part of its path. Gitea's comment form answers with the
+      issue's page, so a comment's word names the issue's number, not the comment.
+    - rqlite's finding 3 needs the removed node to start again while the leader still replicates
+      the removal entry to it. The blind seed 61 kept five other faults in its shrink, and the
+      removal and the power loss alone passed in twenty directed variants. A shrink that keeps the
+      moment of a restart when it drops a fault is not built.
+    - In six blind schedules a running rqlite node that `J=` removed, and that the removal command
+      restarted 30 s later, never joined again either. That 30 s is longer than the window that
+      Milestone 369 described, and why the node still heard the leader was not traced.
+    - Some kinds of `J=` did not run: a removal of several members at once, and a member that
+      another command adds in the meantime. Nor did an `add:` of rqlite: it has no such command,
+      because a removed node joins again by itself.
+    - The rqlite variant `rqlite/faults/` is not in `hydo/onboard/recorded.json`, and its client
+      is shared with `rqlite/hydo/`, whose image gets new bytes when it is built again.
+    - With two workers of 4,096 MiB, the first Gitea exploration ended with SIGPIPE (exit status
+      141) after 2 minutes, as in open item 200. The machine had about 13 GB free beside other
+      sessions. One worker ran it.

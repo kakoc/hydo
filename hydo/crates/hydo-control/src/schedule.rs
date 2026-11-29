@@ -91,6 +91,9 @@ pub mod dump;
 mod threads;
 // Milestone 238: upgrades, U=<target>@<at>[/<gap>][+<back>]:<version>
 pub mod upgrade;
+// Milestone 401: graceful stops (K=...:term, term-<svc>) and changes of a cluster's members (J=)
+mod members;
+mod term;
 
 /// What the host knows about the guest at a snapshot, carried into the conversations that resume
 /// from it (the design: host state at a snapshot is the schedule, the seeds and the events so far).
@@ -157,8 +160,11 @@ struct RunCfg {
     /// The tokens explore_run's token loop hands to set_knob (every letter its `case` does not
     /// assign itself), typed, in token order.
     knobs: Vec<GuestToken>,
-    /// K=: (target, at, up); a target is a service, a list or a group selector (M195).
-    k: Option<(Target, i64, i64)>,
+    /// K=: (target, at, up, graceful); a target is a service, a list or a group selector
+    /// (M195); a graceful stop is `K=...:term` (Milestone 401).
+    k: Option<(Target, i64, i64, bool)>,
+    /// J= (Milestone 401): (target, at, the step of the add or None).
+    j: Option<(Target, i64, Option<i64>)>,
     c: Option<i64>,
     p: Option<PauseCfg>,
     x: Option<(Target, i64, u64)>,
@@ -391,6 +397,11 @@ enum Part {
         svc: String,
         spawn: u64,
     },
+    /// A graceful stop's grace period after SIGTERM (`K=...:term`, `term-<svc>`, Milestone 401).
+    TermGrace {
+        svc: String,
+        spawn: u64,
+    },
     /// Milestone 392: the switches of `U=<target>@<at>~<off>` due before step `step`, each
     /// (offset in ms, service, version or None for a rollback), made while the step runs.
     UpgradeTimer {
@@ -415,6 +426,7 @@ fn label(p: &Part) -> String {
         Part::Restart(s) => restart::label(s),
         Part::React(i) => format!("react:a{i}"),
         Part::UpgradeGrace { svc, .. } => upgrade::label(svc),
+        Part::TermGrace { svc, .. } => term::label(svc),
         Part::UpgradeTimer { .. } => "upgrade-timer".into(),
         Part::DiskCut => "cut".into(),
     }
@@ -763,6 +775,7 @@ fn repeated_fault(s: &Schedule) -> Option<char> {
         if matches!(
             t,
             GuestToken::Kill { .. }
+                | GuestToken::Member { .. }
                 | GuestToken::Pause(_)
                 | GuestToken::TimedKill { .. }
                 | GuestToken::Corrupt { .. }
@@ -816,7 +829,7 @@ fn run_cfg(plan: &Plan, s: &Schedule) -> Result<RunCfg, Unsupported> {
     if let Some(l) = repeated_fault(s) {
         let how = match l {
             'C' => "a run has one power cut".to_string(),
-            'K' | 'P' | 'X' | 'G' => format!(
+            'K' | 'P' | 'X' | 'G' | 'J' => format!(
                 "several services at once: a list ({l}=a,b@...), a group's selector \
                  ({l}=<group>.majority@...), or reactions"
             ),
@@ -829,8 +842,16 @@ fn run_cfg(plan: &Plan, s: &Schedule) -> Result<RunCfg, Unsupported> {
     let (mut ns, mut os) = (Vec::new(), Vec::new());
     for t in &s.guest {
         match t {
-            GuestToken::Kill { target, at, down } => {
-                c.k = Some((target.clone(), *at as i64, (*at + *down) as i64));
+            GuestToken::Kill {
+                target,
+                at,
+                down,
+                term,
+            } => {
+                c.k = Some((target.clone(), *at as i64, (*at + *down) as i64, *term));
+            }
+            GuestToken::Member { target, at, back } => {
+                c.j = Some((target.clone(), *at as i64, back.map(|b| (*at + b) as i64)));
             }
             GuestToken::Pause(Pause::Steps { target, at, steps }) => {
                 c.p = Some(PauseCfg::Steps {
@@ -1152,6 +1173,7 @@ fn body(fx: &mut F<'_>, part: &Part) -> Step<()> {
         Part::Restart(s) => restart::watch(fx, &ctx, s),
         Part::React(i) => react::watch(fx, &ctx, *i),
         Part::UpgradeGrace { svc, spawn } => upgrade::grace(fx, &ctx, svc, *spawn),
+        Part::TermGrace { svc, spawn } => term::grace(fx, &ctx, svc, *spawn),
         Part::UpgradeTimer { step, switches } => upgrade::timer(fx, &ctx, *step, switches),
         Part::DiskCut => disk_cut(fx, &ctx),
     }
@@ -3233,6 +3255,19 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         let (t, id, msg) = upgrade::UPGRADE_DECL;
         fx.report(decl(t, id, msg));
     }
+    // Milestone 401: a graceful stop (K=...:term, or a reaction's term-<svc>), and J=
+    let react_term = cfg
+        .a
+        .iter()
+        .any(|r| matches!(r.action, hydo_schedule::ReactAction::Term(_)));
+    if cfg.k.as_ref().is_some_and(|k| k.3) || react_term {
+        let (t, id, msg) = term::TERM_DECL;
+        fx.report(decl(t, id, msg));
+    }
+    if cfg.j.is_some() {
+        let (t, id, msg) = members::MEMBER_DECL;
+        fx.report(decl(t, id, msg));
+    }
     // M139: the reactions (A=), armed before their step
     let reactions = react::armed(fx, ctx);
     if !cfg.a.is_empty() {
@@ -3244,11 +3279,22 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     // K=: the target, its services once resolved (a selector at its step), and those still down
     let (mut ktarget, mut kat, mut kup) = (None::<Target>, -1i64, -1i64);
     let mut kdown: Vec<String> = Vec::new();
-    if let Some((t, at, up)) = &cfg.k {
+    let kterm = cfg.k.as_ref().is_some_and(|k| k.3);
+    if let Some((t, at, up, _)) = &cfg.k {
         (kat, kup) = (*at, *up);
         match targets::read(fx, ctx, 'K', t) {
             Some(t) => ktarget = Some(t),
             None => (kat, kup) = (-1, -1),
+        }
+    }
+    // Milestone 401: J= (jtarget, jat, jback), and the members it removed
+    let (mut jtarget, mut jat, mut jback) = (None::<Target>, -1i64, -1i64);
+    let mut jsvcs: Vec<String> = Vec::new();
+    if let Some((t, at, back)) = &cfg.j {
+        (jat, jback) = (*at, back.unwrap_or(-1));
+        match members::read(fx, ctx, t) {
+            Some(t) => jtarget = Some(t),
+            None => (jat, jback) = (-1, -1),
         }
     }
     // SEAM(NetFaults): N= is read here (nsvc, nfrom, nto), with its "N: no service" line.
@@ -3342,6 +3388,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         };
         let mut none = -1i64;
         end_fault(&mut kat, &mut kup, "K=");
+        end_fault(&mut jat, &mut jback, "J=");
         end_fault(&mut pat, &mut pup, "P=");
         end_fault(&mut xat, &mut none, "X=");
         end_fault(&mut zat, &mut zup, "G=");
@@ -3373,6 +3420,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     let mut pts: Vec<i64> = [from, kat, kup, cat, pat, pup, tat, xat, steps]
         .into_iter()
         .chain([zat, zup, lat, lup])
+        .chain([jat, jback])
         .chain(net.points())
         .chain(reactions.iter().map(|(_, r)| r.at as i64))
         .chain(cfg.u.iter().flat_map(|u| upgrade::steps(ctx, u)))
@@ -3513,8 +3561,13 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                     // a restart policy's start in progress ends first (M134; never waits
                     // without a policy)
                     fx.until(|h, _| !h.starting.contains(&ksvc))?;
-                    svc_sig(fx, &ksvc, Sig::Kill)?;
-                    log(fx, format!("KILLED {ksvc} before step {p}"));
+                    if kterm {
+                        // Milestone 401: a graceful stop (SIGTERM, SIGKILL after the grace)
+                        term::stop(fx, &ksvc, &format!("before step {p}"))?;
+                    } else {
+                        svc_sig(fx, &ksvc, Sig::Kill)?;
+                        log(fx, format!("KILLED {ksvc} before step {p}"));
+                    }
                     kdown.push(ksvc);
                 }
             }
@@ -3590,6 +3643,21 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             }
             for (k, zsvc) in zsvcs.iter().enumerate() {
                 storage::corrupt(fx, ctx, zsvc, &how.nth(k as u64), p)?;
+            }
+        }
+        // Milestone 401: J=, after this step's kills, restarts, power loss and corruption: an
+        // operator removes a member that has just failed
+        if p == jback && !jsvcs.is_empty() {
+            if let Some(t) = &jtarget {
+                let back = std::mem::take(&mut jsvcs);
+                members::change(fx, ctx, t, &back, true, &format!("before step {p}"))?;
+            }
+        }
+        if p == jat {
+            if let Some(t) = &jtarget {
+                jsvcs = targets::resolve(fx, ctx, 'J', t)?;
+                let removed = jsvcs.clone();
+                members::change(fx, ctx, t, &removed, false, &format!("before step {p}"))?;
             }
         }
         // SEAM(NetFaults): `p == nfrom`: net_on; `p == oto && oneup`: heal; `p == ofrom`: one-way on.

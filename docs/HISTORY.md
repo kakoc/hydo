@@ -28678,3 +28678,148 @@ link, three style rules of the icon, and the icon in the line above each page's 
 recorded value moved. `cargo fmt`, `cargo clippy -D warnings` of hydo-explore and hydo, the tests
 of hydo-explore, hydo, and hydo-release, `public_content::`, and `sh ci/vale.sh` passed on this
 Mac.
+
+## Milestone 401 (tentative number): three faults that the explorer draws by itself
+
+Status: done on 2026-11-29. The code and its tests ran on this Mac, and the proofs ran on hvx on
+the bare-metal machine, with this tree's programs and the guest files of the 0.8.0 Linux release.
+Nothing recorded moved, and the fingerprint epoch stays 7.
+
+**Why.** Three findings of the onboardings came only from schedules or clients that someone
+wrote, because hydo had no fault for them:
+
+- rqlite's finding 2 (Milestone 369): a graceful stop of a node loses the queued writes that it
+  answered. The client sent SIGTERM itself, by the process's command line, so the explorer could
+  not draw the stop and the shrinker could not drop it (open item 189).
+- Gitea's finding 2 (Milestone 389, go-gitea/gitea#40575): a power cut within half a minute of a
+  new repository breaks its branch. Every one of the 47 drawn power cuts came after the walk's
+  last step, and the setup's writes gave no event, so only a written `C=1` reached it (open item
+  198).
+- rqlite's finding 3: a node removed while it was down never joins again. The client's serial
+  driver called `/remove`, so the explorer could not place the removal and the shrinker could not
+  drop it (open item 189).
+
+**What was built.** Each part is its own commit, in this order.
+
+1. A graceful stop as a fault.
+   - `K=<target>@<at>+<down>:term` sends SIGTERM to each service of the target before step `at`
+     and waits until it ends; a service that still runs 10 s of guest time later gets SIGKILL
+     (the upgrades' grace period, a thread `term-grace:<svc>`). It starts again before step
+     `at+down`, as after `K=`, and a restart policy leaves the exit to the schedule.
+   - The reaction action `term-<svc>` makes the same stop right after an event; the service
+     stays down until the heal, as after `kill-<svc>`.
+   - The fault kind `term` in `faults:` (a format-1 addition) lets the explorer draw them, each
+     from a stream of its own: two in five of the drawn `K=` become `K=...:term`, and with
+     `--reactive fault` half of the fault reactions that neither `--kill-now` nor a power loss
+     took are `term-<svc>` of any service, 0 to 50 ms after the event. `--react-actions term`
+     names one stop per service. A manifest without `term` draws what it drew before.
+   - `hydo_schedule::describe` says both in words, the statistics count them as `term`, and the
+     record `fault.stopped_gracefully` is declared only in a run that has one.
+2. Power cuts after the walk's setup, and ids from redirects.
+   - The walker writes the record `walk.setup_acked` after each write of the setup steps that the
+     server answered, counted from 1: any request but a GET answered 2xx, or a form's POST
+     answered with a redirect, whatever `watch.requests` says. As every record of the walk, it
+     reaches the console only in a run whose schedule reacts to the walk.
+   - `hydo explore --setup-faults` gives half of a walking image's schedules, from a stream of
+     their own, `A=walk.setup_acked#<k>[+<ms>]:<action>`: a power cut (two in three) or a kill of
+     a service that `faults:` allows, k from 1 to the setup's clicks and key presses, 0 ms to
+     20 s later. Without the option nothing changes; the option is refused (exit status 5) for a
+     manifest without a walk with setup steps.
+   - A write's answer without an `id` that names a `redirect` gives the last part of that path as
+     the id, and a form's POST answered with a redirect is a write, with the last part of its
+     `Location` as the id. Gitea's rules read the words with or without the id.
+3. A membership change as a fault.
+   - `groups[].remove:` and `groups[].add:` (format-1 additions) name the system's own commands
+     that remove one member from the cluster and add it again. `J=<target>@<at>[+<back>]` runs
+     `remove:` for each member of the target before step `at`, after that step's kills, restarts,
+     power losses and file damage, and `add:` before step `at+back`. The commands run in the
+     guest's own namespace with `$HYDO_MEMBER`, `$HYDO_MEMBER_ADDR` and `$HYDO_GROUP`, at most
+     120 s each; the transcript names each change and its exit status. The names check refuses a
+     `J=` whose members no group with `remove:` has, and a `+<back>` without `add:`.
+   - `hydo explore --cluster-faults` draws `J=` for a group with `remove:`, from a stream of its
+     own: in 40% of the schedules, half of them aimed at a member that the schedule has down then
+     (a `K=` or `L=` of one member, or a reaction's kill, graceful stop or power loss of it), at
+     one of the last five steps of its down time. With `add:` half of the removals add the member
+     again 1 to 4 steps later. The shrinker removes `J=`, drops its `+<back>`, and moves a
+     selector towards one member.
+
+**The proofs.** On hvx, each schedule twice with one fingerprint unless the text says otherwise.
+
+- **A graceful stop, rqlite (finding 2).** The variant `rqlite/faults/hydo.yaml` (name
+  `rqlite-faults`) has `term` in `faults:`, queued writes without `wait` with the event
+  `rq.queued_acked`, and neither of the client's two drivers. The run without faults passes
+  (`e0f50b29d6c3fd5b`). An aimed grid over the first five queued writes, the delays 0, 5 and 20 ms
+  and `term-<node>` of each node (45 cells, 167 s on two workers) failed in exactly the 15 cells
+  that stop the node that took the write. `A=rq.queued_acked:term-rq1` loses `n.k7.1.w7`
+  (`8bffb9dd8e3427ae`). Blind: `--seeds 1-60 --strategy process --reactive fault --react-events
+  rq.queued_acked --without kill,cut,powerloss` drew a graceful stop in 17 schedules, and seed 9
+  shrank in 94 runs to the stop alone, `W=5372f125,p3,q1,r2000,oanytime_backup+anytime_leader
+  A=rq.queued_acked:term-rq2` (`849de5d555808e65`, `VIOLATION [writes.acked-outcome] ...
+  n.k6.1.w6 was acknowledged and ended succeeded, but its effect is not there`). Kills, power cuts
+  and power losses lose queued writes by rqlite's documentation, so the exploration left them out;
+  with kills left in, seed 9 also lost a write to a kill, and the shrinker kept both.
+- **A system that drains on SIGTERM, NSQ.** The NSQ example built for x86_64: `K=nsqd@4+1` of
+  the regression `topic-queue-restarts-empty-after-kill` fails (`VIOLATION [jobs.no-loss]`,
+  `1212567491fb9ef7`), and `K=nsqd@4+1:term` passes (`d449129fc966a951`).
+  `A=nsq.msg_received+2200:kill-nsqd` loses the message in flight (`578a8d2b87d8f26f`), and
+  `term-nsqd` keeps it (`52891ec1aa6b38a2`).
+- **Power cuts after the walk's setup, Gitea (finding 2).** The Gitea image built again with the
+  new walker passes without faults (`I=1`, `4d38f3ae4445f76e`); its words of `$HYDO_ACKED` include
+  `POST:/hydo/demo/issues/new=2` from Gitea's redirect answers, and the rules counted them. The
+  setup's six records are, in order, `POST /user/sign_up` and `POST /repo/create` (forms
+  answered with a redirect), the labels, the milestone, the issue, and the issue's timer. `disk=none | run A=walk.setup_acked#2+1000:cut I=1` breaks the branch
+  (`531b722967fd8902`). Blind: `--seeds 1-20 --strategy process --setup-faults --shrink-later` on
+  one worker (23 minutes) drew the reaction in 12 schedules, and seeds 6, 9, 12 and 18 broke the
+  branch (`VIOLATION [gitea.repository_readable] refs/heads/main of hydo/demo does not name a
+  commit`), each again on its re-run with one fingerprint (seed 6: `3d81d8d9ba73ca00`). Seed 5 broke
+  it with Milestone 390's reaction at the walk's sixth action. Seeds 7 and 14, a cut right after
+  the setup's issue, gave a candidate: the issue is in the database and the search does not find
+  it. With two workers of 4,096 MiB the first try ended with SIGPIPE after 2 minutes.
+- **A membership change, rqlite (finding 3).** The group `nodes` has `remove: /bin/rqc
+  member-remove "$HYDO_MEMBER"`: rqlite's `DELETE /remove`, and the end of a running node's
+  process 30 s later. Directed, on an image before the client's last change,
+  `A=rq.write_acked@20+10:powerloss-rq2 J=rq2@46` gave finding 3's symptom and log (`boot
+  operation marked done`, `not part of stable configuration, aborting election`); the removal
+  before steps 22 to 43 passed, and on the final image step 46 passes too. Blind: `--seeds 1-120
+  --strategy process --reactive fault --react-events rq.write_acked --cluster-faults
+  --storage-faults` drew a removal in 58 schedules, and 7 ended with a node that never joined
+  again. In seed 61 the node was down (`L=rq3@19+3 J=rq3@19`); in the others the removal command
+  restarted a running node 30 s after its removal. Seed 61 fails with `b61599b681769ecc`. Explored
+  again alone, it shrank in 83 runs, but only by its clock step:
+  `K=nodes.primary@16+1 N=rq2-*@19-29:loss,43% P=nodes.primary@4+1 W=061a5ced,p2,q3,r1000
+  A=rq.write_acked:powerloss-rq3 L=rq3@19+3 J=rq3@19` (`ce73fa0f0cc78347` twice). The removal and
+  the power loss alone passed in twenty directed variants, also with the removal 1 to 5 steps
+  before the restart and with seed 61's workload: the restart has to come while the
+  leader still replicates the removal entry, and the other faults set that moment.
+- **The scripted engine.** hydo-control's `new_faults::` runs `K=...:term`, `term-<svc>` and `J=`
+  on the scripted agent: two runs give one transcript, the replay of the transcript gives the
+  same records, a graceful stop sends SIGTERM, and `J=` runs `remove:` and `add:` with
+  `$HYDO_MEMBER`. hydo-explore's `new_faults::` checks that each draw changes only its own fields,
+  that every schedule and shrink candidate parses, prints back and passes the names check, and the
+  shrink candidates of `J=`.
+
+**Goldens.** The explorer's corpus and identity goldens and the scripted engine's goldens gave
+their answers unchanged: no manifest of the corpus has `term`, `remove:` or a walk with
+`--setup-faults`, and every new draw comes from a stream of its own. The corpus pins the files of
+each example's `hydo/` folder, and Gitea's `page-rules/gitea.mjs` changed (it reads words with an
+id), so that input's hash moved and its schedules did not. The variant `rqlite/faults/` is no
+input of the corpus. `hydo/schema/project-v1.json` gained `term`, `remove` and `add`.
+`equivalence::cli_matches_golden` changed in the two lines of `hydo guide manifest` (its length
+and hash, Linux and Mac) in each commit that added to the manifest reference. hydo-manifest's
+equivalence golden was recorded again twice. In the first commit its 168 refusals of an unknown
+fault kind list `term`; it also pins the files that earlier milestones changed or added and did
+not pin there: Gitea's and Vikunja's `hydo.yaml`, and Milestone 399's video manifests and
+captions. With the rqlite variant it pins `rqlite/faults/hydo.yaml`. No other answer moved.
+
+**Images.** The walker changed, so every image built from `browser.explore` gets new bytes; none
+of them is in `hydo/onboard/recorded.json`. The rqlite client changed (`qnowait`, `member-remove`,
+the read-back's wait), so an image of `rqlite/hydo/hydo.yaml` built again has new bytes, and its
+RESULTS.md fingerprints hold only for the images of Milestone 369. No other image changes.
+
+**Tests.** `cargo fmt`, `cargo clippy -D warnings` of hydo-schedule, hydo-manifest,
+hydo-control, hydo-explore and hydo, the tests of those crates, hydo-agents' `public_content::`,
+`equivalence::cli_matches_golden` and `sh ci/vale.sh` passed on this Mac with the last commit.
+Each of the three code commits builds alone, passes clippy, and passes the tests of hydo-schedule
+and the new tests of hydo-control and hydo-explore.
+
+**What is left.** Open item 204.

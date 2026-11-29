@@ -148,6 +148,8 @@ pub(super) fn primary(fx: &mut F<'_>, ctx: &Ctx, group: &str) -> Step<String> {
             services: Vec::new(),
             primary: String::new(),
             together: false,
+            remove: String::new(),
+            add: String::new(),
         }
     });
     if g.primary.is_empty() {

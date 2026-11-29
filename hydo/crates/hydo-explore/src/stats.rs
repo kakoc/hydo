@@ -511,6 +511,8 @@ pub fn kind_words(k: &str) -> &'static str {
         "protocol" => "faults of the outside services",
         "corrupt" => "damaged files",
         "powerloss" => "power losses of one service",
+        "term" => "graceful stops",
+        "member" => "membership changes",
         "upgrade" => "upgrades",
         "block" => "faults of the disk's blocks",
         "timing" => "timing changes",
@@ -560,6 +562,9 @@ pub fn faults_of(schedule: &str) -> Vec<(String, Option<String>, Option<u64>)> {
             }
         };
         let (kind, target, step) = match letter {
+            // Milestone 401: `K=...:term` is a graceful stop, `J=` a membership change
+            'K' if v.ends_with(":term") => ("term", at_target(v).0, at_target(v).1),
+            'J' => ("member", at_target(v).0, at_target(v).1),
             'K' | 'X' => ("kill", at_target(v).0, at_target(v).1),
             'P' => ("pause", at_target(v).0, at_target(v).1),
             'N' => ("network", at_target(v).0, at_target(v).1),
@@ -583,6 +588,9 @@ pub fn faults_of(schedule: &str) -> Vec<(String, Option<String>, Option<u64>)> {
                     ("cut", None, step)
                 } else if let Some(s) = svc("kill-now-").or_else(|| svc("kill-")) {
                     ("kill", Some(s), step)
+                } else if let Some(s) = svc("term-") {
+                    // Milestone 401: a graceful stop of one service
+                    ("term", Some(s), step)
                 } else if let Some(s) = svc("powerloss-") {
                     // Milestone 360: a power loss of one service, as `L=` (the trial of
                     // Milestone 359 read it as a reaction not in faults: beside "power losses of

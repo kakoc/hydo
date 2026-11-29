@@ -1422,3 +1422,10 @@ build machine, before 2026-10-13.
   claims take build parameters, which `hydo explore` reads with the image's values. On the
   scripted engine `--without corrupt` gave VictoriaMetrics's manifest copy file for file. A known
   finding saved 21 of 84 shrink runs. Nothing recorded moved
+- M401 (tentative number): three faults that the explorer draws by itself. A graceful stop
+  (`K=...:term`, `term-<svc>`, the kind `term`), power cuts and kills right after the writes of a
+  walk's setup (`walk.setup_acked`, `--setup-faults`, ids from redirects), and a cluster's
+  membership change (`groups[].remove:` and `add:`, `J=`, drawn by `--cluster-faults`). On hvx
+  rqlite's finding 2 was found blind and shrunk to the stop alone, and NSQ kept its messages at a
+  graceful stop. Gitea's finding 2 was found blind in 4 of 20 schedules. rqlite's finding 3 was
+  found blind, and its shrink kept five other faults. Nothing recorded moved

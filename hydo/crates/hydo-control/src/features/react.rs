@@ -30,6 +30,10 @@
 //!   step (schedule/storage.rs): its threads stop, its own file system loses what was not
 //!   written back, and it stays down until the heal's restart pass, as after `kill-<svc>`;
 //!
+//! - `term-<svc>` (Milestone 401): a graceful stop of one service, as `K=...:term` makes it
+//!   before a step (schedule/term.rs): SIGTERM, SIGKILL when it still runs 10 s later, and the
+//!   service stays down until the heal's restart pass, as after `kill-<svc>`;
+//!
 //! - `kill-now-<svc>` (Milestone 305): SIGKILL the service's tree at the moment the event's record
 //!   is written, before any thread of the service runs again. The kills above act when the host
 //!   has seen the record at a stop and the agent has run, and the service's threads run on until
@@ -47,8 +51,8 @@
 //! byte for byte.
 
 use super::{
-    bb, clock, die_oracle, env, log, run, secs, spawn_cmd, storage, svc_sig, threads, timeout_argv,
-    xassert, Ctx, Facts, Memo, Step, F,
+    bb, clock, die_oracle, env, log, run, secs, spawn_cmd, storage, svc_sig, term, threads,
+    timeout_argv, xassert, Ctx, Facts, Memo, Step, F,
 };
 use hydo_agent_proto::msg::Sig;
 use hydo_schedule::{React, ReactAction};
@@ -559,6 +563,14 @@ pub(super) fn watch(fx: &mut F<'_>, ctx: &Ctx, i: usize) -> Step<()> {
                 fx.until(|h, _| !h.starting.contains(s))?;
             }
             storage::power_loss(fx, ctx, s, &format!("at the reaction A={r}"), None)?;
+        }
+        ReactAction::Term(s) => {
+            // Milestone 401: one service's graceful stop; it stays down until the heal's
+            // restart pass, as after kill-<svc>
+            if ctx.plan.service(s).is_some_and(|x| x.restart.restarts()) {
+                fx.until(|h, _| !h.starting.contains(s))?;
+            }
+            term::stop(fx, s, &format!("at the reaction A={r}"))?;
         }
         ReactAction::KillNow(_) => unreachable!("watch_relay acts for it"),
     }

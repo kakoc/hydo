@@ -5,7 +5,7 @@
 pub const USAGE: &str = "usage: hydo explore [--seeds A-B] [--strategy random|swarm|swarm-pos|process] [--workers N]
        --image IMG --out DIR [--schedule S] [--sweep KIND] [--manifest hydo.yaml] [--backend hvx|hvm|kvm]
        [--timing] [--new-faults] [--durable-only] [--concurrency] [--more-faults] [--preempt] [--buggify]
-       [--freeze-call] [--protocol-faults] [--protocol-cover] [--grpc-faults] [--answer-faults] [--link-cuts]
+       [--freeze-call] [--protocol-faults] [--protocol-cover] [--grpc-faults] [--answer-faults] [--link-cuts] [--setup-faults]
        [--vcpus N --turns [--bursts]] [--cpu v2|v3]
        [--no-faults] [--live [--port N] [--live-against DIR] [--showcase] [--live-entries FILE]]
        [--vcpus N --sweep turns [--sweep-with S] [--turn-range LO-HI] [--turn-points N] [--turn-resolution N]]
@@ -85,6 +85,9 @@ pub struct Args {
     /// `--link-cuts` (Milestone 393): draw cuts of the browser's link while a step runs
     /// (`N=<browser>@<at>~<off>:<dur>`).
     pub link_cuts: bool,
+    /// `--setup-faults` (Milestone 401): draw a power cut or a kill right after the k-th write
+    /// that the server answered during a walk's setup steps (`A=walk.setup_acked#<k>...`).
+    pub setup_faults: bool,
     /// `--pause-workload` (Milestone 216): draw pauses of the workload's own process tree
     /// (`P=workload@<at>~<off>:<dur>`), at most `--pause-max` ms after the step's start.
     pub workload_pauses: bool,
@@ -278,6 +281,7 @@ impl Default for Args {
             service_clocks: false,
             answer_faults: false,
             link_cuts: false,
+            setup_faults: false,
             pause_max: crate::gen::WP_MAX,
             pause_threads: None,
             pause_min: 0,
@@ -348,7 +352,8 @@ impl Default for Args {
     }
 }
 
-const FLAGS: [&str; 38] = [
+const FLAGS: [&str; 39] = [
+    "setup-faults",
     "no-shrink",
     "timing",
     "sweep-dry",
@@ -560,6 +565,7 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             "service-clocks" => a.service_clocks = true,
             "answer-faults" => a.answer_faults = true,
             "link-cuts" => a.link_cuts = true,
+            "setup-faults" => a.setup_faults = true,
             "pause-max" => a.pause_max = int("pause-max", v)?,
             "pause-thread" => a.pause_threads = Some(val),
             "pause-min" => a.pause_min = int("pause-min", v)?,

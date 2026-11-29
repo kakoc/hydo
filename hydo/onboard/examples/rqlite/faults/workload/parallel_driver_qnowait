@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# a queued write without wait (?queue): an INSERT of a new row of kv, acknowledged when rqlite has queued it; rqlite commits its queue within 50 ms (-write-queue-timeout), and the event rq.queued_acked follows the acknowledgement
+exec /bin/rqc op qnowait
