@@ -397,7 +397,7 @@ twice with the same rows and `fp=bd67c9fd8169cb50` both times.
 
 That schedule stopped reproducing when the image was rebuilt. `hydo build` stages every saved
 regression into the image, so saving it gave the image of the committed folder other bytes
-(open item 132 in AGENTS.md). On that image `cf=270` passed twice, already before Milestone 261.
+(open item 132 in docs/OPEN-ITEMS.md). On that image `cf=270` passed twice, already before Milestone 261.
 On the image that Milestone 268 built from hydo's `main` at `588c76dd`, the 270th flush comes
 before the card's balance commit: the run broke only `[placed_orders_are_paid]`, twice with
 `fp=b22074e7b10e9078`.
@@ -521,7 +521,7 @@ during the order's transaction of a checkout with a single-use code).
 
 ## What hydo lacked
 
-None of these is fixed here; open item 122 in AGENTS.md lists them.
+None of these is fixed here; open item 122 in docs/OPEN-ITEMS.md lists them.
 
 1. **`hydo rules scan` does not read Django's model files.** A Django project keeps its models in
    files named `models.py`. The scan takes a code file as schema only in a folder named
@@ -569,3 +569,27 @@ None of these is fixed here; open item 122 in AGENTS.md lists them.
 10. **A rebuild costs most of an hour on a busy machine.** Every change of a workload file or a
    check means a new image. On the bare-metal machine during the re-recording pass, writing the
    owners and modes of the image's 64,535 files took about 25 minutes of each build.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Saleor: business rules on an e-commerce platform (M251).** Saleor 3.23.49, its API, one
+Celery worker with beat, PostgreSQL and Redis, runs in `hydo/onboard/examples/saleor`
+(RESULTS.md), imported with `hydo compose`. Customers pay through a payment app (a fake that
+Saleor calls synchronously) and with Saleor's own gift card gateway; staff refund orders. The
+rule suggestion read none of Saleor's 25 `models.py` files, so 14 of the 17 rules came from
+reading the code; 16 held on a clean run. The blind exploration found two new candidates, and
+`native/` reproduces both with Docker. Both are reported upstream (2026-11-15):
+- A refund request that `transactionRequestAction` acknowledged is lost with its Celery task
+  when the worker dies or the broker loses it. Saleor never sends it again or marks it failed.
+  The regression `H=payments.refund@1-12:delay=6000 K=worker@6+1` breaks `refund_requests_end`
+  on every hvx run. Reported as saleor/saleor#20022.
+- A gift card charge that stops between its balance commit and its `CHARGE_SUCCESS` event leaves
+  the card short and the order unpaid, and nothing can charge it again. The regression is a
+  power cut at a disk flush (`cf=271` since M268) after a clock step. Reported as
+  saleor/saleor#20023.
+
+Two known bugs reproduced natively: overlapping refunds refund more than a payment charged
+(saleor/saleor#19645), and a single-use code is spent by a completion that made no order
+(#19919). The runs used hvx only.

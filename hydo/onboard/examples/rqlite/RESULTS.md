@@ -448,3 +448,30 @@ In the order of the time each cost:
 | setup to the first clean run (the client, the import, the owner of the file systems, the release's store) | 30 minutes, with the client written while the first builds ran |
 | exploration, shrinking, and judging (three images rebuilt for the rules' mistakes and for the drivers) | 2 hours 30 minutes |
 | duplicate search, write-up, and the tests | 1 hour 30 minutes, with the tests on a loaded machine |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**rqlite (M369, tentative number).** rqlite 10.8.0 runs as a cluster of three Raft nodes from the
+official image in one hvx guest of 1,024 MiB, in `hydo/onboard/examples/rqlite` (RESULTS.md),
+imported with `hydo compose`. Each node's data is on a file system of its own. A Go client sends
+writes, transactions, queued writes with `wait`, and list appends with reads at level
+`linearizable` or `strong` through any node. A messages check with `acked_outcome` judges the
+writes, and a list-append check at strict serializability the transactions. Other checks judge
+every node's lists against the leader's, a backup, a removal and rejoin of a follower, the nodes
+after the heal, and the leader. Every plain write and transaction that rqlite acknowledged
+stayed under kills, pauses, partitions, one node's power loss or damaged files, power cuts, and
+clock steps. No history of 95 schedules broke strict serializability. Nothing was posted:
+- Known (the open pull request rqlite#3027): a queued write with `wait` is answered 200 after
+  the queue dropped it. A kill of the leader (`K=nodes.primary@35+3`) or a 500 ms delay of its
+  links makes a follower's two tries fail, and `runQueue` then runs its success path.
+- New: a graceful stop (SIGTERM) of a node loses the queued writes that it has answered. The
+  queue's goroutine returns at its close without writing the batch it holds, in a run without
+  any fault (`--set qstop=yes`). The documentation names only a crash.
+- New: a node removed while it was down never joins again after its restart. At its start it
+  hears the leader, which still replicates the removal entry to it, and the bootstrapper marks
+  its boot done before any join (`A=rq.write_acked@20+10:powerloss-rq2` with the client's
+  removal). rqlite#1290, fixed in 7.20.1, was another cause of the same symptom.
+
+Open item 189 has what is left.

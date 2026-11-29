@@ -483,3 +483,18 @@ About 4.5 hours of one session. Writing the program and the Compose file, and `h
 took 40 minutes. The first run without faults passed at once. The bare-metal machine's load and
 its shared cargo lock made each build and run several times slower than on an idle machine.
 The four explorations, the directed runs, and the native measurements took the rest.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**River: a job queue's promises (M233).** River v0.51.2 runs in a small Go program with three
+workers on PostgreSQL 16 in `hydo/onboard/examples/river` (RESULTS.md), started with `hydo
+onboard` from its Compose file. A messages check and seven rules over the tables state River's
+promises. Examples are no lost job, no job from a rolled-back transaction, no rerun after
+`JobCompleteTx`, and one leader at a time. One rule broke by River's code. After a crash of
+PostgreSQL two clients act as leader for seconds and insert one periodic run twice, because
+`river_leader` is unlogged. The regression `K=postgres@6+1 W=44c763a6,p3,q2,r400` fails on
+every hvx run, and `native/` reproduces it with Docker. No upstream report names it, and nothing
+was posted. A forward clock step longer than River's 15 s lease gives two leaders too, with any
+table: a clock effect. The runs used hvx only.

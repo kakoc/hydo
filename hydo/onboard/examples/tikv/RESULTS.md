@@ -508,3 +508,29 @@ independently, so 8 seeds did not pair them.
 | 2. Setup to a first clean run | 30 minutes (limit 3 hours) | about 20 minutes of image builds and runs |
 | 3 and 4. Exploration, directed runs, judging | 4.9 hours (limit 4 to 5 hours); stopped at the limit without the swarm exploration | most of it |
 | 5. Duplicate search and write-up | 1.5 hours, most of it beside the explorations | none |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**TiKV (M287, tentative number).** TiKV and PD v8.5.8 run as three PD members and three stores
+in one hvx guest in `hydo/onboard/examples/tikv` (RESULTS.md), imported with `hydo compose`. The
+stores use API version 2, so that RawKV and TxnKV share the cluster. A Go client on client-go v2
+records four things:
+- a list-append history, checked for strong snapshot isolation, also with async commit;
+- raw registers with compare-and-swap, checked for linearizability;
+- bank transfers;
+- acknowledged writes of new keys.
+
+It also asks PD to move, split, and merge regions. Every promise held under kills, pauses,
+partitions, power cuts, one store's power loss and corrupted files, and clock steps. One clock
+effect is known as pingcap/tidb#44822 and accepted there. After the wall clock steps back, PD's
+timestamps keep their physical part (documented), and TiKV judges a lock's time to live by it
+(`check_txn_status.rs`). So the locks of a client that crashed inside its commit block every
+writer of their keys for the length of the step. `disk=none | run T=20:-3600` breaks the
+`writable` check on every run. Without the step the locks go 2.18 s after the heal. The
+exploration also reached a known PD bug blind (tikv/pd#11596, fixed on PD's master only). A PD
+member that restarted shortly before a power cut stops at every later start with `leveldb:
+manifest corrupted`. Its old goleveldb syncs `CURRENT` but not the new MANIFEST. The example
+needed `root.share_images: true`, addresses between TiKV and PD, and 7,680 MiB of guest RAM (open
+item 147).

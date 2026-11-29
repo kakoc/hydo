@@ -339,7 +339,7 @@ Six hand schedules on the Mac tried the disk faults that the explorer did not dr
 
 ## What hydo lacked
 
-None of these is fixed here; open item 140 in AGENTS.md lists them.
+None of these is fixed here; open item 140 in docs/OPEN-ITEMS.md lists them.
 
 1. **An exploration cannot leave out one fault kind.** The fault kinds come from `faults:` in the
    manifest file. A build parameter there (`faults: [..., "{{clockfault}}"]`) builds, but `hydo
@@ -403,3 +403,19 @@ releases, on the Mac engine and on hvx on the bare-metal machine, one VM at a ti
     the fault kind without it, instead of dropping the fault kind.
   - For a one-node database, keep the client in the guest's own network namespace (no `network:
     bridge`), and print the raw answers of the protocol in a debug mode of the client.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**SurrealDB on SurrealKV (M277, tentative number).** SurrealDB 4.0.1, whose only disk engine is
+SurrealKV 1.2.0, runs as one server in `hydo/onboard/examples/surrealdb` (RESULTS.md), started
+with `hydo onboard` from a Compose file. Eight drivers and nine checks state its promises:
+list-append transactions at snapshot isolation, registers, a bank, large values, an `ASYNC`
+event, a `UNIQUE` index, a graph, the changefeed, and live queries. One new candidate is in
+SurrealKV. When a damaged value of the value log belongs to the WAL's newest large record, the
+next open drops every later acknowledged commit and starts with a warning. With one more large
+record after it, the open refuses. The blind explorations found it 7 times, with `G=` on the
+value log. `native/` reproduces it with Docker; nothing was posted. Two known bugs were reached:
+surrealdb#7606 and the open pull request #7672. `upgrade/` upgrades 3.3.5 on RocksDB to 4.0.1 in
+the middle of a run, and every check held. The runs used hvx and the Mac engine.

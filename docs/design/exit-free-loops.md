@@ -179,4 +179,4 @@ values with this tree on seven Intel hosts and one AMD host (run 43910568187).
 - The Mac engine has no answer for a loop whose memory changes in every pass. The emulated guest
   PMU of an M3 or later is the one route left, and it was not measured.
 
-AGENTS.md open items 13, 119 and 138 hold what is left.
+docs/OPEN-ITEMS.md open items 13, 119 and 138 hold what is left.

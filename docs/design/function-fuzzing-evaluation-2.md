@@ -246,7 +246,7 @@ pleasant to use. What stops the evaluator, worst first:
 4. `like` works only for strings, so a parser over bytes needs a wrapper that takes `&str`.
 5. A run does not show the inputs it generated, so a pass gives no evidence of what it reached.
 
-Open item 139 in `AGENTS.md` points to this page.
+Open item 139 in `docs/OPEN-ITEMS.md` points to this page.
 
 ## After the fixes of M289
 

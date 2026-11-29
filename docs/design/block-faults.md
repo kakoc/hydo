@@ -129,5 +129,5 @@ recorded hvx value stays.
 
 ## What is left
 
-Open item 160 in AGENTS.md lists what is left: hvx, a test of CI on a real KVM host, the added disks
+Open item 160 in docs/OPEN-ITEMS.md lists what is left: hvx, a test of CI on a real KVM host, the added disks
 (`guest.disks`), the mapping for other file systems, and the explorer's draw of raw `lse=`.

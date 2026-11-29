@@ -453,3 +453,30 @@ free disk fell below 12 GB twice; the onboarding waited about 20 minutes for it.
 | 3. Explorations and directed runs | 1 hour 30 minutes, the explorations about 50 minutes of it |
 | 4. Judging: the copy, the listing, the peer lists | inside phase 3 |
 | 5. The duplicate searches and the write-up | 50 minutes |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Garage (M349, tentative number).** Garage v2.5.0, the S3-compatible object store, runs in one
+guest of the Mac engine in `hydo/onboard/examples/garage` (RESULTS.md), imported with `hydo
+compose`. Three nodes run with replication factor 3 and the consistent mode. Each node's LMDB
+metadata and data blocks are on a file system of its own. The build parameter `fsync` sets
+`metadata_fsync` and `data_fsync` (`true` by default). A Go client on the AWS SDK v2 writes,
+overwrites, deletes, uploads in parts, aborts, and copies objects. It reads each acknowledged
+write through another node. M346's `acked_outcome` claim, a listing check, and an uploads check
+judge them. With both fsync settings on, every acknowledged write but a copy stayed as
+acknowledged. That held under kills, pauses, partitions, one node's power loss or damaged
+blocks, and power cuts 0 to 30 ms after an acknowledgement. Nothing was posted:
+- Fixed on `main-v2` (`4dde841d`), not released: after a backward clock step, CopyObject onto an
+  existing or deleted key is acknowledged and has no effect. It takes the clock as its version's
+  timestamp (`disk=none | run T=17:-3600`).
+- New: after a node comes back, ListObjectsV2 lists keys deleted while it was down, for up to 10
+  minutes, while GET answers 404. Each node filters its own copy before the merge. The same
+  holds for ListMultipartUploads and aborted uploads.
+- New, minor: each node saves its peers once a minute without a sync. So a cluster formed with
+  `garage node connect` does not form again after a power loss of every node in its first
+  minute (`hydo build --set peerwait=no`, then `disk=cut | run C=3`).
+
+With Garage's default `fsync=false` a power cut lost acknowledged writes, which `hydo explore
+--configs` labeled the documented trade-off (open item 177).

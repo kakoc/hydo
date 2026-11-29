@@ -428,3 +428,29 @@ In the order of the time each cost:
 | setup to the first clean run (the client, the Docker check, the import) | 1 hour 10 minutes |
 | exploration, shrinking and judging | 2 hours 30 minutes |
 | duplicate search and write-up | 1 hour |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Kvrocks (M351, tentative number).** Apache Kvrocks 2.17.0, the Redis-compatible store on
+RocksDB, runs as a master and two replicas in one guest of the Mac engine, in
+`hydo/onboard/examples/kvrocks` (RESULTS.md), imported with `hydo compose`. Each node's data and
+configuration are on a file system of its own, with `rocksdb.write_options.sync yes` and
+`use-rsid-psync yes` (the build parameters `sync` and `rsid`). A Go client on go-redis writes
+strings, expiring keys, hashes, counters, lists, sets, sorted sets, transactions and Lua scripts,
+and confirms each with `WAIT 2`. It fails the master over as Redis Sentinel does, with one late
+write to the old master. The token `M=master` makes the master's reply the acknowledgement. Every
+write that `WAIT 2` confirmed stayed as acknowledged under kills, pauses, partitions, failovers,
+one node's power loss, damaged files, power cuts and clock steps, but where finding 1 stopped a
+node. Two new candidates, not posted:
+- A node that has just rejoined by a full synchronization does not start again after a power
+  loss. It writes the master's checkpoint without a sync and destroys its old database, so a
+  power cut seconds later leaves empty SST files (`Sst file size mismatch ... file system 0`).
+  Blind in 10 of 60 schedules.
+- After a backward clock step, `WAIT 2` on an idle master answers 0 for the step's length,
+  although both replicas hold every write. A replica acknowledges only when the wall clock has
+  moved a second past its last acknowledgement (`disk=none dseed=0 | run M=master T=17:-300
+  W=740c6cfa,p1,q3,r500`).
+
+Open item 179 has what is left.

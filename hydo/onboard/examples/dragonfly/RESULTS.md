@@ -375,3 +375,18 @@ them expected after a restart or a fault; `hydo/known-errors.yaml` lists them.
     liveness check reports the client's state, not the system's.
   - When one cause fails most schedules, explore a variant without its fault kind to look for
     the next cause.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Dragonfly with replicas (M278, tentative number).** Dragonfly 2.1.0 runs as one primary and two
+replicas from its official image in `hydo/onboard/examples/dragonfly` (RESULTS.md), imported with
+`hydo compose`, on hvx only. It needs `guest.cpu: v3`, because Dragonfly's Lua interpreter is
+built for Sandy Bridge, a known requirement (issue #163). One new candidate is not reported
+upstream or posted. Dragonfly loads the snapshot whose files have the latest modification time.
+So after a backward step of the wall clock, a restart loads a snapshot from before the step. This
+happens also after a clean `SHUTDOWN` that saves first, and every write since is lost. hydo found
+it blind, and the shrinker reduced it to `T=8:-18` and the composition. A power cut loses
+snapshots that `SAVE` acknowledged (known, #8646). With `--set takeover=yes`, `REPLTAKEOVER` kept
+its promise in 80 schedules of kills, pauses, and partitions.

@@ -392,3 +392,14 @@ Not a gap of this onboarding, but met on the way: the Mac release 0.3.1 answers 
 About an hour and a half of wall time on the Mac, from the first build to the last exploration,
 with one VM at a time. A run from a fresh boot takes 20 to 30 s. With one worker, `e2` ran its
 40 schedules in 226 s, a mean of 4.8 s each, and `e5` ran 20 schedules in 406 s.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Business rules: what found what (M215).** On Formance Ledger, rules over the ledger's own
+state (balances, moves, effective volumes, overdraft, reverts, bulks, the audit log) found
+nothing. A duplicate from a retry without a key, and a payment lost on a lying disk, showed only
+to the rule that replays the client's acknowledged operations. A real ledger bug (a `500` when
+two transactions first use one account in two assets) showed only in the error logs. The
+example is `hydo/onboard/examples/formance-ledger` (RESULTS.md).

@@ -805,3 +805,52 @@ In the order of the time each cost:
 | explorations on KVM | about 5 hours, beside the directed runs; the last parts of e2 and e3 ran past this round |
 | judging, the native runs with Docker, and the write-up | about 2 hours |
 | tracing findings A, B and C on hvx with hydo 0.7.0, and the write-up | about 6 hours, most of it waiting for runs and held runs on the loaded machine |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Garnet (M371, tentative number).** Microsoft Garnet 2.2.14 runs in cluster mode as three
+primaries with one replica each, from the official image in one guest of 3,072 MiB. The example
+is `hydo/onboard/examples/garnet` (RESULTS.md), imported with `hydo compose`. Each node's AOF,
+checkpoints and cluster configuration are on a file system of its own, with `--aof-commit-wait`.
+A Go client forms the cluster and writes strings, expiring keys, hashes, counters, lists, sets,
+sorted sets, transactions and Lua scripts to the owner of each slot. As a control plane does, it
+fails shards over with `CLUSTER FAILOVER`, moves slots with `MIGRATE ... SLOTS`, and takes
+checkpoints with `BGSAVE`. A messages check with `acked_outcome` and four checks judge them. The
+image and the directed runs used hvx with the released 0.6.0, and the explorations GitHub's KVM
+runners. Every acknowledged write stayed under kills, pauses, partitions, one node's power loss,
+clock steps, and, with `--device-type FileStream`, power cuts, but in findings 2, B, and C. The
+findings:
+- New: a `CLUSTER FAILOVER` right after a `MIGRATE ... SLOTS` into the same shard leaves the
+  migrated slot without an owner on every node, for good. The new primary takes over only the
+  slots that its own copy of the configuration gives its primary, and gossip had not brought the
+  migration yet (`ClusterConfig.TakeOverFromPrimary`). Gossip never repairs it: a primary's
+  message that does not claim the slot sets it `OFFLINE`, and a replica's message cannot give it
+  an owner (`MergeSlotMap`). The bug needs no fault; the blind seed 96 of the exploration timed
+  it so, and `native/` reproduces it with Docker. A wait of 6 s avoids it.
+- A deployment setting with a status that hides it: with Garnet's default
+  `--cluster-replication-reestablishment-timeout 0`, a replica never replicates again after its
+  primary restarts. It reports `master_link_status:up`, and lacks every write since the restart
+  (`K=g1@15+3`, `# params: reest=0`). With `5` the schedule passes. `native/` reproduces it with
+  Docker. microsoft/garnet#2087 had the same status for another trigger, a client's write on the
+  replica.
+- Known (microsoft/garnet#2281, open): with the default device a power cut loses writes
+  acknowledged with `--aof-commit-wait` (`disk=cut | run C=10`, 5 of 20).
+- New, finding A: with `--aof-commit-wait`, a replica stops answering when its primary dies
+  before it commits what it streamed. The replica appends streamed records uncommitted and
+  commits only on the primary's commit records. Every gossip reply waits for that commit and
+  blocks its thread: 80 waiting thread-pool workers at the end (`A=garnet.bgsave+10:kill-now-g1`).
+- New, finding B: a failover of a migration's source gives the migrated slot two primaries. The
+  source's replica takes the slot over from its old slot map with the epoch of the target's
+  claim. Both acknowledge writes of it, and the loser's writes are lost: finding 2's cause, on
+  the source side.
+- New, finding C: a replica that attaches after a failover starts its AOF again at a tail inside
+  a sector and overwrites the bytes below it in its file. After a power cut it replays the file,
+  stops at the damage without an error, and reports its primary's offset without the later writes.
+
+The released hydo 0.7.0 replayed the regressions of findings 1, 2, A, B, and C on hvx with their
+recorded fingerprints, each twice. The default image's contrast of finding 1 gave OK
+`179ac0194c742e8d`. Held runs and a trace image with Garnet's `Information` log traced A, B, and
+C (the section "Milestone 371, the three failures traced" of `docs/HISTORY.md`). Findings 1 and 2
+are reported as microsoft/garnet#2441 and #2440. Open item 192 has what is left.

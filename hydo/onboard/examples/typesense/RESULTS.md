@@ -568,3 +568,29 @@ seeds, so it found finding 4 only by the directed schedules.
 | setup to the first clean run (the client, the import, the console's limit) | 1 hour 10 minutes |
 | exploration, shrinking, and judging | 4 hours 30 minutes |
 | duplicate search and write-up | 1 hour 30 minutes |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Typesense (M366, tentative number).** Typesense 30.2 runs as a cluster of three Raft nodes from
+the official image in one hvx guest of 2,048 MiB, in `hydo/onboard/examples/typesense`
+(RESULTS.md), imported with `hydo compose`. Each node's data is on a file system of its own. A Go
+client sends creates, upserts, partial updates, deletes, deletes and updates by a filter,
+imports and schema changes through any node, which forwards them to the leader. A messages check
+with `acked_outcome` judges the writes. Other checks judge the followers against the leader, the
+search index, the exports, the deletes in batches, and the leader itself. Every acknowledged
+write stayed on the leader under kills, pauses, partitions, one node's power loss or damaged
+files, power cuts, and clock steps. Three new candidates, not posted:
+- A node that replays its Raft log after a kill or a power cut applies a delete by a filter in
+  several batches out of order with the writes after it. The later batches run from a timer on
+  the HTTP thread and delete the new versions. So the node lacks acknowledged documents for
+  good (`K=ts3@40+20 W=5479b87f,p6,q1,r500`). The same schedules with one batch per delete pass.
+- A clock effect: after a backward clock step, an export of more than one batch stops after
+  its first part on every node, for the step's length. So does a delete by a filter of more than
+  one batch. h2o's event loop fires no timer while the wall clock is behind (h2o/h2o#2321).
+- A clock effect: after a backward clock step, a pause of the leader is followed by no election
+  for the step's length. braft's election timer runs at wall-clock times (`T=20:-120
+  P=nodes.primary@30+25`: 116 s without a leader).
+
+Open item 188 has what is left.

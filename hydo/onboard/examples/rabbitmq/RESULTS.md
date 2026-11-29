@@ -487,3 +487,35 @@ In the order of the time each cost:
 | client changes and new images (the give-back, the probe, the declaration after every node joined) | about 2 hours |
 | explorations and directed runs | about 3 hours, two VMs at most, beside other sessions |
 | duplicate searches and the write-up | 1 hour |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**RabbitMQ (M370, tentative number).** RabbitMQ 4.4.1 runs as a cluster of three nodes from the
+official image in one hvx guest of 3,072 MiB, in `hydo/onboard/examples/rabbitmq` (RESULTS.md),
+imported with `hydo compose`. The nodes find each other from fixed names, and each node's data is
+on a file system of its own. A Go client on amqp091-go and rabbitmq-stream-go-client publishes
+with publisher confirms to three places. They are a quorum queue with a delivery limit and
+dead-lettering at least once, a quorum queue with a single active consumer, and a stream of three
+replicas. It consumes with acknowledgements, crashes on poison messages, and reads the stream with
+an offset that the server keeps. Three messages checks judge them (`lease`, `dead_letter`, `acked_outcome`, an order
+per key, `duplicates`, `order: log`, `after_ack`). The quorum queues kept every confirmed message
+under kills, pauses past the net tick time, partitions, one node's power loss or damaged files,
+power cuts, and clock steps. Nothing was posted:
+- New: a power loss of one node while a second node is away loses a confirmed message of the
+  stream for good (`K=rabbit2@1+3 ... P=rabbit1@16+11 ... L=rabbit3@21+3`). A stream confirms
+  once a majority wrote a chunk and never syncs, as documented. With `rabbit1` paused for about
+  100 s, past the net tick time, the writer `rabbit3` and the replica `rabbit2` confirmed it, and
+  `rabbit3` lost its power. The coordinator then elected `rabbit1` from the stopped quorum
+  `rabbit1` and `rabbit3`, while `rabbit2` waited on a retry timer. Then `rabbit2` deleted its
+  copy. hydo 0.7.0 replayed it with one fingerprint twice, and traced it from the nodes' logs.
+- Documented: a power cut of the whole guest loses confirmed messages of the stream, and a new
+  message can take a lost one's offset (Data Safety when using Streams).
+- New, a clock effect: the wall clock steps back by a day, and the stream's writer is killed.
+  The stream then has no writer for the size of the step, while every node runs again. Every node runs with `multi_time_warp`, so its system time stays a day ahead until its
+  next check of the OS clock. The coordinator's leader parked two replicas' failed restarts with
+  retry times from that system time, a day away after the check, and the one member left was no
+  quorum. hydo 0.7.0 replayed it with one fingerprint twice and traced it.
+
+Open item 191 has what is left.

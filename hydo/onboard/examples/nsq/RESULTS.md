@@ -452,3 +452,28 @@ before its last restart, in `logs/`. `hydo guide messages` says that a `sub` rec
 | the directed runs, the files after the restarts, and the code | 1 hour |
 | two fixes of the client (the drain's `sub`, the unknown `FIN`) and every run again | 1 hour 30 minutes |
 | the explorations, the duplicate search and the write-up | 1 hour 30 minutes |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**NSQ (M362, tentative number).** NSQ v1.3.0 runs as one `nsqd` and one `nsqlookupd` from the
+official image in one guest of the Mac engine, in `hydo/onboard/examples/nsq` (RESULTS.md). It is
+the project of the 0.6.0 trial. `nsqd` has `--mem-queue-size=0`, the setting that NSQ's guarantees
+page names for writing every message to disk. Its data path is a file system of its own. A Go
+client publishes over HTTP, consumes over TCP with `FIN`, and records each step with `hydohist`.
+The messages check has `acked_outcome` with a consumer's `FIN` as the effect. Without a kill of
+`nsqd` every acknowledged message reached a consumer. Nothing was posted:
+- New: a kill of `nsqd` in the first seconds of a new topic or channel loses every message of
+  it. go-diskqueue v1.1.0 writes a queue's metadata file only at its first sync, up to 2 s after
+  its first message. Without the file the restarted queue starts empty and writes over the old
+  messages (`disk=none dseed=0 | run K=nsqd@4+1 W=...`). The file is renamed into place without
+  a sync of the directory, so a power cut seconds after the sync loses it too (`C=20`). One of
+  the 6 failures after a power cut in 20 blind schedules was traced to it. NSQ's `master` still uses v1.1.0.
+- Known (nsqio/nsq#1386, documented): a kill loses a message that a consumer holds in flight.
+  The trial's aimed `A=nsq.msg_received:kill-nsqd` shows the first finding instead; the in-flight
+  loss needs the kill after the channel queue's sync, `+2200`.
+- Known (nsqio/nsq#1124), a clock effect: after a backward clock step every publish to a topic
+  waits until the clock passes the last message id's time.
+
+Open item 184 has what is left.

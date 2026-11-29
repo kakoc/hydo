@@ -1,7 +1,7 @@
 # What Jepsen has that hydo lacks (design)
 
-Status: proposal. It compares hydo, as AGENTS.md "Current state" describes it on
-2026-11-08, with Jepsen's current sources, and proposes what to build and in which order. The
+Status: proposal. It compares hydo, as AGENTS.md "Current state" (now `docs/CURRENT-STATE.md`) described
+it on 2026-11-08, with Jepsen's current sources, and proposes what to build and in which order. The
 messaging checks it ranks first are designed in [messaging.md](messaging.md).
 
 Built since: items 2 to 4 of the ranked plan in Milestone 195 (docs/HISTORY.md), with these

@@ -648,3 +648,13 @@ forms.
 
 The Mac engine did not run these schedules. The strict form changes no engine: it is a setting of
 the guest and a bridge port, the same on every engine.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**One node's storage faults on NATS (M235).** `hydo/onboard/examples/nats-jetstream/storage/`
+puts each node's store on a file system of its own. On hvx it reaches two of Jepsen's NATS 2.12.1
+findings in one VM. `P=n1@2+10 L=n2@10+2 K=n3@12+6` loses acknowledged messages (3.5), and one
+node's zeroed metadata snapshot deletes the stream (3.3). The section "One node's storage faults"
+of its RESULTS.md has the values.

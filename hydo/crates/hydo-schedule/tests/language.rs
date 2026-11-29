@@ -1072,6 +1072,9 @@ fn documentation_schedules() {
     let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mut files = vec![
         top.join("AGENTS.md"),
+        top.join("docs/CURRENT-STATE.md"),
+        top.join("docs/OPEN-ITEMS.md"),
+        top.join("docs/MILESTONES.md"),
         top.join("README.md"),
         top.join("docs/INSTALL.md"),
         top.join("docs/YOUR-PROJECT.md"),

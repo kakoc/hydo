@@ -247,7 +247,7 @@ every test line has the same stop.
 1. **Several vCPUs hang with the default host-call port.** `hydo run` on 2 vCPUs ran for 12
    minutes at 100 % of one CPU and wrote nothing; it was stopped by hand. A second try,
    `disk=none q=18800 | run`, gave no result in 290 seconds. With `HYDO_HVX_HOSTCALL=0` both
-   finished in seconds, and one vCPU with the port on finished in seconds too. AGENTS.md open
+   finished in seconds, and one vCPU with the port on finished in seconds too. docs/OPEN-ITEMS.md open
    item 36 says the port does not carry several vCPUs' records at once; in practice the run
    never ends. Until it is
    fixed, every several-vCPU run needs the variable, and nothing tells the user.

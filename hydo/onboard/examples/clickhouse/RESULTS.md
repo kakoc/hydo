@@ -664,3 +664,37 @@ The onboarding ran on 2026-11-18 and 19 on the bare-metal machine, beside two ot
 | E4 and the settings exploration | 2 hours 15 minutes | 12 swarm schedules; three images and 24 schedules, a run of one schedule, and the shrinks of seed 5 |
 | the duplicate search and the write-up | 1 hour, beside the machine time | |
 | the tests and the goldens | 1 hour 30 minutes of machine time, twice | the controller's corpus test takes 24 minutes; the image tag changed after the first recording |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**ClickHouse's replicated inserts (M311, tentative number).** ClickHouse v26.10.6.18 runs as two
+replicas of one shard with three ClickHouse Keeper servers in `hydo/onboard/examples/clickhouse`
+(RESULTS.md). It runs from the official images, imported with `hydo compose`, on hvx only. A Go
+client writes blocks into four `ReplicatedMergeTree` tables. They take synchronous inserts
+deduplicated by hash or by `insert_deduplication_token`, async inserts, and quorum inserts with
+`insert_quorum = 2`. The quorum inserts run in the parallel mode and in the sequential mode. The
+client retries each insert on either replica and sends one acknowledged block of three again. A messages check over both replicas and
+two final rules judge them, with a read after each quorum acknowledgement and reads with
+`select_sequential_consistency = 1`. No retry stored a block twice. Every acknowledged quorum
+insert was on the other replica at once. With the fsync after an insert and a merge on, no
+acknowledged insert was lost in a run that reached its checks. `hydo explore --configs` over the build parameter `fsync` showed the
+default settings' documented trade-off: a power cut lost a block acknowledged with
+`insert_quorum = 2`. One known bug, not
+posted:
+- With `fsync_after_insert = 1` and the fsync after a merge and a fetch off (the defaults), a
+  power cut loses merged parts on both replicas. Each replica queues a fetch that no replica can
+  serve, and the part check waits for a merge that never comes. Acknowledged rows stay on one
+  replica for good: `disk=cut | run C=40` (ClickHouse #29778, #53143). With every fsync setting
+  on it passes.
+
+One new candidate, not posted (M325, tentative number):
+- A Keeper without a quorum spins on a session that its client closed. The client sends `Close`
+  and shuts its socket down. The handler then stops reading the socket, but its `poll()` asks for
+  `POLLIN`, which the unread FIN gives at once (`KeeperTCPHandler.cpp` lines 610 and 192 to 220).
+  So the thread runs until the session timeout of 30 s. On hvx two such threads of `keeper2` took
+  about a third of the guest's CPU after a ring partition of the Keepers.
+
+Four schedules ended `TIMEOUT workload` because hvx's guest clock nearly stopped under that busy
+work (M319, `guest.exact_tick`).

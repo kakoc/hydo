@@ -358,3 +358,27 @@ machine, and its free memory fell to 2 GB at times.
 | 3. Directed runs and e1 | 50 minutes |
 | 4. Judging: the three causes in the code, the versions, e2, the separations | 100 minutes |
 | 5. The duplicate searches and the write-up | 60 minutes |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**The VictoriaMetrics cluster (M312, tentative number).** VictoriaMetrics v1.156.0 runs as two
+`vmstorage` nodes, one `vminsert` with `-replicationFactor=2` and one `vmselect` with
+`-dedup.minScrapeInterval=1ms`, from the official images in one hvx guest, in
+`hydo/onboard/examples/victoriametrics` (RESULTS.md), imported with `hydo compose`. Each node's
+data is on a file system of its own. A Go client imports new series and records each
+acknowledged sample; a messages check over the export, a query check, and a read during the
+faults judge them. Without clock steps, losing one node lost no acknowledged sample, and every
+query returned each sample once, with its value. Three new candidates, all clock effects, not
+posted:
+- A backward clock step deletes the current month's data on every node: since v1.141.0 a
+  watcher drops each monthly partition that starts after now plus `-futureRetention` (2 days).
+  `T=20:-1728000` deletes every sample acknowledged before the step; v1.140.0 keeps them.
+- After a backward clock step, new samples and index entries wait in vmstorage's memory for
+  the step's length: their flush deadline is in wall-clock milliseconds. They are not
+  searchable, and a crash of both nodes 40 s after a step back of an hour lost 360 acknowledged
+  samples instead of the last 60.
+- At a backward clock step, vminsert's writes to every node fail with `i/o timeout`: the
+  connection compares its deadline with a cached clock that lags up to a second. A batch then
+  gets one copy, and a power loss of that one node loses acknowledged samples.

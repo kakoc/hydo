@@ -885,3 +885,36 @@ whether write caching was on or off.
 - Leave out development modes that relax durability: `rpk`'s `--mode dev-container` bypasses
   fsync and turns on write caching.
 
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Redpanda (M279, tentative number).** Three nodes of Redpanda v26.2.7 run in one hvx guest in
+`hydo/onboard/examples/redpanda` (RESULTS.md), each with one core, 1 GiB, and its own file system.
+A Go client on franz-go produces idempotently, writes transactions and consumes as a group; one
+`type: messages` check and the invariant `tx.no_hanging` judge it. Seastar needs cgroup2 mounted
+once in the guest, which hydo does at boot since M283. Strict power losses of one node and
+whole-guest cuts lost no acknowledged record, whether write caching was on or off. Four new
+candidates; the third and the fourth are reported as redpanda-data/community#395 and #396:
+- A damaged `tx.snapshot` of one partition stops its node at every start (an assertion in
+  `persisted_stm.cc`), although a missing one is rebuilt from the log
+  (`G=n1@1+2:zero,len=4096,file=tx.snapshot,seed=626bd178`; Docker too).
+- A transaction whose coordinator record is still `empty` is never aborted. `do_try_abort` asks
+  for a state change that the coordinator's state machine forbids from `empty`. So the
+  partition's last stable offset stops for good. Two blind schedules reached it on hvx: one with
+  four coordinator failovers, and one with a whole-guest power cut.
+- A committed transaction is visible on one partition and not on the other. The client's commit
+  succeeds. A second producer's InitProducerId with the same transactional id aborts the open
+  transaction without an epoch bump (`do_init_tm_tx`, `do_abort_tm_tx`). The first producer's
+  next AddPartitionsToTxn then starts a new transaction with only its partition, and its commit
+  commits that one. Apache Kafka fences the first producer there. Two schedules reach it on hvx:
+  `K=nodes.primary@66+1 P=n2@42+11`, and one kill of any node during a transaction,
+  `A=rp.txn_add@20+3:kill-n1`. `native/half-commit.sh` reproduces it under Docker on 10 of 10
+  tries.
+- After a change of a partition's leader, a transactional produce answer names an earlier
+  transaction's offset. The cache of a producer's requests matches by sequence range without the
+  epoch, and only the leader clears it at a transaction's first batch (`requests::try_emplace`,
+  `do_transactional_replicate`). A retry then gets another record's offset, and a new request
+  gets one without being written, so a commit without error loses it. On KVM
+  `A=rp.txn_add@20:kill-n3` gave the wrong offset on three hosts. `native/stale-offset.sh`
+  gives both under Docker on 20 of 20 rounds with a leader move, and 0 of 20 without.

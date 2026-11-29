@@ -1,7 +1,7 @@
 # Interrupts for guest code that makes no VM exit on the KVM engine
 
 Written 2026-11-08 (Milestone 194) for the KVM engine (`hydo/crates/hydo-kvm`,
-docs/design/kvm-engine.md) after TigerBeetle was found not to run on it (Milestone 189, AGENTS.md
+docs/design/kvm-engine.md) after TigerBeetle was found not to run on it (Milestone 189, docs/OPEN-ITEMS.md
 open item 45 (c)). The measurements were made on the build machine (Core i7-13700HX, a hybrid CPU:
 performance cores are CPUs 0-15, efficiency cores CPUs 16-23; Linux 6.6.35;
 `perf_event_paranoid` 2; no root). Sources are named where they are used; the list is at the end.

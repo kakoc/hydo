@@ -380,3 +380,29 @@ The gaps are in the order of the time they cost. The ones of the walk go to open
 Three restarts of the agent's process on this Mac, two of them reboots, stopped the waits on this
 Mac. The jobs on the bare-metal machine ran on and were read from their logs.
 
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Gitea, the third web app of the walk (M389, tentative number).** Gitea 28.4.0, a self-hosted
+Git service (one Go server, SQLite), runs from its rootless image in
+`hydo/onboard/examples/gitea` (RESULTS.md). It was imported with `hydo compose`. The walk's
+setup registers the first account and creates a repository with a README. It adds labels, a
+milestone, and an issue, and it starts the issue's timer. `within:` keeps the walk on the
+repository's issues. Rules
+over the database and the API judge the saved issues and comments, Gitea's counts, the search,
+the Git repository, and the tracked times. Two new candidates, both reported upstream on
+2026-11-29 as go-gitea/gitea#40576 (the first) and #40575 (the second):
+
+- A timer that runs while the wall clock goes back records a negative time when it stops
+  (`models/issues/stopwatch.go`, line 140), which the form "Add Time" refuses. Blind on KVM in 2
+  of 60 schedules of the final manifest and on hvx in 1 of 20 (`disk=none | run T=2:-3600
+  I=1,x0.0-11,...`).
+- A power cut within about half a minute after a repository is created with a README leaves its
+  branch broken, while the database says it is not empty (`disk=none | run C=1 I=1`). Gitea runs
+  Git with its default `core.fsync`, which syncs neither the loose objects nor the ref; with
+  `core.fsync=committed` the cut passes.
+
+Every acknowledged issue and comment survived kills, pauses, network faults, clock steps, and
+power cuts at the end of the walk. That held in 200 schedules on hvx and KVM. Open item 198 has
+what the walk lacked.

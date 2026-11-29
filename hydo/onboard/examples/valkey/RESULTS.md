@@ -290,3 +290,16 @@ The failures of ex4 are the environment, not Valkey:
    that no longer exists.
 6. `hydo setup --archive` from a checkout's build points `~/.hydo/bin/hydo` at the new version,
    also for other sessions of the same user.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Valkey with replicas (M232).** Valkey 9.1.3, a primary and two replicas with `appendfsync
+always`, ran 237 explored schedules on the Mac engine. Acknowledged writes survived every
+fault but a disk that drops acknowledged writes. One new candidate is not reported upstream. The
+primary times the wait before a full sync with the wall clock. So a backward clock step delays
+the sync by the step's size. The same
+wall-clock lag breaks `min-replicas-to-write` (native only). hydo also found the known issue
+5354, a hash's expiry lost on AOF replay. The example is `hydo/onboard/examples/valkey`
+(RESULTS.md, `native/`).

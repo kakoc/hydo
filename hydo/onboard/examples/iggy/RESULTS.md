@@ -318,3 +318,25 @@ machine, and every exploration ran with two workers.
 | 3. Explorations, directed clock and crash runs, the expiry check's two revisions | 1 hour 20 minutes |
 | 4. Judging: the clock effect, the damaged files, the configurations | inside phase 3 |
 | 5. Duplicate search and write-up, beside the last runs | 45 minutes |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Apache Iggy (M314, tentative number).** Iggy server 0.10.0 runs as one server from its image in
+`hydo/onboard/examples/iggy` (RESULTS.md), imported with `hydo compose`, with its data on a file
+system of its own, on hvx. A client on Iggy's Go SDK v0.10.0 sends messages with unique ids to a
+topic of 3 partitions. A consumer group reads them with a partition reader and stores its offsets
+by hand. A messages check judges no loss, no duplicate, the log's order, both readers'
+deliveries, and no redelivery after an acknowledged offset store. A check of a second topic
+judges its message expiry: no message gone before its time, and no expired leading segment kept.
+With the durable setting `durability: persisted`, no promise broke in 112 blind schedules and 30
+directed runs. The faults were kills, pauses, power cuts at steps, at the client's
+acknowledgements and at disk flushes, the server's power loss, damaged files, and clock steps.
+No new bug:
+- With Iggy's default `replicated`, `hydo explore --configs` lost acknowledged messages after a
+  kill alone (`K=iggy@15+1`) and after a power cut alone. It labeled both the documented
+  trade-off (Iggy's README; issue #4631).
+- A clock effect: after a backward step, the oldest segment's timestamps lie ahead of the clock.
+  The cleaner stops there, so a partition keeps all its data for the step's length.
+- Detected damage of a segment, WAL, or frontier file fences the partition, as documented.

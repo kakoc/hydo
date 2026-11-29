@@ -1,9 +1,9 @@
 # hydo as a product
 
 This page describes hydo from a user's point of view: what a team gets, where it runs, and the
-gaps that are known. It is an explanation, not a reference. The current values are in the
-section `Current state` of `AGENTS.md`. Each open gap has a numbered entry in its section `Open
-items`, and this page names that number instead of repeating the entry. The evidence for
+gaps that are known. It is an explanation, not a reference. The current values are in
+`docs/CURRENT-STATE.md`. Each open gap has a numbered entry in `docs/OPEN-ITEMS.md`, and this
+page names that number instead of repeating the entry. The evidence for
 every feature is in `docs/HISTORY.md`, by milestone.
 
 ## What a release contains
@@ -113,7 +113,7 @@ but the verdicts are the same.
 
 ## Known gaps
 
-These gaps are what a user meets first. Each names its open item in `AGENTS.md`.
+These gaps are what a user meets first. Each names its open item in `docs/OPEN-ITEMS.md`.
 
 - **Code-first tests in other languages.** Only Rust has test definitions in code (`hydo-test`)
   and the runner `cargo hydo` (Milestone 86). They are not published until the user decides

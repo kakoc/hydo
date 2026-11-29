@@ -266,7 +266,7 @@ plan the re-baseline with it (docs/REBASELINE.md):
   redis-composed-rs guest binary get new bytes;
 - `sdk/js/package.json` is copied into the node-kv images;
 - `sdk/python/src/hydo_assert/__init__.py` is copied into the python-kv and python-kv-hist images;
-- the workspace version changes `guest/hydo-world` and `guest/hydo-grpc` (AGENTS.md open item 40).
+- the workspace version changes `guest/hydo-world` and `guest/hydo-grpc` (docs/OPEN-ITEMS.md open item 40).
 
 The Go SDK's tag changes no image (the order service uses the frozen copy in `hydo/stack`).
 
@@ -523,7 +523,7 @@ platform.
 `hydo-*` entry of `[workspace.dependencies]` change together (the check refuses anything else;
 `hydo-agent-proto` only when the protocol crate changed, with its own `Cargo.toml` and the guest
 agent's re-pin). A workspace version change moves the bytes of `guest/hydo-world` and
-`guest/hydo-grpc` (AGENTS.md open item 40), so plan the re-baseline with it. Then the same
+`guest/hydo-grpc` (docs/OPEN-ITEMS.md open item 40), so plan the re-baseline with it. Then the same
 commands, in the same order.
 
 ## The onboarding skill (Milestones 170 and 332)

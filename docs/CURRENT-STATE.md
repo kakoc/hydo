@@ -1,0 +1,2060 @@
+# The current state of hydo's features
+
+This page is the reference of the current values of every feature: what it does, which
+milestone built it, where it ran, and where its details are. `AGENTS.md` keeps the values
+that every agent needs, with one line per section of this page. `docs/HISTORY.md` holds
+each milestone's evidence and the values that a later change replaced. The summary of each
+onboarded example is at the end of its `RESULTS.md`.
+
+Each paragraph gives the current values and where the details are.
+
+## Releases and publishing
+
+`AGENTS.md` gives the newest release. These are the releases before it.
+
+hydo 0.8.0 was published on 2026-11-28 from the release commit `21710089` (the
+branch `release-0.8.0`, merged into `main`). The GitHub release `v0.8.0` holds both tarballs, their
+sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
+`hydo-linux-0.8.0.tar.gz` `4953dfcd…`, `hydo-mac-0.8.0.tar.gz` (signed and notarized) `82eb06f5…`
+and `hydo-skill-0.8.0.tar.gz` `b2ea956f…`, each platform built twice to the same bytes. The tag's
+workflow (run 46170589466) published the crates of `cargo install hydo`, `hydo-assert` on
+crates.io, PyPI and npm, and the Go tag `sdk/go/v0.8.0`; the Homebrew tap names 0.8.0, and
+`hydo/dist/releases.txt` has its lines. The files and the prepared material are in
+`hydo/dist/out/0.8.0/` of the main checkout. 0.8.0 holds Milestones 368 to 388, 391, and 395 at
+the fingerprint epoch 7. Every recorded value was re-recorded at epoch 7 for it (docs/REBASELINE.md
+section 35). The final files reproduce every recorded value on the Mac, on hvx and on KVM (AMD
+hosts). Milestones 389, 390, 392 to 394 and 396 to 398 are in 0.9.0. The record
+is the section "The 0.8.0 release, prepared for publication" of `docs/HISTORY.md`.
+
+hydo 0.7.0 was published on 2026-11-27 from the release commit `7d1b66e2` (the
+branch `release-0.7.0`, merged into `main`). The GitHub release `v0.7.0` holds both tarballs, their
+sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
+`hydo-linux-0.7.0.tar.gz` `132c35ab…`, `hydo-mac-0.7.0.tar.gz` (signed and notarized) `9c84e011…`
+and `hydo-skill-0.7.0.tar.gz` `4b041655…`, each platform built twice to the same bytes. The tag's
+workflow (run 45950230345) published the crates of `cargo install hydo`, `hydo-assert` on
+crates.io, PyPI and npm, and the Go tag `sdk/go/v0.7.0`; the Homebrew tap names 0.7.0, and
+`hydo/dist/releases.txt` has its lines. The files and the prepared material are in
+`hydo/dist/out/0.7.0/` of the main checkout. 0.7.0 holds Milestones 362 to 367 at the fingerprint
+epoch 6. The final files reproduce every recorded value on the Mac, on hvx (43 images and 141
+schedules, each twice) and on KVM (AMD hosts). The record is the section "The 0.7.0 release" of
+`docs/HISTORY.md`.
+
+hydo 0.6.0 was published on 2026-11-26 from the release commit `58d443a6`. The
+GitHub release `v0.6.0` holds both tarballs, their sources archives, the Mac signatures, the
+skill archive and `SHA256SUMS`: `hydo-linux-0.6.0.tar.gz` `12fe3299…`, `hydo-mac-0.6.0.tar.gz`
+(signed and notarized) `a303331f…` and `hydo-skill-0.6.0.tar.gz` `7d399d1b…`, each platform built
+twice to the same bytes. The tag's workflow (run 45764772501) published the crates of `cargo
+install hydo`, `hydo-assert` on crates.io, PyPI and npm, and the Go tag `sdk/go/v0.6.0`; the
+Homebrew tap names 0.6.0, and `hydo/dist/releases.txt` has its lines. The files and the prepared
+material are in `hydo/dist/out/0.6.0/` of the main checkout. 0.6.0 holds Milestones 340 to 361
+at the fingerprint epoch 6, and the final files reproduce every recorded value on hvx, the Mac
+and KVM (AMD hosts). The record is the section "The 0.6.0 release" of `docs/HISTORY.md`.
+
+hydo 0.5.0 was published on 2026-11-22 from the release commit `4d43a6bd`. The
+GitHub release `v0.5.0` holds both tarballs, their sources archives, the Mac signatures, the
+skill archive and `SHA256SUMS`: `hydo-linux-0.5.0.tar.gz` `2b5d45fd…`, `hydo-mac-0.5.0.tar.gz`
+(signed and notarized) `44860817…`, and `hydo-skill-0.5.0.tar.gz` `5eb0f84d…`. The tag's
+workflow (run 45049415529) published the crates of `cargo install hydo`, `hydo-assert` on
+crates.io, PyPI and npm, and the Go tag `sdk/go/v0.5.0`. The
+files and the prepared material are in `hydo/dist/out/0.5.0/` of the main checkout. 0.5.0 holds
+Milestones 304 to 314 and 317 to 339 at the fingerprint epoch 5, and the skill with hydo's
+version. Every recorded value was re-recorded at epoch 5 for it (docs/REBASELINE.md section 29).
+The final KVM check of the published Linux tarball (release step 4) did not run; the epoch-5 KVM
+values came from this release's programs on six runners. The record is the section "The 0.5.0
+release" of `docs/HISTORY.md`.
+
+hydo 0.4.1 was published on 2026-11-19 from the release commit `14e09873`, in
+these places:
+
+- The GitHub release `v0.4.1`: both tarballs, their sources archives, and the Mac signatures.
+- The Homebrew tap: `brew install kakoc/tap/hydo`.
+- crates.io: the crates of `cargo install hydo`, and `hydo-assert`.
+- PyPI and npm: `hydo-assert`. Go: the tag `sdk/go/v0.4.1`.
+- The skill release `skill-v2.4.0` (the plugin `hydo`, command `/hydo:onboard`).
+
+Since M332 the skill has hydo's version: its four version fields equal `hydo/VERSION` (0.5.0
+now, `skill_check::` checks it). From 0.5.0 on the release `v<version>` carries the asset
+`hydo-skill-<version>.tar.gz`, which both `build-release.sh` scripts make. 0.5.0 is the first
+release with it. After it, the lead deletes the releases `skill-v1.0.0` to `skill-v2.4.0` and
+their tags (docs/RELEASING.md, "Once, after 0.5.0 is published").
+
+The release 0.4.1 is 0.4.0 with `hydo update` (M315), the five fixes of M316, and the skill
+2.4.0. It came early, so that the manual upgrade from 0.4.0 is the last one (user, 2026-11-18).
+Its fingerprint epoch is 4. It was cut from 0.4.0's release commit on the branch
+`release-0.4.1`, which is merged into `main` (`docs/HISTORY.md` "The 0.4.1 release, published").
+The rest of `main` after 0.4.0 waits for 0.5.0, that is Milestones 304 to 314 and 317 to 322,
+and the fingerprint epoch 5. The release 0.4.0 was published on 2026-11-18 from `75db9ff9`,
+with the skill release `skill-v2.3.3`. It adds Milestones 254 to 256 and 258 to 303 to 0.3.4, with the
+fingerprint epoch 4. The files and prepared material of both releases are in
+`hydo/dist/out/0.4.0/` and `hydo/dist/out/0.4.1/` of the main checkout. hydo 0.3.4 was
+published on 2026-11-15 from `dee7da68`, with the skill release `skill-v2.3.1`.
+The registries are published by `release.yml` on the tag. 0.3.4 adds Milestones 231, 233–253
+and 257 to 0.3.3, as `docs/HISTORY.md` "The 0.3.4 release" says. The fingerprint epoch is 3. Both
+releases ship M234's guest kernels with cgroups next to the old ones. 0.3.3 (`dad45fc9`) added
+Milestones 228–230, 232, 239, and 240. A release with features raises the middle number, and the
+last number is for small fixes only (user, 2026-11-15).
+Plans keep `hydo_version: "0.3"` across releases: since M262 it means 0.3 or any newer 0.x, and
+only an older hydo refuses a plan (`docs/RELEASING.md` step 1). The release index `hydo/dist/releases.txt` pins every published archive.
+Since 0.2.0 the Linux release ships the KVM engine, and the Mac programs are signed and notarized.
+`cargo install hydo` followed by `hydo setup` works on the Mac and, since M210, on Linux with KVM.
+How to release: `docs/RELEASING.md` and `docs/PUBLISHING.md`. The files of each release and its
+prepared material are in `hydo/dist/out/<version>/` of the main checkout. Their sha256 values are
+in the release's section of `docs/HISTORY.md`.
+
+**What 0.3.2 changed in the release** (`docs/HISTORY.md` "The 0.3.2 release"). The fingerprint
+epoch stays 2.
+The Linux release ships the KVM engine's SMP guest kernel `guest/bzImage-kvm-smp`, so
+`--backend kvm --vcpus N` runs from it. Release step 6a ran on quick candidates and its fixes are
+in. The released schemas (`hydo/schema/released/`) are the current ones again, a step that
+0.2.0 to 0.3.1 skipped and docs/RELEASING.md step 1 now names. The release commit is `fbee09d4`.
+Its five files and `SHA256SUMS` are also in `hydo/dist/out/0.3.2/` of the main checkout
+(git-ignored), each platform built twice to the same bytes:
+
+- `hydo-linux-0.3.2.tar.gz` `a6c1ef923843483b74be7f90e762be8e95499b4246f7b287ce4280847e160940`;
+- `hydo-linux-0.3.2-sources.tar.gz` `58dbf9944d1f20f370ad7ed2addbf923651843d3571a2982942b89fe2329e5f7`;
+- `hydo-mac-0.3.2.tar.gz`, signed and notarized,
+  `2aec23c47241590d722e9de77e3a68c267045a0ed740c3450b757fe30505c03b`;
+- `hydo-mac-0.3.2-sources.tar.gz` `bd5abc9010f871f9166ec39bbed7957ab6f626d9d3c0be16176ada20c21671ec`;
+- `hydo-mac-0.3.2-signatures.tar.gz` `f1fa4a37d754d97edc7a1985eb7fa6cd92dd730c1dd50f6691ddaa85c1499527`.
+
+The prepared material (release notes, the Homebrew formula, the release-index lines) is in
+`hydo/dist/out/0.3.2/prepared/`. The KVM verification ran on GitHub's runners through a
+one-off branch, now deleted, because the build machine cannot be reached. It passed on two
+AMD EPYC models and on Intel Xeon 6975P-C hosts. On Intel a KVM fingerprint holds for one CPU
+model only (open item 102).
+
+**Registry publishing from GitHub Actions.** A tag `v<major>.<minor>.<patch>` starts
+`.github/workflows/release.yml`. It publishes the crates, the PyPI and npm packages, and the Go tag
+with each registry's trusted publishing, so no token is stored. 0.3.0 and 0.3.1 were published
+this way. Other tags, such as the action's moving tag `v1`, do not start it. `packages.yml`
+dry-runs the packages on every pull request that changes one. The details are in
+`docs/PUBLISHING.md`, section "Publishing from GitHub Actions" (M186).
+
+## Fingerprints and epochs
+
+**Fingerprints.** The fingerprint epoch is 7 (M376; 6 from M353, 5 from M317, 4 from M269, 3
+from M234, 2 from M204, 1 from M155). An image built at epoch 7 boots the Mac and KVM guest
+kernels with `/proc/<pid>/io` (M376, below). The pass of 0.8.0 re-recorded the list at epoch 7 on
+hvx, the Mac and KVM (docs/REBASELINE.md section 35), the Mac's voting image last, on
+2026-11-28. On hvx the epoch moved only the images' bytes. The runs that moved there are those of the
+images that carry hydo's version. An
+image built at epoch 6 carries the first boot's outcomes into a
+recovery boot and gives the controller's commands a `PATH` (M353, below). The 0.6.0 pass
+re-recorded every value of the list at epoch 6 on hvx, the Mac and KVM (docs/REBASELINE.md
+section 31). An
+image built at epoch 5 has the image services' launchers of M317, which mount the
+system folders once per boot. Since M331 they also give each image service a `/tmp` of its own. On hvx an x86_64 image built at epoch 5 keeps time with its TSC
+(M323, `guest.exact_tick`). The 0.5.0 release's pass re-recorded every value of the list at
+epoch 5 (docs/REBASELINE.md section 29). An image built at epoch 3 or later boots the Mac and KVM guest kernels
+with cgroups. An image built
+at epoch 4 carries no saved regression: `hydo build` writes them beside it, as
+`<image>.regressions.json`, so saving or editing one leaves the image's bytes and the other
+regressions' runs alone. An image built before keeps them inside and is replayed from them. An
+image built at epoch 4 also boots with cgroup2 mounted on `/sys/fs/cgroup` (M283). M302
+re-recorded every value of the list at epoch 4. The pinned reproducers are
+`disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` under `hydo run`: `a76d7fe857fdb37c`
+(VIOLATION, order 11) on `explore-ob-stack-old-disk.img` (`dab0e76c…`) and `efbde7b57264be0f`
+(OK) on `explore-ob-stack-fix-disk.img` (`d61cbf00…`), in `~/hydo/build/m204` on the bare-metal
+machine. Their epoch-3 images (`b498b9c8…` and `c8fc9b42…`, in `~/hydo/build/m244`) give the same
+two values on hvx. Their epoch-4 images (`728e344c…` and `b83e3d39…`, in `~/hydo/build/m302`)
+give `e153f376096a072c` and `6a5c2fe208174af3` on hvx and `66da20bdbfafd6d2` and
+`0bcce788f5ef3f4d` on KVM (AMD). Their epoch-5 images (`4b78d7a8…` and `8951cf69…`, in
+`~/hydo/build/rel050`) give `b6e78273b1d21304` and `b531d6bcaa8489b7` on hvx and
+`4b9f52b31c1a58b4` and `8672be7cd62d3d75` on KVM (AMD). Their epoch-6 images (`38f503b1…` and
+`cd7d31c8…`, in `~/hydo/build/rel060`) give `db33d71069816103` and `c421af1ccb714225` on hvx and
+`96b8fd4017db3274` and `87d6319a26da08c7` on KVM (AMD). Their epoch-7 images (`7dd445a8…` and
+`d00c6481…`, in `~/hydo/build/rel080`) give the epoch-6 values on hvx and `8460a6161dd8cd55` and
+`4c26ed448d1ad58d` on KVM (AMD). Their epoch-1 images in `~/hydo/build/m155` still give `1dc3677fb94053cf` and
+`ba0aa0612502a1df` under this hydo, because an image keeps the defaults of its own epoch
+(`hydo_image::defaults`). `hydo/onboard/examples/stack/build-reproducers.sh` rebuilds both
+images. The quickstart's Redis example (its epoch-6 values are in docs/REBASELINE.md section 31)
+gives at epoch 7 `2f5a6dc34e0c8ba6` (OK) and `f2715295eae4d5a2` (`C=12 R=everysec`, `k:1` lost)
+on hvx, as at epoch 6.
+On KVM (AMD) it gives `abe369f236f79c57`, and `C=11 R=everysec` loses `k:1` (`ab57b0e096f95548`). On the
+Mac it gives `690ba17b113132a5` and `620ef75eee122006` (`k:0` lost). Every recorded example value is
+in `hydo/onboard/recorded.json`, and
+`hydo-bench rebaseline` checks or re-records them (`docs/REBASELINE.md` "How to re-baseline").
+
+**The fingerprint epoch 6 (M353, tentative number).** The first step of 0.6.0. `hydo_image::EPOCH`
+is 6, and two defaults are keyed on it in `hydo_image::defaults`:
+- `guest.outcomes_after_cut` (M184) is on for an image built at epoch 6 or later
+  (`outcomes_after_cut`). The recovery boot after a power cut then starts with the first boot's
+  last outcome of every id in `$HYDO_OUTCOMES`. A check that looks ids up there no longer
+  reports false losses or passes without checking. `false` turns it off.
+- `guest.path` (M348) is on from epoch 6 (`command_path`), as M348 prepared.
+
+An image built at epoch 5 or before keeps its epoch's defaults, so the pinned reproducers and
+every recorded value of an older epoch stay. 28 manifests of 21 examples set
+`outcomes_after_cut: true` by hand; they keep the line, and their bytes, until the pass. Every
+value of `hydo/onboard/recorded.json` built at epoch 6 moves and waits for the 0.6.0 pass (open
+item 105, docs/REBASELINE.md section 30). The reference is MANIFEST.md "Outcomes after a power
+cut"; the details are in `docs/HISTORY.md` Milestone 353.
+
+**The fingerprint epoch 7 (M376, tentative number).** `hydo_image::EPOCH` is 7. An image built at
+epoch 7 or later boots the Mac and KVM guest kernels with per-process I/O accounting
+(`CONFIG_TASKSTATS`, `CONFIG_TASK_XACCT`, `CONFIG_TASK_IO_ACCOUNTING`), so the guest has
+`/proc/<pid>/io` (`hydo_image::defaults`, `proc_io`). Typesense 30.2's bundled brpc reads
+`/proc/self/io` in a static initializer and stopped with SIGSEGV at every start on KVM (open item
+188). The new kernels are builds beside the old ones: `bzImage-kvm-io`, `bzImage-kvm-smp-io`,
+`bzImage-kvm-containers-io` and `bzImage-kvm-smp-containers-io` (`hv/kvm/linux/kernel-procio.nix`,
+`PROCIO=1` of `build-kernel.sh`), and `Image-explore-io`, `Image-explore-netns-io` and
+`Image-explore-containers-io` (`PROCIO=1` of `build-guest-cg.sh` and `build-guest-containers.sh`).
+docs/BUILD-PINS.md "The guest kernels with /proc/<pid>/io" has the pins. `guest.proc_io: false`
+(a format-1 addition) writes `"proc_io": false` into the image's record and boots the kernels of
+epoch 6. An image built at epoch 6 or before keeps its kernels and values. hvx's kernel already
+has the file and does not change. On KVM (GitHub's runners, Intel and AMD) the guest of an
+epoch-7 image reads `/proc/self/io` with 1 and 2 vCPUs and with the kernels for containers. Each
+schedule gives one fingerprint per CPU vendor, and an epoch-6 image gives its recorded values.
+The Typesense example starts there: its clean run passes, and its three regressions fail as on
+hvx. The 0.8.0 pass ran the Mac kernels first. An epoch-7 image's guest reads `/proc/<pid>/io`
+there, also with the kernel for containers. An image built by 0.7.0 gives its recorded values. The
+pass re-recorded `hydo/onboard/recorded.json` at epoch 7 (docs/REBASELINE.md section 35, open
+item 105). The reference is MANIFEST.md "I/O accounting"; the details are in `docs/HISTORY.md`
+Milestone 376.
+
+## The engines
+
+**The hvx engine.** The module (`hv/hvx/hvx.c`, ABI `hvx_abi.h`) boots Linux 6.6.35
+deterministically, with guest RAM up to 8 GiB. Its clock counts VM exits, or the guest's retired
+conditional branches with the PMU branch clock. Every module feature is opt-in; the engine turns on the
+host-call port by default (M140), also with several vCPUs since M205. An image built at the
+fingerprint epoch 5 boots with `tsc=reliable` and a virtual TSC step of 1 µs, so the guest's
+clocks follow the virtual TSC exactly (M323). Since M261 a `cf=` power
+cut comes at the first stop after the k-th flush, not at the workload's end. The run engine is the Rust
+crate `hydo-hvx`, which runs inside `hydo` when the process can open `/dev/hvx`. Details:
+`docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156 and 179; the module's safety net is
+`hv/hvx/SAFETY.md`.
+
+**The Mac engine.** `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 through Hypervisor.framework,
+with two guest kernels: `Image-explore`, and `Image-explore-netns` for `network: bridge`. An image
+built at the fingerprint epoch 3 or later boots their builds with cgroups, `Image-explore-cg` and
+`Image-explore-netns-cg` (M234, `docs/design/guest-cgroups.md`). An image built at epoch 7 or
+later boots their builds with `/proc/<pid>/io` too, `Image-explore-io`, `Image-explore-netns-io`
+and `Image-explore-containers-io` (M376). Its clock counts VM exits. The program is signed with `hv/hvm/hv.entitlements` before it runs.
+An image's root file system is its initramfs, in guest RAM. With `guest.root: disk` (M284, a
+format-1 addition, the default with `browser:`) the root is a read-only ext4 file system on the
+disk, which a small initramfs mounts. `hydo build` makes it in a helper VM of the Mac engine.
+From the fingerprint epoch 4 the disk's part of a fingerprint is a tree of 4 KiB block hashes
+(M290, `hydo_hvm::disk`, also on KVM). The base's hashes are made once per process while the
+guest runs, and a fingerprint hashes again only the blocks the run wrote. From the same epoch
+the RAM's part is a tree of 4 KiB page hashes, made on half of the cores (M294,
+`hydo_hvm::ramtree`). The KVM engine takes the hashes of the pages that the guest did not write
+since its RAM base from the base. An older image keeps the byte-wise hash of every disk byte and
+one chain of the word-wise mix over RAM. Since M335 a snapshot is a RAM base: a file in
+`HVM_SNAP_DIR` named by its length and tree hash. Guest RAM is mapped from it privately, so the
+kernel copies a page at its first write. The workers of one exploration find one another's bases
+and share them, a restore maps the base again, and guest RAM is no longer locked. The explorer
+counts half of the guest RAM once, and half of it and 256 MiB per worker. It lets as many workers
+boot at once as fit. `HVM_RAM_SHARE=0` turns it off (`docs/design/mac-cow.md`). On macOS 27 and
+later it is off unless `HVM_RAM_SHARE` is set, because the kernel panics on that mapping with
+`[SPTM] VIOLATION_ILLEGAL_DOWNGRADE` (M395). The details are
+in Milestones 48, 51, 99, 143, 147, 284, 290, 294, and 335.
+
+**The KVM engine.** `hydo/crates/hydo-kvm` runs the x86_64 images on stock Linux KVM, without the
+module or root, with one vCPU and a patched guest kernel (`bzImage-kvm`). With `--vcpus N` it runs
+2 to 8 vCPUs in turns of counted exits with the SMP kernel `bzImage-kvm-smp`
+(`docs/design/kvm-vcpus.md`, M219). An image built at the fingerprint epoch 3 or later boots their
+builds with cgroups, `bzImage-kvm-cg` and `bzImage-kvm-smp-cg` (M234; `hydo_kvm::kernel` picks by
+the image's epoch). An image built at epoch 7 or later boots their builds with `/proc/<pid>/io`,
+`bzImage-kvm-io` and `bzImage-kvm-smp-io` (M376). `hydo explore --turns` and `--sweep turns`
+draw and search those turns (M227). The vCPU is at the
+x86-64-v2 level, or at x86-64-v3 for `guest.cpu: v3` on a host whose KVM has AVX2 (M189;
+`hv/kvm/v3-check.sh`). It runs on Intel and on AMD (GitHub's ubuntu-24.04 runners, 2026-11-08).
+Its fingerprints are its own. They differ between CPU vendors, because the guest's FXSAVE writes
+other bytes into its RAM on AMD. On Intel they differed between CPU models only in DR6's host
+bits, which leave the fingerprint of an image built at epoch 3 or later (M252). The AMD EPYC
+7763, 9V45, and 9V74 agree, and the recorded KVM values are theirs since M244, and at epoch 4 since M302. The verdicts are
+the same. Details:
+`docs/design/kvm-engine.md`, Milestones 159, 161, 175 and 189, and open item 45 in
+`docs/HISTORY.md` Milestone 187. Some guest loops make no VM exits and store to memory, for
+example TigerBeetle's polling of io_uring. The full-state cycles prove such a loop by the whole
+vCPU state and a dirty-page compare (M194; `hydo/explore/RESEARCH-kvm-exit-free.md`). With them
+TigerBeetle's single replica gives one fingerprint per schedule on Intel and on three AMD EPYC
+models. Since the fingerprint epoch 2 (M204) they are on by default. Every KVM fingerprint now
+leaves out what KVM keeps of a finished event. `HYDO_KVM_SPIN_STATE=0` turns the cycles off. An
+image built at epoch 1 runs as it did then (`hydo-kvm --image-epoch 1`).
+
+**Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
+loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
+whole machine; on the Mac the observer also looks at the return address since M274, so
+TigerBeetle boots there. `guest.branch_tick: true` (a format-1 addition) makes the KVM engine
+count the guest's user-mode conditional branches with a host performance counter. After 2^26 of
+them without an exit it stops the vCPU at the exact count. Trap-flag steps from the counter's
+overflow reach the count, and the timer comes there as at an idle HLT. It needs an Intel host whose counters count a
+guest; of GitHub's runners only the Xeon 6975P-C hosts do. The Mac engine refuses the key, and
+hvx ignores it. The design and the measurements are in `docs/design/exit-free-loops.md`.
+
+**The guest's clock on hvx (M319 and M323, tentative numbers).** Without a word on its command
+line, hvx's guest kernel keeps time with `refined-jiffies`, which counts a tick as 999,848 ns.
+Its periodic tick sets each next tick 1 ms after the one before. After t seconds of uptime a tick
+is due 1 ms + 0.152 ms × t ahead on the virtual TSC. A busy guest late in a long run then needs
+that much virtual time per tick. Its clock nearly stops, as in the ClickHouse runs that ended
+`TIMEOUT workload` at 900 s (open item 157). Since M323 `guest.exact_tick` (a format-1 addition)
+is on by default for an x86_64 image built at the fingerprint epoch 5. The hvx engine then boots
+the guest with `tsc=reliable` and a virtual TSC that moves 1 µs per step. The guest's clocks are the
+virtual TSC, 1.000003 s per second of it at every uptime. A clock read costs 2 µs of guest time,
+and a program sees steps of 2 µs.
+
+`tsc=reliable` with the old step of 41 µs made a read cost 82 µs, and ClickHouse then missed its
+readiness deadline. M319's `clocksource=jiffies` stays for images built with its key: exact
+ticks, but a busy guest's clock at 0.44 of the virtual TSC and steps of 1 ms. An image built
+before epoch 5 boots as before. The Mac and KVM guest kernels read one counter for the clock and
+the timer, so they have no gap. The reference is the section "The guest's timer tick on hvx" of
+MANIFEST.md; the comparison of the four ways is in `docs/HISTORY.md` Milestone 323.
+
+## The guest and its images
+
+**The cgroup2 mount (M283, tentative number).** From the fingerprint epoch 4 the host controller
+mounts the cgroup2 file system on `/sys/fs/cgroup` at the start of every boot, before the S0
+snapshot, with the agent's existing `mount` primitive. So the agent and its pin stay, and an
+image's bytes do not change with it. A recovery boot and a reboot start from S0 and have it too.
+`guest.cgroup2: false` (a format-1 addition) turns it off, and an image built before epoch 4
+mounts nothing, as before (`hydo_image::defaults`, `cgroup2`). A program that reads
+`/proc/self/cgroup` at start (Seastar, Dragonfly) finds its `0::/` line, so the Dragonfly and
+Redpanda examples no longer mount cgroup2 in `setup:`. A pause of threads uses the mount and
+mounts nothing more. An image service's root of an image built before epoch 5 gets `/sys` by a
+bind that is not recursive: its programs see the `0::/` line but no cgroup2 files. From epoch 5
+the bind is recursive, so they see the files too (M338). hvx, the Mac engine and KVM (four Intel
+runners) ran it; a second KVM run of the one-off workflow `tmp-cgroup2-kvm` is open item 144. The reference is MANIFEST.md "The cgroup2
+mount"; the design is the last section of `docs/design/guest-cgroups.md`.
+
+**The CPU's caches (M203, the default since M204).** The key `guest.cpu_cache` (a format-1
+addition) makes the CPUID leaves 2, 4 and `0x80000006` describe one fixed hierarchy on hvx and
+KVM. It has 32 KiB L1 data and instruction caches, a 256 KiB L2, and an 8 MiB L3. The values are
+the same on every host and on both engines. Without it, the glibc 2.28 of Red Hat Enterprise
+Linux 8 and its rebuilds crashes in its AVX `memcpy` at `guest.cpu: v3`. It is on for x86_64
+images built at the fingerprint epoch 2 and later, and `false` turns it off. An image built at
+epoch 1 keeps it off unless its manifest says `true`. On hvx it needs the module flag `HVX_VM_CPU_CACHE` and the
+ioctl `HVX_GET_CAPS`, which the main module has since 2026-11-08. The details are in the section
+"The CPU's caches" of `hydo/onboard/MANIFEST.md` and in `docs/HISTORY.md` Milestones 203 and 204.
+
+**An image service's system folders mounted once (M317, tentative number; fingerprint epoch
+5).** An image service's launcher and each of its `hydo-oci` helpers bound `/proc`, `/sys`,
+`/dev`, `/tmp` and `/data` into the service's root on every start, outside the lock of its
+`mounts:`. A readiness check that started with the service could bind `/dev` a second time over
+the service's `/dev/shm` tmpfs, as in the user's recovery boot (open item 162). From the
+fingerprint epoch 5 the launcher and the helpers bind the shared tree, the system folders and the
+`mounts:` in one block per boot under that lock, and `/proc/mounts` decides each
+(`hydo_image::defaults`, `oci_mounts_once`). An image built before keeps its launcher and its
+values. On hvx a project of seven PostgreSQL image services showed the race before the fix and
+not after it. Every image built at epoch 5 has new bytes, and the values wait for the pass before
+0.5.0 (open item 105). The details are in `docs/HISTORY.md` Milestone 317.
+
+**Each image service's own `/tmp` (M331, tentative number; fingerprint epoch 5).** An image
+service of an image built at epoch 5 has a `/tmp` of its own, as a container has. It is the
+guest's folder `/tmp/oci/<service>` (`hydo_image::defaults`, `oci_own_tmp`). The guest's
+`/tmp/hydo` is bound at its `/tmp/hydo` (the run files), and the guest's `/tmp` at `/.hydo/tmp`. Before, every
+image service bound the guest's own `/tmp`, so services of one image met each other's lock files
+there, with `root.share_images` and without it (TiKV's address lock, open item 147). `hydo
+compose` writes `root.share_images: true` again for services of one image. On the Mac, with three
+services of one Dragonfly image, the guest's root took 126 MiB of guest RAM with it and 362 MiB
+without. The reference is MANIFEST.md "Services from a Docker/OCI image"; the details are in
+`docs/HISTORY.md` Milestone 331.
+
+**Hard links, the root's room, `/sys` and the pause of threads (M338, tentative number;
+fingerprint epoch 5).** Four fixes, each its own commit and each keyed on the image's epoch in
+`hydo_image::defaults`:
+- An arm64 root keeps an image's hard links as links (`cpio_hard_links`). The busybox image's
+  initramfs fell from 259 MB to 6.4 MB, and its root from 446 MiB of guest RAM to 14 MiB.
+- `hydo build` and `--check` count the whole root against the Mac's guest RAM: the trees, hydo's
+  own files, and the compressed root. The kernel holds the compressed root while it unpacks it
+  into a tmpfs of half the RAM left (`oci::initramfs_room`). PostgreSQL 16.4 in 1,024 MiB now warns and names
+  1,280 MiB; the build also measures the staged root.
+- An image service binds `/sys` recursively, so it finds the cgroup2 files (`oci_sys_rbind`).
+- A timed pause of threads takes the workload's largest session and leaves out a thread that
+  ended before its move (`pause_largest_session`), as a reaction's freeze does.
+
+The details are in `docs/HISTORY.md` Milestone 338.
+
+**Reboots and added disks (M263, tentative number).** Two format-1 additions for devices
+(`docs/design/devices.md`; MANIFEST.md "Reboots" and "Added disks"):
+- `guest.reboot: true`: a guest program asks for a reboot with the console line `HYDO-REBOOT`.
+  hydo shuts the guest down cleanly with SIGTERM, SIGKILL 2 s later, `sync`, and a disk flush.
+  The engine's new command `REBOOT` then starts a new boot from S0 with the disks' bytes. The next
+  conversation (`reboot <n>`) carries the clock and `$HYDO_ACKED` and `$HYDO_OUTCOMES`, starts
+  every service and goes on with the next workload step; each step is its own call. A reboot in a
+  recovery boot gives a new recovery boot. Built on hvx (no module change), the Mac, and KVM.
+- `guest.disks`: up to 4 disks beside the main one (`/dev/vdb` and on), each with a write cache of
+  its own (`cache: volatile | none`); a power cut drops every volatile cache. The Mac and KVM
+  engines; the hvx engine refuses them before any VM (open item 128).
+
+Without the keys nothing changes: the pinned reproducers gave their values on hvx. The SWUpdate
+example's `hydo-devices.yaml` puts the slots on an eMMC and the environment on SPI NOR flash. With
+a real reboot and those disks, M259's SWUpdate candidate holds: `disk=cut | run C=4`
+boots v1 on the Mac engine and on KVM, and with the loop model on hvx. RAUC held.
+
+**Kubernetes in the guest (M246, an experiment on hvx).** k3s v1.37.2+k3s1 runs as one hydo
+service on hvx, with no change to hydo, the module, or the guest kernel. The image carries the 57
+kernel modules that k3s needs, from the same nixpkgs build as hvx's `bzImage`. The node is Ready
+about 8 s of guest time after k3s starts, and a StatefulSet of 3 pods is ready about 22 s later.
+Two fresh boots of a schedule give one fingerprint. In `hydo/onboard/examples/k3s-lease` the
+pods elect a leader on a Lease. A forward clock step gives two leaders at once, and a leader that
+crashes in a loop hands over. The explorer found that a step back of more than an hour leaves no
+leader, because the clock goes before the cluster's certificates.
+
+**The guest kernel for containers (M256).** `guest.kernel: containers` (a format-1 addition)
+gives an image a guest kernel with what containers and Kubernetes need, all built in: the Mac
+engine's `Image-explore-containers` and the KVM engine's `bzImage-kvm-containers` and
+`bzImage-kvm-smp-containers`. The image's record names the variant (`kernel_variant`), and an
+image without the key keeps its bytes, so nothing recorded moves and the epoch stays 3. On hvx
+the key changes nothing: its kernel has the options, the network ones as modules. On the Mac
+and KVM engines runc runs a container with memory and pids limits, and NAT, conntrack, and ipsets
+work. kine loops without VM exits, which an exit clock cannot interrupt, so k3s does not start
+on the Mac. On KVM with `guest.branch_tick` and 2 vCPUs it does since M274: the node is Ready, the
+pods elect a leader, and a schedule repeats its fingerprint (open items 13 and 119). The example is
+`hydo/onboard/examples/k3s-lease/containers`; `docs/design/k3s-in-guest.md` (open item 119).
+
+## One service's own clock
+
+**One service's own wall clock (M372, tentative number; a prototype on hvx).** `services[].clock:
+own` (a format-1 addition, x86_64 images) starts the service under `/bin/hydo-clock`, which
+`hydo build` stages from `HYDO_CLOCKBIN` (`hydo/crates/hydo-clock/build.sh`, its own lock file).
+`T=<svc>@<at>:<change>` then steps that service's clock alone (`T=n2@3:5`, `1500ms`) or makes it
+drift (`200ppm`); the other services, the workload and the checks keep the guest's clock.
+hydo-clock traces the service's tree with ptrace and a seccomp filter. It hides the vDSO at
+every `execve`, so glibc, musl and Go read the clock by system calls, which it answers with the
+offset. It also moves absolute realtime waits. A read costs 40.5 µs of guest time against 4.4
+µs. The example `hydo/onboard/examples/service-clocks` holds a lease by each node's clock:
+`T=n2@3:5` gives two leaders at once, and `T=3:5` passes. Images without the key keep their
+bytes, and the pinned reproducers kept their values. The design and the options (time namespaces
+offset no wall clock; a kernel variant is the second step) are `docs/design/service-clocks.md`;
+the details are in `docs/HISTORY.md` Milestone 372 (open item 190).
+
+**One service's own clock in the explorer and on real systems (M375, tentative number).**
+`hydo explore --service-clocks` draws `T=<svc>@<at>:<change>` for the services of `clock: own`
+from a stream of its own. It draws steps of 250 ms to 5 minutes and drifts of 200 and 50,000
+ppm, either way, and a quarter of them put two services apart. The shrinker removes and halves
+them.
+Without the option the explorer draws what it drew before; its corpus goldens did not change.
+`hydo rules scan --kind clock` proposes `own-ahead` and `own-behind` for a place that a service of
+`clock: own` runs. The TiKV, Typesense, and Prometheus examples have a `skew/` folder whose
+manifest gives the nodes `clock: own`, so the recorded images stay. They ran on hvx:
+- TiKV: when the leader of PD runs 5 minutes ahead and is then killed, every writer of a crashed
+  transaction's keys waits. The new leader goes on from the saved timestamp window. That is
+  finding 1, known as pingcap/tidb#44822. A store 5 minutes behind or ahead held.
+- Typesense: one node's clock 30 s or more behind makes it run a delete by a filter's later
+  batches after later writes. So it lacks an acknowledged document for good (finding 4, new, a
+  clock effect). Finding 3 needs both followers' clocks behind.
+- Prometheus: a sender more than 10 minutes ahead of the server loses every sample
+  (`maxAheadTime`), by design; an exploration of 20 seeds with the option found nothing.
+
+The details are in `docs/HISTORY.md` Milestone 375 (open item 190).
+
+**One service's own clock on KVM (M379, tentative number).** The KVM engine runs `clock: own` for
+an image of `guest.kernel: containers`, whose kernels have seccomp filters, and refuses any other
+image with the key before any VM. No KVM kernel has `process_vm_readv`, so `hydo build` stages for
+such an image the build of hydo-clock with the cargo feature `words` (`hydo-clock-words`,
+`5ac4dcdc…`, from `HYDO_CLOCKBIN_WORDS`). It falls back to `PTRACE_PEEKDATA` and `PTRACE_POKEDATA`
+when the calls answer `ENOSYS`. The default build keeps Milestone 372's bytes (`de24fd93…`), so
+every other image keeps its bytes. On hvx the example's nine schedules gave Milestone 372's
+fingerprints, and Typesense's finding 4 Milestone 375's. On GitHub's KVM runners, four Intel and
+two AMD hosts, the example's `hydo-kvm.yaml` gave hvx's verdicts with one fingerprint per vendor:
+`T=n2@3:5` gives two leaders, `T=3:5` does not. Prometheus's `skew/` with the kernels for
+containers gave its by-design loss at 15 minutes ahead. A read costs 21.2 µs of guest time on KVM.
+The Mac engine needs an arm64 port (the design page). The details are in `docs/HISTORY.md`
+Milestone 379 (open item 190).
+
+## Guest control and the product
+
+**Guest control.** Every image is an agent image. The guest agent `hydo-agent` (0.3.0) is PID 1
+and runs only primitives. The host controller (`hydo/crates/hydo-control`) drives services,
+workload, faults and checks under lock-step control of the engine. Every run leaves a control
+transcript. Details: `docs/design/guest-control.md`, Milestones 116–145. Since M222 a message
+that does not fit in the Mac or KVM engine's 4,096-byte receive queue waits until it fits. A run
+holds at most 65,536 messages (`hydo_engine_proto::MAX_SENDS`).
+
+**The product.** The Rust workspace is in `hydo/crates/`. `docs/ARCHITECTURE.md` lists the
+crates. The project format (`hydo/schema/project-v1.json`), the results format
+(`results-v1.json`), the agent protocol (`agent-v1.json`) and the image records
+(`image-v1.json`) are versioned; additions only, checked by `hydo-schema-compat` against
+`hydo/schema/released/`. `hydo-config` owns every environment variable
+(`hydo/crates/hydo-config/INVENTORY.md`).
+
+**Finding and explaining failures.** The explorer is `hydo-explore`; the bug benchmark is
+`hydo/bench/` with `hydo-bench`. `hydo diff` and `hydo explain` compare runs
+(`docs/design/explain.md`). `hydo inspect` and the diagnosis in `result.json` show why a run
+failed (`docs/design/inspect.md`).
+
+## Faults
+
+**Faults on several services (M195).** A manifest's `groups:` names a set of services, with an
+optional `primary:` command that prints the current primary. `K=`, `P=` and `X=` take a list
+(`K=n1,n2@5+2`) or a selector over a group (`K=nodes.majority@5+2`, `K=nodes.primary@5+1`), and
+`N=` takes a partition (`N=n1/n2,n3@...`) or a group's shape (`halves`, `isolate`, `ring`,
+`bridge`, `primary`). The control transcript records each resolution. `hydo explore
+--cluster-faults` draws them from their own stream. The reference is the section `Groups of
+services and partitions` of `hydo/onboard/MANIFEST.md`.
+
+**Upgrades (M238, tentative number).** A service may list the versions it can run
+(`services[].version` and `services[].versions`, a format-1 addition). The guest token
+`U=<target>@<at>[/<gap>][+<back>]:<version>` switches it during a run. hydo stops the service with
+a SIGTERM and a SIGKILL 10 s of guest time later, and starts the new version on the same data. A list or a group selector is a
+rolling upgrade, and `+<back>` rolls back. A member that does not start on its new version ends
+the run with `VIOLATION [upgrade.started]`, and a power cut carries the versions to the recovery
+boot. `result.json` lists the switches as `upgrades` (a results addition), and `hydo explore
+--upgrades` draws them (class `upgrade`). The example `hydo/onboard/examples/etcd-upgrade`
+reaches etcd issue 19557 on hvx with `U=etcd1@5:3.6.0`, and etcd's documented path through
+3.5.26 passes. Design: `docs/design/upgrades.md`; guide: `hydo guide faults`, "Upgrades and
+rollbacks"; details: `docs/HISTORY.md` Milestone 238.
+
+**Upgrades of image services, also while a walk's pages are open (M392, tentative number).** A
+service with `image:` gives each of its `versions:` an image of its own (a format-1 addition).
+hydo-build unpacks it into `/oci/<service>@<version>` with its own launcher. `U=` starts it on
+the service's data, mounts, settings and `/tmp`, and `hydo-oci` runs in the root that runs. `hydo
+compose --upgrade-to <service>=<image>:<tag>` pins the second image in the lock file and
+`fetch-images.sh`. `U=<target>@<at>~<off>:<version>` makes the switch `off` ms into its step
+while the step runs. So a walk's pages of the old version stay open and talk to the new one.
+For a manifest with `browser:`, `hydo explore --upgrades` draws half of its upgrades so. An image
+without versions of an image service keeps its bytes, and a `U=` without `~` its commands.
+`hydo build` stops at an x86_64 disk past 4,096 MiB. The example is
+`hydo/onboard/examples/vikunja/upgrade` (Vikunja 2.7.1 to 2.8.0 on hvx). The upgrade 8 s and 12 s
+into a step, with the page of 2.7.1 open, held, each schedule twice with one fingerprint. A switch
+1.5 s into the step met a page opened while the server was down. Its unhandled promise rejection
+(`Error while refreshing user info`) comes with a plain kill too, a small candidate of the
+downtime. The references are the section "Versions of a service and upgrades" of MANIFEST.md,
+`hydo guide faults` and `hydo guide web-apps`. The details are in `docs/HISTORY.md` Milestone 392
+(open items 109 and 199).
+
+**Several nodes' storage faults and the strict power loss (M245).** `G=` takes a list or a
+group's selector (`G=n1,n3@...`, `G=nodes.majority@...`), and `hydo explore --storage-faults
+--corrupt-several` draws them. `L=<svc>@<at>+<down>:strict` turns the guest's periodic writeback
+off from the run's start and sets the node's bridge port down while it is down
+(docs/design/storage-faults.md). On hvx the NATS example's `blocks/` reaches Jepsen's 3.2. Its
+stream has three 8 MB blocks per node. Flipped bits in the first block of two nodes leave the
+replicas different for good, and with the intact node killed 2,456 acknowledged messages are
+lost. The details are in the section "Several nodes' corrupted blocks" of its RESULTS.md.
+
+**Faults of the disk's blocks (M313, tentative number; the Mac and KVM engines).** Four host
+tokens make faults that a real disk makes, on the data disk, decided from `dseed=` and from the
+requests counted from the workload's start:
+- `torn=<p>[:any]` (with `disk=cut`) keeps a prefix or a subset of the sectors of unflushed
+  writes at a power cut;
+- `mis=<k>[:<sectors>]` sends the k-th write to another place;
+- `lse=<sector>+<count>[:rot]` makes reads of sectors fail or return damaged bytes;
+- `hang=<k>[+<ms>]` leaves the k-th request without an answer, or fails it after `<ms>`.
+
+`G=<svc>@<at>:bad|rot` puts bad sectors under a range of a file of a service's storage. The
+controller maps the file's ext4 extents through the agent's `read` and sends the engine's new
+command `DISK lse=...`; no agent or image changed. A workload that times out in a run with
+`hang=<k>` ends it with `VIOLATION [disk.hang]`, and a guest that waits 120 s on such a request
+ends it with an ERROR. The faults' state joins a fingerprint only when a token armed it, so the
+release's Redis example gave its 7 recorded values. `hydo explore --block-faults` draws them
+(class `damaged-disk`); hvx refuses them before any VM. The example
+`hydo/onboard/examples/disk-faults` (RESULTS.md) shows each fault breaking a careless record
+store and a careful one passing. The design is `docs/design/block-faults.md`, the how-to `hydo
+guide faults`, "Faults of the disk's blocks" (open item 160).
+
+**Several vCPUs and flaky tests (M205).** With several vCPUs the hvx engine
+reads the host-call port's records at every return of a run call and ends a call every 8,192
+exits. Before, such a run never ended, because the in-kernel scheduler does not end a call at a
+record. `hydo run`, `repro` and `explain` take `--vcpus N` and `--turn-margin N`, and
+`result.json` records them. An exploration's "by hand" lines carry them. `hydo explore --vcpus N
+--sweep turns` searches the turn lengths `q=` of one schedule for verdict boundaries
+(`exploration.json` `turn_sweep`, a results addition). The format-1 addition `workload.kind:
+test` makes a test program first class: one step, no fault kinds unless `faults:` lists them,
+and the class `test-failed`. The guide topic is `hydo guide flaky-tests`; the example is
+`hydo/onboard/examples/nats-flaky-8363`. Proof runs: `docs/HISTORY.md` Milestone 205. Since M206 an
+entry of `hydo/onboard/recorded.json` can name `vcpus` (and `turn_margin`), and the example's
+turn-length pair on 2 vCPUs is recorded there.
+Since M211 the example `hydo/onboard/examples/etcd-flaky-22796` has a test that fails only
+when its whole process gets no CPU for about 40 ms. hydo's timing tokens alone never reach it.
+It fails on hvx under a CPU limit in the guest (the manifest's `limit` and `busy`), and so does
+the test outside hydo.
+
+**Refused schedules and the preemption record (M208).** An engine refuses a host part it
+cannot arm before any VM: `hydo_engine::refusal`. For hvx this is the module's rule in
+`hydo_hvx::sched::refusal`: no tick-jitter delay of a tick period or more, so not `tjmax=500000`
+with `pp=65536`. For the Mac and KVM engines it is the hvx-only host tokens. `hydo run` stops with
+the reason. The explorer records such a run with the class `refused` and counts it in the
+results addition `Summary.refused`, never as a failure. On hvx, `--timing --preempt` keeps the
+drawn jitter below half of `pp=`'s period, so it draws no refused combination. With
+`HYDO_PREEMPT_RECORD=1`, the KVM and Mac engines write `<tag>.preempt.jsonl` for a `pct=` run. It
+has one record per forced preemption point: its exit, what it did, and the guest's PC, mode,
+page table, thread pointer, and stack pointer there. The engines only read registers, so no
+fingerprint moves. `hydo inspect events` shows the points (kind `preempt`, `Timeline.preempt`),
+and `hydo diff` names the first point where two runs' records differ (`Diff.first_preempt`). hvx
+has no such record yet (open item 77). Proof: `docs/HISTORY.md` Milestone 208.
+
+**Pauses of the workload (M216).** The timed pause may name `workload`, the workload's own
+process tree. For example, `P=workload@0~4:45` stops every process of the test program for 45 ms,
+4 ms of guest time after step 0 starts. A container's CPU limit does the same. The guest's clock
+measures both times, so such a pause means the same on every engine. `hydo explore
+--pause-workload` draws them from their own stream. The guide topic is `hydo guide faults`,
+section "Pause the workload"; the example is `hydo/onboard/examples/etcd-flaky-22796`. Details:
+`docs/HISTORY.md` Milestone 216.
+
+**Pauses of threads (M226).** `P=workload/<thread>[#<k>]@<at>~<off>:<dur>` stops only the
+workload's threads of that name (`/proc/<pid>/task/<tid>/comm`), or the k-th of them, and the
+other threads run on. The guest kernel's cgroup v2 freezer stops them; the agent and the images
+are unchanged. Since M234 it runs on every engine for an image built at the fingerprint epoch 3
+or later. On the Mac and KVM engines an older image boots kernels without cgroups, and the pause
+is refused before any VM with a message to rebuild the image. `hydo explore --pause-thread
+<name>` draws it, with `--pause-min` and `--pause-lengths`. On hvx `P=workload/tests::wal_reco@0~4433:500` fails Qdrant's flaky test on
+every run. The guide's section is "Pause threads of the workload" in `hydo guide faults`, and
+the details are in `docs/HISTORY.md` Milestone 226.
+
+**A kill at the moment of a console event (M305, tentative number).** The reaction action
+`kill-now-<svc>` (`A=<event>[@<step>][+<ms>]:kill-now-<svc>`) kills a service before any of its
+threads runs on after the event's record. `kill-<svc>` acts when the host has seen the record and
+the agent has run. Before the step, the host starts a relay through the agent. It is a busybox shell at
+`SCHED_FIFO` 99 that reads a FIFO bind-mounted over `/dev/console` and the console device. The
+record's write wakes it in the writer's own system call. With one vCPU nothing else runs until
+it has slept the delay and sent SIGKILL to the service's processes, with builtins only. A
+forwarder at normal priority writes every line to the console. No engine, agent, kernel, or image
+changed, so the code is the same on hvx, the Mac, and KVM. `hydo explore --reactive fault
+--kill-now` draws it, with delays of 0 to 50 ms. On the Mac engine
+`A=meili.swap_acked@20+14:kill-now-meilisearch` runs Meilisearch's index swap twice on every run
+(finding 1), and so does `+13`. `kill-meilisearch` at the same delays passes. On hvx
+`A=meili.swap_acked@30+<ms>:kill-now-meilisearch` runs the swap twice at 34 to 40 ms, and
+`kill-meilisearch` at 30 to 40 ms passes.
+Old schedules gave their fingerprints and control transcripts on both engines. Since M309 half
+of `--kill-now`'s fault reactions, drawn from a stream of their own, kill any service, and the
+schedule's `K=` or `P=` on that service is left out. On Meilisearch, which has one service, 101 of
+360 schedules carried such a kill. The exploration found finding 1 blind at seed 101 and shrank
+it to `A=meili.edit_acked:kill-now-meilisearch` with no other fault. The reference is MANIFEST.md
+"Reactions"; the details are in `docs/HISTORY.md` Milestones 305 and 309 (open item 154).
+
+**Aimed reactions, refused options, and one list of several explorations (M345, tentative
+number).** Three host-side changes; nothing recorded moved:
+- `hydo explore --reactive-at <event>[#<k>][@<step>][,...]` tries a grid instead of drawing.
+  The grid is each event, each delay of `--react-delays` (default `0..50` ms), and each action
+  of `--react-actions`, one schedule per seed in that order. The default actions are
+  `kill-now`, `kill` and `cut`, where the manifest and the engine keep them. A seed of the
+  first round is the plain workload with that one reaction, and later rounds add the seed's
+  composition. Without `--seeds` it runs the grid once. `A=<event>#<k>` acts at the k-th record
+  of the event. On the Meilisearch example on the Mac engine, at epoch 5, `--reactive-at
+  meili.swap_acked@20` ran the swap twice first at schedule 29 of 153. The blind `--kill-now`
+  exploration did so first at seed 101 of 360.
+- `hydo explore` refuses an option whose first 64 draws the engine's own rule
+  (`hydo_engine::refusal_on`) refuses. It also refuses one that has nothing to act on:
+  `--storage-faults` without `storage:`, and `--block-faults` without a data disk. Each gets one
+  line, and the exit status is 5.
+- `hydo report A B C` and `hydo report --html A B C` list the problems of several explorations
+  of one image once each, by class and signature, with every exploration and seed that showed
+  it.
+
+The references are the section "Reactions" of MANIFEST.md, `hydo guide faults` and `hydo guide workflow`; the
+details are in `docs/HISTORY.md` Milestone 345 (open item 173).
+
+## Onboarding, imports, and SDKs
+
+**Onboarding and SDKs.** `hydo onboard` starts a repository's `hydo/` folder and installs the
+skill (M229). The skill `onboard` in the Claude Code plugin `hydo` (`plugin/skills/onboard/`;
+`/plugin marketplace add kakoc/hydo`, `/plugin install hydo@hydo`, then `/hydo:onboard`) holds
+the process; every hydo fact is in the guide `hydo/guide/`, printed by `hydo guide <topic>`.
+docs/ONBOARD.md is the user's page. `docs/ONBOARDING-PLAYBOOK.md` is the process for an onboarding
+of a real project, from the choice of a target to the upstream report (M281). `hydo guide
+strategies` lists the checks and faults that found bugs, each with its evidence, so that an
+onboarding chooses them from what worked (M293). M330 (tentative number) added four entries
+from a user's second onboarding round, which found two bugs where the first round found none.
+They are production's topology, the features behind a flag, the checks of how each unknown
+outcome ends, and pauses past a failure detector. The skill copies
+production's shape from the deployment manifests and marks promises that no owner confirmed. It
+reads the build's RAM warnings before the first run and asks for a second round before it
+reports no bugs. Its version stays until the lead sets it. Since M386 (tentative number) the
+playbook, the skill, and `hydo guide strategies` follow the measured yields of M380's findings
+ledger. The section "The first hour of exploring" of `hydo guide workflow` gives the order to a
+user without the skill:
+- production's shape with its durable settings, and the default checks before the first run;
+- 20 seeds of `--strategy process --cluster-faults --no-shrink`, and directed runs that judge
+  each failure, with a shrink only for the one to report;
+- the operator's actions in the workload, aimed reaction grids, and the sync and clock audits as
+  reading aids.
+
+Business rules are for the promises that the default checks cannot see. Each rule's wait and its
+result under a clock step are reviewed before the first exploration. The strategies page ranks
+its entries by yield, and each entry has a line of its counts. A section of the page says which
+check noticed each bug. The assertion SDKs are in `sdk/`
+(Rust is the reference), with the shared cases in `sdk/cases/`. `sdk/README.md` is for SDK
+maintainers: the shared cases, and the Go module with its frozen copy in `hydo/stack` (section
+"The Go module and the frozen copy in `hydo/stack`"). Every code example on the package pages is a
+test in its language (M188). The examples are in `hydo/onboard/examples/`;
+`hydo/onboard/MANIFEST.md` is the project format's reference.
+
+**One command updates everything (M315, tentative number).** `hydo update [--check] [--yes]
+[--version V]` takes the newest `v<x>.<y>.<z>` release of the release list and updates hydo the
+way its own program's path says it was installed. A Homebrew keg gets `brew upgrade
+kakoc/tap/hydo`, a cargo install `cargo install hydo --locked --version V --root <its root>` and
+the new `hydo setup`. An `install.sh` tree gets only this platform's archive and `SHA256SUMS`,
+checked by sha256, and the new `install.sh --prefix <tree>`, with `--no-module` on Linux unless
+hvx is loaded. A version of the install cache gets the new hydo's `setup --archive` and `--get`.
+A checkout's build changes nothing and gets the commands. Then the skill is updated in four
+kinds of places:
+
+- every copy that `hydo skill update` knows;
+- the `skills/hydo` of each Claude Code configuration folder (`CLAUDE_CONFIG_DIR`, `~/.claude`,
+  any `~/.claude*` with `plugins/` or `settings.json`);
+- every copy in the registry `~/.hydo/skill-copies.txt`, which `hydo skill install`, `hydo skill
+  update` and `hydo onboard` write (not for a copy in the temporary directory);
+- the marketplace install `hydo@hydo` of each folder: `claude plugin marketplace update hydo`,
+  then `claude plugin update hydo@hydo --scope <scope>`, with `CLAUDE_CONFIG_DIR` set.
+
+ Only the hydo
+plugin's entries and the skill's version are read in those folders. The plan names each part
+with its versions and the "Before you upgrade" notes. `--check` exits 0 or 3, and without
+`--yes` a non-terminal gets the plan and the exit status 3. `hydo doctor` names a newer release
+once a day (`HYDO_UPDATE_CHECK=0` turns it off). The reference is `hydo guide update`; the skill
+2.4.0 runs `hydo update --check` in its step 0. Since M322 the release list is read once per
+command, kept for 10 minutes in `~/.hydo/update-check.json` (a day for `hydo doctor`), and
+asked with `GH_TOKEN`, `GITHUB_TOKEN` or `gh auth token` when one is there. The token goes to
+`https://api.github.com` only. At GitHub's limit for requests without a login, `hydo update` and
+`hydo skill update` say so in one line with the reset time. They exit 4 (could not check), and
+the doctor stays quiet until the reset. Since M332 the skill comes from hydo's own release: `hydo
+update` takes the skill of the release it installs, `hydo skill update` that of the newest
+release, both from `<release URL>/v<version>/hydo-skill-<version>.tar.gz`, checked by the
+release's `SHA256SUMS`. A copy or a plugin install of the old line 1.0.0 to 2.4.0 counts as older
+than any hydo version (`hydo_agents::release::skill_lt`). hydo 0.4.1 reads only `skill-v`
+releases, so a user of 0.4.1 runs `hydo update` twice to reach 0.5.0's skill.
+
+**Compose services built locally (M214).** For a service with `build:`, `hydo compose` builds
+the image with Docker (`docker`, else `podman`, or `--docker CLI`) for this machine's guest, with
+Compose's build settings. It reads the image's settings from the saved file and pins the file's
+digest in the lock file (`local_build: true`). fetch-images.sh builds a missing file with
+`hydo-fetch-image build` and stops at a digest other than the pin until `HYDO_ACCEPT_REBUILD=1`.
+`--no-build` leaves the builds to the script. Reference: `hydo guide workflow`.
+
+**Images in private registries (M320, tentative number).** `hydo compose`, `hydo k8s` and
+`hydo-fetch-image` take the credential that `docker login` saved, found as Docker finds it in
+`$DOCKER_CONFIG/config.json` (default `~/.docker/config.json`, `hydo_compose::creds`). The order
+is a `credHelpers` helper for the registry, then the `credsStore` helper, then an `auths` entry
+(a password or an identity token). The registry gets it in its token flow or as basic
+authentication. No secret is printed or written. A 401 names the registry and where hydo
+looked, and suggests `docker login <host>` or `--from-docker`. With `--from-docker`, an image
+whose registry refuses or does not answer is saved from the local Docker (`docker save
+--platform`) and pinned in the lock file (`from_docker: true`). fetch-images.sh saves a missing
+file again with `hydo-fetch-image docker` and stops at another digest until
+`HYDO_ACCEPT_REBUILD=1`. A registry on the loopback is reached over plain HTTP, as Docker does.
+The proof is a registry in the test process and Docker's `registry:2` with htpasswd, never a
+real registry. Since M347 an image with only a linux/arm64 build is imported without
+`--from-docker`, and its settings come from that build. `hydo compose` warns that it runs on
+the Mac engine only, and fetch-images.sh stops on an x86_64 machine with that reason. `hydo compose
+--help` names `--from-docker`. Reference: `hydo guide workflow`.
+
+**The s3 emulator and the shell assertion SDK (M329, tentative number).** Three gaps of a
+user's onboarding with 0.4.1, each fix its own commit; none moves a recorded value:
+- An `http` proxy keeps the service's `Content-Length` and forwards whole request bodies (up to
+  512 MiB). Before, a `HEAD` through the s3 proxy had no size, so rclone deleted each object it
+  had uploaded and `object_store` failed; bodies were cut to 1 MiB (open item 162).
+- rclone 1.76.0 answers `If-None-Match: *` and `If-Match` as S3 does (412). The s3 proxy's
+  routes `put_if_absent` and `put_if_match` (the route key `if_header:`, and `errors:` on an
+  `http` proxy's route, format-1 additions) let `H=s3.put_if_absent@3-6:status=412` make a lost
+  race, and `--protocol-faults` draws 412 there.
+- Both releases ship the shell assertion SDK as `hydo/sdk/hydo_assert.sh`, and `hydo guide
+  hydo_assert.sh` prints it; `hydo guide sdks` puts it into an image with `root.files`. Its
+  records reach the property table of `result.json` (a Mac engine run).
+
+**The s3 emulator across a power cut (M354, tentative number).** rclone 1.76.0 answers a write
+before its file reaches the disk, and no option of it syncs. So a power cut of the guest lost
+objects that the s3 emulator acknowledged. `durable: true` on an `s3` entry (a format-1 addition,
+default `false`) ends the emulator's `setup:` with `chattr +S` on its data folder and buckets.
+ext4 then writes each write, rename and unlink below to the disk before the call returns, so
+before rclone answers. On the Mac engine `checkout/hydo-s3-cut.yaml` lost 10 to 13 acknowledged
+writes at `C=3`, `C=4` and two `A=s3.acked` cuts without it, and none with it (PUTs, copies,
+completed multipart uploads, DELETEs). An image without the key keeps its bytes. The reference
+is MANIFEST.md "Ready-made emulators"; the details are in `docs/HISTORY.md` Milestone 354.
+
+**Fakes from OpenAPI descriptions (M249).** `hydo fake from-openapi <spec>` writes a `fakes:`
+entry from an OpenAPI 3.0 or 3.1 description (the module `openapi` of `hydo-compose`). It writes
+one route per operation, with the spec's example or a body made from the schema, and no random
+value. Templates (`{seq}`, the new `{uuid}`, `{path:x}`, `{json:x}`, `{form:x}`) stand where the
+schema allows. `--stateful` adds `save:`/`load:` to create-then-read pairs. The idempotency header
+gives `idempotent: true`, and the spec's error answers fill the route's `errors:`, a format-1
+addition that an `H=` rule `status=<code>` answers. The command prints, writes (`-o`) or adds
+(`--add-to`) the entry, and refuses unmappable operations with one line each. Goldens: the OAI
+Petstore and Adyen's Transfers API. On the Mac engine the example
+`hydo/onboard/examples/openapi-payouts` showed its planted retry bug, and every replay gave its
+fingerprint. The design is `docs/design/openapi-fakes.md`; the details are in `docs/HISTORY.md`
+Milestone 249.
+
+**From Kubernetes manifests (M243).** `hydo k8s <files | folder | chart | kustomize folder>`
+writes a starting `hydo.yaml` from Kubernetes manifests, a Helm chart (`helm template`) or a
+Kustomize folder (`kubectl kustomize`); `hydo onboard` runs it when there is no Compose file. It
+converts the objects into a Compose-shaped document with `x-hydo-*` keys and hands it to the
+Compose importer (the module `k8s` of `hydo-compose`, so no new crate). A StatefulSet gives one
+service per replica and a group; init containers, Jobs and Helm hooks become one-shot jobs;
+Services become names in `/etc/hosts`; probes become `ready:`. Secret values go to a git-ignored
+`k8s-import/secrets/` and reach the image through the format-1 addition `services[].env_file`.
+The mapping and the refusals are in `docs/design/k8s-import.md`; the proof is in
+`docs/HISTORY.md` Milestone 243.
+
+**Ready-made emulators of outside services (M242).** One `emulators:` line gives a project Stripe
+(stripe-mock), SMTP (Mailpit) or S3 (`rclone serve s3`). The validator expands each entry into a
+service `<name>_emulator` from the emulator's image and a fault proxy `<name>` in front of it, so
+`H=`, the record and `hydo-world check` work as for a fake. `hydo build` fetches the images by
+pinned digests into `emulators/` beside the manifest; hydo ships none of them. The explorer
+draws no fault on an emulator's service. An `http` proxy route takes `idempotent: true`: a
+repeated key gets the first answer, recorded as a replay. On hvx the example
+`hydo/onboard/examples/checkout` found its planted double charge blind (5 of 200 schedules), and
+every replay gave its fingerprint. The design is `docs/design/emulators.md`; the details are in
+`docs/HISTORY.md` Milestone 242.
+
+## Fixes from onboardings and trials
+
+**A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
+0.4.1, each its own commit; none moves a recorded value, and the epoch stays 4:
+- `hydo.yaml` reads YAML anchors, aliases and `<<` merge keys, and drops top-level `x-` keys
+  (MANIFEST.md "YAML subset").
+- An image's FIFOs are FIFOs in the service's root; device nodes stay left out. No recorded
+  image has a FIFO.
+- `emulators:` works with `network: bridge`: the service gets `addr:` (a format-1 addition, or
+  the first free 10.89.1.x) and listens on 0.0.0.0, and a `root.text` `/etc/hosts` gets the
+  names.
+- A service that its environment stopped in a recovery boot keeps its verdict. When its log
+  has `Permission denied` and no damaged file, the diagnosis says that the run shows no lost data.
+- MANIFEST.md no longer says that `hydo compose` passes `--no-addr` on a Mac. The explorer's
+  memory warning on the Mac and KVM no longer counts the image beside the guest's RAM.
+
+The user's tmpfs that was missing in a recovery boot was not reproduced then. Milestone 317 fixes
+the race that hid it, at the fingerprint epoch 5.
+
+**Three gaps of a user's onboarding with 0.4.0 (M324, tentative number).** Each fix is its own
+commit; none moves a recorded value:
+- `hydo compose` writes `root.share_images: true` for services of one image, with a comment of
+  what it does (commented out from M324 to M331, open item 147).
+  `hydo build` estimates each image's unpacked size from its layers, also with `--check`. It
+  warns when the roots exceed half of `guest.ram_mib` on the Mac. On hvx it warns when the root
+  and the data disk exceed 4096 MiB (MANIFEST.md, "Limits of v1").
+- `report.md` and `hydo report` print, for each problem, the `hydo run` command that makes its
+  run directory, `runs/seed-<n>` of the exploration's folder.
+  `hydo inspect diagnose <explore dir> --problem N` reads that folder, the explorer's replay, or
+  the exploration's own transcripts, and `--run` makes the folder (`hydo guide inspect`).
+- The clock audit leaves out test code inside source files. It ranks first the code of the
+  Cargo and Go programs that the manifest's services run. Its schedules name the one service
+  that runs a place (`hydo guide faults`).
+
+**Small fixes from a user's second onboarding round (M328, tentative number).** Each fix is its
+own commit; none moves a recorded value:
+- `hydo explore` exits with status 5 when it stops before it runs a schedule. Such a stop is a
+  refusal for memory, a missing image, options that do not go together, or a failed engine.
+  With `--json` it prints one JSON line with the reason (`hydo guide workflow`).
+- `hydo inspect stop --all` stops every session of the user. A refusal of `hydo run` or
+  `hydo explore` for memory names each session with its memory and age. A session ends after
+  300 s without a call (900 before). `hydo inspect start` gives the id also at `.id`.
+- The second one-shot `hydo inspect` call on one run folder within 10 minutes prints a hint to
+  start a session.
+- A failure without a power cut and with the safe settings has a class named for its fault
+  families (`process`, `network+clock`, `no-fault`), not `durable-defaults`. The explorer still
+  shrinks one failure per signature among them, as before.
+- `hydo save`'s note on `W=@<key> (unconfirmed)` says what it means and how to confirm it.
+- A boot whose kernel could not unpack the initramfs ends with its own ERROR, with the root's
+  size and `guest.ram_mib`.
+- A run that uses up the engine's exit budget names the check or the workload steps that ran.
+  An `eventually_` check that failed 3 tries or more gives its violation instead (`hydo guide
+  checks`, "The exit budget").
+
+**Seven gaps of the Kvrocks onboarding (M355, tentative number).** Each fix is its own commit;
+none moves a recorded value:
+- A reaction that never fires leaves a note that no hash covers, and the run gets the warning
+  `the reaction <token> never fired: ...` in `result.json`, `hydo run` and `hydo report`. An
+  exploration counts such runs (`unfired_reactions`, a results addition) apart from the passes
+  that checked nothing.
+- With `--reactive-at` a seed is one cell of the grid, as Milestone 345 defined it: `--seeds 1-3`
+  runs three cells. The guide, MANIFEST.md, `--help` and the explorer's first lines say so, and
+  seeds that are not whole rounds of the grid are named.
+- The clock audit reads a C++ project's own wrapper of the clock (namespaces, template
+  arguments, `duration_cast` of `system_clock::now()`). It names Kvrocks's finding 2 place
+  (`replication.cc:670`) among 22 functions; Valkey, Temporal, River, and Garage keep their
+  reports byte for byte.
+- `hydo rules scan --kind writes` reads the command tables of Redis-compatible servers in C and
+  C++, by their shape, as routes `CMD <NAME>`: 142 write commands of Kvrocks, each with its
+  handler. M344's six projects and Garage keep their reports byte for byte.
+- The diagnosis of `ERROR <svc> restart failed (after its power loss)` names the service and
+  quotes its log, as after a whole-guest cut.
+- A regression file's `# params: k=v` (a format-1 addition, `params:` in `test.regressions`)
+  names the build parameters it needs. `hydo build` checks the names and warns of other values,
+  and `hydo repro --regressions` replays it only on an image built with them and prints `SKIP`
+  with the build command otherwise.
+- The reaction `powerloss-<svc>` (a format-1 addition) is one service's power loss at an event,
+  as `L=` makes it before a step; `--react-actions powerloss` aims a grid at it.
+
+The proofs ran on the Mac engine; the details are in `docs/HISTORY.md` Milestone 355 (open item
+180).
+
+**The features of `main` since 0.5.0 on hvx and KVM (M358, tentative number).** hvx and KVM (run
+45612798752, Intel and AMD hosts) ran the features that had run on the Mac engine only. They used
+this tree's programs over the 0.5.0 release's guest files. Each held, with one fingerprint over two
+runs per engine and host:
+- the epoch-6 Redis quickstart's `C=12` (the list's values), with the first boot's outcomes in
+  the recovery boot;
+- `PATH` in every command, which a Go program used to run `hydo-oci`;
+- on hvx, `ERROR agent lines full check` after 35 s, where the 0.5.0 engine waited 900 s;
+- `durable: true` of the s3 emulator at `C=`, `A=s3.acked` and (on hvx) `cf=` cuts, and 8 to 13
+  lost writes without it;
+- the note of a reaction that never fired, `powerloss-<svc>`, `# params:` with `hydo repro
+  --regressions`, and the diagnosis after one service's power loss;
+- Meilisearch's `acked_outcome`, its `HYDO-CMD-OUT` notes and command logs, and the refusals.
+
+The aimed grid at Meilisearch's index deletion found nothing in the default 0 to 50 ms on hvx.
+It found the deletion that runs twice at 112 to 116 ms (`kill`) and the creation that runs twice
+from 192 ms (`kill-now`). On KVM the creation ran twice at 4 to 8 ms (`kill-now`) and 10 to 11
+ms (`kill`). No first run counted as a vacuous pass. One fix: a hydo built in a checkout started
+the release's `hydo-hvx` under sudo; it now takes the one built next to it. The details are in
+`docs/HISTORY.md` Milestone 358 (open item 182).
+
+**The frictions of the 0.6.0 trial (M360, tentative number).** Nine fixes for what the trial of
+M359 ranked, each its own commit; none moves a recorded value:
+- A named group of a messages check has to receive every message it received, also one sent
+  before its first receive. When no message can be judged, the ERROR names the cause and the
+  `sub ... from=start` record to write, and a held `no-loss` names the messages it did not judge.
+- With a `lease`, `no-loss` counts a received message that no acknowledgement accepted and that
+  never came back after its lease as lost; an `info` acknowledgement leaves it undecided.
+- `hydo save` writes `# params: name=value` for an image built with `--set`, and gives a second
+  finding of one filename the next free name (`<name>-2.schedule`).
+- A problem of the class `process` shows its minimal schedule as its command and its steps.
+- The property table reads a host check's violation records longer than 1,023 bytes.
+- `hydo stats A B` is refused with one line, and a reaction's `powerloss-<svc>` counts as a power
+  loss of that service.
+- A build in a target folder outside the checkout (`CARGO_TARGET_DIR`) is the checkout's build,
+  so `HYDO_RELEASE_DIR` works for it.
+- `hydo ci run` reports a regression of other build parameters as left out, in its counts,
+  `report.md` and `junit.xml`.
+- `hydo explore --reactive` draws `powerloss-<svc>` for a service with `storage:`, from a stream
+  of its own.
+
+The proofs ran on the Mac engine with the trial's NSQ project and in the tests; the details are
+in `docs/HISTORY.md` Milestone 360 (open item 183).
+
+**The guide's topics and the trial's smaller frictions (M363, tentative number).** Each its own
+commit; none moves a recorded value:
+- The test `hydo-agents::guide_topics` fails when a topic of `hydo guide --list` prints nothing
+  or less than three quarters of its size in `tests/guide-sizes.txt` (`HYDO_BLESS=1` records it).
+- `hydo compose` gives a volume its `data.dirs` folder only when its mount was added. The
+  workload's placeholder names a service with a port that depends on the first one, if any,
+  so NSQ's import names `nsqd`, not `nsqlookupd`.
+- The clock audit names the one service that runs a place when hydo.yaml has no database.
+- The Go SDK's `hydohist` has `Drained`, in files of the public module only.
+- `hydo inspect diagnose --text` prints lines, and `acked-outcome` names no `(no error code)`.
+- The report keeps a project's own spelling of its name from its README (`NSQ`).
+- A problem names the faults written after a long `W=` word in its command.
+- `hydo save` writes `# params:` with the defaults too when the manifest has `params:`.
+
+The details are in `docs/HISTORY.md` Milestone 363 (open item 183).
+
+**The gaps of the NSQ and SeaweedFS onboardings (M367, tentative number).** Each fix its own
+commit; none moves a recorded value:
+- `hydo build` and `--check` count the services' own file systems (`storage.size_mib`) on the
+  disk beside `data.size_mib`, and refuse before any image is unpacked when the known parts pass
+  the 4,096 MiB an engine maps.
+- A stop of `hydo explore` by SIGINT or SIGTERM stops its engines. Each gets SIGTERM through
+  `sudo`, then a kill, a root engine with `sudo -n kill`. No run counts as failed by the stop. While engines
+  run, the exploration's folder has `engines.txt` with each engine's pid (`hydo guide workflow`,
+  "Stop an exploration and its engines").
+- `hydo save` keeps one regression per class and finding, as the configurations table counts.
+- `hydo rules scan --kind writes` reads gorilla/mux chains with the matchers first, their
+  queries and headers, and a handler that switches on the request's method (SeaweedFS's S3
+  router and filer).
+- A passing run's verdict names the first check that judged something.
+- `hydo stats` counts the `disk=cut` of a power cut as part of the cut when `faults:` has `cut`.
+- A failed check's run keeps every service's log, and the log before its last restart, in
+  `logs/` (the diagnosis replay).
+- `hydo inspect exec --service` of an image service runs inside its root (`--guest-root` keeps
+  the guest's).
+- The guide names the FIPS limit of Go and where a `sub ... from=start` record has no effect,
+  and `hydo compose` warns when services of one image share its first `EXPOSE`.
+
+The details are in `docs/HISTORY.md` Milestone 367 (open items 184 and 186).
+
+**The gaps of the Typesense and Pulsar onboardings (M368, tentative number).** Each fix its own
+commit; none moves a recorded value:
+- hvx keeps 64 KiB of a VM's console. A run that fills it now ends its console with a
+  `HYDO-CONSOLE-CUT` line, and `hydo run`, `result.json`, `hydo report` and an exploration warn.
+  A messages claim that the missing records break is an ERROR that names the cut, not a loss.
+  Before, the engine waited for a count past the buffer, which the module never gives.
+- A history record's process token `<process>#<op>` names one operation of a process. So a
+  client may have several in flight; the messages claims that compare processes take the part
+  before `#` (the Rust SDK's `op_proc`).
+- A group's `primary:` command is asked 30 times a second apart, enough for an election after a
+  kill of the primary, and its ERROR names the likely cause.
+- After its rounds the shrinker tries to leave out each storage fault (`G=`, `L=`, a block
+  fault), so the minimal schedule's class names only the faults the failure needs. A reaction's
+  delay shrinks towards `+0` only while the failing check's first line of output stays the same
+  (open item 184's guard).
+- `hydo rules scan --kind writes` reads C and C++ registrations such as Typesense's
+  `server->post("/collections", post_create_collection)`.
+- Of several images in one folder, `hydo run` and its kin take the one built from `hydo.yaml`,
+  else the newest, and say which.
+- `hydo compose` says nothing of an `ipv4_address` that the service keeps.
+
+The details are in `docs/HISTORY.md` Milestone 368 (open items 181, 184 and 188).
+
+**The gaps of the rqlite, RabbitMQ and Garnet onboardings (M374, tentative number).** Each fix
+its own commit; none moves a recorded value:
+- A `checks/list_append_*` or `linearizable_*` file beside a `checks:` section of `hydo.yaml` is
+  declared and judged; before, the controller dropped it without a word.
+- `groups[].restart: together` (a format-1 addition) starts a group's killed members at once and
+  checks each one's readiness after all are started, at the end of a `K=` and in the heal.
+- `groups[].links: all` (a format-1 addition) lets the explorer cut the links between the
+  members with `network: bridge`. `hydo compose` writes such a group for the services of one
+  image and one command, and says so.
+- The diagnosis counts a SIGKILL that hydo sent from the guest (a `kill-now-` reaction's relay)
+  as hydo's, not the out-of-memory killer's.
+- `hydo guide messages` names the Go SDK's v0.7.0 for `Drained` and gives the order of a run's
+  end; a messages check without `final:` takes another messages check's drain.
+- `T=<step>:+<secs>` is `T=<step>:<secs>`, and prints so.
+- `hydo build` and `--check` warn when an image's non-root user cannot write its own `storage:`
+  file system, and name the `chown`.
+- The image input key (`hydo explore --configs`, `hydo ci`) reads no build folder, run or
+  exploration of the `hydo/` folder.
+
+The details are in `docs/HISTORY.md` Milestone 374 (open items 97, 147, 157, 189, 191 and 192).
+
+**What the Lago onboarding lacked (M225).** Six additions, each a format-1 or results addition
+that changes nothing for a manifest without it:
+
+- An `eventually` check with `after: commands` (`# hydo: after=commands`) counts from the end of
+  the `eventually` commands, which then run before it.
+- `test.first_records: true` keeps the `first` commands' `$HYDO_ACKED` and `$HYDO_OUTCOMES` lines
+  in the run.
+- A failing check's lines before its last one go into a `HYDO-CHECK-OUT` console note, which no
+  fingerprint covers. They reach `result.json` (`findings[].details.output`), `hydo report` and
+  `report.md`.
+- `hydo explore --shrink-causes N` shrinks several failures of one signature with other fault
+  kinds (`Shrink.fault_kinds`).
+- `services[].job: true` keeps the explorer's faults off a one-shot job; `hydo compose` writes it.
+- `T=<at>:@<point>` sets the clock to a time of day or a calendar boundary (`@:10-2s`,
+  `@month+10m`, UTC), and `clock_points:` lets the explorer draw such steps.
+
+The references are four sections of MANIFEST.md (Liveness, Command kinds, One-shot jobs, and
+Clock steps to a time) and `hydo guide checks`, `composer` and `faults`.
+
+**What an onboarding of a project's own binaries lacked (M239).** An agent onboarded a user's
+own system, built from source, on a Mac with 0.3.1 and named its friction. The fixes, none of which moves a
+recorded value:
+
+- `ready: tcp:<port>` (or `tcp:<host>:<port>`), a format-1 addition: a connect check, run as
+  `nc -z -w 2 <addr> <port>` with the guest's busybox (`hydo_manifest::ready_command`).
+- A failed run's diagnosis replay writes the last 64 KiB of each service's log, without color
+  codes, to `<run>/logs/<service>.log`. The `hydo: diagnosis:` line quotes whole last lines and
+  names the file.
+- `hydo run --memory` prints each service's peak memory at the run's end, read by one more replay.
+- `hydo run`'s refusal for memory names the running `hydo inspect` sessions, and `hydo inspect
+  start` says that its session holds the guest's memory.
+- `hydo build --check` warns about missing `root.files` sources.
+- From the Valkey onboarding:
+  - `hydo report --details <run dir>` prints what each check said the last time it held;
+  - the property table tags a project's check `[the project's own check]`;
+  - the lock file names `hydo compose`;
+  - the commit advice comes only in a git repository;
+  - `hydo setup` says so before it moves `~/.hydo/bin/hydo` to another version.
+- The guide has the topic `minimum-path`, the static musl recipe for Rust on a Mac, and the
+  messages records' value rules. The skill (2.0.1) finds an installed hydo that is not on `PATH`.
+
+The details are in `docs/HISTORY.md` Milestone 239.
+
+**What a user's first explorations of a message queue taught (M240).** Three of four failed
+explorations came from the plan, and the guides now say how to avoid each:
+
+- `hydo guide messages`, "Write the drain": the drain outlasts every lease and the system's
+  recovery after a power cut, retries on errors, and fits inside `workload.timeout`, which
+  bounds every `final:` read-back. The guide has a shell drain to copy.
+- An `eventually_` command runs once and retries by itself; hydo polls an `eventually_` check
+  (`hydo guide composer`, `checks`, and the skill's step 3).
+- A system that measures leases or timeouts on the wall clock fails under a backward clock step.
+  That is a bug of the system: keep the finding and keep `clock` in `faults:` (`hydo guide
+  faults` and `messages`). `guest.clock_after_cut` is for systems that record leases too.
+
+The report shows a long clock step also in hours and minutes. The skill is 2.0.2. Nothing
+recorded moved. The details are in `docs/HISTORY.md` Milestone 240.
+
+**Format-1 additions of M202.** `services[].start_after: started` starts a cluster's members
+before their readiness checks run. `services[].logs` names a service's own log files for the
+diagnosis and `hydo inspect logs`. `root.fix_pyc` makes Python's bytecode caches match the image's
+fixed file time; it is on by default since the fingerprint epoch 2 (M204), and `false` turns it
+off. With `guest.clock_after_cut`, a `cf=` cut now carries the first
+boot's clock too. `hydo init` and `hydo compose` write `guest.clock_start` as the day they ran
+(`HYDO_INIT_CLOCK_START`). Details: `docs/HISTORY.md` Milestone 202. Since M204 `hydo compose`
+writes `start_after: started` for Compose's short form of `depends_on` too (Compose's meaning,
+`service_started`), and it prints how each service starts and why. A service's `restart:` policy
+is in force from its start: a process that ends during its readiness check is started again.
+
+**0.5.0's features on more engines (M341, tentative number).** hvx and KVM (a one-off workflow
+on GitHub's runners) ran, with the published 0.5.0, the features that had run on one engine only,
+and each held:
+- `stats.json` and `hydo stats` of the Redis example's exploration, and the merge of two shards,
+  which gave the curve, the runs and the faults drawn of one exploration;
+- the repeats (9 of 82 runs answered, the same records with `--rerun-repeats`) and the shrinks of
+  `ERROR redis restart failed` and `ERROR restart after the faults`;
+- the shrinks of `TIMEOUT workload` on hvx, which is the engine's wall limit
+  (`HVX_EXPLORE_WALL_SECS`, 900 s), so each candidate that keeps the error runs that long, and of
+  KVM's `exit budget exhausted`;
+- the recursive `/sys` bind of an image service (`redis-oci/hydo-sys.yaml`);
+- the s3 proxy's request shapes and conditional routes (`checkout/hydo-s3.yaml`), also on the
+  Mac engine;
+- on KVM, web-shop's filmstrip, its copy before a power cut, and `browser.read_back`.
+
+A run that passed its engine's limit has the fingerprint `0000000000000000`, and `report.md` and
+the web page now say that its confirmations repeat the verdict only. `hydo guide faults` no longer says that `hydo
+explore --schedule` shrinks. The Mac engine did not run the walks: the build of a `browser:`
+image needs about 7 GB of free disk, which this Mac did not have. KVM ran Vikunja's
+read-back too, and its power cut `C=5` lost no task, where hvx's lost three. The details are in
+`docs/HISTORY.md` Milestone 341.
+
+**The fixes of the 0.4.0 trial (M301, tentative number).** What hydo tells a user is true again
+where M297's trial found it false (`docs/design/0.4.0-user-trial.md`, "After the fixes of M301"):
+
+- A busy element of a page ends with its document (a `doc` event of `hook.cjs`), so a walk that
+  goes back while a page loads is no stuck spinner. The trial's walk problem 1 was such a false
+  finding. A recording replay whose run did not fail says so in `hydo explore`'s line, and
+  `hydo report` and its page show and link each problem's `replays/rec-<k>/`.
+- Every user-facing place names a workload step by the schedule's number, from 0 (`@3-4` is
+  "during step 3"); a count stays a count ("after 12 steps").
+- `hydo ci page`'s headline counts the open findings of every line and names them, and each run
+  shows its start, `ci-run.json`'s `started` (a results addition).
+- `hydo explore`'s first line lists the kinds its options draw, and the class `test-failed`
+  speaks of the schedule's faults when it has some.
+- `hydo setup` names a pinned guest file that a release lacks and does not call the release
+  damaged. `HYDO_RELEASE_DIR` gives a hydo built in a checkout a release tree of its own.
+- An exploration prints a progress line every 30 s. `hydo fuzz --vm --help` is the VM's help, and
+  no guide topic names a milestone.
+
+**Five gaps of recent onboardings (M348, tentative number).** Each fix is its own commit; none
+moves a recorded value:
+- `guest.path: true` (a format-1 addition) gives every command that hydo starts `PATH`, so a
+  program that a workload command starts finds `hydo-oci` by name. The variable is in guest RAM,
+  so an absent key means off up to the fingerprint epoch 5 and on from epoch 6, which M353 made
+  (`hydo_image::EpochDefaults::command_path`).
+- A composed command that fails leaves its last lines in `one.log`: a `HYDO-CMD-OUT` note, or for
+  a violation the `HYDO-CHECK-OUT` note of `compose.<id>.no_violation`, which `result.json`
+  keeps. The diagnosis replay writes the workload's output to `logs/workload.log` and
+  `logs/command.<id>.log`.
+- On hvx a boot whose agent lines pass 16 MiB ends at once with `ERROR agent lines full
+  <phase>`, which names the error-log scan, instead of waiting for its wall limit.
+- `hydo explore` refuses an option whose first 64 schedules are the same without it, with the
+  exit status 5. `--new-faults` with `--strategy process` or `swarm-pos` gets a warning only.
+
+The references are `hydo guide inspect`, `hydo guide error-logs`, `hydo guide workflow` and the
+section "Services from a Docker/OCI image" of MANIFEST.md; the details are in `docs/HISTORY.md`
+Milestone 348.
+
+## Rules and audits
+
+**Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from
+its own sources instead of a list per domain, and hydo validates them before the owner sees
+them. `hydo rules scan [DIR]` lists the evidence with file and line. `hydo rules check
+<candidates.yaml>` adds every candidate to the image's plan as a final check, without a rebuild.
+It runs the workload without faults on three composition seeds and reports each rule as
+`holds`, `vacuous`, `fails-clean`, `unevaluated` or `not-run`. `--mutate` shows whether a rule
+catches a planted change, and `--write-checks DIR` writes the rules that hold as checks. The
+reference is `hydo guide rules`, the design `docs/design/rule-suggestion.md`, the skill's step
+`references/proposing-rules.md`. On Blnk, Lago, and listmonk (which hydo had never seen), 23 of
+25 proposed rules held on clean runs. Two failed without faults: a wrong Blnk rule, fixed in two
+steps, and a listmonk inconsistency (a blocklisting by hard bounces leaves the subscriptions
+active). On the examples' saved regressions the proposed rules caught six findings. Two are
+Blnk's (the overdraft bug, the lost commits) and four are Lago's (lago-api 6901, the double
+invoice, the skipped billing day, the lost in-advance fees). Blnk's atomic-bulk bug was caught
+only by a rule written after the miss. The proof files are in `docs/design/rule-suggestion/`.
+
+**The clock audit (M248).** `hydo rules scan --kind clock` lists the code that measures a
+duration with the wall clock: a lease, a timeout, a throttle, a lag, or a delay. The audit reads
+eight languages and SQL as text. A reading is followed through functions, variables, fields,
+and parameters. Each place gets three clock-step schedules. The report ranks one place per function
+and shows the 5 most likely; `--all` and `--json` show every place. The audit found the known lines of
+Valkey, Temporal, and River at their tagged versions. On the Mac engine its schedule for Valkey
+gave the fingerprint of the example's regression for valkey-io/valkey#5406. The skill (2.3.0)
+runs the audit during onboarding and offers the first three places. Since M324 it leaves out
+test code inside source files and ranks first the code that the services of `hydo.yaml` run.
+Since M350 (tentative number) a section of its own lists a reading of the clock kept as the
+order or the version of data. Garage's CopyObject is one: it takes its version's timestamp from
+`now_msec()`. A place is `high` when the code compares two values of that name, and it gets
+three steps back of the clock. A limit is no type name, and a plain word such as `timeout` is
+read in the place's own file only. Since M382 (tentative number) it reads Erlang and Elixir, and
+the bundled code of `vendor/`, `third_party/`, `deps/` and Bazel's `bazel-<name>/external/` in a
+section of its own, a library's timers first. It follows a project's own clock by data flow,
+cached clocks, Go's ticks and `time.Now().Add(d).UnixMilli()`, and a stored reading compared
+later (the shape `rewind`). Without a place in the project's own code it gives fallback
+schedules. It now names each clock finding's place that it missed in Typesense, VictoriaMetrics,
+Restate, GreptimeDB, RabbitMQ, and Prometheus. The reports of Kvrocks and Garage are the same
+byte for byte.
+The guide is the section "Find the durations measured on the
+wall clock" of `hydo guide faults`. The design and the precision numbers are in the section
+"The clock audit" of `docs/design/rule-suggestion.md`.
+
+**The write routes (M344, tentative number).** `hydo rules scan --kind writes [DIR] [--json]`
+lists every route of a project's API that writes. These are the HTTP routes with POST, PUT, PATCH
+and DELETE, the RPC methods whose names do not say that they read, and the OpenAPI operations. It
+reads text, with the clock audit's rules for test code, and each route has its handler's file and
+line. It reads these sources:
+
+- the router code of Rust (axum, actix-web, the route tables of a macro);
+- since M350 (tentative number), a Rust enumeration of endpoints, as in Garage: an `enum` whose
+  variants a match on the request's method names, or that a macro's table lists after methods;
+- the router code of Go (net/http, gorilla/mux, chi, gin, labstack's router, httprouter);
+- the router code of JavaScript and TypeScript (express, fastify, koa, hapi, NestJS);
+- the router code of Python (FastAPI, Flask, Django), and of Java and Kotlin (Spring, JAX-RS);
+- `.proto` files and gRPC servers in Go and Rust;
+- OpenAPI files.
+
+It joins the prefixes of nests, groups and mounts by name, and lists a route that two places
+declare once. A POST route whose name says that it reads is left out. Each route has a class
+(`data`, `admin`, `session`, `runtime`), and the list is grouped by resource and ranked by class.
+On the sources of Meilisearch, Iggy, Prometheus, GreptimeDB, Hatchet, and Memos it listed 14 to
+99 routes. 109 of 114 sampled routes wrote. On Garage it lists 42 routes, every write of its
+workload among them. Every write of the examples' RESULTS.md pages was
+there, the index swap, the dump, and the snapshot among them. The skill's step that writes the
+workload runs it (`hydo guide rules`, "List the routes that write"; the design and the numbers
+are the section "The write routes" of `docs/design/rule-suggestion.md`; open item 175).
+
+**The sync audit (M381, tentative number).** `hydo rules scan --kind sync [DIR] [--json] [--all]`
+lists the code that can answer a write before the write is on the disk, the cause of about a
+third of the findings up to M374. It reads text with the clock audit's rules for test code and
+its map of the code that hydo.yaml's services run, in the clock audit's languages and Erlang
+(`hydo_cli::syncscan`). A place is one of seven shapes:
+
+- a write without a sync of the file, or a rename without a sync of its folder, in a function
+  whose callers do not sync after the call either;
+- a stream synced before it is flushed (Mender's version file);
+- `O_DIRECT` in a file without `O_DSYNC` or a sync (Garnet's default device);
+- a setting that turns syncing off by default, or syncs on an interval (SQLite's WAL mode without
+  `synchronous=FULL`, ClickHouse's `fsync_after_insert`, NSQ's `SyncEvery`);
+- a loop that syncs or saves on a timer (Garage's peer list).
+
+Each place names what is missing and the answer that follows it, which the audit searches in the
+function and in its callers by name. Each place gets one service's power loss and a power cut
+right after that answer. At the workload's event of an answered write that is
+`A=<event>+10:powerloss-<svc>`; without one it is `L=` and `C=` before the middle step.
+
+The proof read the tagged sources of 12 known places of hydo's findings. They are in NSQ's disk
+queue, Kvrocks, osiris (RabbitMQ), Garnet, Meilisearch, Vikunja, SWUpdate, Mender, Garage,
+ClickHouse, goleveldb (TiKV's PD), and the fuzz-vm example. The audit listed every one as `high`,
+and in each project the first known place was among the first 5. 25 of 30 sampled `high` places
+were real. The guide is the section
+"Find the writes acknowledged before they are synced" of `hydo guide faults`, and the design and
+the numbers are the section "The sync audit" of `docs/design/rule-suggestion.md` (open item 193).
+Since M384 (tentative number) its schedules ran on hvx at the places that no finding had named,
+each in a new manifest of its example. They reproduced three known bugs at the first try. The
+bugs are Garage on SQLite (#1571, `garage/hydo/hydo-sqlite.yaml`), ClickHouse's metadata rename
+(#111348, `clickhouse/single/hydo-metadata.yaml`), and the `VERSION` file of a new Meilisearch
+database (#4584, `meilisearch/fresh/`). A new minor candidate: a Kvrocks backup that `BGSAVE` reported
+done is the older one after a power cut (`kvrocks/backup/`).
+
+## Looking inside programs
+
+**Every guest thread's stack at a stop (M383 and M398, tentative numbers; hvx and KVM).** `hydo
+inspect stacks <session | run dir> [--at P] [--pid P] [--text]` answers which lock the threads of
+a hung service wait on, and which function likely holds it. It changes nothing in the guest. The
+engines' protocol has `DUMP <path>`. The hvx engine writes every vCPU's registers and the guest's
+RAM to a file, with no module change. Since M398 the KVM engine writes the same file. The Mac
+engine refuses it. The host reads the file (`hydo_contracts::stacks`):
+- the guest kernel's task list, with the layouts of its own BTF in guest memory, and the symbols
+  of the `System.map` beside the kernel (`<kernel>.System.map`, or `--kernel-map`). The KVM
+  kernels keep no BTF: their layouts are `<kernel>.btf` beside the kernel (or `--kernel-btf`).
+  `hv/kvm/linux/kernel-symbols.nix` (`SYMBOLS=1` of `build-kernel.sh`) makes it with pahole from
+  a build of the same list with debugging information, and the map from the pinned `vmlinux`.
+  No release ships them; the pins are in docs/BUILD-PINS.md;
+- each process's page tables (x86_64 and arm64), each thread's saved registers and system call,
+  and its kernel stack through the kernel's ORC tables;
+- each user stack through Go's table of frame sizes, `.eh_frame` or frame pointers, named from
+  the image's own programs;
+- a Go program's goroutines from its runtime, and the locks: a futex's address, or a goroutine's
+  `sync.Mutex`, named by the program's globals;
+- each lock's likely holders (a frame whose function refers to the lock's variable), and the
+  cycles of waits.
+
+`--follow` reads the stacks at each `advance`. `--check-run [--every N]` replays the run with a
+dump at every N-th stop and compares its fingerprint with the recorded one. The example
+`hydo/onboard/examples/deadlock` has a Go and a Rust service that deadlock after a pause. On
+M325's recorded run the command gave the Keeper loop in one call: the two handler threads were
+runnable on `exit_to_user_mode_prepare`. Garnet's hung replica had 78 thread-pool workers, each asleep in
+`futex`. On GitHub's KVM runners (M398, AMD and Intel hosts, 1 and 2 vCPUs) the example gave hvx's
+locks, holders and cycle, and `--check-run --every 10` kept every fingerprint. The design is
+`docs/design/inspect-stacks.md`, the how-to `hydo guide inspect` section 5; the details are in
+`docs/HISTORY.md` Milestones 383 and 398 (open item 194).
+
+**Function contracts (M241 and M255, a prototype on the Mac and KVM engines).** `// hydo:
+requires` and `ensures` comments next to a function, with `old()` and `result`, are checked at
+every call. The manifest's `contracts:` names the program and its sources. `hydo build` compiles
+the plan `<image>.contracts.json` from the program's DWARF (crate `hydo-contracts`). Since M255
+an expression reads Rust `String`, `&str`, `Vec`, slices, `Option` and `Result`, Go strings,
+slices, results after the first and `error` (`len()`, `v[i]`, `s == "text"`, `some(o)`,
+`result.1`). The Mac engine and, since M255, the KVM engine (three debug registers with
+`KVM_SET_GUEST_DEBUG`) stop at hardware breakpoints and only read. A run with the plan has the
+fingerprint of the run without it, and a broken clause is a `contract` finding and a
+`VIOLATION`. A run judges its first 100,000 calls and reports the rest. On hvx, uprobes changed
+the fingerprint, and engine breakpoints are designed only. The example is
+`hydo/onboard/examples/contracts-ledger`; the design and the measurements are
+`docs/design/contracts.md` (open item 113). On Blnk (M260, the Mac engine, 24 blind schedules)
+contracts on three functions found nothing that the business rules did not. The overdraft
+contract broke in the same runs as the rule and named the call and its values. It could not
+state the cause, a `float64` limit lost in a map, and no contract over memory states the atomic
+bulk (the Blnk example's RESULTS.md, "Contracts against rules").
+
+**Function fuzzing from contracts (M275, a prototype for Rust, natively).** `hydo fuzz
+[CRATE_DIR]` tests each contracted Rust function on its own. It generates inputs from a seed
+that keep `requires` and the `input` lines (now also field paths, `input l.balance in ...`), with
+edges from the clauses' constants and related paths. It calls the function in a copy of the
+crate through a one-line test module written after the function, and judges each call by
+`ensures`. A broken clause or a panic shrinks to a small input, and `--input` replays it. On the
+contracts-ledger example it found the planted bug from the contract alone, and two gaps in the
+contract. On 12 functions of Qdrant's `common` crate nine held. `decompress_sequence` panics in
+the test profile on a header that `compress_sequence` never writes, on the path that decodes
+untrusted sparse vectors. Design: `docs/design/function-fuzzing.md` (open item 139). An
+evaluation on six popular crates (M280, `docs/design/function-fuzzing-evaluation.md`) found that
+a new user would not keep using it yet. M282 fixed what it found, and the six crates ran again:
+- The harness builds on `#![no_std]` crates and reads results with private fields of other
+  modules. A function whose harness does not build is reported, and the others run.
+- Each function ends with `held`, `broken`, `vacuous` or `too few inputs`; the last two exit 3
+  with a `to fix:` line (`--min-inputs`, `--min-reach`).
+- `input` lines take `len`, `chars`, `like` examples and list elements (`v[]`). Lists grow to
+  256, with edge sizes to 4,096, and sizes stay within 2^20 without an `input` line.
+- `with T = i64` fuzzes a generic function. `hydo guide fuzz` is the user's reference.
+
+Every harness of the six crates built. memchr's own contract found the planted bug, and `gcd`'s
+found num-integer#55. The verdict: kept for functions over integers, strings and lists, not yet
+for APIs of traits or of types that hold pointers.
+
+A second evaluation by a fresh user (M288, `docs/design/function-fuzzing-evaluation-2.md`)
+found that a clause on an `f64` result counted as `held` on 0 decided calls. It also found that
+the harness failed on `#![forbid(unsafe_code)]` and lost the `[lints]` table. M289 fixed them:
+- `f32` and `f64` values are read, compared exactly with integers, and generated. A clause
+  decided on fewer than `--min-reach` calls is `not judged` (exit 3), never `held`.
+- When only panicking calls could reach a clause's last part, the clause is `not reached` and
+  the verdict is the panic, with no advice to change the inputs.
+- The test module allows no lint that the crate forbids, and the copy keeps the `[lints]`
+  tables. Each contracted function that the run does not build a harness for stays in use.
+- When the copy fails but the crate builds with its own `Cargo.toml`, the message names hydo's
+  copy as the cause.
+- A contracted function that is not fuzzed makes the exit status 3 (`--allow-skipped`).
+- `like b"..."` gives examples for `&[u8]` and `Vec<u8>`, which reports show as byte strings,
+  and `--show-inputs N` prints and keeps some of the inputs.
+
+strsim's `jaro` is judged on all 1,000 calls, and strsim and httparse build unchanged.
+
+Since M307 `hydo fuzz` covers the parts of a Rust API that both evaluations found refused:
+- Enumerations of the crate and `Ordering` are generated and read. `matches(e, <pattern>)`
+  names a variant (`matches(result, Ok(Complete(_)))`), and `ok(result).Complete.0` reads its
+  field.
+- `with Self = <type>` fuzzes a trait's method on that type, once per line, required methods
+  and default ones. `with` lines also name a generic `impl` block's parameters.
+- `build <Type> from <constructor>(<name>: <type>, ...)` and `read <Type> as <type> by
+  <method>()` make and read a type with pointers or private fields, such as bytes' `Bytes`.
+- `requires sorted(v)` makes the generator sort the list.
+
+On fresh copies of the second evaluation's six crates and byteorder, 59 of 66 contracted
+functions were refused before and 2 after (`docs/design/function-fuzzing-evaluation-2.md`,
+"After Milestone 307"). The broken contracts were earlier findings, now stated on the API itself.
+
+A third evaluation by a fresh user on six other crates (M308,
+`docs/design/function-fuzzing-evaluation-3.md`) found the tool worth keeping for property
+functions and simple contracts. hydo fuzzed 57 of 73 contracted library functions and reproduced
+9 bugs already reported upstream, none new. One verdict was hydo's own false `broken`.
+
+Since M318 (tentative number) the first six fixes of that evaluation are in, each its own
+commit:
+- An element or a field that a `build` line builds is compared as its `read` line reads it, and
+  a comparison hydo cannot make is `not judged`, never `broken`.
+- `Self::Owned` and other associated result types are read, and a clause whose last part reads
+  a value of a type hydo does not read is `not judged` with that type named.
+- A name of two modules resolves by the function's module, its file's `use` lines, or a path.
+- Const generic parameters take `with N = 8`, `&'static` parameters get a leaked value, and a
+  parameter bound by `Fn`, `FnMut` or `FnOnce` takes a generated closure (`|x| x > 0`).
+- A third of the random strings hold characters whose case mapping changes them (`ß`, `İ`,
+  `ﬄ`).
+- `read` lines take `to_string()` in a `#![no_std]` crate, `collect()`, and turbofishes, and
+  `build` lines take generic types (`ArrayVec<u8, 8>`).
+
+On fresh copies of the six crates with 71 contracts, 21 functions were refused and 9 verdicts
+were wrong before, and none after. All nine known bugs showed, against seven before (the
+evaluation page, "After Milestone 318").
+
+Since M326 (tentative number) the rest of that evaluation's list is in, each its own commit:
+- A test module that does not build names the error's cause in the user's files (a `build`,
+  `read` or `with` line, a parameter, the call), with the compiler's `help:` lines. The whole
+  output is in `<out>/harness/<function>.log`, which `--show-harness` prints.
+- A private field's refusal names the `build` line with the crate's public constructor and its
+  parameters, and a `read` line.
+- Contracts take the bit operators, `requires len(a) == len(b)` generates two lists of one
+  length, and `matches()` takes `Name { field: <pattern>, .. }`.
+- `--fn codec::` selects a module, `&'static mut` parameters are fuzzed, names resolve through
+  glob imports and re-exports, and a workspace member's own error names the member.
+- Closures take two arguments (`|x, y| x + y`), a sort's comparison (`|a, b| a.cmp(b)`), and an
+  `Option` result.
+
+On the six crates every verdict and every smallest input stayed, and all nine known bugs showed
+(the evaluation page, "After Milestone 326"). Open item 163 has what is left.
+
+A fourth evaluation by a fresh user (M327, tentative number,
+`docs/design/function-fuzzing-evaluation-4.md`) used semver, base64, smallvec, time, textwrap
+and ordered-float. It found the tool worth keeping for property functions and for contracts over
+numbers, strings, and enumerations. hydo fuzzed 71 of 88 contracted library functions and all 60
+property functions, and reproduced 3 issues already reported upstream, none new. Generic
+containers (`A::Item`), parsers whose error has private fields, and types that only a fallible
+constructor builds still stop contracts on the API. One verdict was hydo's own false `broken`.
+
+Since M333 (tentative number) the fourth evaluation's fixes are in, each its own commit:
+- A comparison of values that hydo does not read is `not judged`, with the type named.
+- A type parameter's associated type (`A::Item`) resolves through its `with` line's type and
+  the crate's `impl` of the trait, in parameters, results, and closures.
+- An error with a field of a private module builds: the test module writes such a type by its
+  path from the crate's root (`crate::error::ErrorKind`).
+- A `build` line takes no arguments (`X::default()`), and a constructor that returns a `Result`
+  or an `Option`, whose `Err` or `None` throws the input away. The refusals propose only lines
+  that build, also for types of other modules and of generic `impl` blocks.
+- A generic structure whose fields are `pub` is generated with the `with` types, and `with T =
+  &[u8]` passes a slice. Structures with lifetimes, `Cow<str>`, and a built type's public fields
+  are read; two values of one enumeration compare with `==`.
+- The smaller ones: `--features`, `--fn <Trait>::`, the crate's library name in reports, two
+  NaNs together, an index inside its list, and a refused `with` line of no type parameter.
+
+On the evaluator's first contracts, without helpers, hydo fuzzed 76 of the 88 contracts against
+51 before, and with the lines that the refusals name, all 88. No verdict was hydo's own error,
+and the three known issues showed again (the evaluation page, "After Milestone 333").
+
+**Function fuzzing inside the VM (M292 and M296, tentative numbers; a prototype on hvx and on
+the Mac engine).** `hydo fuzz --vm [CRATE_DIR]` makes the calls inside hydo's VM under faults: power
+cuts (`C=`, `cf=` on hvx), disk errors, clock steps, pauses, and since M296 kills. It builds the harness as a static musl program and writes a
+project. The project's workload makes the calls, one step per batch, each call in an empty
+folder of its own on the data disk. hydo builds its image and runs it under drawn schedules.
+`// hydo: durable <check>` names a property function that runs after the run, in the recovery
+boot after a power cut. It runs once for each call that started, with the call's input and its
+result as an `Option` (`None`: the call did not return). A failure shrinks alone in a run of one
+step under the same faults, and `hydo run <image> '<schedule>'` replays it. The example
+`hydo/onboard/examples/fuzz-vm` has three functions:
+- redb 4.6.0's commits held under every power cut, also in the middle of a commit;
+- a save by rename with tempfile 3.27.0 and no sync lost its text at every cut after the call,
+  shrunk to `text = ""`;
+- the same save with two syncs held.
+
+The verdict of M292: keep it for functions that write files and promise durability or atomicity.
+
+Since M296 most drawn schedules put the fault inside one call. `E=<step>.<call>` names the call,
+which reports its start as the event `fuzz.call` and names its thread `hydo-call`. The reaction
+`A=fuzz.call+<ms>:<action>` then cuts the power, steps the clock, stops the call's process or
+its first thread, or kills it. The reactions gained the actions `clock+<s>`, `stop-workload-<ms>`,
+`stop-workload/<thread>-<ms>` and `kill-workload/<name>`. On hvx and on the Mac engine:
+- a wait whose deadline reads `SystemTime` broke under a forward clock step inside the call, and
+  its twin on `Instant` held;
+- a count that waits for its worker with a timeout broke under a pause inside the call, and the
+  twin that joins held;
+- rs-snowflake 0.6.0's `real_time_generate` gave a smaller id after a backward step of 30 s, a
+  candidate not posted; crossbeam-channel 0.5.17's `recv_timeout` held.
+
+The Mac engine repeated M292's results: redb held, the unsynced save lost its text, and the
+synced save held. Each shrunk finding replayed with its fingerprint. The design and the
+evaluation are the section "Inside the virtual machine" of `docs/design/function-fuzzing.md`.
+
+**Value history (M285, tentative number; a first version on the Mac engine).** `// hydo: key
+<expr>` and `// hydo: record <expr> [as <name>] [at entry|at return]` next to a function record
+values at every call, through the contracts' plan and breakpoints, so a run with the plan has
+the fingerprint of the run without it. `hydo inspect values <run dir> [--key K] [--changes]
+--text` shows each key's values in the run's order with each change marked. A key that extends
+another after `_` (`d17_q`) is in its history. `hydo inspect events` lists them as `value`
+events, and `hydo report --html` has a section on how the recorded values changed. The new
+readers are these:
+
+- `float64` and `float32`, which clauses now compare too;
+- strings;
+- a Go interface's dynamic value, by its runtime type descriptor;
+- a Go map's value by a constant key, in a map of at most 8 entries.
+
+Each record also names its caller from the return address. On Blnk's overdraft regression the
+history showed the limit at 50.0 in the API and absent from the saved metadata. It was 0.0 in
+the worker's coalesced copy of the two draws the rule found. The fixed build kept 50.0
+throughout. The plan left the fingerprint as it was, and its 142 breakpoint stops cost less
+than the runs' spread. The design is `docs/design/value-history.md`, the guide `hydo guide
+values` (open item 146).
+
+**Value properties (M291, tentative number).** `// hydo: keep <name> [once set] [from <function>]
+[to <function>] [across boots]` next to a recording function says what must hold for a recorded
+value along each key's history. Without `once set`, a judged stop has the value of its reference
+stop: the last stop of `from`, or the key's first. With `once set`, a value once present is
+never absent again. The host judges the lines from the run's records, so the fingerprint stays.
+A broken line is a finding of the kind `values`, and it turns an `OK` verdict into `VIOLATION
+[values <the line>] the value changed`. The verdict names no key, so a shrink keeps one
+signature. The finding's output is the first broken key's history up to the break, with the
+first changing call marked. `hydo report`, `hydo report --html`, `hydo inspect values --broken`
+and the advice show it. On Blnk, `keep overdraft_limit from blnk.setTransactionMetadata to
+model.canProcessTransaction` fails the run `disk=none | run`, where every business rule held: 3
+of 66 keys reached the decision with the limit 0.0. The fixed build holds. Each schedule gave one
+fingerprint with and without the plan. In 30 blind schedules the line broke in 9, first at seed
+4, and the overdraft rule in 1, at seed 21. Seed 4 shrank to a schedule without a fault. The
+design is the section "Value properties" of `docs/design/value-history.md`, and the how-to is
+section 4 of `hydo guide values` (open item 146).
+
+**Error paths (M306, tentative number; a first version on the Mac engine).** `error_paths: true`
+in a `contracts:` entry (a format-1 addition) makes `hydo build` list the program's
+error-handling places. They are Go's `if err != nil` bodies, Rust's `Err` returns and arms, `?`,
+`unwrap()` and panics, and functions named for a retry, a recovery, or a rollback. `// hydo: error
+path` adds a line, and `// hydo: no error path` removes a line, a block, or a function. The Mac
+engine writes a one-shot `BRK` over each place's first instruction in guest RAM while the guest
+runs. It puts the instruction back at the first hit and counts no exit, so the fingerprint stays.
+`result.json` and `exploration.json` get `paths` (results additions). `hydo report --paths [DIR]
+[--against DIR]` lists what only faults reached and what never ran, by function. `hydo report
+--html` has the section on which error paths ran. `hydo explore --no-faults` runs each seed's
+workload without a fault, the baseline. On Blnk (1,326 places), 73 ran in 12 schedules with
+faults and 27 without. The 46 that only faults reached were database errors under kills of
+PostgreSQL, queue errors, and the recovery of queued transactions. Every schedule gave one
+fingerprint with the plan and without it, and a run's search of guest RAM took 10 ms. The design is
+`docs/design/error-paths.md`, the how-to `hydo guide error-paths` (open item 155).
+
+**The live map of the code an exploration reaches (M394, tentative number; a first version on
+the Mac engine).** `all_functions: true` in a `contracts:` entry (a format-1 addition) lists every
+function of the program with code of its own in the plan (`fn_places`). The Mac engine watches
+each with the error paths' one-shot breakpoint, so the fingerprint stays. `result.json` and the
+first runs' records get `functions` (a results addition): each function's first run, its step
+range, and whether it came before the schedule's first fault. `hydo explore --live [--port N]
+[--live-against DIR]` and `hydo report --live [DIR]` serve a page on 127.0.0.1 that loads nothing.
+It is a map of the code by module, file and function, dark until a run reaches a function, then
+green without a fault or orange only under faults. It also shows the runs, the curve, and each
+function's first run with its command. A program that reads its own file reads the breakpoints, as
+Blnk's protobuf does when it hashes samples of its binary at every start. So the engine maps a page with
+breakpoints execute-only, and a read puts its instructions back first (`HVM_BRK_PROTECT`). On
+macOS 27 that is off by default, as the kernel's panic of M395 names a change of permissions. On
+Blnk (39,038 functions, 1,039 its own), 30 runs without faults kept their fingerprints. 15 of 30
+with faults kept theirs; the other 15 start Blnk again during the run. 236 of its own functions
+ran without a fault, 103 only under faults, and 700 never. Since M397 (tentative number)
+`--showcase` serves a dark page for people new to hydo. It has the map and a tree of each
+function's first caller from the entry points (the routes of `--routes DIR`, `main`, the
+background work). It also has the runs with their faults, and each bug in one sentence with its
+replay command. The engine reads x30 at each function's stop (`caller` of each first run); on
+Blnk 30 runs kept the fingerprints of M394's engine. Its call graph is a partition of every function
+of the project's own code from left to right. Its edges are the direct calls in the machine code
+(the plan's `calls`) and the runs' first callers. It lights each first reach's path from its
+entry point, and gives each root's coverage. The design is `docs/design/live-map.md`, the
+how-to `hydo guide error-paths` section 6 (open item 201).
+
+## Web apps
+
+**Web apps through their Playwright tests (M253).** `browser:` (a format-1 addition) runs a team's
+Playwright tests unchanged as the workload, in Microsoft's Playwright image 1.65.1, which `hydo
+build` fetches by digest into `browser/`. Each workload step runs one shard. A watcher loaded with
+`NODE_OPTIONS=--require` watches every page the tests open. Five invariants judge what it saw: a
+failing test, an uncaught error or `console.error`, a spinner that stays, a failed request the page
+never shows, and texts such as `NaN`. The API can be the real backend or a fake with `H=` faults.
+The example `hydo/onboard/examples/web-shop` (React, a fake API) ran on hvx with one fingerprint per
+schedule. Its flaky test fails on every run of `H=api.add_item@1-2:delay=1000` and passes on every
+run without it. `hydo explore --protocol-faults` found its stuck spinner and unhandled rejection
+blind (seed 7 of 40). It needs `network: bridge`, and since M284 it runs on every engine. hydo-build now leaves out
+layer entries whose names have a backslash or a quote instead of refusing the image. The design is
+`docs/design/web-apps.md`, the how-to `hydo guide web-apps`, and the details are in
+`docs/HISTORY.md` Milestone 253. Since M254 a passing test counts as acknowledged work, and the
+pages' screenshots go to the run directory's `screens/` after the verdict, where `hydo report
+--html` shows them under the finding that names them. `browser.screens: compare` compares each
+page's screenshot with a recorded reference, pixel for pixel (`<name>.screens_match`). The
+example ran on KVM in M254, with hvx's verdicts and the same screenshots on Intel and AMD hosts. Since M284
+the Mac engine runs `browser:` and the walk: the image's root is a read-only ext4 file system on
+its disk (`guest.root: disk`), which a small initramfs mounts. The guest kernel did not change,
+and no run ended in `SPIN`. On the Mac the example web-shop's flaky test, both planted bugs of
+its walk (found blind in seeds 1-20), and Memos's walk with its recording gave hvx's verdicts. Each
+schedule gave one fingerprint (`docs/design/web-apps.md`, section "The Mac engine").
+
+**hydo walks through a web app's pages itself (M258).** `browser.explore` (a format-1 addition)
+replaces `browser.tests`: no Playwright test is needed. hydo's walker (`walk.mjs`) runs in the
+Playwright image with playwright-core 1.65.1, which `hydo build` fetches by its sha256. The same
+five invariants watch it. Each workload step is a fresh browser that keeps the session. Each
+action reads the page's accessibility tree and does one thing, such as a click, an edge value in
+a field, a save, or a double click. The schedule token
+`I=<seed>[,n<k>][,x<step>.<k>][,rec]` names the walk, and every action draws from its own stream.
+`hydo explore` draws a walk for every schedule, and the shrinker lowers the actions per step and
+leaves actions out. A walk writes the server's acknowledged writes to `$HYDO_ACKED` for a
+project's own rules. Every run leaves the walk as a Playwright test, `screens/repro.spec.ts`, with
+`page.route` for `H=` faults. With `,rec` a run also records a video and a trace of the last
+step; `hydo explore` makes one such replay of each minimal walk. On hvx the web-shop example
+without its tests (`hydo-walk.yaml`) had both planted bugs found blind in 20 schedules. The
+minimal walk's test fails natively on the buggy build and passes on the fixed one. Memos 26.11.0
+(`hydo/onboard/examples/memos`) is onboarded with it. In 40 focused walks with faults, 19 of them
+power cuts, every one of 85 saved memos survived. There are two new candidates, not posted:
+
+- over plain HTTP from another host, a share link's copy button throws (`navigator.clipboard` is
+  undefined);
+- a reaction the server refuses disappears without a message.
+
+The design is `docs/design/ui-exploration.md`, the how-to `hydo guide web-apps` ("Let hydo walk
+through the pages"), and the details are in `docs/HISTORY.md` Milestone 258.
+
+Since M264 a walk shrinks by whole steps, halves of a step, and single actions
+(`I=<seed>,x<step>.<first>-<last>`), with a budget of runs. A page invariant's signature has
+`<id>` for a generated id. Memos's share-link walk shrank from 72 actions to 31. The walk
+chooses an action's kind by weighted rendezvous hashing. It reads a time in a control's name as
+one word. A clock step that a shrink drops now moves 9 of the 72 actions of Memos's seed 46; it
+moved 24. A `watch.failures_of` that matches no request warns at the run's end. The hvx engine
+keeps 16 MiB of the agent's lines per boot, and a run copies at most 1 MiB of files. So `,rec`
+no longer ends in `TIMEOUT check`, and it records the last step that takes an action. On KVM
+both examples gave one fingerprint per schedule on four hosts. The details are in
+`docs/HISTORY.md` Milestone 264.
+
+Since M267, when a menu or a dialog is open, an action most often acts in it. A fill takes only
+an editable field, and a click only a control that takes Playwright's trial click. The walk
+counts the families it used per step. A dropped clock step moves 7.4 of a walk's 72 actions on
+average over five Memos walks, against 19.8 for M264's walker. The blind exploration of Memos still reached neither finding (open item 131). A
+finding's recording replay records the step that the finding names (`I=<seed>,rec<step>`). The
+details are in `docs/HISTORY.md` Milestone 267.
+
+Since M270 a walk with `rec` repeats the actions that the same schedule without `rec` took,
+instead of choosing them again, so a recording shows the failing run. Every run prints its
+actions as `hydo-web: walk-act` lines. `hydo explore` takes them from the minimal schedule's
+confirmation, and `hydo run` runs the schedule without `rec` first, into `walked/`. Each action
+finds its control by the same role and name, and a control that is not on the page is left out
+with a line that says so. The details are in `docs/HISTORY.md` Milestone 270.
+
+**The failing run's own frames, and the pages read back (M334, tentative number).** Two parts,
+each its own commit:
+- Every run of a walk keeps a filmstrip. After the page opens and after every action, the walker
+  saves a 480 by 270 JPEG of the page and one line in `screens/film.jsonl`. The line names the
+  action, the path, and the errors and failed requests since the action before. A failing run
+  also keeps the Playwright trace of every step.
+- A power cut does not lose them: the controller copies the filmstrip and the last step's trace
+  before the cut. `hydo report --html` shows the filmstrip as the run's timeline, step by step.
+  The page of an exploration shows each failure's filmstrip in its details.
+- An image whose walker has them (the file `/etc/hydo/walk-film`) copies up to 5 MiB per boot,
+  each file up to 3 MiB, in windows of 16 reads. An image built before copies as before, at
+  most 1 MiB. The Mac and KVM engines keep 32 MiB of console per boot (4 MiB before).
+- `browser.read_back` (a format-1 addition) adds the check `<browser>.acked_shown`. It runs at the
+  end of the run and in the recovery boot after a power cut. It opens the pages and looks for
+  every object whose id the server returned in an acknowledged write.
+- On hvx Vikunja's `disk=none | run C=5 I=1` failed it from the pages alone. The home page lacked
+  the tasks 3, 4, and 5 that the database rule found lost. The run directory kept the first
+  boot's 66 frames and its trace.
+
+Images built from `browser.explore` get new bytes (the walker and `/etc/hydo/walk-film`); none is
+in `hydo/onboard/recorded.json`, and nothing recorded moved. The reference is `hydo guide
+web-apps`; the design is the last section of `docs/design/ui-exploration.md` (open item 168).
+
+**The walk signs in again, clicks checkboxes, drags, follows the rows, and meets faults inside a
+step (M390, tentative number).** Each its own commit; images built from `browser.explore` get
+new bytes, and none of them is in `hydo/onboard/recorded.json`:
+- `browser.explore.sign_in` (a format-1 addition, with `signed_out`) signs in again when a page
+  of the walk is the sign-in page, at a step's start or after an action. The read-back check
+  signs in again too.
+- A checkbox, a radio button or a switch that takes no click of its own is clicked through its
+  label. `browser.explore.drag` (a format-1 addition) drags items between lists, such as
+  Vikunja's Kanban cards.
+- A schedule can have a reaction to the walk (`A=walk.action#<k>@<step>`, `A=walk.write_acked`).
+  Then the walker's records reach the console as they come, so a kill, a pause, or a power cut
+  acts inside a step. `hydo explore` gives 40 % of a walking image's schedules one such
+  reaction. A run with any reaction had walked seed 0, because its workload call lacked the
+  walk; it walks its `I=` now.
+- A control whose role and name repeat, such as each memo's "More" button, is chosen by the text
+  of its row (`article`, `listitem`, `row`, `treeitem`), not by the list's order. Over five
+  Memos walks a dropped clock step moves 5.4 of 72 actions, against 13.6 for M334's walker.
+
+On hvx Vikunja's walk signs in again after a 31-day clock step. The old walker stayed on
+`/login` there, and the read-back failed falsely. The walk also marks tasks done, and
+`hydo-kanban.yaml` drags cards. `A=walk.action#3@1:kill-vikunja` gives an unhandled rejection of
+the user's refresh, a candidate that was not posted. Every schedule gave one fingerprint twice.
+
+The reference is `hydo guide web-apps`; the design is the last section of
+`docs/design/ui-exploration.md`; the details are in `docs/HISTORY.md` Milestone 390 (open items
+129, 131, 134 and 137).
+
+**Answers in another order, double submits, and offline pages (M393, tentative number).** Three
+faults act between a web app's page and its server; each is opt-in, and a schedule without them
+runs as before:
+- `H=<route>@<from>-<to>:order=<k>[,wait=<ms>]` on a fake or an HTTP proxy: the answers of k
+  requests are held and given 30 ms apart in another order drawn from the token
+  (hydo-world's `order.rs`). For a real backend the page opens a proxy in front of it
+  (`examples/vikunja/hydo/hydo-proxy.yaml`).
+- `H=...:twice`: each matching request reaches the server twice, as a double submit sends it;
+  the page gets the second answer.
+- `N=<svc>@<at>~<off>:<dur>`: a timer of the controller sets the service's bridge port down `off`
+  ms into step `at`, for `dur` ms. With `browser:` the browser's page is offline.
+
+`browser.watch.answers` (a format-1 addition) adds `<browser>.newest_answer_shown`. It fails a
+page that shows a value of only an older answer after a newer request's answer came, and none of
+only the newer one. `hydo explore --answer-faults` and `--link-cuts` draw them from streams of
+their own. web-shop's `hydo-search.yaml` has a search box with a planted bug of that kind. On
+hvx its buggy build fails `H=api.search@0-4:order=2 I=1`, the fixed build holds, and the blind
+exploration of seeds 1 to 20 found the search bug, a double order, and an unhandled rejection.
+Vikunja ran through a proxy (`hydo-proxy.yaml`) under all three faults, and every check held.
+Each schedule gave one fingerprint twice. Images and schedules without the tokens kept their
+bytes and fingerprints. The reference is `hydo guide web-apps`, "Answers in another order"; the
+details are in `docs/HISTORY.md` Milestone 393 (open item 200).
+
+**The walk loads its pages again, walks with two accounts, and walks in two time zones (M396,
+tentative number).** The three features that Milestone 391's bug benchmark ranked first, each its
+own commit, as keys of `browser.explore` (format-1 additions). A walk without them runs as before;
+images built from `browser.explore` get new walker bytes, and none of them is in
+`hydo/onboard/recorded.json`:
+- `reload_check` (`true`: a drawn quarter of the actions, `all`, or a share) opens a second page
+  of the same account at the page's address after an action. The texts of both pages' main region
+  and the links to the walk's objects must be the same (`<browser>.reload_same`).
+- `second` walks a second account beside the first one, its actions interleaved by the walk's
+  seed, with `share` steps of the first account. It has three checks. No account sees an object
+  that only the other made and did not share (`no_leak`). A saved text reaches the other account
+  after a fresh load (`changes_reach`). No write stores the older copy of a field over the other
+  account's change (`no_lost_update`, confirmed with the other account's own read).
+- `zone` and `second.zone` give each browser its time zone and locale. With `second.twin` the
+  second browser repeats each action in its own zone, and the dates both saved must name the same
+  local times (`zones_agree`).
+
+On hvx each of web-shop's three planted bugs (the app's variant `users`) failed its check, and
+`users-fixed` passed, each schedule twice with one fingerprint. Vikunja's two accounts showed a
+new candidate, not posted. The web client saves a task with a JSON Patch of every field. So a
+save of the description put back a due date that the other account had changed
+(`no_lost_update`). The first Vikunja runs led to two corrections of the reload check. It counts only lines
+of data, and with two accounts it leaves out a page older than the other account's last write.
+
+The reference is `hydo guide web-apps` and MANIFEST.md; the design is the last section of
+`docs/design/ui-exploration.md`; the details are in `docs/HISTORY.md` Milestone 396 (open item
+202).
+
+**Guided videos of web-app findings (M399, tentative number).** `browser.explore.film: full` (a
+format-1 addition) keeps a frame of 1920 by 1080 pixels after every action and setup step of a
+walk. A frame comes with the element's box, the click point, and the scroll position (`film.cjs`,
+loaded beside the walker, which does not change). `browser.explore.show` names the pages that a pass opens,
+signed in, in the recovery boot of a failed run, with the boxes of the error elements and of
+named texts. The frames leave the guest within a boot's 5 MiB, at a power cut too. `hydo report
+--video <run dir> [--captions captions.yaml]` makes an MP4 from them with this machine's Chrome
+and ffmpeg, in the words of `hydo report`. On hvx it made videos of Gitea's power cut, Vikunja's lost
+tasks, and web-shop's double order. Each schedule ran twice with one fingerprint and the same
+frames.
+The reference is `hydo guide web-apps`, "A guided video of a finding"; the details are in
+`docs/HISTORY.md` Milestone 399 (open item 203).
+
+## Messaging checks
+
+**Messaging checks (M196).** A `checks:` entry of `type: messages` checks a
+message-passing system. The project declares the claims; hydo checks exactly those and measures
+the history, and it knows no messaging system or API. The checker is the module `messages` of
+`hydo-history`. Each claim is reported as `<id>.<claim>`, and `result.json` has `messages`. The
+Rust SDK records with `hydo_assert::history::messages`. Reference: `hydo guide messages`; design:
+`docs/design/messaging.md`; evidence and decisions: `docs/HISTORY.md` Milestone 196.
+
+**The final state of each acknowledged write (M346, tentative number).** The claim
+`acked_outcome` of a messages check (a format-1 addition: `none`, `success`, or
+`{client_errors: [...], effect: recorded}`) says that every acknowledged send ends as
+acknowledged. The check's `final:` writes `status` records with each id's final state (`s=`),
+the system's error (`e=`) and, where it can read it, whether the effect is there (`f=1` or
+`f=0`). A failure with an error that `client_errors:` names keeps the claim, and a send with an
+unknown outcome may end in any state. With `effect: recorded` a final state that contradicts the
+effect breaks it for any send. It is reported as `<id>.acked-outcome`. The Rust SDK writes the
+records with `Messages::status`. The Meilisearch example's check `queue` declares it, and its
+finding 2 breaks it. A kill between an index deletion's two commits there leaves the deletion
+`failed` with `index_not_found` although the index is gone
+(`A=meili.delete_index_acked+13:kill-now-meilisearch`): the effect breaks the claim. The
+reference is the section "Read back the final states" of `hydo guide messages`. A client that
+records no deliveries leaves `no-phantom` with nothing to judge. Since M350 (tentative number)
+such a claim no longer makes `hydo explore` count the pass as vacuous when another claim of the
+check judged operations.
+
+## Exploration
+
+**Steered search (M209, experimental and opt-in).** It did not help on the one system it was
+measured on (below), so treat it as an experiment, not a better default. `hydo explore --steer
+<id>` or `--steer-match REGEX` keeps
+the schedules whose runs came closest to failing, by a number the system reports. It spends
+`--steer-mix` (default 500) of every 1,000 schedules on one change to them. The rest are the plain
+exploration's schedules in seed order. The number comes from one of three places:
+
+- the Rust SDK's `HYDO-STEER` records (`hydo_assert::minimize`, `maximize`; the cargo feature
+  `steer`, off by default so that rkv keeps its bytes);
+- a manifest `steer:` entry (a format-1 addition);
+- the pattern of `--steer-match`.
+
+The results format gains `Run.steer` and `Exploration.steer`. Without the options nothing
+changes. On Qdrant's flaky test it did not help. On KVM, over five seed ranges, the steered
+exploration found the first failure after a median of 118 schedules. The plain exploration found
+it after 72. On hvx neither found it. Design and numbers: `docs/design/steered-search.md`;
+`docs/HISTORY.md` Milestone 209.
+
+**State search (M212, experimental and opt-in).** It did not help on the targets it was
+measured on, so treat it as an experiment. `hydo explore --search state` takes snapshots at
+stops whose console shows something rare. Half of the later schedules are branches: they start
+from such a snapshot and draw new faults for the remaining steps. On KVM and the Mac they also
+draw new timing, with the host token `br=` and the engine command `TIME`. The rest are the plain
+exploration's schedules in seed order. The search runs on one worker and writes
+`state-search.jsonl`; the results formats are unchanged. On hvx, at about the same worker
+seconds, it found the benchmark's d7 and d10 in 2 of 5 seed ranges each, and the plain
+exploration in 3 of 5. Neither found the second symptom of etcd issue 14685 in 5 ranges each.
+Design and numbers: `docs/design/state-search.md`; `docs/HISTORY.md` Milestone 212.
+
+**Shared beginnings of runs (M337, research, tentative number).** A tree of snapshots over an
+exploration's first runs is a no-go. On 13 hvx explorations of databases and queues, 0.07 % of
+12,590 s of first runs repeated an earlier run's beginning. Each schedule draws its own `dseed=`
+(which the fingerprint covers), its own `W=` or `I=`, and its first fault early, which splits the
+workload's first range. Drawing those once per exploration would save 3.3 %, or 10.9 % with one
+workload program per step. It costs search: 69 % of the failing first runs had their first fault
+in the first quarter of the steps. Shrinks share more: 10 % to 43 % of their clock, and 10 % to
+21 % of their seconds were exact repeats of an earlier candidate. The recommended first version
+takes the earlier result for a repeated schedule; the second continues shrink candidates from
+their own snapshots on the Mac engine and KVM. The note is `hydo/explore/RESEARCH-shared-prefix.md`
+(open item 167).
+
+**Repeated schedules and error shrinks (M339, tentative number).** Three changes for 0.5.0:
+- A first run or a shrink candidate whose schedule the exploration already ran takes the earlier
+  result and consoles without a VM (`hydo_explore::repeats`). The re-runs and the confirmations
+  keep their VMs, and `--rerun-repeats` runs every one. The explorer writes `dseed=0` where the
+  disk's seed decides nothing (`disk=none`, and `disk=cut` without a block fault), so drawn
+  schedules have new texts. No recorded value or saved regression moved. `exploration.json`
+  counts `repeats` and `repeats_saved_s`. On the Mac the Redis quickstart's random seeds 1-40
+  answered 4 first runs and 6 shrink candidates, with the same records as with VMs.
+- The explorer shrinks a service that does not start again (`ERROR <svc> restart failed`, `ERROR
+  restart after the faults`) and a workload or check that does not end (`TIMEOUT ...`, the Mac's
+  `exit budget exhausted`) by its signature, as a violation. The system's detection of hydo's
+  damage (classes `corrupted-files` and `damaged-disk`) and its error kinds are shrunk only with
+  `--shrink-detected-damage` (`report::shrinks`).
+- `hydo run` refuses a guest that does not fit into memory with status 5, and with `--json` the
+  explorer's JSON line.
+
+The reference is `hydo guide workflow`, sections "A schedule that ran once runs once" and "Which
+failures are shrunk"; the details are in `docs/HISTORY.md` Milestone 339.
+
+**Shrinks from snapshots (M340, tentative number; on by default with KVM).** With `hydo explore
+--shrink-from-snapshots`, the reruns of a failure and the shrink candidates take a snapshot where
+a workload step range or a round of the composition starts. A later candidate on the same worker
+continues from the deepest one that it reaches: the same host part, and its controller sends the
+snapshot run's commands up to it (`agent::check_branch`). `--check-continued` runs each such run
+again from S1 and compares the RESULT line, the consoles, and the control transcripts. On the
+Mac engine every compared run of the Redis quickstart and of `redis-composed` matched. The
+explorations' records were the same with and without the option. The shrinks took longer there.
+A snapshot of a 1 GiB guest costs about 0.12 s and a Redis run 0.1 s to 0.3 s. Only 2.8 % to
+5.7 % of the candidates' guest clock was skipped. On KVM (four GitHub runners, Intel and AMD)
+164 compared runs matched, a snapshot cost a few milliseconds, and the shrinks took 1 % to 7 %
+less time. So it is on by default with the KVM engine only (`--shrink-from-s1`,
+`HYDO_SHRINK_SNAPSHOTS`). The design is `docs/design/shrink-snapshots.md`, the reference `hydo
+guide workflow`, "Shrinks that continue from snapshots" (open item 172).
+
+**The report before the shrinks (M387, tentative number).** `hydo explore` writes
+`exploration.json`, `report.md` and `stats.json` once its first runs and the re-runs of each
+failure are done, before any shrink ends, and writes them again as each shrink ends. Each write
+replaces the file as a whole. The shrinks' runs wait in a last queue of the pool, after every
+first run and re-run. Results additions: a failure's `shrink_state` (`pending`, `shrinking`,
+`done`, `skipped`) and, until its problem has a minimal schedule, its `repro_command`; the
+summary's `first_report_s`; a CI finding's `not_shrunk`. The other parts:
+
+- A problem without its minimal schedule shows its failing run, its command and "not shrunk
+  yet" in report.md, `hydo report` and its page. In a terminal, `hydo explore` prints the counts
+  at the first report. A stopped exploration keeps that report.
+- `hydo explore --shrink-later` shrinks nothing. `hydo shrink <explore dir> --problem N | --all`
+  shrinks later in the same folder, from `unshrunk.json`, with the exploration's command line.
+- `hydo save`, `hydo stats`, `hydo explore --merge` and the CI comment name what is not shrunk
+  yet. A CI decision uses the minimal schedule when there is one, else the failing run's.
+
+On the scripted engine the 32 scenarios' outputs differ from the goldens only by the added
+fields. Both on the scripted engine and on hvx, shrinks made later give the files of shrinks
+made as the exploration went. On hvx, 60 seeds of the Redis example on one worker gave their
+first report after 1.1 minutes and their final report after 2.1 minutes. Nothing recorded
+moved. The reference is `hydo guide workflow`, "The report comes before the shrinks"; the
+details are in `docs/HISTORY.md` Milestone 387 (open item 195).
+
+**An exploration without a fault kind or a known finding (M400, tentative number).** Eight
+onboardings kept copies of their manifest for this, and their shrinks spent hours on known causes.
+Each part is its own commit; nothing recorded moved:
+- `hydo explore --without <kind>[,<kind>...]` draws no fault of those kinds of `faults:`, and the
+  shrinker never adds one. The first line names what it left out, and a kind that `faults:` does
+  not allow is refused with one line and the exit status 5.
+- `hydo explore --known-findings hydo/known-findings.yaml` counts a failure whose finding key the
+  file names as known, and neither re-runs nor shrinks it (results additions `Failure.known`,
+  `Summary.known`, the shrink state `known`). The reports list such failures apart from the
+  problems. The key moved into `hydo_explore::findkey`.
+- An item of `faults:` may name a build parameter, read as a list of kinds (one, several or none),
+  and a check's claim whose parameter is empty is left out. `hydo explore` reads `faults:` and the
+  claims with the image's parameter values, as it reads `guest:`.
+
+On the scripted engine the VictoriaMetrics manifest with `--without corrupt` gave the exploration
+of its copy `explore-nocorrupt.yaml` file for file. With the costliest shrink's finding known, the
+stack's process exploration ran 63 shrink runs instead of 84, and Garnet's manifest 61 instead of
+73. RocketMQ's manifest with `after_ack: "{{afterack}}"` reads with the claims of its copy
+`hydo-offsets.yaml`. The references are the section "Leave a kind out of one exploration" of
+`hydo guide faults` and the section "Leave known findings and fault kinds out" of `hydo guide
+workflow`. The details are in `docs/HISTORY.md` Milestone 400.
+
+**Explorations on many KVM runners (M304, tentative number).** `hydo explore --shard I/N`
+explores the I-th of N contiguous parts of `--seeds`, with the split of `hydo ci run --shard`.
+`hydo explore --merge DIR... --out DIR` makes one exploration of the parts without a VM. It
+decides again what one exploration decides:
+
+- the failures in seed order, and which failure of each class and signature is shrunk (the
+  part's shrink, renumbered);
+- the error kinds and their shrinks;
+- the property table, and the liveness summary.
+
+`exploration.json` gains `config.shard`, `shards` (each part's seeds, counts, host CPU, and wall
+time) and `missing_seeds`, a results addition. On the scripted engine the merge of 7 parts
+equals one exploration of the same 60 seeds file for file (`fake_engine`'s
+`merge_equals_one_exploration`). The workflow `.github/workflows/explore.yml`
+(`workflow_dispatch` and `workflow_call`) builds hydo and the image once, explores up to 20
+parts on GitHub's `ubuntu-24.04` runners, and merges them. `ci/remote-explore.sh` starts it,
+waits, and downloads the result. The merge compares no fingerprint across parts, because a
+part's runner is an AMD or an Intel host. On GitHub's runners Redis in 8 parts gave one runner's
+verdicts, signatures, and shrinks. Dragonfly in 20 parts found its snapshot finding in 9 of 60
+schedules, in 31 minutes against 75 on one runner. Redpanda in 20 parts found findings 1 and 2
+at the seeds where hvx found them, in 2 h 53 min. The details are in `docs/HISTORY.md`
+Milestone 304.
+
+**Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
+--merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is
+the host's record of the runs, so no run, fingerprint, or verdict moves. It has four parts:
+
+- The curve of new behaviour: the distinct fingerprints, verdicts, property outcomes, error
+  kinds, and error paths after each first run in seed order. The last quarter of the runs, at
+  least 10, is judged `growing` or `flat`; the fingerprints are not judged.
+- The cost: the engine's seconds by role and the share that re-runs and shrinks took. It also has
+  the engine's clock, the host CPU and memory, and each worker's time busy, starting, waiting, and
+  idle.
+- The faults drawn, with the kinds that `faults:` allows and no schedule drew.
+- How many first runs fit in a budget with N workers or N shards. `seeds_from: history` counts
+  with the same function.
+
+`hydo stats [DIR] [--json] [--budget T] [--workers N] [--shards N]` prints it. `hydo report`
+prints a short section, and `hydo report --html` draws one inline SVG chart per judged measure.
+The Redis quickstart's seeds 1-60 ran on the Mac engine (swarm, 4 workers, 62 s). The curve was
+flat over the last 15 runs: 4 verdicts, the last new one at run 13, and 2 property outcomes. Re-runs and shrinks
+took 39 % of the busy time, and an hour on 4 workers fits about 3,945 first runs. Pauses, one-way
+network faults and clock jumps were never drawn (`--new-faults`). The reference is `hydo guide
+workflow`, "How much was explored, and whether to run more"; the details are in
+`docs/HISTORY.md` Milestone 336 (open item 169).
+
+## Reports and comparisons
+
+**A failure as one web page (M220).** `hydo report --html [DIR] [-o FILE]` writes one HTML file
+for a run directory, an exploration directory or a `hydo ci run` output directory. It holds its
+style sheet and one small script (the copy buttons) and loads nothing. The page shows the
+summary, each failure with its minimal schedule and replay command, the failing run's timeline
+(the events of `hydo inspect events`), and the first difference from a passing run. That run is
+`--against RUN_DIR`, `--diff` (a `hydo diff` or `hydo explain` directory), or for an
+exploration the minimal schedule's passing shrink candidates. It also shows the property table,
+and for a CI run each finding's state against the base. The code is
+`hydo/crates/hydo-cli/src/htmlreport.rs`, and `hydo guide inspect` describes the page in its
+last section. Since M228 the page is in plain words for a developer who does not know hydo. It
+says what broke and when it happens, as the schedule in sentences (`hydo_schedule::describe`).
+It says whether it is a bug, with a label from the failure's class (`hydo_explore::advice`), and
+it shows what hydo saw and the command to run in the project's folder. An exploration's failures are problems ranked by attention. Everything for
+specialists is in one folded section at the bottom. Since M230 `hydo report` prints an
+exploration's problems in the same words (`htmlreport/text.rs`), and `hydo report --details`
+prints the technical report. `hydo explore` in a terminal ends with the problems counted. Outside
+a terminal, or with `--json`, it ends with the JSON summary line that scripts read.
+
+**Which versions have a finding (M221).** `hydo versions <run dir | explore dir | "<schedule>">`
+replays a finding's minimal schedule on versions of the system, oldest first. The versions are a
+manifest parameter's values (`--param KEY=V1,V2`), git revisions (`--git A..B`, a checkout and a
+`--build` command each), or images (`--images`). Each version is `reproduced` (the same finding
+key), `passes`, `fails-otherwise` or `cannot-run`. The search replays the newest and the oldest
+version, then bisects, assuming one change point, and names a contradiction. Images come from a
+cache by input key. The answer is `versions.json` (the results addition `VersionsDoc`), and
+`hydo report` prints it. Reference: `hydo guide workflow`, "Which versions have a finding";
+proof: `docs/HISTORY.md` Milestone 221.
+
+**Two versions on the same schedules (M298, tentative number).** `hydo compare-versions` runs
+each schedule on version A and on version B and says where the two runs differ. The versions come
+as for `hydo versions` (`--param`, `--git`, `--images`). The schedules are given, the saved
+regressions (`--regressions`), or drawn from seeds as `hydo explore` draws them (`--seeds`), and
+a drawn difference is shrunk with the explorer's candidates. It compares three levels:
+
+- the verdicts and findings;
+- the client's observations: `$HYDO_OUTCOMES`, the acknowledged and failed lists, and the
+  `HYDO-HIST` records without their guest times;
+- the stored state: each service's `compare:` dump (a format-1 addition, `HYDO-STATE` notes after
+  the verdict) and what each check printed.
+
+`--ignore`, `--ignore-json` and `hydo/compare.yaml` blank what may differ, and `--again DIR`
+compares earlier runs again without a VM. The answer is `compare.json` (a results addition), and
+`hydo report` and `hydo report --html` show it. On the Mac engine Redis `appendfsync always`
+against `everysec` differs on 4 of 10 drawn schedules. One shrank to `disk=ioerr:1 | run`: with
+`always` one failed write stops Redis. Two builds of one source and `hz 1` against `hz 10` agree
+on every given schedule. Formance Ledger v2.4.0 logs the account race of its `UpsertAccounts`
+rewrite in a run without faults, and v2.3.24 does not; every check holds on both. Design:
+`docs/design/differential.md`; details: `docs/HISTORY.md` Milestone 298.
+
+**Which settings break a promise (M299, tentative number).** `configs:` (a format-1 addition)
+names build parameters of `params:` and the values to explore, the default first, with
+`service:`, `doc:` and per value a `tradeoff:` note of what the documentation says it weakens.
+`hydo explore --configs [MANIFEST]` builds one image per combination (`all` up to 12, else a
+pairwise set; `one` changes one setting at a time) through `hydo versions`' image cache. It
+explores each with the same seeds and prints a table of the classes of failure per combination.
+Each class has its minimal schedule and replay command. Per failure it names the values it needs. A
+failure found only with values that have a note, and not with a combination without one, is
+labeled the setting's documented trade-off. The answer is `configs.json` (results type
+`configs`); `hydo report` and `--html` show it. On the Mac engine, Redis's `appendfsync`
+(`examples-mac/redis/hydo-configs.yaml`, seeds 1-20) with `always` passed all 20 schedules.
+With `everysec` and `no` all 5 power-cut schedules lost acknowledged writes, shrunk to
+`disk=cut | run C=1` and labeled by design. NATS 2.12.1's `sync_interval`
+(`nats-jetstream/hydo/hydo-configs.yaml`, the same seeds) with `always` passed all 20. With the
+default and with 10 s all 5 power-cut schedules lost acknowledged messages (Jepsen's 3.4),
+labeled by design. Each proof took about two minutes. Reference: `hydo guide workflow`,
+"Which settings break a promise"; proof: `docs/HISTORY.md` Milestone 299.
+
+**Performance tests (M237).** With `perf:` in the manifest, each workload step is its own
+workload call, and `result.json` gets `perf`: the work of the workload and of each step. The
+unit on hvx is the guest's retired branches (the PMU branch clock). They are exact in every run.
+On KVM and the Mac the unit is VM exits, which do not count CPU work. The comparison `hydo perf
+compare A B` says each change in words. It exits 1 when the work grew by more than the threshold
+(default 0.5 %). In the example `hydo/onboard/examples/perf-kv`, 1 % more handler work gave
++0.871 % in every run. A changed source with the same work moved a step by at most 0.086 %.
+Guest time did not track the work. The reference is `hydo guide workflow`, "Performance tests";
+the details are in `docs/HISTORY.md` Milestone 237.
+
+## Continuous integration
+
+**Continuous integration.** `.github/workflows/ci.yml` runs per push: formatting, clippy, and the
+`fast` tests of the affected packages. `ci-full.yml` runs every test nightly and before a
+release. `docs.yml` runs Vale on the documents (`docs/STYLE.md`). Details: `docs/CI.md`. The
+equivalence corpora of hydo-manifest and hydo-build answer from a copy of the repository's own
+files. They leave out the one `--check` line that depends on the host's files. So they pass on
+the Mac and on the bare-metal machine (M361).
+
+**hydo in a team's CI (stage 1 built, M197).** `docs/design/ci.md` designs hydo as part of a team's
+own continuous integration in stages 0 to 4; stage 1 is built. `hydo ci run` builds the image, or
+takes it from the image cache by input key, and explores it with the mode's fixed seeds. It decides
+every finding against the base commit by replay: `new`, `pre-existing`, `present`, `changed`,
+`fixed` or `unverified`. It replays the saved regressions and writes `ci-run.json`, `report.md`
+and `junit.xml`. `hydo ci compare` compares two recorded runs offline. The settings are in
+`hydo/ci.yaml` (format 1, `hydo/schema/ci-v1.json`). The adapters are the GitHub composite action
+`action/action.yml` and the GitLab template `action/gitlab/hydo.gitlab-ci.yml`; `hydo guide ci`
+is the recipe for other systems.
+
+**hydo in a team's CI, stage 2 (M223).** Four parts are built in a first form:
+
+- Accepted findings: `hydo/known-findings.yaml` (format 1, `hydo/schema/known-findings-v1.json`,
+  not staged into the image) and `hydo ci accept <key> --reason ...`. An accepted finding gets
+  the state `accepted` and never fails a run. An entry whose schedule passes is listed for
+  removal.
+- Time budgets: `budget:` per mode in `hydo/ci.yaml` or `--budget`. The exploration is cut at a
+  seed boundary in seed order (`hydo explore --time-limit`), the base explores the same seeds,
+  and a partial run never calls a finding fixed.
+- Shards: `--shard I/N` takes the I-th contiguous part of the seed range. `hydo ci merge` makes
+  one run from the shards by finding key, without a VM; the action's `merge` input runs it.
+- History: `hydo ci record` writes a directory store (`v1/<project>/runs/`, `findings.jsonl`,
+  `state.json`), and `hydo ci run --history` replays the branch's open findings and marks
+  `reappeared` ones.
+
+**hydo in a team's CI, what makes a team keep it (M286, tentative number).** The rest of stage
+2's list, from the history store:
+
+- `hydo ci page --store DIR` writes one web page, `DIR/index.html`, that loads nothing. It shows
+  each finding across commits and branches (first seen, fixed by replay, back again, accepted),
+  a timeline per branch, and the runs with their seeds and budget. Each finding has its replay
+  line, its `hydo ci accept` line, and a link to the report page that `hydo ci record --report`
+  keeps in `v1/<project>/reports/`.
+- `hydo ci run` writes `comment.md`, which the action posts and edits in place
+  (`action/comment.sh`). It shows only what the pull request changed against its base: `new`,
+  `reappeared`, `changed` and `fixed`. `hydo ci comment` makes it from a recorded `ci-run.json`.
+- The `workflow_run` recorder `action/examples/hydo-record.yml` comments on and records a pull
+  request from a fork, whose own token cannot write, in the line `pull/<number>`. The action's
+  `recorded` input runs no VM.
+- `seeds_from: history` (or `--seeds-from history`) turns a budget into the first seeds that fit,
+  by the seconds per seed of the store's recorded runs. The run says which it used.
+
+The comment, the page, and the budget ran on this Mac with the Mac engine; nothing ran on GitHub
+(open item 67). The details are in `docs/HISTORY.md` Milestone 286.
+
+**One findings store for every run (M365, tentative number).** `hydo findings record [RUN_DIR |
+EXPLORE_DIR]` records the findings of a plain `hydo run` or `hydo explore` in the history store of
+`hydo ci record`, in the same format (additions only). A record is a `ci-run` document with
+`ci.name` `local`, `trigger` `manual` and `recorded_from` (`hydo run` or `hydo explore`), folded
+into `findings.jsonl` and `state.json` as a CI run is:
+
+- A finding seen again adds a sighting, never a second entry, and one folder recorded twice
+  changes nothing (the id is the sha256 of its `result.json` or `exploration.json`).
+- A `hydo run` of one of an open finding's recorded schedules that passes proves it fixed. A
+  later sighting brings it back; absence keeps it open.
+- The store is `--store`, else `HYDO_FINDINGS_STORE`, else `~/.hydo/findings`. The project is
+  the `name` of the image's manifest, and the branch and commit come from git, else `local`.
+- A record holds no path of this machine: file names only, no engine arguments, and a replay
+  line that hydo makes.
+- `hydo findings list|show|history [--json]` read each finding's line of recorded runs, with
+  filters. `--json` is the results document `findings` (`hydo/schema/results-v1.json`).
+- `hydo run --record-findings` and `hydo explore --record-findings` record at the end, and `hydo
+  ci page` shows the records with their command.
+
+It ran on the scripted engine and on the Mac engine with the Redis quickstart example. The
+reference is `hydo guide workflow`, "Keep the findings of your runs"; the details are in
+`docs/HISTORY.md` Milestone 365 (open item 187).
+
+## Documentation
+
+**Documentation.** `docs/STYLE.md` is the writing standard. `sh ci/vale.sh` checks 70 documents
+(`sh ci/vale.sh --list`), and `cargo test -p hydo --test it docs::` checks their links and the
+facts and commands of `README.md` and the quickstarts. Release step 6a is a docs review by a
+fresh reader (`docs/RELEASING.md`). Before M187 this file held the full current state; that text
+is kept verbatim in `docs/HISTORY.md` Milestone 187. `docs/USE-CASES.md` (M300) maps every use
+case to its status (`built`, `partly built`, or `idea`) and lists the ideas not built yet.
