@@ -4026,6 +4026,18 @@
               "type": "null"
             }
           ]
+        },
+        "film": {
+          "description": "Milestone 399: small (the default) keeps the filmstrip's small frames only; full also keeps\na frame of 1920 by 1080 pixels after every action and every setup step, with the box and\nthe click point of the element it acted on and the page's scroll position, for `hydo\nreport --video`. The frames cost the walk guest time, so its timing differs from the walk\nwithout them.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "small"
         }
       },
       "additionalProperties": false,
