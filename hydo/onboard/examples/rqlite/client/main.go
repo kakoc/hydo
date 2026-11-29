@@ -10,6 +10,9 @@
 //	rqc read              every node's tables at level none, against the leader's (anytime_read)
 //	rqc backup            a backup through a node, against the acknowledged appends (anytime_backup)
 //	rqc probe             every node's Raft state, recorded for check available (anytime_leader)
+//	rqc member-remove <node>   remove a node from the cluster (the group's remove: command of
+//	                      faults/hydo.yaml, Milestone 401): DELETE /remove, then the end of its
+//	                      process when it runs, so that it starts again with -join
 //	rqc readback          the final: of the messages check: each write's effect, read back
 //	rqc lafinal           the final read of every list of the history la (list_append_la)
 //	rqc check <rule>      one check: converge, serves, available
@@ -31,6 +34,11 @@
 //	           send of all of their ids, each with t before its own letter (ti, tr, tu, td)
 //	queue   q  INSERT of a new key through /db/execute?queue&wait: the queued write, acknowledged
 //	           when rqlite says that the queue has committed it
+//	qnowait n  INSERT of a new key through /db/execute?queue, without wait: acknowledged when
+//	           rqlite has queued it (200 with a sequence number), which rqlite commits within
+//	           -write-queue-timeout (50 ms); the event rq.queued_acked follows each such
+//	           acknowledgement (faults/hydo.yaml, Milestone 401). Its key is never written
+//	           again: a later write could run before the queue applies it
 //
 // One command at a time works on a key (a lock file under /tmp/rqc/lock). A key's last known
 // value and seq are in /tmp/rqc/keys/<key>, for the keys whose every write got a certain answer;
@@ -339,7 +347,7 @@ func waitLeader(until time.Time) string {
 
 // ---- the history w: writes of the table kv ----
 
-var kindLetter = map[string]string{"insert": "i", "upsert": "r", "update": "u", "delete": "d", "tx": "t", "queue": "q"}
+var kindLetter = map[string]string{"insert": "i", "upsert": "r", "update": "u", "delete": "d", "tx": "t", "queue": "q", "qnowait": "n"}
 
 type op struct {
 	kind, key string
@@ -441,6 +449,12 @@ func finish(ops []op, oc, why string, before map[string]keyState) {
 		switch oc {
 		case "ack":
 			appendLine(os.Getenv("HYDO_ACKED"), o.id())
+			if o.kind == "n" {
+				// a queued write without wait is applied up to 50 ms after its answer, so a
+				// later write of its key could run before it: the key is never written again
+				retire(o.key)
+				break
+			}
 			saveState(o.key, keyState{o.seq, o.val})
 		case "failed":
 			if s, ok := before[o.key]; ok {
@@ -463,7 +477,7 @@ func finish(ops []op, oc, why string, before map[string]keyState) {
 // stmt is the SQL of one write.
 func stmt(o op) []any {
 	switch strings.TrimPrefix(o.kind, "t") {
-	case "i", "q":
+	case "i", "q", "n":
 		return []any{"INSERT INTO kv(id, v) VALUES(?, ?)", o.key, o.val}
 	case "r":
 		return []any{"INSERT OR REPLACE INTO kv(id, v) VALUES(?, ?)", o.key, o.val}
@@ -488,7 +502,7 @@ func runOp(kind string) int {
 	}()
 	one := func(k string, exclude map[string]bool) (op, bool) {
 		switch k {
-		case "insert", "queue":
+		case "insert", "queue", "qnowait":
 			key := fmt.Sprintf("k%d", c)
 			if exclude[key] {
 				key = fmt.Sprintf("k%dx%d", c, len(exclude))
@@ -538,6 +552,13 @@ func runOp(kind string) int {
 		}
 		ops = append(ops, o)
 		params = "queue&wait&timeout=20s"
+	case "qnowait":
+		o, ok := one("qnowait", nil)
+		if !ok {
+			return 0
+		}
+		ops = append(ops, o)
+		params = "queue"
 	default:
 		o, ok := one(kind, nil)
 		if !ok {
@@ -553,6 +574,11 @@ func runOp(kind string) int {
 	a, rs := sql(node, path, params, stmts, 25*time.Second)
 	oc, why := outcome(a, rs)
 	finish(ops, oc, why+" (through "+node+")", before)
+	if kind == "qnowait" && oc == "ack" {
+		// Milestone 401: the moment a reaction (A=rq.queued_acked+<ms>:term-<node>) stops a
+		// node gracefully while its queue may still hold the write
+		event("rq.queued_acked")
+	}
 	return 0
 }
 
@@ -885,6 +911,14 @@ func opsByKey() (map[string][]op, map[string]string) {
 func readBack() int {
 	const proc = 100000
 	by, oc := opsByKey()
+	// a queued write without wait (kind n) is applied up to -write-queue-timeout (50 ms) after its
+	// answer, so the read waits for the queue first when the run had one (Milestone 401)
+	for _, ops := range by {
+		if len(ops) > 0 && ops[0].kind == "n" {
+			time.Sleep(time.Second)
+			break
+		}
+	}
 	l := waitLeader(time.Now().Add(150 * time.Second))
 	if l == "" {
 		fmt.Println("no read-back: no leader answered a strong read within 150 s")
@@ -1221,6 +1255,61 @@ func removeRejoin() int {
 	return 0
 }
 
+// memberRemove is the group's remove: command of faults/hydo.yaml (Milestone 401): it removes the
+// node n from the cluster with DELETE /remove through a node that answers, as the clustering guide
+// says to do for a node that goes away. When n still runs, the command waits 30 s after the
+// removal took effect and then ends n's process: a node that the cluster removed joins again when
+// it starts with its own -join flags, so its restart policy starts it into the cluster again, as
+// an operator restarts a node some time after its removal. While n is down (a kill or a power
+// loss), only the removal happens, and n starts again at hydo's restart. A leader is waited for
+// first (up to 30 s): a node that lost its power may have been the leader. Exit 0 when the
+// removal was acknowledged.
+func memberRemove(n string) int {
+	l := waitLeader(time.Now().Add(30 * time.Second))
+	if l == "" {
+		fmt.Printf("no leader within 30 s: %s not removed\n", n)
+		return 1
+	}
+	body, _ := json.Marshal(map[string]string{"id": n})
+	var a answer
+	for _, via := range append([]string{l}, nodes...) {
+		if via == n {
+			continue
+		}
+		a = call(via, "DELETE", "/remove", body, 15*time.Second)
+		if a.err == nil && a.status == 200 {
+			break
+		}
+	}
+	console(fmt.Sprintf("rqc: remove %s: %s", n, a.text()))
+	if a.err != nil || a.status != 200 {
+		fmt.Printf("the removal of %s was not acknowledged: %s\n", n, a.text())
+		return 1
+	}
+	event("rq.removed")
+	until := time.Now().Add(20 * time.Second)
+	for {
+		if m, err := members(waitLeader(time.Now().Add(10 * time.Second))); err == nil {
+			if _, ok := m[n]; !ok {
+				break
+			}
+		}
+		if time.Now().After(until) {
+			fmt.Printf("%s is still a voter 20 s after its removal was acknowledged\n", n)
+			return 1
+		}
+		time.Sleep(time.Second)
+	}
+	if signalNode(n, 0) {
+		time.Sleep(30 * time.Second)
+		if killNode(n) {
+			console("rqc: ended " + n + " 30 s after its removal; it starts again with -join")
+		}
+	}
+	fmt.Printf("%s removed\n", n)
+	return 0
+}
+
 // checkServes: a write through each node is acknowledged and then readable on every node.
 func checkServes() int {
 	c := uptimeMs()
@@ -1336,6 +1425,8 @@ func main() {
 		rc = readBack()
 	case "remove":
 		rc = removeRejoin()
+	case "member-remove":
+		rc = memberRemove(a[0])
 	case "qstop":
 		rc = queuedThenStop()
 	case "lafinal":
