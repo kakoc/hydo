@@ -73,6 +73,10 @@ pub struct SpaceGroup {
     pub members: Vec<String>,
     pub primary: bool,
     pub linked: bool,
+    /// Milestone 401: the group names the system's commands that remove a member (`remove:`)
+    /// and add it again (`add:`), so `J=` can change its members.
+    pub remove: bool,
+    pub add: bool,
 }
 
 /// An H= target: a fake's route, a proxy, or a proxy's route.
@@ -264,6 +268,8 @@ impl Space {
                     name: str_of(g.get("name").unwrap_or(&Value::Null)),
                     linked: members.iter().all(|s| addr.contains(s)),
                     primary: get(g, "primary").is_some_and(truthy),
+                    remove: get(g, "remove").is_some_and(truthy),
+                    add: get(g, "add").is_some_and(truthy),
                     members,
                 }
             })
@@ -830,6 +836,13 @@ impl Space {
         if s.k.is_none() {
             s.kt = false;
         }
+        // Milestone 401: a change of members needs a group with remove: (and add: for +back)
+        if s.j
+            .as_ref()
+            .is_some_and(|j| !self.member_target_ok(&j.0, j.2.is_some()))
+        {
+            s.j = None;
+        }
         // a pause of the workload's own tree (`--pause-workload`, Milestone 216) is no fault
         // kind of `faults:`: the option asks for it, as `--timing` asks for tick jitter
         // (Milestone 400: `--without pause` leaves it out too)
@@ -1016,6 +1029,9 @@ impl Space {
             l.1 = at(l.1);
             l.2 = l.2.clamp(1, (n - l.1).max(1));
         }
+        if let Some(j) = s.j.as_mut() {
+            j.1 = at(j.1);
+        }
         for a in s.a.iter_mut() {
             a.at = at(a.at);
         }
@@ -1047,6 +1063,20 @@ impl Space {
 
     /// A K=, P= or X= target this project has (M195): a plain service is left to the other
     /// filters (as before); a list names only its services, a selector only its groups.
+    /// Milestone 401: a `J=` target: a selector of a group with `remove:`, or members that are
+    /// each in such a group; with `+back` (`back`) the group has `add:` too.
+    pub fn member_target_ok(&self, t: &str, back: bool) -> bool {
+        let ok = |g: &SpaceGroup| g.remove && (!back || g.add);
+        if let Some((g, _)) = t.split_once('.') {
+            return self.groups.iter().any(|x| x.name == g && ok(x));
+        }
+        t.split(',').all(|m| {
+            self.groups
+                .iter()
+                .any(|g| ok(g) && g.members.iter().any(|x| x == m))
+        })
+    }
+
     fn target_ok(&self, t: &str) -> bool {
         if is_workload(t) {
             return true;

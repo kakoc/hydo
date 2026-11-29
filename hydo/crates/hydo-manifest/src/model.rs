@@ -1677,6 +1677,17 @@ pub struct Group {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = "depends_on"))]
     pub links: Option<GroupLinks>,
+    /// The system's own command that removes one member from the cluster, as an operator does
+    /// (Milestone 401): `J=<group member>@<at>` runs it in the guest before step at, with the
+    /// member's service name in `$HYDO_MEMBER` (and `$HYDO_MEMBER_ADDR`, `$HYDO_GROUP`). It may
+    /// run while the member is down. `hydo explore --cluster-faults` draws such removals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove: Option<Text>,
+    /// The system's own command that adds a removed member again (Milestone 401):
+    /// `J=<member>@<at>+<back>` runs it before step at+back, with the same variables as
+    /// `remove:`. Without it a removed member comes back only as the system brings it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add: Option<Text>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<Scalar>,
 }

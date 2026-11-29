@@ -187,6 +187,14 @@ pub const POWERLOSS_TAKE_PCT: i64 = 25;
 pub const TERM_SALT: u64 = 0x7E2A_5709_C0FF_E401;
 pub const TERM_K_PCT: i64 = 40;
 pub const TERM_TAKE_PCT: i64 = 50;
+/// Milestone 401: the stream of the membership changes (`J=`) that `--cluster-faults` draws for a
+/// group with `remove:`. In [`MEMBER_PCT`] percent of the schedules a member is removed; half of
+/// those aim at a member that the schedule has down then (an operator removes a node that
+/// failed), the others at a member that a selector picks, at any step. With `add:` half of the
+/// removals add the member again 1 to 4 steps later. Nothing is drawn from it for a manifest
+/// without `remove:`.
+pub const MEMBER_SALT: u64 = 0x4D3B_E125_C0FF_E401;
+pub const MEMBER_PCT: i64 = 40;
 /// A heal reaction's delay after its event.
 pub const HEAL_DELAYS: [i64; 5] = [0, 100, 500, 2000, 10000];
 /// How long a `stop-<svc>-<ms>` reaction stops its service.
@@ -1913,6 +1921,86 @@ impl Ex {
         s
     }
 
+    /// Milestone 401: changes of a cluster's members, with `--cluster-faults`, for a group whose
+    /// manifest names its `remove:` command: `J=<member or selector>@<at>[+<back>]`, from a stream
+    /// of its own ([`MEMBER_SALT`]), so every other field of a seed's schedule stays as it was.
+    /// Half of the removals aim at a member of the group that the schedule has down then (a
+    /// `K=` or `L=` of one member, or a reaction's kill, graceful stop or power loss of it), at
+    /// one of the last five steps before it comes back: an operator removes the node that
+    /// failed, and the node's machine comes back soon after. The others take a selector at a
+    /// drawn step. With the group's `add:`, half of them add the member again 1 to 4 steps later.
+    pub fn add_members(&self, mut s: S, seed: u64) -> S {
+        if !self.cluster_faults {
+            return s;
+        }
+        let Some(sp) = &self.space else {
+            return s;
+        };
+        let groups: Vec<&crate::space::SpaceGroup> =
+            sp.groups.iter().filter(|g| g.remove).collect();
+        if groups.is_empty() {
+            return s;
+        }
+        let n_ = self.norders;
+        let mut t = SplitMix::new(seed ^ MEMBER_SALT);
+        let on = t.below(100) < MEMBER_PCT;
+        let aim = t.below(2) == 0;
+        let g_r = t.next();
+        let sel = t.below(3);
+        let idx = t.below(8);
+        let at = t.rng(0, (n_ - 4).max(0));
+        let in_down = t.next();
+        let back_on = t.below(2) == 0;
+        let back = t.rng(1, 4);
+        if !on || self.no_faults {
+            return s;
+        }
+        let g = groups[(g_r % groups.len() as u64) as usize];
+        let member = |v: &str| g.members.iter().any(|m| m == v);
+        // a member that the schedule has down: (member, first step it is down, last step)
+        let mut down: Vec<(String, i64, i64)> = Vec::new();
+        let react_after = 1;
+        if let Some((v, a, d)) = &s.k {
+            if member(v) {
+                down.push((v.clone(), *a, a + (d - 1).max(0)));
+            }
+        }
+        if let Some((v, a, d, _)) = &s.l {
+            if member(v) {
+                down.push((v.clone(), *a, a + (d - 1).max(0)));
+            }
+        }
+        for r in &s.a {
+            let v = r.svc().unwrap_or("");
+            if matches!(r.kind(), "kill" | "powerloss" | "term") && member(v) {
+                // down from its event on (at or after its arming step) until the heal
+                down.push((v.to_string(), r.at + react_after, n_ - 1));
+            }
+        }
+        down.retain(|(_, a, b)| *a <= *b && *a < n_);
+        let (target, jat) = if aim && !down.is_empty() {
+            // one of the last five steps it is down
+            let (v, a, b) = down[(in_down % down.len() as u64) as usize].clone();
+            (v, (b - (in_down / 7 % 5) as i64).max(a))
+        } else {
+            let w = ["one", "one", "primary"][sel as usize];
+            let w = if w == "primary" && !g.primary {
+                "one"
+            } else {
+                w
+            };
+            let t = if w == "one" && idx > 0 {
+                format!("{}.one.{idx}", g.name)
+            } else {
+                format!("{}.{w}", g.name)
+            };
+            (t, at)
+        };
+        let back = (g.add && back_on && jat + back < n_).then_some(back);
+        s.j = Some((target, jat, back));
+        s
+    }
+
     /// Simpler targets for a list or a group's selector (M195): a selector shrinks towards one
     /// member (`<g>.majority` -> `<g>.one`, `<g>.one.<i>` -> that member), a list loses a member
     /// (two left: each alone), a partition shape becomes the isolation of one member.
@@ -1982,6 +2070,7 @@ impl Ex {
         s = self.add_corrupt_several(s, seed);
         s = self.add_block_faults(s, seed);
         s = self.add_cluster_faults(s, seed);
+        s = self.add_members(s, seed);
         s = self.add_term(s, seed);
         s = self.add_workload_pauses(s, seed);
         s = self.add_freeze_call(s, seed);
@@ -2348,6 +2437,13 @@ impl Ex {
                 if *strict { ":strict" } else { "" }
             ));
         }
+        // Milestone 401: a change of a cluster's members (nothing without remove: in a group)
+        if let Some((tg, at, back)) = &s.j {
+            match back {
+                Some(b) => g.push(format!("J={tg}@{at}+{b}")),
+                None => g.push(format!("J={tg}@{at}")),
+            }
+        }
         for u in &s.u {
             g.push(format!("U={u}"));
         }
@@ -2495,6 +2591,14 @@ impl Ex {
                     let (at, down) = split2(rest, '+')?;
                     s.k = Some((svc.to_string(), pint(at)?, pint(down)?));
                     s.kt = term;
+                }
+                "J" => {
+                    let (tg, rest) = split2(v, '@')?;
+                    let (at, back) = match rest.split_once('+') {
+                        Some((a, b)) => (pint(a)?, Some(pint(b)?)),
+                        None => (pint(rest)?, None),
+                    };
+                    s.j = Some((tg.to_string(), at, back));
                 }
                 "N" if v.contains('~') => {
                     // Milestone 393: `N=<svc>@<at>~<off>:<dur>`, a timed cut of one link
@@ -2682,7 +2786,9 @@ impl Ex {
             return "durable-defaults".into();
         }
         let mut had = [false; 6];
+        // Milestone 401: a membership change (J=) is an operator's action on a process
         had[0] = s.k.is_some()
+            || s.j.is_some()
             || s.p.is_some()
             || s.x.is_some()
             || s.f.is_some()
@@ -2873,6 +2979,19 @@ impl Ex {
                         z.svc = t2.clone();
                     }
                 });
+            }
+        }
+        // Milestone 401: a change of a cluster's members goes, keeps its member out (no add
+        // again), and aims at fewer members
+        if let Some((tg, at, back)) = &s.j {
+            var(&|t| t.j = None);
+            if back.is_some() {
+                let j = (tg.clone(), *at, None);
+                var(&|t| t.j = Some(j.clone()));
+            }
+            for t2 in self.shrink_target(tg, false) {
+                let j = (t2, *at, *back);
+                var(&|t| t.j = Some(j.clone()));
             }
         }
         if let Some((svc, at, down, strict)) = &s.l {

@@ -279,6 +279,7 @@ pub fn defaults_class(s: &Schedule) -> String {
     for t in &s.guest {
         match t {
             GuestToken::Kill { .. }
+            | GuestToken::Member { .. }
             | GuestToken::Pause(_)
             | GuestToken::TimedKill { .. }
             | GuestToken::Freeze(_) => had[0] = true,

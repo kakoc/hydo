@@ -1,10 +1,12 @@
 //! Milestone 401 on the scripted agent and engine: a graceful stop before a step (`K=...:term`)
-//! and at an event (`A=<event>:term-<svc>`).
+//! and at an event (`A=<event>:term-<svc>`), and a change of a cluster's members (`J=`).
 //!
 //! Checked for every schedule: two runs give the same transcript, and the transcript typed again
 //! by the ReplayController gives the same records (`hydo repro --transcript`). Semantically: a
 //! graceful stop sends SIGTERM (no SIGKILL to a service that ends by itself) and the service starts
-//! again where `K=` restarts it; a schedule without the tokens sends no SIGTERM.
+//! again where `K=` restarts it; `J=` runs the group's `remove:` command before its step with
+//! `$HYDO_MEMBER` naming the member, and its `add:` before step at+back; a schedule without the
+//! tokens sends neither.
 
 use crate::support;
 
@@ -19,7 +21,8 @@ fn plan() -> Plan {
     let m = json!({
         "name": "t",
         "services": [svc("n1"), svc("n2"), svc("n3")],
-        "groups": [{"name": "nodes", "services": ["n1", "n2", "n3"]}],
+        "groups": [{"name": "nodes", "services": ["n1", "n2", "n3"],
+                    "remove": "drop-member \"$HYDO_MEMBER\"", "add": "add-member \"$HYDO_MEMBER\""}],
         "workload": {"steps": 8, "run": "true"},
         "invariants": [{"id": "x", "cmd": "true"}],
         "faults": ["kill", "pause", "network", "cut", "clock", "term"],
@@ -41,6 +44,23 @@ fn signals(items: &[Item], h: &str) -> Vec<Sig> {
         .collect()
 }
 
+/// The `Run` commands whose text names `word`, with their environment.
+fn runs_with<'a>(items: &'a [Item], word: &str) -> Vec<(&'a [String], String)> {
+    items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Send {
+                cmd: Command::Run(r),
+                ..
+            } if r.argv.iter().any(|a| a.contains(word)) => Some((
+                r.argv.as_slice(),
+                r.env.clone().unwrap_or_default().join(" "),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
 fn notes(items: &[Item]) -> Vec<&str> {
     items
         .iter()
@@ -52,7 +72,7 @@ fn notes(items: &[Item]) -> Vec<&str> {
 }
 
 #[test]
-fn graceful_stops_act_and_replay() {
+fn graceful_stops_and_removals_act_and_replay() {
     let plan = plan();
     let b = (1..20)
         .map(|i| format!("m401-{i}"))
@@ -63,6 +83,9 @@ fn graceful_stops_act_and_replay() {
         "disk=none | run K=n2@2+3:term",
         "disk=none | run K=n2@2+3",
         "disk=none | run A=server.place_acked:term-n3",
+        "disk=none | run J=n2@3",
+        "disk=none | run J=nodes.one.1@3+2",
+        "disk=none | run K=n2@2+4 J=n2@3",
     ] {
         let s: Schedule = text.parse().unwrap();
         let ran = run_schedule(&b, &s).unwrap();
@@ -77,8 +100,11 @@ fn graceful_stops_act_and_replay() {
         );
         let items = &ran.run.items;
         let ns = notes(items);
+        let removes = runs_with(items, "drop-member");
+        let adds = runs_with(items, "add-member");
         match text {
             "disk=none | run" | "disk=none | run K=n2@2+3" => {
+                assert!(removes.is_empty() && adds.is_empty(), "{text}");
                 assert!(!signals(items, "n2").contains(&Sig::Term), "{text}");
                 assert!(!ns.iter().any(|l| l.contains("gracefully")), "{text}");
             }
@@ -97,6 +123,36 @@ fn graceful_stops_act_and_replay() {
                 assert!(ns
                     .iter()
                     .any(|l| l.contains("STOPPED n3 gracefully at the reaction")));
+            }
+            "disk=none | run J=n2@3" => {
+                assert_eq!(removes.len(), 1, "{text}");
+                assert!(removes[0].1.contains("HYDO_MEMBER=n2"), "{:?}", removes[0]);
+                assert!(removes[0].1.contains("HYDO_GROUP=nodes"));
+                assert!(adds.is_empty());
+                assert!(
+                    ns.iter().any(|l| l.contains("before step 3 (remove:")
+                        || l.contains("remove: of n2 in the group nodes before step 3 failed")),
+                    "{text}: {ns:#?}"
+                );
+            }
+            "disk=none | run J=nodes.one.1@3+2" => {
+                assert!(
+                    ns.iter().any(|l| l.contains("J: nodes.one.1 = n2")),
+                    "{ns:#?}"
+                );
+                assert_eq!((removes.len(), adds.len()), (1, 1), "{text}");
+                assert!(adds[0].1.contains("HYDO_MEMBER=n2"));
+            }
+            "disk=none | run K=n2@2+4 J=n2@3" => {
+                // the member is removed while it is down: the kill first, the removal later
+                let k = ns
+                    .iter()
+                    .position(|l| l.contains("KILLED n2 before step 2"));
+                let r = ns
+                    .iter()
+                    .position(|l| l.contains("n2") && l.contains("before step 3"));
+                assert!(k.is_some() && r.is_some() && k < r, "{ns:#?}");
+                assert_eq!(removes.len(), 1);
             }
             _ => unreachable!(),
         }

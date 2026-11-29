@@ -795,6 +795,7 @@ verdict rules are in `hydo/HISTORIES.md`.
 |---|---|
 | `K=<svc>@<at>+<down>` | SIGKILL the service before step `at`; restart it (setup + cmd + ready) before step `at+down` |
 | `K=<svc>@<at>+<down>:term` | a graceful stop (Milestone 401): SIGTERM to the service before step `at`, as `docker stop` or a rolling restart sends it, and SIGKILL when it has not ended 10 s of guest time later; it starts again before step `at+down`. Only with `term` in `faults:`; see "Graceful stops" |
+| `J=<target>@<at>[+<back>]` | a change of a cluster's members (Milestone 401): the group's `remove:` command removes each member of the target from the cluster before step `at`, also while the member is down; with `+<back>` the group's `add:` adds it again before step `at+back`. The target is a member, a list or a group's selector, as for `K=`; see "Groups of services and partitions" |
 | `K=<a>,<b>@...`, `K=<group>.<selector>@...` | the same for every service of the list, or for the members of a group that the selector picks (`one`, `minority`, `majority`, `all`, `primary`); also for `P=` and `X=`; see "Groups of services and partitions" |
 | `P=<svc>@<at>+<n>` | SIGSTOP before step `at`, SIGCONT before step `at+n` |
 | `P=<svc>@<at>~<off>:<dur>` | pause after `off` ms of guest time for `dur` ms, while steps run (whole milliseconds) |
@@ -827,7 +828,7 @@ them in order), waits until the queue is empty (at most the largest delay in for
 `network fault lifted: queued=<n> drained_ms=<ms> left=<n>`. Before 2026-10-23 the qdisc was
 deleted at once and every queued packet was lost, so TCP retransmitted after a timeout.
 
-A schedule holds at most one `K=`, one `P=`, one `X=`, one `G=`, one `L=` and one `C=`. A
+A schedule holds at most one `K=`, one `P=`, one `X=`, one `G=`, one `L=`, one `J=` and one `C=`. A
 second one is refused (Milestone 141, and Milestone 195 for `C=`). Before Milestone 141 a second
 token replaced the first without a message. To crash or stop several services at once, name
 them in one token (`K=n1,n2,n3@5+2`) or select them from a group (`K=nodes.majority@5+2`).
@@ -1709,6 +1710,8 @@ groups:
       exit 1
     restart: together           # optional (Milestone 374): one-by-one (the default) or together
     links: all                  # optional (Milestone 374): depends_on (the default) or all
+    remove: rqc member-remove "$HYDO_MEMBER"   # optional (Milestone 401): the system's own removal of one member
+    add: rqc member-add "$HYDO_MEMBER"         # optional (Milestone 401, needs remove:): adds it again
 ```
 
 `K=`, `P=` and `X=` take a list or a selector in place of the service:
@@ -1794,6 +1797,37 @@ services, and a shape towards `isolate`.
 
 `hydo/onboard/examples/nats-jetstream/hydo/hydo-groups.yaml` declares the three NATS nodes as
 the group `nodes`; its `primary:` command asks the JetStream meta leader.
+
+**Membership changes (`remove:`, `add:`, `J=`, Milestone 401).** An operator removes a node that
+failed from its cluster, and adds it again or a new one later: rqlite's `DELETE /remove`,
+`etcdctl member remove`, a `CLUSTER FORGET`. A system's bugs in that path show only when a
+removal meets other faults, such as a node removed while it is down. `remove:` names the
+system's own command that removes one member, and `add:` the one that adds it again. hydo runs
+them in the guest's own namespace, as it runs `primary:`, with the member's service name in
+`$HYDO_MEMBER`, its `addr:` in `$HYDO_MEMBER_ADDR` and the group's name in `$HYDO_GROUP`, for at
+most 120 s of guest time each.
+
+`J=<target>@<at>` runs `remove:` once for each member of the target before step `at`, after the
+step's kills, restarts, power losses and file damage, so `L=n2@20+5 J=n2@22` removes `n2` while
+it is down. `J=<target>@<at>+<back>` also runs `add:` for the same members before step
+`at+back`. Without `+<back>` hydo adds nothing: the member comes back only as the system brings
+it back, for example by joining again with its own start flags. The target is a member, a list,
+or a selector of the group, as for `K=`. A member of a list belongs to the first group with
+`remove:` that has it. The guest's log and the control transcript name each change and the
+command's exit status, for example `REMOVED n2 from the group nodes before step 22 (remove: exit
+0: n2 removed)`. A command that fails or runs out of time leaves the cluster as it left it, and
+the run goes on: the checks judge what the cluster made of it. hydo refuses a `J=` before the run
+when no group with `remove:` has its members, or when `+<back>` names a group without `add:`.
+
+`hydo explore --cluster-faults` draws `J=` for a group with `remove:`, from a stream of its own,
+so a manifest without the key gives the schedules it gave before. 40% of the schedules remove a
+member. Half of those aim at a member that the schedule has down then (a `K=` or an `L=` of one
+member, or a reaction's kill, graceful stop or power loss of it), at one of the last five steps
+of its down time: an operator removes the node that failed, and its machine comes back soon
+after. The others take `<group>.one[.<i>]` or
+`<group>.primary` at a drawn step. With `add:`, half of the removals add the member again 1 to 4
+steps later. The shrinker removes `J=`, drops its `+<back>`, and moves a selector towards one
+member. `hydo/onboard/examples/rqlite/faults/hydo.yaml` gives rqlite's three nodes `remove:`.
 
 ### Values that steer the explorer (`steer:`)
 

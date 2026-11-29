@@ -64,6 +64,8 @@ pub const KNOWN_GROUP: &[&str] = &[
     "primary",
     "restart",
     "links",
+    "remove",
+    "add",
     "description",
 ];
 pub const KNOWN_SVC: &[&str] = &[
@@ -1400,6 +1402,25 @@ fn validate_groups(m: &Value) -> R<()> {
                      that name each other in depends_on, the default) or all (every two members)"
                 )));
             }
+        }
+        // Milestone 401: the system's own commands that change the cluster's members
+        for k in ["remove", "add"] {
+            if let Some(c) = obj_get(g, k) {
+                if !c.is_string() || str_of(c).trim().is_empty() {
+                    return Err(err(format!(
+                        "{wh} ({n}): {k}: a shell command that {} one member (named by \
+                         $HYDO_MEMBER) {} the cluster",
+                        if k == "remove" { "removes" } else { "adds" },
+                        if k == "remove" { "from" } else { "to" }
+                    )));
+                }
+            }
+        }
+        if obj_get(g, "add").is_some() && obj_get(g, "remove").is_none() {
+            return Err(err(format!(
+                "{wh} ({n}): add: needs remove: (J= removes a member first and adds it again \
+                 later)"
+            )));
         }
     }
     Ok(())

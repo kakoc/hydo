@@ -512,6 +512,7 @@ pub fn kind_words(k: &str) -> &'static str {
         "corrupt" => "damaged files",
         "powerloss" => "power losses of one service",
         "term" => "graceful stops",
+        "member" => "membership changes",
         "upgrade" => "upgrades",
         "block" => "faults of the disk's blocks",
         "timing" => "timing changes",
@@ -561,8 +562,9 @@ pub fn faults_of(schedule: &str) -> Vec<(String, Option<String>, Option<u64>)> {
             }
         };
         let (kind, target, step) = match letter {
-            // Milestone 401: `K=...:term` is a graceful stop
+            // Milestone 401: `K=...:term` is a graceful stop, `J=` a membership change
             'K' if v.ends_with(":term") => ("term", at_target(v).0, at_target(v).1),
+            'J' => ("member", at_target(v).0, at_target(v).1),
             'K' | 'X' => ("kill", at_target(v).0, at_target(v).1),
             'P' => ("pause", at_target(v).0, at_target(v).1),
             'N' => ("network", at_target(v).0, at_target(v).1),

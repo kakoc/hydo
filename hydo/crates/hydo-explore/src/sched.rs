@@ -186,6 +186,9 @@ pub struct S {
     pub k: Option<(String, i64, i64)>,
     /// Milestone 401: `K=...:term`, the K= stop is graceful (SIGTERM, then SIGKILL after 10 s).
     pub kt: bool,
+    /// `J=<target>@<at>[+<back>]` (Milestone 401): a member removed from its cluster by the
+    /// group's `remove:` command, and added again by its `add:` before step at+back.
+    pub j: Option<(String, i64, Option<i64>)>,
     /// N=svc@a-b:netem
     pub n: Option<(String, i64, i64, Kinds)>,
     /// C=at

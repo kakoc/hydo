@@ -975,6 +975,11 @@ fn guest_noun(t: &GuestToken, knobs: &[KnobInfo]) -> Option<String> {
         GuestToken::Kill { target, at, .. } => {
             format!("a crash of {} {}", target_words(target).0, after(*at))
         }
+        GuestToken::Member { target, at, .. } => format!(
+            "a removal of {} from the cluster {}",
+            target_words(target).0,
+            after(*at)
+        ),
         GuestToken::TimedKill { target, at, off_ms } => format!(
             "a crash of {} {} into {}",
             target_words(target).0,
@@ -1104,6 +1109,37 @@ fn guest_said(t: &GuestToken, knobs: &[KnobInfo]) -> Said {
                 "graceful stops",
                 format!(
                     "after {who} {} stopped gracefully",
+                    if pl { "were" } else { "was" }
+                ),
+            )
+        }
+        GuestToken::Member { target, at, back } => {
+            let (who, pl) = target_words(target);
+            let again = match back {
+                Some(b) => format!(
+                    " The group's `add:` command adds {} again {}.",
+                    it_them(pl),
+                    after(at + b)
+                ),
+                None => format!(
+                    " hydo does not add {} again: the system has to take {} back itself.",
+                    it_them(pl),
+                    it_them(pl)
+                ),
+            };
+            fault(
+                format!(
+                    "{}, the group's `remove:` command removes {who} from the cluster, as an \
+                     operator does.{again}",
+                    cap(&after(*at))
+                ),
+                format!("remove {who} from the cluster {}", after(*at)),
+            )
+            .at(*at)
+            .fault(
+                "membership changes",
+                format!(
+                    "after {who} {} removed from the cluster",
                     if pl { "were" } else { "was" }
                 ),
             )

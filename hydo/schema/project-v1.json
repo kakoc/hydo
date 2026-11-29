@@ -1632,6 +1632,28 @@
           ],
           "default": "depends_on"
         },
+        "remove": {
+          "description": "The system's own command that removes one member from the cluster, as an operator does\n(Milestone 401): `J=<group member>@<at>` runs it in the guest before step at, with the\nmember's service name in `$HYDO_MEMBER` (and `$HYDO_MEMBER_ADDR`, `$HYDO_GROUP`). It may\nrun while the member is down. `hydo explore --cluster-faults` draws such removals.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "add": {
+          "description": "The system's own command that adds a removed member again (Milestone 401):\n`J=<member>@<at>+<back>` runs it before step at+back, with the same variables as\n`remove:`. Without it a removed member comes back only as the system brings it back.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "description": {
           "anyOf": [
             {

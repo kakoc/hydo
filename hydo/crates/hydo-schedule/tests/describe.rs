@@ -216,6 +216,8 @@ fn every_token_has_plain_words() {
         "K=redis@3+2:term",
         "K=nodes.majority@3+1:term",
         "A=ev+5:term-db",
+        "J=rq2@22",
+        "J=nodes.one.1@4+3",
         "U=redis@5:7.2",
         "U=nodes.all@4/3+10:3.6.0-rc.2",
         "U=n1,n2@4:v2",

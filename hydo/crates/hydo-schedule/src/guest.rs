@@ -972,6 +972,16 @@ pub enum GuestToken {
     /// `U=<target>@<at>[/<gap>][+<back>]:<version>`: services switched to another version of
     /// themselves (Milestone 238, `upgrade.rs`).
     Upgrade(Upgrade),
+    /// `J=<target>@<at>[+<back>]` (Milestone 401): a change of a cluster's members. Before step
+    /// at, the group's own `remove:` command removes each member of the target from the cluster;
+    /// with `+back`, the group's `add:` command adds it again before step at+back. Without
+    /// `+back` the member comes back only as the system brings it back (its own start, for
+    /// example). The target is a member, a list or a selector of a group with `remove:`.
+    Member {
+        target: Target,
+        at: u64,
+        back: Option<u64>,
+    },
     /// `I=<seed>[,n<actions>][,x<step>.<k>[-<last>]]...[,rec]`: the walk of `browser.explore`
     /// (Milestone 258, `walk.rs`).
     Walk(Walk),
@@ -982,7 +992,7 @@ pub enum GuestToken {
 
 /// The letters with a fixed meaning (manifest_space.RESERVED_TOKENS plus the stack's M/R knobs,
 /// which stay knobs).
-pub const RESERVED: &str = "KPNOCTQXBFHWAGLUI";
+pub const RESERVED: &str = "KPNOCTQXBFHWAGLUIJ";
 
 fn at_plus(v: &str, what: &str) -> Result<(String, u64, u64), ParseError> {
     let (svc, r) = v
@@ -1019,6 +1029,7 @@ impl GuestToken {
     pub fn letter(&self) -> char {
         match self {
             GuestToken::Kill { .. } => 'K',
+            GuestToken::Member { .. } => 'J',
             GuestToken::Pause(_) => 'P',
             GuestToken::Net { .. } | GuestToken::LinkCut { .. } => 'N',
             GuestToken::OneWay { .. } => 'O',
@@ -1077,6 +1088,26 @@ impl GuestToken {
                     down,
                     term,
                 }
+            }
+            'J' => {
+                let form = "<target>@<at>[+<back>]";
+                let (t, r) = v
+                    .split_once('@')
+                    .ok_or_else(|| err(format!("{what}: {form}")))?;
+                let target = Target::parse(t, what)?;
+                let (at, back) = match r.split_once('+') {
+                    Some((a, b)) => {
+                        let b = dec(b, what)?;
+                        if b == 0 {
+                            return Err(err(format!(
+                                "{what}: +<back> is at least 1 (a member is added again before a later step)"
+                            )));
+                        }
+                        (dec(a, what)?, Some(b))
+                    }
+                    None => (dec(r, what)?, None),
+                };
+                GuestToken::Member { target, at, back }
             }
             'P' => {
                 if v.contains('~') {
@@ -1337,6 +1368,13 @@ impl fmt::Display for GuestToken {
                 write!(f, "K={target}@{at}+{down}")?;
                 if *term {
                     f.write_str(":term")?;
+                }
+                Ok(())
+            }
+            GuestToken::Member { target, at, back } => {
+                write!(f, "J={target}@{at}")?;
+                if let Some(b) = back {
+                    write!(f, "+{b}")?;
                 }
                 Ok(())
             }
