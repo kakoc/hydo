@@ -28063,3 +28063,164 @@ files. No release ships the symbol files; they are put beside the kernel by hand
 epoch-6 and older KVM kernels have no files made yet (`SYMBOLS=1` with their variables makes
 them). For `bzImage-kvm-containers-io` one line of the second build's map differs from the
 pinned one; which symbol was not traced.
+
+## Milestone 396 (tentative number): the walk loads its pages again, walks with two accounts, and walks in two time zones
+
+The bug benchmark of Milestone 391 (`docs/design/web-bug-benchmark.md`) ranked three features of
+the walk through a web app's pages by the bugs that they reach: a reload check (6 random and 15
+targeted bugs), two browsers (8 and 37), and a browser time zone (7 and 27). This milestone
+builds all three, each its own commit, as keys of `browser.explore` (format-1 additions). A walk
+without them runs and prints as before.
+
+### What changed
+
+1. **The reload check** (`reload_check`, the invariant `<browser>.reload_same`). After a drawn
+   quarter of the actions (`true`), every action (`all`), or a share in percent, a second page of
+   the same browser context opens the page's address. The walk's own page stays as it was, so the
+   walk takes the same actions with the check and without it. The two pages' main regions are
+   compared as lines of text, with the links to the objects that the walk's acknowledged writes
+   returned. Overlays, toasts, busy elements, form fields and `ignore` are left out, and times,
+   generated ids and badges are blanked. A line that only the walk's page shows is a value shown
+   but not stored; a line that only the fresh load shows is a value stored but not shown. Either
+   counts when both pages still show it 2 s later. The walker keeps the objects that it made in
+   `walk/users.json`.
+2. **A second account** (`second`, the invariants `<browser>.no_leak`, `<browser>.changes_reach`
+   and `<browser>.no_lost_update`). One walker drives two browser contexts. Each action of a step
+   belongs to one account, drawn from the walk's seed apart from the actions, so `x<step>.<k>`
+   leaves out one account's action. `second.setup` makes the second account, `second.sign_in`
+   signs it in again, and `second.share` names the first account's steps that share an object
+   with it, once. The setup steps gained `type` (a fill key by key) and `select` (an option by its
+   label), which Vikunja's share dialog needs. An object belongs to the account whose write
+   returned its id. It is inside the objects of its path and of its answer's `<word>_id` fields,
+   and it is shared once a share write (`second.shares`) names it or one it is inside. An init
+   script copies each request's body as text, because Playwright gives no body for Vikunja's
+   `fetch(new Request(...))`. The three checks:
+   - no link, no read's answer, and no `read_back` page that one account opens at a step's end
+     shows an object that only the other made and did not share;
+   - a text that one account saved on an object both see shows in the other's fresh load within
+     5 s, once it shows in its own;
+   - no write sends back, for a field, the value its account read before the other account's
+     acknowledged change of that field. The other account reads the object again with its own
+     request and headers, and a field that it still sees as it saved it is a field of each
+     account (Vikunja's `is_favorite`), no finding. A JSON Patch body counts as the object that
+     its operations write.
+
+   The second account's acknowledged writes add `walk-b:` words to `$HYDO_ACKED`, and
+   `browser.read_back` looks for its objects in its own browser.
+3. **Each browser's time zone and locale** (`zone`, `second.zone`), and a twin (`second.twin`,
+   the invariant `<browser>.zones_agree`). Playwright sets `timezoneId` and `locale` per context
+   (the default stays UTC and en-US). With `twin` the second account's browser repeats each action
+   of the first one right after it, in its own zone, on its own account. The writes of one action
+   are paired by method and path, and each date or time that both sent must name the same local
+   date and time in each browser's zone, as the server answered it. Left out: years before 1900,
+   the times of the run itself, writes made while the two zones had other dates, and one instant
+   in both zones near the writes (now plus a duration).
+4. **Corrections from the first Vikunja runs.** The reload check counts a differing line only
+   when it holds a value as whole words, or is a link to one of the walk's objects. A value is a
+   text that a write sent or answered or that the walk typed, of either account, kept from step to
+   step, or a text of a read's answer of two words at least. A label of the page's own state is no
+   stored value. The runs met four: the heading "Color" of a section that the walk opened and left
+   empty, the empty state "No task relations yet." (it held the word "task" of an answer), an
+   editor's "Table" (the name of a view), and "Add to Favorites" (the project "Favorites"). A
+   toolbar is left out like a menu. With two accounts the check also leaves out an action whose page
+   loaded before the other account's last acknowledged write. Vikunja has no live updates, so the
+   first account's change of a due date showed on the second account's home page only after a
+   reload. With a twin, `zones_agree` comes before `no_leak`, so a run's verdict names it first.
+5. **The sentences lead with what differs.** A run's verdict keeps about the first 250 characters
+   of a check's sentence, so each of the five sentences starts with the text, the object or the
+   field, and ends with the action.
+6. **The examples.** web-shop's app gets the variants `users` (three planted bugs in
+   `app/src/users.jsx`) and `users-fixed`; the variants `fixed` and `buggy` build to the same
+   bytes as before. `hydo-users.yaml` walks the shop with two browsers and a reload after every
+   action, and `hydo-zones.yaml` in New York with a twin in Tokyo. Vikunja's `hydo-users.yaml`
+   shares the first account's Inbox, with three tasks, with a second account, with write access,
+   and keeps both walks on the shared list; `hydo-zones.yaml` walks in New York with a twin in
+   Tokyo.
+
+### The proofs
+
+The runs used hvx on the bare-metal machine, one VM of this milestone at a time, with this
+branch's programs over the 0.7.0 Linux release, at the fingerprint epoch 7. Every schedule below
+ran twice and gave one fingerprint both times.
+
+**web-shop** (`hydo/onboard/examples/web-shop`, RESULTS.md "Milestone 396"). Each feature has a
+planted bug in the variant `users` and none in `users-fixed`; both images are built from one
+manifest with `--set variant=...`.
+
+| manifest | schedule | variant | the walk | verdict | fingerprint |
+|---|---|---|---|---|---|
+| `hydo-users.yaml` | `disk=none \| run H=api.add_item@0-4:status=500 I=1` | users | the second browser clicks "Add Coffee mug to cart" twice at 0.1, and the API refuses | VIOLATION `browser.reload_same`: "After the walk's action 0.1, the page / of the second account showed "Coffee mug $12.00 In cart", which a fresh load of it does not show (shown but not stored); the fresh load shows "Coffee mug $12.00 Add to cart"" | `9a1bf1341c86c973` |
+| the same | the same | users-fixed | the same actions; the refused product shows "Add to cart" again | OK, 34 actions checked | `aeb205b7838fff31` |
+| `hydo-users.yaml` | `disk=none \| run I=2` | users | the first browser places an order; at a step's end the second browser opens its page | VIOLATION `browser.no_leak`: "The second account saw orders/o31, which only the first account made and did not share: its page /orders/o31, which shows text=Order o31 confirmed" | `2dcdbcb2aac67121` |
+| the same | the same | users-fixed | the order page shows only the orders that its own browser placed | OK, 5 looks | `de0d55e5320bceb2` |
+| `hydo-zones.yaml` | `disk=none \| run I=3` | users | the first browser in New York and its twin in Tokyo choose 2099-12-31 and place the order at 1.7 | VIOLATION `browser.zones_agree`: "deliver_on of POST /api/orders names 2099-12-30 19:00 in America/New_York and 2099-12-31 09:00 in Asia/Tokyo" | `b24a8cd22a11f217` |
+| the same | the same | users-fixed | the same two orders, sent as midnight of each zone | OK, 2 fields compared | `ee92e83d3534e701` |
+
+In the two runs of `users` with `reload_check` and `second`, the reload check left out 18 of 32
+actions, because the other browser had written after the page loaded. The other checks held in
+every run but the planted one.
+
+**Vikunja** (`hydo/onboard/examples/vikunja`, RESULTS.md "Milestone 396"):
+
+| manifest | schedule | the walk | verdict | fingerprint |
+|---|---|---|---|---|
+| `hydo-users.yaml` | `disk=none \| run I=45` | the first account opens task 1 and clicks "Heading 2" in its description at 2.0; the second account sets the task's due date one hour earlier at 2.2; the first account's description save then sends the due date that it had read | VIOLATION `browser.no_lost_update`: "The change of due_date of tasks/1 to "2026-11-28T08:00:00.000Z" by the second account is lost: the first account wrote back "2026-11-28T09:00:00Z", the value it had read before that change, without a conflict, and the server answers "2026-11-28T09:00:00Z" to the second account now" | `3de82316a776b523` |
+| `hydo-zones.yaml` | `disk=none \| run I=63` | 72 actions in New York, each repeated by the twin in Tokyo | OK, 9 invariants; `zones_agree` compared no field and left out 9 (empty dates and the run's time stamps); `no_leak` made 842 looks | `a719cc1b5f5eef1c` |
+
+In Vikunja's lost update every other invariant held, among them `saved_work_survives`, the Kanban
+rule, `acked_shown` (4 objects) and `no_leak` (36 looks): only the new check notices the loss.
+It is finding 3 below. Two earlier images of `hydo-users.yaml` led to the corrections of item 4
+above. The first image failed `reload_same` because Vikunja's list keeps a task just marked
+done until a reload, which its manifest now leaves out (`ignore`). The second failed it on the
+second account's home page, which showed the first account's new due date only after a reload.
+
+**Vikunja, finding 3 (new candidate, not posted): a save of one field of a task overwrites
+another account's change of another field.** Vikunja 2.8.0's web client saves a task with a JSON
+Patch of every writable field of its own copy of the task. `taskPatchBody` in
+`frontend/src/client/queries/taskMutations.ts` (lines 84 to 86 at v2.8.0) makes one `add`
+operation per field of `writableFields` (lines 47 to 64). So the save of a description puts back
+the due date, the done flag, the title and every other field as the browser read them, and a
+change that another account saved in the meantime is gone without a warning. The same steps by
+hand against Vikunja 2.8.0 in Docker, with two browsers, lost a new title to the other account's
+"Mark task done!". The closest issue is the open feature request go-vikunja/vikunja#3392
+(`If-Match` on task writes); none describes the client's patch of every field.
+
+**The explorations.** `hydo explore --seeds 1-8 --no-shrink --workers 1` ran each `hydo-users.yaml`
+with the features on, on hvx:
+
+- Vikunja (778 s): 3 of 8 schedules failed, none by a new check. Seed 5 (`disk=cut | run
+  A=walk.action#6+1000:cut`) lost the tasks that Vikunja had acknowledged, finding 1 of Milestone
+  273. Seed 7 had a lying disk and seed 8 disk errors, and Vikunja did not start again. The two
+  earlier explorations of this milestone, with the walkers before the last two corrections of
+  item 4, failed the reload check on labels in 2 of 8 and in 1 of 2 schedules.
+- web-shop (`users`, 614 s): every one of the 8 schedules failed `no_leak` on the planted bug,
+  the second browser seeing the first one's order or the other way round. The explorer drew no
+  fault for this manifest, whose fakes need `--protocol-faults`.
+
+### What did not change
+
+Nothing in `hydo/onboard/recorded.json` moved: no `browser:` image is in it. Images built from
+`browser.explore` get new walker bytes, so the walk fingerprints of the RESULTS.md pages of
+web-shop, Memos and Vikunja hold only for the images built before. An image of `browser.tests`
+keeps its bytes, and so do web-shop's builds `fixed` and `buggy`: their files have the sha256 of
+the builds before. The engines, the controller and the module did not change.
+
+### Tests
+
+In a copy of the tree on the bare-metal machine, with an index of its tracked files: `cargo fmt
+--all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings` were clean. These
+passed: `cargo test -p hydo-manifest -p hydo-build -p hydo-explore -p hydo-control`, `cargo test -p
+hydo --test it` (80 tests) and `cargo test -p hydo-agents --test it` (16 tests). `sh ci/vale.sh`
+found nothing. The copy has no `AGENTS.local.md`, so `public_content::` there checked the generic
+patterns; on this Mac, with the file, `cargo test -p hydo-agents --test it public_content::`
+passed. One earlier run of the
+explorer's tests beside six VMs failed `value_properties::a_broken_value_property_is_a_violation_with_one_signature`
+once and passed in the three runs after it. With `HYDO_BLESS=1` the explorer's `corpus-full.txt`
+and `identity-quick.txt`, the controller's `corpus-quick.txt`, the equivalence answers of
+hydo-manifest and hydo-build, and the CLI's `cli.jsonl` and `agents.jsonl` were recorded again.
+The corpora hold the four new manifests, the manifest and build answers also Milestone 390's
+`hydo-kanban.yaml`, and the CLI answers the new size of `hydo guide manifest`. The walk checks'
+own tests are `browser::tests` of hydo-manifest (the keys, the refusals, and `check.mjs` on events)
+and `walks::` of hydo-explore (the signatures).
+
+**What is left** is in open item 202.

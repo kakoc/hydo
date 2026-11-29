@@ -69,10 +69,26 @@ pub const KNOWN_EXPLORE: &[&str] = &[
     "sign_in",
     "signed_out",
     "drag",
+    "reload_check",
+    "zone",
+    "second",
 ];
 
 /// The keys of one `browser.explore.drag` entry (Milestone 390).
 pub const KNOWN_DRAG: &[&str] = &["items", "into"];
+
+/// The keys of `browser.explore.reload_check` as a mapping (Milestone 396).
+pub const KNOWN_RELOAD: &[&str] = &["share", "region", "ignore"];
+
+/// The keys of `browser.explore.zone` and `browser.explore.second.zone` (Milestone 396).
+pub const KNOWN_ZONE: &[&str] = &["timezone", "locale"];
+
+/// The keys of `browser.explore.second` (Milestone 396).
+pub const KNOWN_SECOND: &[&str] = &["setup", "sign_in", "zone", "share", "shares", "twin"];
+
+/// The share of a walk's actions after which `reload_check: true` loads the page again, in
+/// percent (Milestone 396).
+pub const RELOAD_SHARE: i64 = 25;
 
 /// The sign-in page's path when `browser.explore.signed_out` does not name it (Milestone 390): a
 /// regular expression, case-insensitive, over the page's path.
@@ -80,7 +96,7 @@ pub const SIGNED_OUT: &str = "(^|/)(login|log-in|signin|sign-in|sign_in)(/|$)";
 
 /// The keys of one `browser.explore.setup` step.
 pub const KNOWN_SETUP: &[&str] = &[
-    "open", "click", "role", "fill", "with", "press", "see", "wait",
+    "open", "click", "role", "fill", "type", "select", "with", "press", "see", "wait",
 ];
 
 /// Where the walker and its playwright-core are in the guest (and in the browser's root).
@@ -776,6 +792,45 @@ pub fn expand(m: &mut Value) -> R<()> {
             "cmd": check("tests"),
         }));
     }
+    // Milestone 396: the walk's own checks of its pages and accounts, after the other page checks
+    // (they judge the walker's records, which the other checks do not need)
+    if let Some(x) = &explore {
+        let has = |k: &str| x.cfg.get(k).is_some_and(|v| !v.is_null());
+        if has("reload_check") {
+            invs.push(json!({
+                "id": format!("{name}.reload_same"),
+                "msg": "after an action of the walk, a fresh load of the page shows what the walk's page shows, and the links to the objects the walk made",
+                "cmd": check("reload"),
+            }));
+        }
+        if let Some(sec) = x.cfg.get("second") {
+            // with a twin, the zones' check is the point of the second browser: first
+            if sec.get("twin").is_some() {
+                invs.push(json!({
+                    "id": format!("{name}.zones_agree"),
+                    "msg": "the dates and times that the same walk saved in two time zones name the same local times",
+                    "cmd": check("zones"),
+                }));
+            }
+            invs.push(json!({
+                "id": format!("{name}.no_leak"),
+                "msg": "no page or read of one account names an object that only the other account made and did not share",
+                "cmd": check("leak"),
+            }));
+            if sec.get("twin").is_none() {
+                invs.push(json!({
+                    "id": format!("{name}.changes_reach"),
+                    "msg": "a text that one account saved on an object both accounts see shows in the other account's browser after a fresh load",
+                    "cmd": check("reach"),
+                }));
+                invs.push(json!({
+                    "id": format!("{name}.no_lost_update"),
+                    "msg": "no write of one account stores, for a field, the value it read before the other account's acknowledged change of that field",
+                    "cmd": check("lost"),
+                }));
+            }
+        }
+    }
     // Milestone 334: the pages show what the server acknowledged. After the other page checks: it
     // makes the record folder in a recovery boot, where they find none and judge nothing
     if read_back.is_some() {
@@ -916,13 +971,17 @@ fn setup_steps(v: Option<&Value>, wh: &str) -> R<Vec<Value>> {
                     return Err(err(format!("{w}: a mapping such as {{open: /login}}")));
                 }
                 crate::validate::unknown(s, KNOWN_SETUP, &w)?;
-                let acts: Vec<&str> = ["open", "click", "fill", "press", "see", "wait"]
+                // Milestone 396: type, a fill key by key, for a search field that reads keys, and
+                // select, an option of a list chosen by its label
+                let acts: Vec<&str> = [
+                    "open", "click", "fill", "type", "select", "press", "see", "wait",
+                ]
                     .into_iter()
                     .filter(|k| get(s, k).is_some())
                     .collect();
                 if acts.len() != 1 {
                     return Err(err(format!(
-                        "{w}: one of open, click, fill (with with:), press, see or wait"
+                        "{w}: one of open, click, fill, type or select (with with:), press, see or wait"
                     )));
                 }
                 let mut one = Map::new();
@@ -935,8 +994,12 @@ fn setup_steps(v: Option<&Value>, wh: &str) -> R<Vec<Value>> {
                         return Err(err(format!("{w}.{k}: a string")));
                     }
                 }
-                if acts[0] == "fill" && !one.contains_key("with") {
-                    return Err(err(format!("{w}: fill needs with: <the value to type>")));
+                if ["fill", "type", "select"].contains(&acts[0]) && !one.contains_key("with") {
+                    return Err(err(format!(
+                        "{w}: {} needs with: <{}>",
+                        acts[0],
+                        if acts[0] == "select" { "the option's label" } else { "the value to type" }
+                    )));
                 }
                 setup.push(Value::Object(one));
             }
@@ -1178,6 +1241,16 @@ fn explore_cfg(e: &Value, m: &Value) -> R<Explore> {
             }
         }
     }
+    // Milestone 396: the reload check, the browsers' zones, and the second account
+    let reload = reload_cfg(get(e, "reload_check"))?;
+    let zone = match get(e, "zone") {
+        None => Value::Null,
+        Some(z) => zone_cfg(z, "browser.explore.zone")?,
+    };
+    let second = match get(e, "second") {
+        None => Value::Null,
+        Some(x) => second_cfg(x, &zone)?,
+    };
     let mut cfg = json!({
         "start": start,
         "server": server,
@@ -1201,11 +1274,169 @@ fn explore_cfg(e: &Value, m: &Value) -> R<Explore> {
     if !drag.is_empty() {
         cfg["drag"] = json!(drag);
     }
+    // Milestone 396: only when given, as above
+    if !reload.is_null() {
+        cfg["reload_check"] = reload;
+    }
+    if !zone.is_null() {
+        cfg["zone"] = zone;
+    }
+    if !second.is_null() {
+        cfg["second"] = second;
+    }
     Ok(Explore {
         cfg,
         steps,
         actions,
     })
+}
+
+/// `browser.explore.reload_check` (Milestone 396): `true` (a quarter of the actions, drawn),
+/// `all`, a share in percent (1 to 100), or a mapping {share:, region: <CSS selector of the region
+/// compared, default main>, ignore: [<CSS selectors left out>]}. Null when off.
+fn reload_cfg(v: Option<&Value>) -> R<Value> {
+    let wh = "browser.explore.reload_check";
+    let what = "true (after a quarter of the actions, drawn), all, a share of the actions in percent (1 to 100), or a mapping {share:, region: <CSS selector>, ignore: [<CSS selectors>]}";
+    let share = |x: &Value| -> R<i64> {
+        match x {
+            Value::Bool(true) => Ok(RELOAD_SHARE),
+            Value::String(s) if s == "all" => Ok(100),
+            Value::Number(_) => match x.as_i64() {
+                Some(n) if (1..=100).contains(&n) => Ok(n),
+                _ => Err(err(format!("{wh}: {what}"))),
+            },
+            _ => Err(err(format!("{wh}: {what}"))),
+        }
+    };
+    match v {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(Value::Null),
+        Some(Value::Object(_)) => {
+            let o = v.unwrap_or(&Value::Null);
+            crate::validate::unknown(o, KNOWN_RELOAD, wh)?;
+            let mut out = json!({"share": match get(o, "share") { None => RELOAD_SHARE, Some(x) => share(x)? }});
+            match get(o, "region") {
+                None => {}
+                Some(Value::String(s)) if !s.trim().is_empty() => out["region"] = json!(s),
+                Some(_) => return Err(err(format!("{wh}.region: a CSS selector of the part of the page that is compared, such as main or #content"))),
+            }
+            if get(o, "ignore").is_some() {
+                out["ignore"] = json!(strings(get(o, "ignore"), &format!("{wh}.ignore"), &[])?);
+            }
+            Ok(out)
+        }
+        Some(x) => Ok(json!({"share": share(x)?})),
+    }
+}
+
+/// A browser's time zone and locale (`browser.explore.zone`, `second.zone`, Milestone 396):
+/// {timezone: <an IANA name such as America/New_York>, locale: <a language tag such as de-DE>}.
+fn zone_cfg(v: &Value, wh: &str) -> R<Value> {
+    if !v.is_object() {
+        return Err(err(format!(
+            "{wh}: a mapping {{timezone: <an IANA time zone such as America/New_York>, locale: <a language tag such as en-US>}}"
+        )));
+    }
+    crate::validate::unknown(v, KNOWN_ZONE, wh)?;
+    let mut out = Map::new();
+    match get(v, "timezone") {
+        None => {}
+        Some(Value::String(s))
+            if s == "UTC"
+                || crate::pyre::fullmatch(r"[A-Za-z][A-Za-z_]*(/[A-Za-z0-9_+-]+){1,2}", s) =>
+        {
+            out.insert("timezone".into(), json!(s));
+        }
+        Some(_) => {
+            return Err(err(format!(
+                "{wh}.timezone: an IANA time zone such as America/New_York, Asia/Tokyo or UTC"
+            )))
+        }
+    };
+    match get(v, "locale") {
+        None => {}
+        Some(Value::String(s))
+            if crate::pyre::fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*", s) =>
+        {
+            out.insert("locale".into(), json!(s));
+        }
+        Some(_) => {
+            return Err(err(format!(
+                "{wh}.locale: a language tag such as en-US, de-DE or ja-JP"
+            )))
+        }
+    };
+    if out.is_empty() {
+        return Err(err(format!("{wh}: timezone:, locale: or both")));
+    }
+    Ok(Value::Object(out))
+}
+
+/// `browser.explore.second` (Milestone 396): a second account, whose walk runs beside the first
+/// one's in a browser of its own. `setup` makes its account or signs it in (it may be empty for an
+/// app without accounts), `sign_in` signs it in again, `zone` gives its browser a zone, `share`
+/// names the first account's steps that share an object with it, once, `shares` the writes that
+/// share (a regular expression over `<METHOD> <path>`), and `twin: true` makes the second browser
+/// repeat the first one's actions in its own zone.
+fn second_cfg(v: &Value, first_zone: &Value) -> R<Value> {
+    let wh = "browser.explore.second";
+    if !v.is_object() {
+        return Err(err(
+            "browser.explore.second: a mapping {setup: [<the second account's sign-up or sign-in steps>], sign_in: [...], zone: {...}, share: [...], twin: false}",
+        ));
+    }
+    crate::validate::unknown(v, KNOWN_SECOND, wh)?;
+    let Some(setup) = get(v, "setup") else {
+        return Err(err(
+            "browser.explore.second.setup: the steps that make the second account or sign it in, as browser.explore.setup's ([] for an app without accounts)",
+        ));
+    };
+    let mut out = json!({"setup": setup_steps(Some(setup), "browser.explore.second.setup")?});
+    let sign_in = setup_steps(get(v, "sign_in"), "browser.explore.second.sign_in")?;
+    if !sign_in.is_empty() {
+        out["sign_in"] = json!(sign_in);
+    }
+    let share = setup_steps(get(v, "share"), "browser.explore.second.share")?;
+    if !share.is_empty() {
+        out["share"] = json!(share);
+    }
+    match get(v, "shares") {
+        None => {}
+        Some(Value::String(s)) if regex::Regex::new(&format!("(?i){s}")).is_ok() => {
+            out["shares"] = json!(s)
+        }
+        Some(_) => {
+            return Err(err(
+                "browser.explore.second.shares: a regular expression over `<METHOD> <path>` of the writes that share an object with the second account, such as ^PUT /api/v1/projects/\\d+/users$",
+            ))
+        }
+    }
+    let zone = match get(v, "zone") {
+        None => Value::Null,
+        Some(z) => zone_cfg(z, "browser.explore.second.zone")?,
+    };
+    let twin = flag(get(v, "twin"), "browser.explore.second.twin", false)?;
+    if twin {
+        let tz = |z: &Value| {
+            z.get("timezone")
+                .map(str_of)
+                .unwrap_or_else(|| "UTC".into())
+        };
+        if zone.is_null() || tz(&zone) == tz(first_zone) {
+            return Err(err(
+                "browser.explore.second.twin: the twin repeats the first browser's actions in another time zone; give second.zone a timezone other than the first browser's (browser.explore.zone, default UTC)",
+            ));
+        }
+        if !share.is_empty() {
+            return Err(err(
+                "browser.explore.second.share: not with twin (the twin makes its own objects, and nothing is shared)",
+            ));
+        }
+        out["twin"] = json!(true);
+    }
+    if !zone.is_null() {
+        out["zone"] = zone;
+    }
+    Ok(out)
 }
 
 /// The playwright-core package a build needs for `browser.explore` (none otherwise): its version,
@@ -1380,6 +1611,149 @@ mod tests {
             test,
         ];
         assert_eq!(check_mjs("busy", 10_000, &gone).unwrap().0, 0);
+    }
+
+    /// Milestone 396: check.mjs judges the reload check from the walker's events.
+    #[test]
+    fn the_walks_reload_check() {
+        let t = "walk step 1";
+        let test = json!({"t": 20_000, "kind": "test", "test": t, "status": "passed", "expected": "passed", "ms": 10_500});
+        let reload = |lost: &[&str], gained: &[&str]| {
+            json!({"t": 1, "kind": "reload", "test": t, "step": 1, "k": 3, "user": "a", "url": "/",
+                   "what": "click button \"Add Coffee mug to cart\"", "lost": lost, "gained": gained,
+                   "nlost": lost.len(), "ngained": gained.len()})
+        };
+        let Some((rc, said)) = check_mjs("reload", 0, &[reload(&[], &[]), test.clone()]) else {
+            eprintln!("no node on this machine: check.mjs not run");
+            return;
+        };
+        assert_eq!(rc, 0, "{said}");
+        assert!(said.contains("each of the 1 actions"), "{said}");
+        // Milestone 396: an action after the other account's write is left out and counted
+        let skipped = json!({"t": 2, "kind": "reload", "test": t, "step": 1, "k": 4, "user": "b", "url": "/", "what": "wait 1 s", "skipped": true});
+        let (rc, said) =
+            check_mjs("reload", 0, &[reload(&[], &[]), skipped, test.clone()]).unwrap();
+        assert_eq!(rc, 0, "{said}");
+        assert!(said.contains("each of the 1 actions it checked"), "{said}");
+        assert!(
+            said.contains("1 left out, because the other account wrote after the page loaded"),
+            "{said}"
+        );
+        let (rc, said) = check_mjs(
+            "reload",
+            0,
+            &[
+                reload(
+                    &["Coffee mug $12.00 In cart"],
+                    &["Coffee mug $12.00 Add to cart"],
+                ),
+                test.clone(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(rc, 1, "{said}");
+        assert!(
+            said.starts_with(
+                "After the walk's action 1.3, the page / of the first account showed \"Coffee mug $12.00 In cart\""
+            ),
+            "{said}"
+        );
+        assert!(
+            said.contains(
+                "which a fresh load of it does not show (shown but not stored); the fresh load shows \"Coffee mug $12.00 Add to cart\""
+            ),
+            "{said}"
+        );
+    }
+
+    /// Milestone 396: check.mjs judges the checks of two accounts from the walker's events.
+    #[test]
+    fn the_walks_checks_of_two_accounts() {
+        let t = "walk step 1";
+        let test = json!({"t": 20_000, "kind": "test", "test": t, "status": "passed", "expected": "passed", "ms": 10_500});
+        if check_mjs("leak", 0, std::slice::from_ref(&test)).is_none() {
+            eprintln!("no node on this machine: check.mjs not run");
+            return;
+        }
+        let leak = |ok: bool| {
+            json!({"t": 2, "kind": "leak", "test": t, "step": 1, "k": "end", "user": "b", "ok": ok,
+                   "object": "orders/o1", "how": "its page /orders/o1, which shows text=Order o1 confirmed",
+                   "url": "/orders/o1", "owner": "a", "judged": 1})
+        };
+        assert_eq!(
+            check_mjs("leak", 0, &[leak(true), test.clone()]).unwrap().0,
+            0
+        );
+        let (rc, said) = check_mjs("leak", 0, &[leak(false), test.clone()]).unwrap();
+        assert_eq!(rc, 1, "{said}");
+        assert!(
+            said.starts_with(
+                "The second account saw orders/o1, which only the first account made and did not share: its page /orders/o1"
+            ),
+            "{said}"
+        );
+        let lost = json!({"t": 3, "kind": "lost", "test": t, "step": 2, "k": 0, "user": "a", "other": "b",
+                          "ok": false, "object": "tasks/1", "write": "PATCH /api/v2/tasks/1",
+                          "their": "PATCH /api/v2/tasks/1", "theirK": 2, "field": "due_date",
+                          "lost": "2026-11-29T08:00:00.000Z", "written": "2026-11-29T09:00:00Z",
+                          "stored": "2026-11-29T09:00:00Z"});
+        let (rc, said) = check_mjs("lost", 0, &[lost, test.clone()]).unwrap();
+        assert_eq!(rc, 1, "{said}");
+        assert!(
+            said.contains(
+                "The change of due_date of tasks/1 to \"2026-11-29T08:00:00.000Z\" by the second account is lost: the first account wrote back \"2026-11-29T09:00:00Z\""
+            ),
+            "{said}"
+        );
+        assert!(
+            said.contains("the server answers \"2026-11-29T09:00:00Z\" to the second account now"),
+            "{said}"
+        );
+        let reach = json!({"t": 4, "kind": "reach", "test": t, "step": 1, "k": 4, "user": "a", "other": "b",
+                           "ok": true, "value": "Hello from hydo", "object": "tasks/2", "url": "/tasks/2",
+                           "write": "PATCH /api/v2/tasks/2"});
+        assert_eq!(check_mjs("reach", 0, &[reach, test.clone()]).unwrap().0, 0);
+    }
+
+    /// Milestone 396: check.mjs judges the check of two zones from the walker's events.
+    #[test]
+    fn the_walks_check_of_two_zones() {
+        let t = "walk step 1";
+        let test = json!({"t": 20_000, "kind": "test", "test": t, "status": "passed", "expected": "passed", "ms": 10_500});
+        if check_mjs("zones", 0, std::slice::from_ref(&test)).is_none() {
+            eprintln!("no node on this machine: check.mjs not run");
+            return;
+        }
+        let zone = |a: &str, b: &str| {
+            json!({"t": 5, "kind": "zones", "test": t, "step": 1, "k": 7, "ok": a == b, "field": "deliver_on",
+                   "write": "POST /api/orders",
+                   "a": {"zone": "America/New_York", "value": "2099-12-31T00:00:00.000Z", "local": a},
+                   "b": {"zone": "Asia/Tokyo", "value": "2099-12-31T00:00:00.000Z", "local": b}})
+        };
+        let skipped = json!({"t": 6, "kind": "zones", "test": t, "step": 1, "k": 8, "ok": true, "skipped": true, "field": "due_date"});
+        let (rc, said) = check_mjs(
+            "zones",
+            0,
+            &[
+                zone("2099-12-31 00:00", "2099-12-31 00:00"),
+                skipped.clone(),
+                test.clone(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(rc, 0, "{said}");
+        assert!(said.contains("1 fields compared, 1 left out"), "{said}");
+        let (rc, said) = check_mjs(
+            "zones",
+            0,
+            &[zone("2099-12-30 19:00", "2099-12-31 09:00"), skipped, test],
+        )
+        .unwrap();
+        assert_eq!(rc, 1, "{said}");
+        assert!(
+            said.contains("deliver_on of POST /api/orders names 2099-12-30 19:00 in America/New_York and 2099-12-31 09:00 in Asia/Tokyo"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -1732,6 +2106,157 @@ mod tests {
         let (rc, said) = answers_mjs(&[]).unwrap();
         assert_eq!(rc, 0);
         assert!(said.starts_with("no answer came after"), "{said}");
+    }
+
+    /// The walker's configuration and the invariants' ids of a walk with these keys of
+    /// `explore:` (Milestone 396).
+    fn walk_396(x: Value) -> R<(Value, Vec<String>)> {
+        let mut m = json!({"name": "web", "network": "bridge",
+            "browser": {"explore": {"start": "http://localhost:3000/"}}});
+        for (k, v) in x.as_object().unwrap() {
+            m["browser"]["explore"][k] = v.clone();
+        }
+        expand(&mut m)?;
+        let cfg = serde_json::from_str(m["services"][0]["env"]["HYDO_WEB_WALK"].as_str().unwrap())
+            .unwrap();
+        let ids = m["invariants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect();
+        Ok((cfg, ids))
+    }
+
+    fn refused_396(cases: &[(Value, &str)]) {
+        for (bad, says) in cases {
+            let e = walk_396(bad.clone()).unwrap_err().to_string();
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+    }
+
+    /// Milestone 396: `reload_check` reaches the walker's configuration only when given, and adds
+    /// its check after the other page checks; a manifest without it keeps its invariants.
+    #[test]
+    fn explore_takes_a_reload_check() {
+        let (plain, plain_ids) = walk_396(json!({})).unwrap();
+        assert!(plain.get("reload_check").is_none());
+        assert!(!plain_ids.iter().any(|i| i.ends_with("reload_same")));
+        for (v, share) in [
+            (json!(true), 25),
+            (json!("all"), 100),
+            (json!(40), 40),
+            (json!({"share": "all", "region": "#app"}), 100),
+        ] {
+            let (cfg, ids) = walk_396(json!({ "reload_check": v })).unwrap();
+            assert_eq!(cfg["reload_check"]["share"], share, "{v}");
+            assert_eq!(ids.last().unwrap(), "browser.reload_same");
+        }
+        assert!(walk_396(json!({"reload_check": false}))
+            .unwrap()
+            .0
+            .get("reload_check")
+            .is_none());
+        refused_396(&[
+            (json!({"reload_check": 0}), "browser.explore.reload_check"),
+            (
+                json!({"reload_check": "some"}),
+                "browser.explore.reload_check",
+            ),
+            (json!({"reload_check": {"every": 2}}), "every"),
+        ]);
+    }
+
+    /// Milestone 396: `second` reaches the walker's configuration only when given, with its three
+    /// checks after the other page checks.
+    #[test]
+    fn explore_takes_a_second_account() {
+        let (plain, plain_ids) = walk_396(json!({})).unwrap();
+        assert!(plain.get("second").is_none());
+        let new = ["no_leak", "changes_reach", "no_lost_update"];
+        assert!(!plain_ids.iter().any(|i| new.iter().any(|n| i.ends_with(n))));
+        let (cfg, ids) = walk_396(json!({
+            "second": {
+                "setup": [{"open": "/register"}, {"fill": "Username", "with": "b"}],
+                "sign_in": [{"open": "/login"}],
+                "share": [{"type": "Search", "with": "b"}, {"select": "Permission", "with": "Write"}],
+            },
+        }))
+        .unwrap();
+        assert_eq!(
+            cfg["second"]["setup"][1],
+            json!({"fill": "Username", "with": "b"})
+        );
+        assert_eq!(
+            cfg["second"]["share"][1],
+            json!({"select": "Permission", "with": "Write"})
+        );
+        assert_eq!(
+            ids[ids.len() - 3..],
+            [
+                "browser.no_leak",
+                "browser.changes_reach",
+                "browser.no_lost_update"
+            ]
+        );
+        refused_396(&[
+            (json!({"second": {}}), "browser.explore.second.setup"),
+            (
+                json!({"second": {"setup": [], "shares": "(x"}}),
+                "regular expression",
+            ),
+            (json!({"second": {"setup": [], "users": 2}}), "users"),
+            (
+                json!({"second": {"setup": [{"type": "Search"}]}}),
+                "type needs with:",
+            ),
+            (
+                json!({"second": {"setup": [{"select": "Permission"}]}}),
+                "the option's label",
+            ),
+        ]);
+    }
+
+    /// Milestone 396: `zone` and `second.zone` reach the walker's configuration only when given,
+    /// and `second.twin` replaces the checks of the shared objects by the zones' check.
+    #[test]
+    fn explore_takes_zones_and_a_twin() {
+        let (plain, _) = walk_396(json!({})).unwrap();
+        assert!(plain.get("zone").is_none());
+        let (cfg, _) = walk_396(json!({
+            "zone": {"timezone": "America/New_York", "locale": "en-US"},
+            "second": {"setup": [], "zone": {"timezone": "Asia/Tokyo"}},
+        }))
+        .unwrap();
+        assert_eq!(cfg["zone"]["timezone"], "America/New_York");
+        assert_eq!(cfg["second"]["zone"], json!({"timezone": "Asia/Tokyo"}));
+        assert!(cfg["second"].get("twin").is_none());
+        let (cfg, ids) = walk_396(json!({
+            "second": {"setup": [], "zone": {"timezone": "Asia/Tokyo", "locale": "ja-JP"}, "twin": true},
+        }))
+        .unwrap();
+        assert_eq!(cfg["second"]["twin"], true);
+        assert_eq!(
+            ids[ids.len() - 2..],
+            ["browser.zones_agree", "browser.no_leak"]
+        );
+        refused_396(&[
+            (json!({"zone": {"timezone": "New York"}}), "IANA"),
+            (json!({"zone": {"locale": "en_US"}}), "language tag"),
+            (json!({"zone": {}}), "timezone:, locale: or both"),
+            (
+                json!({"second": {"setup": [], "twin": true}}),
+                "another time zone",
+            ),
+            (
+                json!({"zone": {"timezone": "Asia/Tokyo"}, "second": {"setup": [], "twin": true, "zone": {"timezone": "Asia/Tokyo"}}}),
+                "another time zone",
+            ),
+            (
+                json!({"second": {"setup": [], "twin": true, "zone": {"timezone": "Asia/Tokyo"}, "share": [{"click": "x"}]}}),
+                "not with twin",
+            ),
+        ]);
     }
 
     #[test]

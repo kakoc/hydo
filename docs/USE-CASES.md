@@ -150,6 +150,9 @@ Ideas that would answer more:
 | Does the page show an error when the server refuses a write in the middle of what the user does? | A reaction to the walk's own records kills, pauses or cuts the power at the k-th action of a step (`A=walk.action#<k>@<step>`) or right after an acknowledged write (`A=walk.write_acked`). `hydo explore` draws one for 40 % of a walking image's schedules. | partly built; `vikunja` (M390); no network fault inside a step |
 | Does the page still show what the server said it saved? | `browser.read_back` opens the pages at the end of the run and after a power cut, and looks for every object whose id the server returned in an acknowledged write. | built; `vikunja`, `web-shop` (M334); both on KVM (M341); open item 168 |
 | Is a saved object still saved after a crash? | A rule over the database, with power cuts of the whole guest. | built; `vikunja` finding 1 (M273), `gitea` finding 2, a repository's branch (M389) |
+| Does the page keep a value that the server did not store, or miss one that it stored? | `explore.reload_check` loads the page again in a second page after a drawn share of the walk's actions, and compares the texts and the links to the walk's objects (`<browser>.reload_same`). | partly built; `web-shop`, `vikunja` (M396); open item 202 |
+| Can one user see or overwrite another user's data? | `explore.second` walks a second account beside the first, its actions interleaved by the seed, with a share of an object between them. Three checks: no leak of a private object, a saved change reaches the other account after a reload, and no lost update of a field. | partly built; `web-shop`, `vikunja` (M396); open item 202 |
+| Does a date that a user in one time zone saves mean the same day for the server? | `explore.zone` gives each browser a time zone and a locale, and `second.twin` repeats the walk in a second zone; `<browser>.zones_agree` compares the dates both saved as local times. | partly built; `web-shop`, `vikunja` (M396); open item 202 |
 | Did a page change visually? | `browser.screens: compare` compares each page with a recorded screenshot. | partly built; M254; the Mac engine ran no comparison (open item 145) |
 | Does the frontend behave when a payment API fails? | Fakes, emulators, and `hydo explore --protocol-cover`. | built; `web-shop`, `openapi-payouts` (M257) |
 | Do the open pages survive a deploy of the backend? | The backend's next version is a version of its image service. `U=<svc>@<at>~<ms>:<version>` switches it while the walk's pages are open, so the old frontend talks to the new API. The page invariants and `browser.read_back` judge it. `hydo explore --upgrades` draws such switches for a manifest with `browser:`. | partly built; `vikunja/upgrade` (M392); open item 199 |
@@ -162,9 +165,9 @@ Ideas that would answer more:
 - [A walk that follows the page](#a-walk-that-follows-the-page);
 - [Faults inside a step](#faults-inside-a-step);
 - [Stateful emulators](#stateful-emulators);
-- [A reload check for web pages](#a-reload-check-for-web-pages);
-- [Two browsers in one run](#two-browsers-in-one-run);
-- [A browser's own time zone](#a-browsers-own-time-zone); and
+- [A reload check for web pages](#a-reload-check-for-web-pages), partly built since M396;
+- [Two browsers in one run](#two-browsers-in-one-run), partly built since M396;
+- [A browser's own time zone](#a-browsers-own-time-zone), partly built since M396; and
 - [Fast typing and a refused write in a walk](#fast-typing-and-a-refused-write-in-a-walk).
 
 ### A library author in Rust
@@ -530,7 +533,9 @@ that a milestone builds moves into the tables of this page with its new status.
   another order are pages that keep an old state until a reload. They are 6 of 343 random bugs
   and 15 targeted ones. The check needs no fault, and the two ideas below need its comparison.
 - **What it needs.** A reload step and a comparison of the objects on a page, in the walker of
-  `browser.explore`, as `browser.read_back` reads the pages.
+  `browser.explore`, as `browser.read_back` reads the pages. Since Milestone 396
+  `explore.reload_check` does this with a fresh page of the same account. Left: a comparison with
+  the server's own answers, and a reload of the walk's own page (open item 202).
 - **Where it came from.** Milestone 391 (`docs/design/web-bug-benchmark.md`).
 
 ### Two browsers in one run
@@ -543,7 +548,9 @@ that a milestone builds moves into the tables of this page with its new status.
   that do not reach another session.
 - **What it needs.** A second browser context with its own sign-in, the ids that
   `browser.read_back` already collects, and a replay of one account's requests with the other's
-  session.
+  session. Since Milestone 396 `explore.second` runs a second account with its three checks.
+  Left: two tabs of one account, live updates without a reload, and a replay of one account's
+  write requests with the other's session (open item 202).
 - **Where it came from.** Milestone 391 (`docs/design/web-bug-benchmark.md`).
 
 ### A browser's own time zone
@@ -553,7 +560,9 @@ that a milestone builds moves into the tables of this page with its new status.
 - **Why it matters.** Time-zone and daylight-saving bugs were 7 of 343 random bugs and 27
   targeted ones. Most of them are in scheduling and signing apps.
 - **What it needs.** Playwright's `timezoneId` and `locale` per context, the clock steps to a
-  time of Milestone 225, and a comparison as in `hydo compare-versions`.
+  time of Milestone 225, and a comparison as in `hydo compare-versions`. Since Milestone 396
+  `explore.zone` and `second.twin` do this inside one run. Left: a daylight-saving change aimed
+  by a clock step, and the guest's own zone (open item 202).
 - **Where it came from.** Milestone 391 (`docs/design/web-bug-benchmark.md`).
 
 ### Fast typing and a refused write in a walk

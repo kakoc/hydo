@@ -387,6 +387,50 @@ What the runs show:
   report line `hydo-explore-versions: vikunja=2.8.0`. The task that it lost is finding 1: the
   commit was not on the disk yet.
 
+## Milestone 396: two accounts, a reload check, and two time zones
+
+`hydo-users.yaml` registers a second account, `hydo2`, and the first account shares its Inbox
+with it, with write access, after it added three tasks there. Both walks then run in one schedule,
+their actions interleaved by the walk's seed, on the shared list, and a second page loads the
+page again after a quarter of the actions (`hydo guide web-apps`, "Load the page again, walk with
+two accounts, and walk in two time zones"). `hydo-zones.yaml` walks in New York, with a twin
+account in Tokyo that repeats each action.
+
+The runs on hvx with this branch's programs (each twice, one fingerprint):
+
+| manifest | schedule | verdict | fingerprint |
+|---|---|---|---|
+| `hydo-users.yaml` | `disk=none \| run I=45` | VIOLATION `browser.no_lost_update`: the second account's change of task 1's due date is lost (finding 3 below); every other invariant held | `3de82316a776b523` |
+| `hydo-zones.yaml` | `disk=none \| run I=63` | OK; `zones_agree` compared no field and left out 9 (empty dates and the run's time stamps) | `a719cc1b5f5eef1c` |
+
+The reload check of `hydo-users.yaml` leaves out a task that was just marked done: Vikunja's list
+keeps it, with its Undo, until the page loads again, and a fresh load shows only open tasks.
+
+A blind exploration of `hydo-users.yaml`, seeds 1 to 8 without shrinks, failed 3 schedules, none
+by a new check: a power cut lost acknowledged tasks (finding 1), and a lying disk and disk errors
+kept Vikunja from starting again.
+
+### Finding 3 (new candidate): a save of one field of a task overwrites another account's change of another field
+
+Vikunja's web client saves a task with a JSON Patch that writes every writable field of its own
+copy of the task, not only the field that changed. `taskPatchBody` in
+`frontend/src/client/queries/taskMutations.ts` (lines 84 to 86 at v2.8.0) turns each field of
+`writableFields` (lines 47 to 64: title, description, done, due date, priority, favorite, bucket,
+project and more) into an `add` operation, and the server applies each one. So when two people
+have one task open, the later save of any field puts back the older copy of every other field:
+
+1. The second account sets the task's due date one hour earlier (`PATCH /api/v2/tasks/1`, the
+   due date `2026-11-28T08:00:00.000Z`).
+2. The first account, whose task page was loaded before, saves the task's description. Its patch
+   carries the due date `2026-11-28T09:00:00Z` that it had read.
+3. The server keeps 09:00, and the second account's change is gone without a warning.
+
+A local run against Vikunja 2.8.0 in Docker, with two Playwright browsers and the same steps by
+hand, showed it for the title too: one account's new title was overwritten by the other's
+"Mark task done!". The open feature request go-vikunja/vikunja#3392 asks for `If-Match` on task
+writes, which would refuse the stale write; no issue describes the client's patch of every
+field. Nothing was posted.
+
 ## What held
 
 - Apart from the power cuts of finding 1, every object that Vikunja answered as saved was in its

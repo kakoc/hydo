@@ -291,6 +291,19 @@ fn a_violation_signature_has_no_generated_ids() {
             "VIOLATION [web.acked_shown] The page / does not show the task 4 that the server acknowledged; 2 of 5 acknowledged objects are not shown.",
             "VIOLATION [web.acked_shown] The page / does not show the task # that the server acknowledged; # of # acknowledged objects are not shown.",
         ),
+        // Milestone 396: the walk's checks of its pages and accounts name pages and objects
+        (
+            "VIOLATION [web.reload_same] After the walk's action 0.1, the page /memos/qjGcd4lJvd of the second account showed \"beta\"",
+            "VIOLATION [web.reload_same] After the walk's action #.#, the page /memos/<id> of the second account showed \"beta\"",
+        ),
+        (
+            "VIOLATION [web.no_leak] The second account saw orders/o12, which only the first account made",
+            "VIOLATION [web.no_leak] The second account saw orders/o#, which only the first account made",
+        ),
+        (
+            "VIOLATION [web.zones_agree] deliver_on of POST /api/orders names 2099-12-30 19:00 in America/New_York",
+            "VIOLATION [web.zones_agree] deliver_on of POST /api/orders names #-#-# #:# in America/New_York",
+        ),
     ] {
         assert_eq!(sig_key(v), want, "{v}");
     }

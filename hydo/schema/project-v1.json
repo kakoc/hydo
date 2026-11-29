@@ -3993,6 +3993,39 @@
           "items": {
             "$ref": "#/$defs/BrowserDrag"
           }
+        },
+        "reload_check": {
+          "description": "Milestone 396: the check <name>.reload_same. After an action, a second page of the same\naccount loads the page again, and the texts of the two pages' main regions and their links\nto the objects the walk made must be the same. true checks after a quarter of the actions,\ndrawn from the walk's seed; all after every action; a number is the share in percent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BrowserReloadCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "zone": {
+          "description": "Milestone 396: the time zone and the locale of the walk's browser (default UTC and\nen-US).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BrowserZone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "second": {
+          "description": "Milestone 396: a second account, whose walk runs beside the first one's in a browser of\nits own, its actions interleaved with the first one's by the walk's seed. It adds the checks\n<name>.no_leak, <name>.changes_reach and <name>.no_lost_update; with twin, the second\nbrowser repeats the first one's actions in its own zone, and <name>.zones_agree replaces\nthe last two.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BrowserSecond"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -4048,8 +4081,30 @@
             }
           ]
         },
+        "type": {
+          "description": "Milestone 396: type into the field of this label or placeholder key by key, for a search\nfield that answers keys and not a fill.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "select": {
+          "description": "Milestone 396: choose, in the list of this label, the option whose label is `with`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "with": {
-          "description": "What fill types.",
+          "description": "What fill or type types, or the option that select chooses.",
           "anyOf": [
             {
               "$ref": "#/$defs/Scalar"
@@ -4109,6 +4164,158 @@
       "required": [
         "items",
         "into"
+      ]
+    },
+    "BrowserReloadCheck": {
+      "description": "`browser.explore.reload_check` (Milestone 396): true, false, all, a share in percent, or a\nmapping.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "$ref": "#/$defs/Text"
+        },
+        {
+          "$ref": "#/$defs/BrowserReloadSpec"
+        }
+      ]
+    },
+    "BrowserReloadSpec": {
+      "description": "The mapping of `browser.explore.reload_check`.",
+      "type": "object",
+      "properties": {
+        "share": {
+          "description": "The share of the actions after which the page is loaded again, in percent, or all\n(default 25).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "region": {
+          "description": "A CSS selector of the part of the page that is compared (default the page's main, else\nits body).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ignore": {
+          "description": "CSS selectors of parts that the comparison leaves out, besides overlays, toasts, busy\nelements and form fields.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Text"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "BrowserZone": {
+      "description": "A browser's time zone and locale (Milestone 396), which Playwright sets for its context.",
+      "type": "object",
+      "properties": {
+        "timezone": {
+          "description": "An IANA time zone, such as America/New_York (default UTC).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locale": {
+          "description": "A language tag, such as de-DE (default en-US).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "BrowserSecond": {
+      "description": "`browser.explore.second` (Milestone 396): the second account.",
+      "type": "object",
+      "properties": {
+        "setup": {
+          "description": "The steps that make the second account or sign it in, as `setup`'s; they run in the\nfirst step, after the first account's setup. [] for an app without accounts.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BrowserSetupStep"
+          }
+        },
+        "sign_in": {
+          "description": "Steps that sign the second account in again, as `sign_in`'s.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/BrowserSetupStep"
+          }
+        },
+        "zone": {
+          "description": "The time zone and the locale of the second account's browser.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BrowserZone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "share": {
+          "description": "The first account's steps that share an object with the second account, once, after both\nmade their accounts.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/BrowserSetupStep"
+          }
+        },
+        "shares": {
+          "description": "A regular expression over `<METHOD> <path>` of the writes that share the object of their\npath with the second account (default a PUT, POST or PATCH whose path ends in share,\nusers, members, teams, collaborators, permissions or invites). An object made inside a\nshared one is shared too.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "twin": {
+          "description": "The second browser repeats each action of the first one in its own zone, and the check\n<name>.zones_agree compares the dates and times both saved (default false).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "setup"
       ]
     },
     "BrowserWatch": {

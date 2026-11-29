@@ -8,6 +8,9 @@ export const BUGGY = import.meta.env.VITE_VARIANT === 'buggy';
 // Milestone 393: VITE_SEARCH=1 adds a search box to the product list (App.jsx); the builds
 // without it leave it out entirely.
 export const SEARCH = import.meta.env.VITE_SEARCH === '1';
+// Milestone 396: the variants of the walk's two browsers and its reload check (users.jsx)
+export const USERS = import.meta.env.VITE_VARIANT === 'users' || import.meta.env.VITE_VARIANT === 'users-fixed';
+export const PLANTED = import.meta.env.VITE_VARIANT === 'users';
 const TIMEOUT_MS = 3000;
 
 export class HttpError extends Error {
@@ -33,7 +36,7 @@ async function once(path, init) {
   }
 }
 
-async function call(path, init = {}) {
+export async function call(path, init = {}) {
   try {
     return await once(path, init);
   } catch (e) {
@@ -42,7 +45,7 @@ async function call(path, init = {}) {
   }
 }
 
-function post(body, headers = {}) {
+export function post(body, headers = {}) {
   return {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
