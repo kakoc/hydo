@@ -333,6 +333,9 @@ fn scenario(name: &str, args: &[&str]) {
     if name == SHRINK_STOP_SCENARIO {
         return shrink_stop_scenario();
     }
+    if name == WITHOUT_SCENARIO {
+        return without_scenario();
+    }
     let dir = scratch(name);
     let out = dir.join("out");
     let mut cmd = match std::env::var("HYDO_FAKE_EXPLORER") {
@@ -707,6 +710,9 @@ const SCENARIOS: &[(&str, &[&str])] = &[
     (SHRINK_LATER_SCENARIO, &[]),
     // no golden: shrink_stop_scenario() stops an exploration after its first report
     (SHRINK_STOP_SCENARIO, &[]),
+    // no golden: without_scenario() compares `--without corrupt` with the manifest's copy
+    // without `corrupt` (Milestone 400)
+    (WITHOUT_SCENARIO, &[]),
 ];
 
 const GUARD_SCENARIO: &str = "guard_shrinks_keep_the_cause";
@@ -833,6 +839,72 @@ const REPEATS_SCENARIO: &str = "repeats_take_the_earlier_result";
 const RESTART_SCENARIO: &str = "restart_errors_are_shrunk";
 const SHRINK_LATER_SCENARIO: &str = "shrink_later_equals_shrinking_as_it_goes";
 const SHRINK_STOP_SCENARIO: &str = "a_stopped_exploration_keeps_its_report";
+const WITHOUT_SCENARIO: &str = "without_equals_the_manifest_copy";
+
+/// Milestone 400: the VictoriaMetrics example kept `explore-nocorrupt.yaml`, its manifest with
+/// `corrupt` left out of `faults:`, for explorations without corrupted files (open item 158).
+/// `hydo explore --without corrupt` on the manifest itself gives that copy's exploration, run for
+/// run, shrink for shrink, file for file; only the command line differs.
+fn without_scenario() {
+    let dir = scratch(WITHOUT_SCENARIO);
+    let vm = "hydo/onboard/examples/victoriametrics/hydo";
+    let explore = |name: &str, manifest: &str, extra: &[&str]| -> PathBuf {
+        let out = dir.join(name);
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hydo-explore"));
+        c.args([
+            "--seeds",
+            "1-40",
+            "--strategy",
+            "process",
+            "--storage-faults",
+            "--manifest",
+            &format!("{vm}/{manifest}"),
+        ])
+        .args(extra)
+        .args(IMAGE)
+        .args(["--workers", "3", "--out"])
+        .arg(&out);
+        run(&mut c, &dir, &out);
+        out
+    };
+    let with = explore("without", "hydo.yaml", &["--without", "corrupt"]);
+    let copy = explore("copy", "explore-nocorrupt.yaml", &[]);
+    let plain = explore("plain", "hydo.yaml", &[]);
+    let argv = regex::Regex::new(r#"\s*"--without",\s*"corrupt","#).unwrap();
+    for f in ["exploration.json", "events.jsonl", "report.md"] {
+        let clean = |out: &Path| {
+            let t = std::fs::read_to_string(out.join(f)).unwrap();
+            let t = argv.replace_all(&t, "").into_owned();
+            norm(
+                &t.replace(&out.display().to_string(), "<out>")
+                    .replace("explore-nocorrupt.yaml", "hydo.yaml"),
+            )
+        };
+        let (a, b) = (clean(&with), clean(&copy));
+        if a != b {
+            let (la, lb): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
+            let i = la
+                .iter()
+                .zip(&lb)
+                .position(|(x, y)| x != y)
+                .unwrap_or(la.len().min(lb.len()));
+            panic!(
+                "{f}: --without corrupt differs from the copy at line {}:\n  without: {}\n  copy:    {}",
+                i + 1,
+                la.get(i).unwrap_or(&"<end>"),
+                lb.get(i).unwrap_or(&"<end>")
+            );
+        }
+    }
+    // not vacuous: the manifest itself draws corrupted files with --storage-faults
+    let ev = |out: &Path| std::fs::read_to_string(out.join("events.jsonl")).unwrap();
+    assert!(!ev(&with).contains(" G="), "a G= with --without corrupt");
+    assert!(ev(&plain).contains(" G="), "the manifest drew no G=");
+    // the exploration's fault space names what it left out
+    let fs = std::fs::read_to_string(with.join("fault-space.json")).unwrap();
+    assert!(fs.contains(r#""without": ["corrupt"]"#), "{fs}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
 /// Milestone 339: an error of the system is shrunk like a violation, by its signature. On the
 /// RAUC example's manifest the scripted engine ends a run whose service was killed for 3 steps

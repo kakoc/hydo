@@ -495,7 +495,7 @@ fn setup(a: Args, env: &Env) -> Cx {
             cx.build.join(&a.image)
         };
         // Milestone 238: the version names as the image was built (its parameter values)
-        let sp = if a.manifest.is_none() {
+        let mut sp = if a.manifest.is_none() {
             let params = hydo_engine::image::embedded_file(&img, "etc/hydo/params")
                 .map(|t| hydo_manifest::parse_params_file(&t))
                 .unwrap_or_default();
@@ -503,6 +503,10 @@ fn setup(a: Args, env: &Env) -> Cx {
         } else {
             sp
         };
+        // Milestone 400: the kinds `--without` leaves out, refused when faults: has none of them
+        if let Err(lines) = sp.leave_out(&a.without) {
+            die(&lines.join("\n"));
+        }
         if cx.env.config.pool.scripted_engine.is_none() {
             agent_space(&img, a.schedule.as_deref());
         }
@@ -521,6 +525,9 @@ fn setup(a: Args, env: &Env) -> Cx {
             }
         );
         sp.apply(&mut cx.ex);
+    }
+    if !a.without.is_empty() && cx.ex.space.is_none() {
+        die("hydo explore: --without: the exploration has no project's fault space (no manifest), so there is no faults: list to leave a kind out of");
     }
     let m = cx.ex.space.as_ref().map(|s| s.m.clone());
     let guest = m
