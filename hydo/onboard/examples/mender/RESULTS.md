@@ -463,3 +463,25 @@ added disks, and `G=` and `L=` do not reach an added disk.
 | `hydo.yaml` | the same device with its eMMC as a file on the data disk (hvx) |
 | `device/` | the device's scripts: `lib.sh` (the eMMC, U-Boot, the boot, Mender's database, the operator's model), `boot.sh`, `agent.sh`, `client.sh`, `check.sh` |
 | `regressions/` | the minimal schedules of findings 1 and 2 |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Mender in standalone mode (M272, tentative number).** Mender 5.2.0's `mender-update` updates a
+device in `hydo/onboard/examples/mender` (RESULTS.md). The device has A/B root partitions,
+U-Boot's redundant environment and Mender's data partition on one eMMC, and an emulation of
+Mender's U-Boot integration. The operator runs 8 standalone deployments with real reboots. Every
+Mender command runs in a chroot on the booted slot. The Mac engine ran it with the eMMC as an
+added disk, and hvx with the eMMC in a file (`hydo.yaml`, M276). Two new candidates were
+found. Neither is reported upstream or posted:
+- Mender syncs an Artifact's state scripts before the scripts' `version` file leaves a C++ stream
+  buffer. After a power cut between an install and the next writeback, the file is empty. Then the
+  healthy update can be neither committed nor rolled back, and Mender names its artifact
+  `<name>_INCONSISTENT` (`disk=cut | run C=4`). Artifacts without state scripts pass.
+- After a power cut or a kill inside `mender-update commit`, the next commit rolls the update
+  back, prints `Rolled back.` and exits 0. When U-Boot had already made the update permanent, the
+  rollback undoes it (`disk=cut | run A=mender.commit_started@3+7:cut` on the Mac; on hvx a cut
+  69 to 87 ms after the event).
+
+mender-artifact 4.4.2 writes an Artifact's state scripts in a random order; the build sorts them.

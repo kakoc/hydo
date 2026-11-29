@@ -387,3 +387,26 @@ batch.
 | 3. Exploration A (Mac) and the `cf=` sweeps (hvx), at the same time | 40 minutes |
 | 4. Judging finding 1: the code, 30 directed runs on hvx, exploration B | 60 minutes |
 | 5. The duplicate searches and the write-up | 60 minutes |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Restate's durable execution (M303, tentative number).** Restate v1.8.1-hotfix.2 runs as one
+server from its image in `hydo/onboard/examples/restate` (RESULTS.md), imported with `hydo compose`,
+with its data on a file system of its own. The deployment is the example's own service on
+Restate's Rust SDK 0.13.0, one static musl program. Each journaled step appends a synced line to an
+effects file, so the rules see a step that runs again. A messages check and four rules judge
+calls and sends with idempotency keys, delayed sends, durable sleeps, adds to virtual objects,
+awakeables, and workflow promises. They held under kills, pauses, network faults, and power cuts at
+steps, at events, and at 49 disk flushes on hvx. One new candidate, found blind on the Mac engine,
+confirmed on hvx, and reproduced with Docker (`native/`, a shim that sets the server's wall clock
+back), not posted yet:
+- After a backward clock step, a restart of the server holds accepted invocations until the wall
+  clock reaches their creation time. The vqueue scheduler starts an inbox entry only when its
+  `run_at` is not later than the wall clock, and a failover keeps the creation time as `run_at`.
+  A one-way send then waits the step's size: `disk=none dseed=d584008bda670834 | run P=svc@28+2
+  T=30:-300 W=726d723b,p1,q4,r600 L=restate@30+1`. Without `T=`, or without the restart, it passes.
+
+Durable timers that follow the wall clock are documented. The explorer reads an image's manifest
+with its parameter values now, so a `guest:` key can name a parameter.

@@ -368,3 +368,30 @@ so the explorations ran two workers.
 | 3. Explorations and directed runs | 3 hours 30 minutes, with e5's shrinks 40 minutes of it |
 | 4. Judging: the damaged files, the replicas rule, the configurations | inside phase 3 |
 | 5. The duplicate searches and the write-up | 1 hour |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**SeaweedFS (M364, tentative number).** SeaweedFS 4.55 runs in one hvx guest of 2,048 MiB in
+`hydo/onboard/examples/seaweedfs` (RESULTS.md). It ran on hydo 0.6.0, the released version,
+after an import with `hydo compose`. Three masters with Raft, three volume servers with the
+replication `001`, one filer on leveldb2, and the S3 gateway run. Each server's data is on a
+file system of its own. The filer's path rule `fsync` is on for `/buckets/` (the build parameter
+`fsync`). A Go client writes through S3 and through the filer's HTTP API, reads each write back
+through the other API, and orders compactions of the volumes during the workload. A messages
+check with `acked_outcome` and `effect: recorded` judges every write after a compaction. Other
+checks judge the listing, the aborted uploads, and both copies of every chunk. No new bug in
+342 schedules and 11 directed runs:
+- With the rule, no acknowledged write was lost and no deleted key came back. That held under
+  kills, pauses past the election and heartbeat timeouts, partitions, clock steps, one server's
+  power loss, and power cuts. It also held under 60 reactions right after acknowledgements and
+  compactions, 65 kills inside writes of 4 MiB or more, and volumes of 8 MB that filled.
+- Without it (SeaweedFS's default) 5 of 20 power cuts lost acknowledged writes, which `hydo
+  explore --configs` labeled the documented trade-off; the regression carries `# params:
+  fsync=false`.
+- A damaged superblock stops a volume server on purpose (pull request #8047). A damaged Raft
+  state stops a master, and no copy of a chunk is repaired by itself, as the wiki says.
+
+The image's entrypoint turns Go's FIPS mode on, whose entropy source cannot start in the guest;
+the servers run `/usr/bin/weed` itself (open item 186).

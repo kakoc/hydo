@@ -429,3 +429,18 @@ without faults took 1.5 hours; the first run passed after one fix of the folder 
 run's receive record). Reading Hatchet's queue and the native probes took 2 hours. The bare-metal
 machine's load made each hvx run take 2 to 6 minutes and made some runs fail to get memory for
 their guest, so the directed runs, the regression and the exploration took the rest.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**The promises of Hatchet, a task queue (M250).** Hatchet v0.120.5 runs with two engines, the API
+and three workers of a small Go program on PostgreSQL 16, which is also Hatchet's message queue,
+in `hydo/onboard/examples/hatchet` (RESULTS.md). It was started with `hydo onboard` from its
+Compose file. A messages check and ten rules state Hatchet's promises. Examples are no lost
+acknowledged run, one run per cron tick and per scheduled run, concurrency and rate limits, DAG
+order, and cancellations that hold. One new candidate breaks the first rule. Hatchet's PostgreSQL
+queue sets a message `ASSIGNED` when an engine reads it and never gives it back. After a crash of
+that engine, acknowledged scheduled runs and triggers never run, and finished runs run again. The
+regression `K=hatchet_engine_1@6+3` fails on every hvx run, and `native/` reproduces the loss with
+Docker. No upstream report names it, and nothing was posted. The runs used hvx only.

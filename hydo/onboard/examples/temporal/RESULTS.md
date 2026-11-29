@@ -259,3 +259,16 @@ its disk faults are the environment, not Temporal. The final image gives `fp=6f6
 
 The onboarding took about 5 hours on 2026-11-14, with long waits: the Mac's disk was below the
 safe line for an hour, and the bare-metal machine was loaded.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Temporal with business rules (M231).** Temporal 1.32.2 ran on PostgreSQL 16 on the Mac engine
+and on hvx. Its order workflow runs activities and a timer, and takes signals and updates.
+Without clock steps every rule held. One new candidate is not reported upstream: the SQL handle
+limits its reconnects to one per second by the wall clock. After a backward clock step, one
+crash of PostgreSQL leaves the server without its database for the step's length. Every start
+then answers `Namespace default is not found.` It reproduces natively in a Colima VM. A
+backward step also delays every new timer by its size, which the history service does on
+purpose. The example is `hydo/onboard/examples/temporal` (RESULTS.md, `native/`).

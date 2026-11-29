@@ -270,3 +270,23 @@ loses until hydo has it.
 | `hydo.yaml` | the device: one service, the workload, the checks |
 | `device/` | the device's scripts: `lib.sh` (the slots, U-Boot, the boot, the client's model), `boot.sh`, `agent.sh`, `client.sh`, `check.sh` |
 | `regressions/` | the SWUpdate finding's schedule, which passes on RAUC |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Software updates of embedded devices (M259).** RAUC 1.15.2 and SWUpdate 2026.05.1 update one
+device model in `hydo/onboard/examples/rauc` and `swupdate` (RESULTS.md each). The device has two
+root file system slots (loop devices on the data disk), U-Boot's redundant environment through
+libubootenv 0.3.8, and the update tool's partition. Its boot is a script: U-Boot's boot script
+and a verified boot that hashes the whole slot. A power cut's recovery boot and the agent's
+reboots run it. Power cuts at every point of an install and a reboot found no RAUC bug. They
+found one SWUpdate candidate, not reported upstream and not posted:
+- SWUpdate's raw handler never flushes a written image, and SWUpdate then switches U-Boot's
+  `boot_slot`. A power cut between a successful install and the reboot boots the slot's old
+  contents: `disk=cut | run C=4` boots the factory's v1 instead of v3, older than the running v2.
+- It needs slots whose cache the environment's flush does not reach, as with the environment on
+  SPI NOR. With one eMMC for both (`--set dio=1`) the schedule passes. RAUC passes it.
+
+The section "What hydo lacked" of the RAUC example lists what devices need from hydo (open item
+125).

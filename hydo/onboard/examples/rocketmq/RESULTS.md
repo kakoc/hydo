@@ -409,3 +409,32 @@ In the order of the time each cost:
 | directed runs on hvx | about 7 hours, most of it waiting for runs of 5 to 10 minutes on the machine that a release pass loaded |
 | explorations on KVM | about 5 hours, beside the directed runs |
 | judging, the code of the transaction check, and the write-up | about 2 hours |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**RocketMQ (M378, tentative number).** Apache RocketMQ 5.5.0, the newest release with an official
+image, runs in controller mode in one hvx guest of 3,072 MiB. The example is
+`hydo/onboard/examples/rocketmq` (RESULTS.md), imported with `hydo compose`. A NameServer with the
+controller embedded and one replica group of three brokers run with `allAckInSyncStateSet` and
+`SYNC_FLUSH`. Each node's store is on a file system of its own. With rocketmq-client-go, a Go
+client sends plain, delayed, ordered, and transactional messages. A small remoting client of its
+own pulls at exact offsets, commits offsets synchronously, and gives poison messages back. Two
+messages checks judge them, and `hydo-offsets.yaml` also claims `after_ack`. The directed runs used
+hvx, and the explorations GitHub's KVM runners. No message acknowledged with `SEND_OK` was lost to
+kills, pauses, partitions, failovers, or a kill of the controller. Nothing was posted:
+- New, a clock effect: the broker writes the commit and rollback records of transactions in
+  batches timed by the wall clock (`batchSendOpMessage`). After a backward step it writes none for
+  the step's length. The transaction check then asks again about transactions it had committed,
+  and the broker stores each message again at every check (`T=10:-3600`: `u17` six times in
+  50 s). After a step back of 30 days the check stops at a half message without its record. It
+  checks no transaction, so one that waits for a check is never delivered (`T=2:-2592000`).
+- Known in its parts (apache/rocketmq#11460, #5905): a broker writes its epoch file without a sync
+  when the controller gives it a role. A power cut 17 s later left both slaves' files at 0 bytes
+  (`C=20`). Each slave then stops at every start on the unchecked parse of an empty header. One
+  broker's power loss (`L=`) does the same.
+- Known (apache/rocketmq#7790): a slave copies the consumer offsets every 10 s, so a failover
+  delivers acknowledged messages again (`K=brokers.primary@10+3`).
+
+Open item 196 has what is left.

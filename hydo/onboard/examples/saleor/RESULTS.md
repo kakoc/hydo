@@ -569,3 +569,27 @@ None of these is fixed here; open item 122 in AGENTS.md lists them.
 10. **A rebuild costs most of an hour on a busy machine.** Every change of a workload file or a
    check means a new image. On the bare-metal machine during the re-recording pass, writing the
    owners and modes of the image's 64,535 files took about 25 minutes of each build.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Saleor: business rules on an e-commerce platform (M251).** Saleor 3.23.49, its API, one
+Celery worker with beat, PostgreSQL and Redis, runs in `hydo/onboard/examples/saleor`
+(RESULTS.md), imported with `hydo compose`. Customers pay through a payment app (a fake that
+Saleor calls synchronously) and with Saleor's own gift card gateway; staff refund orders. The
+rule suggestion read none of Saleor's 25 `models.py` files, so 14 of the 17 rules came from
+reading the code; 16 held on a clean run. The blind exploration found two new candidates, and
+`native/` reproduces both with Docker. Both are reported upstream (2026-11-15):
+- A refund request that `transactionRequestAction` acknowledged is lost with its Celery task
+  when the worker dies or the broker loses it. Saleor never sends it again or marks it failed.
+  The regression `H=payments.refund@1-12:delay=6000 K=worker@6+1` breaks `refund_requests_end`
+  on every hvx run. Reported as saleor/saleor#20022.
+- A gift card charge that stops between its balance commit and its `CHARGE_SUCCESS` event leaves
+  the card short and the order unpaid, and nothing can charge it again. The regression is a
+  power cut at a disk flush (`cf=271` since M268) after a clock step. Reported as
+  saleor/saleor#20023.
+
+Two known bugs reproduced natively: overlapping refunds refund more than a payment charged
+(saleor/saleor#19645), and a single-use code is spent by a completion that made no order
+(#19919). The runs used hvx only.

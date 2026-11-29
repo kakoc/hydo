@@ -468,3 +468,28 @@ acknowledged task.
 The runs used hvx on the bare-metal machine with this branch's programs over the 0.7.0 Linux
 release's guest files and the branch's `hydo-world`, at the fingerprint epoch 7. `hydo.yaml` did
 not change, so its image and its runs above stay.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Vikunja, the second web app of the walk (M273, tentative number).** Vikunja 2.8.0, a
+self-hosted task manager (one Go server with its Vue frontend, SQLite), runs in
+`hydo/onboard/examples/vikunja` (RESULTS.md), imported with `hydo compose`. The walk writes
+`<METHOD>:<path>=<id>` to `$HYDO_ACKED` for each id that a write's JSON answer returns.
+`watch.failures_of` also matches `<METHOD> <path>`, so it can name the writes of an API whose
+reads use the same paths. Two rules read the words and the database. The first says that every
+task, project, comment, label, saved filter and team that Vikunja answered as saved is in it.
+The second says that a Kanban board's done bucket holds exactly the done tasks. The blind
+exploration on hvx found two new candidates. The first is reported as go-vikunja/vikunja#4502
+(2026-11-29); the second is not posted:
+
+- A power cut loses the tasks that Vikunja acknowledged in the last seconds. Since v2.2.0 its
+  SQLite runs in WAL mode with the driver's `synchronous=NORMAL`. The shrunk walk types one
+  task, and `C=6` loses it.
+- A task of the quick actions dialog that the server refuses is lost with its typed title, and
+  the page leaves the error unhandled.
+
+In 40 walks with every fault kind but the lying disk, 5 of 19 power cuts lost saved objects,
+and the other kinds (kills, pauses, network faults, clock steps) lost none. The details are in
+`docs/HISTORY.md` Milestone 273; open item 137 has what the walk lacked.

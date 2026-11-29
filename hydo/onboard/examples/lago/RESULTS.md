@@ -623,3 +623,14 @@ termination, and periodic billing, open and closed). Pull request 4795 serialize
 jobs of one day, and it leaves termination jobs out on purpose. v1.57.0 is the newest release.
 The billing rule `final_one_invoice_per_period` did not see the bug, because it counts only
 periodic invoices.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Lago: business rules on a billing system (M218).** On Lago v1.57.0, seven billing rules over
+Lago's tables ran beside one generic rule over the client's acknowledged operations. The faults
+were kills, pauses, network faults, power cuts, and clock steps aimed at the billing tick. Both kinds found a
+known Lago bug: a subscription cancelled while Redis is down is never invoiced (lago-api issue
+6901). Only the generic rule caught usage dropped by a termination after a clock step. The
+consistency rules never failed. The example is `hydo/onboard/examples/lago` (RESULTS.md).

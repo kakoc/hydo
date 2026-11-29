@@ -336,3 +336,27 @@ the bare-metal machine, and its free memory fell to 3 GB at times.
 | 3. Directed runs and explorations, with the two explorations that hung on the error-log scan | 2 hours 10 minutes |
 | 4. Judging: the DDL check's mistake, the cached manifest, the retries | inside phase 3 |
 | 5. The duplicate searches and the write-up | 40 minutes |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**GreptimeDB in cluster mode (M343, tentative number).** GreptimeDB v1.3.1 runs in one hvx
+guest of 3,072 MiB in `hydo/onboard/examples/greptimedb` (RESULTS.md), imported with `hydo
+compose`. The cluster is etcd, a metasrv with region failover, two frontends, and two datanodes.
+The region WAL is in one Kafka 3.9 broker, and the data is on S3 through hydo's S3 emulator. A Go
+client writes rows through both frontends into a deduplicating table and an append-mode table,
+each of 3 regions. It also runs flushes, compactions, region migrations, and DDL statements. A
+messages check, a count check, a DDL check, and a leader check judge them. Every acknowledged
+row stayed readable once, with its value. That held under kills, pauses past the failure
+detector, partitions, one node's power loss, clock steps, and S3 faults, and through failovers
+and migrations. One new candidate, not posted:
+- A datanode's manifest cache trusts a short copy of a manifest delta. With the default
+  `compress_manifest = false` it parses the cached bytes instead of the intact object on S3.
+  One region that does not open stops the datanode at every start
+  (`G=datanode0@11+1:trunc,seed=71f5a076 W=6311ab23,p4,q2,r1000`). A power loss did not leave a
+  short copy in the runs.
+
+The example leaves out a power cut of the whole guest, because the S3 emulator loses objects it
+acknowledged. The error-log scan is off, because it passed hvx's 16 MiB of agent lines (open item
+171). The other agents' load kept the explorations at one worker.

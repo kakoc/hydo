@@ -411,3 +411,28 @@ The onboarding started at 09:59 UTC on 2026-11-23.
 | 4. Judging: the three causes in the code, the comparison without the alignment, the rules after the server's own power loss | inside phase 3 |
 | 5. The duplicate searches and the write-up, beside the last runs | 1 hour |
 
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Prometheus behind an agent (M342, tentative number).** Prometheus v3.16.0 runs from the
+official image in one hvx guest, in `hydo/onboard/examples/prometheus` (RESULTS.md), imported with
+`hydo compose`. An agent scrapes an exporter every second, and a central server receives remote
+write. The server scrapes itself, keeps out-of-order samples up to 10 minutes back, and
+cuts blocks of one minute (a hidden flag for tests). A Go client writes in-order and out-of-order
+samples with remote write and takes snapshots. Its rules:
+- every acknowledged sample stays queryable, after a power cut when a listed block holds it;
+- a snapshot holds what was acknowledged before it;
+- the agent's scrapes reach the server after the heal.
+
+They held under kills, pauses, network faults, clock steps, and power cuts at steps and at disk
+flushes. They held under the server's own power loss and damaged files, and under kills at the
+moment of writes, blocks, and snapshots. That was 104 blind schedules and 35 directed runs,
+with the two findings' checks left out. One new candidate and two known bugs with a new detail, none posted:
+- A snapshot with the head holds no out-of-order sample of the head: `DB.Snapshot` writes the
+  head from the in-order chunks only, in every run without faults.
+- After a backward clock step every scrape takes the time of the last scrape before it, because
+  the alignment's test `<= tolerance` has no lower bound (known prometheus#8312). The server then
+  drops its scraped samples as duplicates, also with an out-of-order window.
+- After a step back, remote write holds back new samples until the clock reaches its queue's
+  start (known prometheus#11496).

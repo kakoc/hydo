@@ -399,3 +399,37 @@ In the order of the time each cost:
 
 Most of the wall time was the shared machine: a run of 35 to 150 s of guest time took 2 to 17
 minutes, and many waited for 10 GB of free memory first.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**CockroachDB (M377, tentative number).** CockroachDB v26.4.1 runs as a cluster of three nodes
+from the official image in one hvx guest of 3,072 MiB, in `hydo/onboard/examples/cockroachdb`
+(RESULTS.md), imported with `hydo compose`. Each node's store is a file system of its own. The
+emergency ballast file is off, and the image needs `guest.cpu: v3`. The workload starts after
+every range has three replicas. A Go client on pgx writes a register table, explicit
+transactions, list appends and reads at SERIALIZABLE, and bank transfers. The checks are a
+messages check with `acked_outcome` and a list-append check at `serializable`. Reads at one past
+timestamp through every node must agree, and follower reads keep the bank's total. CockroachDB's
+own replica consistency check runs at the end, and so does a count of the nodes that stopped
+for the clock. `skew/hydo.yaml` gives roach3 `clock:
+own` (M372). The public repository has no code of v26.3 or v26.4; its `master` ends at
+`d30c905f`. Nothing was posted:
+- New, a clock effect past the documented bound: with roach3's clock 1 s ahead or behind, or 5 %
+  fast, roach1 and roach2 stop themselves too, with `clock synchronization error ... (1 of 2 are
+  within the offset)`. `VerifyClockOffset` stops a node when `healthyOffsetCount <=
+  numClocks/2`, and a healthy node of three counts two clocks. The cluster acknowledged 5 of 23
+  writes sent. At 300 ms either way every rule held. On the final image the clock 1 s behind
+  stopped no node, roach3 included, which was not traced.
+- Known (#25109), a clock effect by design: after a step back of 300 s and a kill of every node,
+  no node serves for longer than 180 s. Each new process starts its hybrid logical clock 300 s
+  before the cluster's data. Steps of 20 to 120 s passed. With
+  `server.clock.persist_upper_bound_interval` (off by default) the nodes wait at their start, and
+  the schedule fails the same way.
+- Not traced: in one schedule roach1's store kept nine WAL files of its first two minutes and
+  wrote no SST. Each has about 70 MiB preallocated, so its file system of 640 MiB was full, and it
+  did not start after a power cut. The first clean run showed it too, without faults.
+
+Every acknowledged write, transaction, transfer and past-timestamp read held in every run. Open
+item 197 has what is left.

@@ -536,3 +536,13 @@ boot, with one fingerprint and the verdict OK (every command and the three invar
 In the first run the observer resolved 175 loops and moved its breakpoint to a return address
 160 times. On the Mac itself, without hydo, 0.17.9 ran 120 s of batches of 8,000 holds
 and 101 s of TigerBeetle's own benchmark with `--transfer-pending`, and never stopped.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**TigerBeetle's issue 3960 (M217).** Two holds whose expiries fall on one nanosecond, and an
+expiry pulse at that nanosecond, stop a TigerBeetle replica from 0.16.29 on. The example's `tie/`
+makes it happen with ordinary requests and the guest's clock, on hvx, every run; the stopped
+replica stops again at every restart. Blind schedules never gave a tie. The details are in the
+example's RESULTS.md (the section on issue 3960).

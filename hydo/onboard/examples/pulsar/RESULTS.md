@@ -482,3 +482,33 @@ In the order of the time each cost.
 | the console records and the second finding's directed runs | 1 hour 20 minutes |
 | explorations and directed runs, with finding 3 | 3 hours 30 minutes |
 | write-up | 1 hour |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Apache Pulsar (M356, tentative number).** Pulsar 5.0.1 runs in one hvx guest of 5,120 MiB in
+`hydo/onboard/examples/pulsar` (RESULTS.md), with BookKeeper 4.18.1 and ZooKeeper 3.9.6 inside.
+It was imported with `hydo compose` in the shape of Pulsar's own multi-node Compose file. Three
+ZooKeeper servers, three bookies and two brokers run, each JVM with a small heap. Every entry goes
+to 3 bookies and is acknowledged by 2, and each bookie syncs its journal. The brokers deduplicate
+producers and run transactions. Each ZooKeeper server's and each bookie's data is on a file
+system of its own. A Go client on pulsar-client-go produces with explicit sequence ids and sends a
+message again after a crash. It consumes a shared and a failover subscription with the broker's
+receipts, unloads partitions, and runs transactions; it leaves 1 in 8 open, as a crashed client
+does. A messages check, an all-or-nothing check and an `eventually_` check of the transactions
+judge it. Nothing was posted:
+- Known (pulsar-client-go#1498, pull request 1499 open): with v0.21.0 every message of an aborted
+  transaction is delivered. The client puts the transaction's id into the send command, not into
+  the message's metadata, and the dispatcher filters by the metadata. It failed the first run
+  without faults. The example runs the client of pull request 1499, and `--set client=release`
+  shows the bug.
+- New: a broker loads a transaction coordinator only when a transactional client connects to it.
+  After a power cut, a transaction that a crashed client left open stays open until such a client
+  comes. Until then its partitions deliver nothing sent after it (`disk=cut | run C=35`).
+- New, a clock effect: the coordinator times a transaction out on the wall clock
+  (`TransactionTimeoutTrackerImpl`). After a step back inside such a transaction's timeout, it
+  stays open for the step's length (`disk=none | run T=32:-600`).
+
+An acknowledgement with the broker's receipt can come back after a broker crashes, by design and
+as the client's documentation says (open item 181).

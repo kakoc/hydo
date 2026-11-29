@@ -882,3 +882,16 @@ Finding 1 was first seen outside hydo, while the rules were being written: in th
 `restoreTransactionFlagsFromMetadata`, and then in a native probe of five draws at once. The
 explorations found it blind through the overdraft rule. Findings 2, 3 and 4 were first seen in
 explorations; finding 2 was then read in the code and reproduced natively.
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Blnk: business rules on a ledger with a queue (M224).** On Blnk's `main` (`67d88333`), seven
+domain rules over Blnk's tables ran beside the generic rule over the client's acknowledged
+operations. The runs used the Mac engine and hvx. Each kind found what the other did not. The overdraft
+rule found a new Blnk bug: draws that the worker coalesces, or that the queue recovery applies,
+lose their `overdraft_limit`. The bulk rule and the generic rule found another: an atomic bulk
+keeps its first transfer when a later one fails before it is queued. Only the generic rule saw
+acknowledged commits of holds lost with Redis's defaults. Both bugs have tested patches. The
+example is `hydo/onboard/examples/blnk` (RESULTS.md).

@@ -482,3 +482,22 @@ release, on this Mac's engine only.
 | 3 and 4. Directed runs, the kill scans, the native reproduction, the fact sheet of finding 1 | 85 minutes | about 70 minutes |
 | 3. The three explorations | 27 minutes | none |
 | 5. The duplicate searches and the write-up | 60 minutes | none |
+
+## Summary (moved from AGENTS.md)
+
+This summary was the example's paragraph in the section "Current state" of `AGENTS.md`.
+
+**Meilisearch's task queue (M295, tentative number).** Meilisearch v1.57.0 runs as one server
+from its image in `hydo/onboard/examples/meilisearch` (RESULTS.md), started with `hydo onboard`
+from a Compose file, with its data on a file system of its own. A Go client enqueues additions,
+updates, deletions, settings, index swaps, edits by function, dumps and snapshots, and six checks
+judge the queue's promises. No acknowledged task left the queue, and each index's tasks ran in
+order. Three new candidates, found on the Mac engine and not posted:
+- An index swap runs twice after a crash. The swap commits the swapped mapping in one LMDB
+  transaction and the task's status in a later one, so the restart swaps the indexes back
+  (`disk=none | run A=meili.add_acked@20+40:cut`). A SIGKILL in Docker does it in 4 of 48
+  rounds (`native/swap-twice.sh`); hydo's kill reactions never came inside the window.
+- A power cut empties the payload of an enqueued document addition: the file is renamed into
+  place without an `fsync`. The task then succeeds with no document indexed, or fails its whole
+  batch with `No such file or directory`.
+- A succeeded dump is an empty file after a power cut: it is never synced.
