@@ -9,7 +9,7 @@ pub const USAGE: &str = "usage: hydo explore [--seeds A-B] [--strategy random|sw
        [--vcpus N --turns [--bursts]] [--cpu v2|v3]
        [--no-faults] [--live [--port N] [--live-against DIR] [--showcase] [--live-entries FILE]]
        [--vcpus N --sweep turns [--sweep-with S] [--turn-range LO-HI] [--turn-points N] [--turn-resolution N]]
-       [--without KIND[,KIND...]] [--ram-mib N] [--known-errors FILE] [--errors report|fail] [--shrink-causes N]
+       [--without KIND[,KIND...]] [--known-findings FILE] [--ram-mib N] [--known-errors FILE] [--errors report|fail] [--shrink-causes N]
        [--shrink-detected-damage] [--rerun-repeats] [--shrink-later]
        [--shrink-from-snapshots | --shrink-from-s1] [--check-continued]
        [--reactive fault|heal|both [--react-events ID,...] [--heal-events ID,...] [--kill-now]]
@@ -147,6 +147,9 @@ pub struct Args {
     /// `--without KIND[,KIND...]` (Milestone 400): fault kinds of `faults:` the exploration
     /// draws none of ([`crate::space::Space::leave_out`]).
     pub without: Vec<String>,
+    /// `--known-findings FILE` (Milestone 400): a `hydo/known-findings.yaml`; a failure whose
+    /// finding key it names is counted as known, and neither re-run nor shrunk.
+    pub known_findings: Option<String>,
     pub errors: Option<String>,
     pub errors_shrink: i64,
     /// `--shrink-causes N` (Milestone 225): shrink up to N failures of one class and signature
@@ -309,6 +312,7 @@ impl Default for Args {
             ram_mib: None,
             known_errors: None,
             without: Vec::new(),
+            known_findings: None,
             errors: None,
             errors_shrink: 8,
             shrink_causes: 1,
@@ -385,7 +389,7 @@ const FLAGS: [&str; 38] = [
     "check-continued",
 ];
 
-const VALUED: [&str; 68] = [
+const VALUED: [&str; 69] = [
     "seeds",
     "port",
     "live-against",
@@ -433,6 +437,7 @@ const VALUED: [&str; 68] = [
     "ram-mib",
     "known-errors",
     "without",
+    "known-findings",
     "errors",
     "errors-shrink",
     "shrink-causes",
@@ -639,6 +644,7 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             "turn-resolution" => a.turn_resolution = Some(int("turn-resolution", v)?),
             "ram-mib" => a.ram_mib = Some(int("ram-mib", v)?),
             "known-errors" => a.known_errors = Some(val),
+            "known-findings" => a.known_findings = Some(val),
             "without" => {
                 for k in val.split(',').map(str::trim).filter(|k| !k.is_empty()) {
                     if !a.without.iter().any(|w| w == k) {

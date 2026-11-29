@@ -67,12 +67,15 @@ fn on_dir(cmd: &str, shown: &str) -> String {
 /// The sentence of how the failing runs replayed.
 fn replayed(doc: &Exploration, shown: &str) -> Option<String> {
     let s = &doc.summary;
-    if s.failures == 0 {
+    // Milestone 400: a known finding's runs were not replayed
+    let known = s.known.unwrap_or(0);
+    let failures = s.failures.saturating_sub(known);
+    if failures == 0 {
         return None;
     }
-    let rep = s.reproduced.unwrap_or(0);
-    Some(if rep == s.failures {
-        if s.failures == 1 {
+    let rep = s.reproduced.unwrap_or(0).saturating_sub(known);
+    Some(if rep == failures {
+        if failures == 1 {
             "The failing run failed again the same way when hydo replayed it.".to_string()
         } else {
             "Each failing run failed again the same way when hydo replayed it.".to_string()
@@ -81,7 +84,7 @@ fn replayed(doc: &Exploration, shown: &str) -> Option<String> {
         format!(
             "{} of the failing runs did not fail the same way when hydo replayed them: {} lists \
              them.",
-            s.failures - rep,
+            failures - rep,
             on_dir("hydo report --details", shown)
         )
     })
@@ -134,6 +137,14 @@ fn render(
             ));
         }
         o.push_str(&item(n + 1, it, &label, shown, n + 1));
+    }
+    // Milestone 400: the known findings, apart from the problems
+    if !st.known.is_empty() {
+        o.push('\n');
+        o.push_str(&wrap(super::KNOWN_HEAD, ""));
+        for l in super::known_lines(st) {
+            o.push_str(&hang(&format!("{INDENT}- "), &l, STEPS));
+        }
     }
     // Milestone 355: runs whose reaction never fired tested nothing of it
     if let Some(n) = s.unfired_reactions.filter(|n| *n > 0) {
@@ -415,6 +426,13 @@ pub fn explore_end(dir: &Path, shown: &str) -> Option<String> {
             }
         )
     };
+    // Milestone 400: the failures of known findings
+    if let Some(k) = s.known.filter(|k| *k > 0) {
+        first.push_str(&format!(
+            " {k} of the failed runs {} known findings, not re-run or shrunk.",
+            if k == 1 { "is a run of" } else { "are runs of" }
+        ));
+    }
     if let Some(r) = replayed(&doc, shown) {
         first.push(' ');
         first.push_str(&r);

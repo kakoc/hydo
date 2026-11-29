@@ -1786,6 +1786,20 @@ pub struct Failure {
     /// minimal schedule (its shrink state is not `done`; added in Milestone 387).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repro_command: Option<String>,
+    /// The known finding this failure is (added in Milestone 400): its finding key is in the
+    /// file of `hydo explore --known-findings`, so the explorer neither re-ran nor shrank it,
+    /// and its shrink state is `known`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<KnownFinding>,
+}
+
+/// A failure's entry of the known findings (`hydo/known-findings.yaml`, added in Milestone 400).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KnownFinding {
+    /// The finding key, `f1:<kind>:<10 hex>`.
+    pub key: String,
+    /// Why it is expected, as the file says.
+    pub reason: String,
 }
 
 /// The values of [`Failure::shrink_state`] (added in Milestone 387).
@@ -1801,6 +1815,9 @@ pub mod shrink_state {
     /// No shrink: `--no-shrink`, or a failure the explorer does not shrink (an error of
     /// detected damage without `--shrink-detected-damage`, and a run that was refused).
     pub const SKIPPED: &str = "skipped";
+    /// A known finding (added in Milestone 400): its key is in the file of `hydo explore
+    /// --known-findings`, so it was neither re-run nor shrunk.
+    pub const KNOWN: &str = "known";
 
     /// The state not shrunk yet: a minimal schedule may still come.
     pub fn is_open(s: Option<&str>) -> bool {
@@ -2106,6 +2123,10 @@ pub struct Summary {
     /// before Milestone 387, and a merge of a part made before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_report_s: Option<f64>,
+    /// The failures that are known findings (added in Milestone 400, `hydo explore
+    /// --known-findings`): counted in `failures`, never re-run or shrunk. Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<u64>,
 }
 
 /// How far an exploration with `--time-limit` got (added in stage 2 of docs/design/ci.md). The

@@ -61,6 +61,10 @@ pub(super) fn states<T>(
     failures
         .iter()
         .map(|f| {
+            // Milestone 400: a known finding is never shrunk
+            if f.known.is_some() {
+                return st::KNOWN;
+            }
             let g = group_of(f.run.class.as_deref().unwrap_or(""), &f.signature);
             let mine: Vec<&Chosen> = chosen
                 .iter()

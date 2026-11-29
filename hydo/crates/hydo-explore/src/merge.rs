@@ -967,6 +967,8 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         cache_hits: sums(&|s| s.cache_hits),
         // Milestone 339: each part answers the repeats of its own runs only
         repeats: sums(&|s| s.repeats),
+        // Milestone 400: the failures of known findings
+        known: sums(&|s| s.known),
         repeats_saved_s: {
             let q: f64 = parts
                 .iter()

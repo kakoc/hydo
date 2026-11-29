@@ -47,6 +47,10 @@ pub fn summary_rows(doc: &Exploration) -> Vec<(String, Value)> {
         put("worker_boot_s", f(s.worker_boot_s));
         put("total_wall_s", f(s.total_wall_s));
         put("failures", json!(s.failures));
+        // Milestone 400: the failures of known findings, neither re-run nor shrunk
+        if let Some(n) = s.known {
+            put("known", json!(n));
+        }
         put("reproduced", json!(s.reproduced.unwrap_or(0)));
         if let Some(n) = s.repro_runs {
             put("repro_runs", json!(n));
@@ -347,6 +351,7 @@ pub fn report(doc: &Exploration) -> String {
         l.push(String::new());
     }
     l.extend(not_shrunk_md(doc));
+    l.extend(known_md(doc));
     l.extend(
         [
             "## Property table over every schedule (hydo guide sdks)",
@@ -417,6 +422,53 @@ pub fn not_shrunk_md(doc: &Exploration) -> Vec<String> {
         l.push(format!("- schedule: `{}`", f.run.schedule));
         l.push(format!("- verdict: `{}`", f.run.verdict.text));
         if let Some(c) = &f.repro_command {
+            l.push(format!("- by hand: {c}"));
+        }
+        l.push(String::new());
+    }
+    l
+}
+
+/// Milestone 400: the failures of known findings (`hydo explore --known-findings`), one entry
+/// per key with its runs; nothing when there is none.
+pub fn known_md(doc: &Exploration) -> Vec<String> {
+    let mut keys: Vec<(&hydo_results::KnownFinding, Vec<&Failure>)> = Vec::new();
+    for f in &doc.failures {
+        let Some(k) = &f.known else { continue };
+        match keys.iter_mut().find(|(x, _)| x.key == k.key) {
+            Some((_, v)) => v.push(f),
+            None => keys.push((k, vec![f])),
+        }
+    }
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let mut l: Vec<String> = ["## Known findings, not shrunk", ""]
+        .map(String::from)
+        .to_vec();
+    l.push(
+        "The file of `--known-findings` names these findings, so the explorer counted their \
+         failures and neither re-ran nor shrank them."
+            .into(),
+    );
+    l.push(String::new());
+    for (k, fs) in keys {
+        let seeds: Vec<String> = fs
+            .iter()
+            .filter_map(|f| f.run.seed.map(|s| s.to_string()))
+            .collect();
+        l.push(format!("### `{}`: `{}`", k.key, fs[0].signature));
+        l.push(String::new());
+        l.push(format!("- why it is known: {}", k.reason));
+        l.push(format!(
+            "- {} run{} (seed{} {})",
+            fs.len(),
+            if fs.len() == 1 { "" } else { "s" },
+            if seeds.len() == 1 { "" } else { "s" },
+            seeds.join(", ")
+        ));
+        l.push(format!("- first schedule: `{}`", fs[0].run.schedule));
+        if let Some(c) = &fs[0].repro_command {
             l.push(format!("- by hand: {c}"));
         }
         l.push(String::new());
