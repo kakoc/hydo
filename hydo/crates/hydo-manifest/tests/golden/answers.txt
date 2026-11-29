@@ -6,7 +6,7 @@
 # R <tab> group <tab> request <tab> ok|err|crash|oci <tab> 32-bit digests of data (d), warnings (w),
 #   --check lines (c) and meta (m) (keys sorted, paths as <root> and <tmp>) | the message (JSON string;
 #   over 80 characters: its first 60, … and the digest of the whole); a group ^ is the line before's
-I	.claude-plugin/marketplace.json	e9e5bf110af0c32aad80deba1342a90c4100aa6ef5884fefa4dda0436c3a1e01
+I	.claude-plugin/marketplace.json	741fb32e26fc58465e999dd3920968f01f05fb7feca4e8171d870f9ec15a0c6e
 I	.github/workflows/ci-full.yml	068483317f716968083ea6d5503d03d453c6a3300517b1fb3ba114214d694342
 I	.github/workflows/ci.yml	6c7baef3136f5d6d757115f303d4ce00f1854f3f6c2a6b54a4d53474a4da20d8
 I	.github/workflows/docs.yml	e8a288305982a758ee25d465685e41b100a658a68bf59c511733999f17a902bb
@@ -22,10 +22,10 @@ I	.vale/styles/hydo/NotJustButAlso.yml	3869c1279468665df0a60cb96eace5c08aeb9f5d4
 I	.vale/styles/hydo/Questions.yml	25eb633d5549ed09db0b0f5bad677de039a455658a491904e733c8d78ff6fd76
 I	.vale/styles/hydo/SentenceLength.yml	84d7971d99f3bb5e72c916170d084ebc3f40c5c0af3617579664fbf6681f08d4
 I	.vale/styles/hydo/Weasel.yml	56bfd2653ac78826108af62cd1687ad08f7609821542d72777556c7bbb31ac8b
-I	action/action.yml	a30273d7633864bb4545ec193d09e8909c349cf60603f030b8818ed881cfe932
-I	action/examples/hydo-record.yml	06746a074c94d092322a074c6c6a9376bb55db6a58c49ca9f0547fe9599cb55d
-I	action/examples/hydo.yml	ea123d2d081bb8ef4c7d88a8f5383c61488c73746ee08dc8164dfc0ec27c8761
-I	action/gitlab/hydo.gitlab-ci.yml	568014e4945987a5b6483f58a58a37a7007c48d6ea264c44a5f155cd7f7881fc
+I	action/action.yml	6e1ae8b7a647f74d7d4a0b830537a4aa4c018e17be37c4c0cddbce053f5ecd19
+I	action/examples/hydo-record.yml	08bc3fbec397b7c3643225299323323840171128a9854b89da617bdc4c40aa35
+I	action/examples/hydo.yml	13614d05f70a5ad16ce82abaf7ad013cd96b3b77d20d5eb5bd575696d4a6826e
+I	action/gitlab/hydo.gitlab-ci.yml	95167e71ca35d59cc1cf83bbceb229680eaa6e531a677edd12d270f37d24150d
 I	docs/design/rule-suggestion/blnk-bulk.yaml	9022001efee8d771f75e333dcf25244fc1492b8af2c22d295a138e1d9082e5bf
 I	docs/design/rule-suggestion/blnk-failed-operations.yaml	5eacf33f30c29ad80a399131843889f363594c63f1dda3a472cc808a24c9ce7a
 I	docs/design/rule-suggestion/blnk.yaml	240b1ccdcdb9f79fbd1665a144e72ae1214271266ebfbd155575220616fd539d
@@ -417,7 +417,7 @@ I	hydo/onboard/examples/yugabyte/hydo/hydo-compose.lock.json	1e110be98e1441c646c
 I	hydo/onboard/examples/yugabyte/hydo/hydo.yaml	2a7bd08e0f305646485929ca38f3550e53044b60b0977b0c7bb9e9fbdc661014
 I	hydo/onboard/recorded.json	89a7f3fccfee7d2e0d7315353408986533f956713d26e849a7955e4b5e7491ba
 I	hydo/stack/grpc-hints.yaml	14affe885365284f669ce608060c39376e7f7a6ee42df7ad4f1f46334ee465c9
-I	plugin/.claude-plugin/plugin.json	9337de4ffe87158b009729e8374196890422c9b34757352a7c989c2254d4972d
+I	plugin/.claude-plugin/plugin.json	20c91d25e6a83cd71d4f533a343cf2156abaafd85aca29f51a3a9b6e1775eda0
 I	sdk/cases/assert/always.json	60ca493f4722fd2400e8f95141732ee6eb470e1807e815733c103f41493d2de1
 I	sdk/cases/assert/always_or_unreachable.json	7daf932e0a7d183e433eb83541c085ba951dda333380aa52a21656e4eb0c4e53
 I	sdk/cases/assert/details_absent_or_empty.json	96ad7cd6f524f739721a374de7916347b2376544968f848cff5bfec4baaa4f1b
@@ -489,7 +489,7 @@ I	sdk/cases/programs/rust.json	4c01f91f15d568be3e4f150f4bee16987a4134680de0980f2
 I	sdk/cases/steer/at_most_64_records.json	8ec66f0769db8dfde2feaba07f20278d02876d630b20404818458375bde7e71a
 I	sdk/cases/steer/maximize_and_two_ids.json	9de5fb509efb14ab139094d90fc4129a55cdfd61966696cd93d9ca5cf9db21d8
 I	sdk/cases/steer/minimize.json	66c431eb263f8db842766306519b38862da75cf601f4447e8faed5593cddab0d
-I	sdk/js/package.json	2aacd6b2a430878ffeb3219b082c2451fc3af6924a6985ea6a556fb91804406c
+I	sdk/js/package.json	03036d9be7f5ba9214e8a64434c3ea97dc2a472df7afb28f19227eaa12b3e8a4
 R	--set	<root>/hydo/onboard/examples/redis-composed/hydo/hydo.yaml --arch x86_64 [("transfer", "racy")]	ok	d:1c22569b w:4f53cda1 c:8c31c405 m:74234e98
 R	^	<root>/hydo/onboard/examples/redis-composed/hydo/hydo.yaml --arch x86_64 [("nope", "1")]	err	"--set nope: the manifest declares no parameter 'nope' (params: transfer)"
 R	^	<root>/hydo/onboard/examples/redis/hydo.yaml --arch x86_64 [("x", "1")]	err	"--set x: the manifest declares no parameter 'x' (params: none)"
@@ -730,12 +730,12 @@ R	^	<tmp>/cases/plan-provision.json --arch x86_64 []	ok	d:c351caa2 w:4f53cda1 c:
 R	^	<tmp>/cases/plan-provision.json --arch arm64 []	ok	d:c351caa2 w:4f53cda1 c:f1e74b3b m:74234e98
 R	^	<tmp>/cases/plan-inv-clash.json --arch x86_64 []	err	"invariants: id 'compose.commands' is also a test command or check"
 R	^	<tmp>/cases/plan-inv-clash.json --arch arm64 []	err	"invariants: id 'compose.commands' is also a test command or check"
-R	^	<tmp>/cases/plan-format-2.json --arch x86_64 []	err	"format: this file is written in project format 2, and this h…#1713ff51e13955fb"
-R	^	<tmp>/cases/plan-format-2.json --arch arm64 []	err	"format: this file is written in project format 2, and this h…#1713ff51e13955fb"
+R	^	<tmp>/cases/plan-format-2.json --arch x86_64 []	err	"format: this file is written in project format 2, and this h…#3ab0b950e188aacb"
+R	^	<tmp>/cases/plan-format-2.json --arch arm64 []	err	"format: this file is written in project format 2, and this h…#3ab0b950e188aacb"
 R	^	<tmp>/cases/plan-format-1.json --arch x86_64 []	ok	d:2c42f88d w:4f53cda1 c:01fee13e m:74234e98
 R	^	<tmp>/cases/plan-format-1.json --arch arm64 []	ok	d:2c42f88d w:4f53cda1 c:01fee13e m:74234e98
-R	^	<tmp>/cases/plan-format-true.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#bde45528114a22f5"
-R	^	<tmp>/cases/plan-format-true.json --arch arm64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#bde45528114a22f5"
+R	^	<tmp>/cases/plan-format-true.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#1aa30ac81e41e013"
+R	^	<tmp>/cases/plan-format-true.json --arch arm64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#1aa30ac81e41e013"
 R	^	<tmp>/cases/plan-format-no-test.json --arch x86_64 []	ok	d:8d9d3c2f w:4f53cda1 c:7e3bcfdc m:74234e98
 R	^	<tmp>/cases/plan-format-no-test.json --arch arm64 []	ok	d:8d9d3c2f w:4f53cda1 c:7e3bcfdc m:74234e98
 R	^	<tmp>/cases/plan-test-list.json --arch x86_64 []	err	"test: must be a mapping"
@@ -828,8 +828,8 @@ R	^	<tmp>/cases/plan-version-bad.json --arch x86_64 []	err	"hydo_version: \"0.1\
 R	^	<tmp>/cases/plan-version-bad.json --arch arm64 []	err	"hydo_version: \"0.1\", \"0.1.0\" or \">=0.1\" (got 'v1')"
 R	^	<tmp>/cases/plan-version-new.json --arch x86_64 []	ok	d:962ab7c5 w:4f53cda1 c:75a4ca60 m:74234e98
 R	^	<tmp>/cases/plan-version-new.json --arch arm64 []	ok	d:962ab7c5 w:4f53cda1 c:75a4ca60 m:74234e98
-R	^	<tmp>/cases/plan-version-ge-new.json --arch x86_64 []	err	"hydo_version: the plan needs hydo at least 1.0, this hydo is…#32d861b18b037643"
-R	^	<tmp>/cases/plan-version-ge-new.json --arch arm64 []	err	"hydo_version: the plan needs hydo at least 1.0, this hydo is…#32d861b18b037643"
+R	^	<tmp>/cases/plan-version-ge-new.json --arch x86_64 []	err	"hydo_version: the plan needs hydo at least 1.0, this hydo is…#eccc7d0c26770b4d"
+R	^	<tmp>/cases/plan-version-ge-new.json --arch arm64 []	err	"hydo_version: the plan needs hydo at least 1.0, this hydo is…#eccc7d0c26770b4d"
 R	^	<tmp>/cases/plan-version-int.json --arch x86_64 []	ok	d:75a1848f w:4f53cda1 c:4eaeb4c3 m:74234e98
 R	^	<tmp>/cases/plan-version-int.json --arch arm64 []	ok	d:75a1848f w:4f53cda1 c:4eaeb4c3 m:74234e98
 R	^	<tmp>/cases/v-minimal.json --arch x86_64 []	ok	d:6369658e w:4f53cda1 c:cf612d4a m:74234e98
@@ -1355,7 +1355,7 @@ R	^	<tmp>/mutants/m26.45.json --arch x86_64 []	err	"workload: missing required f
 R	^	<tmp>/mutants/m26.46.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m26.47.json --arch x86_64 []	err	"services[1]: port must be a number"
 R	^	<tmp>/mutants/m26.48.json --arch x86_64 []	err	"services: {{p}} is not a declared parameter"
-R	^	<tmp>/mutants/m26.49.json --arch x86_64 []	err	"format: this file is written in project format 4096, and thi…#8d4b6d2d0dd688f0"
+R	^	<tmp>/mutants/m26.49.json --arch x86_64 []	err	"format: this file is written in project format 4096, and thi…#9d52b1186f299387"
 R	^	<tmp>/mutants/m26.50.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m26.51.json --arch x86_64 []	err	"top level: field 'name' must be a str"
 R	^	<tmp>/mutants/m26.52.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -2956,7 +2956,7 @@ R	^	<tmp>/mutants/m124.26.json --arch x86_64 []	err	"name: use lowercase letters
 R	^	<tmp>/mutants/m124.27.json --arch x86_64 []	err	"test: unknown field(s) bogus (known: budget_ms, check_every,…#012c83bb81a435c1"
 R	^	<tmp>/mutants/m124.28.json --arch x86_64 []	err	"name: use lowercase letters, digits and '-' (got '@NAME@')"
 R	^	<tmp>/mutants/m124.29.json --arch x86_64 []	err	"name: use lowercase letters, digits and '-' (got '@NAME@')"
-R	^	<tmp>/mutants/m124.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#ce41b7325a9b0def"
+R	^	<tmp>/mutants/m124.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#fdee78891028af87"
 R	^	<tmp>/mutants/m124.31.json --arch x86_64 []	err	"name: use lowercase letters, digits and '-' (got '@NAME@')"
 R	^	<tmp>/mutants/m124.32.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m124.33.json --arch x86_64 []	err	"hydo_version: \"0.1\", \"0.1.0\" or \">=0.1\" (got 'True')"
@@ -2977,10 +2977,10 @@ R	^	<tmp>/mutants/m124.47.json --arch x86_64 []	err	"test.parallel: a whole numb
 R	^	<tmp>/mutants/m124.48.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m124.49.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m124.50.json --arch x86_64 []	err	"name: use lowercase letters, digits and '-' (got '@NAME@')"
-R	^	<tmp>/mutants/m124.51.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#b27f6aac1715de4c"
+R	^	<tmp>/mutants/m124.51.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#16ef499c529ef066"
 R	^	<tmp>/mutants/m124.52.json --arch x86_64 []	err	"name: use lowercase letters, digits and '-' (got '@NAME@')"
 R	^	<tmp>/mutants/m124.53.json --arch x86_64 []	err	"name: use lowercase letters, digits and '-' (got '@NAME@')"
-R	^	<tmp>/mutants/m124.54.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#0f33db131e70fb5d"
+R	^	<tmp>/mutants/m124.54.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#a796c2a9d0db0213"
 R	^	<tmp>/mutants/m124.55.json --arch x86_64 []	err	"test.per_round: a whole number in [1, 8] (got 'x')"
 R	^	<tmp>/mutants/m124.56.json --arch x86_64 []	err	"name: use lowercase letters, digits and '-' (got '@NAME@')"
 R	^	<tmp>/mutants/m124.57.json --arch x86_64 []	err	"name: use lowercase letters, digits and '-' (got '@NAME@')"
@@ -3384,7 +3384,7 @@ R	^	<tmp>/mutants/m131.34.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m131.35.json --arch x86_64 []	err	"test.command_timeout: a whole number in [1, 3600] (got 'x')"
 R	^	<tmp>/mutants/m131.36.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m131.37.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m131.38.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#08dfa682b732fe82"
+R	^	<tmp>/mutants/m131.38.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#d40f5503deb4d016"
 R	^	<tmp>/mutants/m131.39.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m131.40.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m131.41.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -3400,7 +3400,7 @@ R	^	<tmp>/mutants/m131.50.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m131.51.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m131.52.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m131.53.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m131.54.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#fa0c1a62dd10dec8"
+R	^	<tmp>/mutants/m131.54.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#9516b1c4f28219de"
 R	^	<tmp>/mutants/m131.55.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m131.56.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m131.57.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -3724,7 +3724,7 @@ R	^	<tmp>/mutants/m137.14.json --arch x86_64 []	err	"name: use lowercase letters
 R	^	<tmp>/mutants/m137.15.json --arch x86_64 []	err	"env.GIT_CONFIG_NOSYSTEM: a string, a number or true/false, n…#61c423d91f4148ca"
 R	^	<tmp>/mutants/m137.16.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m137.17.json --arch x86_64 []	err	"name: use lowercase letters, digits and '-' (got '10.89.0.7')"
-R	^	<tmp>/mutants/m137.18.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#ce41b7325a9b0def"
+R	^	<tmp>/mutants/m137.18.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#fdee78891028af87"
 R	^	<tmp>/mutants/m137.19.json --arch x86_64 []	err	"root.files[1].src: a string (or a whole number), not ['kill'…#6844bd93caf138d2"
 R	^	<tmp>/mutants/m137.20.json --arch x86_64 []	err	"env: invalid type: string \"10.89.0.7\", expected a mapping (p…#ca85629f9acfeb41"
 R	^	<tmp>/mutants/m137.21.json --arch x86_64 []	err	"invariants[0]: unknown field(s) bogus (known: after, cmd, de…#cc796248e472a6a1"
@@ -3735,7 +3735,7 @@ R	^	<tmp>/mutants/m137.25.json --arch x86_64 []	ok	d:cba0a7e6 w:4f53cda1 c:33775
 R	^	<tmp>/mutants/m137.26.json --arch x86_64 []	err	"root.files[0]: missing field `src` (project format 1; the sc…#995df533c1ff08e2"
 R	^	<tmp>/mutants/m137.27.json --arch x86_64 []	err	"workload.timeout: invalid type: mapping, expected a whole nu…#1c028d6f31778ddb"
 R	^	<tmp>/mutants/m137.28.json --arch x86_64 []	err	"provision: {{p}} is not a declared parameter"
-R	^	<tmp>/mutants/m137.29.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#e8b99accd69d6d17"
+R	^	<tmp>/mutants/m137.29.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#d3d8a94988273012"
 R	^	<tmp>/mutants/m137.30.json --arch x86_64 []	err	"workload: unknown field(s) bogus (known: description, kind, …#9dccb4f7c32693e2"
 R	^	<tmp>/mutants/m137.31.json --arch x86_64 []	ok	d:a6cc3d87 w:4f53cda1 c:9e24e183 m:74234e98
 R	^	<tmp>/mutants/m137.32.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
@@ -3745,7 +3745,7 @@ R	^	<tmp>/mutants/m137.35.json --arch x86_64 []	ok	d:ef76ae39 w:4f53cda1 c:cd331
 R	^	<tmp>/mutants/m137.36.json --arch x86_64 []	err	"invariants[0].id: a string (or a whole number), not False (p…#c38a0713229af235"
 R	^	<tmp>/mutants/m137.37.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m137.38.json --arch x86_64 []	ok	d:ba8eb321 w:4f53cda1 c:344181e4 m:74234e98
-R	^	<tmp>/mutants/m137.39.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#e6f07ee8b91a231c"
+R	^	<tmp>/mutants/m137.39.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#bac61c45cfc6e288"
 R	^	<tmp>/mutants/m137.40.json --arch x86_64 []	err	"env.GIT_COMMITTER_EMAIL: a string, a number or true/false, n…#415cabd3774460e6"
 R	^	<tmp>/mutants/m137.41.json --arch x86_64 []	err	"env: invalid type: integer `1`, expected a mapping (project …#a883fd6e16d7319d"
 R	^	<tmp>/mutants/m137.42.json --arch x86_64 []	err	"guest.ram_mib: a whole number of MiB in [256, 8192] (got 'x')"
@@ -4484,7 +4484,7 @@ R	^	<tmp>/mutants/m152.54.json --arch x86_64 []	err	"faults[1]: {{p}} is not a d
 R	^	<tmp>/mutants/m152.55.json --arch x86_64 []	err	"services[0] (clickhouse): image <tmp>/mutants/../hydo/images…#7a54ff506b5d97b7"
 R	^	<tmp>/mutants/m152.56.json --arch x86_64 []	err	"services[0] (clickhouse): image <tmp>/mutants/../hydo/images…#7a54ff506b5d97b7"
 R	^	<tmp>/mutants/m152.57.json --arch x86_64 []	err	"services[0] (clickhouse): image <tmp>/mutants/../hydo/images…#7a54ff506b5d97b7"
-R	^	<tmp>/mutants/m152.58.json --arch x86_64 []	err	"hydo_version: the plan needs hydo 1 or newer, this hydo is 0…#ae2ef56a3a89fb81"
+R	^	<tmp>/mutants/m152.58.json --arch x86_64 []	err	"hydo_version: the plan needs hydo 1 or newer, this hydo is 0…#ff7b8d786d861e70"
 R	^	<tmp>/mutants/m152.59.json --arch x86_64 []	err	"invariants: at least one invariant (or one entry in checks:)…#2cc2f7924780106c"
 R	^	<tmp>/mutants/m155.0.json --arch x86_64 []	err	"test: must be a mapping"
 R	^	<tmp>/mutants/m155.1.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -5563,7 +5563,7 @@ R	^	<tmp>/mutants/m176.53.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m176.54.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m176.55.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m176.56.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m176.57.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#fa0c1a62dd10dec8"
+R	^	<tmp>/mutants/m176.57.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#9516b1c4f28219de"
 R	^	<tmp>/mutants/m176.58.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m176.59.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m178.0.json --arch x86_64 []	err	"params: must be a mapping of name: default value"
@@ -6136,7 +6136,7 @@ R	^	<tmp>/mutants/m201.26.json --arch x86_64 []	err	"services[0]: unknown field(
 R	^	<tmp>/mutants/m201.27.json --arch x86_64 []	err	"guest.ram_mib: a whole number of MiB in [256, 8192] (got True)"
 R	^	<tmp>/mutants/m201.28.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m201.29.json --arch x86_64 []	err	"services[0] (alma): image <tmp>/mutants/images/almalinux-8.1…#812efcefad7f2b96"
-R	^	<tmp>/mutants/m201.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#e8b99accd69d6d17"
+R	^	<tmp>/mutants/m201.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#d3d8a94988273012"
 R	^	<tmp>/mutants/m201.31.json --arch x86_64 []	err	"services[0]: missing required field 'name'"
 R	^	<tmp>/mutants/m201.32.json --arch x86_64 []	err	"guest.ram_mib: a whole number of MiB in [256, 8192] (got 0)"
 R	^	<tmp>/mutants/m201.33.json --arch x86_64 []	err	"invariants: at least one invariant (or one entry in checks:)…#2cc2f7924780106c"
@@ -6147,7 +6147,7 @@ R	^	<tmp>/mutants/m201.37.json --arch x86_64 []	err	"workload: field 'run' must 
 R	^	<tmp>/mutants/m201.38.json --arch x86_64 []	crash	"hydo-build stops here with a Python exception: 'int' object is not iterable"
 R	^	<tmp>/mutants/m201.39.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m201.40.json --arch x86_64 []	err	"services[0] (alma): image <tmp>/mutants/images/almalinux-8.1…#812efcefad7f2b96"
-R	^	<tmp>/mutants/m201.41.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#7d6b2a437dc479b8"
+R	^	<tmp>/mutants/m201.41.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#0ad7613728e32af3"
 R	^	<tmp>/mutants/m201.42.json --arch x86_64 []	err	"invariants[1]: duplicate id 'glibc.copies_work'"
 R	^	<tmp>/mutants/m201.43.json --arch x86_64 []	err	"services[0]: field 'name' must be a str"
 R	^	<tmp>/mutants/m201.44.json --arch x86_64 []	err	"services[0] (alma): image <tmp>/mutants/images/almalinux-8.1…#812efcefad7f2b96"
@@ -6196,7 +6196,7 @@ R	^	<tmp>/mutants/m202.26.json --arch x86_64 []	err	"services[0] (alma): image <
 R	^	<tmp>/mutants/m202.27.json --arch x86_64 []	err	"services[0] (alma): image <tmp>/mutants/images/almalinux-8.1…#812efcefad7f2b96"
 R	^	<tmp>/mutants/m202.28.json --arch x86_64 []	err	"services[0] (alma): image <tmp>/mutants/images/almalinux-8.1…#812efcefad7f2b96"
 R	^	<tmp>/mutants/m202.29.json --arch x86_64 []	err	"guest: unknown field(s) ., 0, 1, 7, 8, 9 (known: branch_tick…#966625386bd46365"
-R	^	<tmp>/mutants/m202.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#fa0c1a62dd10dec8"
+R	^	<tmp>/mutants/m202.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#9516b1c4f28219de"
 R	^	<tmp>/mutants/m202.31.json --arch x86_64 []	err	"services[0] (alma): image <tmp>/mutants/images/almalinux-8.1…#812efcefad7f2b96"
 R	^	<tmp>/mutants/m202.32.json --arch x86_64 []	err	"services[0] (alma): image <tmp>/mutants/images/almalinux-8.1…#812efcefad7f2b96"
 R	^	<tmp>/mutants/m202.33.json --arch x86_64 []	err	"services[0] (alma): image <tmp>/mutants/images/almalinux-8.1…#812efcefad7f2b96"
@@ -6315,7 +6315,7 @@ R	^	<tmp>/mutants/m209.25.json --arch x86_64 []	err	"services[0] (postgres): ima
 R	^	<tmp>/mutants/m209.26.json --arch x86_64 []	err	"services[0] (postgres): image <tmp>/mutants/images/postgres-…#538d92914826e02e"
 R	^	<tmp>/mutants/m209.27.json --arch x86_64 []	err	"services[5]: depends_on names unknown service 5000"
 R	^	<tmp>/mutants/m209.28.json --arch x86_64 []	err	"services[0] (postgres): image <tmp>/mutants/images/postgres-…#538d92914826e02e"
-R	^	<tmp>/mutants/m209.29.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#b27f6aac1715de4c"
+R	^	<tmp>/mutants/m209.29.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#16ef499c529ef066"
 R	^	<tmp>/mutants/m209.30.json --arch x86_64 []	err	"services[0] (postgres): image <tmp>/mutants/images/postgres-…#538d92914826e02e"
 R	^	<tmp>/mutants/m209.31.json --arch x86_64 []	err	"services[0] (postgres): image <tmp>/mutants/images/postgres-…#538d92914826e02e"
 R	^	<tmp>/mutants/m209.32.json --arch x86_64 []	err	"services[0] (postgres): image <tmp>/mutants/images/postgres-…#538d92914826e02e"
@@ -6328,7 +6328,7 @@ R	^	<tmp>/mutants/m209.38.json --arch x86_64 []	err	"services[0] (postgres): ima
 R	^	<tmp>/mutants/m209.39.json --arch x86_64 []	err	"services[4]: unknown field(s) bogus (known: addr, clock, cmd…#a4f61ae35120c38a"
 R	^	<tmp>/mutants/m209.40.json --arch x86_64 []	err	"services[0] (postgres): image <tmp>/mutants/images/postgres-…#538d92914826e02e"
 R	^	<tmp>/mutants/m209.41.json --arch x86_64 []	err	"services[9]: unknown field(s) bogus (known: addr, clock, cmd…#6d2bb5626a2b6089"
-R	^	<tmp>/mutants/m209.42.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#a784fc11491911fa"
+R	^	<tmp>/mutants/m209.42.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#643f639b2b73ce06"
 R	^	<tmp>/mutants/m209.43.json --arch x86_64 []	err	"services[0] (postgres): image <tmp>/mutants/images/postgres-…#538d92914826e02e"
 R	^	<tmp>/mutants/m209.44.json --arch x86_64 []	err	"services[0] (postgres): image <tmp>/mutants/images/postgres-…#538d92914826e02e"
 R	^	<tmp>/mutants/m209.45.json --arch x86_64 []	crash	"hydo-build stops here with a Python exception: 'int' object …#9a09befbd6965a92"
@@ -6427,7 +6427,7 @@ R	^	<tmp>/mutants/m214.17.json --arch x86_64 []	err	"configs.bogus: 'bogus' is n
 R	^	<tmp>/mutants/m214.18.json --arch x86_64 []	err	"test: must be a mapping"
 R	^	<tmp>/mutants/m214.19.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m214.20.json --arch x86_64 []	err	"services: must be a list (it may be empty: a project that is only a workload)"
-R	^	<tmp>/mutants/m214.21.json --arch x86_64 []	err	"format: this file is written in project format 4096, and thi…#8d4b6d2d0dd688f0"
+R	^	<tmp>/mutants/m214.21.json --arch x86_64 []	err	"format: this file is written in project format 4096, and thi…#9d52b1186f299387"
 R	^	<tmp>/mutants/m214.22.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m214.23.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m214.24.json --arch x86_64 []	err	"workload: unknown field(s) bogus (known: description, kind, …#9dccb4f7c32693e2"
@@ -6471,7 +6471,7 @@ R	^	<tmp>/mutants/m215.1.json --arch x86_64 []	err	"workload: missing required f
 R	^	<tmp>/mutants/m215.2.json --arch x86_64 []	err	"services[0]: field 'name' must be a str"
 R	^	<tmp>/mutants/m215.3.json --arch x86_64 []	err	"services[0]: storage: unknown key \"bogus\" (dir, size_mib, description)"
 R	^	<tmp>/mutants/m215.4.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m215.5.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#fa0c1a62dd10dec8"
+R	^	<tmp>/mutants/m215.5.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#9516b1c4f28219de"
 R	^	<tmp>/mutants/m215.6.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m215.7.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m215.8.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -6793,7 +6793,7 @@ R	^	<tmp>/mutants/m224.23.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m224.24.json --arch x86_64 []	err	"test.round_ms: a whole number in [10, 60000] (got 'eventually')"
 R	^	<tmp>/mutants/m224.25.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m224.26.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m224.27.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#744fccdb5fe33067"
+R	^	<tmp>/mutants/m224.27.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#27bcadcacf8fa316"
 R	^	<tmp>/mutants/m224.28.json --arch x86_64 []	err	"services[2]: unknown field(s) bogus (known: addr, clock, cmd…#e75fe3dd7ff2f9d6"
 R	^	<tmp>/mutants/m224.29.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m224.30.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -7156,13 +7156,13 @@ R	^	<tmp>/mutants/m242.26.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m242.27.json --arch x86_64 []	err	"test.parallel: {{p}} is not a declared parameter"
 R	^	<tmp>/mutants/m242.28.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m242.29.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m242.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#27c2f95020a79d8c"
+R	^	<tmp>/mutants/m242.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#49645ae6e8ffbbbf"
 R	^	<tmp>/mutants/m242.31.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m242.32.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m242.33.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m242.34.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m242.35.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m242.36.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#a784fc11491911fa"
+R	^	<tmp>/mutants/m242.36.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#643f639b2b73ce06"
 R	^	<tmp>/mutants/m242.37.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m242.38.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m242.39.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -7310,7 +7310,7 @@ R	^	<tmp>/mutants/m248.0.json --arch x86_64 []	err	"workload: missing required f
 R	^	<tmp>/mutants/m248.1.json --arch x86_64 []	err	"services[0]: field 'ready' must be a str"
 R	^	<tmp>/mutants/m248.2.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m248.3.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m248.4.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#a784fc11491911fa"
+R	^	<tmp>/mutants/m248.4.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#643f639b2b73ce06"
 R	^	<tmp>/mutants/m248.5.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m248.6.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.7.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -7318,7 +7318,7 @@ R	^	<tmp>/mutants/m248.8.json --arch x86_64 []	err	"workload: missing required f
 R	^	<tmp>/mutants/m248.9.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m248.10.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.11.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m248.12.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#bf42461a427a5afa"
+R	^	<tmp>/mutants/m248.12.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#6e7e94962b7e1745"
 R	^	<tmp>/mutants/m248.13.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.14.json --arch x86_64 []	err	"test.round_ms: a whole number in [10, 60000] (got '')"
 R	^	<tmp>/mutants/m248.15.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
@@ -7333,7 +7333,7 @@ R	^	<tmp>/mutants/m248.23.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m248.24.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m248.25.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.26.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m248.27.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#fa0c1a62dd10dec8"
+R	^	<tmp>/mutants/m248.27.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#9516b1c4f28219de"
 R	^	<tmp>/mutants/m248.28.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.29.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.30.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -7358,7 +7358,7 @@ R	^	<tmp>/mutants/m248.48.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m248.49.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.50.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.51.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m248.52.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#c665e9799302d7a0"
+R	^	<tmp>/mutants/m248.52.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#083fb5105a3ca316"
 R	^	<tmp>/mutants/m248.53.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.54.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m248.55.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -7697,7 +7697,7 @@ R	^	<tmp>/mutants/m257.27.json --arch x86_64 []	err	"top level: field 'name' mus
 R	^	<tmp>/mutants/m257.28.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m257.29.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m257.30.json --arch x86_64 []	err	"top level: field 'name' must be a str"
-R	^	<tmp>/mutants/m257.31.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#8c533868512e4d74"
+R	^	<tmp>/mutants/m257.31.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#836c48e909b0b31c"
 R	^	<tmp>/mutants/m257.32.json --arch x86_64 []	err	"services[0]: unknown field(s) bogus (known: addr, clock, cmd…#91146c06fd0b7846"
 R	^	<tmp>/mutants/m257.33.json --arch x86_64 []	err	"test.command_timeout: a whole number in [1, 3600] (got 'v3')"
 R	^	<tmp>/mutants/m257.34.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -8034,7 +8034,7 @@ R	^	<tmp>/mutants/m267.4.json --arch x86_64 []	err	"services[1]: storage: size_m
 R	^	<tmp>/mutants/m267.5.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m267.6.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m267.7.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m267.8.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#fa0c1a62dd10dec8"
+R	^	<tmp>/mutants/m267.8.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#9516b1c4f28219de"
 R	^	<tmp>/mutants/m267.9.json --arch x86_64 []	err	"guest.clock_start: {{p}} is not a declared parameter"
 R	^	<tmp>/mutants/m267.10.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m267.11.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -8251,7 +8251,7 @@ R	^	<tmp>/mutants/m272.41.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m272.42.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m272.43.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m272.44.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m272.45.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#c665e9799302d7a0"
+R	^	<tmp>/mutants/m272.45.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#083fb5105a3ca316"
 R	^	<tmp>/mutants/m272.46.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m272.47.json --arch x86_64 []	err	"test.check_every: a whole number in [1, 3600] (got 5000)"
 R	^	<tmp>/mutants/m272.48.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -8307,7 +8307,7 @@ R	^	<tmp>/mutants/m278.37.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m278.38.json --arch x86_64 []	err	"services[0].cmd[8]: {{adjust}} is not a declared parameter"
 R	^	<tmp>/mutants/m278.39.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m278.40.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m278.41.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#bf42461a427a5afa"
+R	^	<tmp>/mutants/m278.41.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#6e7e94962b7e1745"
 R	^	<tmp>/mutants/m278.42.json --arch x86_64 []	err	"top level: field 'name' must be a str"
 R	^	<tmp>/mutants/m278.43.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m278.44.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -8819,7 +8819,7 @@ R	^	<tmp>/mutants/m292.9.json --arch x86_64 []	err	"workload: missing required f
 R	^	<tmp>/mutants/m292.10.json --arch x86_64 []	err	"services[0]: must be a mapping"
 R	^	<tmp>/mutants/m292.11.json --arch x86_64 []	err	"test.per_round: a whole number in [1, 8] (got '10.89.0.7')"
 R	^	<tmp>/mutants/m292.12.json --arch x86_64 []	err	"test: unknown field(s) bogus (known: budget_ms, check_every,…#012c83bb81a435c1"
-R	^	<tmp>/mutants/m292.13.json --arch x86_64 []	err	"hydo_version: the plan needs hydo 1 or newer, this hydo is 0…#ae2ef56a3a89fb81"
+R	^	<tmp>/mutants/m292.13.json --arch x86_64 []	err	"hydo_version: the plan needs hydo 1 or newer, this hydo is 0…#ff7b8d786d861e70"
 R	^	<tmp>/mutants/m292.14.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m292.15.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m292.16.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -8869,7 +8869,7 @@ R	^	<tmp>/mutants/m292.59.json --arch x86_64 []	err	"test: unknown field(s) bogu
 R	^	<tmp>/mutants/m293.0.json --arch x86_64 []	err	"test.checks[0]: unknown field(s) bogus"
 R	^	<tmp>/mutants/m293.1.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m293.2.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m293.3.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#27c2f95020a79d8c"
+R	^	<tmp>/mutants/m293.3.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#49645ae6e8ffbbbf"
 R	^	<tmp>/mutants/m293.4.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m293.5.json --arch x86_64 []	err	"services[0]: missing required field 'name'"
 R	^	<tmp>/mutants/m293.6.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -8928,7 +8928,7 @@ R	^	<tmp>/mutants/m293.58.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m293.59.json --arch x86_64 []	err	"services[0]: port must be a number"
 R	^	<tmp>/mutants/m294.0.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m294.1.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m294.2.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#0f33db131e70fb5d"
+R	^	<tmp>/mutants/m294.2.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#a796c2a9d0db0213"
 R	^	<tmp>/mutants/m294.3.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m294.4.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m294.5.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -8941,7 +8941,7 @@ R	^	<tmp>/mutants/m294.11.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m294.12.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m294.13.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m294.14.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m294.15.json --arch x86_64 []	err	"format: this file is written in project format 5000, and thi…#68518e085ab7fb72"
+R	^	<tmp>/mutants/m294.15.json --arch x86_64 []	err	"format: this file is written in project format 5000, and thi…#bc048366e77edc53"
 R	^	<tmp>/mutants/m294.16.json --arch x86_64 []	err	"test: unknown field(s) bogus (known: budget_ms, check_every,…#012c83bb81a435c1"
 R	^	<tmp>/mutants/m294.17.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m294.18.json --arch x86_64 []	err	"workload: field 'steps' must be a int"
@@ -9011,7 +9011,7 @@ R	^	<tmp>/mutants/m295.21.json --arch x86_64 []	err	"top level: unknown field(s)
 R	^	<tmp>/mutants/m295.22.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m295.23.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m295.24.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m295.25.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#7d6b2a437dc479b8"
+R	^	<tmp>/mutants/m295.25.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#0ad7613728e32af3"
 R	^	<tmp>/mutants/m295.26.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m295.27.json --arch x86_64 []	err	"services[0].port: {{p}} is not a declared parameter"
 R	^	<tmp>/mutants/m295.28.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
@@ -9916,7 +9916,7 @@ R	^	<tmp>/mutants/m323.26.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m323.27.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m323.28.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m323.29.json --arch x86_64 []	err	"services[2]: addr 'None': with network: bridge, an address i…#8202d19151d8bc6a"
-R	^	<tmp>/mutants/m323.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#c665e9799302d7a0"
+R	^	<tmp>/mutants/m323.30.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#083fb5105a3ca316"
 R	^	<tmp>/mutants/m323.31.json --arch x86_64 []	err	"services[4]: unknown field(s) bogus (known: addr, clock, cmd…#a4f61ae35120c38a"
 R	^	<tmp>/mutants/m323.32.json --arch x86_64 []	err	"test.parallel: a whole number in [1, 16] (got ['x'])"
 R	^	<tmp>/mutants/m323.33.json --arch x86_64 []	err	"services[0]: name '4096' must match [a-z][a-z0-9_]* (it beco…#3cbdbd6814c8f0e7"
@@ -11126,7 +11126,7 @@ R	^	<tmp>/mutants/m360.36.json --arch x86_64 []	err	"services[0] (postgresql): i
 R	^	<tmp>/mutants/m360.37.json --arch x86_64 []	err	"services[0] (postgresql): image <tmp>/mutants/images/postgre…#8eb7dadf2aed6975"
 R	^	<tmp>/mutants/m360.38.json --arch x86_64 []	err	"services[0] (postgresql): image <tmp>/mutants/images/postgre…#8eb7dadf2aed6975"
 R	^	<tmp>/mutants/m360.39.json --arch x86_64 []	err	"services[1]: unknown field(s) bogus (known: addr, clock, cmd…#8d08e3cabb9a4367"
-R	^	<tmp>/mutants/m360.40.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#a784fc11491911fa"
+R	^	<tmp>/mutants/m360.40.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#643f639b2b73ce06"
 R	^	<tmp>/mutants/m360.41.json --arch x86_64 []	err	"services[0] (postgresql): image <tmp>/mutants/images/postgre…#8eb7dadf2aed6975"
 R	^	<tmp>/mutants/m360.42.json --arch x86_64 []	err	"services[1]: unknown field(s) bogus (known: addr, clock, cmd…#8d08e3cabb9a4367"
 R	^	<tmp>/mutants/m360.43.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
@@ -11248,7 +11248,7 @@ R	^	<tmp>/mutants/m365.38.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m365.39.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m365.40.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m365.41.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m365.42.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#bde45528114a22f5"
+R	^	<tmp>/mutants/m365.42.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#1aa30ac81e41e013"
 R	^	<tmp>/mutants/m365.43.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m365.44.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m365.45.json --arch x86_64 []	err	"services[0]: missing required field 'name'"
@@ -11379,7 +11379,7 @@ R	^	<tmp>/mutants/m367.49.json --arch x86_64 []	err	"top level: missing required
 R	^	<tmp>/mutants/m367.50.json --arch x86_64 []	err	"services[1]: addr 10.89.0.12 is used by two services"
 R	^	<tmp>/mutants/m367.51.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m367.52.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m367.53.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#ce41b7325a9b0def"
+R	^	<tmp>/mutants/m367.53.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#fdee78891028af87"
 R	^	<tmp>/mutants/m367.54.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m367.55.json --arch x86_64 []	err	"services[2]: unknown field(s) bogus (known: addr, clock, cmd…#e75fe3dd7ff2f9d6"
 R	^	<tmp>/mutants/m367.56.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -11398,7 +11398,7 @@ R	^	<tmp>/mutants/m368.8.json --arch x86_64 []	err	"workload: missing required f
 R	^	<tmp>/mutants/m368.9.json --arch x86_64 []	err	"services[0]: unknown field(s) bogus (known: addr, clock, cmd…#91146c06fd0b7846"
 R	^	<tmp>/mutants/m368.10.json --arch x86_64 []	err	"hydo_version: \"0.1\", \"0.1.0\" or \">=0.1\" (got 'A b')"
 R	^	<tmp>/mutants/m368.11.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m368.12.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#fa0c1a62dd10dec8"
+R	^	<tmp>/mutants/m368.12.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#9516b1c4f28219de"
 R	^	<tmp>/mutants/m368.13.json --arch x86_64 []	err	"test.per_round: a whole number in [1, 8] (got '127.0.0.1')"
 R	^	<tmp>/mutants/m368.14.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m368.15.json --arch x86_64 []	err	"workload: missing required field 'run'"
@@ -11442,7 +11442,7 @@ R	^	<tmp>/mutants/m368.52.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m368.53.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m368.54.json --arch x86_64 []	err	"top level: unknown field(s) bogus (known: browser, buggify, …#5ec52cf4fdf7ac4b"
 R	^	<tmp>/mutants/m368.55.json --arch x86_64 []	err	"workload: missing required field 'run'"
-R	^	<tmp>/mutants/m368.56.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#e8b99accd69d6d17"
+R	^	<tmp>/mutants/m368.56.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#d3d8a94988273012"
 R	^	<tmp>/mutants/m368.57.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m368.58.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m368.59.json --arch x86_64 []	err	"root.files[0].src: {{tb}} is not a declared parameter"
@@ -11662,7 +11662,7 @@ R	^	<tmp>/mutants/m376.32.json --arch x86_64 []	err	"workload: missing required 
 R	^	<tmp>/mutants/m376.33.json --arch x86_64 []	err	"services[0]: field 'name' must be a str"
 R	^	<tmp>/mutants/m376.34.json --arch x86_64 []	err	"services[0]: clock: own is the only value (the service gets …#c48b04e676659261"
 R	^	<tmp>/mutants/m376.35.json --arch x86_64 []	err	"services[1]: unknown field(s) bogus (known: addr, clock, cmd…#8d08e3cabb9a4367"
-R	^	<tmp>/mutants/m376.36.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.8.0…#0f33db131e70fb5d"
+R	^	<tmp>/mutants/m376.36.json --arch x86_64 []	err	"format: the project format, a whole number; this hydo (0.9.0…#a796c2a9d0db0213"
 R	^	<tmp>/mutants/m376.37.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m376.38.json --arch x86_64 []	err	"workload: missing required field 'run'"
 R	^	<tmp>/mutants/m376.39.json --arch x86_64 []	err	"services[2]: port must be a number"
