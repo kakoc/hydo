@@ -135,9 +135,19 @@ pub fn document(title: &str, body: &str) -> String {
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta name=\"generator\" content=\"hydo report --html\">\n\
-         <title>{}</title>\n<style>\n{CSS}</style>\n</head>\n<body>\n<main>\n{body}</main>\n\
+         <title>{}</title>\n{}\n<style>\n{CSS}</style>\n</head>\n<body>\n<main>\n{body}</main>\n\
          <script>\n{JS}</script>\n</body>\n</html>\n",
-        esc(title)
+        esc(title),
+        hydo_explore::brand::favicon_link()
+    )
+}
+
+/// The top of a page: a small line naming the report with hydo's icon before it, the title, and
+/// the lead paragraph (all HTML).
+pub fn header(eyebrow: &str, title: &str, lead: &str) -> String {
+    format!(
+        "<header>\n<p class=\"eyebrow\">{}{eyebrow}</p>\n<h1>{title}</h1>\n<p class=\"lead\">{lead}</p>\n</header>\n",
+        hydo_explore::brand::inline_icon()
     )
 }
 
@@ -210,6 +220,9 @@ tr.same td{color:var(--muted)}
 .tl label{cursor:pointer;color:var(--muted);font-size:14px}
 .tl input.all:not(:checked)~.scroll tr.minor{display:none}
 footer{margin-top:28px;font-size:13px;color:var(--muted)}
+.hydo-icon{width:20px;height:20px;vertical-align:-5px;margin-right:7px;color:#1b2230}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .hydo-icon{color:#dfe5ee}}
+:root[data-theme="dark"] .hydo-icon{color:#dfe5ee}
 a{color:var(--note)}
 @media (max-width:640px){h1{font-size:24px}.lead{font-size:17px}dl.facts{grid-template-columns:minmax(0,1fr)}dl.facts dd{margin-bottom:8px}
 .c-clock{display:none}.cmdrow{flex-direction:column}.cmdrow button{align-self:flex-end;padding:6px 14px}

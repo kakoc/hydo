@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hydo live map</title>
+<!-- hydo:favicon -->
 <style>
 :root{--bg:#fbfbfa;--fg:#1d1d1f;--muted:#5f5f66;--card:#fff;--line:#e5e5e2;--code:#f3f3f1;
 --never:#3b404c;--clean:#2fa37a;--faults:#e8821e;--ep:#e5484d;--sel:#2457c5;--ok:#1e7a3c;--bad:#b3261e;--err:#8f5200;
@@ -50,10 +51,15 @@ font-variant-numeric:tabular-nums;border:2px solid transparent}
 .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;margin:4px 0}
 h3{font-size:13.5px;margin:10px 0 4px}
 .dead{color:var(--bad)}
+.brand{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:650}
+.hydo-icon{width:20px;height:20px;align-self:center;color:#1b2230}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .hydo-icon{color:#dfe5ee}}
+:root[data-theme="dark"] .hydo-icon{color:#dfe5ee}
 </style>
 </head>
 <body>
 <header>
+  <span class="brand"><!-- hydo:icon -->hydo</span>
   <h1>Which code the runs reach</h1>
   <span id="status" class="muted">Waiting for the exploration…</span>
 </header>

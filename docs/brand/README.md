@@ -24,6 +24,17 @@ Each file for a dark background differs from its twin for a light background in 
 only. `README.md` at the repository root shows the wordmark that matches the reader's GitHub
 theme.
 
+## Where hydo uses them
+
+The pages that hydo writes have the icon in their header and as their favicon. These pages are
+`hydo report --html`, `hydo ci page`, the live map of `hydo explore --live`, and the guided
+video of `hydo report --video`. The pages load nothing, so the icon is inline SVG in the header
+and a `data:` URI in the favicon.
+
+The program carries a copy of the two icon files in `hydo/crates/hydo-explore/src/brand/`. The
+test `brand::tests::the_icons_are_the_brand_files` of hydo-explore fails when a copy differs
+from the file in this folder.
+
 ## The colors
 
 Each color has one meaning everywhere: in the logo, the videos, and the reports.

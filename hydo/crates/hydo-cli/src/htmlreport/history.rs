@@ -486,11 +486,10 @@ pub fn page_of(store: &Path, shown: &str, links: &str) -> Result<String, String>
         runs_total,
         if runs_total == 1 { "" } else { "s" }
     );
-    body.push_str(&format!(
-        "<header>\n<p class=\"eyebrow\">hydo ci page · history {}</p>\n<h1>{}</h1>\n<p class=\"lead\">{}</p>\n</header>\n",
-        code(shown),
-        esc(&title),
-        esc(&lead)
+    body.push_str(&page::header(
+        &format!("hydo ci page · history {}", code(shown)),
+        &esc(&title),
+        &esc(&lead),
     ));
     body.push_str(&sections);
     body.push_str(&format!(

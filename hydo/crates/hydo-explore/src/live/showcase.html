@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hydo showcase</title>
+<!-- hydo:favicon -->
 <style>
 :root{
   --bg:#05060a;--fg:#f3f5f9;--muted:#8b93a7;--dim:#4d5466;--line:rgba(255,255,255,.075);
@@ -26,9 +27,7 @@ body{color:var(--fg);font-family:"SF Pro Display",-apple-system,BlinkMacSystemFo
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:calc(var(--s) * 40)}
 .brand{display:flex;align-items:center;gap:calc(var(--s) * 12);font-weight:650;letter-spacing:.02em;color:var(--muted);
   font-size:calc(var(--s) * 19);margin-bottom:calc(var(--s) * 12)}
-.brand i{display:inline-block;width:calc(var(--s) * 22);height:calc(var(--s) * 22);border-radius:calc(var(--s) * 6);
-  background:conic-gradient(from 210deg,var(--clean),var(--net),var(--clock),var(--faults),var(--clean));
-  box-shadow:0 0 calc(var(--s) * 18) rgba(52,211,153,.45)}
+.brand .hydo-icon{width:calc(var(--s) * 28);height:calc(var(--s) * 28);color:#dfe5ee}
 .chip{font-size:calc(var(--s) * 14);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);
   border:1px solid var(--line);border-radius:999px;padding:calc(var(--s) * 4) calc(var(--s) * 12);margin-left:calc(var(--s) * 6)}
 .chip.live{color:#c7f9e3;border-color:rgba(52,211,153,.4)}
@@ -112,7 +111,7 @@ footer .lab b{display:block;color:var(--fg);font-size:calc(var(--s) * 22);letter
 <div class="wrap">
   <header>
     <div>
-      <div class="brand"><i></i>hydo<span class="chip" id="mode">Live</span></div>
+      <div class="brand"><!-- hydo:icon -->hydo<span class="chip" id="mode">Live</span></div>
       <h1 id="h1">Breaking it <em>on purpose</em></h1>
       <p class="sub" id="sub">One virtual machine runs the whole system. hydo crashes it, cuts its power, jumps its clock and cuts its
         network, then checks every promise it made. Any failure replays bit for bit.</p>
