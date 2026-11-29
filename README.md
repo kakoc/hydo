@@ -1,8 +1,13 @@
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hydo-wordmark-on-dark.svg">
+    <img src="docs/brand/hydo-wordmark-on-light.svg" width="256" alt="hydo">
+  </picture>
+</h1>
+
 <p align="center">
   <img src="docs/img/hero.svg" width="860" alt="An animated terminal in a repository with the Redis example. hydo onboard finds its hydo/ folder and installs the Claude Code skill, whose command is /hydo:onboard. hydo explore runs Redis 30 times with different faults: 13 runs fail, in 3 different ways, and each failing run fails again the same way when hydo replays it. hydo report lists the 3 problems, each with a label, how many runs show it, and the command that shows it again: Redis does not start again after disk errors, Redis loses confirmed data after a power cut with appendfsync set to no, and Redis loses confirmed data with a faulty disk.">
 </p>
-
-<h1 align="center">hydo</h1>
 
 > What if the bug that shows up once in a thousand runs of your tests showed up every time?<br>
 > What if the bugs that nobody wrote a test for turned up on their own?<br>
