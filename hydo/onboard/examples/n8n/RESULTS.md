@@ -8,7 +8,8 @@ for bugs that nobody reported.
 
 ## The short answers
 
-- **What was found?** One candidate, not posted. **New: a restart of PostgreSQL leaves
+- **What was found?** One candidate, posted as
+  [n8n-io/n8n#45828](https://github.com/n8n-io/n8n/issues/45828). **New: a restart of PostgreSQL leaves
   acknowledged executions "running" for good.** An asynchronous webhook answers "Workflow was
   started" once n8n created the execution. When PostgreSQL restarts for about a second while such
   an execution reaches its Wait node, n8n's save of the execution as waiting fails. n8n tries the

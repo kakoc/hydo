@@ -2387,8 +2387,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       forward clock step of more than 7 days. It needs a step that NTP does not make on a running
       host. Consul's open issue 20722 has the same refusal without a known cause.
     - In the n8n example, a restart of PostgreSQL leaves executions running for good. That
-      candidate is rated for posting. Its cause is plain in the code, so it has no reproduction
-      without hydo.
+      candidate is posted as n8n-io/n8n#45828 (2026-11-30). Its cause is plain in the code, so it
+      has no reproduction without hydo.
     - Consul's servers start during provisioning, so a new server's first seconds did not run: its
       `node-id` is written without an fsync (`agent/nodeid.go:58-63`). hydo has no operator's
       action that replaces a service's data directory during a run.
