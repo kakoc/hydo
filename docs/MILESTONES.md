@@ -1451,3 +1451,10 @@ build machine, before 2026-10-13.
   cache. Redis may start again from its periodic snapshot, after a crash of Redis alone or a power
   cut. Then the lists lack items that Directus acknowledged, because Directus never purges its
   cache at a start. Without Redis's snapshot the same schedules pass. Nothing recorded moved
+- M406 (tentative number): each service's resources at its exit and at the verdict, read by the
+  host from the stop's state. The engine writes the stop's RAM (`DUMP`). The host reads each
+  service's threads, resident memory, and open files from it, and each `storage:` file system's
+  use from ext4's counters, through the kernel's BTF and the ext4 module's. `result.json` keeps them
+  (`resources`), and the diagnosis names a full file system and a service with far more threads
+  than its peers. CockroachDB's first node: its store at 601 of 613 MiB when it exited with
+  status 10 and 6. Garnet's replica: 90 threads against 16 to 20. Nothing recorded moved

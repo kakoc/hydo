@@ -29033,3 +29033,92 @@ the stale answers before the pages after the restart opened) and `video-captions
 on this Mac.
 
 **Tests.** No product code changed.
+
+## Milestone 406 (tentative number): each service's resources at its exit and at the verdict
+
+Status: done on 2026-11-30, on hvx on the bare-metal machine. The code reads the KVM kernels too,
+but no KVM run was made (open item 208).
+
+Four onboardings spent one to three `hydo inspect` sessions on counts that the guest kernel had
+all along: CockroachDB's full store (M377), Garnet's replica with 90 threads (M371), Prometheus's
+`no space left on device` (M342), and ClickHouse's spinning Keeper threads (M325). The evidence
+page of 2026-11-29 rated "a resource account per service" medium and asked for its first part,
+the account at the run's end and at each service's exit, read by the host. This milestone builds
+that part. The design is `docs/design/resource-account.md`.
+
+**What it does.** At each stop where the agent reports a service's `exit`, and at the stop where
+the verdict ends the conversation, the host link has the engine write the stop's state (`DUMP`,
+Milestone 383). The host reads from it, and deletes the file:
+
+- each service's processes, the thread groups whose file descriptor 1 is the service's log (or,
+  with their output elsewhere, whose `HYDO_SVC` names it), with their threads, their resident
+  memory (`mm->rss_stat`, the per-CPU counters summed), and their open files
+  (`files->fdt->open_fds`);
+- each ext4 file system of the kernel's `super_blocks` that the manifest names, the data disk
+  (`vda2`) and each own file system (`vda5` and on), with the numbers `statfs` gives: size, used,
+  free to a process without privileges, and inodes.
+
+`result.json` keeps every account as `resources`; `hydo run` prints the one at the verdict; a
+full file system (95 % used, or no inode free) is a warning. A service whose log says `no space
+left on device` while its file system had room at the verdict is a warning too. The diagnosis
+names these first, then a service with at least twice the median threads of the other services
+of the same program and 16 more. An exploration's runs keep the account in `events.jsonl`. A
+run reads at most 8 stops, and a service that ends with the same status again in the same
+conversation is not read again. Nothing is read without `<kernel>.System.map` beside the kernel;
+`HYDO_RESOURCES=0` turns it off.
+
+**Three findings of the work.**
+
+- hvx's guest kernel loads ext4 as a module, so `struct ext4_sb_info` is not in the kernel's own
+  BTF. The kernel keeps each module's BTF in memory (`btf_modules`). It is split BTF, whose type
+  numbers and strings continue the kernel's, and `Btf::parse_split` reads it on top.
+- The kernel image's mapping (`__START_KERNEL_map`) also holds the modules, from 512 MiB above
+  its start. The old translation took every address above the start as the image's. It now
+  takes only the first 512 MiB, and a module's address goes through the page tables. Before,
+  the name of ext4's `file_system_type` read empty.
+- A thread count compares only within one program: in the stack reproducer, Kafka's JVM has 60
+  threads against MySQL's 25 and Redis's 5, and that is no finding.
+
+**The proofs.** On the bare-metal machine, in the tree `~/hydo-ra406`, with the 0.9.0 Linux
+release's guest files and this tree's `hydo` and `hydo-hvx`. The guest kernel's `System.map`
+was copied from the nixpkgs output whose `bzImage` is the release's (`0a9ede35…`), as in
+Milestone 383. Every VM ran through `~/bin/hvx-run`. No module was loaded or reloaded.
+
+| Case | Image | What the account gave | Fingerprint |
+|---|---|---|---|
+| CockroachDB, `skew/regressions/the-first-node-fills-its-store-with-unflushed-wal-files.schedule` | the skew example built in this tree (`d2216515…`, epoch 7) | roach1's own file system at 601 of 613 MiB, 0 KiB free, at its exit with status 10 (`run:1754290`), and again at status 1 and 6 and in the recovery boot; roach2 and roach3 at 147 MiB at the verdict. The warning and the diagnosis's first likely cause name it | `ed76febb5d3a4af9`, the same with `HYDO_RESOURCES=0` |
+| Garnet's finding A, `A=garnet.bgsave+10:kill-now-g1` | `fs` of Milestone 371 (epoch 6) | g4 with 90 threads at the verdict, the other five nodes 16 to 20; at g1's exit after its kill, the other five had 20 to 30. The diagnosis's likely cause names it | `e12c7c93adf9d46c`, the recorded value of RESULTS.md, twice |
+| Prometheus's first clean run, `disk=none \| run`, without `--storage.tsdb.max-block-chunk-segment-size` | the example built in this tree without that flag | not full: 2 MiB of 487 MiB used, 450 MiB free. The warning links the 8 lines of `preallocate: no space left on device` with the free space | `7b70b7111bdd88b3`, twice |
+
+The CockroachDB run reproduced the candidate's verdict, `VIOLATION service cannot recover
+(committed data unrecoverable) (roach1)`. `df` rounds the size up, so the evidence's "601 of
+614 MiB" is the same file system. Its fingerprint differs from the regression's recorded
+`09ec5ed750333c34` because the image was built again here (its client from this Mac's Go
+1.27.3), so the proof compares the run with and without the account.
+
+The Prometheus case could not be proven as the evidence page asked. The server preallocates each
+chunk file at 512 MB, and ext4 refuses that whole on a file system of 488 MiB, so the file
+system never filled. The account shows it, and the new warning names the cause instead.
+
+**Nothing recorded moved.** The account adds no command for the guest and does not change the
+control transcript (`ctl=` is the same with and without it). With this tree's `hydo`:
+
+- the pinned reproducer `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` gave
+  `db33d71069816103` and `c421af1ccb714225` on `~/hydo/build/rel080`, with the account and with
+  `HYDO_RESOURCES=0`, the recorded values;
+- Garnet's `e12c7c93adf9d46c` is the value recorded with hydo 0.7.0.
+
+Each reading writes the guest's RAM to a file, holes aside. On the loaded machine the
+reproducer's two readings left its time within the noise: 13.3 s against 10.9 s, and 77.4 s
+against 82.8 s, with and without the account.
+
+**KVM.** The four KVM kernels of the epoch 7 have every member the reading needs in their
+`<kernel>.btf`, with and without SMP (a kernel without SMP has a `percpu_counter` of the count
+alone, which the reading takes). Their maps have `super_blocks`. No KVM run was made: the build
+machine did not answer, and GitHub's runners need a pushed branch.
+
+**Tests.** `hydo-contracts`: a dump of two vCPUs made in the test gives one process's threads,
+memory, open files and output, and an ext4 file system's `df` numbers; a split BTF reads on its
+base. `hydo-control`: processes count for the service whose log they write; full file systems,
+the `no space left on device` warning, and the thread outliers by program. `hydo-results`: the
+schema grew by `resources`. `hydo-config`: `HYDO_RESOURCES` is in the inventory.

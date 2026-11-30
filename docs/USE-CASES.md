@@ -61,7 +61,7 @@ at release, and after release. The tables below take the chart's techniques in i
 | Load tests | `parallel_driver_` commands run copies of a workload command at once, so races show without faults. Throughput is not hydo's job: time in the VM is virtual, and a guest has at most 8 GiB of RAM. | built for concurrency | M86; `formance-ledger`, `blnk`, `medusa` |
 | Shadowing | Not hydo's job. It sends copies of production traffic to a new version. The nearest command is `hydo compare-versions`, on schedules instead of traffic. | not hydo's job | |
 | Configuration tests | Build parameters (`params:`, `hydo build --set k=v`) give one image per setting, and `hydo versions --param` replays a finding per setting. The idea [Configuration as an explored dimension](#configuration-as-an-explored-dimension) draws the settings. | partly built | `dragonfly` (`--set takeover=yes`), `swupdate` (`--set dio=1`); Milestone 299, being built; `iggy` (`hydo explore --configs` over the topics' `durability`, M314), `clickhouse` (`fsync`, three values, M311) |
-| Soak tests | The idea [Soak tests with exact resource counts](#soak-tests-with-exact-resource-counts). `hydo run --memory` (M239) and `perf:` (M237) are its first parts. | idea | |
+| Soak tests | The idea [Soak tests with exact resource counts](#soak-tests-with-exact-resource-counts). `hydo run --memory` (M239), `perf:` (M237), and the resource account of each run (M406) are its first parts. | idea | |
 
 ### At release
 
@@ -234,6 +234,7 @@ Ideas that would answer more:
 | Can the maintainer watch the failing run? | For a web app's walk with `browser.explore.film: full`, `hydo report --video` makes an MP4 of the run's own screenshots, with the fault, the pages after a restart, and the replay command on its end card. | partly built; M399; open item 203 |
 | Why did it fail? | `hydo report --html`, `hydo inspect` at any stop of the run, `hydo diff`, and `hydo explain`. The report names a step by the schedule's number. A service that its environment stopped in a recovery boot is not said to have lost data (M316). `hydo inspect diagnose <explore dir> --problem N` diagnoses an exploration's problem, and the report prints the `hydo run ... --out` that makes its run directory (M324). A root too big for guest RAM gets a verdict that names the sizes (M328). A run that used up the engine's exit budget names the check that ran, or gives the check's violation (M328). `hydo inspect stop --all` frees the guests of forgotten sessions (M328). On hvx a boot whose agent lines pass 16 MiB ends with a verdict that names the error-log scan (M348). | built; M165, M178, M220, M228, M301, M324, M328, M348 |
 | A service hangs and its logs stop: which lock do its threads wait on, held by which function? | `hydo inspect stacks` reads every guest thread's user and kernel stack at any stop of the run, and a Go program's goroutines. It names the locks they wait on with their likely holders, and the cycles of waits. The engine writes the stop's state and the host reads it, so the run does not change (`--check-run` proves it). | partly built; `deadlock` on hvx and KVM (M383, M398; open item 194) |
+| What did each service use when it failed: a full disk, threads that never end? | Each run's resource account (`result.json` `resources`). At each service's exit and at the verdict, the host reads each service's threads, resident memory, and open files from guest memory. It also reads each `storage:` file system's use. The diagnosis names a full file system, a `no space left on device` with room left, and a service with far more threads than its peers. No fingerprint moves. | partly built; `garnet` (M406), `cockroachdb` and `prometheus`; hvx only; open item 208 |
 | Is it a bug of the system or of the setup? | Each failure class has a label and advice (`hydo_explore::advice`). Since M328 a failure without a power cut has a class named for its fault families (`process`, `network+clock`). A script under Docker in the example's `native/` folder confirms the cause outside hydo. | built; M228, M328; `redpanda/native`, `saleor/native` |
 | Which versions have it? | `hydo versions` bisects over versions, assuming one change point. | built; `formance-ledger` (M221) |
 | Is the fix complete? | The same schedule on the fixed build, and the saved regression in CI. | built; `blnk`, `qdrant-flaky-10200` |
@@ -289,7 +290,8 @@ that a milestone builds moves into the tables of this page with its new status.
 - **What it needs.** The guest-side counters of `docs/design/cost-tracking.md` section 6, read at
   every step, and runs longer than the 65,536 messages of one run (`hydo_engine_proto::MAX_SENDS`).
 - **Where it came from.** A conversation with the user; the cost experiment (M198), `hydo run
-  --memory` (M239), and `perf:` (M237).
+  --memory` (M239), and `perf:` (M237). Milestone 406 built the account at each service's exit and
+  at the verdict (`docs/design/resource-account.md`). Counts at chosen stops of a run come next.
 
 ### A check that an error path is reached under faults
 

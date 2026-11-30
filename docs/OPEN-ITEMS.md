@@ -2296,7 +2296,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       their problems.
 206. What the example `weaviate` left (M403, tentative number):
     - Finding 1 (an empty `proplengths` after a power loss) is posted as weaviate/weaviate#14107
-      (2026-11-30), replayed twice from a clean clone of `efb1bb64` with 0.9.0. It is new;
+      (2026-11-30). It replayed twice from a clean clone of `efb1bb64` with 0.9.0. It is new;
       #5268 (a panic on the same file state in 1.19) is older and has no reproduction. Findings
       2 and 3 are clock effects of the documented behaviour, not posted.
     - Finding 3 ran with a whole-guest clock step of 60 s, because the gap between the delete
@@ -2333,3 +2333,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       only with Docker.
     - Not run: KVM and the Mac engine, uploads (the walk has no file chooser), flows, a second
       Directus instance, and the WebSocket subscriptions.
+208. Each service's resources at its exit and at the verdict (M406, tentative number;
+    `docs/design/resource-account.md`). What is left:
+    - No KVM run was made: the build machine did not answer, and GitHub's runners need a pushed
+      branch. The four KVM kernels' layouts (`<kernel>.btf`) hold every member the reading
+      needs, with and without SMP, and their maps have `super_blocks`.
+    - The Mac engine refuses `DUMP`, so its runs have no account (open item 194).
+    - No release carries the guest kernels' `System.map` or KVM's `.btf` yet (open item 194), so
+      an installed hydo reads no account. The proofs put the map beside the kernel by hand.
+    - Prometheus's first clean run never filled its file system: the server's preallocation of
+      512 MB was refused whole on 488 MiB, and the file system stayed at 2 MiB used. The run's
+      warning links the 8 lines of `no space left on device` with the 451 MiB free instead.
+    - A process whose output is not its service's log, and whose environment lacks `HYDO_SVC`,
+      counts for no service.
+    - Counts at chosen stops of a run, to show a growth (the evidence's Milestone 2b), are not
+      built. Only ext4 file systems are read.
