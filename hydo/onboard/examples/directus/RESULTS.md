@@ -90,6 +90,94 @@ exact query, and with `CACHE_AUTO_PURGE` it serves the data studio's reads from 
 - The image's root partition is set by hand to 3,904 MiB, with a data disk of 191 MiB. The
   default of 1.3 times the content is 4,672 MiB, past hvx's 4,096 MiB of root and data disk.
 
+## Without faults
+
+`disk=none | run I=1` runs the seed and signs in as ana. The walk then takes 120 actions in 12
+steps on the data studio's forms and lists. In them it saves about ten new tasks and projects,
+most with some fields filled with edge values, and it opens the lists, the forms, the item
+menus, and the batch selection. A run takes about 6 minutes of wall time and 290 s of guest
+time. On the final image both runs gave `3500bdd6a59c2395`, and every invariant held. Redis
+wrote its first periodic snapshot at about 00:05 of the guest's clock, 300 s after it started.
+
+## Finding 1 (new candidate): after Redis restarts from its snapshot, the data studio's lists lack acknowledged items
+
+**What breaks.** Directus caches each GET answer in Redis for `CACHE_TTL` (5 minutes by
+default), and with `CACHE_AUTO_PURGE` every create, update, and delete purges the whole cache
+after its transaction. Redis writes its snapshot `dump.rdb` every few minutes with its default
+save points, and the snapshot holds the cached answers of that moment. A purge after the snapshot
+removes them from Redis's memory only. When Redis starts again from the snapshot, the old answers
+come back with their remaining TTL, and Directus does not purge its cache when it starts or when
+Redis reconnects. So the data studio's lists, counts and items, and every API client's reads,
+show the state from before the snapshot. Items that Directus acknowledged after it are missing
+until a later write purges the cache or `CACHE_TTL` passes. A user who does not see a saved item
+may make it again; a website that reads Directus shows old content.
+
+**The schedule.** `disk=none | run I=1 C=12`: the walk of 12 steps, then a power cut of the whole
+guest. In the recovery boot Redis loaded 15 keys from its snapshot, and the rule failed:
+
+```text
+VIOLATION [directus.studio_shows_stored] the data studio's list /admin/content/projects counts 3
+and lists 3 (the ids 1, 2, 3), and the table projects has 4: the list lacks projects/4, for 30 s
+after the run (answers of the data cache in Redis)
+```
+
+Both runs on the final image gave `637c3a6921975929` (wfp `d4574c3ee6f7c710`); an earlier image
+gave `900426e22a2a4fbc` with the same verdict. The regression is
+`hydo/regressions/power-cut-brings-back-stale-cached-lists.schedule`.
+
+A crash of Redis alone does it too. `disk=none | run I=1 K=cache@11+1` kills Redis with SIGKILL
+before the walk's last step, after its snapshot at about 300 s, and Redis starts again at the
+heal. Directus kept running. The same rule failed with the same words (`f098c06f474c5632`).
+The regression is `hydo/regressions/redis-crash-brings-back-stale-cached-lists.schedule`.
+
+**The contrasts.**
+
+- The same walk without the power cut passes (`3500bdd6a59c2395`, twice).
+- The same schedule on an image built with `--set redis_save=`, so that Redis keeps no
+  snapshot, passes (`33a9232d56d158f4`): Redis starts empty, and every read comes from
+  PostgreSQL.
+
+**The cause in the code** (`v12.7.0`; the same lines on `main` at `4856582eec`):
+
+- `api/src/services/items.ts`, lines 426, 505, 719, 971, 1068 and 1195: each write purges the
+  data cache after its transaction with `await this.cache.clear()`.
+- `api/src/utils/should-skip-cache.ts`, lines 16 to 35: the data studio's reads skip the cache
+  only when auto purge is off, so with `CACHE_AUTO_PURGE` they are served from Redis.
+- `api/src/cache.ts`, line 59: an error of the cache, such as a purge that fails while Redis is
+  down, is logged as a warning (`cache.on('error', ...)`), and Keyv 5.5.3 does not throw it.
+  So a write while Redis is unreachable is answered 200 without its purge.
+- `api/src/database/migrations/run.ts`, lines 91, 120 and 145: Directus calls `flushCaches` only
+  around migrations; nothing purges the data cache at a start or at Redis's reconnect.
+
+**The smallest realistic trigger.** A crash and restart of Redis a few minutes after its last
+periodic snapshot, on an instance that took writes since: an OOM kill, a restart of its node, or
+a power loss of the host. The documented Compose file keeps Redis's default persistence. A
+graceful restart of Redis while Directus takes writes does it too: each write waits about 12 s
+for ioredis's 20 retries, then Directus answers 200 without its purge, and Redis comes back with
+the snapshot that it wrote at its stop.
+
+**Without hydo.** `native/stale-cache.sh` gives both triggers with Docker and the
+documentation's Compose file:
+
+```text
+$ sh native/stale-cache.sh crash      # BGSAVE, create a task, SIGKILL Redis, start it
+studio before: "title":"Write the plan" "title":"Book the room"
+POST /items/tasks made-after-the-snapshot: 200 after 0.028633 s
+studio after:  "title":"Write the plan" "title":"Book the room"
+PostgreSQL:    Write the plan Book the room made-after-the-snapshot
+
+$ sh native/stale-cache.sh restart    # stop Redis, create a task, start Redis
+studio before: "title":"Write the plan" "title":"Book the room"
+POST /items/tasks made-while-redis-restarts: 200 after 10.615550 s
+studio after:  "title":"Write the plan" "title":"Book the room"
+PostgreSQL:    Write the plan Book the room made-while-redis-restarts
+```
+
+**The duplicate search.** No issue or pull request of directus/directus names this cause; the
+section "The duplicate searches" lists the phrasings. #28181 ("Redis Cache no longer
+invalidating after upgrading to v12", closed by its author without a cause) reports stale content
+with Redis on Railway, which this cause can explain.
+
 ## What hydo lacked
 
 - **The root does not fit by default.** The image services' trees are 3,753 MiB: the browser

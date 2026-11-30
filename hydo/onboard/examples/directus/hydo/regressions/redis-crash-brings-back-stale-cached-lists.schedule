@@ -1,0 +1,9 @@
+# Directus 12.7.0 (RESULTS.md, finding 1), the smallest trigger: a crash of Redis alone. Redis
+# writes its periodic snapshot at about 300 s of its uptime, during the walk's 12 steps; the
+# walk's later writes purge the cache in Redis's memory only. Redis is killed (SIGKILL) before
+# step 11 and starts again at the heal, from the snapshot. Directus keeps running and does not
+# purge its cache when Redis comes back, so the data studio's list of projects lacks the
+# project that it acknowledged: directus.studio_shows_stored fails. With Redis's snapshot off
+# (`hydo build --set redis_save=`) the schedule passes.
+# expect: violation      (change to ok if Directus purges its data cache after Redis restarts)
+disk=none | run I=1 K=cache@11+1
