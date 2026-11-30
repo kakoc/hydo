@@ -1678,7 +1678,8 @@ fn shrink_cmd(dir: &Path, args: &[&std::ffi::OsStr]) -> std::process::Output {
 /// Milestone 402: one shrink per problem across the parts. The parts explored with `--shard I/N
 /// --shrink-later` shrink nothing, and their merge lists each problem of the merged list once in
 /// its `unshrunk.json`, with one exploration's chain numbers. Shrinking the merged folder, in one
-/// call or problem by problem in copies of it whose shrinks are then folded back (in any order),
+/// call or problem by problem (each error kind apart) in copies of it whose shrinks are then
+/// folded back (in any order),
 /// gives the exploration of the whole range that shrank as it went: the same exploration.json,
 /// events.jsonl and report.md, apart from the merge's own parts and the option on the command
 /// line. Each problem's shrink ran once: the number of shrink runs is one exploration's.
@@ -1745,16 +1746,20 @@ fn merged_shrink_scenario() {
         .iter()
         .map(|c| vec!["--seed".to_string(), c["seed"].to_string()])
         .collect();
-    if !waiting["errors"]
-        .as_array()
-        .map(|e| e.is_empty())
-        .unwrap_or(true)
-    {
-        jobs.push(vec!["--errors".to_string()]);
+    // each error kind in a copy of its own, as explore.yml's shrink jobs do (`kind-<sig>`)
+    for e in waiting["errors"].as_array().cloned().unwrap_or_default() {
+        jobs.push(vec![
+            "--kind".to_string(),
+            e["sig"].as_str().unwrap().to_string(),
+        ]);
     }
     assert!(
         jobs.len() >= 4,
         "the scenario shrinks several problems: {waiting}"
+    );
+    assert!(
+        jobs.iter().filter(|j| j[0] == "--kind").count() >= 2,
+        "the scenario shrinks several error kinds: {waiting}"
     );
     for (i, j) in jobs.iter().enumerate() {
         let c = dir.join(format!("copy{i}"));

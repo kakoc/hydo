@@ -418,7 +418,9 @@ hydo shrink explore --all
 - The merge lists each problem of the merged list once in `unshrunk.json`, with the number that
   one exploration of the whole range gives its shrink. So `hydo shrink` shrinks each problem
   once, with the exploration's image and options.
-- `hydo shrink <dir> --list` prints the numbers of the problems that wait, one per line.
+- `hydo shrink <dir> --list` prints the numbers of the problems that wait, one per line. The
+  services' error lines are one problem, so `--list` prints each of its error kinds as
+  `kind-<signature>`, and `--problem kind-<signature>` shrinks that kind alone.
 - To shrink the problems on several machines, copy the merged folder to each one and run
   `hydo shrink <copy> --problem N` there. Then `hydo shrink <dir> --fold <copy>...` puts their
   shrinks into the merged folder without a VM. The order of the copies does not matter.

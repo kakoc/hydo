@@ -48,11 +48,20 @@ fn shrink(argv: &[String], env: &hydo_explore::Env) -> i32 {
     let mut dir = None;
     let mut seeds: Vec<i64> = Vec::new();
     let mut errors = false;
+    let mut kinds: Vec<String> = Vec::new();
     let mut fold: Option<Vec<PathBuf>> = None;
     let mut it = argv.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--errors" => errors = true,
+            // Milestone 402: one error kind only (with --errors)
+            "--kind" => match it.next() {
+                Some(k) => kinds.push(k.clone()),
+                None => {
+                    eprintln!("hydo-explore shrink: --kind takes an error kind's signature");
+                    return 2;
+                }
+            },
             // Milestone 402: the shrinks made in copies of the folder, put into it
             "--fold" => fold = Some(Vec::new()),
             d if fold.is_some() && dir.is_some() => {
@@ -67,14 +76,14 @@ fn shrink(argv: &[String], env: &hydo_explore::Env) -> i32 {
             },
             d if dir.is_none() => dir = Some(PathBuf::from(d)),
             _ => {
-                eprintln!("usage: hydo-explore shrink <explore dir> [--seed N]... [--errors] | --fold DIR...");
+                eprintln!("usage: hydo-explore shrink <explore dir> [--seed N]... [--errors] [--kind SIG]... | --fold DIR...");
                 return 2;
             }
         }
     }
     let Some(dir) = dir else {
         eprintln!(
-            "usage: hydo-explore shrink <explore dir> [--seed N]... [--errors] | --fold DIR..."
+            "usage: hydo-explore shrink <explore dir> [--seed N]... [--errors] [--kind SIG]... | --fold DIR..."
         );
         return 2;
     };
@@ -105,7 +114,12 @@ fn shrink(argv: &[String], env: &hydo_explore::Env) -> i32 {
         }
         errors = true;
     }
-    let what = hydo_explore::run::shrinks::ShrinkWhat { seeds, errors };
+    let errors = errors || !kinds.is_empty();
+    let what = hydo_explore::run::shrinks::ShrinkWhat {
+        seeds,
+        errors,
+        kinds,
+    };
     match hydo_explore::shrink_main(&dir, &what, env) {
         Ok(o) => {
             for (seed, minimal, tries) in o.shrunk {

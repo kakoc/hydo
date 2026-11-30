@@ -17,7 +17,8 @@
 #   and the parts that could not run a schedule. This is the report before the shrinks.
 # - shrink (Milestone 402): one runner per problem of the merged list that waits for its shrink
 #   (`hydo shrink --list`) runs `hydo shrink <merged> --problem N`, so each problem shrinks once,
-#   not once in every part that found it.
+#   not once in every part that found it. Each error kind of the services' error lines is a job
+#   of its own (`--problem kind-<signature>`).
 # - fold: `hydo shrink <merged> --fold` puts the shrinks into the merged exploration, without a
 #   VM, and uploads it again under the same name. A shrink that did not end leaves its problem
 #   "not shrunk yet", with its failing run's command.

@@ -231,6 +231,9 @@ pub fn unshrunk_errors(dir: &Path) -> Result<Vec<String>, String> {
 pub struct ShrinkWhat {
     pub seeds: Vec<i64>,
     pub errors: bool,
+    /// With `errors`: only these error kinds, by signature (Milestone 402: one shrink job per
+    /// kind); empty: every kind that waits.
+    pub kinds: Vec<String>,
 }
 
 /// `hydo shrink`'s answer: each shrink that ran, as (from seed, minimal schedule, shrink runs),
@@ -261,7 +264,11 @@ pub fn shrink_main(dir: &Path, what: &ShrinkWhat, env: &Env) -> Result<ShrinkOut
         .cloned()
         .collect();
     let etodo: Vec<ErrChosen> = if what.errors {
-        all.errors.clone()
+        all.errors
+            .iter()
+            .filter(|e| what.kinds.is_empty() || what.kinds.contains(&e.sig))
+            .cloned()
+            .collect()
     } else {
         Vec::new()
     };
@@ -331,7 +338,8 @@ pub fn shrink_main(dir: &Path, what: &ShrinkWhat, env: &Env) -> Result<ShrinkOut
         consoles: Vec::new(),
     };
     let seeds: Vec<i64> = todo.iter().map(|c| c.seed).collect();
-    write_back(dir, doc, all, added, &seeds, !etodo.is_empty())?;
+    let kinds: Vec<String> = etodo.iter().map(|e| e.sig.clone()).collect();
+    write_back(dir, doc, all, added, &seeds, &kinds)?;
     Ok(ShrinkOut {
         shrunk: done
             .iter()
@@ -362,8 +370,7 @@ struct Added {
 }
 
 /// Put what shrinks added into the folder: the stream, the document, report.md and `UNSHRUNK`.
-/// `seeds` are the failures whose shrinks ended, and `errors` says whether the error kinds'
-/// did.
+/// `seeds` are the failures whose shrinks ended, and `kinds` the error kinds whose shrinks did.
 ///
 /// The stream is written in the order one exploration writes it, whatever the order of the
 /// calls (Milestone 402): its first runs and re-runs, the shrinks' runs chain by chain, the
@@ -374,7 +381,7 @@ fn write_back(
     all: UnshrunkFile,
     added: Added,
     seeds: &[i64],
-    errors: bool,
+    kinds: &[String],
 ) -> Result<(), String> {
     let doc_path = dir.join(hydo_results::EXPLORATION_DOC);
     let cons = dir.join("consoles");
@@ -437,7 +444,7 @@ fn write_back(
     }
     eruns.extend(added.eruns);
     // the error kinds' runs in the order of the kinds (their place in the list of kinds)
-    let kinds: Vec<String> = doc
+    let all_kinds: Vec<String> = doc
         .error_kinds
         .as_ref()
         .map(|e| e.kinds.iter().map(|k| k.signature.clone()).collect())
@@ -445,7 +452,7 @@ fn write_back(
     let kind_of = |l: &str| -> usize {
         let v: serde_json::Value = serde_json::from_str(l).unwrap_or_default();
         let tag = v.get("tag").and_then(Value::as_str).unwrap_or("");
-        kinds
+        all_kinds
             .iter()
             .enumerate()
             .filter(|(_, s)| {
@@ -480,7 +487,11 @@ fn write_back(
             .into_iter()
             .filter(|c| !seeds.contains(&c.seed))
             .collect(),
-        errors: if errors { Vec::new() } else { all.errors },
+        errors: all
+            .errors
+            .into_iter()
+            .filter(|e| !kinds.contains(&e.sig))
+            .collect(),
         ..UnshrunkFile::default()
     };
     use hydo_results::shrink_state as st;
@@ -623,13 +634,6 @@ pub fn fold_main(dir: &Path, from: &[PathBuf]) -> Result<ShrinkOut, String> {
             dir.display()
         ));
     }
-    // the error kinds count as shrunk only when every one that waited came back
-    let errors = !esigs.is_empty() && esigs.iter().all(|s| esdone.contains(s));
-    if !errors {
-        added.errors.clear();
-        added.eruns.clear();
-        out.errors.clear();
-    }
-    write_back(dir, doc, all, added, &seeds, errors)?;
+    write_back(dir, doc, all, added, &seeds, &esdone)?;
     Ok(out)
 }

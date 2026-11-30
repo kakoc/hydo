@@ -331,8 +331,9 @@ The workflow has five jobs:
    too. The merged exploration names the seeds that no part explored (`missing_seeds`) and the
    seeds of a part whose engine never ran a schedule (`unrun_seeds`). It lists the problems that
    wait for their shrink with `hydo shrink --list`.
-4. `shrink` runs on one runner per problem, at most 40 problems and 20 runners at once. Each one
-   runs `hydo shrink <merged> --problem N` and uploads `explore-<id>-shrink-<n>`: the shrink's
+4. `shrink` runs on one runner per problem, and one per error kind of the services' error
+   lines (`kind-<signature>`), at most 40 and 20 runners at once. Each one runs `hydo shrink
+   <merged> --problem N` and uploads `explore-<id>-shrink-<n>`: the shrink's
    documents, its runs, its consoles, and its runner and time in `host.txt`.
 5. `fold` runs `hydo shrink <merged> --fold` over the shrink jobs' folders, without a VM, and
    uploads `explore-<id>-merged` again with the minimal schedules. A shrink that did not end
