@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=90 after=heal poll=5
+# hydo-msg: 90 s after the heal every server takes a write and reads it back at ?consistent
+exec /bin/csc check serves

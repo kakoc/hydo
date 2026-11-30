@@ -1,0 +1,95 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "hashicorp/consul:2.1.0": {
+   "index_digest": "sha256:259fd02f2544fe1aa03fa49efd3b105c8dd67106d710a72f5e898110266356f7",
+   "name": "hashicorp/consul",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "agent",
+       "-dev",
+       "-client",
+       "0.0.0.0"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "BIN_NAME=consul",
+       "PRODUCT_VERSION=2.1.0",
+       "PRODUCT_NAME=consul"
+      ],
+      "ExposedPorts": {
+       "8300/tcp": {},
+       "8301/tcp": {},
+       "8301/udp": {},
+       "8302/tcp": {},
+       "8302/udp": {},
+       "8500/tcp": {},
+       "8600/tcp": {},
+       "8600/udp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/consul/data": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:2106c7472cefbf434777bd508936b2786662d38e77e52ca1c5588d3d73b8f602",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "agent",
+       "-dev",
+       "-client",
+       "0.0.0.0"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "BIN_NAME=consul",
+       "PRODUCT_VERSION=2.1.0",
+       "PRODUCT_NAME=consul"
+      ],
+      "ExposedPorts": {
+       "8300/tcp": {},
+       "8301/tcp": {},
+       "8301/udp": {},
+       "8302/tcp": {},
+       "8302/udp": {},
+       "8500/tcp": {},
+       "8600/tcp": {},
+       "8600/udp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/consul/data": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:1286a9a782e12af2fff2f1c3732ab9703ce857ed9e42d3c2d92ed8f74b240380",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "hashicorp/consul:2.1.0",
+   "registry": "docker.io",
+   "repo": "hashicorp/consul",
+   "tag": "2.1.0"
+  }
+ }
+}

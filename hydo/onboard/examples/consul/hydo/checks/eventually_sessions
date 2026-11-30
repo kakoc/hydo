@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=120 after=heal poll=5
+# hydo-msg: 120 s after the heal every session of the run has ended by its TTL of 10 s or by its client, and no lock is held by a session that does not exist
+exec /bin/csc check sessions

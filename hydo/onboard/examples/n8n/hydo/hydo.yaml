@@ -1,0 +1,143 @@
+# n8n 2.49.9 (the newest stable release, 2026-11-30), the workflow automation platform, with
+# PostgreSQL 16, as ../docker-compose.yaml runs it (the shape of n8n's own Compose setup with
+# PostgreSQL). RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/n8c-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started with `hydo compose` on ../docker-compose.yaml. The services below are the importer's,
+# with these changes:
+# - each service's data directory is a file system of its own (storage:), the target of L= and
+#   G=, instead of the importer's folder on the shared data disk;
+# - n8n starts through n8n/start.sh, which imports the test's two workflows and their
+#   credential once and publishes the workflows (the guest has no browser to do it in the editor);
+# - n8n's readiness check asks /healthz/readiness with the test client (n8c ready);
+# - the settings that need the network (telemetry, version notifications, templates) are off;
+# - the test client n8c is in the image (../build.sh).
+format: 1
+name: n8n
+description: "n8n 2.49.9 with PostgreSQL 16 in the regular execution mode: every webhook call that n8n answered ends as answered (a synchronous call's effect is in the database; an asynchronous call's execution ends with its effect or as failed in the executions list), no call takes effect twice, every execution ends, and n8n serves after the heal, under kills, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.9"
+
+params:
+  arch: amd64     # amd64 | arm64: the client's architecture, the same as the image's
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1795996800   # 2026-11-30 00:00 UTC, the day of the import
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+
+data:
+  size_mib: 768   # the data disk: the run's own files (the services' file systems come on top)
+  dirs: [vol/db_storage, vol/n8n_storage]
+
+root:
+  files:
+    - {src: "../bin/n8c-{{arch}}", dst: /bin/n8c, mode: "0755"}
+    - {src: n8n/start.sh, dst: /etc/hydo-n8n/start.sh, mode: "0755"}
+    - {src: n8n/workflows.json, dst: /etc/hydo-n8n/workflows.json, mode: "0644"}
+    - {src: n8n/credentials.json, dst: /etc/hydo-n8n/credentials.json, mode: "0644"}
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 postgres
+      10.89.0.12 n8n
+
+services:
+  # Compose service postgres
+  # image postgres:16.16 = docker.io/library/postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+  #   linux/amd64: sha256:e8a7960781a4aeb21928aa4565124f0e469bd27e0bcc4321d8b9102145312f84
+  #   linux/arm64/v8: sha256:d0205a117858d3e6cb6b6a47fa4803c92cf14c393efd26dffb5d4f989ddd968c
+  # port from the image's EXPOSE [5432]
+  # ready: from Compose healthcheck
+  # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  - name: postgres
+    image: {x86_64: images/postgres-16.16-amd64.docker.tar, arm64: images/postgres-16.16-arm64-oci}
+    image_ref: "postgres:16.16"
+    env:
+      POSTGRES_USER: "n8n"
+      POSTGRES_PASSWORD: "n8n"
+      POSTGRES_DB: "n8n"
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci postgres /bin/sh -c 'pg_isready -h localhost -U n8n -d n8n'"
+    ready_timeout: 120
+    restart: "always"
+    storage: {dir: vol/db_storage, size_mib: 384}   # PostgreSQL's data directory: n8n's tables and the table effects
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/db_storage, dst: /var/lib/postgresql/data, copy_up: true}
+  # Compose service n8n
+  # image n8nio/n8n:2.49.9 = docker.io/n8nio/n8n@sha256:ad0b4e4601b7bdc1bcf21aa19532001536e6db37410854a5bd8558351f08eeea
+  #   linux/amd64: sha256:928aece384343f401b41254deb749773ac0eae50a2b9cbd54b130833746d0894
+  #   linux/arm64: sha256:5bab66796113868a3d1a201bcdc4f73fc2b22cd203f98ca62947c85d7dc435ef
+  # ready: no healthcheck; a TCP connect to its port (TODO: a real readiness check, e.g. a query, if the port opens before the service can serve)
+  # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  - name: n8n
+    image: {x86_64: images/n8nio-n8n-2.49.9-amd64.docker.tar, arm64: images/n8nio-n8n-2.49.9-arm64-oci}
+    image_ref: "n8nio/n8n:2.49.9"
+    env:
+      DB_TYPE: "postgresdb"
+      DB_POSTGRESDB_HOST: "postgres"
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DATABASE: "n8n"
+      DB_POSTGRESDB_USER: "n8n"
+      DB_POSTGRESDB_PASSWORD: "n8n"
+      N8N_ENCRYPTION_KEY: "hydo-example-key-0123456789"
+      GENERIC_TIMEZONE: "UTC"
+      TZ: "UTC"
+      N8N_DIAGNOSTICS_ENABLED: "false"             # the guest has no network
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+    entrypoint: [tini, "--", /bin/sh, /hydo-n8n/start.sh]
+    port: 5678
+    addr: 10.89.0.12
+    depends_on: [postgres]
+    setup: "chown 1000:1000 /data/vol/n8n_storage"   # the user node of the image (uid 1000) owns its file system
+    ready: "timeout 5 /bin/n8c ready 10.89.0.12"
+    ready_timeout: 300
+    restart: "always"
+    storage: {dir: vol/n8n_storage, size_mib: 128}   # n8n's files: its config, binary data and the import's marker
+    mounts:
+      - {src: /etc/hydo-n8n, dst: /hydo-n8n}
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/n8n_storage, dst: /home/node/.n8n, copy_up: true}
+
+# 40 rounds of 1 s with up to 3 calls each.
+workload:
+  steps: 40
+  timeout: 600    # also the read-back's limit: up to 150 s for n8n and 240 s for the executions
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 60
+  drain_timeout: 60
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every call that
+  # n8n answered ends as the client library's documentation says, and no call that n8n refused
+  # (404: no workflow listens) took effect. `n8c readback` waits until the executions ended,
+  # then writes each call's effect (f=1 or f=0).
+  - id: calls
+    type: messages
+    history: w
+    msg: every webhook call that n8n answered ends with its effect, or as a failed execution in the list
+    final: /bin/n8c readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 404: the webhook is not registered, n8n started nothing
+        effect: recorded
+
+faults: [kill, pause, network, oneway, cut, clock, powerloss]

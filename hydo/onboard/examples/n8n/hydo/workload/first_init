@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# create the table effects, and wait until both webhooks answer
+exec /bin/n8c init

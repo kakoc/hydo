@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# PUT /v1/txn that sets 2 or 3 new keys at once
+exec /bin/csc op txn

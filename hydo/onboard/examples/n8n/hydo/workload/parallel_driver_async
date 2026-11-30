@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# POST /webhook/async: n8n answers at once, waits 2, 20 or 75 s, then runs the insert
+exec /bin/n8c op async

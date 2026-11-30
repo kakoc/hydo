@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=60 after=heal poll=5
+# hydo-msg: 60 s after the heal every server's own copy of every key equals the consistent value
+exec /bin/csc check converge

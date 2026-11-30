@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a session with a TTL of 10 s takes a lock key, then gives both back or leaves them
+exec /bin/csc lock
