@@ -132,6 +132,10 @@ were judged in each.
 | `replicas-differ-after-a-clock-step-back.schedule` (`creates=no`) | 2 | VIOLATION `[converge]` | `d71f3ff3bfb27941`, twice |
 | `reinsert-removed-after-a-clock-step-back.schedule` (`seq=yes creates=no`) | 3 | VIOLATION `[writes.acked-outcome]` | `97812724feabf6d5`, twice |
 
+The fingerprints are those of `hydo run`. `hydo repro --regressions` on the default build replayed
+the first as expected (`fp=4d33cd56b0e766aa`, its own path) and left the other two out, because
+they name other build parameters.
+
 ## What was found
 
 ### 1. New: a power loss soon after a shard is created leaves the shard unloadable for good
