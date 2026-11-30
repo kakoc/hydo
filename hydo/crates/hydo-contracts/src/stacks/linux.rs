@@ -7,6 +7,9 @@ use super::mem::{translate, Arch, Phys, Space, PAGE};
 
 /// The start of the kernel image's mapping on x86_64 (`__START_KERNEL_map`).
 const KERNEL_MAP: u64 = 0xffff_ffff_8000_0000;
+/// The kernel image's part of that mapping that hydo translates without page tables: 512 MiB,
+/// the smaller `KERNEL_IMAGE_SIZE` (without `CONFIG_RANDOMIZE_BASE`).
+const KERNEL_IMAGE: u64 = 0x2000_0000;
 /// The kernel stack's size (x86_64 and arm64 with 4 KiB pages, no KASAN).
 pub const THREAD_SIZE: u64 = 16384;
 /// `PF_KTHREAD`.
@@ -77,7 +80,9 @@ impl Space for KSpace<'_> {
     }
     fn gpa(&self, va: u64) -> Option<u64> {
         if self.arch == Arch::X86_64 {
-            if va >= KERNEL_MAP {
+            // the kernel image (below 512 MiB of its mapping); the modules above it are mapped
+            // by the page tables (MODULES_VADDR = __START_KERNEL_map + KERNEL_IMAGE_SIZE)
+            if (KERNEL_MAP..KERNEL_MAP + KERNEL_IMAGE).contains(&va) {
                 return Some(va - KERNEL_MAP + self.phys_base);
             }
             if va >= self.page_offset && va - self.page_offset < (64 << 40) {
@@ -284,6 +289,12 @@ pub fn exe_path(k: &dyn Space, l: &Layout, mm: u64) -> Option<String> {
     if file == 0 {
         return None;
     }
+    file_path(k, l, file)
+}
+
+/// The path of an open file (`struct file`), from its dentries: within its file system, so a
+/// file under a mount point reads without the mount point's path.
+pub fn file_path(k: &dyn Space, l: &Layout, file: u64) -> Option<String> {
     let mut d = k.u64(file + l.file_dentry)?;
     let mut parts = Vec::new();
     for _ in 0..32 {

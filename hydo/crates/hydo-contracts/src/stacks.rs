@@ -20,6 +20,7 @@ pub mod golang;
 pub mod linux;
 pub mod mem;
 pub mod program;
+pub mod resources;
 pub mod user;
 
 use hydo_results::{
@@ -106,9 +107,22 @@ fn funcs_of(prog: Option<&Program>, bias: u64, fr: &[user::UFrame]) -> Vec<(u64,
         .collect()
 }
 
-/// Read the stacks of the stop in `dump`.
-pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
-    let d = Dump::open(dump)?;
+/// The guest kernel of a dump, opened: its address space, symbols, layouts and `init_task`.
+pub struct Kernel<'d> {
+    pub k: linux::KSpace<'d>,
+    pub syms: linux::KSyms,
+    pub btf: btf::Btf,
+    pub l: linux::Layout,
+    pub init_task: u64,
+}
+
+/// Open the guest kernel of `d` with its `System.map` and, for a kernel that keeps no BTF in its
+/// image, its layouts as raw BTF; checked against the guest (`init_task`'s name and list).
+pub fn kernel<'d>(
+    d: &'d Dump,
+    kernel_map: &str,
+    kernel_btf: Option<&[u8]>,
+) -> Result<Kernel<'d>, String> {
     if d.arch != "x86_64" {
         return Err(format!(
             "the stacks of an {} guest are not built yet (docs/design/inspect-stacks.md)",
@@ -116,14 +130,14 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         ));
     }
     let arch = Arch::X86_64;
-    let syms = linux::KSyms::parse(inp.kernel_map);
+    let syms = linux::KSyms::parse(kernel_map);
     let sym = |n: &str| {
         syms.get(n)
             .ok_or_else(|| format!("the kernel's System.map has no {n}"))
     };
     // the kernel image's place: with nokaslr phys_base is 0; read it to be sure
     let mut k = linux::KSpace {
-        m: &d,
+        m: d,
         arch,
         phys_base: 0,
         page_offset: 0xffff_8880_0000_0000,
@@ -139,7 +153,7 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         .gpa(sym("init_top_pgt")?)
         .ok_or("the kernel's page table is not in guest RAM")?;
     let init_task = sym("init_task")?;
-    let btf_bytes = match inp.kernel_btf {
+    let btf_bytes = match kernel_btf {
         Some(b) => b.to_vec(),
         None => {
             let (Some(a), Some(b)) = (syms.get("__start_BTF"), syms.get("__stop_BTF")) else {
@@ -171,6 +185,26 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
                 .into(),
         );
     }
+    Ok(Kernel {
+        k,
+        syms,
+        btf,
+        l,
+        init_task,
+    })
+}
+
+/// Read the stacks of the stop in `dump`.
+pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
+    let d = Dump::open(dump)?;
+    let arch = Arch::X86_64;
+    let Kernel {
+        k,
+        syms,
+        btf,
+        l,
+        init_task,
+    } = kernel(&d, inp.kernel_map, inp.kernel_btf)?;
     let kernel = syms
         .get("linux_banner")
         .and_then(|a| k.cstr(a, 200))
@@ -575,7 +609,7 @@ fn bias_of(k: &dyn Space, btf: &btf::Btf, mm: u64, p: &Program) -> u64 {
 
 /// The value of `HYDO_SVC` in a process's environment (`mm->env_start` to `env_end`, read
 /// through its page tables): the service hydo started it for.
-fn service_of(k: &dyn Space, btf: &btf::Btf, s: &dyn Space, mm: u64) -> Option<String> {
+pub(crate) fn service_of(k: &dyn Space, btf: &btf::Btf, s: &dyn Space, mm: u64) -> Option<String> {
     let a = k.u64(mm + btf.off("mm_struct", "env_start")?)?;
     let b = k.u64(mm + btf.off("mm_struct", "env_end")?)?;
     if b <= a || b - a > 256 * 1024 {

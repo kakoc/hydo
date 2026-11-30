@@ -634,6 +634,7 @@ dependencies = [
  "hydo-build",
  "hydo-composer",
  "hydo-config",
+ "hydo-contracts",
  "hydo-engine",
  "hydo-errors",
  "hydo-explore",

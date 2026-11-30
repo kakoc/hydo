@@ -809,6 +809,12 @@ pub fn explorer_run(outdir: &Path, tag: &str, text: &str, r: &Res, role: &str) -
     // an agent image's run: its control transcripts (M126)
     run.control =
         hydo_control::agent::controls_in(&outdir.join("consoles"), &format!("{tag}."), "consoles/");
+    // Milestone 406: the resource account, and a full file system among the warnings
+    run.resources = hydo_control::resources::read(&outdir.join("consoles"), &format!("{tag}."));
+    if let Some(r) = &run.resources {
+        let w = hydo_control::resources::warnings(r, &run.findings);
+        run.warnings.extend(w);
+    }
     run
 }
 

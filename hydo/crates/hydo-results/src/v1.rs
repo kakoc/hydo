@@ -509,6 +509,91 @@ pub struct Run {
     /// `contracts:` entry, on an engine that watches them. `hydo explore --live` shows them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub functions: Option<RunFunctions>,
+    /// Each service's resources and each `storage:` file system's use at the end of the run and
+    /// at each service's exit (added in Milestone 406, docs/design/resource-account.md), read by
+    /// the host from guest memory, so that no fingerprint depends on them. Absent on an engine
+    /// that cannot write a stop's state (the Mac engine) and for an image built before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<RunResources>,
+}
+
+/// The resource accounts of one run (added in Milestone 406, docs/design/resource-account.md).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RunResources {
+    /// The stops read, in the order of the run: each service's exit, then the end of the
+    /// conversation that gave the verdict.
+    #[serde(default)]
+    pub accounts: Vec<ResourceAccount>,
+    /// What was not read, and why, one sentence each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+/// The resources at one stop of a run (added in Milestone 406).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ResourceAccount {
+    /// `end` (the stop where the verdict was given) or `exit` (the stop where the host saw a
+    /// service's process end).
+    pub at: String,
+    /// The stop, in the form `hydo inspect start --at` takes (`recovery:412`).
+    pub point: String,
+    /// For `exit`: the service whose process ended, its exit status (the code, or 128 + the
+    /// signal) and the signal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<u64>,
+    /// Each service of the manifest, in its order, with the processes that write its log.
+    #[serde(default)]
+    pub services: Vec<ServiceResources>,
+    /// The data disk's file system and each service's own file system (`storage: {dir:,
+    /// size_mib:}`).
+    #[serde(default)]
+    pub filesystems: Vec<FileSystemUse>,
+}
+
+/// One service's processes at a stop (added in Milestone 406): those whose standard output is
+/// the service's log.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ServiceResources {
+    pub service: String,
+    /// The program of its process with the most threads, within its file system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    pub processes: u64,
+    pub threads: u64,
+    /// Resident memory in KiB.
+    pub rss_kib: u64,
+    /// Open file descriptors.
+    pub open_files: u64,
+}
+
+/// One file system's use at a stop, as `df` shows it (added in Milestone 406).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FileSystemUse {
+    /// The services whose `storage:` directory is on it.
+    #[serde(default)]
+    pub services: Vec<String>,
+    /// A service's own file system (`storage: {dir:, size_mib:}`); false: the data disk's.
+    #[serde(default)]
+    pub own: bool,
+    /// Its mount point in the guest (`/data/vol/roach1`).
+    pub dir: String,
+    /// The kernel's name of its device (`vda5`).
+    pub dev: String,
+    pub size_kib: u64,
+    pub used_kib: u64,
+    /// What a process without privileges may still write (the reserved blocks left out).
+    pub avail_kib: u64,
+    #[serde(default)]
+    pub inodes: u64,
+    #[serde(default)]
+    pub inodes_used: u64,
+    /// At least 95 % of it is used (its reserved part reached), or no inode is free.
+    #[serde(default)]
+    pub full: bool,
 }
 
 /// The functions that ran in one run (added in Milestone 394, docs/design/live-map.md).

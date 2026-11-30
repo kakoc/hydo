@@ -657,6 +657,8 @@ struct RunDriver<'b> {
     policy: &'b Policy,
     from: RunFrom,
     ran: Option<Ran>,
+    /// Milestone 406: the resource account, given to the run's link and taken back after it.
+    account: Option<crate::resources::Taker>,
 }
 
 /// End an engine run that the host cannot carry on (the engine waits at a stop) with an ERROR.
@@ -671,15 +673,17 @@ fn end_broken(ls: &mut Lockstep<'_>, e: &DriveError) -> Result<RunResult, Engine
 impl Driver for RunDriver<'_> {
     fn drive(&mut self, ls: &mut Lockstep<'_>) -> Result<RunResult, EngineError> {
         let r = {
-            let mut link = LockstepLink::new(ls);
-            drive::run(
+            let mut link = LockstepLink::new(ls).with_account(self.account.take());
+            let r = drive::run(
                 &mut link,
                 self.booted,
                 self.schedule,
                 self.from,
                 self.policy,
             )
-            .map(|ran| (ran, link.result.take()))
+            .map(|ran| (ran, link.result.take()));
+            self.account = link.account.take();
+            r
         };
         match r {
             Ok((ran, result)) => {
@@ -704,6 +708,10 @@ pub struct AgentEngine {
     /// A SPIN on hvm or kvm runs again in the rewind mode (`hydo_config::run::Control::spin_rewind`,
     /// default on; `HVM_SPIN_REWIND=0` turns it off).
     pub spin_rewind: bool,
+    /// Milestone 406: the resource account of each run (`hydo_config::run::Control::resources`,
+    /// default on; `HYDO_RESOURCES=0` turns it off). It is taken only when the guest kernel's
+    /// `System.map` is beside the kernel.
+    pub resources: bool,
 }
 
 impl AgentEngine {
@@ -714,6 +722,7 @@ impl AgentEngine {
             plan,
             cadence,
             spin_rewind: true,
+            resources: true,
         }
     }
 
@@ -721,7 +730,19 @@ impl AgentEngine {
     pub fn with_control(mut self, c: &hydo_config::run::Control) -> AgentEngine {
         self.spin_rewind = c.spin_rewind;
         self.plan.cost = c.cost;
+        self.resources = c.resources;
         self
+    }
+
+    /// What the resource account of a run on `spec` needs (Milestone 406); None when it is off
+    /// or the guest kernel has no `System.map` beside it.
+    fn account_setup(&self, spec: &BootSpec) -> Option<Arc<crate::resources::Setup>> {
+        if !self.resources {
+            return None;
+        }
+        crate::resources::Setup::of(&self.plan, &spec.kernel)
+            .ok()
+            .map(Arc::new)
     }
 
     /// The engine for `image`, its plan read from the image. A shell-init image (built before
@@ -806,13 +827,22 @@ impl AgentEngine {
         let _ = std::fs::create_dir_all(&spec.outdir);
         let errlog = spec.outdir.join("one.engine.err");
         let _ = std::fs::remove_file(&errlog);
+        let acc_file = spec.outdir.join(crate::resources::file_name(""));
+        let _ = std::fs::remove_file(&acc_file);
+        let taker = self
+            .account_setup(spec)
+            .map(|s| crate::resources::Taker::new(s, spec.outdir.join("resources.dump")));
         let mut cr = self.inner.one_controlled(spec, &eng, &errlog)?;
         let mut note = String::new();
+        let taken;
         let got = {
             let mut ls = cr.session(None);
             let r = {
-                let mut link = LockstepLink::new(&mut ls);
-                drive::one(&mut link, &self.plan, &full, policy).map(|x| (x, link.result.take()))
+                let mut link = LockstepLink::new(&mut ls).with_account(taker);
+                let r = drive::one(&mut link, &self.plan, &full, policy)
+                    .map(|x| (x, link.result.take()));
+                taken = link.account.take();
+                r
             };
             match r {
                 Ok(((b, ran), result)) => {
@@ -835,6 +865,9 @@ impl AgentEngine {
             }
         };
         let code = cr.wait()?;
+        if let Some(t) = taken {
+            crate::resources::write(&spec.outdir, "", &t.finish());
+        }
         let mut output = std::fs::read_to_string(&errlog).unwrap_or_default();
         output.push_str(&note);
         let result = match got {
@@ -889,6 +922,7 @@ impl Engine for AgentEngine {
                 Ok(Box::new(AgentWorker {
                     inner: w,
                     kind: self.inner.kind(),
+                    resources: self.account_setup(spec),
                     booted: b,
                     cadence: self.cadence,
                     outdir: spec.outdir.clone(),
@@ -932,6 +966,8 @@ impl Engine for AgentEngine {
 pub struct AgentWorker {
     inner: Box<dyn ControlledWorker>,
     kind: EngineKind,
+    /// Milestone 406: what each run's resource account needs (None: not taken).
+    resources: Option<Arc<crate::resources::Setup>>,
     booted: Booted,
     cadence: u64,
     outdir: PathBuf,
@@ -1052,17 +1088,24 @@ impl AgentWorker {
         if let Err(u) = drive::check(&self.booted.plan, &full) {
             return Ok(refused(tag, &unsupported_verdict(&u.to_string())));
         }
+        let prefix = format!("{tag}.");
+        let _ = std::fs::remove_file(self.outdir.join(crate::resources::file_name(&prefix)));
         let mut d = RunDriver {
             booted: &self.booted,
             schedule: &full,
             policy,
             from: RunFrom::Restored,
             ran: None,
+            account: self.resources.clone().map(|s| {
+                crate::resources::Taker::new(s, self.outdir.join(format!("{tag}.resources.dump")))
+            }),
         };
         let r = self.inner.run_controlled(tag, &eng, &mut d, None)?;
+        if let Some(t) = d.account.take() {
+            crate::resources::write(&self.outdir, &prefix, &t.finish());
+        }
         Ok(match d.ran {
             Some(ran) => {
-                let prefix = format!("{tag}.");
                 write_run_files(&self.outdir, tag, &prefix, &ran, None);
                 run_result(&r, &ran)
             }
@@ -1186,7 +1229,13 @@ fn tag_files(dir: &Path, tag: &str) -> std::collections::BTreeMap<String, Vec<u8
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().into_owned();
-            if n.starts_with(&pre) && !n.ends_with(".agent.log") && !n.ends_with(".err") {
+            // the resource account (Milestone 406) reads the exits it saw, so a continued run's
+            // has only the part after its snapshot, as its console has
+            if n.starts_with(&pre)
+                && !n.ends_with(".agent.log")
+                && !n.ends_with(".err")
+                && !n.ends_with(".resources.json")
+            {
                 if let Ok(b) = std::fs::read(e.path()) {
                     out.insert(n, b);
                 }

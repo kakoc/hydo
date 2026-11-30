@@ -20,6 +20,8 @@
 //!   images (the workload's end, the power cut);
 //! - [`drive`]: the conversations of one engine run (boot, run, the recovery after a power cut,
 //!   a fresh boot's run), by the schedule or by recorded transcripts (step C1, M126);
+//! - [`resources`]: the resource account at each service's exit and at the verdict, read from
+//!   the stop's state on the host (Milestone 406);
 //! - [`agent`]: agent images on the engine interface ([`agent::AgentEngine`]), which the explorer
 //!   and the `hydo` command use for every image whose `/etc/hydo/control` says `agent` (M126).
 
@@ -33,6 +35,7 @@ pub mod names;
 pub mod plan;
 pub mod prefix;
 pub mod replay;
+pub mod resources;
 pub mod runner;
 pub mod schedule;
 pub mod seams;

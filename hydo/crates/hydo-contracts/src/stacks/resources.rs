@@ -1,0 +1,592 @@
+//! The resources of a stop (Milestone 406, docs/design/resource-account.md): each process's
+//! threads, resident memory and open files, and each mounted ext4 file system's use, read from
+//! the stop's dump (`DUMP`) as the kernel keeps them. Nothing runs in the guest, so reading a
+//! stop moves no fingerprint.
+//!
+//! - A process is a thread group of the kernel's task list. Its resident memory is
+//!   `mm->rss_stat` (file, anonymous and shared memory pages, each a per-CPU counter summed over
+//!   the CPUs), its open files the bits of `files->fdt->open_fds`, and its standard output the
+//!   path of its file descriptor 1, which tells the hydo service whose log it writes.
+//! - A file system is a `super_block` of the kernel's list `super_blocks`. An ext4 file system's
+//!   use is what `statfs` gives (`df`): the blocks of its on-disk superblock less the overhead,
+//!   the free clusters of `s_freeclusters_counter` less the delayed ones, and the reserved
+//!   blocks. ext4's layouts come from the kernel's BTF, or, when ext4 is a module (hvx's guest
+//!   kernel), from the module's own BTF, which the kernel keeps in memory (`btf_modules`).
+
+use super::btf::Btf;
+use super::mem::{Arch, Dump, Paged, Space};
+use super::{kernel, linux, service_of, Kernel};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// One process (thread group) at the stop.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Proc {
+    pub pid: u64,
+    pub comm: String,
+    /// The path of its program (`mm->exe_file`), within its file system.
+    pub program: Option<String>,
+    pub threads: u64,
+    /// Resident memory in KiB (file, anonymous and shared memory pages).
+    pub rss_kib: Option<u64>,
+    /// Open file descriptors.
+    pub open_files: Option<u64>,
+    /// The path of its file descriptor 1, within its file system.
+    pub stdout: Option<String>,
+    /// `HYDO_SVC` of its environment.
+    pub service_env: Option<String>,
+}
+
+/// One mounted file system at the stop.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fs {
+    /// The kernel's name of its device (`vda5`).
+    pub dev: String,
+    pub fstype: String,
+    /// What `df` shows, in KiB: the size, the used part, and what an unprivileged process may
+    /// still write (the reserved blocks left out).
+    pub size_kib: u64,
+    pub used_kib: u64,
+    pub avail_kib: u64,
+    pub inodes: u64,
+    pub inodes_used: u64,
+}
+
+/// The resources of one stop.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Account {
+    pub engine: String,
+    pub procs: Vec<Proc>,
+    pub fs: Vec<Fs>,
+    /// What could not be read, one sentence each.
+    pub notes: Vec<String>,
+}
+
+/// `struct percpu_counter`'s layout: its count, and its per-CPU deltas (absent in a kernel
+/// without SMP, whose counter is the count alone).
+struct Pc {
+    count: u64,
+    counters: Option<u64>,
+    size: u64,
+}
+
+impl Pc {
+    fn of(b: &Btf) -> Option<Pc> {
+        Some(Pc {
+            count: b.off("percpu_counter", "count")?,
+            counters: b.off("percpu_counter", "counters"),
+            size: b.struct_size("percpu_counter")?,
+        })
+    }
+
+    /// `percpu_counter_sum`: the count and each CPU's delta.
+    fn sum(&self, k: &dyn Space, cpus: &[u64], at: u64) -> Option<i64> {
+        let mut v = k.u64(at + self.count)? as i64;
+        if let Some(c) = self.counters {
+            let p = k.u64(at + c)?;
+            if p != 0 {
+                for o in cpus {
+                    v += k.u32(p.wrapping_add(*o))? as i32 as i64;
+                }
+            }
+        }
+        Some(v)
+    }
+}
+
+/// The offsets of each CPU's per-CPU area (`__per_cpu_offset`); a kernel without SMP has one
+/// area at the variables' own addresses.
+fn cpu_offsets(k: &dyn Space, syms: &linux::KSyms, n: usize) -> Vec<u64> {
+    match syms.get("__per_cpu_offset") {
+        Some(pco) => (0..n.max(1) as u64)
+            .filter_map(|i| k.u64(pco + i * 8))
+            .collect(),
+        None => vec![0],
+    }
+}
+
+/// The members of a list whose head is at `head`, as the addresses of their `list_head`s.
+fn list(k: &dyn Space, head: u64, max: usize) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut p = k.u64(head);
+    while let Some(n) = p {
+        if n == head || n == 0 || out.len() >= max {
+            break;
+        }
+        out.push(n);
+        p = k.u64(n);
+    }
+    out
+}
+
+/// Read the resources of the stop in `dump`, with the guest kernel's `System.map` and, for a
+/// kernel that keeps no BTF in its image, its layouts.
+pub fn read(dump: &Path, kernel_map: &str, kernel_btf: Option<&[u8]>) -> Result<Account, String> {
+    let d = Dump::open(dump)?;
+    let kn = kernel(&d, kernel_map, kernel_btf)?;
+    let cpus = cpu_offsets(&kn.k, &kn.syms, d.vcpus.len());
+    let mut out = Account {
+        engine: d.engine.clone(),
+        ..Account::default()
+    };
+    out.procs = procs(&d, &kn, &cpus, &mut out.notes);
+    out.fs = filesystems(&kn, &cpus, &mut out.notes);
+    Ok(out)
+}
+
+/// Every process with its own memory (no kernel thread), in the task list's order.
+fn procs(d: &Dump, kn: &Kernel, cpus: &[u64], notes: &mut Vec<String>) -> Vec<Proc> {
+    let (k, b, l) = (&kn.k, &kn.btf, &kn.l);
+    let pc = Pc::of(b);
+    let rss = b.member("mm_struct", "rss_stat");
+    // since Linux 6.2 each counter of rss_stat is a percpu_counter; before, an atomic long
+    let rss_pc = match (&pc, &rss) {
+        (Some(p), Some(r)) => r.size >= 4 * p.size && p.size > 8,
+        _ => false,
+    };
+    let files = b.off("task_struct", "files");
+    let fdt = b.off("files_struct", "fdt");
+    let max_fds = b.off("fdtable", "max_fds");
+    let fd = b.off("fdtable", "fd");
+    let open_fds = b.off("fdtable", "open_fds");
+    if rss.is_none() {
+        notes.push("the kernel's BTF has no mm_struct.rss_stat: no resident memory".into());
+    }
+    if files.is_none() || fdt.is_none() || open_fds.is_none() {
+        notes.push("the kernel's BTF has no files_struct.fdt: no open files".into());
+    }
+    // thread groups in the list's order
+    let mut groups: Vec<(u64, Vec<linux::Task>)> = Vec::new();
+    let mut at: BTreeMap<u64, usize> = BTreeMap::new();
+    for t in linux::tasks(k, l, kn.init_task) {
+        if t.kthread || t.mm == 0 {
+            continue;
+        }
+        match at.get(&t.pid) {
+            Some(&i) => groups[i].1.push(t),
+            None => {
+                at.insert(t.pid, groups.len());
+                groups.push((t.pid, vec![t]));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (pid, ts) in groups {
+        let lead = ts.iter().find(|t| t.tid == pid).unwrap_or(&ts[0]);
+        let mm = lead.mm;
+        let mut p = Proc {
+            pid,
+            comm: lead.comm.clone(),
+            program: linux::exe_path(k, l, mm),
+            threads: ts.len() as u64,
+            ..Proc::default()
+        };
+        if let Some(r) = &rss {
+            // MM_FILEPAGES, MM_ANONPAGES and MM_SHMEMPAGES (get_mm_rss); MM_SWAPENTS is 2
+            let base = mm + r.off;
+            let pages: Option<i64> = [0u64, 1, 3]
+                .iter()
+                .map(|&i| match (&pc, rss_pc) {
+                    (Some(pc), true) => pc.sum(k, cpus, base + i * pc.size).map(|v| v.max(0)),
+                    _ => k.u64(base + i * 8).map(|v| (v as i64).max(0)),
+                })
+                .sum();
+            p.rss_kib = pages.map(|n| n as u64 * 4);
+        }
+        if let (Some(f), Some(fdt), Some(open_fds)) = (files, fdt, open_fds) {
+            let table = k
+                .u64(lead.addr + f)
+                .filter(|&x| x != 0)
+                .and_then(|fs| k.u64(fs + fdt))
+                .filter(|&x| x != 0);
+            if let Some(t) = table {
+                let n = max_fds.and_then(|o| k.u32(t + o)).unwrap_or(0) as u64;
+                // at most 2^20 descriptors are counted
+                let words = n.div_ceil(64).min(1 << 14) as usize;
+                p.open_files = k
+                    .u64(t + open_fds)
+                    .and_then(|bits| k.bytes(bits, words * 8))
+                    .map(|v| {
+                        v.chunks_exact(8)
+                            .map(|c| {
+                                u64::from_le_bytes(c.try_into().unwrap_or([0; 8])).count_ones()
+                                    as u64
+                            })
+                            .sum()
+                    });
+                if n > 1 {
+                    p.stdout = fd
+                        .and_then(|o| k.u64(t + o))
+                        .and_then(|arr| k.u64(arr + 8))
+                        .filter(|&f| f != 0)
+                        .and_then(|f| linux::file_path(k, l, f));
+                }
+            }
+        }
+        if let Some(pgd) = k.u64(mm + l.mm_pgd).and_then(|v| k.gpa(v)) {
+            let space = Paged {
+                m: d,
+                arch: Arch::X86_64,
+                root: pgd,
+            };
+            p.service_env = service_of(k, b, &space, mm);
+        }
+        out.push(p);
+    }
+    out
+}
+
+/// ext4's layouts: the kernel's own BTF when ext4 is built in, else the ext4 module's BTF that
+/// the kernel keeps (`btf_modules`), read on top of the kernel's.
+fn ext4_btf(kn: &Kernel) -> Result<Option<Btf>, String> {
+    if kn.btf.struct_size("ext4_sb_info").is_some() {
+        return Ok(None);
+    }
+    let (k, b) = (&kn.k, &kn.btf);
+    let head = kn
+        .syms
+        .get("btf_modules")
+        .ok_or("ext4 is a module and the kernel keeps no modules' BTF (no btf_modules)")?;
+    let need = |s: &str, m: &str| {
+        b.off(s, m)
+            .ok_or(format!("the kernel's BTF has no {s}.{m}"))
+    };
+    let (ml, mb) = (need("btf_module", "list")?, need("btf_module", "btf")?);
+    let (name, data, size) = (
+        need("btf", "name")?,
+        need("btf", "data")?,
+        need("btf", "data_size")?,
+    );
+    for n in list(k, head, 4096) {
+        let Some(bt) = k.u64(n - ml + mb).filter(|&x| x != 0) else {
+            continue;
+        };
+        if k.cstr(bt + name, 56).as_deref() != Some("ext4") {
+            continue;
+        }
+        let (Some(p), Some(len)) = (k.u64(bt + data), k.u32(bt + size)) else {
+            break;
+        };
+        let raw = k
+            .bytes(p, len as usize)
+            .ok_or("the ext4 module's BTF is not in guest RAM")?;
+        return b.parse_split(&raw).map(Some);
+    }
+    Err("the ext4 module's BTF is not among the kernel's modules' BTF".into())
+}
+
+/// Every mounted ext4 file system, in the kernel's list's order (`super_blocks`).
+fn filesystems(kn: &Kernel, cpus: &[u64], notes: &mut Vec<String>) -> Vec<Fs> {
+    let (k, b) = (&kn.k, &kn.btf);
+    let mut out = Vec::new();
+    let Some(head) = kn.syms.get("super_blocks") else {
+        notes.push("the kernel's System.map has no super_blocks: no file systems".into());
+        return out;
+    };
+    let (Some(s_list), Some(s_id), Some(s_type), Some(s_info), Some(fs_name)) = (
+        b.off("super_block", "s_list"),
+        b.off("super_block", "s_id"),
+        b.off("super_block", "s_type"),
+        b.off("super_block", "s_fs_info"),
+        b.off("file_system_type", "name"),
+    ) else {
+        notes.push("the kernel's BTF has no super_block layout: no file systems".into());
+        return out;
+    };
+    let mut ext4: Option<Result<Option<Btf>, String>> = None;
+    for n in list(k, head, 4096) {
+        let sb = n - s_list;
+        let ty = k
+            .u64(sb + s_type)
+            .and_then(|t| k.u64(t + fs_name))
+            .and_then(|p| k.cstr(p, 32))
+            .unwrap_or_default();
+        if ty != "ext4" {
+            continue;
+        }
+        let dev = k.cstr(sb + s_id, 32).unwrap_or_default();
+        let lay = ext4.get_or_insert_with(|| ext4_btf(kn));
+        let eb = match lay {
+            Ok(Some(m)) => &*m,
+            Ok(None) => b,
+            Err(e) => {
+                let why = format!("{dev}: {e}");
+                if !notes.contains(&why) {
+                    notes.push(why);
+                }
+                continue;
+            }
+        };
+        let Some(sbi) = k.u64(sb + s_info).filter(|&x| x != 0) else {
+            continue;
+        };
+        match ext4_use(k, eb, cpus, sbi) {
+            Some(mut f) => {
+                f.dev = dev;
+                out.push(f);
+            }
+            None => notes.push(format!("{dev}: its ext4 counts could not be read")),
+        }
+    }
+    out
+}
+
+/// `ext4_statfs` of the file system whose `ext4_sb_info` is at `sbi`.
+fn ext4_use(k: &dyn Space, b: &Btf, cpus: &[u64], sbi: u64) -> Option<Fs> {
+    let off = |m: &str| b.off("ext4_sb_info", m);
+    let pc = Pc::of(b)?;
+    let es = k.u64(sbi + off("s_es")?)?;
+    let raw = k.bytes(es, 0x160)?;
+    let le32 = |o: usize| u32::from_le_bytes(raw[o..o + 4].try_into().unwrap_or([0; 4])) as u64;
+    // the on-disk superblock: the 64-bit feature (INCOMPAT_64BIT) gives the high halves
+    let wide = le32(0x60) & 0x80 != 0;
+    let hi = |o: usize| if wide { le32(o) << 32 } else { 0 };
+    let blocks = le32(0x4) | hi(0x150);
+    let r_blocks = le32(0x8) | hi(0x154);
+    let bsize = 1024u64 << le32(0x18).min(16);
+    let inodes = le32(0x0);
+    let cb = k.u32(sbi + off("s_cluster_bits")?)? as u64 & 63;
+    let overhead = off("s_overhead").and_then(|o| k.u64(sbi + o)).unwrap_or(0);
+    let free = pc
+        .sum(k, cpus, sbi + off("s_freeclusters_counter")?)?
+        .max(0) as u64;
+    let dirty = pc
+        .sum(k, cpus, sbi + off("s_dirtyclusters_counter")?)?
+        .max(0) as u64;
+    let ifree = pc.sum(k, cpus, sbi + off("s_freeinodes_counter")?)?.max(0) as u64;
+    let resv = off("s_resv_clusters")
+        .and_then(|o| k.u64(sbi + o))
+        .unwrap_or(0);
+    let total = blocks.saturating_sub(overhead << cb);
+    let bfree = free.saturating_sub(dirty) << cb;
+    let bavail = bfree.saturating_sub(r_blocks + (resv << cb));
+    let kib = |n: u64| n * bsize / 1024;
+    Some(Fs {
+        dev: String::new(),
+        fstype: "ext4".into(),
+        size_kib: kib(total),
+        used_kib: kib(total.saturating_sub(bfree)),
+        avail_kib: kib(bavail),
+        inodes,
+        inodes_used: inodes.saturating_sub(ifree),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stacks::btf;
+
+    const KM: u64 = 0xffff_ffff_8000_0000;
+
+    fn layouts() -> Vec<u8> {
+        btf::tests::structs(&[
+            (
+                "task_struct",
+                0x200,
+                &[
+                    ("tasks", 0x10, "long"),
+                    ("pid", 0x20, "long"),
+                    ("tgid", 0x24, "long"),
+                    ("comm", 0x30, "long"),
+                    ("__state", 0x40, "long"),
+                    ("flags", 0x44, "long"),
+                    ("stack", 0x48, "long"),
+                    ("mm", 0x50, "long"),
+                    ("signal", 0x58, "long"),
+                    ("thread_node", 0x60, "long"),
+                    ("files", 0x70, "long"),
+                    ("thread", 0x100, "thread_struct"),
+                ],
+            ),
+            ("thread_struct", 8, &[("sp", 0, "long")]),
+            ("signal_struct", 0x40, &[("thread_head", 0x10, "long")]),
+            (
+                "mm_struct",
+                0x80,
+                &[
+                    ("pgd", 0, "long"),
+                    ("exe_file", 8, "long"),
+                    ("rss_stat", 0x20, "mm_rss_stat"),
+                ],
+            ),
+            ("mm_rss_stat", 32, &[("count", 0, "long")]),
+            ("file", 0x40, &[("f_path", 0x10, "path")]),
+            ("path", 16, &[("dentry", 8, "long")]),
+            (
+                "dentry",
+                0x80,
+                &[("d_parent", 0x18, "long"), ("d_name", 0x20, "qstr")],
+            ),
+            ("qstr", 16, &[("name", 8, "long")]),
+            ("files_struct", 0x40, &[("fdt", 8, "long")]),
+            (
+                "fdtable",
+                0x20,
+                &[
+                    ("max_fds", 0, "long"),
+                    ("fd", 8, "long"),
+                    ("open_fds", 0x10, "long"),
+                ],
+            ),
+            (
+                "percpu_counter",
+                0x28,
+                &[("count", 8, "long"), ("counters", 0x20, "long")],
+            ),
+            (
+                "super_block",
+                0x100,
+                &[
+                    ("s_list", 0, "long"),
+                    ("s_type", 0x10, "long"),
+                    ("s_id", 0x20, "long"),
+                    ("s_fs_info", 0x40, "long"),
+                ],
+            ),
+            ("file_system_type", 0x40, &[("name", 0, "long")]),
+            (
+                "ext4_sb_info",
+                0x100,
+                &[
+                    ("s_es", 0, "long"),
+                    ("s_cluster_bits", 8, "long"),
+                    ("s_overhead", 0x10, "long"),
+                    ("s_freeclusters_counter", 0x20, "percpu_counter"),
+                    ("s_dirtyclusters_counter", 0x48, "percpu_counter"),
+                    ("s_freeinodes_counter", 0x70, "percpu_counter"),
+                    ("s_resv_clusters", 0x98, "long"),
+                ],
+            ),
+        ])
+    }
+
+    /// A dump of two vCPUs: one process of two threads with resident memory, three open files
+    /// and its output in `one.log`, and one ext4 file system on `vda5`.
+    fn stop(dir: &Path) -> (std::path::PathBuf, String) {
+        let mut m = vec![0u8; 0x10000];
+        let put = |m: &mut Vec<u8>, a: u64, v: u64| {
+            m[a as usize..a as usize + 8].copy_from_slice(&v.to_le_bytes())
+        };
+        let text = |m: &mut Vec<u8>, a: u64, s: &str| {
+            m[a as usize..a as usize + s.len()].copy_from_slice(s.as_bytes())
+        };
+        let (it, t1, t2, sig, mm) = (0x2000u64, 0x3000u64, 0x3400u64, 0x4000u64, 0x5000u64);
+        // init_task <-> the process on the list of tasks
+        put(&mut m, it + 0x10, KM + t1 + 0x10);
+        put(&mut m, it + 0x18, KM + t1 + 0x10);
+        put(&mut m, t1 + 0x10, KM + it + 0x10);
+        put(&mut m, t1 + 0x18, KM + it + 0x10);
+        text(&mut m, it + 0x30, "swapper/0");
+        for (t, tid) in [(t1, 100u64), (t2, 101)] {
+            put(&mut m, t + 0x20, tid | (100 << 32));
+            text(&mut m, t + 0x30, "server");
+            put(&mut m, t + 0x40, 1);
+            put(&mut m, t + 0x50, KM + mm);
+            put(&mut m, t + 0x58, KM + sig);
+            put(&mut m, t + 0x70, KM + 0x5800);
+        }
+        // the thread group: head -> t1 -> t2 -> head
+        put(&mut m, sig + 0x10, KM + t1 + 0x60);
+        put(&mut m, t1 + 0x60, KM + t2 + 0x60);
+        put(&mut m, t2 + 0x60, KM + sig + 0x10);
+        // rss_stat: file 10, anon 20, swap 7 (not resident), shmem 5 pages
+        for (i, v) in [10u64, 20, 7, 5].iter().enumerate() {
+            put(&mut m, mm + 0x20 + i as u64 * 8, *v);
+        }
+        // files -> fdt -> {max_fds 64, fd, open_fds 0b1011}; fd 1 -> /hydo/one.log
+        put(&mut m, 0x5800 + 8, KM + 0x5900);
+        put(&mut m, 0x5900, 64);
+        put(&mut m, 0x5908, KM + 0x5a00);
+        put(&mut m, 0x5910, KM + 0x5b00);
+        put(&mut m, 0x5b00, 0b1011);
+        put(&mut m, 0x5a08, KM + 0x5c00);
+        put(&mut m, 0x5c18, KM + 0x5d00);
+        put(&mut m, 0x5d18, KM + 0x5d80);
+        put(&mut m, 0x5d28, KM + 0x5e00);
+        text(&mut m, 0x5e00, "one.log");
+        put(&mut m, 0x5d98, KM + 0x5e80);
+        put(&mut m, 0x5da8, KM + 0x5e40);
+        text(&mut m, 0x5e40, "hydo");
+        put(&mut m, 0x5e98, KM + 0x5e80);
+        put(&mut m, 0x5ea8, KM + 0x5f00);
+        text(&mut m, 0x5f00, "/");
+        // per-CPU areas at +0 and +0x100
+        put(&mut m, 0x6800, 0);
+        put(&mut m, 0x6808, 0x100);
+        // super_blocks -> one ext4 on vda5
+        let (head, sb, sbi, es) = (0x8000u64, 0x8100u64, 0x8400u64, 0x8600u64);
+        put(&mut m, head, KM + sb);
+        put(&mut m, sb, KM + head);
+        put(&mut m, sb + 0x10, KM + 0x8300);
+        put(&mut m, 0x8300, KM + 0x8380);
+        text(&mut m, 0x8380, "ext4");
+        text(&mut m, sb + 0x20, "vda5");
+        put(&mut m, sb + 0x40, KM + sbi);
+        put(&mut m, sbi, KM + es);
+        put(&mut m, sbi + 0x10, 40); // overhead
+        put(&mut m, sbi + 0x20 + 8, 100); // free clusters, with deltas +5 and -3
+        put(&mut m, sbi + 0x20 + 0x20, KM + 0x7000);
+        put(&mut m, 0x7000, 5);
+        put(&mut m, 0x7100, (-3i32) as u32 as u64);
+        put(&mut m, sbi + 0x48 + 8, 2); // delayed clusters
+        put(&mut m, sbi + 0x70 + 8, 200); // free inodes
+                                          // the on-disk superblock: 256 inodes, 1000 blocks of 4 KiB, 50 reserved
+        put(&mut m, es, 256 | (1000 << 32));
+        put(&mut m, es + 8, 50);
+        put(&mut m, es + 0x18, 2);
+        let dump = dir.join("res.dump");
+        let hdr = format!(
+            "HYDODUMP 1\n{{\"arch\":\"x86_64\",\"engine\":\"hvx\",\"vcpus\":[{{\"cs\":16}},{{\"cs\":16}}],\"ram\":[{{\"gpa\":0,\"len\":{},\"off\":4096}}]}}\n",
+            m.len()
+        );
+        let mut f = hdr.into_bytes();
+        f.resize(4096, 0);
+        f.extend_from_slice(&m);
+        std::fs::write(&dump, f).unwrap();
+        let map = format!(
+            "{:016x} D init_task\n{:016x} D init_top_pgt\n{:016x} D __per_cpu_offset\n{:016x} d super_blocks\n",
+            KM + it,
+            KM + 0x6000,
+            KM + 0x6800,
+            KM + head
+        );
+        (dump, map)
+    }
+
+    #[test]
+    fn a_stop_gives_each_process_and_each_ext4_file_system() {
+        let d = std::env::temp_dir().join(format!("hydo-res-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let (dump, map) = stop(&d);
+        let a = read(&dump, &map, Some(&layouts())).unwrap();
+        assert_eq!(a.engine, "hvx");
+        assert_eq!(
+            a.procs,
+            vec![Proc {
+                pid: 100,
+                comm: "server".into(),
+                program: None,
+                threads: 2,
+                rss_kib: Some(35 * 4),
+                open_files: Some(3),
+                stdout: Some("/hydo/one.log".into()),
+                service_env: None,
+            }]
+        );
+        // df: 960 blocks of 4 KiB, 102 - 2 free, 50 of them reserved
+        assert_eq!(
+            a.fs,
+            vec![Fs {
+                dev: "vda5".into(),
+                fstype: "ext4".into(),
+                size_kib: 960 * 4,
+                used_kib: 860 * 4,
+                avail_kib: 50 * 4,
+                inodes: 256,
+                inodes_used: 56,
+            }]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

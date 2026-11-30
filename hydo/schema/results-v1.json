@@ -358,6 +358,17 @@
               "type": "null"
             }
           ]
+        },
+        "resources": {
+          "description": "Each service's resources and each `storage:` file system's use at the end of the run and\nat each service's exit (added in Milestone 406, docs/design/resource-account.md), read by\nthe host from guest memory, so that no fingerprint depends on them. Absent on an engine\nthat cannot write a stop's state (the Mac engine) and for an image built before.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunResources"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -2100,6 +2111,196 @@
       "required": [
         "function",
         "at"
+      ]
+    },
+    "RunResources": {
+      "description": "The resource accounts of one run (added in Milestone 406, docs/design/resource-account.md).",
+      "type": "object",
+      "properties": {
+        "accounts": {
+          "description": "The stops read, in the order of the run: each service's exit, then the end of the\nconversation that gave the verdict.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResourceAccount"
+          },
+          "default": []
+        },
+        "notes": {
+          "description": "What was not read, and why, one sentence each.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ResourceAccount": {
+      "description": "The resources at one stop of a run (added in Milestone 406).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "`end` (the stop where the verdict was given) or `exit` (the stop where the host saw a\nservice's process end).",
+          "type": "string"
+        },
+        "point": {
+          "description": "The stop, in the form `hydo inspect start --at` takes (`recovery:412`).",
+          "type": "string"
+        },
+        "service": {
+          "description": "For `exit`: the service whose process ended, its exit status (the code, or 128 + the\nsignal) and the signal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "services": {
+          "description": "Each service of the manifest, in its order, with the processes that write its log.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServiceResources"
+          },
+          "default": []
+        },
+        "filesystems": {
+          "description": "The data disk's file system and each service's own file system (`storage: {dir:,\nsize_mib:}`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileSystemUse"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "at",
+        "point"
+      ]
+    },
+    "ServiceResources": {
+      "description": "One service's processes at a stop (added in Milestone 406): those whose standard output is\nthe service's log.",
+      "type": "object",
+      "properties": {
+        "service": {
+          "type": "string"
+        },
+        "program": {
+          "description": "The program of its process with the most threads, within its file system.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "processes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "threads": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "rss_kib": {
+          "description": "Resident memory in KiB.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "open_files": {
+          "description": "Open file descriptors.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "service",
+        "processes",
+        "threads",
+        "rss_kib",
+        "open_files"
+      ]
+    },
+    "FileSystemUse": {
+      "description": "One file system's use at a stop, as `df` shows it (added in Milestone 406).",
+      "type": "object",
+      "properties": {
+        "services": {
+          "description": "The services whose `storage:` directory is on it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "own": {
+          "description": "A service's own file system (`storage: {dir:, size_mib:}`); false: the data disk's.",
+          "type": "boolean",
+          "default": false
+        },
+        "dir": {
+          "description": "Its mount point in the guest (`/data/vol/roach1`).",
+          "type": "string"
+        },
+        "dev": {
+          "description": "The kernel's name of its device (`vda5`).",
+          "type": "string"
+        },
+        "size_kib": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "used_kib": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "avail_kib": {
+          "description": "What a process without privileges may still write (the reserved blocks left out).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "inodes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
+        },
+        "inodes_used": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
+        },
+        "full": {
+          "description": "At least 95 % of it is used (its reserved part reached), or no inode is free.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "dir",
+        "dev",
+        "size_kib",
+        "used_kib",
+        "avail_kib"
       ]
     },
     "Exploration": {
