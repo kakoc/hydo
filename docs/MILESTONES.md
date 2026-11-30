@@ -1490,3 +1490,8 @@ build machine, before 2026-10-13.
   image made plain. A service's `restart:` policy is in force while hydo starts it again after a
   fault, so n8n comes back after PostgreSQL's restart. No recorded value of
   `hydo/onboard/recorded.json` moved
+- M412 (tentative number): `hydo explain --why`, where a failing run first differs from a
+  passing one. It names the first thing the system did differently beyond the schedule's faults,
+  each service's log lines that only one run has, and every thread's stack there in both runs.
+  On hvx it named RabbitMQ's stream writer of epoch 2 and Garnet's collision of config epoch 10.
+  Nothing recorded moved

@@ -114,6 +114,25 @@ pub fn neighbours(sched: &str) -> Vec<(String, String)> {
     out
 }
 
+/// The guest tokens that are faults: a neighbour of `--why` leaves out one of them. The others
+/// (`W=` the composed workload, `I=` a walk, the settings such as `R=`) set what the run does.
+const FAULTS: &str = "KJPNOCTQXBHFAGLU";
+
+/// The neighbours of `hydo explain --why` without `--with`: the schedule without each of its
+/// faults, and without its disk faults.
+pub fn fault_neighbours(sched: &str) -> Vec<(String, String)> {
+    neighbours(sched)
+        .into_iter()
+        .filter(|(how, _)| {
+            how.starts_with("with disk=none")
+                || how
+                    .strip_prefix("without ")
+                    .and_then(|t| t.split_once('='))
+                    .is_some_and(|(k, _)| k.len() == 1 && FAULTS.contains(k))
+        })
+        .collect()
+}
+
 /// How far two runs go together: the conversation and the stop of the first difference (a
 /// later first difference is a closer neighbour).
 pub fn reach(d: &Diff) -> (usize, u64) {
@@ -130,8 +149,8 @@ pub fn reach(d: &Diff) -> (usize, u64) {
 }
 
 const USAGE: &str = "usage: hydo explain [IMG] \"<schedule>\" [--image IMG] [--out DIR]
-                    [--with \"<schedule>\"]... [--with-image IMG2] [--max N]
-                    [--vcpus N] [--turn-margin N]
+                    [--with \"<schedule>\" | <run dir>]... [--with-image IMG2] [--max N]
+                    [--why] [--vcpus N] [--turn-margin N]
        hydo explain <run dir> [--out DIR] [...]
     runs a failing schedule (or takes a run directory's) and its neighbours: the schedule with one
     guest token removed, with one fault moved one step, without its disk faults (--max N runs the
@@ -140,7 +159,17 @@ const USAGE: &str = "usage: hydo explain [IMG] \"<schedule>\" [--image IMG] [--o
     diff against the passing neighbour whose first difference comes latest (docs/design/explain.md).
     Every neighbour is a fresh boot of one VM, one after the other; a run already in DIR with the
     same schedule and image is reused (so an interrupted explain goes on where it stopped).
-    Every run has the failing run's vCPU options (a run directory's recorded ones by default):";
+    Every run has the failing run's vCPU options (a run directory's recorded ones by default).
+
+  --why  says in plain words why the failing run and a passing run differ: the first thing
+    the system did differently (the schedule's own faults left out), where each service's log
+    first differs, and every thread's stack at that moment in both runs. Give the passing run
+    with --with (a schedule or a run directory). Without it, hydo runs the schedule once without
+    each of its faults and takes the passing run that stays the same for longest. Each run is
+    replayed to read its logs and its stacks; the recorded runs do not change. The report is
+    why.txt in DIR, and \"why\" in the neighbour's diff.json.
+
+  The run options:";
 
 /// `hydo explain`.
 pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
@@ -159,10 +188,19 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
     });
     let given_opts = (args.iter().any(|a| a == "--vcpus" || a == "--turn-margin"))
         .then(|| RunOpts::take(ctx, &mut args));
+    let why = match args.iter().position(|a| a == "--why") {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => false,
+    };
+    let t0 = std::time::Instant::now();
     let mut with = Vec::new();
     while let Some(w) = take(&mut args, "--with") {
         with.push(w);
     }
+    let with_given = !with.is_empty();
     let _ = std::fs::create_dir_all(&out);
     // the failing run: a run directory's, or a new one
     let given_dir = args
@@ -224,16 +262,38 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
         a_dir.display(),
         a.run.verdict.text
     );
-    // the neighbours: (how it was made, schedule, image)
-    let mut nbs: Vec<(String, String, PathBuf)> = neighbours(&sched)
+    // the neighbours: (how it was made, schedule, image); `--why` with `--with` compares with
+    // the given runs only, and without it with the schedule without each fault
+    let auto = if !why {
+        neighbours(&sched)
+    } else if with.is_empty() {
+        fault_neighbours(&sched)
+    } else {
+        Vec::new()
+    };
+    let mut nbs: Vec<(String, String, PathBuf)> = auto
         .into_iter()
         .map(|(h, s)| (h, s, image.clone()))
         .collect();
     if let Some(m) = max {
         nbs.truncate(m);
     }
+    // a passing run's directory given with --with (Milestone 412): compared as it is
+    let mut given_runs: Vec<(usize, PathBuf)> = Vec::new();
     for w in with {
-        nbs.push((format!("replaced by {w}"), w, image.clone()));
+        let p = PathBuf::from(&w);
+        if p.join(hydo_results::RUN_DOC).is_file() {
+            let r = hydo_results::reader::read_run(&p.join(hydo_results::RUN_DOC))
+                .unwrap_or_else(|e| die(&e.to_string()));
+            given_runs.push((nbs.len(), abspath(&p)));
+            nbs.push((
+                format!("the run {}", p.display()),
+                r.schedule.clone(),
+                image.clone(),
+            ));
+        } else {
+            nbs.push((format!("replaced by {w}"), w, image.clone()));
+        }
     }
     if let Some(o) = &other {
         nbs.push((
@@ -243,9 +303,30 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
         ));
     }
     let mut rows: Vec<(String, String, Diff, PathBuf)> = Vec::new();
+    // the run directory of each row's neighbour, when it is not the row's own directory
+    let mut run_dirs: Vec<PathBuf> = Vec::new();
     for (i, (how, s, img)) in nbs.iter().enumerate() {
         let dir = out.join(format!("n{:02}", i + 1));
         println!("hydo explain: neighbour {:>2}      {s}   ({how})", i + 1);
+        if let Some((_, given)) = given_runs.iter().find(|(k, _)| *k == i) {
+            let b = match diff::load(given) {
+                Ok(b) => b,
+                Err(e) => {
+                    println!("hydo explain:   {e}");
+                    continue;
+                }
+            };
+            let mut d = diff::diff(&a, &b);
+            d.neighbour = Some(how.clone());
+            let _ = std::fs::create_dir_all(&dir);
+            if let Err(e) = diff::write(&dir, &d) {
+                die(&format!("{}: {e}", dir.display()));
+            }
+            println!("hydo explain:   {}", b.run.verdict.text);
+            rows.push((how.clone(), s.clone(), d, dir));
+            run_dirs.push(given.clone());
+            continue;
+        }
         let isha = if img == &image {
             sha.clone()
         } else {
@@ -274,8 +355,10 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
             die(&format!("{}: {e}", dir.display()));
         }
         println!("hydo explain:   {}", b.run.verdict.text);
-        rows.push((how.clone(), s.clone(), d, dir));
+        rows.push((how.clone(), s.clone(), d, dir.clone()));
+        run_dirs.push(dir);
     }
+    let runs_s = t0.elapsed().as_secs_f64();
     // the table, then the closest neighbour with another verdict
     let mut text = format!(
         "hydo explain: {} neighbours of\n  {sched}\n  ({})\n\n",
@@ -332,10 +415,21 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
             text.push_str(&format!("            judged: {what}\n"));
         }
     }
-    let best = rows
+    let mut best = rows
         .iter()
-        .filter(|(_, _, d, _)| d.b.verdict.kind != a.run.verdict.kind)
-        .max_by_key(|(_, _, d, _)| (reach(d), std::cmp::Reverse(d.hunks)));
+        .enumerate()
+        .filter(|(_, (_, _, d, _))| d.b.verdict.kind != a.run.verdict.kind)
+        .max_by_key(|(_, (_, _, d, _))| (reach(d), std::cmp::Reverse(d.hunks)));
+    // `--why` with the runs given: the closest of them, also when it fails too (two forms of
+    // one failure, such as a cut at +64 ms against one at +65 ms)
+    if best.is_none() && why && with_given {
+        best = rows
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, (_, _, d, _))| (reach(d), std::cmp::Reverse(d.hunks)));
+    }
+    let best_run = best.map(|(i, _)| run_dirs[i].clone());
+    let best = best.map(|(_, r)| r);
     match best {
         None => text.push_str(&format!(
             "\nNo neighbour has another verdict than {}: every neighbour fails the same way (or \
@@ -343,11 +437,39 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
             a.run.verdict.kind
         )),
         Some((how, s, d, dir)) => {
+            let which = if d.b.verdict.kind == a.run.verdict.kind {
+                "The closest given run (it fails too)"
+            } else {
+                "The closest neighbour with another verdict"
+            };
             text.push_str(&format!(
-                "\nThe closest neighbour with another verdict: {how}\n  {s}\n  ({})\n\n",
+                "\n{which}: {how}\n  {s}\n  ({})\n\n",
                 dir.display()
             ));
             text.push_str(&diff::render(d));
+            if why {
+                let mut times = crate::why::Times::default();
+                let b_run = best_run.clone().unwrap_or_else(|| dir.clone());
+                match crate::why::why(ctx, &a_dir, &b_run, &mut times) {
+                    Ok(w) => {
+                        let wt = crate::why::render(&w);
+                        let mut d = d.clone();
+                        d.why = Some(w);
+                        if let Err(e) = diff::write(dir, &d) {
+                            die(&format!("{}: {e}", dir.display()));
+                        }
+                        let total = t0.elapsed().as_secs_f64();
+                        let timing = format!(
+                            "\nIt took {total:.0} s: the runs {runs_s:.0} s, reading the logs \
+                             {:.0} s, the stacks {:.0} s.\n",
+                            times.logs, times.stacks
+                        );
+                        let _ = std::fs::write(out.join("why.txt"), format!("{wt}{timing}"));
+                        text.push_str(&format!("\n{wt}{timing}"));
+                    }
+                    Err(e) => text.push_str(&format!("\nhydo explain --why: {e}\n")),
+                }
+            }
         }
     }
     print!("\n{text}");
@@ -376,6 +498,31 @@ mod tests {
         assert_eq!(shifted("T=17:-30", 1).as_deref(), Some("T=18:-30"));
         assert_eq!(shifted("R=no", 1), None);
         assert_eq!(shifted("W=0000002a,p4", 1), None);
+    }
+
+    #[test]
+    fn why_leaves_out_each_fault_and_keeps_the_workload() {
+        let n = fault_neighbours(
+            "disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@16+11 W=5764a73c,p3,q2,r1000 L=rabbit3@21+3",
+        );
+        let how: Vec<&str> = n.iter().map(|(h, _)| h.as_str()).collect();
+        assert_eq!(
+            how,
+            [
+                "without K=rabbit2@1+3",
+                "without P=rabbit1@16+11",
+                "without L=rabbit3@21+3"
+            ]
+        );
+        let r = fault_neighbours("disk=cut dseed=1f16055b6d41c6d9 | run C=9 R=no");
+        let s: Vec<&str> = r.iter().map(|(_, s)| s.as_str()).collect();
+        assert_eq!(
+            s,
+            [
+                "disk=cut dseed=1f16055b6d41c6d9 | run R=no",
+                "disk=none dseed=1f16055b6d41c6d9 | run C=9 R=no",
+            ]
+        );
     }
 
     #[test]

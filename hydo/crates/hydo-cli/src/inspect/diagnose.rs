@@ -1593,6 +1593,35 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
     Some(d)
 }
 
+/// `hydo explain --why` (Milestone 412): the services' logs (`logs/`) of any run, a passing one
+/// too, and the agent's events (`agent-events.jsonl`) when the consoles do not carry them (hvx),
+/// read by one replay to the run's end. Ok(false): the directory had both, and nothing ran.
+pub fn keep_evidence(ctx: &Ctx, dir: &Path) -> Result<bool, String> {
+    let rec = Recorded::load(dir).map_err(|p| p.message)?;
+    let has_agent = agent_events(&rec)
+        .iter()
+        .any(|a| matches!(a.kind, "exit" | "done" | "probe"));
+    let kept = has_agent || dir.join(super::timeline::AGENT_EVENTS).is_file();
+    if kept && dir.join(LOGS_DIR).is_dir() {
+        return Ok(false);
+    }
+    let mut d = host(&rec).unwrap_or_default();
+    let ev = evidence(ctx, &rec, &mut d);
+    if d.evidence_status != "collected" {
+        return Err(d
+            .evidence_note
+            .unwrap_or_else(|| "the replay read nothing".into()));
+    }
+    if !ev.is_empty() && !has_agent {
+        std::fs::write(
+            dir.join(super::timeline::AGENT_EVENTS),
+            super::timeline::agent_events_file(&ev),
+        )
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    Ok(true)
+}
+
 /// `hydo inspect diagnose --text` (Milestone 363): the diagnosis in lines for people. Before, the
 /// view was the JSON document with line breaks (the 0.6.0 trial).
 pub fn text(d: &DiagnosisDoc) -> String {

@@ -1,9 +1,10 @@
 # Explaining a failure: where two runs first differ (M165, design)
 
-Status: design, with its first piece built (`hydo diff`, `hydo explain`, M165). The authority on
-the output is the Rust type `hydo_results::Diff` (`diff.json`, results format version 1, an
-addition) and the example under `hydo/schema/examples/results/v1/metal-stack-diff/`; this note
-explains the decisions and what deeper levels would need.
+Status: design, with two pieces built: `hydo diff` and `hydo explain` (M165), and `hydo explain
+--why` (Milestone 412, tentative number). The authority on the output is the Rust type
+`hydo_results::Diff` (`diff.json`, results format version 1, an addition) and the example under
+`hydo/schema/examples/results/v1/metal-stack-diff/`; this note explains the decisions and what
+deeper levels would need.
 
 ## The problem
 
@@ -99,6 +100,40 @@ and `diff.txt` (the same text, a view like `report.md`). `hydo explain` prints a
 neighbours (verdict, how each was made, where it first differs) and the report of the closest
 passing one, writes each neighbour's run directory with its `diff.json` and `diff.txt`, and
 `explain.txt` (the view). Real reports are in docs/HISTORY.md, Milestone 165.
+
+## Why: the first difference of the system (Milestone 412)
+
+M165's reports named the fault itself as the first difference, and the verdict as the next one.
+What the system did in between was not in the comparison: the services log to files, and on hvx
+the agent's answers are not in the consoles. `hydo explain --why` adds those levels and leaves out
+what only follows from the schedule:
+
+- **The events.** Both runs are aligned as `hydo inspect events` lists them. These are the
+  commands hydo typed, the faults, and the agent's answers: exits, ends of commands, and
+  readiness checks. They also are the guest's lines, the checks, and the recorded values. A command is compared without its id, so that one
+  extra command does not shift every later one.
+- **The schedule's own actions.** The first difference of any kind is reported as where the
+  schedules' difference first acts. The system's difference leaves out hydo's commands, faults
+  and notes, and the answers to commands that only one run sent. An exit by a signal that only
+  one run sent is left out too. So are the controller's records of its own faults
+  (`fault.paused`), and the guest's lines `hydo-ob: ...` of a controller that runs in the guest.
+- **Numbers.** The system's difference is reported twice: exactly, and with numbers replaced by
+  `#`. The exact one is often a time that moved by a few microseconds. Digits that end a word stay
+  (`rabbit3`, `g1`, `s29`), so that two nodes do not compare equal.
+- **The logs.** Each run is replayed once to its end, when it has no logs kept, to read every
+  service's log, as a failed `hydo run` does (`logs/`). Each service's two logs are aligned
+  without their numbers. The report gives the first place where they differ, and the first six
+  lines whose words the other run's log never has. The second list names decisions that only one run
+  made, such as another node as the writer of a stream.
+- **The stacks and the values.** Each run is replayed once more to the stop of the system's first
+  difference in words, and the engine writes every thread's stack there (`DUMP`, M383). The
+  report lists each thread that the other run does not have there. A thread is its program, its
+  name, its state, its system call, and its functions. When both runs have a value history (M285), the first call where each
+  key's values differ is listed.
+
+The passing run is the one given with `--with` (a schedule or a run directory). Without it, hydo
+runs the schedule without each of its faults, and without its disk faults, and takes the passing
+run whose first difference comes latest. The result is `diff.json`'s member `why` and `why.txt`.
 
 ## What deeper levels need later
 
