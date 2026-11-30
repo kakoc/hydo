@@ -318,6 +318,9 @@ fn scenario(name: &str, args: &[&str]) {
     if name == MERGE_SCENARIO {
         return merge_scenario();
     }
+    if name == MERGED_SHRINK_SCENARIO {
+        return merged_shrink_scenario();
+    }
     if name == REPEATS_SCENARIO {
         return repeats_scenario();
     }
@@ -702,6 +705,9 @@ const SCENARIOS: &[(&str, &[&str])] = &[
     (TIME_LIMIT_SCENARIO, &[]),
     // no golden: merge_scenario() compares a merged exploration with one exploration
     (MERGE_SCENARIO, &[]),
+    // no golden: merged_shrink_scenario() compares the shrinks of a merged exploration with
+    // one exploration's (Milestone 402)
+    (MERGED_SHRINK_SCENARIO, &[]),
     // no golden: repeats_scenario() compares an exploration with the same one in VMs only
     (REPEATS_SCENARIO, &[]),
     // no golden: restart_scenario() checks which errors are shrunk
@@ -840,6 +846,7 @@ fn guard_scenario() {
 const CACHE_SCENARIO: &str = "cache_key_is_the_image_bytes";
 const TIME_LIMIT_SCENARIO: &str = "time_limit_cuts_at_a_seed_boundary";
 const MERGE_SCENARIO: &str = "merge_equals_one_exploration";
+const MERGED_SHRINK_SCENARIO: &str = "merged_shrinks_equal_one_exploration";
 const REPEATS_SCENARIO: &str = "repeats_take_the_earlier_result";
 const RESTART_SCENARIO: &str = "restart_errors_are_shrunk";
 const SHRINK_LATER_SCENARIO: &str = "shrink_later_equals_shrinking_as_it_goes";
@@ -1612,6 +1619,208 @@ fn merge_scenario() {
     assert!(!o.status.success());
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("not one exploration"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The options of the merged shrink scenarios: those of `merge_scenario` (failures of several
+/// signatures and causes, error kinds and their shrinks).
+const MERGED_SHRINK_OPTS: [&str; 15] = [
+    "--seeds",
+    "1-60",
+    "--timing",
+    "--new-faults",
+    "--concurrency",
+    "--more-faults",
+    "--buggify",
+    "--shrink-causes",
+    "2",
+    "--errors-shrink",
+    "3",
+    "--known-errors",
+    KNOWN,
+    "--time-limit",
+    "3600",
+];
+
+fn copy_tree(src: &Path, dst: &Path) {
+    std::fs::create_dir_all(dst).unwrap();
+    for e in std::fs::read_dir(src).unwrap().flatten() {
+        let to = dst.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_tree(&e.path(), &to);
+        } else {
+            std::fs::copy(e.path(), &to).unwrap();
+        }
+    }
+}
+
+/// `hydo-explore shrink` (the engine of `hydo shrink`) in the scripted engine's environment.
+fn shrink_cmd(dir: &Path, args: &[&std::ffi::OsStr]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_hydo-explore"))
+        .arg("shrink")
+        .args(args)
+        .env("HYDO_FAKE_ENGINE", "1")
+        .env("HYDO_SCRIPTED_ENGINE", engine_path())
+        .env("HYDO_BUILD", dir)
+        .env_remove("HYDO_EXPLORE_CACHE")
+        .env_remove("HYDO_QUIET_FILE")
+        .current_dir(top())
+        .output()
+        .expect("run")
+}
+
+/// Milestone 402: one shrink per problem across the parts. The parts explored with `--shard I/N
+/// --shrink-later` shrink nothing, and their merge lists each problem of the merged list once in
+/// its `unshrunk.json`, with one exploration's chain numbers. Shrinking the merged folder, in one
+/// call or problem by problem in copies of it whose shrinks are then folded back (in any order),
+/// gives the exploration of the whole range that shrank as it went: the same exploration.json,
+/// events.jsonl and report.md, apart from the merge's own parts and the option on the command
+/// line. Each problem's shrink ran once: the number of shrink runs is one exploration's.
+fn merged_shrink_scenario() {
+    let dir = scratch(MERGED_SHRINK_SCENARIO);
+    let explore = |name: &str, extra: &[&str]| -> PathBuf {
+        let out = dir.join(name);
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hydo-explore"));
+        c.args(MERGED_SHRINK_OPTS)
+            .args(extra)
+            .args(IMAGE)
+            .args(["--workers", "3", "--out"])
+            .arg(&out);
+        run(&mut c, &dir, &out);
+        out
+    };
+    let single = explore("single", &[]);
+    let n = 7;
+    let parts: Vec<PathBuf> = (1..=n)
+        .map(|i| {
+            explore(
+                &format!("part{i}"),
+                &["--shard", &format!("{i}/{n}"), "--shrink-later"],
+            )
+        })
+        .collect();
+    let merged = dir.join("merged");
+    let o = Command::new(env!("CARGO_BIN_EXE_hydo-explore"))
+        .arg("--merge")
+        .args(&parts)
+        .arg("--out")
+        .arg(&merged)
+        .output()
+        .expect("run");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let read = |d: &Path| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(d.join("exploration.json")).unwrap()).unwrap()
+    };
+    let m = read(&merged);
+    assert!(m["shrinks"].as_array().unwrap().is_empty());
+    let waiting: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(merged.join("unshrunk.json")).unwrap())
+            .unwrap();
+    let ws = waiting["shrinks"].as_array().unwrap();
+    let one = read(&single);
+    assert_eq!(
+        ws.len(),
+        one["shrinks"].as_array().unwrap().len(),
+        "one shrink per problem of the merged list: {waiting}"
+    );
+    // the merged chain numbers are one exploration's
+    for (k, c) in ws.iter().enumerate() {
+        assert_eq!(c["k"], k, "{c}");
+    }
+    // (a) every problem in one call; (b) problem by problem in copies, folded back in reverse
+    let all = dir.join("all");
+    copy_tree(&merged, &all);
+    let o = shrink_cmd(&dir, &[all.as_os_str()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let folded = dir.join("folded");
+    copy_tree(&merged, &folded);
+    let mut copies: Vec<PathBuf> = Vec::new();
+    let mut jobs: Vec<Vec<String>> = ws
+        .iter()
+        .map(|c| vec!["--seed".to_string(), c["seed"].to_string()])
+        .collect();
+    if !waiting["errors"]
+        .as_array()
+        .map(|e| e.is_empty())
+        .unwrap_or(true)
+    {
+        jobs.push(vec!["--errors".to_string()]);
+    }
+    assert!(
+        jobs.len() >= 4,
+        "the scenario shrinks several problems: {waiting}"
+    );
+    for (i, j) in jobs.iter().enumerate() {
+        let c = dir.join(format!("copy{i}"));
+        copy_tree(&merged, &c);
+        let mut args: Vec<&std::ffi::OsStr> = vec![c.as_os_str()];
+        args.extend(j.iter().map(std::ffi::OsStr::new));
+        let o = shrink_cmd(&dir, &args);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        copies.push(c);
+    }
+    copies.reverse();
+    let mut args: Vec<&std::ffi::OsStr> = vec![folded.as_os_str(), std::ffi::OsStr::new("--fold")];
+    args.extend(copies.iter().map(|c| c.as_os_str()));
+    let o = shrink_cmd(&dir, &args);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!folded.join("unshrunk.json").exists());
+    assert!(!all.join("unshrunk.json").exists());
+    let opt = regex::Regex::new(r#"\s*"--shrink-later","#).unwrap();
+    let clean = |out: &Path, t: &str| -> String {
+        let t = opt.replace_all(t, "").into_owned();
+        let t = t.replace(&out.display().to_string(), "<out>");
+        let t = t.replace(&merged.display().to_string(), "<out>");
+        let t = norm(&t.replace(&dir.display().to_string(), "<dir>"));
+        let re = regex::Regex::new(r#"(?s),\s*"shards": \[.*?\n  \]"#).unwrap();
+        let t = re.replace_all(&t, "").into_owned();
+        let re = regex::Regex::new(r"(?s)\n## Parts \(hydo explore --merge\)\n.*?\n\n## ").unwrap();
+        re.replace_all(&t, "\n## ").into_owned()
+    };
+    for got in [&all, &folded] {
+        for f in ["exploration.json", "events.jsonl", "report.md"] {
+            let a = clean(&single, &std::fs::read_to_string(single.join(f)).unwrap());
+            let b = clean(got, &std::fs::read_to_string(got.join(f)).unwrap());
+            if a != b {
+                let (la, lb): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
+                let i = la
+                    .iter()
+                    .zip(&lb)
+                    .position(|(x, y)| x != y)
+                    .unwrap_or(la.len().min(lb.len()));
+                panic!(
+                    "{}/{f}: the merged shrinks differ from one exploration at line {}:\n  one:    {}\n  merged: {}",
+                    got.display(),
+                    i + 1,
+                    la.get(i).unwrap_or(&"<end>"),
+                    lb.get(i).unwrap_or(&"<end>")
+                );
+            }
+        }
+        assert!(
+            got.join("consoles/min2-a.log").is_file(),
+            "{}",
+            got.display()
+        );
+    }
+    // the old way: each part shrinks its own copies of a problem (more shrink runs in all)
+    let shrink_runs = |d: &Path| -> usize {
+        std::fs::read_to_string(d.join("events.jsonl"))
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains(r#""role":"shrink""#))
+            .count()
+    };
+    let own: usize = (1..=n)
+        .map(|i| explore(&format!("own{i}"), &["--shard", &format!("{i}/{n}")]))
+        .map(|p| shrink_runs(&p))
+        .sum();
+    let once = shrink_runs(&all);
+    assert!(
+        own > once,
+        "the parts' own shrinks ran {own} runs, one per problem {once}"
+    );
+    println!("merged shrinks: {once} shrink runs once per problem, {own} when each part shrinks");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

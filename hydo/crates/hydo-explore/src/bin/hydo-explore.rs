@@ -48,10 +48,16 @@ fn shrink(argv: &[String], env: &hydo_explore::Env) -> i32 {
     let mut dir = None;
     let mut seeds: Vec<i64> = Vec::new();
     let mut errors = false;
+    let mut fold: Option<Vec<PathBuf>> = None;
     let mut it = argv.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--errors" => errors = true,
+            // Milestone 402: the shrinks made in copies of the folder, put into it
+            "--fold" => fold = Some(Vec::new()),
+            d if fold.is_some() && dir.is_some() => {
+                fold.as_mut().expect("fold").push(PathBuf::from(d))
+            }
             "--seed" => match it.next().and_then(|v| v.parse().ok()) {
                 Some(n) => seeds.push(n),
                 None => {
@@ -61,15 +67,34 @@ fn shrink(argv: &[String], env: &hydo_explore::Env) -> i32 {
             },
             d if dir.is_none() => dir = Some(PathBuf::from(d)),
             _ => {
-                eprintln!("usage: hydo-explore shrink <explore dir> [--seed N]... [--errors]");
+                eprintln!("usage: hydo-explore shrink <explore dir> [--seed N]... [--errors] | --fold DIR...");
                 return 2;
             }
         }
     }
     let Some(dir) = dir else {
-        eprintln!("usage: hydo-explore shrink <explore dir> [--seed N]... [--errors]");
+        eprintln!(
+            "usage: hydo-explore shrink <explore dir> [--seed N]... [--errors] | --fold DIR..."
+        );
         return 2;
     };
+    if let Some(from) = fold {
+        return match hydo_explore::run::shrinks::fold_main(&dir, &from) {
+            Ok(o) => {
+                for (seed, minimal, tries) in o.shrunk {
+                    println!("seed {seed}: {minimal} ({tries} shrink runs)");
+                }
+                for (sig, minimal, tries) in o.errors {
+                    println!("error kind {sig}: {minimal} ({tries} shrink runs)");
+                }
+                0
+            }
+            Err(e) => {
+                eprintln!("hydo-explore shrink --fold: {e}");
+                2
+            }
+        };
+    }
     if seeds.is_empty() && !errors {
         match hydo_explore::run::shrinks::unshrunk_groups(&dir) {
             Ok(g) => seeds = g.into_iter().map(|x| x.1).collect(),
