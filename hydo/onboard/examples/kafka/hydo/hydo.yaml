@@ -1,0 +1,161 @@
+# Apache Kafka in KRaft mode: three nodes, each a broker and a controller (process.roles), each
+# log directory on a file system of its own (services[].storage), so that one node's files can be
+# corrupted (G=) and one node can lose its power (L=) while the others run on. The topic t has 3
+# partitions with 3 replicas and min.insync.replicas=2. RESULTS.md has the promises under test
+# and the findings.
+#
+#   sh fetch-images.sh                                   # the images by digest (network, once)
+#   sh ../client/build.sh amd64; sh ../client/build.sh arm64
+#   hydo build hydo.yaml
+format: 1
+hydo_version: "0.9"
+name: kafka
+description: "Apache Kafka in KRaft mode, three combined broker and controller nodes: acknowledged, idempotent and transactional writes and consumer-group offsets under faults"
+
+params:
+  kafka: "4.4.0"                 # the Kafka release (images/kafka-<version>-*)
+  heap: "384m"                   # each node's Java heap
+  extra: ""                      # more server properties, space-separated key=value
+
+network: bridge   # each service in its own network namespace at its addr:
+
+guest:
+  ram_mib: 4096                  # 3 Java processes of about 700 MiB, the guest and its page cache
+  clock_after_cut: 60            # the recovery boot continues the clock: Kafka keeps timestamps
+
+data:
+  size_mib: 256   # the shared data disk: the error-log scan's files; the nodes' data are on their own file systems
+  dirs: [vol/n1-data, vol/n2-data, vol/n3-data]
+
+root:
+  files:
+    - {src: ../conf/server.properties, dst: /etc/hydo/kafka/server.properties}
+    - {src: ../conf/start.sh, dst: /etc/hydo/kafka/start.sh, mode: "0755"}
+    - {src: ../bin/kclient-arm64, dst: /bin/kclient-aarch64, mode: "0755"}
+    - {src: ../bin/kclient-amd64, dst: /bin/kclient-x86_64, mode: "0755"}
+  text:
+    /etc/hosts: |
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 n1
+      10.89.0.12 n2
+      10.89.0.13 n3
+
+errors: true   # Kafka's log lines name their level: ERROR and FATAL are findings
+
+services:
+  - name: n1
+    image: {x86_64: "images/kafka-{{kafka}}-amd64.docker.tar", arm64: "images/kafka-{{kafka}}-arm64.docker.tar"}
+    image_ref: "apache/kafka:{{kafka}}"
+    user: ""                     # root: the data directory is a fresh file system
+    entrypoint: [/bin/sh, /etc/hydo/kafka/start.sh]
+    cmd: ["1"]
+    env:
+      KAFKA_HEAP_OPTS: "-Xmx{{heap}} -Xms{{heap}}"
+      HYDO_KAFKA_EXTRA: "{{extra}}"
+    port: 9092
+    addr: 10.89.0.11
+    ready: "/bin/kclient-$(uname -m) ready n1"
+    ready_timeout: 180
+    restart: "unless-stopped"
+    errors:
+      format: none
+      match: '^\[[-0-9 :,]*\] (ERROR|FATAL) '
+    storage: {dir: vol/n1-data, size_mib: 512}   # n1's log directory, a file system of its own
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /etc/hydo/kafka, dst: /etc/hydo/kafka}
+      - {src: /data/vol/n1-data, dst: /var/lib/kafka/data}
+  - name: n2
+    image: {x86_64: "images/kafka-{{kafka}}-amd64.docker.tar", arm64: "images/kafka-{{kafka}}-arm64.docker.tar"}
+    image_ref: "apache/kafka:{{kafka}}"
+    user: ""                     # root: the data directory is a fresh file system
+    entrypoint: [/bin/sh, /etc/hydo/kafka/start.sh]
+    cmd: ["2"]
+    env:
+      KAFKA_HEAP_OPTS: "-Xmx{{heap}} -Xms{{heap}}"
+      HYDO_KAFKA_EXTRA: "{{extra}}"
+    port: 9092
+    addr: 10.89.0.12
+    ready: "/bin/kclient-$(uname -m) ready n2"
+    ready_timeout: 180
+    restart: "unless-stopped"
+    start_after: started         # the controllers form the quorum together: start all three, then check
+    errors:
+      format: none
+      match: '^\[[-0-9 :,]*\] (ERROR|FATAL) '
+    storage: {dir: vol/n2-data, size_mib: 512}   # n2's log directory, a file system of its own
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /etc/hydo/kafka, dst: /etc/hydo/kafka}
+      - {src: /data/vol/n2-data, dst: /var/lib/kafka/data}
+  - name: n3
+    image: {x86_64: "images/kafka-{{kafka}}-amd64.docker.tar", arm64: "images/kafka-{{kafka}}-arm64.docker.tar"}
+    image_ref: "apache/kafka:{{kafka}}"
+    user: ""                     # root: the data directory is a fresh file system
+    entrypoint: [/bin/sh, /etc/hydo/kafka/start.sh]
+    cmd: ["3"]
+    env:
+      KAFKA_HEAP_OPTS: "-Xmx{{heap}} -Xms{{heap}}"
+      HYDO_KAFKA_EXTRA: "{{extra}}"
+    port: 9092
+    addr: 10.89.0.13
+    ready: "/bin/kclient-$(uname -m) ready n3"
+    ready_timeout: 180
+    restart: "unless-stopped"
+    start_after: started         # the controllers form the quorum together: start all three, then check
+    errors:
+      format: none
+      match: '^\[[-0-9 :,]*\] (ERROR|FATAL) '
+    storage: {dir: vol/n3-data, size_mib: 512}   # n3's log directory, a file system of its own
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /etc/hydo/kafka, dst: /etc/hydo/kafka}
+      - {src: /data/vol/n3-data, dst: /var/lib/kafka/data}
+
+# The nodes as a group: K=nodes.primary aims at the leader of partition 0 of the topic t.
+groups:
+  - name: nodes
+    services: [n1, n2, n3]
+    primary: /bin/kclient-$(uname -m) leader
+
+# the topic exists before the window under test: 3 partitions, 3 replicas
+provision: /bin/kclient-$(uname -m) create
+
+# 120 rounds of 500 ms: 60 s of guest time
+workload:
+  steps: 120
+  timeout: 300    # also the drain's limit: it gives up after 230 s
+
+test:
+  parallel: 4
+  per_round: 2
+  round_ms: 500
+  command_timeout: 60
+  drain_timeout: 30
+
+# A transaction whose client went away is aborted after its timeout (10 s, set by the client), so
+# a read_committed consumer waits at most that long.
+invariants:
+  - id: tx.no_hanging
+    msg: no transaction stays open after the faults heal (every partition's last stable offset reaches its high watermark)
+    type: eventually
+    cmd: /bin/kclient-$(uname -m) lso
+    after: heal
+    within: 90
+
+checks:
+  - id: k
+    type: messages
+    history: k
+    msg: what Kafka promises its producers and consumer groups
+    final: sh /hydo/workload/helper_drain.sh
+    acknowledgement: explicit       # the group g commits offsets
+    claims:
+      delivery: at-least-once       # every acknowledged record is read back (no-loss)
+      duplicates: forbidden         # a record is stored once: every delivery of it has one offset
+      order: {kind: log, scope: key}  # one record per offset of a partition, reads go up without gaps
+      fan_out: every-group          # the full read (-) and the group g both receive every record
+      after_ack: no-redelivery      # after an acknowledged offset commit, g does not receive the records again
+
+faults: [kill, pause, network, oneway, cut, clock, disk, powerloss]   # corrupt (G=) in a later round
