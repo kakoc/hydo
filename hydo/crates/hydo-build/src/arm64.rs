@@ -347,6 +347,15 @@ pub fn build(
     } else {
         None
     };
+    let drive = if x86::uses_drive(&m)? {
+        Some(aarch64_tool(
+            &bt,
+            &ctx.inputs.drive_bin_arm64,
+            &bdir.join("hydo-drive-arm64").to_string_lossy(),
+        )?)
+    } else {
+        None
+    };
     let netns_k = needs_netns_kernel(&m);
     let netns = shell::has_netns(&m);
     // guest.kernel (Milestone 256): the variant's kernel, which serves service networks too
@@ -431,6 +440,16 @@ pub fn build(
             &format!(
                 "hydo-build: staged /bin/hydo-sql (arm64, sha256 {})",
                 &fsx::sha(Path::new(sb))?[..16]
+            ),
+        );
+    }
+    if let Some(db) = &drive {
+        put_exec(db, &r.join("bin/hydo-drive"))?;
+        outln(
+            io,
+            &format!(
+                "hydo-build: staged /bin/hydo-drive (arm64, sha256 {})",
+                &fsx::sha(Path::new(db))?[..16]
             ),
         );
     }

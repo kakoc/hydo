@@ -223,6 +223,13 @@ pub fn uses_sql(m: &Value) -> Result<bool, Fail> {
     uses_program(m, &|b: &[u8]| words_search(b, &[&b"hydo-sql"[..]]))
 }
 
+/// `uses_drive(m)`: a command of the manifest (or a file of its hydo/ folder) calls hydo-drive, the
+/// ready-made client of `hydo onboard --auto`; /bin/hydo-drive is staged only then, so no other
+/// image changes.
+pub fn uses_drive(m: &Value) -> Result<bool, Fail> {
+    uses_program(m, &|b: &[u8]| words_search(b, &[&b"hydo-drive"[..]]))
+}
+
 /// `uses_own_clock(m)` (Milestone 372): a service has `clock: own`, so the image needs
 /// `/bin/hydo-clock`.
 pub fn uses_own_clock(m: &Value) -> bool {
@@ -752,6 +759,21 @@ pub fn build(
             &format!(
                 "hydo-build: staged /bin/hydo-sql (sha256 {})",
                 &fsx::sha(Path::new(&sb))?[..16]
+            ),
+        );
+    }
+    if uses_drive(&m)? {
+        let db = tool(
+            &ctx.inputs.drive_bin,
+            &bdir.join("hydo-drive").to_string_lossy(),
+            isfile,
+        )?;
+        put_exec(&db, &r.join("bin/hydo-drive"))?;
+        outln(
+            io,
+            &format!(
+                "hydo-build: staged /bin/hydo-drive (sha256 {})",
+                &fsx::sha(Path::new(&db))?[..16]
             ),
         );
     }

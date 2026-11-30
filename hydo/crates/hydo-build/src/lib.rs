@@ -263,6 +263,8 @@ Host tools (override with the environment variables):
                   hydo-read or hydo-check
     HYDO_SQL_BIN  hydo-sql (hydo/crates/hydo-sql/build.sh), staged only when a command calls
                   hydo-sql (arm64: HYDO_SQL_BIN_ARM64, <build dir>/hydo-sql-arm64)
+    HYDO_DRIVE_BIN hydo-drive (hydo/crates/hydo-drive/build.sh), staged only when a command
+                  calls hydo-drive (arm64: HYDO_DRIVE_BIN_ARM64, <build dir>/hydo-drive-arm64)
     HYDO_WORLDBIN hydo-world (hydo/crates/hydo-world/build.sh), staged only for fakes:/proxies:
     HYDO_CLOCKBIN hydo-clock (hydo/crates/hydo-clock/build.sh), staged only for a service with
                   clock: own (x86_64); HYDO_CLOCKBIN_WORDS (<build dir>/hydo-clock-words) for

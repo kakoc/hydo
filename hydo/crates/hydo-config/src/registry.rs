@@ -566,6 +566,11 @@ variables! {
     HYDO_SQL_BIN: Build, User, "path; empty = default", "<build dir>/hydo-sql", "hydo-build";
     /// The arm64 `hydo-sql`.
     HYDO_SQL_BIN_ARM64: Build, User, "path; empty = default", "<build dir>/hydo-sql-arm64", "hydo-build";
+    /// The x86_64 `hydo-drive` (the ready-made client of `hydo onboard --auto`), staged only when a
+    /// command calls it.
+    HYDO_DRIVE_BIN: Build, User, "path; empty = default", "<build dir>/hydo-drive", "hydo-build";
+    /// The arm64 `hydo-drive`.
+    HYDO_DRIVE_BIN_ARM64: Build, User, "path; empty = default", "<build dir>/hydo-drive-arm64", "hydo-build";
     /// The x86_64 `hydo-agent` (its sha256 must be the pinned one).
     HYDO_AGENT_BIN: Build, User, "path; empty = default", "<build dir>/hydo-agent", "hydo-build";
     /// The arm64 `hydo-agent`.
