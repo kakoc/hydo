@@ -199,3 +199,5 @@ hydo::rules                              fast
 hydo::syncscan                           fast
 hydo::update                             fast
 hydo::versions                           fast
+hydo-control::new_faults                 fast
+hydo-explore::new_faults                 fast

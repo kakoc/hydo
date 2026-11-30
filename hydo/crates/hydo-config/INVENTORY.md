@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-71 user-facing and 97 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 40 test switches are read by test code; 33 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+73 user-facing and 97 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 40 test switches are read by test code; 36 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -294,6 +294,9 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_WEB_WALK` | guest | JSON | - | set by browser:'s service; read by its walk.mjs | With `browser.explore` (Milestone 258): the walker's settings (JSON: the start page, the actions per step, the setup steps, the controls to avoid, the fakes' routes). |
 | `HYDO_WALK` | guest | text | - | set by hydo-control; read by browser.explore's workload | With `browser.explore` (Milestone 258): the schedule's `I=` value, the walk. |
 | `HYDO_VERDICT` | guest | text | - | set by hydo-control; read by browser.explore's show.mjs | With `browser.explore.film: full` (Milestone 399): the verdict of a failed recovery boot, for the pass that opens the app's pages after the restart. |
+| `HYDO_MEMBER` | guest | text | - | set by hydo-control; read by a group's remove and add commands | For a membership change (`J=`, Milestone 401): the member that a group's `remove:` or `add:` command removes or adds. |
+| `HYDO_MEMBER_ADDR` | guest | text | - | set by hydo-control; read by a group's remove and add commands | For a membership change (`J=`): that member's address. |
+| `HYDO_GROUP` | guest | text | - | set by hydo-control; read by a group's remove and add commands | For a membership change (`J=`): the group's name. |
 | `HYDO_GUEST` | guest | text | - | set by hydo-control; read by browser.explore's workload | With `browser.explore` (Milestone 258): the schedule's guest part, for repro.spec.ts. |
 | `HYDO_VALUE` | guest | text | - | set by hydo-control | A knob's value. |
 | `HYDO_CMD` | guest | id | - | set by hydo-control (the composer) | A composed command's id. |

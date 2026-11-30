@@ -729,6 +729,13 @@ variables! {
     /// With `browser.explore.film: full` (Milestone 399): the verdict of a failed recovery boot, for
     /// the pass that opens the app's pages after the restart.
     HYDO_VERDICT: Guest, Guest, "text", "", "set by hydo-control; read by browser.explore's show.mjs";
+    /// For a membership change (`J=`, Milestone 401): the member that a group's `remove:` or `add:`
+    /// command removes or adds.
+    HYDO_MEMBER: Guest, Guest, "text", "", "set by hydo-control; read by a group's remove and add commands";
+    /// For a membership change (`J=`): that member's address.
+    HYDO_MEMBER_ADDR: Guest, Guest, "text", "", "set by hydo-control; read by a group's remove and add commands";
+    /// For a membership change (`J=`): the group's name.
+    HYDO_GROUP: Guest, Guest, "text", "", "set by hydo-control; read by a group's remove and add commands";
     /// With `browser.explore` (Milestone 258): the schedule's guest part, for repro.spec.ts.
     HYDO_GUEST: Guest, Guest, "text", "", "set by hydo-control; read by browser.explore's workload";
     /// A knob's value.
