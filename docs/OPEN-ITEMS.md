@@ -1041,8 +1041,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `PATH`; without one they keep the runner's paths.
     - Each part shrinks its own failures, so a key that several parts find is shrunk in each of
       them and only the earliest shrink is kept. The same holds for the shrinks of new error
-      kinds. In Redpanda's part of seeds 27 and 28 such shrinks took most of its 9,469 s. One
-      shrink per key across parts is not built.
+      kinds. In Redpanda's part of seeds 27 and 28 such shrinks took most of its 9,469 s. Since
+      M405 parts explored with `--shrink-later` leave each problem to one shrink after the merge,
+      and `explore.yml` does so by default (open item 208).
     - Each part makes `hydo explore`'s diagnosis replays of its own first four problems, so a
       problem of the merged list can lack its replay.
     - The parts must be one engine: an hvx part and a Mac part do not merge. A failure found on
@@ -2006,11 +2007,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       error-lines problem's number shrink the kinds that wait.
     - `hydo shrink` writes the minimal schedules into exploration.json, report.md and
       events.jsonl, but not into stats.json: its cost of shrinks counts only those that the
-      exploration made. Shrinks made in several calls put their runs into events.jsonl in the
-      order of the calls.
+      exploration made. Since M405 shrinks made in several calls put their runs into
+      events.jsonl in the order one exploration writes them.
     - `hydo shrink` runs with the exploration's command line, so a relative `--image` path or
-      `--manifest` path needs the folder where the exploration ran. It refuses a merged
-      exploration; its parts are shrunk in their own folders and merged again.
+      `--manifest` path needs the folder where the exploration ran. Since M405 it shrinks a
+      merged exploration whose parts explored with `--shrink-later`, once per problem (open item
+      153).
     - The steered search, the state search and the freeze points write their first report after
       their own rounds, which run before the first runs end.
     - An exploration that a `--time-limit` cut writes its first report after the cut, and its
@@ -2268,3 +2270,24 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - With two workers of 4,096 MiB, the first Gitea exploration ended with SIGPIPE (exit status
       141) after 2 minutes, as in open item 200. The machine had about 13 GB free beside other
       sessions. One worker ran it.
+208. One shrink per problem of a merged exploration (M405, tentative number). What is left:
+    - A shrink job that does not end within its job's limit (355 minutes, `timeout 20400`) leaves
+      nothing. `hydo shrink` writes a problem's minimal schedule only when its shrink ends. Such a
+      problem stays unshrunk in the folded report. A shrink that keeps its best candidate so far
+      is not built.
+    - Of more than 40 problems and error kinds, the workflow shrinks the first 40.
+    - As open item 195 says, the cost of shrinks in `hydo stats` counts only the shrinks that
+      the exploration made. So a folded exploration whose parts explored with `--shrink-later`
+      shows no cost of shrinks. The times of the shrink jobs are only in `shrinks/<n>/host.txt` and in
+      the file `jobs.txt` that `ci/remote-explore.sh` writes.
+    - A shrink job's runner has a random CPU vendor. The shrinker keeps a candidate by its
+      verdict and signature. But KVM's AMD and Intel hosts differ (open item 102), so a failure
+      whose cause depends on the CPU can shrink otherwise on the other vendor. It may also not
+      fail there at all. No run showed it.
+    - Each part still makes `hydo explore`'s diagnosis replays of its own first four problems,
+      and the shrink jobs make none.
+    - `hydo ci run --shard` and `hydo ci merge` still shrink in each shard.
+    - Garnet's e2 and RocketMQ's e1 explorations of the evidence did not run again. The review
+      asked for one minimal schedule of Garnet's finding 2, and for RocketMQ's 14 seeds that did
+      not boot to be named as not run. The scripted scenario
+      `a_part_that_could_not_run_is_no_failure` stands in for the second.

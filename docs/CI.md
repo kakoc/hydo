@@ -314,7 +314,7 @@ Its inputs are the following:
 - `prepare`: a shell command that runs in the example's folder before the build, such as
   `sh build.sh && sh hydo/fetch-images.sh x86_64`;
 - `id`: a label in the run's name and in its artifacts' names;
-- `shrink` (Milestone 402): `merged` (the default) shrinks each problem of the merged list once,
+- `shrink` (Milestone 405): `merged` (the default) shrinks each problem of the merged list once,
   `parts` lets each part shrink its own failures, and `none` shrinks nothing.
 
 The workflow has five jobs:

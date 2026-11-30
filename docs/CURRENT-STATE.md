@@ -1894,6 +1894,18 @@ schedules, in 31 minutes against 75 on one runner. Redpanda in 20 parts found fi
 at the seeds where hvx found them, in 2 h 53 min. The details are in `docs/HISTORY.md`
 Milestone 304.
 
+**One shrink per problem of a merged exploration (M405, tentative number).** Parts explored with
+`--shrink-later` shrink nothing, and `hydo explore --merge` lists each problem of the merged list
+once in the merged folder's `unshrunk.json`, with one exploration's chain numbers. `hydo shrink
+<merged dir> --problem N | --all` shrinks each problem once; `--list` prints the problems that
+wait, and `--fold DIR...` puts the shrinks made in copies of the folder into it, without a VM. The
+stream is written in the order one exploration writes it. On the scripted engine the merged and
+shrunk folder equals one exploration of the range that shrank as it went. The merge counts a part
+whose engine never ran a schedule (every first run `ERROR worker`) as not run (`unrun_seeds`,
+`could_not_run`, results additions). `explore.yml` shrinks this way by default (`shrink:
+merged`): one job per problem, then a job that folds the shrinks in. The details are in
+`docs/HISTORY.md` Milestone 405 (open item 208).
+
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is
 the host's record of the runs, so no run, fingerprint, or verdict moves. It has four parts:

@@ -218,7 +218,7 @@ Ideas that would answer more:
 | How soon does an exploration show what failed? | `hydo explore` writes its report once its first runs and the re-runs of each failure are done, before any shrink ends. A problem without its minimal schedule shows its failing run, its replay command, and a mark that it is not shrunk yet. The report is written again as each shrink ends. `--shrink-later` shrinks nothing, and `hydo shrink <explore dir> --problem N` shrinks one problem later in the same folder. | built; M387; the scripted engine (shrinks made later equal shrinks made as the exploration went, and a stopped exploration keeps its report) and the Redis example on hvx |
 | Can a shrink candidate skip the part it shares with an earlier candidate? | `hydo explore --shrink-from-snapshots`: the reruns and the candidates snapshot where a step range or a composed round starts, and a later candidate on the same worker continues from the deepest one it reaches. `--check-continued` compares each with its run from S1. | built on KVM, on by default (four GitHub runners, the Redis example); M340; exact on the Mac engine too, but slower there, so off (open item 172) |
 | Which problems did all the rounds of exploration find? | `hydo report A B C` and `hydo report --html A B C` read several explorations of one image, made with different options. They list each problem once by its class and signature, and name every exploration and seed that showed it. | built; M345 (the Meilisearch example's aimed and blind rounds on the Mac engine) |
-| Can a long exploration run on many machines at once? | `hydo explore --shard I/N` explores one part of the seeds, and `hydo explore --merge` makes one exploration of the parts. hydo's workflow `explore.yml` runs up to 20 parts on GitHub's KVM runners. | built; M304 (Redis, Redpanda, and Dragonfly on GitHub's runners), M310 |
+| Can a long exploration run on many machines at once? | `hydo explore --shard I/N` explores one part of the seeds, and `hydo explore --merge` makes one exploration of the parts. hydo's workflow `explore.yml` runs up to 20 parts on GitHub's KVM runners. Parts explored with `--shrink-later` leave each problem of the merged list to one shrink, which `explore.yml` runs on one runner per problem (`hydo shrink --problem N`, then `--fold`). | built; M304 (Redis, Redpanda, and Dragonfly on GitHub's runners), M310, M405 |
 | Can more workers of one exploration fit on one Mac? | The Mac engine's workers map guest RAM from the snapshots' shared RAM bases, and each holds only the pages its runs write. The explorer counts the bases once and lets as many workers boot at once as fit. | built on the Mac engine; Redis and Meilisearch (M335); hvx and KVM do not share between workers (open item 36) |
 
 Ideas that would answer more:
@@ -366,8 +366,9 @@ that a milestone builds moves into the tables of this page with its new status.
 ### CI stage 3: bisection, the object store, and one shrink across shards
 
 - **What it is.** The commit that introduced each new finding (`hydo bisect`), `hydo ci
-  reproduce` on a laptop, an object-store backend for the history, and one shrink per signature
-  across shards.
+  reproduce` on a laptop, and an object-store backend for the history. One shrink per problem
+  across the shards of `hydo explore` is built (M405); `hydo ci run`'s shards still shrink their
+  own findings.
 - **Why it matters.** A team with many shards and a long history needs the commit that caused a
   finding, and a store that is not a directory.
 - **What it needs.** About four to six milestones, mostly independent of each other

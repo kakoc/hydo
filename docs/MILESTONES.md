@@ -1429,3 +1429,12 @@ build machine, before 2026-10-13.
   rqlite's finding 2 was found blind and shrunk to the stop alone, and NSQ kept its messages at a
   graceful stop. Gitea's finding 2 was found blind in 4 of 20 schedules. rqlite's finding 3 was
   found blind, and its shrink kept five other faults. Nothing recorded moved
+- M405 (tentative number): one shrink per problem of a merged exploration. Parts explored with
+  `--shrink-later` leave each problem of the merged list, and each new error kind, to one shrink:
+  `hydo shrink <merged dir>`, or one machine per problem with `--problem N` in copies and
+  `--fold`. `explore.yml` runs a shrink job per problem by default. A part whose engine never ran
+  a schedule counts as not run (`unrun_seeds`). On the scripted engine the merged folder equals
+  one exploration of the range. On GitHub's KVM runners Redis, Dragonfly, and Redpanda gave the
+  old way's minimal schedules with 4 shrinks instead of 7, 3 instead of 10, and 12 instead of 16.
+  Redpanda's failures had their minimal schedules after 53 minutes instead of 2 hours 40, and the
+  run took 2 hours 18 minutes. Nothing recorded moved
