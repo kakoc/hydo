@@ -1451,3 +1451,11 @@ build machine, before 2026-10-13.
   cache. Redis may start again from its periodic snapshot, after a crash of Redis alone or a power
   cut. Then the lists lack items that Directus acknowledged, because Directus never purges its
   cache at a start. Without Redis's snapshot the same schedules pass. Nothing recorded moved
+- M408 (tentative number): bug campaign C onboarded Consul 2.1.0 (three servers, the key-value
+  store and sessions) and n8n 2.49.9 (webhook workflows with PostgreSQL) on hvx. Two candidates,
+  not posted. Consul: a server writes its "last seen" time at its start and every hour. It
+  refuses to start when the wall clock is more than 168 h past that time. So a forward clock step
+  of more than 7 days and a restart leave it down for good, and a power cut then leaves no
+  server. n8n: a restart of PostgreSQL of about a second leaves acknowledged webhook executions
+  `running` for good, because n8n tries their save twice and drops the run. Nothing recorded
+  moved

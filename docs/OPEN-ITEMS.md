@@ -2333,3 +2333,23 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       only with Docker.
     - Not run: KVM and the Mac engine, uploads (the walk has no file chooser), flows, a second
       Directus instance, and the WebSocket subscriptions.
+208. What the examples `consul` and `n8n` left (M408, tentative number):
+    - Neither candidate is posted. Consul's candidate is a server that never starts after a
+      forward clock step of more than 7 days. It needs a step that NTP does not make on a running
+      host, and it may explain hashicorp/consul#20722. n8n's candidate is a set of executions
+      left `running` after a restart of PostgreSQL of about a second. It is rated for posting.
+      Its cause is plain in the code, so it has no reproduction without hydo.
+    - Consul's servers start during provisioning, so a new server's first seconds did not run: its
+      `node-id` is written without an fsync (`agent/nodeid.go:58-63`). hydo has no operator's
+      action that replaces a service's data directory during a run.
+    - A regression whose run ends with an error (`ERROR c2 restart failed`) cannot say `expect:
+      violation`, so Consul's first regression expects its fingerprint, which moves with any
+      change of the image.
+    - `n8nio/n8n:2.49.9` has zstd-compressed layers, which hydo-build 0.9.0 refuses; the
+      example's `fetch-images.sh` makes them plain with `unzstd-layers.sh`, on x86_64 only. The
+      arm64 image and the Mac engine did not run.
+    - n8n ran in the regular execution mode only. The queue mode (Redis and workers), several
+      mains, the Code node's task runners, and other triggers (schedules, forms) did not run.
+    - Not run: KVM and the Mac engine, and `clock: own` (Consul measures its timeouts on Go's
+      monotonic clock, and n8n is one process). Nor Consul's catalog, health checks, ACLs, or
+      client agents, nor a Consul datacenter of five servers.
