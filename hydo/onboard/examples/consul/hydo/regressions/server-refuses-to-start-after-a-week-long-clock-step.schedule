@@ -1,0 +1,10 @@
+# A clock effect of Consul 2.1.0 (RESULTS.md, finding 1). The guest's clock steps forward 7 days
+# and 200 s before step 10, and c2 is killed before step 12. A server writes the wall-clock time
+# into server_metadata.json at its start and then every hour (agent/agent.go, persistServerMetadata),
+# and at every start refuses when that time is more than server_rejoin_age_max (168 h) behind the
+# wall clock (agent/consul/server_metadata.go, IsLastSeenStale). So c2, which was down for 2 s,
+# exits at every restart: "refusing to rejoin cluster because server has been offline for more
+# than the configured server_rejoin_age_max (168h0m0s) - consider wiping your data dir".
+# A step of 604000 s (800 s short of 168 h) passes.
+# expect: violation      (change to ok if a server down for seconds starts after the step)
+disk=none | run T=10:605000 K=c2@12+2

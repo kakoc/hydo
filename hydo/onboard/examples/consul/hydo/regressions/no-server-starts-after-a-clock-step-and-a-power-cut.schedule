@@ -1,0 +1,7 @@
+# The same clock effect of Consul 2.1.0 for the whole datacenter (RESULTS.md, finding 1): the
+# clock steps forward 7 days and 200 s before step 10, and the power of the guest goes out before
+# step 20. In the recovery boot every server refuses to start ("refusing to rejoin cluster ...
+# consider wiping your data dir"), so the key-value store is unreachable. A step of 604000 s
+# passes.
+# expect: violation      (change to ok if the servers start after the step and the cut)
+disk=cut | run T=10:605000 C=20

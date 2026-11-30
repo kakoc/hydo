@@ -12,6 +12,8 @@
 # with these changes:
 # - each service's data directory is a file system of its own (storage:), the target of L= and
 #   G=, instead of the importer's folder on the shared data disk;
+# - PGDATA is a directory below the mount point, as the postgres image's documentation advises
+#   for a mount point (the file system's root holds lost+found);
 # - n8n starts through n8n/start.sh, which imports the test's two workflows and their
 #   credential once and publishes the workflows (the guest has no browser to do it in the editor);
 # - n8n's readiness check asks /healthz/readiness with the test client (n8c ready);
@@ -33,7 +35,7 @@ guest:
   clock_after_cut: 60       # a real machine's clock runs on across a power cut
 
 data:
-  size_mib: 768   # the data disk: the run's own files (the services' file systems come on top)
+  size_mib: 512   # the data disk: the run's own files (the services' file systems come on top)
   dirs: [vol/db_storage, vol/n8n_storage]
 
 root:
@@ -64,6 +66,7 @@ services:
       POSTGRES_USER: "n8n"
       POSTGRES_PASSWORD: "n8n"
       POSTGRES_DB: "n8n"
+      PGDATA: /var/lib/postgresql/data/pgdata   # a directory below the file system's root, which holds lost+found
     port: 5432
     addr: 10.89.0.11
     ready: "timeout 5 hydo-oci postgres /bin/sh -c 'pg_isready -h localhost -U n8n -d n8n'"

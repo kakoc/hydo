@@ -18,7 +18,7 @@
 # - the servers start together (start_after: started), as Compose starts them: the cluster
 #   elects a leader only when three servers are up (bootstrap_expect 3);
 # - CONSUL_LOCAL_CONFIG turns off the update check, which needs the network, and names the
-#   Raft log's backend (Consul's default);
+#   Raft log's backend and the snapshot settings (Consul's defaults; the build parameters below);
 # - the test client csc is in the image (../build.sh).
 format: 1
 name: consul
@@ -28,6 +28,9 @@ hydo_version: "0.9"
 params:
   arch: amd64         # amd64 | arm64: the client's architecture, the same as the image's
   logstore: default   # raft_logstore.backend: default (Consul's default: wal for a new data directory), wal or boltdb
+  snap: "16384"       # raft_snapshot_threshold (Consul's default); 32 makes a run take Raft snapshots
+  trail: "10240"      # raft_trailing_logs (Consul's default); 16 makes a follower that was down install a snapshot
+  snapint: 30s        # raft_snapshot_interval (Consul's default)
 
 network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
 
@@ -67,7 +70,7 @@ services:
     image_ref: "hashicorp/consul:2.1.0"
     cmd: [agent, "-server", "-bootstrap-expect=3", "-node=c1", "-retry-join=c2", "-retry-join=c3", "-client=0.0.0.0"]
     env:
-      CONSUL_LOCAL_CONFIG: '{"disable_update_check": true, "raft_logstore": {"backend": "{{logstore}}"}}'
+      CONSUL_LOCAL_CONFIG: '{"disable_update_check": true, "raft_logstore": {"backend": "{{logstore}}"}, "raft_snapshot_threshold": {{snap}}, "raft_trailing_logs": {{trail}}, "raft_snapshot_interval": "{{snapint}}"}'
     port: 8500
     addr: 10.89.0.11
     ready: "timeout 5 /bin/csc ready 10.89.0.11"
@@ -86,7 +89,7 @@ services:
     image_ref: "hashicorp/consul:2.1.0"
     cmd: [agent, "-server", "-bootstrap-expect=3", "-node=c2", "-retry-join=c1", "-retry-join=c3", "-client=0.0.0.0"]
     env:
-      CONSUL_LOCAL_CONFIG: '{"disable_update_check": true, "raft_logstore": {"backend": "{{logstore}}"}}'
+      CONSUL_LOCAL_CONFIG: '{"disable_update_check": true, "raft_logstore": {"backend": "{{logstore}}"}, "raft_snapshot_threshold": {{snap}}, "raft_trailing_logs": {{trail}}, "raft_snapshot_interval": "{{snapint}}"}'
     port: 8500
     addr: 10.89.0.12
     start_after: started   # Compose starts the three servers together
@@ -106,7 +109,7 @@ services:
     image_ref: "hashicorp/consul:2.1.0"
     cmd: [agent, "-server", "-bootstrap-expect=3", "-node=c3", "-retry-join=c1", "-retry-join=c2", "-client=0.0.0.0"]
     env:
-      CONSUL_LOCAL_CONFIG: '{"disable_update_check": true, "raft_logstore": {"backend": "{{logstore}}"}}'
+      CONSUL_LOCAL_CONFIG: '{"disable_update_check": true, "raft_logstore": {"backend": "{{logstore}}"}, "raft_snapshot_threshold": {{snap}}, "raft_trailing_logs": {{trail}}, "raft_snapshot_interval": "{{snapint}}"}'
     port: 8500
     addr: 10.89.0.13
     start_after: started   # Compose starts the three servers together
