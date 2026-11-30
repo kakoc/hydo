@@ -1429,3 +1429,9 @@ build machine, before 2026-10-13.
   rqlite's finding 2 was found blind and shrunk to the stop alone, and NSQ kept its messages at a
   graceful stop. Gitea's finding 2 was found blind in 4 of 20 schedules. rqlite's finding 3 was
   found blind, and its shrink kept five other faults. Nothing recorded moved
+- M404 (tentative number): the onboarding of Directus 12.7.0 on hvx, the fourth web app of the
+  walk. It runs PostgreSQL and its Redis data cache as Directus's documentation deploys them. One
+  new candidate, not posted. With `CACHE_AUTO_PURGE` the data studio reads its lists from the
+  cache. Redis may start again from its periodic snapshot, after a crash of Redis alone or a power
+  cut. Then the lists lack items that Directus acknowledged, because Directus never purges its
+  cache at a start. Without Redis's snapshot the same schedules pass. Nothing recorded moved

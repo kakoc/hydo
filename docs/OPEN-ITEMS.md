@@ -2268,3 +2268,24 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - With two workers of 4,096 MiB, the first Gitea exploration ended with SIGPIPE (exit status
       141) after 2 minutes, as in open item 200. The machine had about 13 GB free beside other
       sessions. One worker ran it.
+207. What the example `directus` left (M404, tentative number):
+    - Finding 1 (stale cached lists after Redis restarts) is not reported upstream. The blind
+      explorations did not reach it; only directed runs and the native script did.
+    - The walk cannot open a saved item. Directus's list rows are table rows with a click
+      handler, not links. So no walk changed a saved item, and no two accounts edited one item.
+    - Directus 12 keeps permission rules over rows for its licensed editions, so the example's
+      two members share every row, and `explore.second`'s checks of one account's objects did not
+      run.
+    - The setup's steps find a field by its label or placeholder only. Directus's form fields
+      have neither, so the seed job makes the data model and the first objects through the API.
+    - The readiness check that `hydo compose` imported from the Compose healthcheck
+      (`hydo-oci directus ... wget --spider -q http://localhost:8055/server/ping`) never passed,
+      although Directus served at 70 s. Why the loopback address refused was not traced.
+    - `hydo build --check` warns by the rule of 1.3 times the root's content also when
+      `root.size_mib` is set, and its advice does not name `root.size_mib`. The Playwright image's
+      Firefox and WebKit, which the walk never starts, take 595 MiB of hvx's 4 GiB.
+    - While Redis was stopped, every request of Directus waited for ioredis's retries, so the
+      walk saved nothing. The second trigger of finding 1, a write during Redis's outage, ran
+      only with Docker.
+    - Not run: KVM and the Mac engine, uploads (the walk has no file chooser), flows, a second
+      Directus instance, and the WebSocket subscriptions.

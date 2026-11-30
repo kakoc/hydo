@@ -1,14 +1,24 @@
 # Results: Directus explored through its data studio
 
 This page records how hydo explored Directus 12.7.0 with its own walk through the data studio,
-and what it found (Milestone NNN, tentative number). The design of the walk is
+and what it found (Milestone 404, tentative number). The design of the walk is
 `docs/design/ui-exploration.md`, and `hydo guide web-apps`, section "Let hydo walk through the
 pages" is the how-to. The earlier apps explored this way are Memos, Vikunja and Gitea
 (`hydo/onboard/examples/memos`, `vikunja` and `gitea`, each with its RESULTS.md).
 
 ## The short answers
 
-SHORT
+- **Finding 1, new.** After Redis starts again from its periodic snapshot, the data studio's
+  lists and counts lack items that Directus acknowledged. A crash of Redis alone or a power cut
+  of the host gives it, and Directus never purges its cache at a start. Directed runs on hvx
+  reproduce it, and so does a script with Docker; the blind explorations did not reach it. The
+  regressions are `power-cut-brings-back-stale-cached-lists.schedule` and
+  `redis-crash-brings-back-stale-cached-lists.schedule`. Not posted.
+- **What held.** Every task and project that Directus answered as created was in PostgreSQL,
+  and every row had its activity and its revision. That held in 40 blind schedules of kills,
+  graceful stops, pauses, network faults, clock steps, and power cuts.
+- **What hydo lacked.** The section of that name: chiefly a root that does not fit hvx's 4 GiB
+  beside the browser by default, and setup steps that cannot fill fields without labels.
 
 ## The system
 
@@ -221,6 +231,50 @@ e1 drew kills in 14 schedules (6 of Redis), pauses in 17, clock steps in 16, net
 before step 10. Seeds 1, 6, 8 and 17 cut the power after the walk and passed; their walks saved
 fewer items under the other faults (4, 7, 1 and 3 judged against 10 without faults). Why each one
 passed was not traced.
+
+## The guided video
+
+`hydo/hydo-video.yaml` is `hydo.yaml` with `film: full`, `show` pages of the two lists after a
+power cut, and `CACHE_TTL: 30m`. The documentation suggests a long TTL for read-heavy sites.
+With the default 5 minutes, the stale answers expired before the pages opened after the restart.
+The first video image showed "9 Items" there, and the rule had seen 8 a minute earlier.
+
+```sh
+hydo build hydo-video.yaml --out .hydo-video2
+hydo run --image .hydo-video2/explore-ob-directus-video-disk.img "disk=none | run I=1 C=12" --out runs/video
+hydo report --video runs/video --captions video-captions.yaml -o directus-stale-cache.mp4
+```
+
+The run failed with the rule's words for tasks: the list counts 8, and the table has 9. The
+video (46.9 s) shows the save of task 9 at the walk's action 9.4 ("Item Created", "9 Items"),
+the sign-in after the restart, and the list with "8 Items" boxed. Its runs gave
+`1515bc7677977076` VIDEO4. It was drawn on this Mac with its Chrome and ffmpeg from the run folder
+copied back. The file is not in git.
+
+## The duplicate searches
+
+`gh search issues` and `gh search prs` over directus/directus on 2026-11-30, with these phrasings:
+"cache stale redis restart", "CACHE_AUTO_PURGE stale", "cache not cleared", "stale data cache",
+"redis cache old data", "cache purge redis down", "outdated items cache", "cache clear failed",
+"new item not showing", "not appearing until", "cache invalidation", "CACHE_STORE redis",
+"stale", "redis restart", "redis down", "cache", "redis", "flush cache startup", "clear cache on
+start", "cache clear error", and "purge cache error". No result names the cause. Related:
+
+- #28181 (closed): stale content with Redis on Railway after an upgrade to v12, no cause found.
+- #26278 (closed): the data studio's auto purge stopped through a `Cache-Control` header, another
+  cause, fixed.
+- #18110 (open): changes of collections and fields not shown after an upgrade, the schema cache.
+
+## What held
+
+- Every task and project that Directus answered as created was in PostgreSQL, also after power
+  cuts at steps and right after acknowledged writes.
+- Every row of tasks and projects had the activity of its creation and a revision: Directus
+  writes both in the transaction of the change.
+- No page check failed: no uncaught error, no spinner that stayed, and no failed write that the
+  page did not show, under kills of PostgreSQL and Redis and graceful stops of Directus.
+- A permission removed by an administrator stayed removed after a crash of Redis and a restart of
+  Directus (Docker): the permission cache did not bring it back.
 
 ## What hydo lacked
 
