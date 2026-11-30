@@ -127,7 +127,8 @@ gave `900426e22a2a4fbc` with the same verdict. The regression is
 
 A crash of Redis alone does it too. `disk=none | run I=1 K=cache@11+1` kills Redis with SIGKILL
 before the walk's last step, after its snapshot at about 300 s, and Redis starts again at the
-heal. Directus kept running. The same rule failed with the same words (`f098c06f474c5632`).
+heal. Directus kept running. The same rule failed with the same words, twice with
+`f098c06f474c5632` (wfp `7dbaf4d5a2e78e1b`).
 The regression is `hydo/regressions/redis-crash-brings-back-stale-cached-lists.schedule`.
 
 **The contrasts.**
@@ -135,7 +136,7 @@ The regression is `hydo/regressions/redis-crash-brings-back-stale-cached-lists.s
 - The same walk without the power cut passes (`3500bdd6a59c2395`, twice).
 - The same schedule on an image built with `--set redis_save=`, so that Redis keeps no
   snapshot, passes (`33a9232d56d158f4`): Redis starts empty, and every read comes from
-  PostgreSQL.
+  PostgreSQL. The crash of Redis on that image passes too (`264080cc056df1fe`).
 
 **The cause in the code** (`v12.7.0`; the same lines on `main` at `4856582eec`):
 
@@ -177,6 +178,49 @@ PostgreSQL:    Write the plan Book the room made-while-redis-restarts
 section "The duplicate searches" lists the phrasings. #28181 ("Redis Cache no longer
 invalidating after upgrading to v12", closed by its author without a cause) reports stale content
 with Redis on Railway, which this cause can explain.
+
+## The regressions
+
+| file | finding | expect |
+|---|---|---|
+| `power-cut-brings-back-stale-cached-lists.schedule` | 1, a power cut after the walk | violation |
+| `redis-crash-brings-back-stale-cached-lists.schedule` | 1, a crash of Redis alone | violation |
+
+## The first failures: mistakes of the example
+
+Every failure before the final image was the example's own:
+
+- `ERROR service start (directus)` twice: pm2 could not write its pid file into the read-only
+  root, then the imported readiness check never passed (the section "What hydo lacked").
+- `ERROR invariant directus.studio_shows_stored could not be evaluated`: the first rule read the
+  header of the list page in a browser, and the page had not drawn its count in 7.5 s of the
+  guest's clock. The rule now sends the list page's own two reads.
+- Walks that saved nothing: the title was a required field without a label, so every save but
+  a lucky one failed its validation. The title is optional now.
+
+## Redis down during the walk
+
+`K=cache@4+1:term` and `A=walk.write_acked@9:term-cache` stop Redis gracefully until the heal.
+While it is down, every request of Directus waits for ioredis's retries (about 12 s per command
+of the cache), so the data studio's pages did not draw, and the walk only reloaded and waited.
+It saved nothing, so these schedules passed (`bbb68466e1ef7f52` twice for the second). With
+Docker, a write in such an outage is answered 200 after 10.6 s, and the stale list follows
+(finding 1's second trigger). A walk that writes during the outage needs a page that is already
+open; it was not built.
+
+## The explorations
+
+| exploration | seeds | options | result |
+|---|---|---|---|
+| e1 | 1 to 20 | `--strategy process --no-shrink`, one worker, 1 h 45 min | 20 passed |
+| e2 | 21 to 40 | as e1, with `--link-cuts` | E2 |
+
+e1 drew kills in 14 schedules (6 of Redis), pauses in 17, clock steps in 16, network faults in
+13, power cuts in 9, and reactions to the walk in 11. Finding 1 needs Redis's snapshot, at about
+300 s of its uptime, and a write after it, before the crash. The blind kills of Redis came
+before step 10. Seeds 1, 6, 8 and 17 cut the power after the walk and passed; their walks saved
+fewer items under the other faults (4, 7, 1 and 3 judged against 10 without faults). Why each one
+passed was not traced.
 
 ## What hydo lacked
 
