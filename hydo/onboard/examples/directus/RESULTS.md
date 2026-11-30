@@ -15,7 +15,7 @@ pages" is the how-to. The earlier apps explored this way are Memos, Vikunja and 
   regressions are `power-cut-brings-back-stale-cached-lists.schedule` and
   `redis-crash-brings-back-stale-cached-lists.schedule`. Not posted.
 - **What held.** Every task and project that Directus answered as created was in PostgreSQL,
-  and every row had its activity and its revision. That held in 40 blind schedules of kills,
+  and every row had its activity and its revision. That held in 28 blind schedules of kills,
   graceful stops, pauses, network faults, clock steps, and power cuts.
 - **What hydo lacked.** The section of that name: chiefly a root that does not fit hvx's 4 GiB
   beside the browser by default, and setup steps that cannot fill fields without labels.
@@ -223,7 +223,7 @@ open; it was not built.
 | exploration | seeds | options | result |
 |---|---|---|---|
 | e1 | 1 to 20 | `--strategy process --no-shrink`, one worker, 1 h 45 min | 20 passed |
-| e2 | 21 to 40 | as e1, with `--link-cuts` | E2 |
+| e2 | 21 to 28 | as e1, with `--link-cuts`, stopped after 2 h | 7 passed; seed 22 `ERROR directus restart failed`, the schedule's own (below) |
 
 e1 drew kills in 14 schedules (6 of Redis), pauses in 17, clock steps in 16, network faults in
 13, power cuts in 9, and reactions to the walk in 11. Finding 1 needs Redis's snapshot, at about
@@ -231,6 +231,13 @@ e1 drew kills in 14 schedules (6 of Redis), pauses in 17, clock steps in 16, net
 before step 10. Seeds 1, 6, 8 and 17 cut the power after the walk and passed; their walks saved
 fewer items under the other faults (4, 7, 1 and 3 judged against 10 without faults). Why each one
 passed was not traced.
+
+e2 drew link cuts and network faults in 12 places of its 8 schedules. It was stopped after 8 of
+its 20 seeds, because each run with a re-run of its failure took about 15 minutes beside the
+directed runs. Seed 22's `ERROR directus restart failed` came from its own schedule: the reaction
+`A=walk.write_acked@2:kill-database` killed PostgreSQL in step 2 and kept it down until the heal,
+and the graceful restart of Directus before step 9 (`K=directus@7+2:term`) found no database.
+Directus does not start without its database, as documented.
 
 ## The guided video
 
@@ -330,5 +337,5 @@ not posted: after Redis starts again from its periodic snapshot (a crash of Redi
 power cut), the data studio's lists lack items that Directus acknowledged. Directus purges its
 cache after each write but not at a start or at Redis's reconnect
 (`api/src/services/items.ts`, `api/src/cache.ts`). Without Redis's snapshot the same schedules
-pass. Every acknowledged item and its revision survived 40 blind schedules. Open item 207 has
+pass. Every acknowledged item and its revision survived 28 blind schedules. Open item 207 has
 what is left.

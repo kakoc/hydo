@@ -28880,7 +28880,8 @@ documentation's Compose file. No issue or pull request names the cause; #28181 (
 author without a cause) reports stale content with Redis.
 
 **The explorations.** e1: seeds 1 to 20 of `--strategy process --no-shrink`, one worker, 1 h
-45 min, every schedule passed. e2: seeds 21 to 40 with `--link-cuts`, E2SUMMARY. Seed 22's
+45 min, every schedule passed. e2: seeds 21 to 28 with `--link-cuts`,
+stopped after 2 h; 7 passed. Seed 22's
 `ERROR directus restart failed` came from its own schedule: a reaction killed PostgreSQL in step 2
 and kept it down until the heal, and Directus's graceful restart before step 9 had no database.
 
