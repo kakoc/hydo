@@ -16,7 +16,9 @@ fn big_image(dir: &Path, mib: u64) {
     std::fs::create_dir_all(&tree).unwrap();
     // written, not sparse: a tar of a sparse file holds only its data
     std::fs::write(tree.join("blob"), vec![0u8; (mib << 20) as usize]).unwrap();
+    // COPYFILE_DISABLE: macOS's tar adds an entry `._blob` with the file's extended attributes
     let st = Command::new("tar")
+        .env("COPYFILE_DISABLE", "1")
         .arg("-C")
         .arg(&tree)
         .arg("-czf")
