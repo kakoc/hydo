@@ -1463,4 +1463,11 @@ build machine, before 2026-10-13.
 - M403's follow-up, Weaviate's finding 3 with the nodes' own clocks. A client deletes an object
   through one node and inserts it again 9 ms later through another, with one link cut. The
   acknowledged re-insert is lost when the deleting node's clock is 20 ms ahead, and stays with
-  10 ms. Posted as weaviate/weaviate#14110 (2026-11-30). The example's image changes, and its recorded values were not re-recorded
+  10 ms. Posted as weaviate/weaviate#14110 (2026-11-30). The example's image changes, and its recorded values were not re-recorded.
+- M409 (tentative number): the test client on its own partition. With `client.partition: true`
+  the folder's files, the test composer's plan and `client.files` are on a file system of their
+  own on `/hydo`. On x86_64 it is partition 4, and on arm64 a second archive in the initramfs. A
+  build whose other inputs did not change writes only that part. Its image is the full build's,
+  byte for byte. On hvx a client change of the Redpanda example took 1.1 to 5.3 seconds instead
+  of 144 to 150 seconds. On the Mac a composed Redis project took 0.13 seconds instead of 4.1.
+  Nothing recorded moved

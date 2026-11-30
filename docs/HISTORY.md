@@ -29208,3 +29208,121 @@ asynchronous replication keeps the later one (`adapters/repos/db/replication.go:
 **What moves.** The client `wvc` changed (`622c1a5c…` for amd64), so the image of every build
 of `hydo/hydo.yaml` changes, and with it the example's recorded fingerprints and the corpus
 goldens. They were not re-recorded (open item 105). Not posted; open item 206 has what is left.
+
+## Milestone 409 (tentative number): the test client on its own partition
+
+Status: done on 2026-11-30, on hvx on the bare-metal machine and on the Mac engine on this Mac,
+with this branch's `hydo` in copies of the 0.9.0 releases. Nothing recorded moved, and the
+fingerprint epoch stays 7: the new key is off by default.
+
+**Why.** Seven onboardings paid a full image build for each change of their test client
+(rank 2 of "Other needs that none of the four covers" in the feature review of 2026-11-30):
+
+- Redpanda (`redpanda/RESULTS.md`, friction 7): every new command of the client moved the timing
+  of every schedule, and seed 9's hang came back only on the image it was found on.
+- Medusa (friction 12): a debug check needed a rebuild, and the minimal schedule then passed.
+- TigerBeetle (friction 10): each diagnostic change was a `hydo build` of about 40 s.
+- Saleor (friction 10): writing the owners and modes of 64,535 files took about 25 minutes of
+  each build.
+- `docs/design/time-to-first-bug.md`, change E: Medusa's 7 rebuilds of 90 s were 10 of its 23
+  minutes to the first clean run, ClickHouse's 5 builds of 4 minutes were 20 of its 50 setup
+  minutes, and NSQ and RabbitMQ spent 90 minutes and about 2 hours on client fixes.
+
+A build spends its time on the services' images (unpacking, the root file system of
+gigabytes, the owners), none of which a client change touches.
+
+**What was built.**
+
+- The manifest key `client:` (format 1, an addition; `hydo/schema/project-v1.json`):
+  `partition: true` and `files:`, entries as `root.files`. `files` without `partition: true`,
+  a relative `dst`, `/hydo` itself, and a `dst` under `/hydo/.` are refused.
+- `hydo-build` (`src/client.rs`): with the key, the folder's `workload/` and `checks/`, the test
+  composer's plan (`compose.json`, `compose.list`, `compose.checks`, in `/hydo/.plan/`) and
+  `client.files` (in `/hydo/.files/<dst>`, with a link at `<dst>` in the root) go into a tree of
+  their own. The root keeps only the mount point `/hydo`, the links and `/etc/hydo/client`.
+  - x86_64: the tree is a file system without a journal, `<out>-client.img` (1.3 times the tree
+    in steps of 16 MiB), made like the root, at the end of the disk as primary partition 4. The
+    data partition p2 ends before it, also with the services' own file systems, so the engines'
+    snapshots and the recovery boot's carry of p2 do not include it.
+  - arm64: the tree is a second gzip'd newc archive after the root's in `<out>-arm64.cpio.gz`;
+    Linux unpacks it after the root's. An image whose root is on its disk is refused.
+- The key of the system part (`client::system_key`): this program's sha256, the build's
+  configuration and every tool of a `HYDO_*` input or of the build directory by content, the
+  manifest's sha256, the prepared manifest without the plan and without `test.commands` and
+  `test.checks`, the plan's parameters, the Nix closures by path, `root.files` by content, the
+  services' images by digest, and whether the folder calls `hydo-read`, `hydo-sql`,
+  `hydo-drive` or uses `clock: own`. A full build writes it with the length and sha256 of the
+  image's part before the client part to `<out>-system.json` (arm64:
+  `<out>-arm64-system.json`). On x86_64 the record also keeps the SHA-256 state after that part
+  and the disk file's identity (device, inode, size, change and modification times).
+- A build with the record's key keeps the image's part before the client part and writes the new
+  client part after it. On x86_64 it writes the MBR entry and the file system in place, as a full
+  build rewrites the file in place too; the digest of the new image comes from the kept state,
+  so a disk file that the last build wrote is not read again. Another file of the same name is
+  read whole and checked against the record; when it differs, the build makes every part.
+  `hydo build --full` makes every part.
+- `hydo_engine::image::embedded_file` reads a path that the root lacks from the client part:
+  `hydo/...` as it is, and `etc/hydo/compose*` from `hydo/.plan/`. On x86_64 the client
+  partition is the MBR's fourth entry; the arm64 reader goes through every archive of the file.
+- The host controller mounts the partition that `/etc/hydo/client` names (`/dev/vda4`)
+  read-only on `/hydo` at every boot, before the data disk.
+
+**What the key leaves to a full build.** The first Mac runs showed that a new command can move
+the root: the compiled manifest's composer invariants name each `eventually` and `finally`
+command by its place in the command list (`compose.sh end 2`), and a new `anytime_noop` moved
+them. A new driver whose name sorts after them keeps the key. A check's header line is in the
+compiled manifest too. So a new, removed, or renamed command or check, or a changed header line,
+can build every part (open item 210). A change of a command's or a check's contents, or of a
+`client.files` program, is quick.
+
+**Determinism.** A quick build's image was compared with a full build of the same files into
+another folder after each change:
+
+- hvx, the guide's composed Redis project with `client.partition: true`: an edited workload
+  file, an edited check, a new command (a full build), and that command edited. Every image was
+  byte for byte the fresh build's.
+- hvx, Redpanda (three nodes from the Redpanda v26.2.7 image, the client `rpclient` in
+  `client.files`): four quick builds (edits of `helper_lib.sh` and `serial_driver_consume`, a
+  changed `rpclient`), then a full build into `fresh/`: the same bytes, `006b69de…`. The first
+  version of the quick build gave the same bytes as a fresh build too (`18bf4b41…`).
+- The Mac engine, the composed Redis project with the Mac release's Redis: three edits of a
+  workload file and one of a check, each quick, each the same bytes as a fresh build. Runs of
+  `disk=none | run` with `HVM_RAM_SHARE=0`: the image before the edit gave `fp=f007504d59e3985f`,
+  the quick image and the fresh image both `fp=2f557181b908f314` (the quick image twice), all
+  `HYDO-ORACLE: OK`.
+
+Runs of `disk=none | run` on hvx through `~/bin/hvx-run`, of the composed Redis project: the
+image before an edit of `parallel_driver_transfer` gave `fp=082fe8e10074e899`; the quick image
+after it and the fresh image both gave `fp=b1a821a562347d95`, the quick image twice. Every run
+was `HYDO-ORACLE: OK`, with 38 of 38 commands from the mounted client partition.
+
+**What stayed.** Without `client:` no new code runs except the reads of the engine, which find
+no fourth MBR entry and no second archive:
+
+- this hydo and 0.9.0 built the composed Redis project to the same bytes on hvx (`dababb82…`)
+  and on the Mac (`a5fa2d33…`), and Redpanda to the same bytes on hvx (`b81afc40…`);
+- the hydo-build and hydo-manifest equivalence answers moved only in the top-level message that
+  lists the known keys (`client` is new), 1,022 and 282 answers, besides the digests of three
+  workflow files that had changed before; the CLI goldens moved only in `hydo guide manifest`
+  and in the skill's digest, which covers MANIFEST.md;
+- the pinned reproducers under `hydo run` with this hydo on hvx gave their recorded values:
+  `a76d7fe857fdb37c` (VIOLATION) and `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and
+  `db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK) on `~/hydo/build/rel080`.
+
+**Timings.** A client-only change, the time of `hydo build` on the bare-metal machine (load
+average 7 to 8 from other sessions) and on this Mac:
+
+| example | before (a full build) | after (`client.partition: true`) |
+|---|---|---|
+| Redpanda, hvx (2,964 MiB disk) | 150.5 s and 144.0 s | 1.1 s to 5.3 s (seven builds), and once 23.2 s |
+| composed Redis, hvx (145 MiB disk) | 6.9 s | 2.9 s to 4.5 s |
+| composed Redis, Mac | 4.1 s | 0.12 s to 0.13 s |
+
+On the bare-metal machine most of a small quick build is `mke2fs` and `debugfs` of the 16 MiB
+client file system (1 to 2.5 s under the load). The first version read the 2,948 MiB of
+Redpanda's system part again to check it, 28 s to 30 s; the kept SHA-256 state removed that
+read. The first quick build after Redpanda's full build took 23.2 s once. A later quick build
+after a full build printed no line about a read of the kept part, and took 3.0 s; the cause of
+the one slow build was not found.
+
+**What is left.** Open item 210.

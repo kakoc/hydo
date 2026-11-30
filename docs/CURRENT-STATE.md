@@ -794,6 +794,16 @@ repeated key gets the first answer, recorded as a replay. On hvx the example
 every replay gave its fingerprint. The design is `docs/design/emulators.md`; the details are in
 `docs/HISTORY.md` Milestone 242.
 
+**The test client on its own partition (M409, tentative number).** With `client.partition:
+true` the folder's `workload/` and `checks/`, the test composer's plan and `client.files` are on
+a file system of their own. The guest sees it read-only on `/hydo`. It is partition 4 of an
+x86_64 disk, or a second archive in an arm64 initramfs. A build whose inputs other than those
+files did not change keeps the rest of the last image and writes only the client part. The image
+is byte for byte a full build's. A new command or check can build every part, when it changes
+the compiled manifest in the root, and so does `hydo build --full`. The key is off by default, so no image built without it changed. The reference is
+the section about `client:` in `hydo guide manifest`; the timings and the proofs are in
+`docs/HISTORY.md` Milestone 409.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
