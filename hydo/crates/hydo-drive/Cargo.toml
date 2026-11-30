@@ -1,0 +1,31 @@
+# hydo-drive: the ready-made client of `hydo onboard --auto` (docs/design/auto-onboard.md,
+# hydo/onboard/MANIFEST.md "A client without code").
+#
+# A guest program, like hydo-sql: static, byte-reproducible (build.sh), not a member of the
+# repository's workspace, its own lock file, and no dependencies outside the standard library.
+# hydo-build stages /bin/hydo-drive only into an image whose commands call it, so no other image
+# changes.
+[package]
+name = "hydo-drive"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.90"
+publish = false
+
+[lib]
+name = "hydo_drive"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hydo-drive"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[workspace]
