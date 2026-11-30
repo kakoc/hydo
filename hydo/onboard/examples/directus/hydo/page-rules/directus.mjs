@@ -12,10 +12,10 @@
 //              revision. Directus keeps the whole history of a collection whose accountability is
 //              "all" (the default), and writes both in the transaction of the change
 //              (api/src/services/items.ts, createOne and updateMany).
-//   studio     the data studio, signed in as the walk's account, shows the item count of the
-//              database for tasks and for projects ("12 Items" in the header of the list). The
-//              studio reads its lists through Directus's data cache in Redis, which
-//              CACHE_AUTO_PURGE purges at every create, update and delete.
+//   studio     the data studio's list pages, as the walk's account ana, show the rows of the
+//              database for tasks and for projects: the item count of the header, and the ids of
+//              the first page. The studio reads them through Directus's data cache in Redis,
+//              which CACHE_AUTO_PURGE purges at every create, update and delete.
 //
 // Exit 0: it holds; 1: it does not; 3: cannot check now (the dump or the page could not be read).
 import fs from 'node:fs';
@@ -93,57 +93,63 @@ if (rule === 'revisions') {
 }
 
 if (rule === 'studio') {
-  const { chromium } = await import(process.env.RULES_PLAYWRIGHT || '/opt/hydo/web/walk/node_modules/playwright-core/index.mjs');
+  // The data studio's own reads, as its list page sends them: the item count
+  // (aggregate[countDistinct]=id) and the first page of the list, with the Referer of the list
+  // page. Directus keys its cache by the user and the exact query, and serves the studio's reads
+  // from the cache when CACHE_AUTO_PURGE is on (api/src/utils/should-skip-cache.ts), so these are
+  // the answers that the list page shows.
   const base = process.env.DIRECTUS_URL || 'http://10.89.0.13:8055';
-  const want = {};
-  for (const kind of KINDS) want[kind] = rows(kind).length;
-  let browser;
+  const get = async (path, token, referer) => {
+    const r = await fetch(base + path, { headers: { authorization: `Bearer ${token}`, referer } });
+    if (!r.ok) throw new Error(`GET ${path}: ${r.status}`);
+    return (await r.json()).data;
+  };
+  let token;
   try {
-    browser = await chromium.launch({ headless: true, ...(process.env.RULES_CHANNEL ? { channel: process.env.RULES_CHANNEL } : {}) });
+    const r = await fetch(`${base}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'ana@example.com', password: 'hydo-pass-1' }),
+    });
+    token = (await r.json()).data.access_token;
   } catch (e) {
-    console.log(`the browser did not start: ${e.message}`);
+    console.log(`could not sign in as ana@example.com: ${e.message}`);
     process.exit(3);
   }
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-  try {
-    await page.goto(`${base}/admin/login`, { timeout: 30000 });
-    await page.getByPlaceholder('Email', { exact: true }).or(page.getByLabel('Email', { exact: true })).first().fill('ana@example.com');
-    await page.getByPlaceholder('Password', { exact: true }).or(page.getByLabel('Password', { exact: true })).first().fill('hydo-pass-1');
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await page.waitForURL(/\/admin\/(content|users|insights)/, { timeout: 30000 });
-  } catch (e) {
-    console.log(`could not sign in to the data studio as ana@example.com: ${e.message.split('\n')[0]}`);
-    await browser.close();
-    process.exit(3);
-  }
+  const FIELDS = { tasks: 'due_date,hours,status,title,id', projects: 'description,name,id' };
   let bad = 0;
+  const said = [];
   for (const kind of KINDS) {
-    // the header of the list: "1 Item", "12 Items", or nothing for an empty collection
-    let shown = null;
+    const want = rows(kind).map((r) => Number(r[0]));
+    const referer = `${base}/admin/content/${kind}`;
+    let count;
+    let listed;
+    // Directus purges the cache before it answers a write, so a stale answer does not end by
+    // itself: the rule asks for 30 s
     for (let i = 0; i < 4; i++) {
-      await page.goto(`${base}/admin/content/${kind}`, { timeout: 30000 });
-      await page.waitForTimeout(2500);
-      const head = (await page.locator('header').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
-      const m = /(\d[\d,]*) Items?\b/.exec(head);
-      shown = m ? Number(m[1].replace(/,/g, '')) : (await page.getByText('No Items').count()) > 0 ? 0 : null;
-      if (shown === want[kind]) break;
-      await page.waitForTimeout(5000);
+      try {
+        count = Number((await get(`/items/${kind}?aggregate%5BcountDistinct%5D=id`, token, referer))[0].countDistinct.id);
+        listed = (await get(`/items/${kind}?limit=25&fields=${FIELDS[kind]}&sort%5B%5D=id&page=1`, token, referer)).map((o) => o.id);
+      } catch (e) {
+        console.log(`the studio's read of ${kind} failed: ${e.message}`);
+        process.exit(3);
+      }
+      if (count === want.length && want.slice(0, 25).every((id) => listed.includes(id))) break;
+      await new Promise((res) => setTimeout(res, 10000));
     }
-    if (shown === null) {
-      console.log(`the list /admin/content/${kind} showed no item count`);
-      await browser.close();
-      process.exit(3);
-    }
-    if (shown !== want[kind]) {
+    const missing = want.slice(0, 25).filter((id) => !listed.includes(id));
+    if (count !== want.length || missing.length) {
       bad++;
       console.log(
-        `the data studio's list /admin/content/${kind} shows ${shown} item${shown === 1 ? '' : 's'}, and the table ${kind} has ${want[kind]}, for 30 s after the run (read through the data cache in Redis)`,
+        `the data studio's list /admin/content/${kind} counts ${count} and lists ${listed.length} (the ids ${listed.join(', ') || 'none'}), and the table ${kind} has ${want.length}` +
+          (missing.length ? `: the list lacks ${missing.map((id) => `${kind}/${id}`).join(', ')}` : '') +
+          ', for 30 s after the run (answers of the data cache in Redis)',
       );
     }
+    said.push(`${want.length} ${kind}`);
   }
-  await browser.close();
   if (bad) process.exit(1);
-  console.log(`the data studio shows the database's counts: ${KINDS.map((k) => `${want[k]} ${k}`).join(', ')}`);
+  console.log(`the data studio's lists show the database's rows: ${said.join(', ')}`);
   process.exit(0);
 }
 

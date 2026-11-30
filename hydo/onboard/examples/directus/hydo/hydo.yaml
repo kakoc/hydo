@@ -123,7 +123,9 @@ services:
     port: 8055
     addr: 10.89.0.13
     depends_on: [database, cache]
-    ready: "timeout 5 hydo-oci directus /.hydo/busybox chpst -u node /bin/sh -c 'wget --spider -q http://localhost:8055/server/ping || exit 1'"
+    # the Compose healthcheck asks http://localhost:8055/server/ping inside the container; the
+    # service's own network namespace has no loopback address here, so the check asks its addr:
+    ready: "timeout 5 wget -q -O /dev/null http://10.89.0.13:8055/server/ping"
     ready_timeout: 180
     restart: "always"
     setup: chown 1000:1000 /data/vol/bind-uploads /data/vol/bind-extensions   # the image's user node
@@ -153,22 +155,25 @@ services:
 
 browser:
   explore:
-    start: http://10.89.0.13:8055/admin/content/tasks
+    start: http://10.89.0.13:8055/admin/content/tasks/+   # the form of a new task
     within: /admin/content   # the walk stays in the content module: the lists and items of projects and tasks
-    steps: 6
-    actions: 12
+    steps: 5
+    actions: 10
     setup:
       - {open: /admin/login}
       - {fill: Email, with: ana@example.com}
       - {fill: Password, with: hydo-pass-1}
       - {click: Sign In}
-      - {see: Tasks}
+      - {see: Projects}
+    # /admin/login of a signed-in browser asks "ana is currently authenticated ... press
+    # continue" and has no fields, so the steps sign out first
     sign_in:
+      - {open: /admin/logout}
       - {open: /admin/login}
       - {fill: Email, with: ana@example.com}
       - {fill: Password, with: hydo-pass-1}
       - {click: Sign In}
-      - {see: Tasks}
+      - {see: Projects}
     signed_out: "^/admin/(login|logout)"
     avoid:
       - "sign ?out"
@@ -178,6 +183,13 @@ browser:
       - "Powered by Directus"
       - "Import / Export"
       - "^Skip to"
+      # the list's own settings and its search: the sort of a column, the columns, the layout,
+      # the panels, bookmarks and filters change no item
+      - "arrow_drop_down$"
+      - "Layout Options|Auto Refresh"
+      - "panel_close$|panel_open$"
+      - "^(search|bookmark|filter_list|Resize)$"
+      - "^Search Items"
   watch:
     requests: /items/   # the data studio's reads and writes of projects and tasks
     # a failed write of an item must show (Directus shows an error notification)
