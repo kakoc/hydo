@@ -28823,3 +28823,84 @@ Each of the three code commits builds alone, passes clippy, and passes the tests
 and the new tests of hydo-control and hydo-explore.
 
 **What is left.** Open item 204.
+
+## Milestone 402 (tentative number): onboarding without a hand-written client
+
+**Why.** Milestone 385 timed 47 onboardings. An agent wrote a client of about 1,200 lines for each
+project, and the first clean run came after a median of 23 to 68 minutes. It estimated that a
+generated client with the generic checks of the findings ledger reaches 37 of the 105 bugs: those
+that need only plain writes through HTTP or a common protocol, read back at the end, with
+replicas compared after the heal. This milestone builds that client for HTTP and the Redis
+protocol. The design and the proofs are `docs/design/auto-onboard.md`.
+
+**What was built.** Each part is its own commit:
+
+- `hydo-drive` (`hydo/crates/hydo-drive`), a static guest program without dependencies outside
+  the standard library, driven by the plan `hydo/workload/helper_drive.conf`. `write` writes one
+  item of its own to a Redis-compatible store (`SET`) or an HTTP API, and records it as a `send`
+  of the messages history `drive`, with its outcome in `$HYDO_OUTCOMES`. `readback`, the
+  messages check's `final:`, reads every acknowledged or unknown item back until it is there or
+  the plan's `settle` passes. It writes `status` records, so `acked_outcome: {effect: recorded}`
+  judges each item. `replicas` and `serves` are `eventually_` checks, `init` runs the plan's
+  setup and a trial write, and `ready` probes a protocol. A store whose command line does not
+  sync each write is written with `ack save`: the answer of `SAVE` after the write is the
+  acknowledgement, tried again while another save runs.
+- `hydo-build` stages `/bin/hydo-drive` only into an image whose commands name it
+  (`HYDO_DRIVE_BIN`, `HYDO_DRIVE_BIN_ARM64`), so no other image changes. Its bytes are the same
+  when built on the Mac and on the bare-metal machine (`docs/BUILD-PINS.md`, "hydo-drive").
+- The generator (`autogen.rs`) chooses a resource per service from its image (Redis, Valkey,
+  KeyDB, Dragonfly, Garnet, Redict, and Meilisearch), from the repository's OpenAPI description,
+  or from the write routes of `hydo rules scan --kind writes` (marked `guess`). A replica
+  (`--replicaof`) is compared with its primary. It replaces the import's placeholders with the
+  composer's commands, a messages check `writes`, two `eventually_` checks, `errors: true`,
+  `test:`, and `guest.clock_after_cut: 60`. A driven service gets the client's probe as its
+  readiness, with the import's check kept as a comment.
+- `hydo onboard --auto [--seeds A-B] [--workers N] [--no-explore]` imports, generates, fetches
+  the images, builds, runs once without faults, and explores 20 seeds of the process strategy
+  without shrinks (with `--cluster-faults` when the manifest has groups). Each step prints its
+  time. A step that needs a person stops with one line: a plan without a resource (the plan then
+  holds a commented example), a build error, or a run without faults that did not pass, with
+  the `hydo-drive: plan:` lines of a refused trial write.
+
+**The proofs.** hvx on the bare-metal machine, with this branch's `hydo`, `hydo-hvx` and
+`hydo-build` over the 0.8.0 Linux release, `hydo-drive` `26134562…`, the images at the
+fingerprint epoch 7, and every VM through `hvx-run` under umask 022, at most two at a time. Each
+folder held only the example's Compose file. Each directed schedule ran twice with one
+fingerprint.
+
+- Dragonfly 2.1.0: the first clean run 149 s after the start (the build 99 s on a loaded
+  machine; 51 s in the first try). 10 of 20 blind schedules failed `writes.acked-outcome`.
+  Seeds 4, 13 and 19, without a power cut, are finding 1 (a backward clock step and a kill of
+  the primary lose writes that `SAVE` acknowledged). The other 7, with a power cut, are finding
+  2 (dragonfly#8646). `disk=none | run T=8:-18 K=df1@12+1` lost 6 of 32 (`0b95a16ac8118d90`),
+  `disk=none | run K=df1@12+1` passed (`6edcb5f296904841`), and `disk=cut | run C=12` lost 20
+  of 20 (`2042d241d7486da8`).
+- Valkey 9.1.3: the first clean run 59 s after the start. 1 of 20 failed, seed 7, `drive_replicas`
+  after a backward step: finding 1. The example's regression `K=valkey3@2+3 T=10:-300` broke it
+  (`5368cce930a1260b`), and its neighbour without the step passed (`e2f07c9c0a64b8f9`).
+- Meilisearch v1.57.0: the first clean run 140 s after the start, with the first fetch of its
+  image. 6 of 20 failed, all with a power cut. `disk=cut | run C=20` lost the last addition
+  (`e0ec70fd6ce4803c`), and a kill passed (`893e3fb9465d0d4a`). The lost addition's task had
+  succeeded with `indexedDocuments: 0`: finding 2.
+- ntfy at `f2a23b1`, never onboarded before: `--auto` stopped first for a plan without a
+  resource (ntfy routes with regular expressions, which the write scan does not read), then at
+  the run without faults (`chpst: unknown user/group UID:GID`, the Compose file's placeholder).
+  After the five lines of a resource and one deleted line, the clean run passed 37 s after the
+  start. Without a cache file every kill and power cut lost messages (12 of 20), as documented.
+  With `NTFY_CACHE_FILE` 2 of 20 power cuts lost the last acknowledged message. That is a new
+  candidate, with go-sqlite3's default `synchronous = NORMAL` as the likely cause, read from the
+  code and not posted.
+
+**What it did not reach.** Garnet's findings need its cluster, which the client does not form.
+Meilisearch's findings 1 and 4 need index swaps and index creations and deletions. The other
+protocols of the 37 (NATS, AMQP, NSQ, Kafka, S3 and etcd) have no driver. Open item 205 has what
+is left.
+
+**Tests.** hydo-drive's tests against a scripted store and a scripted HTTP API (6), the
+generator's unit tests (4), `cargo test -p hydo` (the binary's 269 and the 80 of `it`, with
+`equivalence::cli_matches_golden` recorded again for the new MANIFEST.md and SKILL.md text),
+`cargo test -p hydo-config`, `-p hydo-agents --test it` (`public_content::`, `guide_topics`,
+`skill_check::`), clippy with `-D warnings`, `cargo fmt --check`, and `sh ci/vale.sh`. Of
+`cargo test -p hydo-build`, `equivalence::print_and_check_outputs_match_hydo_build` fails with
+126 mismatches. Each names the list of fault kinds, which gained `term` in Milestone 401 after its
+golden was recorded. This change does not touch that list.

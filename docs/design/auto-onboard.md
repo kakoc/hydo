@@ -1,0 +1,143 @@
+# Onboarding without a client: `hydo onboard --auto`
+
+This page says why hydo writes a first client by itself, what that client does, and what it
+reached on four systems. The reference of the plan file is the section "A client without code"
+of `hydo/onboard/MANIFEST.md`, and the how-to is `hydo guide workflow`, "Onboarding without a
+client". The work is Milestone 402 (tentative number).
+
+## The evidence
+
+`docs/design/time-to-first-bug.md` (Milestone 385) timed 47 onboardings:
+
+- An agent wrote a client of about 1,200 lines (median 1,229) for each project.
+- The first clean run came after a median of 23 minutes in 9 records that time it from the
+  start, and 68 minutes in 16 phase tables.
+- The import, the build and the runs took seconds to minutes. The client, the read-back and the
+  checks' own mistakes took the rest.
+
+The same page sorted the 61 bugs that the generic checks of `docs/design/findings-ledger.md`
+catch by the workload that each bug needed. 18 of the 105 bugs need only plain HTTP writes, and
+37 need plain writes through HTTP or a common protocol. The generic checks are these:
+
+- a read-back of every acknowledged write with its final outcome (`acked_outcome`);
+- every replica compared with its primary after the heal;
+- an `eventually_` check that the system serves writes after the heal;
+- the error-log scan.
+
+So the client that `--auto` writes does four things:
+
+- It writes items of its own, each with a new id.
+- It records each write and its outcome.
+- It reads every acknowledged item back at the end, also after a power cut.
+- It compares replicas with their primary.
+
+It needs no business rule. It takes the acknowledgement that the system documents. A store that
+syncs each write acknowledges with the write's answer, and a store whose promise is a snapshot
+acknowledges with the answer of `SAVE`.
+
+## The parts
+
+- `hydo-drive` (`hydo/crates/hydo-drive`): one static guest program, without dependencies
+  outside the standard library, driven by the plan `hydo/workload/helper_drive.conf`. It speaks
+  RESP and HTTP/1.1. It writes each item as a `send` of the messages history `drive`, and its
+  read-back writes `status` records, so the claim `acked_outcome: {effect: recorded}` judges
+  each item. `hydo-build` stages it only into an image whose commands name it.
+- The generator (`hydo/crates/hydo-cli/src/autogen.rs`) chooses a resource of the plan for each
+  service. The sources are the image (a Redis-compatible store or Meilisearch), the
+  repository's OpenAPI description, and the routes that `hydo rules scan --kind writes` lists.
+  It writes the composer's commands and checks, and replaces the import's placeholders in
+  `hydo.yaml`.
+- `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
+  without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
+  step prints its time, and a step that needs a person stops with one line.
+
+## The proofs
+
+hvx on the bare-metal machine ran every proof, with this branch's `hydo`, `hydo-hvx` and
+`hydo-build` over the 0.8.0 Linux release, and `hydo-drive` `26134562…` (the Valkey proof ran
+the build before it, `0439bf2b…`, which differs only in the HTTP readiness probe). Each folder
+held only the example's own Compose file. The images were built at the fingerprint epoch 7.
+Each directed schedule ran twice and gave one fingerprint both times.
+
+| system | first clean run (from the start of `--auto`) | first exploration | known findings reached |
+|---|---|---|---|
+| Dragonfly 2.1.0, a primary and two replicas | 149 s (build 99 s, run 48 s) | 10 of 20 failed, 4.5 minutes in all | finding 1 and finding 2 |
+| Valkey 9.1.3, a primary and two replicas | 59 s (build 24 s, run 34 s) | 1 of 20 failed, 102 s in all | finding 1 |
+| Meilisearch v1.57.0 | 140 s (fetch, build 91 s, run 45 s) | 6 of 20 failed, 193 s in all | finding 2 |
+| ntfy (a stranger) | 37 s after two edits by hand | 12 of 20 failed; with its cache file, 2 of 20 | a new candidate |
+
+The hand-written clients of the three examples are 1,137 to 1,263 lines of source, besides
+their workload commands and checks.
+
+**Dragonfly.** The plan gives the primary `ack save`, because the command line syncs nothing.
+The blind exploration's 10 failures were all `writes.acked-outcome`. Seeds 4, 13 and 19 had
+no power cut: a backward clock step followed by a kill of the primary lost writes that `SAVE`
+had acknowledged. That is the example's finding 1, a restart that loads the snapshot with the
+latest file time. The other 7 had a power cut, and that is finding 2, snapshots that `SAVE`
+acknowledged and that a power cut loses (dragonfly#8646). Directed runs on the image:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run T=8:-18 K=df1@12+1` | 6 of 32 acknowledged writes lost | `0b95a16ac8118d90` |
+| `disk=none \| run K=df1@12+1` | OK | `6edcb5f296904841` |
+| `disk=cut \| run C=12` | 20 of 20 lost | `2042d241d7486da8` |
+
+`T=8:-18` is the clock step of the example's shrunk regression.
+
+**Valkey.** `appendfsync always` gives `ack reply`. The one blind failure, seed 7 (`P=valkey3@18+2
+T=7:-2592000`), broke `drive_replicas`: a replica lacked every item after the heal. That is
+finding 1, a backward clock step that delays a full sync by its size. The example's two
+regressions on the generated image:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run K=valkey3@2+3 T=10:-300` | `drive_replicas` broken: 33 of 33 items missing on a replica after 60 s | `5368cce930a1260b` |
+| `disk=none \| run K=valkey3@2+3` | OK | `e2f07c9c0a64b8f9` |
+
+**Meilisearch.** The plan's resource is the documents API, read back by id. The 6 blind
+failures all had a power cut and lost acknowledged additions. `disk=cut | run C=20` lost the
+last one (`e0ec70fd6ce4803c`), and `K=meilisearch@15+2` passed (`893e3fb9465d0d4a`). A copy of
+the folder with a diagnostic check listed the tasks after the cut. The lost addition's task had
+`succeeded` with `receivedDocuments: 1` and `indexedDocuments: 0`. That is finding 2, the
+payload of an enqueued addition that a power cut empties.
+
+**ntfy, a stranger.** ntfy (binwiederhier/ntfy at `f2a23b1`, 36,000 stars) is a notification
+server with an HTTP API and a Compose file of one service. hydo had never onboarded it. `--auto`
+stopped twice with one line each:
+
+1. The plan named no resource, because ntfy routes with regular expressions, which the write scan
+   does not read. A person added five lines: `resource r0 http 10.89.0.11:80`, `service ntfy`,
+   `write PUT /hydo {v}`, `sid json id`, and `read /hydo/json?poll=1&since=all`.
+2. The run without faults stopped with the diagnosis `chpst: unknown user/group UID:GID`. The
+   Compose file's `user: UID:GID` is a placeholder for the reader, and the import kept it. A person
+   deleted the line.
+
+The clean run then passed 37 s after the start. The Compose file sets no cache file, so ntfy keeps
+messages in memory, and every kill or power cut of the first exploration lost them: 12 of 20
+schedules, as ntfy's documentation says. With `NTFY_CACHE_FILE` set (a third edit, the documented
+durable setting), 2 of 20 schedules failed. Both had a power cut, and each lost the last
+acknowledged message (seeds 12 and 20). ntfy writes each message into its SQLite cache before it
+answers. mattn/go-sqlite3 sets `PRAGMA synchronous = NORMAL` on every connection, and ntfy sets no
+journal mode, so the cache runs in SQLite's rollback mode with `NORMAL`. The likely cause is that
+the last commit is not on the disk when ntfy answers. This was read from the code, not traced in
+a run, and nothing was posted.
+
+## What it did not reach, and why
+
+- Garnet: its Compose file starts the nodes with a script, and the client forms the cluster.
+  `hydo-drive` has no cluster commands, so the plan writes to one node, and the example's own
+  findings need the cluster. It did not run.
+- Meilisearch's findings 1 and 4 need index swaps and index creations and deletions. The client
+  only adds documents.
+- Finding 3 of Dragonfly and the Lua bugs need `EVAL`. The client sends no script.
+- The 11 rows of a domain sequence and the 10 rows of an operator's action in the time-to-first-bug
+  page need the project's own workload.
+- Protocols without a driver: NATS, AMQP, NSQ, Kafka, S3, etcd and SQL (`hydo sql-gen` covers SQL).
+
+## Sources
+
+- `docs/design/time-to-first-bug.md`, "Change A: onboarding without code" and "A generated client
+  and the generic checks from the import".
+- `docs/design/findings-ledger.md` and `findings-ledger.csv`.
+- The examples' RESULTS.md pages of Dragonfly, Valkey and Meilisearch.
+- mattn/go-sqlite3, `sqlite3.go`, the default `synchronousMode := "NORMAL"`.

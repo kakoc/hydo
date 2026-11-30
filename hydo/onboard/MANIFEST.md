@@ -3713,6 +3713,77 @@ fields changes `hydo-world`'s pinned bytes, so it waits for a release that re-pi
 durability findings of Milestone 173 with the generated files) and `examples/postgres-sql/` (the
 voting app's PostgreSQL with all five workloads).
 
+## A client without code (`hydo onboard --auto`, `hydo-drive`)
+
+`hydo onboard --auto` gives a repository with a Compose file its first exploration without a
+client program. After the import it writes the plan of hydo's ready-made client, `hydo-drive`,
+into `hydo/workload/helper_drive.conf`, and the commands and checks that call it. Then it fetches
+the images, builds the image, runs it once without faults, and explores 20 seeds of the process
+strategy without shrinks. `hydo-build` stages `/bin/hydo-drive` only into an image whose commands
+call it (`HYDO_DRIVE_BIN`), so no other image changes.
+
+The plan names resources. Each is a place that `hydo-drive` writes its own items to and reads
+them back from:
+
+```text
+settle 60                         # the read-back waits this long for a missing item
+resource r0 redis 10.89.0.11:6379 # a Redis-compatible store
+  service df1
+  ack save                        # reply: the write's answer acknowledges it; save: SAVE's answer does
+  replica 10.89.0.12:6379         # must hold what the primary holds after the heal
+resource r1 http 10.89.0.14:7700  # an HTTP API
+  header Authorization: Bearer k
+  setup PUT /indexes/hydo {"primaryKey":"id"}             # once, by hydo-drive init
+  write POST /indexes/hydo/documents [{"id":"{id}","v":"{v}"}]
+  sid client                      # client: {id} names the item; json <field>; location
+  read /indexes/hydo/documents/{id}                       # a GET; {id} or {sid}
+  expect {v}                      # the read's answer holds this text
+  guess                           # the generator guessed the write
+```
+
+`{id}` is the item's id, `<resource>-<entry>`, and `{v}` its value, `hydo-<id>`. The generator
+chooses a resource for each service from three sources, in this order:
+
+1. The image. A Redis-compatible store (Redis, Valkey, KeyDB, Dragonfly, Garnet, Redict) is
+   written with `SET` and read with `GET`. A store whose command line syncs each write
+   (`--appendonly yes --appendfsync always`, `--aof-commit-wait`) acknowledges with the write's
+   answer. Any other store acknowledges with the answer of `SAVE` after the write, because its
+   documented promise is the snapshot. A service started with `--replicaof` or `--slaveof` is a
+   replica of the resource it names. Meilisearch is written through its documents API.
+2. The repository's OpenAPI description (`openapi.*` or `swagger.*`, version 3.0 or 3.1), for the
+   first service with a port that is no known store. A `PUT` of `<collection>/{x}` with a `GET`
+   names the item by the client's id. A `POST` of a collection with a `GET` of
+   `<collection>/{x}` takes the id from the answer's `id` field. The body comes from the request
+   schema: strings hold `{v}`, numbers `1`, and enumerations their first value.
+3. `hydo rules scan --kind writes`: the first `POST` route of the class `data`, with the body
+   `{"name":"{v}","title":"{v}","value":"{v}"}`, the id from the answer's `id`, and a read at
+   `<path>/{sid}`. Such a resource is marked `guess`.
+
+The commands and checks:
+
+| file | what it does |
+|---|---|
+| `workload/first_drive_init` | the plan's setup requests, then one trial write and read per resource. A write that the server refuses with `4xx`, or a read that does not show the write, stops the run with a line `hydo-drive: plan: ...` that names the line to fix. |
+| `workload/parallel_driver_drive_write` | one write of a new item to the resource that `HYDO_SEED` chooses, recorded as a `send` of the messages history `drive`, with its outcome in `$HYDO_OUTCOMES` |
+| `checks/eventually_drive_serves` | every resource takes a write and shows it within 60 s after the heal |
+| `checks/eventually_drive_replicas` | every replica holds every item that its primary holds within 60 s after the heal |
+
+The manifest gets a messages check `writes` with `history: drive`, `final: hydo-drive
+readback`, and the claim `acked_outcome: {effect: recorded}`. The read-back reads each
+acknowledged or unknown item until it is there or `settle` passes. It writes a `status` record
+for each: `s=ok;f=1` when the item holds its value, `s=ok;f=0` when an acknowledged item is
+missing, and `s=fail;f=0` when an item of unknown outcome is missing. So a lost acknowledged write
+breaks `writes.acked-outcome`. The manifest also gets `errors: true`, `test:` with two writers a
+round, and `guest.clock_after_cut: 60`.
+
+The outcome of a write follows one rule. A connection that does not open means that the write
+never left: it failed. A `4xx` answer or a Redis error failed too. A `2xx` answer, or `+OK` (and
+`+OK` to `SAVE` with `ack save`), acknowledges it. Anything else, such as a reset, a timeout, or
+a `5xx` answer, leaves the outcome unknown.
+
+Edit the plan when the trial write says so, and run `hydo onboard --auto` again: a `hydo/` folder
+with a plan is kept, and the run goes on from the images.
+
 ## gRPC services: generated drivers (`hydo-grpc-gen`)
 
 A system whose inputs are gRPC endpoints needs no hand-written workload client.

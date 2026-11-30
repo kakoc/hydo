@@ -15,6 +15,7 @@
 //! evidence of a project's promises, and candidate rules validated on clean runs). No command
 //! runs Python.
 
+mod autogen;
 mod build;
 mod cache;
 mod ci;

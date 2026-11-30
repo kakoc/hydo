@@ -89,6 +89,10 @@ pub struct Build {
     pub sql_bin: Input,
     /// `HYDO_SQL_BIN_ARM64`.
     pub sql_bin_arm64: Input,
+    /// `HYDO_DRIVE_BIN`.
+    pub drive_bin: Input,
+    /// `HYDO_DRIVE_BIN_ARM64`.
+    pub drive_bin_arm64: Input,
     /// `HYDO_AGENT_BIN`.
     pub agent_bin: Input,
     /// `HYDO_AGENT_BIN_ARM64`.
@@ -140,6 +144,8 @@ impl Build {
             read_bin_arm64: Input::read(e, HYDO_READ_BIN_ARM64),
             sql_bin: Input::read(e, HYDO_SQL_BIN),
             sql_bin_arm64: Input::read(e, HYDO_SQL_BIN_ARM64),
+            drive_bin: Input::read(e, HYDO_DRIVE_BIN),
+            drive_bin_arm64: Input::read(e, HYDO_DRIVE_BIN_ARM64),
             agent_bin: Input::read(e, HYDO_AGENT_BIN),
             agent_bin_arm64: Input::read(e, HYDO_AGENT_BIN_ARM64),
             arm64_store: Input::read(e, HYDO_ARM64_STORE),

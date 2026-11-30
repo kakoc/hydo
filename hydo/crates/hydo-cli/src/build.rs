@@ -69,6 +69,7 @@ pub fn cmd_build(ctx: &Ctx, argv: &[String]) -> i32 {
             setdefault(&mut inputs.clockbin, &guest.join("hydo-clock"));
             setdefault(&mut inputs.clockbin_words, &guest.join("hydo-clock-words"));
             setdefault(&mut inputs.sql_bin, &guest.join("hydo-sql"));
+            setdefault(&mut inputs.drive_bin, &guest.join("hydo-drive"));
             if let Some((_, path)) = hvxenv::tool_env(ctx).into_iter().find(|(k, _)| k == "PATH") {
                 std::env::set_var("PATH", path);
             }
@@ -94,6 +95,7 @@ pub fn cmd_build(ctx: &Ctx, argv: &[String]) -> i32 {
             );
             setdefault(&mut inputs.read_bin_arm64, &guest.join("hydo-read"));
             setdefault(&mut inputs.sql_bin_arm64, &guest.join("hydo-sql"));
+            setdefault(&mut inputs.drive_bin_arm64, &guest.join("hydo-drive"));
             setdefault(&mut inputs.arm64_store, &guest.join("tc"));
             setdefault(&mut inputs.fcbin_arm64, &guest.join("hydo_fc"));
             setdefault(&mut inputs.agent_bin_arm64, &guest.join("hydo-agent"));

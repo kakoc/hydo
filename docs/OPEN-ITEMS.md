@@ -2268,3 +2268,29 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - With two workers of 4,096 MiB, the first Gitea exploration ended with SIGPIPE (exit status
       141) after 2 minutes, as in open item 200. The machine had about 13 GB free beside other
       sessions. One worker ran it.
+205. Onboarding without a hand-written client (M402, tentative number). What is left:
+    - Only hvx ran it. The Mac engine and KVM did not, and no release ships `hydo-drive` yet; the
+      next release's re-pin adds it to both releases' `guest/`.
+    - Drivers for HTTP and the Redis protocol only. NATS, AMQP, NSQ, Kafka, S3, and etcd
+      have none, and the plan does not use `hydo sql-gen` for a SQL database.
+    - The client writes plain items. It has no administration commands but `SAVE` (no
+      `BGSAVE`, no `EVAL`, no index swaps), no operator's actions (failovers, slot moves), and no
+      cluster formation, so Garnet's findings were not tried.
+    - The OpenAPI path reads version 3.0 and 3.1 only, and takes one collection: the first `PUT`
+      of `<collection>/{x}` with a `GET`, else the first `POST` with a `GET` by id. A body field
+      whose schema has a `format` gets the schema's example or a number, which a server may
+      refuse. No proof ran an OpenAPI description: none of the four systems has one.
+    - The write routes give a guessed body and a read at `<path>/{id}`; the trial write of
+      `hydo-drive init` says when the guess is wrong. ntfy's routes are regular expressions, which
+      the scan does not read, so its plan needed five lines by hand.
+    - The import keeps a Compose file's placeholder `user: UID:GID`, and the run without faults
+      then stops on it (ntfy).
+    - A plan with the system's own ids (`sid json`) keeps the map from a client's id to the
+      system's in `$HYDO_OUTCOMES` lines `<id>~<system id> ack`. An item whose answer had no id
+      is unknown, not acknowledged.
+    - The read-back waits `settle` seconds (60, or 120 for an API that indexes later) for a
+      missing item. A system that applies writes later than that gives a false loss.
+    - ntfy's candidate (a power cut loses the last acknowledged message with a cache file) was
+      not traced in a run; the cause is read from go-sqlite3's default. Nothing was posted.
+    - The proofs ran the first exploration only, without shrinks. `hydo shrink` was not run on
+      their problems.

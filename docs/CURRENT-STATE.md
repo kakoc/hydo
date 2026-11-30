@@ -2075,6 +2075,25 @@ reference is `hydo guide workflow`, "Keep the findings of your runs"; the detail
 
 ## Documentation
 
+**Onboarding without a hand-written client (M402, tentative number).** `hydo onboard --auto
+[DIR]` gives a repository with a Compose file its first exploration in minutes. After the import
+it writes the plan of hydo's ready-made client, `hydo-drive` (`hydo/workload/helper_drive.conf`),
+which writes items of its own and records each as a `send` of the messages history `drive`. A
+service gets a resource from its image (a Redis-compatible store, Meilisearch), from the
+repository's OpenAPI description, or from the write routes. A store that syncs each write
+acknowledges with its answer, any other store with the answer of `SAVE`. The messages check
+`writes` reads every acknowledged item back with `acked_outcome: {effect: recorded}`, and two
+`eventually_` checks compare replicas with their primary and test that writes are served after
+the heal. Then `--auto` fetches the images, builds, runs once without faults, and explores 20
+seeds of the process strategy without shrinks. A step that needs a person stops with one line.
+`hydo-build` stages `/bin/hydo-drive` only for an image whose commands name it, so no other image
+changed. On hvx the first clean run came 37 to 149 s after the start. The first exploration
+reached Dragonfly's findings 1 and 2, Valkey's finding 1, and Meilisearch's finding 2. On ntfy,
+never onboarded before, two edits by hand were needed, and a power cut lost the last acknowledged
+message of its SQLite cache (a candidate, not posted). The reference is the section "A client
+without code" of MANIFEST.md, the how-to `hydo guide workflow`, and the design `docs/design/auto-onboard.md`
+(open item 205).
+
 **Documentation.** `docs/STYLE.md` is the writing standard. `sh ci/vale.sh` checks 70 documents
 (`sh ci/vale.sh --list`), and `cargo test -p hydo --test it docs::` checks their links and the
 facts and commands of `README.md` and the quickstarts. Release step 6a is a docs review by a

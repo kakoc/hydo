@@ -143,6 +143,7 @@ The design of the agent and the host controller is in
 | `hydo-agents` | `hydo guide`, `hydo skill install`, and `hydo init` for AI coding tools (not the guest agent). |
 | `hydo-world` | The guest program that serves fake outside services and fault proxies. |
 | `hydo-read`, `hydo-sql` | Guest programs that read stores and run SQL workloads (own workspaces). |
+| `hydo-drive` | The guest program of `hydo onboard --auto`: writes and reads back items through Redis or HTTP (own workspace). |
 | `hydo-grpc-gen`, `hydo-grpc` | The gRPC driver generator and the guest's gRPC client. |
 | `hydo-bench` | The bug benchmark runner and the re-baseline tool (not shipped). |
 | `hydo-tools` | Build helpers for Nix archives, cpio extraction, and ELF library lists (not shipped). |

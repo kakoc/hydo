@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 pub const HELP: &str =
     "usage: hydo onboard [DIR] [--compose FILE] [--agent claude|codex|cursor|copilot|gemini|all ...]
-                    [--no-skill] [--no-resolve]
+                    [--no-skill] [--no-resolve] [--auto [--seeds A-B] [--workers N] [--no-explore]]
   starts onboarding the repository at DIR (default: this directory) and prints the next step:
   1. says what it found: a Compose file and its services (and the other Compose files of DIR),
      Dockerfiles, the main language by files, and an existing hydo/ folder;
@@ -40,7 +40,16 @@ pub const HELP: &str =
      compose.yaml and compose.yml
   --agent NAME: install for these tools instead of the ones found (repeatable, or comma-separated)
   --no-skill: install no skill
-  --no-resolve: pass --no-resolve to hydo compose (no registry lookups; the images stay tags)";
+  --no-resolve: pass --no-resolve to hydo compose (no registry lookups; the images stay tags)
+  --auto: onboarding without a hand-written client (hydo/onboard/MANIFEST.md, \"A client without
+     code\"). After the import it writes the plan of hydo's ready-made client hydo-drive
+     (hydo/workload/helper_drive.conf), its commands and checks, and the messages check that
+     reads every acknowledged write back. Then it fetches the images, builds the image, runs it
+     once without faults, and explores 20 seeds of the process strategy without shrinks
+     (hydo guide workflow, \"The first hour of exploring\"). A step that needs a person stops
+     with one line that names what to add. No skill is installed. Run it again to go on.
+  --seeds A-B: the seeds of --auto's exploration (default 1-20); --workers N: its workers
+  --no-explore: --auto stops after the clean run";
 
 /// What `hydo onboard` was asked.
 struct Args {
@@ -49,12 +58,19 @@ struct Args {
     agents: Option<Vec<String>>,
     skill: bool,
     no_resolve: bool,
+    /// `--auto`: generate the client, build, run once clean, explore (crate::autogen).
+    auto: bool,
+    seeds: String,
+    explore: bool,
+    workers: Option<String>,
 }
 
 fn parse(argv: &[String]) -> Result<Args, String> {
     let mut dir: Option<PathBuf> = None;
     let mut compose: Option<String> = None;
     let (mut agents, mut skill, mut no_resolve) = (None::<Vec<String>>, true, false);
+    let (mut auto, mut seeds, mut explore) = (false, "1-20".to_string(), true);
+    let mut workers: Option<String> = None;
     let mut i = 0;
     while i < argv.len() {
         let a = argv[i].as_str();
@@ -83,6 +99,25 @@ fn parse(argv: &[String]) -> Result<Args, String> {
             skill = false;
         } else if a == "--no-resolve" {
             no_resolve = true;
+        } else if a == "--auto" {
+            auto = true;
+        } else if a == "--no-explore" {
+            explore = false;
+        } else if a == "--seeds" {
+            seeds = argv
+                .get(i + 1)
+                .ok_or("--seeds needs a range such as 1-20 (hydo onboard --help)")?
+                .clone();
+            i += 1;
+        } else if let Some(v) = a.strip_prefix("--seeds=") {
+            seeds = v.to_string();
+        } else if a == "--workers" {
+            workers = Some(
+                argv.get(i + 1)
+                    .ok_or("--workers needs a number (hydo onboard --help)")?
+                    .clone(),
+            );
+            i += 1;
         } else if a.starts_with('-') {
             return Err(format!("unknown option {a} (hydo onboard --help)"));
         } else if dir.is_none() {
@@ -130,6 +165,10 @@ fn parse(argv: &[String]) -> Result<Args, String> {
         agents,
         skill,
         no_resolve,
+        auto,
+        seeds,
+        explore,
+        workers,
     })
 }
 
@@ -538,6 +577,14 @@ pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
 
     // 2. start the folder
     let clock = ctx.config.cli.init_clock_start;
+    if a.auto {
+        if let Some(line) =
+            crate::autogen::refuse_start(dir, had_hydo, compose.is_some() || k8s.is_some())
+        {
+            println!("hydo: {line}");
+            return 1;
+        }
+    }
     if had_hydo {
         println!(
             "hydo: hydo/ exists, so it is left as it is (hydo onboard never changes it); \
@@ -644,6 +691,13 @@ pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
         if r != 0 {
             return r;
         }
+    }
+
+    if a.auto {
+        if rc != 0 {
+            return rc;
+        }
+        return crate::autogen::run_auto(dir, had_hydo, &a.seeds, a.workers.as_deref(), a.explore);
     }
 
     // 3. the skill

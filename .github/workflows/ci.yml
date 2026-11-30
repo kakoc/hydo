@@ -130,6 +130,7 @@ jobs:
             hydo/crates/hydo-agent -> target
             hydo/crates/hydo-read -> target
             hydo/crates/hydo-sql -> target
+            hydo/crates/hydo-drive -> target
       - name: hydo-agent (the guest agent's native tests, as an unprivileged user)
         working-directory: hydo/crates/hydo-agent
         run: cargo test --locked
@@ -149,6 +150,11 @@ jobs:
       # SQL of each dialect, the world source (no database needed).
       - name: hydo-sql (the ready-made SQL workloads and checks)
         working-directory: hydo/crates/hydo-sql
+        run: cargo test --locked
+      # The ready-made client of `hydo onboard --auto` against a scripted Redis-compatible store
+      # and a scripted HTTP API (no server needed).
+      - name: hydo-drive (the ready-made client of hydo onboard --auto)
+        working-directory: hydo/crates/hydo-drive
         run: cargo test --locked
 
   sdks:
