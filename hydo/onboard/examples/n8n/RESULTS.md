@@ -20,8 +20,8 @@ for bugs that nobody reported.
   twice. Every asynchronous call ended with its effect or as a failed execution under kills and
   pauses of n8n, pauses of PostgreSQL, network faults between them, and power cuts of the whole
   guest. Waits parked in the database resumed after a restart of n8n.
-- **What did hydo lack?** hydo-build 0.9.0 cannot read the zstd layers of n8n's image (section
-  "What hydo lacked").
+- **What did hydo lack?** hydo-build 0.9.0 cannot read the zstd layers of n8n's image, and its
+  restart after a fault does not follow `restart: always` (section "What hydo lacked").
 
 ## The version
 
@@ -150,6 +150,12 @@ of PostgreSQL.
   clock back by an hour to 30 days, and the first client judged the parked executions lost. The
   client now leaves an execution that still waits undecided, and `eventually_settled` judges a
   wait more than 90 s past its time.
+- **n8n's start while PostgreSQL is down (seeds 30 and 32 of the second exploration).** A power
+  loss of n8n (`L=n8n@28+1`) while PostgreSQL was killed (`K=postgres@28+2`): n8n started again
+  at step 29, found no database (`connect ECONNREFUSED 10.89.0.11:5432`) and exited with status 1.
+  Under Docker, `restart: always` starts it again until the database answers. hydo's restart
+  after a fault starts the service once, so the run ended `ERROR n8n restart failed (after its
+  power loss)` (section "What hydo lacked").
 
 ## The duplicate searches
 
@@ -170,7 +176,7 @@ All with `--strategy process --storage-faults --no-shrink`, one worker, on hvx.
 | seeds | build | failures | judged |
 |---|---|---|---|
 | 1-20 | the first client | 9 | 4 finding 1 (a kill or a power loss of PostgreSQL), 5 the first client's judgement of waits after a clock step back |
-E2ROW
+| 21-40 | the final client | 5 | 3 finding 1 (seeds 22, 25 and 28), 2 hydo's restart of n8n while PostgreSQL was down (seeds 30 and 32) |
 
 The directed runs: a kill of n8n (`K=n8n@10+3`), a pause of n8n or of PostgreSQL for 8 steps, a
 power cut (`disk=cut | run C=20`) and a step back of 300 s. All passed but the step back (see "Not
@@ -184,6 +190,10 @@ bugs"). The kills and the power loss of PostgreSQL (`K=postgres@10+1`, `@10+3`, 
   rewrites the `docker save` archive with those layers uncompressed (their content and the
   image's `diff_ids` stay the same), and `hydo/fetch-images.sh` runs it after the fetch. It handles
   the x86_64 archive only.
+- **The restart policy during a restart after a fault.** A service that hydo restarts after `K=`
+  or `L=` and whose process exits before its readiness check passes is not started again as its
+  `restart:` policy says, as it is at the boot. n8n exits when its database is down at its start,
+  so a power loss of n8n while PostgreSQL was down ended two runs with `ERROR n8n restart failed`.
 - **The image's root on hvx's disk.** n8n's image unpacks to 1,278 MiB, and hvx maps a disk of at
   most 4,096 MiB for the root, the data disk and the services' own file systems together. The data
   disk had to shrink to 512 MiB and PostgreSQL's file system to 384 MiB.
@@ -211,5 +221,6 @@ posted:
   good. Their save as waiting fails, n8n tries it twice and drops the run, and only a restart of
   n8n closes them (`disk=none | run K=postgres@10+1`).
 
-Every call held under kills and pauses of n8n, pauses of PostgreSQL, network faults and power cuts.
+Every call held under kills and pauses of n8n, pauses of PostgreSQL, network faults and power
+cuts, in 40 blind schedules.
 Open item 208 has what is left.

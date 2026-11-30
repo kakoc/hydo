@@ -29033,3 +29033,80 @@ the stale answers before the pages after the restart opened) and `video-captions
 on this Mac.
 
 **Tests.** No product code changed.
+
+## Milestone 408 (tentative number): Consul and n8n, a server that never starts after a clock step, and executions left running after a database restart
+
+Status: done on 2026-11-30, on hvx on the bare-metal machine, with the released hydo 0.9.0.
+
+Bug campaign C onboarded two projects that hydo had not onboarded: Consul 2.1.0 became the
+example `hydo/onboard/examples/consul` and n8n 2.49.9 the example `hydo/onboard/examples/n8n`
+(each with RESULTS.md). Two candidates, not posted; nothing recorded moved.
+
+**The choice.** Of the brief's list, MinIO's and PocketBase's repositories are archived, so their
+issue trackers are closed. Consul (three servers, the key-value store and sessions) is the
+storage and consensus system, and n8n (a workflow engine with PostgreSQL) the application. Both
+run from official images without a license.
+
+**Consul.** Three servers from `hashicorp/consul:2.1.0` in one guest of 1,536 MiB, imported with
+`hydo compose`, each server's data directory on a file system of its own. The client `csc` (Go)
+writes puts, check-and-sets, deletes, check-and-set deletes and transactions through any server.
+A messages check with `acked_outcome` judges them. Further checks judge consistent reads, every
+server's copy after the heal, sessions with a TTL and their locks, and writes through every
+server. Build parameters make Raft snapshots every few seconds (`snap=32 trail=16 snapint=5s`)
+and choose the BoltDB store (`logstore=boltdb`).
+
+- Finding 1, a clock effect. A server writes the wall-clock time into `server_metadata.json` at
+  its start and every hour (`agent/agent.go:4753-4790`), and refuses to start when that time is
+  more than `server_rejoin_age_max` (168 h) behind the wall clock (`agent/agent.go:4802-4820`,
+  `agent/consul/server_metadata.go:26-31`). After a forward step of 7 days and 200 s, a server
+  killed 2 s later never starts again: `disk=none | run T=10:605000 K=c2@12+2` ended `ERROR c2
+  restart failed` twice with `1fac346e4ede5283` on the final build. After the same step a power
+  cut leaves no server that starts: `disk=cut | run T=10:605000 C=20`, twice `f37eb186c1b27c95`.
+  A step of 604,000 s passes both. Related, open: hashicorp/consul#20722. Found blind in 5 of
+  160 schedules, all with steps of a year.
+- Held: every acknowledged write, consistent read, convergence, session and lock, under kills,
+  pauses, partitions, one server's power loss, power cuts with a write cache, and clock steps up
+  to a day, also with frequent snapshots and with BoltDB.
+
+**n8n.** n8n with PostgreSQL 16.16 from the official images in one guest of 3,072 MiB, in the
+shape of n8n's Compose setup with PostgreSQL. `hydo/n8n/start.sh` imports two workflows and a
+Postgres credential once and publishes the workflows. The workflow `hydo sync` (a webhook that
+answers when the last node finishes, then a Postgres insert) and `hydo async` (a webhook that
+answers at once, a Wait node of 2, 20 or 75 s, then the insert) write one row per call into a
+table `effects`. The client `n8c` (Go) calls them and reads the executions and the effects with
+`psql` in the PostgreSQL image. Checks: a messages check with `acked_outcome` (an acknowledged
+call has its effect, or a failed execution in the list), no call takes effect twice, every
+execution ends, and n8n answers after the heal.
+
+- Finding 1, new. When PostgreSQL restarts for about a second while an execution reaches its
+  Wait node, n8n's save of the execution as waiting fails with `ECONNREFUSED`. The regular mode's
+  save hook tries once (`execution-lifecycle-hooks.ts:683-870`), the engine runs it once more and
+  swallows the error (`workflow-execute.ts:2874-2897`), and only the startup recovery closes
+  unfinished executions (`message-event-bus.ts:280-376`). So the execution of an acknowledged
+  call stays `running` for good while n8n serves. `disk=none | run K=postgres@10+1` failed twice
+  with `13e296e16e8ac47d` (`eventually_settled`: "19 running - q17z; 21 running - q18z"), and
+  `K=postgres@10+3` twice with `88d8cc7bde011c23`. Without faults the run passes twice
+  (`b317e58be21ae6f4`); a kill of n8n, a pause of PostgreSQL and a power cut pass. The same code
+  is on `master` at `e84914bc0a`. Found blind in 4 of 20 schedules. No issue names it; #21746
+  (closed) had the same swallowed save with large binary data.
+- Not bugs: a Wait's end is a wall-clock time, so a step back delays it by the step (5 of the 20
+  schedules, judged lost by the first client, which now leaves a parked execution undecided).
+- The explorations: 40 schedules of `--strategy process --storage-faults`, 14 failures, every
+  one judged: 7 finding 1, 5 the first client's judgement of parked waits after a step back, and
+  2 hydo's restart of n8n while PostgreSQL was down (below). The final build passes without
+  faults twice (`8c0d53c7e00e9baf`), and the regression fails twice (`10774881f8aeb5bb`).
+
+**What hydo lacked.** `n8nio/n8n:2.49.9` has zstd-compressed layers, which hydo-build 0.9.0
+refuses ("this build cannot decompress zstd"); `hydo/unzstd-layers.sh` makes them plain. A
+regression whose run ends with an error (`ERROR c2 restart failed`) cannot say `expect:
+violation`, so it expects its fingerprint. A service that hydo restarts after `K=` or `L=` and
+whose process exits before it is ready is not started again by its `restart:` policy, as it is
+at the boot; n8n exits when its database is down at its start. Consul's servers start during
+provisioning, and hydo
+has no operator's action that replaces a service's data directory during a run, so a new
+server's first seconds were not tested.
+
+**The corpus goldens.** The two new examples change three corpus goldens; the lead re-records
+them at the merge.
+
+**Tests.** No product code changed.
