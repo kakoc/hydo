@@ -29,7 +29,8 @@
 // the webhook's response modes and of the executions list): a sync call's effect is in the
 // table; an async call's execution is in the executions list, and it ends either with its
 // effect or as failed (error, crashed or canceled), visible to the user. An acknowledged call
-// with neither is lost.
+// with neither is lost; one whose execution still waits for its time is left to
+// eventually_settled.
 package main
 
 import (
@@ -419,10 +420,15 @@ func readBack() int {
 		switch oc[id] {
 		case "ack":
 			it += ";s=ok"
-			visible := false
+			// visible: the execution failed where the user sees it; parked: it waits for a time
+			// that has not come (a clock step back moves that time), which eventually_settled judges
+			visible, parked := false, false
 			for _, e := range byCid[cid] {
 				if e.status == "error" || e.status == "crashed" || e.status == "canceled" {
 					visible = true
+				}
+				if e.status == "waiting" {
+					parked = true
 				}
 			}
 			switch {
@@ -430,7 +436,7 @@ func readBack() int {
 				it += ";f=1"
 			case id[0] == 's':
 				it += ";f=0;e=" + enc("no effect of an answered sync call; executions "+strings.Join(sts, ","))
-			case !visible:
+			case !visible && !parked:
 				it += ";f=0;e=" + enc("no effect and no failed execution; executions "+strings.Join(sts, ","))
 			}
 			if (n == 0 && (id[0] == 's' || !visible)) && odd < 10 {
