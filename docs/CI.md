@@ -313,24 +313,37 @@ Its inputs are the following:
 - `vcpus`: `--vcpus N` for the KVM engine;
 - `prepare`: a shell command that runs in the example's folder before the build, such as
   `sh build.sh && sh hydo/fetch-images.sh x86_64`;
-- `id`: a label in the run's name and in its artifacts' names.
+- `id`: a label in the run's name and in its artifacts' names;
+- `shrink` (Milestone 402): `merged` (the default) shrinks each problem of the merged list once,
+  `parts` lets each part shrink its own failures, and `none` shrinks nothing.
 
-The workflow has three jobs:
+The workflow has five jobs:
 
 1. `build` builds hydo from `ref` and the example's image once. It uses the newest Linux release
    of `hydo/dist/releases.txt`, checked by its sha256. The release gives the guest kernels and the agent.
    An example whose manifest names `~/hydo/build/` files (the Redis example) builds from the
    release's own copy.
 2. `shard` runs on N runners. Each one runs `hydo explore --backend kvm --shard I/N` on its part
-   of the seeds, with `--time-limit 15000` unless the options name a limit.
+   of the seeds, with `--time-limit 15000` unless the options name a limit. With `shrink:
+   merged` or `none` it adds `--shrink-later`, so the part shrinks nothing.
 3. `merge` runs `hydo explore --merge`, `hydo report` and `hydo report --html`. It uploads the
-   artifact `explore-<id>-merged`. It runs when some parts failed too, and the merged
-   exploration names the seeds that no part explored.
+   artifact `explore-<id>-merged`, the report before the shrinks. It runs when some parts failed
+   too. The merged exploration names the seeds that no part explored (`missing_seeds`) and the
+   seeds of a part whose engine never ran a schedule (`unrun_seeds`). It lists the problems that
+   wait for their shrink with `hydo shrink --list`.
+4. `shrink` runs on one runner per problem, at most 40 problems and 20 runners at once. Each one
+   runs `hydo shrink <merged> --problem N` and uploads `explore-<id>-shrink-<n>`: the shrink's
+   documents, its runs, its consoles, and its runner and time in `host.txt`.
+5. `fold` runs `hydo shrink <merged> --fold` over the shrink jobs' folders, without a VM, and
+   uploads `explore-<id>-merged` again with the minimal schedules. A shrink that did not end
+   leaves its problem not shrunk yet, with its failing run's command.
 
 Each runner's CPU is an AMD EPYC or an Intel Xeon, at random. KVM fingerprints differ between
-the two vendors, so each part re-runs and shrinks its failures on its own runner. The merge
-compares verdicts and signatures across parts. Each part's CPU is in the merged
-`exploration.json` (`shards`) and in `parts/<n>/host.txt`.
+the two vendors, so each part re-runs its failures on its own runner. The merge compares
+verdicts and signatures across parts. A shrink keeps a candidate by its verdict and signature
+too, so a shrink job's runner need not have the vendor of the part that found the failure. Each
+part's CPU is in the merged `exploration.json` (`shards`) and in `parts/<n>/host.txt`, and each
+shrink job's in `shrinks/<n>/host.txt`.
 
 ```sh
 sh ci/remote-explore.sh --example hydo/onboard/examples/dragonfly --manifest hydo/hydo.yaml \
