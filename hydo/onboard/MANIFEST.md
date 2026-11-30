@@ -794,7 +794,7 @@ verdict rules are in `hydo/HISTORIES.md`.
 | token | effect |
 |---|---|
 | `K=<svc>@<at>+<down>` | SIGKILL the service before step `at`; restart it (setup + cmd + ready) before step `at+down` |
-| `K=<svc>@<at>+<down>:term` | a graceful stop (Milestone 401): SIGTERM to the service before step `at`, as `docker stop` or a rolling restart sends it, and SIGKILL when it has not ended 10 s of guest time later; it starts again before step `at+down`. Only with `term` in `faults:`; see "Graceful stops" |
+| `K=<svc>@<at>+<down>:term` | a graceful stop (Milestone 401): SIGTERM to the service before step `at`, as `docker stop` or a rolling restart sends it, and SIGKILL when it has not ended 10 s of guest time later; it starts again before step `at+down`. The explorer draws it only with `term` in `faults:`; `hydo run` takes it in any schedule; see "Graceful stops" |
 | `J=<target>@<at>[+<back>]` | a change of a cluster's members (Milestone 401): the group's `remove:` command removes each member of the target from the cluster before step `at`, also while the member is down; with `+<back>` the group's `add:` adds it again before step `at+back`. The target is a member, a list or a group's selector, as for `K=`; see "Groups of services and partitions" |
 | `K=<a>,<b>@...`, `K=<group>.<selector>@...` | the same for every service of the list, or for the members of a group that the selector picks (`one`, `minority`, `majority`, `all`, `primary`); also for `P=` and `X=`; see "Groups of services and partitions" |
 | `P=<svc>@<at>+<n>` | SIGSTOP before step `at`, SIGCONT before step `at+n` |
@@ -3720,7 +3720,8 @@ client program. After the import it writes the plan of hydo's ready-made client,
 into `hydo/workload/helper_drive.conf`, and the commands and checks that call it. Then it fetches
 the images, builds the image, runs it once without faults, and explores 20 seeds of the process
 strategy without shrinks. `hydo-build` stages `/bin/hydo-drive` only into an image whose commands
-call it (`HYDO_DRIVE_BIN`), so no other image changes.
+call it, so no other image changes. It takes the program from the release's `guest/hydo-drive`;
+the variable `HYDO_DRIVE_BIN` (`HYDO_DRIVE_BIN_ARM64` for an arm64 image) names another file.
 
 The plan names resources. Each is a place that `hydo-drive` writes its own items to and reads
 them back from:
@@ -3741,8 +3742,9 @@ resource r1 http 10.89.0.14:7700  # an HTTP API
   guess                           # the generator guessed the write
 ```
 
-`{id}` is the item's id, `<resource>-<entry>`, and `{v}` its value, `hydo-<id>`. The generator
-chooses a resource for each service from three sources, in this order:
+`{id}` is the item's id, `<resource>-<entry>`, where the entry is the number of the composer's
+command that writes it, and `{v}` its value, `hydo-<id>`. The plan writer of `hydo onboard
+--auto` chooses a resource for each service from three sources, in this order:
 
 1. The image. A Redis-compatible store (Redis, Valkey, KeyDB, Dragonfly, Garnet, Redict) is
    written with `SET` and read with `GET`. A store whose command line syncs each write

@@ -57,6 +57,7 @@ is Rust programs only and needs no Python.
 | `hydo-read`, `hydo-check` | yes (`guest/hydo-read`) | yes | yes (`guest/hydo-read`) |
 | `fakes:`, `proxies:`, `H=` protocol faults, `hydo-world` checks | yes | yes | yes |
 | `errors:` error logs as findings, `hydo errors`, `hydo/known-errors.yaml` | yes | yes | yes (the arm64 build with `errors:` was not run) |
+| `hydo onboard --auto` and its client `hydo-drive` (`guest/hydo-drive`, staged only when a command calls it) | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
 | `hydo-grpc-gen` generated drivers | yes (`bin/hydo-grpc-gen`, x86_64 client) | yes (the same images) | not shipped (generate with `--arch amd64,arm64` in the repository, copy `hydo-grpc.arm64`) |
 
 ## Schedules and exploring
@@ -69,6 +70,10 @@ is Rust programs only and needs no Python.
 | versions of a service from an image, and an upgrade inside a step (`U=<target>@<at>~<ms>:<version>`) | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
 | answers in another order and double submits (`H=...:order=<k>`, `H=...:twice`, `--answer-faults`), a link cut inside a step (`N=<svc>@<at>~<off>:<dur>`, `--link-cuts`) | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
 | disk faults `disk=cut`, `disk=ioerr:<p>`, `disk=lying:<p>` | yes | yes | yes |
+| a graceful stop (`K=<svc>@<at>:term`, `term-<svc>`, the fault kind `term`), a cluster's membership change (`J=`, `groups[].remove:` and `add:`, `--cluster-faults`), and power cuts and kills right after a walk's setup (`walk.setup_acked`, `--setup-faults`) | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
+| an exploration without a fault kind or a known finding (`--without <kind>`, `--known-findings FILE`) | yes (not run on hvx yet) | yes (not run on kvm yet) | yes (not run on the Mac yet) |
+| one shrink per problem of a merged exploration (`--shrink-later`, `--merge`, `hydo shrink <merged dir> --problem N \| --all`) | yes (not run on hvx yet) | yes | yes (not run on the Mac yet) |
+| guided videos of a web app's findings (`browser.explore.film: full`, `hydo report --video`; Chrome and ffmpeg on the host) | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
 | a power cut at the k-th disk FLUSH (`cf=`), `--more-faults` (it draws `cf=`) | yes | no | no |
 | several vCPUs (`--vcpus N`, `--turns`, `--sweep turns`) | yes (turns of guest branches) | yes (turns of VM exits, the SMP guest kernel `bzImage-kvm-smp-io`) | no |
 | tick jitter (`--timing`, `tj=`) | yes (branch-counted ticks) | yes (counted in VM exits) | yes (counted in VM exits) |
