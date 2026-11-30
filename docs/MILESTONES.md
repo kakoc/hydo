@@ -1464,3 +1464,9 @@ build machine, before 2026-10-13.
   through one node and inserts it again 9 ms later through another, with one link cut. The
   acknowledged re-insert is lost when the deleting node's clock is 20 ms ahead, and stays with
   10 ms. Posted as weaviate/weaviate#14110 (2026-11-30). The example's image changes, and its recorded values were not re-recorded
+- M407 (tentative number): three fixes that many onboardings asked for. `hydo compose` takes a
+  service's port from what the Compose project names before the image's first `EXPOSE` (112 of
+  117 hand-written example ports, from 81). `hydo build --check` sizes the whole x86_64 disk as
+  the build does and refuses one that hvx does not map. A fault at a group without a primary lets
+  the run reach its checks, and the release's `guest/store.tar` message names `hydo setup`.
+  Nothing recorded moved

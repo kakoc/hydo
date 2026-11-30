@@ -23,6 +23,7 @@ pub mod k8s;
 pub mod localbuild;
 pub mod ocilocal;
 pub mod openapi;
+pub mod ports;
 pub mod pyval;
 pub mod registry;
 pub mod shlex;
@@ -947,6 +948,9 @@ pub struct Importer<'a> {
     data_mib: i128,
     cpu: Option<String>,
     svcs: Vec<Svc>,
+    /// Every service's names, image, first published port and words, for the ports of the
+    /// services without `ports:` (Milestone 407, [`ports`]).
+    peers: Vec<ports::Peer>,
     /// The Docker CLI found for local builds, looked for once (M214).
     docker: Option<localbuild::Docker>,
 }
@@ -997,6 +1001,7 @@ impl<'a> Importer<'a> {
             data_mib: 256,
             cpu: None,
             svcs: Vec::new(),
+            peers: Vec::new(),
             docker: None,
         }
     }
@@ -1868,6 +1873,21 @@ impl<'a> Importer<'a> {
             self.addr.push((ns.clone(), a));
         }
         let jobs = self.find_jobs(&order, &raw);
+        // Milestone 407: what each service says of the others' ports, before any is imported
+        for (_, ns) in &order {
+            let s = raw.get(ns).cloned().unwrap_or(Y::Null);
+            if !s.is_map() {
+                continue;
+            }
+            self.peers.push(ports::Peer {
+                compose: ns.clone(),
+                names: ports::names_of(ns, &s),
+                image: pstr(s.getn("image")),
+                first_port: ports::first_port(&s),
+                runs: ports::runs(&s),
+                words: ports::words_of(ns, &s, &self.cdir),
+            });
+        }
         for (n, ns) in &order {
             let s = raw.get(ns).cloned().unwrap_or(Y::Null);
             let s = if s.truthy() { s } else { Y::Map(Vec::new()) };
@@ -2372,6 +2392,10 @@ impl<'a> Importer<'a> {
                     int_list(&set)
                 ));
             }
+        } else if let Some(f) = self.port_named(n, s, &cfg, &exposed) {
+            // Milestone 407: the port that the project names, before the first of EXPOSE
+            svc.port = Some(f.port);
+            svc.comments.push(format!("port {}: {}", f.port, f.why));
         } else if let Some(&e0) = exposed.first() {
             svc.port = Some(e0);
             svc.port_expose = true;
@@ -2664,6 +2688,44 @@ impl<'a> Importer<'a> {
             set_kv(&mut out, k, s);
         }
         Ok(out)
+    }
+
+    /// Milestone 407: the port of a service without `ports:` that its healthcheck, the other
+    /// services or its own words name ([`ports::find`]); None leaves the first of `EXPOSE`.
+    fn port_named(&self, n: &str, s: &Y, cfg: &Y, exposed: &[i128]) -> Option<ports::Found> {
+        let hc = s.getn("healthcheck");
+        let health = if hc.is_map() && hc.getn("disable").truthy() {
+            String::new()
+        } else if hc.is_map() && hc.has("test") {
+            ports::flat(hc.getn("test"))
+        } else {
+            ports::flat(cfg.getn("Healthcheck").getn("Test"))
+        };
+        let peer = self.peers.iter().find(|p| p.compose == n)?;
+        let mut own = peer.words.clone();
+        // the image's own command, where the Compose file does not replace it
+        for (k, ck) in [("entrypoint", "Entrypoint"), ("command", "Cmd")] {
+            if s.get(k).is_none_or(Y::is_none) && cfg.getn(ck).truthy() {
+                own.push(ports::Text {
+                    from: format!("the image's {ck}"),
+                    text: as_list(Some(cfg.getn(ck)))
+                        .iter()
+                        .map(pstr)
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                });
+            }
+        }
+        ports::find(
+            n,
+            &peer.names,
+            exposed,
+            &health,
+            &own,
+            &peer.image,
+            &peer.runs,
+            &self.peers,
+        )
     }
 
     fn container_ports(&mut self, s: &Y, wh: &str) -> Vec<i128> {

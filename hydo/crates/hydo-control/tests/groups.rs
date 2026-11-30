@@ -44,6 +44,9 @@ groups:
   - name: deaf
     services: [n1, n2]
     primary: HYDO_FAKE_PRIMARY=nobody leader
+  - name: silent
+    services: [n1, n2]
+    primary: leader HYDO_FAKE_PRIMARY=
 workload:
   steps: 8
   run: client
@@ -209,6 +212,51 @@ fn the_primary_is_asked_at_the_step() {
         "{v}"
     );
     assert!(signals(&r.run.items, Sig::Kill).is_empty());
+}
+
+/// Milestone 407: a group without a primary for the probe's tries (it prints nothing) no longer
+/// ends the run at the fault. The fault hits no service, the run goes on, its final checks run,
+/// and the ERROR is the verdict only when they hold (the Garnet, RocketMQ and River onboardings
+/// lost the checks of such runs). With a power cut the run still ends at the cut, because the
+/// recovery boot does not know of the fault.
+#[test]
+fn a_group_without_a_primary_runs_its_checks() {
+    let p = plan_of(LOOPBACK);
+    let r = run(&p, "disk=none | run K=silent.primary@3+1");
+    assert!(signals(&r.run.items, Sig::Kill).is_empty());
+    assert!(
+        has(
+            &notes(&r.run.items),
+            "K: silent.primary = none: the group had no primary"
+        ),
+        "{:#?}",
+        notes(&r.run.items)
+    );
+    assert!(
+        runs(&r.run.items).iter().any(|c| c.contains("final-check")),
+        "the final check did not run"
+    );
+    let v = verdict(&r.run);
+    assert!(
+        v.starts_with("HYDO-ORACLE: VIOLATION")
+            || v.contains(
+                "silent.primary: the group's primary: command named no member in 30 tries"
+            ),
+        "{v}"
+    );
+    if !v.starts_with("HYDO-ORACLE: VIOLATION") {
+        assert!(
+            v.contains("so the fault hit no service, and the run went on without it"),
+            "{v}"
+        );
+    }
+    // a power cut: the run ends with the ERROR at the cut
+    let r = run(&p, "disk=cut | run K=silent.primary@3+1 C=6");
+    let v = verdict(&r.run);
+    assert!(
+        v.contains("silent.primary: the group's primary: command named no member"),
+        "{v}"
+    );
 }
 
 #[test]

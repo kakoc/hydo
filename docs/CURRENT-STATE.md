@@ -1004,6 +1004,27 @@ its own commit; none moves a recorded value:
 
 The details are in `docs/HISTORY.md` Milestone 374 (open items 97, 147, 157, 189, 191 and 192).
 
+**Three fixes that ten onboardings asked for (M407, tentative number).** Each fix is its own
+commit; none moves a recorded value:
+- `hydo compose` gives a service without `ports:` the port that the project names, before the
+  image's first `EXPOSE`. It looks at four places in order:
+  - the port that a service of the same image and command publishes;
+  - the `<name>:<port>` that other services use;
+  - the `EXPOSE` ports that the service's command, environment or mounted files name;
+  - its healthcheck.
+
+   Of 117 imported
+  services whose example has a hand-written `port:`, 112 match it now, and 81 did before.
+- `hydo build` and `--check` size the whole x86_64 disk as the build does before anything is
+  unpacked. The disk is the 1 MiB partition table, the root with hydo's own files, the data disk
+  and the own file systems. A disk larger than the 4,096 MiB that hvx maps is refused, with each part's size.
+- A fault aimed at `<group>.primary` while the group has no primary hits no service, and the run
+  goes on to its checks. Its ERROR is the verdict only when the checks hold; a power cut still
+  ends the run with it.
+- The Linux release's message for a store path still in `guest/store.tar` names `hydo setup`.
+
+The details are in `docs/HISTORY.md` Milestone 407.
+
 **What the Lago onboarding lacked (M225).** Six additions, each a format-1 or results addition
 that changes nothing for a manifest without it:
 

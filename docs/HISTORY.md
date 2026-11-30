@@ -29208,3 +29208,172 @@ asynchronous replication keeps the later one (`adapters/repos/db/replication.go:
 **What moves.** The client `wvc` changed (`622c1a5c…` for amd64), so the image of every build
 of `hydo/hydo.yaml` changes, and with it the example's recorded fingerprints and the corpus
 goldens. They were not re-recorded (open item 105). Not posted; open item 206 has what is left.
+
+## Milestone 407 (tentative number): three fixes that many onboardings asked for
+
+Status: done on 2026-11-30, on the bare-metal machine (the tests and the builds) from this Mac.
+Each fix is its own commit. Nothing recorded moved: every change is in the import, the build's
+check, the host controller's path for a group without a primary, and a message. No engine, agent,
+guest program or image byte changed, and the fingerprint epoch stays 7. The evidence is the
+section "Other needs that none of the four covers" of the evidence page of 2026-11-29, ranks 3 and
+4 and the small items below them, and the RESULTS.md lines it cites.
+
+**1. The import's port from what the Compose project names.** Ten onboardings got a wrong
+`port:` and a TCP readiness check that never passed. The import took the image's first `EXPOSE`
+for a service without `ports:` or `expose:`, and Milestone 367 only warned. The RocketMQ brokers
+got 9876, the NameServer's port. The ClickHouse Keepers got 2181 and listen on 9181, and
+CockroachDB's second and third nodes got 8080, the DB Console. The new module
+`hydo_compose::ports` reads each service's words first: its `entrypoint`, `command`,
+`environment` and `healthcheck`, and the files of its bind mounts that it reads. A file mounted
+on its own counts, and so does a file of a mounted folder that the command or such a file names.
+RocketMQ's `start-broker.sh` names `broker.conf`, which has `listenPort = 10911`. A port of
+another host counts for that host only: `namesrvAddr = 10.89.0.10:9876` in a broker's file is the
+NameServer's. The port is the first of these:
+
+1. the port that a service of the same image and command publishes first in its `ports:`, when
+   this service's words or the others' name it (CockroachDB's `--sql-addr=0.0.0.0:26257`);
+2. the port that other services use as `<name or address>:<port>` (Hatchet's workers name
+   `hatchet-engine-1:7070`);
+3. a port of the image's `EXPOSE` that the service's own words name, the first of `EXPOSE`;
+4. the port that the healthcheck asks, last, because a healthcheck often asks a port for health
+   or metrics only (NATS's 8222).
+
+Only when none names a port does the import keep the first `EXPOSE` and the warning of Milestone
+367. The readiness check without a healthcheck connects to the new port. Each such service gets a
+comment that says where the port came from, for example `# port 10911: the port of the image's
+EXPOSE (9876, 10909, 10911, 10912) that config/broker.conf names`.
+
+The proof imported the 37 examples that have a Compose file and a lock file, offline, with the
+binary of `main` (`384eb0cb`) and with this tree, and compared each `port:` with the example's
+hand-written `hydo.yaml`. Of the 117 services whose example has a hand-written port, 81 matched
+before and 112 match now; 33 ports changed. No port that matched before differs now.
+
+| example | services | before | now | hand-written |
+|---|---|---|---|---|
+| ClickHouse | keeper1 to keeper3 | 2181 | 9181 | 9181 |
+| ClickHouse | ch1, ch2 | 8123 | 8123 | 8123 |
+| RocketMQ | broker0 to broker2 | 9876 | 10911 | 10911 |
+| CockroachDB | roach2, roach3 | 8080 | 26257 | 26257 |
+| Hatchet | both engines | 8080 | 7070 | 7070 |
+| RabbitMQ | rabbit2, rabbit3 | 4369 | 5672 | 5672 |
+| SeaweedFS | three masters, three volumes, the filer | 7333 | 9333, 8080, 8888 | the same |
+| YugabyteDB | three masters | 5433 | 7100 | 7100 |
+| Pulsar | zk1 to zk3, broker2 | none | 2181, 6650 | the same |
+| Garage, Weaviate | the second and third nodes | none | 3900, 8080 | the same |
+| GreptimeDB | metasrv | none | 3002 | 3002 |
+
+The differences that stay, and why:
+
+- The readiness check. The import connects to the port; three examples ask for more. A
+  ClickHouse Keeper opens 9181 only with a quorum, so the example counts a Keeper as ready when
+  it starts. CockroachDB's example connects to the nodes' RPC port 26357, which is open before
+  `cockroach init`. RocketMQ's `tcp:10911` and the import's `nc -z ... 10911` ask the same.
+- GreptimeDB's datanodes get 5000, the port of their healthcheck; the example's 3001 is the port
+  they register with the metasrv, which no Compose file names.
+- Lago's API worker gets 8080, the port its healthcheck asks; the example writes no port.
+- Pulsar's bookies keep no port: no word of the Compose project names their 3181.
+
+The unit tests `ports::tests` hold the cases of RocketMQ, a healthcheck's timeout, Hatchet,
+CockroachDB and Lago's worker beside its API. `hydo-compose/tests/golden.json` was recorded again
+with `HYDO_BLESS=1` for 11 of 185 cases. Three are the usage text, and eight are Sentry's
+self-hosted import in its variants. There `web` gets 9000, `snuba-api` 1218, `kafka` 9092,
+`taskbroker` 50051 and `symbolicator` 9340, and the warning of Milestone 367 no longer names them.
+
+**2. `hydo build --check` sizes the disk as the build does.** Gitea's root of 3,584 MiB beside 512
+MiB of data made a disk 1 MiB over hvx's 4,096 MiB, the partition table. RocketMQ's disk was 4,101
+MiB. Both passed `--check` after Milestone 367, and the hvx engine or the build refused them
+later. The x86_64 build lays the disk out as 1 MiB before the root partition, the root
+(`root.size_mib`, else 1.3 times `du -sm` of the staged root in steps of 64 MiB), the data
+partition and the services' own file systems. Milestone 367's check counted neither the 1 MiB
+nor hydo's own files in the root, and the estimate took the images' sizes from their layers'
+records.
+
+Now `--check` and the build compute every part before anything is unpacked
+(`hydo_build::oci::x86_disk_refusal`), and refuse a disk larger than the engine maps:
+
+- hydo's own files in the root (`hydo_build::x86::root_base_bytes`): the store closures that the
+  build copies (`x86::closure_paths`, which the build now uses too), busybox, `hvx_seedrng`,
+  hydo's programs that the manifest uses, and `root.files`, as `du` counts them, and 3 MiB more.
+- The image trees, as `du` counts them once unpacked (`Image::tree_bytes`). The layers' members
+  are read in order with their whiteouts, from the compressed stream (`tarball::Forward`, a
+  reader that seeks forward only). Only a disk within a tenth of the limit reads the members.
+  Below that, the layers' recorded sizes keep `--check` fast.
+
+The proof used RocketMQ's image (`apache/rocketmq:5.5.0`, 10 layers) on the bare-metal machine,
+the 0.9.0 Linux release, and the example's manifest with the onboarding's first sizes (data 1,792
+MiB, own file systems of 64, 533, 533 and 534 MiB). The client was a stand-in file of 10 MB.
+
+| run | result |
+|---|---|
+| 0.9.0, `hydo build --check` | `OK`, no warning |
+| 0.9.0, `hydo build` | stopped after 77 s, after the trees were unpacked: `the disk with the services' own file systems is 4101 MiB` |
+| this tree, `hydo build --check` | refused in 4.2 s, before anything was unpacked |
+| this tree, `--check` of the example's own sizes (data 1,408 MiB) | `OK` in 0.05 s |
+
+The refusal reads:
+
+```text
+hydo-build: the disk would be about 4101 MiB (1 MiB of partition table, the root partition of
+640 MiB (1.3 times its content of about 471 MiB: namesrv, broker0, broker1 and broker2: one tree
+of 381 MiB (root.share_images), and hydo's own files of 90 MiB), data.size_mib 1792 and the
+services' own file systems of 1668 MiB with 1 MiB before each), more than the 4096 MiB that the
+hvx engine maps: it refuses the image at the boot. To fix it: a smaller data.size_mib (it needs
+only the run's own files: the services' own file systems come on top of it), smaller storage
+size_mib values; fewer or smaller images; guest.ram_mib does not help
+```
+
+The staged root of the 0.9.0 build had 471 MiB (`du -sm`): the tree 383 MiB, the closures 76 MiB
+and the rest 13 MiB. The tree read from the members is 380.6 MiB, against 370.7 MiB from the
+layers' records. The test `root_fit::the_x86_disk_counts_the_partition_table_and_hydos_own_files`
+holds Gitea's 4,097 MiB, one MiB less that passes, and RocketMQ's 4,101 MiB beside the example's
+sizes that pass. The test `the_tree_of_an_image_from_its_members` reads a tree of one 48 MiB
+file. On x86_64 this refusal takes the place of the estimate's warning of Milestone 324; the Mac
+keeps that warning.
+
+**3. A group without a primary.** In the Garnet, RocketMQ and River onboardings a fault aimed at
+`<group>.primary` came while the group had no primary: during an election, or while the database
+that River's command asks was down. The run ended with `ERROR <group>.primary: the group's
+primary: command named no member` at the fault, and its checks never ran. Now a probe that gives
+no line, or fails, for its 30 tries lets the run go on without the fault: `K=`, `P=`, `X=`, `G=`,
+`J=`, `U=` and the network shapes hit no service, with the log line `K: silent.primary = none:
+the group had no primary, so the fault hits no service and the run goes on to its checks`. The
+ERROR is kept, and it is the verdict only when the checks hold, so a violation of the run is not
+hidden. A probe that prints a name of no member is a wrong command, and its run still ends at
+once. A run with a power cut ends with the ERROR at the cut, because the recovery boot, which
+gives the verdict, does not carry the fault. The controller test
+`groups::a_group_without_a_primary_runs_its_checks` runs a group whose probe prints nothing. Its
+final check runs, and the verdict is the ERROR, which adds `so the fault hit no service, and the
+run went on without it`. With `C=6` the run ends with the ERROR at the cut. The `deaf` group's
+test, a probe that prints `nobody`, keeps its immediate ERROR. Only runs that ended in this
+ERROR change, and no recorded run or regression ends in it.
+
+**4. The release's `guest/store.tar`.** Open item 98: a `network: bridge` build of an unpacked
+Linux release stopped with `HYDO_IPROUTE2 not found at /nix/store/...-iproute2-6.8.0 (set
+HYDO_IPROUTE2)`, and five onboardings unpacked the tar by hand. With a release whose
+`guest/store.tar` is not unpacked, the message now goes on: `The release keeps that store path in
+<release>/guest/store.tar, which `<release>/bin/hydo setup` unpacks once into guest/store: run it,
+then build again`. The proof was RocketMQ's build in a fresh copy of the 0.9.0 release with this
+tree's `hydo`.
+
+**What was not built.** A group's `primary:` cannot be refused when the image is built: the
+build cannot know what the command prints while the system runs. The names check already refuses
+`<group>.primary` for a group without a `primary:` command. The import's readiness checks stay a
+TCP connect or the Compose healthcheck as written (open item 209).
+
+**Image bytes.** The x86_64 build of the RocketMQ example's own manifest gave the same disk with
+the 0.9.0 release's `hydo` and with this tree's: `explore-ob-rocketmq-disk.img`
+`6c7216f5c74932e0…`, its root `1159c5ed54237c56…` and its data `44c85d7ec9cb2a24…`. The build
+uses `x86::closure_paths` for the store paths it copies, so the same store paths went into both.
+
+**Tests.** On the bare-metal machine `cargo clippy --workspace --all-targets -- -D warnings` was
+clean. These tests passed:
+
+- `hydo-compose` and `hydo-build`, with the image equivalence tests of `hydo-build`;
+- `hydo-config`, `hydo-release --test it`, and the guide topics of `hydo-agents`;
+- `hydo --test it`, after the two answers of `hydo guide manifest` were recorded again with
+  `HYDO_BLESS=1`, because MANIFEST.md's row of `ports:` grew;
+- every test of `hydo-control`, with its identity corpus of 20,158 runs.
+
+The identity corpus failed at first at its input list, also on `main`: Milestone 404 added the
+Directus example without its lines in `corpus-quick.txt`. Recorded again with `HYDO_BLESS=1`, the
+corpus gained Directus's two lines, and no transcript moved (its own commit).

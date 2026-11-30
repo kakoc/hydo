@@ -315,3 +315,65 @@ fn a_storage_file_system_its_user_cannot_write_is_named() {
     plain["storage"] = json!("vol/rq1");
     assert!(owners(plain).is_empty());
 }
+
+/// Milestone 407: `--check` sizes the x86_64 disk as the build does, with the 1 MiB partition
+/// table and hydo's own files. Gitea's root of 3,584 MiB beside 512 MiB of data was 1 MiB over,
+/// and RocketMQ's root of 640 MiB (471 MiB of content) beside 1,792 MiB of data and 1,668 MiB
+/// of own file systems 5 MiB over; both passed `--check` before.
+#[test]
+fn the_x86_disk_counts_the_partition_table_and_hydos_own_files() {
+    let refusal = hydo_build::oci::x86_disk_refusal;
+    // Gitea: root.size_mib 3584 and data 512 are 4097 MiB with the partition table
+    let m = json!({"name": "g", "root": {"size_mib": 3584}, "data": {"size_mib": 512}});
+    let r = refusal(&[], &m, 0).expect("refused");
+    for part in [
+        "the disk would be about 4097 MiB (1 MiB of partition table, the root partition of \
+         root.size_mib 3584 and data.size_mib 512)",
+        "more than the 4096 MiB that the hvx engine maps",
+        "a smaller root.size_mib, or none",
+    ] {
+        assert!(r.contains(part), "{part}\n{r}");
+    }
+    let m = json!({"name": "g", "root": {"size_mib": 3583}, "data": {"size_mib": 512}});
+    assert_eq!(refusal(&[], &m, 0), None);
+    // RocketMQ: 471 MiB of content is a root of 640 MiB (1.3 times, in steps of 64)
+    let rmq = |data: u64, sizes: [u64; 4]| {
+        let svcs: Vec<Value> = sizes
+            .iter()
+            .enumerate()
+            .map(|(k, s)| json!({"name": format!("s{k}"), "storage": {"dir": format!("v{k}"), "size_mib": s}}))
+            .collect();
+        json!({"name": "r", "data": {"size_mib": data}, "services": svcs})
+    };
+    let r = refusal(&[], &rmq(1792, [64, 533, 533, 534]), 471 << 20).expect("refused");
+    for part in [
+        "the disk would be about 4101 MiB",
+        "the root partition of 640 MiB (1.3 times its content of about 471 MiB",
+        "the services' own file systems of 1668 MiB with 1 MiB before each",
+        "smaller storage size_mib values",
+    ] {
+        assert!(r.contains(part), "{part}\n{r}");
+    }
+    // the example's sizes fit: 1 + 640 + 1408 + 1220
+    assert_eq!(
+        refusal(&[], &rmq(1408, [64, 384, 384, 384]), 471 << 20),
+        None
+    );
+}
+
+/// Milestone 407: an image's tree size from its layers' members, without unpacking them: the
+/// 48 MiB file in whole blocks, and the root directory.
+#[test]
+fn the_tree_of_an_image_from_its_members() {
+    let tmp = TmpDir::fresh(
+        std::env::temp_dir().join(format!("hydo-build-tree-bytes-{}", std::process::id())),
+    );
+    big_image(&tmp, 48);
+    let img = hydo_build::oci::Image::new(
+        &tmp.join("big-arm64.docker.tar").to_string_lossy(),
+        Some("big:1"),
+        "arm64",
+    )
+    .unwrap();
+    assert_eq!(img.tree_bytes().unwrap(), (48 << 20) + 4096);
+}

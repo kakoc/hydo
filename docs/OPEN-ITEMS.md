@@ -318,9 +318,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     M374 a group with `links: all` makes its members linked, and `hydo compose` writes such a
     group for the services of one image and one command (the nodes of one cluster). Services of
     other images, such as Blnk's worker and its database, still need `depends_on`.
-98. The Linux release and `network: bridge` (M224). `hydo build` of the unpacked release stops with
-    `HYDO_IPROUTE2 not found at /nix/store/...` until `hydo setup` unpacks `guest/store.tar`. The
-    message does not name `hydo setup`.
 99. Error kinds and an operation's name (M224). A line that names a reference such as `d5_q` gets
     the template `d#_q`, so every type of operation makes its own kind. The Blnk example's
     `known-errors.yaml` groups them with regular expressions.
@@ -388,8 +385,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 111. What the River onboarding lacked (M233). `hydo onboard` built and saved one image per
     Compose service that shares one `build:`, four identical images here. A service that waits
     for a one-shot job does not get the job's own `depends_on`, so the workers had no link to
-    PostgreSQL (as open item 97). A group's `primary:` that asks the database fails while a
-    kill of the database at the same step holds. A failing `hydo run` on hvx prints no `hydo:
+    PostgreSQL (as open item 97). A group's `primary:` that asks the database names no primary
+    while a kill of the database at the same step holds. Since M407 the run then goes on to its
+    checks without the fault. A failing `hydo run` on hvx prints no `hydo:
     VERDICT` line. The restart of a `K=` fault ignores the service's restart policy: a worker
     that exits during its readiness check ends the run with `restart failed`. The import copies
     a Compose healthcheck `pg_isready` without `-h`, which passes during the PostgreSQL image's
@@ -1102,8 +1100,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       is ready (as open item 147). A Keeper opens its client port only with a quorum, so the
       Keepers count as ready at once, and a Keeper that does not start is not named. Since M374
       `restart: together` on the group starts them all first; the example did not run with it.
-    - `hydo compose` took the Keeper's port from the image's `EXPOSE` (2181; it listens on 9181)
-      and kept the images' `entrypoint.sh`, which changes owners in the read-only root. The
+    - `hydo compose` kept the images' `entrypoint.sh`, which changes owners in the read-only root. The
       import does not propose `guest.cpu: v3`, without which the programs stop with SIGILL.
     - The four schedules that ended `TIMEOUT workload` after 900 s were the guest's clock, not
       the agent (M319). With `guest.exact_tick` seed 20 ends with a verdict and seed 33 passes.
@@ -1766,9 +1763,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       jitter for the FIPS entropy source (item 1 of "What hydo lacked" in RESULTS.md). The image
       turns the mode on, so the example replaces its entrypoint. Since M367 `hydo guide hazards`
       names the limit; the Mac and KVM engines were not tried.
-    - The import took the image's first `EXPOSE`, 7333, as every service's port and readiness
-      check (as open item 121). Since M367 it warns and names the services; it still writes the
-      one port for each.
     - A violation in a run with damaged files (class `corrupted-files`) is shrunk, at a minute or
       more a candidate; only the errors of detected damage wait for `--shrink-detected-damage`.
     - Each `hydo save` file names a `W=@<hash>` form in a note and keeps the seed form on its
@@ -1933,8 +1927,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       unserved slot. Its class was the one of relaxed durability settings, on the durable
       device. Each shrink candidate ran to the budget, so those parts ran for hours.
     - The shrinker kept the faults of another node in seed 120's minimal schedule, as in open
-      item 188. A group's primary command that names no member ends the run before its checks
-      (seed 90).
+      item 188. Seed 90's group without a primary did not run again since M407, which runs the
+      checks of such a run.
     - The last parts of the second and the third exploration ran past this round and were
       cancelled. Their seeds are not in the results page. KVM ended seed 103's recovery boot in
       `SPIN`, a loop without VM exits, and it was not looked at.
@@ -2037,10 +2031,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       be a build parameter (`after_ack: "{{afterack}}"`). Such a manifest built with
       `afterack=no-redelivery` reads with the claims of `hydo-offsets.yaml`. The example kept
       the copy, because the corpus golden pins its inputs.
-    - `hydo build --check` passed a data disk and storage file systems over 4,096 MiB, which the
-      build then refused.
-    - The import moved every address of the Compose file by one (as open item 188) and gave each
-      broker the image's first `EXPOSE` port, 9876, the NameServer's.
+    - The import moved every address of the Compose file by one (as open item 188).
     - `ci/remote-explore.sh --ref` with a short commit fails at the runner's checkout.
     - The send record of a delayed message carries the offset that RocketMQ answers, which is
       the offset in `SCHEDULE_TOPIC_XXXX`, not in `j`. The example's `duplicates` claim did not
@@ -2103,9 +2094,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       186), so finding 2 came from directed runs only, until M401's `--setup-faults`. Without `guest.clock_after_cut` a power cut
       set the clock back to `clock_start`, and a running timer stopped with a negative time; the
       import does not write the key.
-    - `hydo build --check` passed a root of 3,584 MiB and a data disk of 512 MiB, a disk 1 MiB over
-      hvx's 4 GiB, and every run ended with `ERROR harness boot vm`; only `engine.log` named
-      `HVX_SET_DISK: Invalid argument`.
     - The sync audit lists Gitea's Go writes, not the writes of the `git` that Gitea runs.
     - Not run: the Mac engine, PostgreSQL, pull requests, the web editor's commits, wikis,
       releases, a second user, and organizations.
@@ -2328,9 +2316,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The readiness check that `hydo compose` imported from the Compose healthcheck
       (`hydo-oci directus ... wget --spider -q http://localhost:8055/server/ping`) never passed,
       although Directus served at 70 s. Why the loopback address refused was not traced.
-    - `hydo build --check` warns by the rule of 1.3 times the root's content also when
-      `root.size_mib` is set, and its advice does not name `root.size_mib`. The Playwright image's
-      Firefox and WebKit, which the walk never starts, take 595 MiB of hvx's 4 GiB.
+    - The Playwright image's Firefox and WebKit, which the walk never starts, take 595 MiB of
+      hvx's 4 GiB.
     - While Redis was stopped, every request of Directus waited for ioredis's retries, so the
       walk saved nothing. The second trigger of finding 1, a write during Redis's outage, ran
       only with Docker.
@@ -2357,3 +2344,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       asked for one minimal schedule of Garnet's finding 2, and for RocketMQ's 14 seeds that did
       not boot to be named as not run. The scripted scenario
       `a_part_that_could_not_run_is_no_failure` stands in for the second.
+209. What the three onboarding fixes left (M407, tentative number):
+    - The import's port comes from what the Compose project names. A port that only the
+      program's own defaults give stays unknown. Pulsar's bookies (3181) get no port, and
+      GreptimeDB's datanodes get their healthcheck's 5000 instead of the 3001 that they register
+      with the metasrv.
+    - The import's readiness check is still a TCP connect to that port, or the Compose
+      healthcheck as written. Three cases need a hand-written `ready:`: a port that opens only
+      with a quorum (ClickHouse's Keepers), a SQL port that opens only after `cockroach init`,
+      and `pg_isready` without `-h` (River).
+    - The sizes of `--check` are exact for x86_64 only. The Mac with `guest.root: disk` keeps the
+      estimate of Milestone 338. An image's tree is read member by member only when the disk is
+      within a tenth of 4,096 MiB. For RocketMQ's image that took 4.2 s with a release build.
+    - A run with a power cut whose fault found no primary still ends with the ERROR at the cut,
+      because the recovery boot does not carry the fault. None of the three runs of the evidence
+      ran again with this tree.

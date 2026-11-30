@@ -240,6 +240,10 @@ struct Host {
     violated: Option<String>,
     /// $H/error: the last "could not be evaluated" verdict.
     error: Option<String>,
+    /// Milestone 407: the ERROR of a fault aimed at a group's primary while the group had none
+    /// ([`targets::primary`]). The run goes on without the fault, and this is its verdict when the
+    /// checks hold.
+    no_primary: Option<String>,
     /// $H/asserted.<inv>.<ok>
     asserted: BTreeSet<(String, bool)>,
     /// $H/inv.<inv>.out: the output of the invariant's latest evaluation.
@@ -576,6 +580,7 @@ impl ScheduleController {
             env: at.env,
             violated: None,
             error: None,
+            no_primary: None,
             asserted: BTreeSet::new(),
             last_out: BTreeMap::new(),
             periodic: Vec::new(),
@@ -2643,6 +2648,8 @@ fn final_verdict(fx: &mut F<'_>, ctx: &Ctx) -> Step<String> {
             format!("HYDO-ORACLE: VIOLATION [{id}] {}", inv_detail(&out))
         } else if let Some(e) = &h.error {
             e.clone()
+        } else if let Some(e) = &h.no_primary {
+            e.clone()
         } else {
             format!("HYDO-ORACLE: OK invariants={nheld} held ({first})")
         }
@@ -3547,12 +3554,15 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             if let Some(t) = &xtarget {
                 // the stack's order: the kill timer is armed after the restart, before the kill
                 let svcs = targets::resolve(fx, ctx, 'X', t)?;
-                let names = svcs.join(",");
-                xtimer = Some(fx.start(Part::KillTimer { svcs, off: xoff })?);
-                log(
-                    fx,
-                    format!("kill timer for {names} armed before step {p} (after {xoff}ms)"),
-                );
+                // Milestone 407: a group without a primary gives no service, and no timer
+                if !svcs.is_empty() {
+                    let names = svcs.join(",");
+                    xtimer = Some(fx.start(Part::KillTimer { svcs, off: xoff })?);
+                    log(
+                        fx,
+                        format!("kill timer for {names} armed before step {p} (after {xoff}ms)"),
+                    );
+                }
             }
         }
         if p == kat {
@@ -3671,7 +3681,9 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         }
         if let (true, Some(t)) = (p == pat, &ptarget) {
             psvcs = targets::resolve(fx, ctx, 'P', t)?;
-            if let (Some((off, dur)), Some(sel)) = (ptime, &pthread) {
+            if psvcs.is_empty() && pthread.is_none() {
+                // Milestone 407: a group without a primary: nothing is paused
+            } else if let (Some((off, dur)), Some(sel)) = (ptime, &pthread) {
                 // Milestone 226: threads of the workload, frozen in a threaded cgroup; the
                 // timer thaws them itself, so no SIGCONT follows
                 psvcs.clear();
@@ -3778,6 +3790,9 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         react::note_unfired(fx, &reactions, cut);
     }
     if cut {
+        // Milestone 407: the recovery boot does not carry a fault that hit no primary, so the
+        // run ends with its ERROR at the cut, as it did before at the fault
+        no_primary_at_cut(fx)?;
         if rcut {
             // a power cut at an instant of the workload: its client and every service frozen
             // at once, before the ids are read
@@ -3973,6 +3988,16 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     finish(fx, ctx)
 }
 
+/// Milestone 407: a power cut after a fault that hit no primary ends the run with that ERROR,
+/// because the recovery boot, which gives the run's verdict, does not know of it.
+fn no_primary_at_cut(fx: &mut F<'_>) -> Step<()> {
+    let e = fx.effect_text(|h, _| h.no_primary.clone().unwrap_or_default());
+    if e.is_empty() {
+        return Ok(());
+    }
+    die_oracle(fx, e)
+}
+
 /// Milestone 261: the power cut of a `cf=` schedule, as soon as its disk lost power (the k-th
 /// flush came; [`Seen::DiskDark`]): the workload's client and every service frozen at once, the
 /// ids, the outcomes and the clock read (from the layout's directory, which is not on the
@@ -3981,6 +4006,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
 /// what the end of [`explore_run`] did for `cf=` when the run got there.
 fn disk_cut(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     let l = &ctx.plan.layout;
+    no_primary_at_cut(fx)?;
     log(
         fx,
         "the disk lost power at its flush of cf=: the power cut is now",
