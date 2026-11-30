@@ -2367,6 +2367,23 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A run with a power cut whose fault found no primary still ends with the ERROR at the cut,
       because the recovery boot does not carry the fault. None of the three runs of the evidence
       ran again with this tree.
+210. The test client on its own partition (M409, tentative number). What is left:
+    - An arm64 image whose root is on its disk (`guest.root: disk`, the default with
+      `browser:`) is refused with `client.partition: true`. Its client would need a partition
+      of the Mac's disk, which the helper VM of the Mac release formats.
+    - A new, removed, or renamed command or check can build every part. The compiled manifest in
+      the root (`manifest.sh`) names each `eventually` and `finally` command by its place in the
+      command list (the composer's invariants `compose.sh end <n>`), and it holds the checks'
+      header settings. Moving those lines to the client partition would make such a change quick
+      too.
+    - A client change still moves the timing of every run on the image, so a saved schedule can
+      pass afterwards (the Redpanda onboarding's friction 7). A diagnostic program that runs in
+      a replay without changing the run is not built.
+    - No onboarded example uses the key yet: each one that opts in changes its image and its
+      recorded values (open item 105).
+    - The KVM engine boots the same x86_64 image, and no run on KVM was made.
+    - The key of the system part hashes the tools of every `HYDO_*` input. The test
+      `client::tests::every_input_is_in_the_key` fails when an input is added without it.
 211. Each service's resources at its exit and at the verdict (M406, tentative number;
     `docs/design/resource-account.md`). What is left:
     - No KVM run was made: the build machine did not answer, and GitHub's runners need a pushed

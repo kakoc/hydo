@@ -2872,6 +2872,54 @@ text file may carry a header in its first 4 KiB: `# hydo: timeout=30` (commands)
 every=1` / `# hydo: within=10 after=start poll=1` (checks; `after=heal`, `start` or `commands`),
 `# hydo-msg: <description>`.
 
+### The client on its own partition (`client:`)
+
+Without `client:`, the folder's files are in the root file system with everything else. A change
+of one workload script then builds the whole image again: the services' images are unpacked, the
+root file system is made, and its owners are set. With `client.partition: true` (Milestone 409),
+the files of the test client are on a small file system of their own:
+
+```yaml
+client:
+  partition: true
+  files:                       # the client's programs, as root.files
+    - {src: ../bin/rpclient-amd64, dst: /bin/rpclient-x86_64, mode: "0755"}
+```
+
+- The client file system holds the folder's `workload/` and `checks/`, the test composer's plan,
+  and every `client.files` entry. The guest sees it read-only on `/hydo`, so the commands keep
+  their paths `/hydo/workload/<file>`.
+- A `client.files` entry is in `/hydo/.files/<dst>`, and the root has a symbolic link at `dst`.
+  A `dst` under `/hydo/` is the file itself. A `dst` that the root has already is refused.
+- On x86_64 the client file system is partition 4 (`/dev/vda4`), after the data disk. The host
+  controller mounts it at every boot, before the data disk. On arm64 it is a second archive
+  after the root's in the initramfs (`<image>-arm64.cpio.gz`). An arm64 image with its root on
+  the disk (`guest.root: disk`) is refused for now.
+
+`hydo build` writes `explore-ob-<name>-system.json` in the build directory (arm64:
+`explore-ob-<name>-arm64-system.json`). The file holds the key of the inputs of the root and
+data partitions: every input except the contents of the client's files.
+When the next build has the same key, it keeps the last image's bytes before the client
+partition and writes only a new client partition. On x86_64 it reads those bytes again only
+when the image file is not the one that the last build wrote. `hydo build --full` builds every
+part.
+
+- The key stays the same when the contents of a workload file, a check file or a `client.files`
+  program change.
+- The key changes with `hydo.yaml`, a `root.files` file, a service's image, or hydo itself.
+- The key changes when a new, removed, or renamed command or check, or a changed header line,
+  changes the compiled manifest in the root. It names each `eventually` and `finally` command
+  by its place in the command list, and it holds the checks' header settings. A new driver whose
+  name sorts after them keeps the key.
+- The key changes when a folder file starts to call `hydo-read`, `hydo-sql` or `hydo-drive`,
+  because the root then carries that program.
+
+The image of a quick build is byte for byte the image of a full build of the same files. The
+key is off by default, because the client partition changes the image's bytes and the timing of
+its runs. An image built without it keeps its bytes. A client change moves the timing of every
+saved schedule on the image, as every change of an image does (`hydo guide workflow`, "Change
+the test client without a full build").
+
 ### Command kinds (when they run)
 
 | kind | runs | faults | alongside |

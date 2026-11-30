@@ -272,7 +272,8 @@ fn uses_program(m: &Value, found: &dyn Fn(&[u8]) -> bool) -> Result<bool, Fail> 
 }
 
 // ------------------------------------------------------------------ shared staging
-fn expanduser(p: &str) -> String {
+/// `os.path.expanduser` of `~` and `~/...`.
+pub fn expanduser(p: &str) -> String {
     if p == "~" || p.starts_with("~/") {
         if let Ok(h) = std::env::var("HOME") {
             return format!("{}{}", h.trim_end_matches('/'), &p[1..]);
@@ -779,6 +780,50 @@ pub fn build(
     let paths = closure_paths(&store, &roots)?;
     let stamp = bdir.join(format!("{out}-root.closures"));
     let joined = paths.join("\n");
+    let name = py::str_of(&m["name"]);
+    let mk = MkfsTools {
+        mke2fs: mke2fs.clone(),
+        faketime: faketime.clone(),
+    };
+    let disk = bdir.join(format!("{out}-disk.img"));
+    // Milestone 409: with client.partition the root and data partitions are a function of the
+    // key below; a build with the last build's key writes only the client partition
+    let client = crate::client::enabled(&m);
+    let key = if client {
+        let mut tools: Vec<&str> = vec![&busybox, &seedrng, &mke2fs, &faketime];
+        for t in [&iproute2, &modroot, &iptables, &fcbin, &world] {
+            tools.extend(t.as_deref());
+        }
+        let k =
+            crate::client::system_key(ctx, p, manifest_path, "x86_64", out, bdir, &joined, &tools)?;
+        if !p.full {
+            if let Some(last) = crate::client::last(bdir, out, "x86_64", &k, &disk) {
+                if quick(
+                    ctx,
+                    p,
+                    manifest_path,
+                    out,
+                    bdir,
+                    &mk,
+                    &name,
+                    &disk,
+                    &k,
+                    &last,
+                    io,
+                )? {
+                    return Ok(());
+                }
+                outln(
+                    io,
+                    "hydo-build: the last image is not the one its record names: building every part",
+                );
+            }
+        }
+        Some(k)
+    } else {
+        None
+    };
+    crate::client::remove_record(bdir, out, "x86_64");
     let reuse = r.is_dir()
         && stamp.exists()
         && std::fs::read(&stamp)
@@ -970,7 +1015,12 @@ pub fn build(
     let variant = crate::record::kernel_variant(&m);
     let record = crate::record::record_of(&m, "x86_64", false);
     crate::record::write_inside(&r, &record)?;
-    crate::stage::compose_stage(&m, &r)?;
+    let cdir = bdir.join(format!("{out}-client"));
+    if client {
+        crate::client::stage_tree(&m, manifest_path, Some(&r), &cdir, "x86_64")?;
+    } else {
+        crate::stage::compose_stage(&m, &r)?;
+    }
     // `writable: true` image services: their trees go onto the data partition (staged here)
     let dstage = bdir.join(format!("{out}-data"));
     if dstage.is_dir() {
@@ -1025,7 +1075,6 @@ pub fn build(
 
     let ext4 = bdir.join(format!("{out}-ext4.img"));
     let data = bdir.join(format!("{out}-data.img"));
-    let disk = bdir.join(format!("{out}-disk.img"));
     let size = pyv::get(rootsec, "size_mib")?
         .map(|v| pyv::int(v, "root.size_mib"))
         .transpose()?
@@ -1040,11 +1089,6 @@ pub fn build(
             .and_then(|x| x.parse().ok())
             .ok_or_else(|| Fail::Exit("hydo-build: du -sm printed no size".into()))?;
         64.max((used * 13 / 10 + 63) / 64 * 64)
-    };
-    let name = py::str_of(&m["name"]);
-    let mk = MkfsTools {
-        mke2fs: mke2fs.clone(),
-        faketime: faketime.clone(),
     };
     image::mkfs(
         ctx,
@@ -1111,10 +1155,18 @@ pub fn build(
     let (p1, n1) = (2048u64, rmib as u64 * 2048);
     let (p2, n2) = (p1 + n1, dmib as u64 * 2048);
     let vols = volume_images(ctx, &mk, &m, &name, bdir, &format!("{out}-vol"))?;
+    let cimg = bdir.join(format!("{out}-client.img"));
+    let cmib = if client {
+        let n = crate::client::mkfs_client(ctx, &mk, &name, &cdir, &cimg)?;
+        fsx::force_remove(&cdir)?;
+        n
+    } else {
+        0
+    };
     // Milestone 392: the engines map at most DISK_MAX_BYTES; a larger disk built, and the hvx
     // engine refused it at the boot with `HVX_SET_DISK: Invalid argument` (a root with two
     // Vikunja images and the Playwright image beside a data disk of 512 MiB)
-    if (p2 + n2) * 512 > image::DISK_MAX_BYTES {
+    if (p2 + n2) * 512 + (cmib << 20) > image::DISK_MAX_BYTES {
         return Err(Fail::Exit(format!(
             "hydo-build: the disk is {} MiB (root {rmib} MiB, data {dmib} MiB), more than the {} MiB \
              an engine maps; make data.size_mib smaller, or the services' images (root.share_images \
@@ -1145,18 +1197,32 @@ pub fn build(
             );
         }
     }
+    let kept = if client {
+        Some(crate::client::append_x86(&disk, &cimg, cmib)?)
+    } else {
+        None
+    };
     outln(
         io,
         &format!(
-            "hydo-build: {} (root {} MiB, data {} MiB)",
+            "hydo-build: {} (root {} MiB, data {} MiB{})",
             disk.display(),
             rmib,
-            dmib
+            dmib,
+            if client {
+                format!(", client {cmib} MiB")
+            } else {
+                String::new()
+            }
         ),
     );
-    image::print_shas(io, &[&ext4, &data, &disk])?;
+    let shas = if client {
+        image::print_shas(io, &[&ext4, &data, &cimg, &disk])?
+    } else {
+        image::print_shas(io, &[&ext4, &data, &disk])?
+    };
     let io_kernel = record.proc_io();
-    crate::record::write_sidecar(&disk, None, record, manifest_path, &p.oci, io)?;
+    crate::record::write_sidecar(&disk, None, record, manifest_path, &p.oci, &shas, io)?;
     if variant.as_deref() == Some(hydo_image::kernels::CONTAINERS) {
         outln(
             io,
@@ -1177,7 +1243,71 @@ pub fn build(
         );
     }
     crate::contracts::write_plan(&m, manifest_path, &disk, io)?;
-    crate::stage::write_regressions(&disk, &p.regressions, io)
+    crate::stage::write_regressions(&disk, &p.regressions, io)?;
+    if let (Some(k), Some(mut kept)) = (key, kept) {
+        kept.shas = shas[..2].to_vec();
+        crate::client::write_record(bdir, out, "x86_64", &k, &kept)?;
+    }
+    Ok(())
+}
+
+/// Milestone 409: the build of an image whose inputs other than the client's files are the last
+/// build's (`last`, with the same key): the client partition made from the client's tree, after
+/// the last image's bytes. Ok(false) when the last image is not the one its record names.
+#[allow(clippy::too_many_arguments)]
+fn quick(
+    ctx: &Ctx,
+    p: &Prepared,
+    manifest_path: &str,
+    out: &str,
+    bdir: &Path,
+    mk: &MkfsTools,
+    name: &str,
+    disk: &Path,
+    key: &str,
+    last: &crate::client::Last,
+    io: &mut Io,
+) -> Result<bool, Fail> {
+    let m = &p.data;
+    let cdir = bdir.join(format!("{out}-client"));
+    crate::client::stage_tree(m, manifest_path, None, &cdir, "x86_64")?;
+    let cimg = bdir.join(format!("{out}-client.img"));
+    let cmib = crate::client::mkfs_client(ctx, mk, name, &cdir, &cimg)?;
+    fsx::force_remove(&cdir)?;
+    let Some((dsha, next, read)) = crate::client::replace_x86(disk, last, &cimg, cmib)? else {
+        return Ok(false);
+    };
+    if read {
+        outln(
+            io,
+            &format!(
+                "hydo-build: {} is not the file the last build wrote (or its client partition has \
+                 another size): its kept part was read and checked against the record",
+                disk.display()
+            ),
+        );
+    }
+    crate::client::write_record(bdir, out, "x86_64", key, &next)?;
+    crate::client::reuse_line(io, disk, "the root, data and services' partitions are");
+    outln(
+        io,
+        &format!(
+            "hydo-build: {} ({} MiB kept, client {cmib} MiB)",
+            disk.display(),
+            last.prefix >> 20
+        ),
+    );
+    let mut shas = last.shas.clone();
+    shas.push((fsx::basename_str(&cimg), fsx::sha(&cimg)?));
+    shas.push((fsx::basename_str(disk), dsha));
+    for (n, h) in &shas {
+        outln(io, &format!("  sha256({n})={h}"));
+    }
+    let record = crate::record::record_of(m, "x86_64", false);
+    crate::record::write_sidecar(disk, None, record, manifest_path, &p.oci, &shas, io)?;
+    crate::contracts::write_plan(m, manifest_path, disk, io)?;
+    crate::stage::write_regressions(disk, &p.regressions, io)?;
+    Ok(true)
 }
 
 #[cfg(test)]

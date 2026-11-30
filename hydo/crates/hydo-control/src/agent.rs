@@ -229,6 +229,12 @@ pub fn plan_of_image(image: &Path) -> Result<Plan, Unsupported> {
     plan.pause_largest_session = hydo_engine::image::image_defaults(image)
         .1
         .pause_largest_session;
+    // Milestone 409: the client partition that the image's /etc/hydo/client names
+    if let Ok(t) = hydo_engine::image::embedded_file(image, "etc/hydo/client") {
+        if let Some(dev) = t.trim().strip_prefix("partition ") {
+            plan.layout.client_dev = dev.trim().to_string();
+        }
+    }
     // The musl table of the image's busybox: the words of an unmountable data disk (M131).
     let bb = plan.layout.busybox.trim_start_matches('/').to_string();
     if let Ok(bytes) = hydo_engine::image::embedded_file(image, &bb) {

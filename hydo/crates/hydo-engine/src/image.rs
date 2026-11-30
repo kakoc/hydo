@@ -4,8 +4,13 @@
 //!   `debugfs -R "cat <path>" <image>?offset=1048576` (the release bundles debugfs in
 //!   `libexec/bin`, first on PATH), as manifest_space.py does;
 //! - an arm64 image (`*.cpio.gz`): a gzip'd newc cpio, read directly (hvm_backend.embedded_file).
+//!
+//! An image with `client.partition: true` (Milestone 409) keeps the `hydo/` folder's files and
+//! the test composer's plan apart from its root: on x86_64 in the file system of partition 4,
+//! mounted on `/hydo` (the plan in `/hydo/.plan/`); on arm64 in a second archive after the root's
+//! in the same `.cpio.gz` file. [`embedded_file`] looks there for a path the root does not have.
 
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::io::Read;
@@ -47,20 +52,65 @@ impl From<std::io::Error> for ImageError {
 }
 
 /// One file of an image's root, by its path without the leading slash (`etc/hydo/hydo.yaml`).
+/// A path that the root does not have and that an image with a client partition keeps there
+/// ([`client_path`]) is read from the client partition (Milestone 409).
 pub fn embedded_file(image: &Path, path: &str) -> Result<String, ImageError> {
     if image.to_string_lossy().ends_with(".cpio.gz") {
-        cpio_file(image, path)
-    } else {
-        debugfs_cat(image, path)
+        return cpio_file(image, path);
     }
+    match debugfs_cat(image, path) {
+        Err(ImageError::Missing(m)) => {
+            let Some(cp) = client_path(path) else {
+                return Err(ImageError::Missing(m));
+            };
+            let Some(off) = client_offset(image) else {
+                return Err(ImageError::Missing(m));
+            };
+            debugfs_cat_at(image, cp.trim_start_matches("hydo/"), off)
+                .map_err(|_| ImageError::Missing(m))
+        }
+        r => r,
+    }
+}
+
+/// Where an image with a client partition keeps `path` (an image path without the leading
+/// slash), as a path of the guest under `/hydo`: the `hydo/` folder's files are there as they
+/// are, and the test composer's plan (`etc/hydo/compose.*`) is in `hydo/.plan/`. None for every
+/// other path, which only the root has.
+pub fn client_path(path: &str) -> Option<String> {
+    if path.starts_with("hydo/") {
+        return Some(path.to_string());
+    }
+    path.strip_prefix("etc/hydo/compose")
+        .map(|rest| format!("hydo/.plan/compose{rest}"))
+}
+
+/// The byte offset of the client partition of an x86_64 image (the MBR's fourth entry, type
+/// 0x83, Milestone 409), or None for an image without one.
+pub fn client_offset(image: &Path) -> Option<u64> {
+    let mut f = std::fs::File::open(image).ok()?;
+    let mut mbr = [0u8; 512];
+    f.read_exact(&mut mbr).ok()?;
+    if mbr[0x1FE] != 0x55 || mbr[0x1FF] != 0xAA {
+        return None;
+    }
+    let e = &mbr[0x1EE..0x1FE];
+    let lba = u32::from_le_bytes([e[8], e[9], e[10], e[11]]) as u64;
+    let n = u32::from_le_bytes([e[12], e[13], e[14], e[15]]);
+    (e[4] == 0x83 && lba != 0 && n != 0).then_some(lba * 512)
 }
 
 /// `debugfs -R "cat /<path>" <image>?offset=...`; an empty answer counts as missing.
 pub fn debugfs_cat(image: &Path, path: &str) -> Result<String, ImageError> {
+    debugfs_cat_at(image, path, ROOT_OFFSET)
+}
+
+/// [`debugfs_cat`] of the file system at byte `offset` of the image.
+pub fn debugfs_cat_at(image: &Path, path: &str, offset: u64) -> Result<String, ImageError> {
     let out = Command::new("debugfs")
         .arg("-R")
         .arg(format!("cat /{path}"))
-        .arg(format!("{}?offset={}", image.display(), ROOT_OFFSET))
+        .arg(format!("{}?offset={}", image.display(), offset))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -105,15 +155,27 @@ mod debugfs_tests {
     }
 }
 
-/// One file from a gzip'd newc cpio (hvm_backend.embedded_file).
+/// One file from a gzip'd newc cpio (hvm_backend.embedded_file). The file may hold several
+/// archives one after the other (the client's archive after the root's, Milestone 409): the
+/// first entry of `path` counts, and a path the archives lack is looked for where a client
+/// archive keeps it ([`client_path`]).
 pub fn cpio_file(image: &Path, path: &str) -> Result<String, ImageError> {
     let mut data = Vec::new();
-    GzDecoder::new(std::fs::File::open(image)?).read_to_end(&mut data)?;
+    MultiGzDecoder::new(std::fs::File::open(image)?).read_to_end(&mut data)?;
+    let alt = client_path(path).filter(|a| a != path);
+    let mut found_alt: Option<String> = None;
     let hex = |b: &[u8]| -> Option<usize> {
         usize::from_str_radix(std::str::from_utf8(b).ok()?, 16).ok()
     };
     let mut i = 0usize;
-    while data.len() >= i + 110 && &data[i..i + 6] == b"070701" {
+    loop {
+        // the next archive starts after the trailer's padding
+        while i < data.len() && data[i] == 0 {
+            i += 1;
+        }
+        if !(data.len() >= i + 110 && &data[i..i + 6] == b"070701") {
+            break;
+        }
         let field = |k: usize| hex(&data[i + 6 + 8 * k..i + 14 + 8 * k]);
         let (Some(fsz), Some(nsz)) = (field(6), field(11)) else {
             break;
@@ -127,10 +189,14 @@ pub fn cpio_file(image: &Path, path: &str) -> Result<String, ImageError> {
             let end = (o + fsz).min(data.len());
             return Ok(String::from_utf8_lossy(&data[o..end]).into_owned());
         }
-        if name == "TRAILER!!!" {
-            break;
+        if found_alt.is_none() && alt.as_deref() == Some(name.as_str()) {
+            let end = (o + fsz).min(data.len());
+            found_alt = Some(String::from_utf8_lossy(&data[o..end]).into_owned());
         }
         i = (o + fsz + 3) & !3;
+    }
+    if let Some(t) = found_alt {
+        return Ok(t);
     }
     Err(ImageError::Missing(format!(
         "no {path} in {}",
@@ -366,5 +432,90 @@ mod tests {
             "build/explore-disk.img: a shell-init image (no /etc/hydo/control), built before \
              Milestone 136; this hydo runs agent images only: rebuild it with hydo build"
         );
+    }
+}
+
+#[cfg(test)]
+mod client_tests {
+    use super::{client_path, cpio_file};
+    use flate2::write::GzEncoder;
+    use std::io::Write;
+
+    /// A newc archive of (name, bytes) entries and its trailer, padded as the kernel's.
+    fn newc(entries: &[(&str, &str)]) -> Vec<u8> {
+        let mut b = Vec::new();
+        let mut put = |name: &str, data: &[u8]| {
+            let h = format!(
+                "070701{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}",
+                1, 0o100644, 0, 0, 1, 0, data.len(), 0, 0, 0, 0, name.len() + 1, 0
+            );
+            b.extend_from_slice(h.as_bytes());
+            b.extend_from_slice(name.as_bytes());
+            b.push(0);
+            while b.len() % 4 != 0 {
+                b.push(0);
+            }
+            b.extend_from_slice(data);
+            while b.len() % 4 != 0 {
+                b.push(0);
+            }
+        };
+        for (n, d) in entries {
+            put(n, d.as_bytes());
+        }
+        put("TRAILER!!!", b"");
+        while b.len() % 512 != 0 {
+            b.push(0);
+        }
+        b
+    }
+
+    fn gz(b: &[u8]) -> Vec<u8> {
+        let mut e = GzEncoder::new(Vec::new(), flate2::Compression::default());
+        e.write_all(b).unwrap();
+        e.finish().unwrap()
+    }
+
+    /// Milestone 409: the client's archive after the root's in one file. The root's paths are
+    /// read from the first archive, the folder's files and the plan from the second.
+    #[test]
+    fn the_client_archive_is_read_after_the_roots() {
+        let dir = std::env::temp_dir().join(format!("hydo-engine-cpio-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("x-arm64.cpio.gz");
+        let mut f = gz(&newc(&[("etc/hydo/hydo.yaml", "name: x\n"), ("hydo", "")]));
+        f.extend(gz(&newc(&[
+            ("hydo/workload/parallel_driver_a", "#!/bin/sh\n"),
+            ("hydo/.plan/compose.json", "{\"commands\": []}\n"),
+        ])));
+        std::fs::write(&p, &f).unwrap();
+        assert_eq!(cpio_file(&p, "etc/hydo/hydo.yaml").unwrap(), "name: x\n");
+        assert_eq!(
+            cpio_file(&p, "hydo/workload/parallel_driver_a").unwrap(),
+            "#!/bin/sh\n"
+        );
+        assert_eq!(
+            cpio_file(&p, "etc/hydo/compose.json").unwrap(),
+            "{\"commands\": []}\n"
+        );
+        assert!(cpio_file(&p, "etc/hydo/params").is_err());
+        // one archive: as before
+        std::fs::write(&p, gz(&newc(&[("etc/hydo/compose.json", "{}\n")]))).unwrap();
+        assert_eq!(cpio_file(&p, "etc/hydo/compose.json").unwrap(), "{}\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_folder_and_the_plan_are_on_the_client_partition() {
+        assert_eq!(
+            client_path("etc/hydo/compose.json").as_deref(),
+            Some("hydo/.plan/compose.json")
+        );
+        assert_eq!(
+            client_path("hydo/workload/helper_sql.conf").as_deref(),
+            Some("hydo/workload/helper_sql.conf")
+        );
+        assert_eq!(client_path("etc/hydo/hydo.yaml"), None);
+        assert_eq!(client_path("etc/hydo/manifest.sh"), None);
     }
 }

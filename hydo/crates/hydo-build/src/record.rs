@@ -32,21 +32,25 @@ pub fn write_inside(r: &Path, rec: &hydo_image::ImageRecord) -> Result<(), Fail>
     )
 }
 
-fn file_ref(p: &Path) -> Result<hydo_image::FileRef, Fail> {
-    Ok(hydo_image::FileRef {
-        file: fsx::basename_str(p).to_string(),
-        sha256: fsx::sha(p)?,
-    })
+/// The file's record; `known`: (file name, sha256) the build computed already.
+fn file_ref(p: &Path, known: &[(String, String)]) -> Result<hydo_image::FileRef, Fail> {
+    let file = fsx::basename_str(p).to_string();
+    let sha256 = match known.iter().find(|(n, _)| *n == file) {
+        Some((_, h)) => h.clone(),
+        None => fsx::sha(p)?,
+    };
+    Ok(hydo_image::FileRef { file, sha256 })
 }
 
 /// Write `<image>.json` next to the finished image (`disk`: arm64's data disk; `record`: the image
-/// record [`write_inside`] wrote, [`record_of`]).
+/// record [`write_inside`] wrote, [`record_of`]; `known`: the files' sha256 the build printed).
 pub fn write_sidecar(
     image: &Path,
     disk: Option<&Path>,
     record: hydo_image::ImageRecord,
     manifest_path: &str,
     oci: &[OciService],
+    known: &[(String, String)],
     io: &mut Io,
 ) -> Result<(), Fail> {
     // an image file next to the manifest is named relative to it (no build machine's paths)
@@ -69,8 +73,8 @@ pub fn write_sidecar(
         })
         .collect();
     let rec = hydo_image::BuildRecord {
-        image: file_ref(image)?,
-        disk: disk.map(file_ref).transpose()?,
+        image: file_ref(image, known)?,
+        disk: disk.map(|d| file_ref(d, known)).transpose()?,
         record,
         hydo: hydo_image::Hydo {
             version: hydo_image::hydo_version().into(),

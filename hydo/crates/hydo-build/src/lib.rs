@@ -25,6 +25,7 @@
 
 pub mod agent;
 pub mod arm64;
+pub mod client;
 pub mod contracts;
 pub mod cpio;
 pub mod elfdeps;
@@ -235,13 +236,18 @@ pub fn tool(
 pub const HELP: &str = "hydo-build -- compile a project manifest (hydo.yaml, see MANIFEST.md) into a hydo guest image.
 
     hydo-build <hydo.yaml> [--set KEY=VALUE ...] [--out NAME] [--build-dir DIR] [--arch x86_64|arm64]
-               [--check] [--print-shell] [--print-world]
+               [--check] [--print-shell] [--print-world] [--full]
 
 Produces, in --build-dir (default ./build):
     <NAME>-ext4.img   read-only ext4 root (p1): the project's files + closures, busybox, the
                       guest agent hydo-agent as /sbin/init, the compiled manifest in /etc/hydo/
     <NAME>-data.img   journaled ext4 data disk (p2), mounted on /data: the fault target
     <NAME>-disk.img   both behind a hand-made MBR -- the file the harnesses take
+With client.partition: true (Milestone 409) the hydo/ folder's files, the test composer's plan
+and client.files are on a partition of their own (p4, mounted read-only on /hydo; arm64: a second
+archive in the initramfs). When nothing but those files changed since the last build in
+--build-dir, the build keeps the last image's other bytes and writes only the client's part, in
+seconds; --full builds every part.
 NAME defaults to explore-ob-<project name> (the \"explore\" prefix: hvx_explore serves it).
 The image's first process is the guest agent hydo-agent (x86_64: /sbin/init; arm64: /init), and
 /etc/hydo/control (\"agent <protocol>\") tells the engines to boot it under the host's lock-step
@@ -326,7 +332,7 @@ fn parse_args(a: &[String], io: &mut Io) -> Result<Args, i32> {
                 "hydo-build: --print-init was removed in Milestone 136: images have no shell init (their first process is hydo-agent, driven by the host)",
             );
             return Err(2);
-        } else if ["--check", "--print-shell", "--print-world"].contains(&x) {
+        } else if ["--check", "--print-shell", "--print-world", "--full"].contains(&x) {
             r.flags.push(x.to_string());
             i += 1;
         } else {
@@ -370,6 +376,9 @@ pub struct Prepared {
     /// The estimate of [`oci::root_fit_warnings`] warned already, so the build's measure of the
     /// staged root (Milestone 338) does not warn a second time.
     pub fit_warned: bool,
+    /// `--full` (Milestone 409): build every part, also when only the client's files changed
+    /// (`client.partition: true`).
+    pub full: bool,
 }
 
 /// hydo-build's `main()` up to the flags: read, `--set`, the composer's plan, validate, the
@@ -418,6 +427,7 @@ pub fn prepare(
         oci,
         regressions,
         fit_warned: false,
+        full: false,
     })
 }
 
@@ -523,6 +533,7 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
     }
     let mut p = p;
     p.fit_warned = !fit.is_empty();
+    p.full = has("--full");
     let r = if a.arch == "arm64" {
         arm64::build(ctx, &mut p, &a.path, &out, Path::new(&a.build_dir), io)
     } else if a.arch != "x86_64" {

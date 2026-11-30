@@ -541,6 +541,43 @@ signal a root process, so stop the exploration, not its engines:
 hydo-hvx 336735 (under sudo 336733, flock 336723; stop it with: sudo kill 336735)
 ```
 
+## Change the test client without a full build
+
+The test client is the folder's `workload/` and `checks/` files and the programs they run. By
+default these files are in the image's root file system. Then a change of one script builds the
+whole image again, which took 40 s for TigerBeetle and most of an hour for Saleor. Put the client
+on a partition of its own:
+
+```yaml
+client:
+  partition: true
+  files:                       # the client's programs: as root.files, but on the client partition
+    - {src: ../bin/rpclient-amd64, dst: /bin/rpclient-x86_64, mode: "0755"}
+```
+
+1. Run `hydo build` once. It builds every part of the image.
+2. Change a workload file, a check file, or a program of `client.files`.
+3. Run `hydo build` again. It keeps the image's other bytes and writes only the client partition.
+
+The second build prints `client.partition: only the client's files changed`. The image is byte
+for byte the image that a full build of the same files gives. A change of `hydo.yaml`, of a
+`root.files` file, or of a service's image builds every part. A new, removed, or renamed command
+or check can build every part too. The compiled manifest in the root names each `eventually` and
+`finally` command by its place in the list, and it holds the checks' header settings. `hydo
+build --full` builds every part at any time. The section about `client:` in `hydo guide
+manifest` has the details.
+
+A client change changes the image, so it changes the timing of every run on it. A saved
+schedule then replays with other timing, and a failure that it found can pass. The Redpanda
+onboarding saw this: the hang of seed 9 came back only on the image it was found on. Do these
+steps after a client change:
+
+- Keep a copy of the image of each finding that you still need to replay exactly. The image's
+  files are in `.hydo/`.
+- Replay the saved regressions on the new image (`hydo repro --regressions`) before you trust
+  their verdicts.
+- Expect new fingerprints (`fp=`). Two builds of the same files give the same fingerprints.
+
 ## The first hour of exploring
 
 The order below comes from 47 onboardings of real systems. They found 105 bugs, and `hydo guide

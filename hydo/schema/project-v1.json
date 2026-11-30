@@ -89,6 +89,17 @@
         }
       ]
     },
+    "client": {
+      "description": "The test client on a small partition of its own (Milestone 409): the hydo/ folder's\nfiles, the test composer's plan and client.files. A build that changes only these files\nkeeps the root and data partitions and writes the new client partition in seconds.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Client"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "env": {
       "description": "Exported to every command.",
       "type": [
@@ -758,6 +769,41 @@
           ],
           "items": {
             "$ref": "#/$defs/Text"
+          }
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Client": {
+      "description": "`client:` (Milestone 409): the files of the test client on their own partition, mounted\nread-only on /hydo.",
+      "type": "object",
+      "properties": {
+        "partition": {
+          "description": "true: the hydo/ folder's files, the test composer's plan and client.files go on a\npartition of their own, mounted read-only on /hydo. Off by default (it changes the\nimage's bytes and the timing of its runs).",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": false
+        },
+        "files": {
+          "description": "The client's programs and files, as root.files: each one on the client partition, and\na symbolic link at its dst in the root (a dst under /hydo/ is the file itself).",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/RootFile"
           }
         },
         "description": {

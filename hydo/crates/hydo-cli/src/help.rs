@@ -162,12 +162,14 @@ The explorer's options (hydo explore passes them on; --image and --out have the 
   nothing. The exit status is 1 when a check failed."
             .to_string(),
         "build" => format!(
-            "usage: hydo build [hydo.yaml] [--out DIR] [--set KEY=VALUE ...] [--check]
+            "usage: hydo build [hydo.yaml] [--out DIR] [--set KEY=VALUE ...] [--check] [--full]
   compiles the project file into a guest image ({}). Without a file it uses ./hydo/hydo.yaml.
   The image goes to --out DIR, by default ./.hydo for a file in a hydo/ folder and ./hydo-out
   otherwise.
   --set KEY=VALUE  sets one key of the project file for this build (repeat it for more)
   --check          checks the project file and its commands, and builds nothing
+  --full           builds every part of an image with client.partition: true, also when only
+                   the client's files changed
   `hydo guide workflow` describes the hydo/ folder.",
             if linux {
                 "an x86_64 *-disk.img"

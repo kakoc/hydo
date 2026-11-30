@@ -1759,7 +1759,47 @@ fn clock_start(fx: &mut F<'_>, ctx: &Ctx, with_log: bool) -> Step<()> {
     Ok(())
 }
 
+/// Milestone 409: the client partition (`client.partition: true`) read-only on /hydo, where the
+/// image's root has only the mount point. A partition that does not mount ends the run with the
+/// agent's words: the workload's files are not there.
+fn mount_client(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
+    let l = &ctx.plan.layout;
+    if l.client_dev.is_empty() {
+        return Ok(());
+    }
+    let r = call(
+        fx,
+        Command::Mount(Mount {
+            src: l.client_dev.clone(),
+            dst: CLIENT_DIR.into(),
+            fstype: "ext4".into(),
+            flags: Some(vec![MountFlag::Ro, MountFlag::Noatime]),
+            data: None,
+        }),
+    )?;
+    match r {
+        Ok(_) => {
+            log(
+                fx,
+                format!("mounted {} on {CLIENT_DIR} (read-only)", l.client_dev),
+            );
+            Ok(())
+        }
+        Err(e) => die_oracle(
+            fx,
+            format!(
+                "HYDO-ORACLE: ERROR mount client ({} on {CLIENT_DIR}: {})",
+                l.client_dev, e
+            ),
+        ),
+    }
+}
+
+/// Where [`mount_client`] mounts the client partition.
+pub(crate) const CLIENT_DIR: &str = "/hydo";
+
 fn mount_data(fx: &mut F<'_>, ctx: &Ctx, verdict: &str) -> Step<()> {
+    mount_client(fx, ctx)?;
     let l = &ctx.plan.layout;
     // `MERR=$($BB mount ... 2>&1) || die_oracle "$1 ($MERR)"`: busybox's own words for the
     // errno of the agent's refusal (crate::busybox, M131), so a shell image and an agent image

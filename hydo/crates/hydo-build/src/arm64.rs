@@ -382,10 +382,6 @@ pub fn build(
     let seedrng = ctx.inputs.seedrng_arm64.nonempty().map(str::to_string);
     let rootsec = section(&m, "root")?;
     let r = bdir.join(format!("{out}-arm64-root"));
-    if r.is_dir() {
-        fsx::force_remove(&r)?;
-    }
-    std::fs::create_dir_all(r.join("nix/store")).map_err(|e| io_fail("cannot create", &r, e))?;
     let store = x86::Store::new(&Ctx {
         onboard: ctx.onboard.clone(),
         release: Release::None,
@@ -395,6 +391,57 @@ pub fn build(
     for n in pyv::items(pyv::get(rootsec, "nix")?, "root.nix")? {
         set.extend(store.closure(&py::str_of(&n))?);
     }
+    let cpio = bdir.join(format!("{out}-arm64.cpio.gz"));
+    let disk = bdir.join(format!("{out}-arm64-disk.img"));
+    // Milestone 409: with client.partition the root's archive and the data disk are a function
+    // of the key below; a build with the last build's key writes only the client's archive
+    let client = crate::client::enabled(&m);
+    if client && root_on_disk(&m) {
+        return Err(Fail::Manifest(
+            "client.partition: an arm64 image whose root is on its disk (guest.root: disk, or \
+             browser:) cannot have the client's files apart yet; leave client: out, or keep the \
+             root in memory (guest.root: memory)"
+                .into(),
+        ));
+    }
+    let key = if client {
+        let lister = ctx.inputs.busybox.or(LISTER);
+        let tc = ctx.inputs.tc_arm64.or(TC_ARM64);
+        let mut tools: Vec<&str> = vec![&busybox, &mke2fs, &faketime, &lister, &tc];
+        for t in [&world, &read, &sql, &drive, &fcbin, &seedrng] {
+            tools.extend(t.as_deref());
+        }
+        let joined: Vec<&str> = set.iter().map(String::as_str).collect();
+        let k = crate::client::system_key(
+            ctx,
+            p,
+            manifest_path,
+            "arm64",
+            out,
+            bdir,
+            &joined.join("\n"),
+            &tools,
+        )?;
+        if !p.full {
+            if let Some(last) = crate::client::last(bdir, out, "arm64", &k, &cpio) {
+                if quick(p, manifest_path, out, bdir, &cpio, &disk, &last, io)? {
+                    return Ok(());
+                }
+                outln(
+                    io,
+                    "hydo-build: the last image is not the one its record names: building every part",
+                );
+            }
+        }
+        Some(k)
+    } else {
+        None
+    };
+    crate::client::remove_record(bdir, out, "arm64");
+    if r.is_dir() {
+        fsx::force_remove(&r)?;
+    }
+    std::fs::create_dir_all(r.join("nix/store")).map_err(|e| io_fail("cannot create", &r, e))?;
     for sp in &set {
         run_ok(
             Command::new("cp")
@@ -524,7 +571,12 @@ pub fn build(
     };
     x86::write_compiled(ctx, p, manifest_path, &r, &tools, "arm64")?;
     let (agent_bin, agent_sha) = crate::agent::binary(ctx, bdir, true, io)?;
-    crate::stage::compose_stage(&m, &r)?;
+    let cdir = bdir.join(format!("{out}-arm64-client-tree"));
+    if client {
+        crate::client::stage_tree(&m, manifest_path, Some(&r), &cdir, "arm64")?;
+    } else {
+        crate::stage::compose_stage(&m, &r)?;
+    }
     let (oci_meta, _) = crate::oci::stage_with(
         &mut p.oci,
         &r,
@@ -581,17 +633,16 @@ pub fn build(
         true,
     )?;
     image::zero_times(&data, true)?;
-    let disk = bdir.join(format!("{out}-arm64-disk.img"));
     // root.fix_pyc (Milestone 202): Python's bytecode caches point at the fixed time below; on
     // unless the manifest says false (fingerprint epoch 2, Milestone 204)
     if pyv::get(rootsec, "fix_pyc")? != Some(&serde_json::Value::Bool(false)) {
         crate::pyc::fix_tree(&r, fsx::FIXED_MTIME)?;
     }
     fsx::fix_mtimes(&r)?;
-    let cpio = bdir.join(format!("{out}-arm64.cpio.gz"));
     let meta = (!oci_meta.is_empty()).then(|| crate::oci::cpio_meta(&oci_meta));
     // guest.root: disk (Milestone 284): the root is a read-only ext4 file system in p1, and the
     // initramfs only mounts it; else p1 is a 1 MiB placeholder and the root is the initramfs
+    let mut kept = None;
     let rootfs = if root_on_disk(&m) {
         Some(disk_root(
             ctx,
@@ -658,6 +709,14 @@ pub fn build(
                 true,
                 links(),
             )?;
+            if client {
+                let a = crate::client::client_archive(
+                    &cdir,
+                    &bdir.join(format!("{out}-arm64-client")),
+                    links(),
+                )?;
+                kept = Some(crate::client::append_arm64(&cpio, &a)?);
+            }
             // Milestone 338: the staged root itself against the guest's RAM, also without image
             // services (root.files, root.nix), unless the estimate before the build warned
             if !p.fit_warned {
@@ -689,11 +748,15 @@ pub fn build(
             );
         }
     }
-    image::print_shas(io, &[&cpio, &disk])?;
+    let shas = image::print_shas(io, &[&cpio, &disk])?;
     let (kfile, ksha) = (record.kernel.file.clone(), record.kernel.sha256.clone());
-    crate::record::write_sidecar(&cpio, Some(&disk), record, manifest_path, &p.oci, io)?;
+    crate::record::write_sidecar(&cpio, Some(&disk), record, manifest_path, &p.oci, &shas, io)?;
     crate::contracts::write_plan(&m, manifest_path, &cpio, io)?;
     crate::stage::write_regressions(&cpio, &p.regressions, io)?;
+    if let (Some(k), Some(mut kept)) = (&key, kept) {
+        kept.shas = shas[1..].to_vec();
+        crate::client::write_record(bdir, out, "arm64", k, &kept)?;
+    }
     if containers {
         outln(
             io,
@@ -725,6 +788,52 @@ pub fn build(
         );
     }
     Ok(())
+}
+
+/// Milestone 409: the arm64 build of an image whose inputs other than the client's files are the
+/// last build's (`last`): the root's archive of the last image and a new client archive after
+/// it; the data disk is the last build's. Ok(false) when the last image is not the one its
+/// record names.
+#[allow(clippy::too_many_arguments)]
+fn quick(
+    p: &Prepared,
+    manifest_path: &str,
+    out: &str,
+    bdir: &Path,
+    cpio: &Path,
+    disk: &Path,
+    last: &crate::client::Last,
+    io: &mut Io,
+) -> Result<bool, Fail> {
+    let m = &p.data;
+    let cdir = bdir.join(format!("{out}-arm64-client-tree"));
+    crate::client::stage_tree(m, manifest_path, None, &cdir, "arm64")?;
+    let a =
+        crate::client::client_archive(&cdir, &bdir.join(format!("{out}-arm64-client")), links())?;
+    let Some(csha) = crate::client::replace_arm64(cpio, last, &a)? else {
+        return Ok(false);
+    };
+    crate::client::reuse_line(io, cpio, "the root's archive and the data disk are");
+    outln(
+        io,
+        &format!(
+            "hydo-build: {} (the root's archive of {} bytes kept, the client's archive {} bytes) + {} (kept)",
+            cpio.display(),
+            last.prefix,
+            a.len(),
+            disk.display()
+        ),
+    );
+    let mut shas = vec![(fsx::basename_str(cpio), csha)];
+    shas.extend(last.shas.iter().cloned());
+    for (n, h) in &shas {
+        outln(io, &format!("  sha256({n})={h}"));
+    }
+    let record = crate::record::record_of(m, "arm64", needs_netns_kernel(m));
+    crate::record::write_sidecar(cpio, Some(disk), record, manifest_path, &p.oci, &shas, io)?;
+    crate::contracts::write_plan(m, manifest_path, cpio, io)?;
+    crate::stage::write_regressions(cpio, &p.regressions, io)?;
+    Ok(true)
 }
 
 #[cfg(test)]

@@ -657,6 +657,11 @@ pub struct Project {
     /// The read-write data disk, mounted on /data: the fault target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<Data>,
+    /// The test client on a small partition of its own (Milestone 409): the hydo/ folder's
+    /// files, the test composer's plan and client.files. A build that changes only these files
+    /// keeps the root and data partitions and writes the new client partition in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<Client>,
     /// Exported to every command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<IndexMap<String, Scalar>>,
@@ -915,6 +920,25 @@ pub struct Root {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = true))]
     pub fix_pyc: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Scalar>,
+}
+
+/// `client:` (Milestone 409): the files of the test client on their own partition, mounted
+/// read-only on /hydo.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, expecting = "a mapping")]
+pub struct Client {
+    /// true: the hydo/ folder's files, the test composer's plan and client.files go on a
+    /// partition of their own, mounted read-only on /hydo. Off by default (it changes the
+    /// image's bytes and the timing of its runs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = false))]
+    pub partition: Option<bool>,
+    /// The client's programs and files, as root.files: each one on the client partition, and
+    /// a symbolic link at its dst in the root (a dst under /hydo/ is the file itself).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<RootFile>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<Scalar>,
 }

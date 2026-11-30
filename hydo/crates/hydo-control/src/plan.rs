@@ -44,6 +44,10 @@ pub struct Layout {
     /// when the data disk cannot be mounted (an image fact like the tools; [`crate::busybox`],
     /// M131). The default is musl 1.2.x's; `agent::plan_of_image` reads the image's busybox.
     pub strerror: crate::busybox::Strerror,
+    /// The client partition (`client.partition: true`, Milestone 409): its device, mounted
+    /// read-only on `/hydo` at every boot before the data disk ("" = none; an image fact, from
+    /// the image's `/etc/hydo/client`).
+    pub client_dev: String,
 }
 
 /// hydo-build's `--print-shell` placeholders for the pinned tools (`print_shell_tools`).
@@ -66,6 +70,7 @@ impl Default for Layout {
             ip: String::new(),
             iptables: String::new(),
             strerror: crate::busybox::Strerror::default(),
+            client_dev: String::new(),
         }
     }
 }
