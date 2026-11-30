@@ -92,7 +92,13 @@ client reads the executions and the effects with `psql` in the PostgreSQL image.
 
 ## Without faults, and the regressions
 
-FIRSTRUN
+`disk=none | run` passed twice with one fingerprint on the final build (`fp=8c0d53c7e00e9baf`),
+and twice on the build of the first client (`fp=b317e58be21ae6f4`). 81 calls ran and were judged
+in each.
+
+| regression | finding | verdict | fingerprint on the final build |
+|---|---|---|---|
+| `executions-left-running-after-a-database-restart.schedule` | 1 | VIOLATION `[settled]` | `10774881f8aeb5bb`, twice |
 
 ## What was found
 
@@ -102,7 +108,8 @@ FIRSTRUN
 step 11. Two asynchronous calls, `q17z` and `q18z` with a wait of 2 s, were answered "Workflow was
 started" just before. 300 s after the heal their executions are still `running`: the run ended
 `VIOLATION [settled] ... 2 executions have not ended (id status waitTill cid): 19 running - q17z;
-21 running - q18z` twice with `fp=13e296e16e8ac47d`, and `calls.acked-outcome` named both calls
+21 running - q18z` twice with `fp=13e296e16e8ac47d` (twice `fp=10774881f8aeb5bb` on the final
+build), and `calls.acked-outcome` named both calls
 as acknowledged without an effect. A restart of 3 steps (`K=postgres@10+3`) gave the same, twice
 `fp=88d8cc7bde011c23`. The rows at the end, read with `hydo inspect`: status `running`, no
 `waitTill`, no `stoppedAt`. The execution of `q16z`, whose wait of 75 s had been saved just before
@@ -132,16 +139,17 @@ The cause, in n8n 2.49.9 and on `master` at `e84914bc0a`:
   `findUnfinishedIds`). A running n8n has no sweep for them, and the wait tracker looks only for
   status `waiting`.
 
-Found blind too: seeds 4 and 9 of the first exploration, with a kill and a power loss of
-PostgreSQL.
+Found blind too: seeds 4, 9, 16 and 18 of the first exploration, each with a kill or a power loss
+of PostgreSQL.
 
 ### Not bugs
 
 - **A Wait after a clock step back.** n8n stores a wait's end as a wall-clock time, so a step back
-  of 300 s delays a Wait of 75 s by 300 s, and a step back of 30 days by 30 days. Seeds 3, 5, 7 and
-  13 of the first exploration stepped the clock back by an hour to 30 days, and the first client
-  judged the parked executions lost. The client now leaves an execution that still waits
-  undecided, and `eventually_settled` judges a wait more than 90 s past its time.
+  of 300 s delays a Wait of 75 s by 300 s, and a step back of 30 days by 30 days
+  (`disk=none | run T=12:-300`). Seeds 3, 5, 7, 13 and 15 of the first exploration stepped the
+  clock back by an hour to 30 days, and the first client judged the parked executions lost. The
+  client now leaves an execution that still waits undecided, and `eventually_settled` judges a
+  wait more than 90 s past its time.
 
 ## The duplicate searches
 
@@ -154,3 +162,54 @@ PostgreSQL.
 change), #38399 (open: an execution stays running after a response, the "Do not save" setting),
 #37040 and #21262 (zombie executions with "Do not save"), #38551, #36886, #28541 and #28664
 (other causes of executions that stay running or waits that do not resume).
+
+## The explorations
+
+All with `--strategy process --storage-faults --no-shrink`, one worker, on hvx.
+
+| seeds | build | failures | judged |
+|---|---|---|---|
+| 1-20 | the first client | 9 | 4 finding 1 (a kill or a power loss of PostgreSQL), 5 the first client's judgement of waits after a clock step back |
+E2ROW
+
+The directed runs: a kill of n8n (`K=n8n@10+3`), a pause of n8n or of PostgreSQL for 8 steps, a
+power cut (`disk=cut | run C=20`) and a step back of 300 s. All passed but the step back (see "Not
+bugs"). The kills and the power loss of PostgreSQL (`K=postgres@10+1`, `@10+3`, `@25+1`,
+`L=postgres@10+3:strict`) all gave finding 1.
+
+## What hydo lacked
+
+- **zstd layers.** `n8nio/n8n:2.49.9` has five zstd-compressed layers, and hydo-build 0.9.0
+  stops: "layer ... is zstd-compressed; this build cannot decompress zstd". `hydo/unzstd-layers.sh`
+  rewrites the `docker save` archive with those layers uncompressed (their content and the
+  image's `diff_ids` stay the same), and `hydo/fetch-images.sh` runs it after the fetch. It handles
+  the x86_64 archive only.
+- **The image's root on hvx's disk.** n8n's image unpacks to 1,278 MiB, and hvx maps a disk of at
+  most 4,096 MiB for the root, the data disk and the services' own file systems together. The data
+  disk had to shrink to 512 MiB and PostgreSQL's file system to 384 MiB.
+
+## Time
+
+About four hours: one and a half for the setup to a clean run (the zstd layers, `PGDATA`, the
+writable root, and the read-back's wait for parked executions), two for the directed runs and
+the explorations, half an hour for the write-up. A run took 20 to 60 s of engine time; the
+build of the image took about 12 minutes, and an exploration of 20 seeds about 30 minutes on one
+worker.
+
+## Summary (moved from AGENTS.md)
+
+**n8n with PostgreSQL (M408, tentative number).** n8n 2.49.9 runs with PostgreSQL 16.16 from the
+official images in one hvx guest of 3,072 MiB, in `hydo/onboard/examples/n8n` (RESULTS.md),
+imported with `hydo compose`. A start script imports two webhook workflows and a Postgres
+credential once and publishes them. One workflow answers when its insert ran, the other answers at
+once and waits 2, 20 or 75 s before its insert. A Go client calls them, and a messages check with
+`acked_outcome` judges each call by its effect or by a failed execution. Other checks: no call
+takes effect twice, every execution ends, and n8n answers after the heal. One candidate, not
+posted:
+
+- New: a restart of PostgreSQL of about a second leaves acknowledged executions `running` for
+  good. Their save as waiting fails, n8n tries it twice and drops the run, and only a restart of
+  n8n closes them (`disk=none | run K=postgres@10+1`).
+
+Every call held under kills and pauses of n8n, pauses of PostgreSQL, network faults and power cuts.
+Open item 208 has what is left.
