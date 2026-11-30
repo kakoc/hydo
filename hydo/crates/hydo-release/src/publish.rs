@@ -58,6 +58,7 @@ pub const GUEST_PROGRAMS: &[&str] = &[
     "hydo-read",
     "hydo-grpc",
     "hydo-sql",
+    "hydo-drive",
 ];
 
 /// Published crates whose version is their own, not hydo's, with the reason.

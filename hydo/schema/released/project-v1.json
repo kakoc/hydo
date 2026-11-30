@@ -1632,6 +1632,28 @@
           ],
           "default": "depends_on"
         },
+        "remove": {
+          "description": "The system's own command that removes one member from the cluster, as an operator does\n(Milestone 401): `J=<group member>@<at>` runs it in the guest before step at, with the\nmember's service name in `$HYDO_MEMBER` (and `$HYDO_MEMBER_ADDR`, `$HYDO_GROUP`). It may\nrun while the member is down. `hydo explore --cluster-faults` draws such removals.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "add": {
+          "description": "The system's own command that adds a removed member again (Milestone 401):\n`J=<member>@<at>+<back>` runs it before step at+back, with the same variables as\n`remove:`. Without it a removed member comes back only as the system brings it back.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "description": {
           "anyOf": [
             {
@@ -2875,7 +2897,8 @@
         "freeze",
         "protocol",
         "corrupt",
-        "powerloss"
+        "powerloss",
+        "term"
       ]
     },
     "FreezeMatch": {
@@ -4026,6 +4049,28 @@
               "type": "null"
             }
           ]
+        },
+        "film": {
+          "description": "Milestone 399: small (the default) keeps the filmstrip's small frames only; full also keeps\na frame of 1920 by 1080 pixels after every action and every setup step, with the box and\nthe click point of the element it acted on and the page's scroll position, for `hydo\nreport --video`. The frames cost the walk guest time, so its timing differs from the walk\nwithout them.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "small"
+        },
+        "show": {
+          "description": "Milestone 399: the pages that a pass in the recovery boot of a failed run opens after the\nchecks, signed in with `sign_in`, each saved as a full-size frame with the boxes of the\nwatched error elements and of the texts it names; only with `film: full`. Without an entry\nthat fits, the pass opens the paths that the failing check's output names, else `start`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/BrowserShow"
+          }
         }
       },
       "additionalProperties": false,
@@ -4317,6 +4362,45 @@
       "required": [
         "setup"
       ]
+    },
+    "BrowserShow": {
+      "description": "One entry of `browser.explore.show` (Milestone 399).",
+      "type": "object",
+      "properties": {
+        "page": {
+          "description": "A path of the app, such as /hydo/demo. An entry without a page names texts that every\nframe after a restart boxes, in the read-back check and in the pass.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "when": {
+          "description": "A regular expression over the id of the failing check; the entry is opened only when it\nmatches (default: for any failing check).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "Texts whose elements the frame boxes, such as an error message that proves the failure.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Text"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "BrowserWatch": {
       "description": "What hydo watches in the pages of `browser:` (Milestone 253). An empty list turns its\ninvariant off.",

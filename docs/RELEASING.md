@@ -34,7 +34,7 @@ docs/PUBLISHING.md lists every place hydo is published.
    copied `project-v1` and `results-v1`; 0.4.0 copied `ci-v1`, `image-v1`, `project-v1` and
    `results-v1`; 0.4.1 copied `project-v1`; 0.5.0 and 0.6.0 copied `project-v1` and `results-v1`;
    0.7.0 copied `results-v1`; 0.8.0 copied `image-v1`, `project-v1` and `results-v1`; 0.9.0
-   copied `project-v1` and `results-v1`.
+   and 0.10.0 copied `project-v1` and `results-v1`.
 2. On the final commit: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
    and `cargo test --locked --release --workspace` pass: the full test tier, every test of the
    workspace and not only the per-push tier's (docs/CI.md "Test tiers"); the `ci-full` workflow
@@ -99,7 +99,8 @@ filled once from the machine with the Nix store paths).
   low-priority work pauses while it exists) and remove it when done. Check `free -m`. Build in
   an own tree made from an archive of the commit's tracked files, with `hydo/COMMIT` holding the
   full commit hash, from clean Rust targets (`target/`, `hydo/crates/hydo-agent/target/`,
-  `hydo/crates/hydo-read/target/` and, since 0.3.0, `hydo/crates/hydo-sql/target/` removed):
+  `hydo/crates/hydo-read/target/`, since 0.3.0 `hydo/crates/hydo-sql/target/` and, since 0.10.0,
+  `hydo/crates/hydo-drive/target/` removed):
   `HYDO_ASSETS_FROM=<assets> HYDO_SOURCES_FROM=<cache> sh hydo/dist/linux/build-release.sh <out>`,
   with `~/hydo-rust/env.sh` sourced. Twice, into two output directories. The assets directory
   must hold every file of `assets.sha256` and nothing else: since 0.2.0 that includes the KVM

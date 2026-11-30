@@ -2236,6 +2236,13 @@
             "null"
           ]
         },
+        "unrun_seeds": {
+          "description": "`hydo explore --merge`: the seeds of the parts that could not run (added in Milestone\n405; each part's reason is its `shards` entry's `could_not_run`), written `lo-hi,lo-hi`.\nThey count as not run, not as failures.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "paths": {
           "description": "Which error-handling places of the image's programs ran in the first runs (added in\nMilestone 306, docs/design/error-paths.md); absent for an image without them.",
           "anyOf": [
@@ -2574,6 +2581,15 @@
             "null"
           ],
           "format": "double"
+        },
+        "known": {
+          "description": "The failures that are known findings (added in Milestone 400, `hydo explore\n--known-findings`): counted in `failures`, never re-run or shrunk. Absent: none.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
         }
       },
       "required": [
@@ -3006,12 +3022,41 @@
             "string",
             "null"
           ]
+        },
+        "known": {
+          "description": "The known finding this failure is (added in Milestone 400): its finding key is in the\nfile of `hydo explore --known-findings`, so the explorer neither re-ran nor shrank it,\nand its shrink state is `known`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnownFinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "signature",
         "reproduced",
         "run"
+      ]
+    },
+    "KnownFinding": {
+      "description": "A failure's entry of the known findings (`hydo/known-findings.yaml`, added in Milestone 400).",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The finding key, `f1:<kind>:<10 hex>`.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why it is expected, as the file says.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "reason"
       ]
     },
     "Shrink": {
@@ -3506,6 +3551,13 @@
         },
         "dir": {
           "description": "The part's directory, as the merge was given it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "could_not_run": {
+          "description": "Why the part could not run (added in Milestone 405): its engine never ran a schedule, so\nevery first run ended `ERROR worker` (a boot that ended in `SPIN` before S1). Its runs are\nleft out of the merged exploration, and its seeds are in `unrun_seeds`.",
           "type": [
             "string",
             "null"
