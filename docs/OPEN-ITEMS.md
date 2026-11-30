@@ -2301,10 +2301,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       (2026-11-30). It was replayed twice from a clean clone of `efb1bb64` with 0.9.0. The older
       #5268 (a panic on the same file state in 1.19) has no reproduction. Findings
       2 and 3 are clock effects of the documented behaviour, not posted.
-    - Finding 3 ran with a whole-guest clock step of 60 s, because the gap between the delete
-      and the re-insert of `parallel_driver_seq` is 35 s. Two nodes with their own clocks a few
-      milliseconds apart (`clock: own`) and a delete and a re-insert milliseconds apart were not
-      tried.
+    - Finding 3 first ran with a whole-guest clock step of 60 s. Its follow-up uses
+      `skew/hydo.yaml` and `seq=replace`. There the re-insert is lost with two nodes' clocks 20
+      ms apart and one cut link. A skew of 10 ms passes. It is not posted.
+    - Not tried for finding 3: a slow replica instead of a cut link, and the KVM engine.
     - A restarted node's readiness check holds the run while a partition is still in place. The
       schedule ends that partition at a later step, so a node that waits to join before it
       serves never becomes ready (seed 32 of the second exploration). The example's readiness check takes

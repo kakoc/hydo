@@ -29,7 +29,9 @@ in one guest of hvx on the bare-metal machine, and looks for bugs that nobody re
      default) orders writes by the coordinating node's wall clock. A re-insert at QUORUM while a
      replica is down, after a clock step back of 60 s, is answered 200 and then deleted by
      asynchronous replication on every replica. The same re-insert stays when every replica
-     received it.
+     received it. Without any clock step, two nodes' clocks 20 ms apart lose a re-insert sent 9
+     ms after its delete through the other node, with one link cut
+     (`skew/regressions/reinsert-removed-with-clocks-20ms-apart.schedule`).
 - **What held?** Without clock steps and without power losses within seconds of a new shard,
   every acknowledged write ended as acknowledged. That covers inserts, batch inserts, replaces,
   merges, deletes and re-inserts at QUORUM or ALL. The three replicas of every object agreed
@@ -200,7 +202,8 @@ failure inside the window; none was tried.
 
 The deletion strategy `TimeBasedResolution` (the default) resolves a deletion conflict by the
 times of the writes, and the times are the coordinating node's wall clock
-(`usecases/objects/add.go:129-130`, `usecases/objects/delete.go:71`). A replica that holds a
+(`usecases/objects/add.go:128-130`, `usecases/objects/delete.go:74`, and
+`usecases/objects/manager.go:219-221`, `time.Now()`). A replica that holds a
 delete's tombstone answers a propagated object with a conflict when its deletion is later
 (`adapters/repos/db/replication.go:857-890`), and the propagating node then deletes its own copy
 (`adapters/repos/db/shard_async_replication.go:2082-2090`). The direct write path does not
@@ -228,6 +231,51 @@ object and inserts it again through two nodes. When the second node's clock is b
 by more than the gap between the two requests, it meets this. For such a client the gap is
 milliseconds, and so is the skew it needs. The harm lasts:
 the acknowledged object is gone on every replica.
+
+#### Two nodes' clocks a few milliseconds apart
+
+The first runs of finding 3 step the clock of the whole guest by 60 s. A follow-up of Milestone
+403 ran the same promise with the clocks of two nodes a few milliseconds apart, and with a delete
+and a re-insert 9 ms apart. The manifest is `skew/hydo.yaml`: `hydo/hydo.yaml` with `clock: own` on the
+three nodes and the name `weaviate-skew`, so that `hydo/hydo.yaml`'s image stays. Each node then
+has a wall clock of its own (`docs/design/service-clocks.md`). The token `T=w2@1:<change>` moves
+w2's clock alone before step 1. w1, w3, the client and the checks keep the guest's clock.
+
+The build parameter `seq=replace` makes `parallel_driver_seq` a client that replaces an object
+by deleting it and inserting it again with the same UUID, through two nodes:
+
+1. It inserts k9001 at ALL through w1 in a round before 10.
+2. In its first round from 12 on, it deletes k9001 at ALL through w2.
+3. As soon as w2 answers, it inserts k9001 again at QUORUM through w1.
+
+The schedule cuts the link between w1 and w3 from step 11 to step 20
+(`N=w1-w3@11-20:loss,100%`). w2 reaches both nodes, so w3 gets the delete through w2 but not
+the new insert through w1. Weaviate answered 204 to the delete and 200 to the insert in every
+run. The delete took 8 to 11 ms and the insert 8 to 9 ms. The new object's `lastUpdateTimeUnix`
+(w1's clock) was 12 to 13 ms after the client sent the delete. So the re-insert is lost when
+w2's clock is more than about 12 ms ahead of w1's:
+
+| w2's clock ahead of w1's (`T=w2@1:...`) | result | fingerprint |
+|---|---|---|
+| none (the contrast) | passed, the re-insert stays | `e7c86f7a2ca34557`, four times |
+| 1 ms | passed | `a4d3ae0bc944f9ce` |
+| 10 ms | passed | `22356057b38c5e54`, twice |
+| 20 ms | VIOLATION `[writes.acked-outcome]`: `r.k9001.3.w35 was acknowledged and ended succeeded, but its effect is not there` | `084c637c7e80359f`, three times |
+| 30 ms | VIOLATION, the same | `46c4ec5f547c9ab3` |
+| 50 ms | VIOLATION, the same | `9f7c0d0276ec558e`, twice |
+| 200 ms | VIOLATION, the same | `2fc045c6b4ac5c0d` |
+| 1 s | VIOLATION, the same | `d4b7bffea682ca42` |
+
+The runs used hvx on the bare-metal machine, the released hydo 0.9.0, the build `seq=replace
+creates=no`, and hydo-clock built from this tree (`de24fd93…`, Milestone 372's bytes). The saved
+schedule is `skew/regressions/reinsert-removed-with-clocks-20ms-apart.schedule`. The final image
+(`42468c9d…`) gave the same fingerprints as the first: 20 ms twice, the contrast twice, and 10 ms
+once.
+
+The skew that loses the re-insert is the time between the two requests, here the delete's round
+trip. Clocks that NTP keeps in sync differ by tens of milliseconds in many virtual machines and
+across sites. The cut link stands for any replica that gets the delete and misses the new
+insert, which an answer at QUORUM allows.
 
 ### Not bugs
 
@@ -263,7 +311,13 @@ the acknowledged object is gone on every replica.
 - Finding 3: "TimeBasedResolution clock", "clock skew", "deleted object comes back",
   "resurrect", "NTP", "recreated object deleted", "reinsert after delete", "async replication
   deletes object": nothing. Related: #6068, #6872 (read repair after deletions), #11692 (clock
-  skew in the runtime reindex).
+  skew in the runtime reindex). For the follow-up also "clock", "wall clock", "time skew",
+  "tombstone", "recreate", "reinsert", "deletion wins", and the pull requests
+  "TimeBasedResolution", "skipIfLocalNewer": nothing names clocks that differ between nodes.
+  Related, not the same: PR #12028 (merged, a repair that deletes a write newer than its
+  snapshot) and PR #12361 (open, read repair in which an older tombstone deletes a newer object,
+  by the order of the replies). Both compare the times as given; neither asks whose clock made
+  them.
 
 ## The explorations
 
@@ -312,7 +366,9 @@ the heal. Three candidates; the first is posted as weaviate/weaviate#14107:
   before the step, for the step's length (`disk=none | run P=w3@5+5 T=12:-300`).
 - A clock effect: an acknowledged re-insert of a deleted object at QUORUM, with a replica down,
   is deleted later when its time is earlier than the delete's (`disk=none | run T=14:-60
-  P=w3@16+4`).
+  P=w3@16+4`). With the nodes' own clocks (`skew/hydo.yaml`), w2's clock 20 ms ahead of w1's is
+  enough for a delete through w2 and a re-insert through w1 9 ms apart (`disk=none | run
+  T=w2@1:20ms N=w1-w3@11-20:loss,100%`).
 
 Every acknowledged write held under kills, pauses, partitions, one node's power loss and replica
 moves without clock steps. Open item 206 has what is left.

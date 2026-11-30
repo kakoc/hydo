@@ -1460,3 +1460,7 @@ build machine, before 2026-10-13.
   old way's minimal schedules with 4 shrinks instead of 7, 3 instead of 10, and 12 instead of 16.
   Redpanda's failures had their minimal schedules after 53 minutes instead of 2 hours 40, and the
   run took 2 hours 18 minutes. Nothing recorded moved
+- M403's follow-up, Weaviate's finding 3 with the nodes' own clocks. A client deletes an object
+  through one node and inserts it again 9 ms later through another, with one link cut. The
+  acknowledged re-insert is lost when the deleting node's clock is 20 ms ahead, and stays with
+  10 ms. Not posted. The example's image changes, and its recorded values were not re-recorded

@@ -29169,3 +29169,42 @@ targets of hydo-explore and hydo (but the golden above), hydo-results' tests, hy
 ci/vale.sh` passed on this Mac with the last commit.
 
 **What is left.** Open item 208.
+
+## Milestone 403, a follow-up: Weaviate's re-insert lost with two nodes' clocks milliseconds apart
+
+Status: done on 2026-11-30, on hvx on the bare-metal machine, with the released hydo 0.9.0.
+
+Finding 3 of the example `weaviate` first needed a step of the whole guest's clock by 60 s.
+This follow-up gives the nodes their own clocks (`clock: own`) and makes the delete and the
+re-insert 9 ms apart.
+
+**The example.** `skew/hydo.yaml` is `hydo/hydo.yaml` with `clock: own` on the three nodes and
+the name `weaviate-skew`. Its `workload/` and `checks/` are links to `hydo/`'s, as in the Typesense
+example. The client's build parameter `seq=replace` makes `parallel_driver_seq` insert k9001 at
+ALL through w1, then delete it at ALL through w2 and insert it again at QUORUM through w1 as soon
+as w2 answers. With `seq=yes` the client sends the same requests as before. Its console lines now
+name the node and keep up to 1,500 characters of each answer.
+
+**The runs.** `disk=none | run T=w2@1:<skew> N=w1-w3@11-20:loss,100%` on the build `seq=replace
+creates=no`. The cut link between w1 and w3 leaves w3 with the delete and without the new insert.
+Weaviate answered 204 and 200. The new object's time was 12 to 13 ms after the delete was sent:
+
+- none (the contrast): passed, the re-insert stays, `e7c86f7a2ca34557`, four times.
+- 1 ms: passed, `a4d3ae0bc944f9ce`.
+- 10 ms: passed, `22356057b38c5e54`, twice.
+- 20 ms: VIOLATION `[writes.acked-outcome]`, `084c637c7e80359f`, three times.
+- 30 ms: VIOLATION, the same, `46c4ec5f547c9ab3`.
+- 50 ms: VIOLATION, the same, `9f7c0d0276ec558e`, twice.
+- 200 ms: VIOLATION, the same, `2fc045c6b4ac5c0d`.
+- 1 s: VIOLATION, the same, `d4b7bffea682ca42`.
+
+The final image (`42468c9d…`) gave the same fingerprints as the first image of the manifest.
+
+The cause is finding 3's: the delete's time and the object's time are each coordinator's
+`time.Now()` (`usecases/objects/manager.go:219-221`, `add.go:128-130`, `delete.go:74`), and
+asynchronous replication keeps the later one (`adapters/repos/db/replication.go:857-890`,
+`shard_async_replication.go:2082-2090`), at `v1.41.0` and on `main` at `5b23976`.
+
+**What moves.** The client `wvc` changed (`622c1a5c…` for amd64), so the image of every build
+of `hydo/hydo.yaml` changes, and with it the example's recorded fingerprints and the corpus
+goldens. They were not re-recorded (open item 105). Not posted; open item 206 has what is left.
