@@ -85,6 +85,13 @@ each bug happen yourself.
   loses power while another one is paused ([#18515](https://github.com/rabbitmq/rabbitmq-server/issues/18515)). After the
   clock is set back, a stream has no server to write to for that long
   ([#18516](https://github.com/rabbitmq/rabbitmq-server/issues/18516)).
+- **[CockroachDB](hydo/onboard/examples/cockroachdb/)**: when one server's clock runs one second ahead, all three
+  servers stop, not only that one ([#176268](https://github.com/cockroachdb/cockroach/issues/176268)).
+- **[Weaviate](hydo/onboard/examples/weaviate/)**: a server that loses power right after a new shard is made can never
+  read that shard again ([#14107](https://github.com/weaviate/weaviate/issues/14107)).
+- **[Gitea](hydo/onboard/examples/gitea/)**: a power cut in the first 30 seconds after a repository is made breaks it
+  for good ([#40575](https://github.com/go-gitea/gitea/issues/40575)). After the clock is set back, a stopwatch records
+  negative time ([#40576](https://github.com/go-gitea/gitea/issues/40576)).
 - **[Microsoft Garnet](hydo/onboard/examples/garnet/)**: when data moves to another server and that server's backup
   takes over right after, part of the data has no server that answers for it, for good
   ([#2440](https://github.com/microsoft/garnet/issues/2440)). A backup server stops copying its main server after that one
@@ -92,6 +99,8 @@ each bug happen yourself.
 - **[Redpanda](hydo/onboard/examples/redpanda/)**: a transaction can be saved in one place and dropped in another, and
   a confirmed write can be lost. Redpanda confirmed both and fixed them
   ([#395](https://github.com/redpanda-data/community/issues/395), [#396](https://github.com/redpanda-data/community/issues/396)).
+- **[Apache RocketMQ](hydo/onboard/examples/rocketmq/)**: after the clock is set back, transactions that were already
+  committed are stored again ([#11651](https://github.com/apache/rocketmq/issues/11651)).
 - **[Apache Pulsar](hydo/onboard/examples/pulsar/)**: after a server restart, the unfinished transaction of a client
   that crashed holds back every message after it ([#27749](https://github.com/apache/pulsar/issues/27749)).
 - **[Apache Kvrocks](hydo/onboard/examples/kvrocks/)**: a backup server that has just copied all the data from its main
@@ -123,6 +132,8 @@ each bug happen yourself.
   stays unpaid ([#20022](https://github.com/saleor/saleor/issues/20022), [#20023](https://github.com/saleor/saleor/issues/20023)).
 - **[Blnk](hydo/onboard/examples/blnk/)**: payments can go past their overdraft limit ([#437](https://github.com/blnkfinance/blnk/issues/437)), and
   a batch that must be all or nothing can be half done ([#438](https://github.com/blnkfinance/blnk/issues/438)).
+- **[Vikunja](hydo/onboard/examples/vikunja/)**: a power cut loses tasks that Vikunja had saved
+  ([#4502](https://github.com/go-vikunja/vikunja/issues/4502)).
 - **[Lago](hydo/onboard/examples/lago/)**: one month can be billed twice ([#7164](https://github.com/getlago/lago-api/issues/7164)).
 - **[Hatchet](hydo/onboard/examples/hatchet/)**: after a crash, work that Hatchet had accepted never runs
   ([#5527](https://github.com/hatchet-dev/hatchet/issues/5527)).
