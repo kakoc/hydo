@@ -252,6 +252,7 @@ fn main() {
                 | "versions"
                 | "rules"
                 | "compare-versions"
+                | "shrink"
         )
     ) {
         ctx.take_backend(&mut argv);
@@ -260,9 +261,11 @@ fn main() {
         ctx.choose_machine_engine();
     }
     // repro and inspect of a recorded run follow the engine it recorded (`hydo repro <dir>`,
-    // `hydo inspect <sub> <dir>` and `hydo inspect start <dir>`), unless one was chosen
+    // `hydo inspect <sub> <dir>` and `hydo inspect start <dir>`), unless one was chosen; so does
+    // `hydo shrink <explore dir>`, which runs the exploration's engine (Milestone 402: a KVM
+    // exploration's shrink on a runner without hvx)
     match argv.get(1).map(String::as_str) {
-        Some("repro" | "versions") => {
+        Some("repro" | "versions" | "shrink") => {
             if let Some(d) = argv.get(2).filter(|a| !a.starts_with('-')) {
                 ctx.follow_recorded_backend(std::path::Path::new(d));
             }

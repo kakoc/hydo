@@ -415,15 +415,22 @@ each project of the store it shows:
 
 A plain exploration splits into parts the same way as a CI run. `hydo explore --shard I/N`
 explores the I-th of N contiguous parts of `--seeds`, with the split of section 11. Each part
-re-runs and shrinks its own failures. `hydo explore --merge` then makes one exploration of the
-whole range from the parts' folders, without a VM:
+re-runs its own failures. With `--shrink-later` a part shrinks nothing. `hydo explore --merge`
+then makes one exploration of the whole range from the parts' folders, without a VM, and `hydo
+shrink` shrinks each problem of the merged list once:
 
 ```sh
-hydo explore --seeds 1-40 --shard 1/2 --out part-1
-hydo explore --seeds 1-40 --shard 2/2 --out part-2
+hydo explore --seeds 1-40 --shard 1/2 --shrink-later --out part-1
+hydo explore --seeds 1-40 --shard 2/2 --shrink-later --out part-2
 hydo explore --merge part-1 part-2 --out explore
+hydo shrink explore --all
 hydo report explore
 ```
+
+Without `--shrink-later` each part shrinks its own failures, and a problem that several parts
+found is shrunk in each of them. The section "Shrink a merged exploration once" of `hydo guide
+workflow` says how to shrink the problems on several machines (`--problem N` in copies, then
+`--fold`).
 
 - The merged folder has one `exploration.json`, `events.jsonl` and `report.md`, and the consoles
   of the runs it keeps. `hydo report` and `hydo report --html` read it like any exploration.
@@ -434,6 +441,8 @@ hydo report explore
   worker counts differ.
 - `shards` in `exploration.json` lists each part with its seeds, its counts, its host CPU and
   its wall time. `missing_seeds` names the seeds of a part that did not finish.
+  `unrun_seeds` names the seeds of a part whose engine never ran a schedule; they count as not
+  run, not as failures.
 - The merge refuses parts of two explorations: another image, another engine, another hydo, or
   other options.
 
@@ -442,7 +451,9 @@ or an Intel Xeon, and KVM fingerprints differ between the two vendors (section 6
 compares verdicts and signatures across parts, and fingerprints never.
 
 hydo's own repository runs its examples this way in the workflow `explore.yml`. One job builds
-hydo and the image, up to 20 jobs explore one part each, and one job merges them. The script
+hydo and the image, up to 20 jobs explore one part each with `--shrink-later`, and one job
+merges them. Then one job per problem shrinks it, and one job puts the shrinks into the merged
+folder. The script
 `ci/remote-explore.sh` starts it, waits, and downloads the merged folder:
 
 ```sh

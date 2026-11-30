@@ -396,10 +396,41 @@ What reads an exploration reads one that is not shrunk yet:
 - `hydo save` saves the minimal schedules that exist and names the problems that are not shrunk
   yet.
 - `hydo stats` says that its cost of shrinks counts only the shrinks that ended.
-- `hydo explore --merge` keeps a part's problem that is not shrunk yet with its failing run; shrink
-  it in the part's folder and merge again.
+- `hydo explore --merge` keeps a part's problem that is not shrunk yet with its failing run, and
+  lists it in the merged folder's `unshrunk.json`. `hydo shrink <merged dir>` shrinks it there,
+  once (the next section).
 - `hydo ci run` decides a finding against the base with its minimal schedule when there is one,
   and with the failing run's schedule otherwise. Its comment says that such a schedule is not shrunk.
+
+### Shrink a merged exploration once
+
+When the parts of one exploration (`hydo explore --shard I/N`) each shrink their own failures,
+a problem that three parts found is shrunk three times, and the merge keeps one of the shrinks.
+Explore the parts with `--shrink-later` instead, merge them, and shrink the merged folder:
+
+```sh
+hydo explore --seeds 1-40 --shard 1/2 --shrink-later --out part-1
+hydo explore --seeds 1-40 --shard 2/2 --shrink-later --out part-2
+hydo explore --merge part-1 part-2 --out explore
+hydo shrink explore --all
+```
+
+- The merge lists each problem of the merged list once in `unshrunk.json`, with the number that
+  one exploration of the whole range gives its shrink. So `hydo shrink` shrinks each problem
+  once, with the exploration's image and options.
+- `hydo shrink <dir> --list` prints the numbers of the problems that wait, one per line.
+- To shrink the problems on several machines, copy the merged folder to each one and run
+  `hydo shrink <copy> --problem N` there. Then `hydo shrink <dir> --fold <copy>...` puts their
+  shrinks into the merged folder without a VM. The order of the copies does not matter.
+- On the scripted engine the folder then equals one exploration of the whole range that shrank
+  as it went: the same `exploration.json`, `events.jsonl` and `report.md`.
+- A shrink keeps a candidate by its verdict and signature, not by its fingerprint. So a KVM
+  shrink may run on another CPU vendor than the part that found the failure.
+
+A part whose engine never ran a schedule, for example a boot that ended in `SPIN` before its
+first snapshot on one CPU model, gives only `ERROR worker` runs. The merge counts its seeds as
+not run, not as failures: `unrun_seeds` names them, and the part's entry in `shards` says why
+(`could_not_run`).
 
 ### Shrinks that continue from snapshots
 
