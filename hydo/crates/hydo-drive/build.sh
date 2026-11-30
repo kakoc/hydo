@@ -13,6 +13,8 @@
 # gave other bytes) and remaps the tree and $CARGO_HOME to /hydo and /cargo, and the
 # linker's version line is blanked (rust-lld's differs between the Linux and the Mac toolchain).
 set -euo pipefail
+# the paths below are the default target folders
+unset CARGO_TARGET_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TOP="$(cd "$HERE/../../.." && pwd)"
 WHICH="${1:-all}"
