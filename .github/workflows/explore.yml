@@ -371,7 +371,8 @@ jobs:
           # one shrink job per problem of the merged list (hydo shrink --list), at most 40
           p=
           if [ "$SHRINK" = merged ] && [ -f /mnt/w/merged/unshrunk.json ]; then
-            p=$(/mnt/w/up/bin/hydo shrink /mnt/w/merged --list | head -40 | paste -sd, -)
+            # each a JSON string: a problem's number, or kind-<signature>
+            p=$(/mnt/w/up/bin/hydo shrink /mnt/w/merged --list | head -40 | sed 's/.*/"&"/' | paste -sd, -)
             n=$(/mnt/w/up/bin/hydo shrink /mnt/w/merged --list | wc -l)
             [ "$n" -le 40 ] || echo "::warning::$n problems wait; the shrink jobs take the first 40"
           fi
