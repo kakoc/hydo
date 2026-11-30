@@ -1,0 +1,9 @@
+# A new candidate in Weaviate 1.41.0 (RESULTS.md, finding 1). serial_driver_customer adds the
+# per-customer shard u13 to the collection MT (multi-tenancy on), and w2 loses its power 10 ms
+# after the answer. The new shard's file proplengths was written as proplengths.tmp and renamed
+# without an fsync (adapters/repos/db/inverted/new_prop_length_tracker.go, lockFreeFlush), so it
+# has length 0 after the power loss. At w2's next start the shard does not load ("failed sanity
+# check, empty prop len tracker file .../mt/u13/proplengths has length 0"), for good, while w2
+# reports HEALTHY. eventually_serves: a write at ALL into the shard u13 fails through every node.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run A=wv.customer_added+10:powerloss-w2

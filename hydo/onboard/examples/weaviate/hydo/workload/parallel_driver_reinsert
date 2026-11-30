@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# POST of a deleted object's UUID again
+exec /bin/wvc op reinsert

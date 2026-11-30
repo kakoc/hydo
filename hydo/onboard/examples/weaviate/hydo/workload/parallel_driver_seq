@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# k9000 inserted, later deleted and inserted again with the same UUID (only with the build parameter seq=yes)
+exec /bin/wvc seq

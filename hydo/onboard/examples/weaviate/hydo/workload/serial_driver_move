@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# an operator moves a replica of one of Item's shards to another node (only with the build parameter move=yes)
+exec /bin/wvc move

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# POST of a new object through a node that the seed picks, at QUORUM or ALL
+exec /bin/wvc op insert

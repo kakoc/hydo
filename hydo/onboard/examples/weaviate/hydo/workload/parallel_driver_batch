@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# a batch of 2 or 3 new objects through a node that the seed picks
+exec /bin/wvc op batch

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# an operator creates a new collection C<cmd> with replication factor 3
+exec /bin/wvc collection

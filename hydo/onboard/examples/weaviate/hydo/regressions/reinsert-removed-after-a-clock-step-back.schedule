@@ -1,0 +1,10 @@
+# A clock effect of Weaviate 1.41.0 (RESULTS.md, finding 3). parallel_driver_seq inserts k9000,
+# deletes it at ALL, and inserts it again at QUORUM while w3 is paused; the clock steps back 60 s
+# between the delete and the new insert, so the new insert's time is earlier than the delete's.
+# Weaviate answers 200, and after the heal asynchronous replication deletes the object on every
+# replica (TimeBasedResolution: adapters/repos/db/replication.go and
+# shard_async_replication.go, the deletion is later). writes.acked-outcome: "r.k9000.3.w45 was
+# acknowledged and ended succeeded, but its effect is not there".
+# params: seq=yes creates=no
+# expect: violation
+disk=none | run T=14:-60 P=w3@16+4

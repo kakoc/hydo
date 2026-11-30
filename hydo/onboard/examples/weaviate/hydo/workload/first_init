@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# wait until the three nodes are HEALTHY, and create the collections Item and Probe with replication factor 3
+exec /bin/wvc init
