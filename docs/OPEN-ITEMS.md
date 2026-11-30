@@ -2296,8 +2296,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       their problems.
 206. What the example `weaviate` left (M403, tentative number):
     - Finding 1 (an empty `proplengths` after a power loss) is posted as weaviate/weaviate#14107
-      (2026-11-30), replayed twice from a clean clone of `efb1bb64` with 0.9.0. It is new;
-      #5268 (a panic on the same file state in 1.19) is older and has no reproduction. Findings
+      (2026-11-30). It was replayed twice from a clean clone of `efb1bb64` with 0.9.0. The older
+      #5268 (a panic on the same file state in 1.19) has no reproduction. Findings
       2 and 3 are clock effects of the documented behaviour, not posted.
     - Finding 3 ran with a whole-guest clock step of 60 s, because the gap between the delete
       and the re-insert of `parallel_driver_seq` is 35 s. Two nodes with their own clocks a few
