@@ -727,7 +727,20 @@ impl Net {
                         .unwrap_or_default();
                     let p = match shape {
                         hydo_schedule::Shape::Primary => {
-                            Some(super::targets::primary(fx, ctx, group)?)
+                            match super::targets::primary(fx, ctx, group)? {
+                                Some(p) => Some(p),
+                                None => {
+                                    // Milestone 407: no primary, so no link of it is cut
+                                    log(
+                                        fx,
+                                        format!(
+                                            "{letter}: {t} = none: the group had no primary, \
+                                             so the fault cuts no link"
+                                        ),
+                                    );
+                                    continue;
+                                }
+                            }
                         }
                         _ => None,
                     };

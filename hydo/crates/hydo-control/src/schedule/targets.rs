@@ -16,7 +16,7 @@
 //! and no log line more, so no recorded transcript or fingerprint moves.
 
 use super::netfault::NetTok;
-use super::{bb, die_oracle, env, log, run, run_argv, Ctx, F};
+use super::{bb, die_oracle, env, log, run, run_argv, Ctx, Memo, F};
 use crate::flow::Step;
 use crate::seams::Unsupported;
 use hydo_schedule::{NetTarget, Selector, Target};
@@ -114,7 +114,19 @@ pub(super) fn resolve(fx: &mut F<'_>, ctx: &Ctx, letter: char, t: &Target) -> St
                 .map(|g| g.services.clone())
                 .unwrap_or_default();
             let got = match sel {
-                Selector::Primary => vec![primary(fx, ctx, group)?],
+                Selector::Primary => match primary(fx, ctx, group)? {
+                    Some(p) => vec![p],
+                    None => {
+                        log(
+                            fx,
+                            format!(
+                                "{letter}: {t} = none: the group had no primary, so the fault \
+                                 hits no service and the run goes on to its checks"
+                            ),
+                        );
+                        return Ok(Vec::new());
+                    }
+                },
                 _ => match sel.pick(&members) {
                     Some(v) => v,
                     None => {
@@ -137,10 +149,15 @@ pub(super) fn resolve(fx: &mut F<'_>, ctx: &Ctx, letter: char, t: &Target) -> St
 }
 
 /// The group's current primary: the first line its `primary:` command prints, when it names a
-/// member. The command is asked up to [`PROBE_TRIES`] times, a second of guest time apart; after
-/// that the run ends in an error (a fault aimed at the primary that hit nothing would be a silent
-/// pass).
-pub(super) fn primary(fx: &mut F<'_>, ctx: &Ctx, group: &str) -> Step<String> {
+/// member. The command is asked up to [`PROBE_TRIES`] times, a second of guest time apart.
+///
+/// When a line named no member (a node id or an address instead of the service's name), the
+/// command is wrong, and the run ends in an error at once. When the group had no primary all that
+/// time (no line, or the command failed), Milestone 407 lets the run go on without the fault: the
+/// ERROR is kept ([`super::Host`]'s `no_primary`) and becomes the verdict only when the checks
+/// hold, so that a violation the run shows is not hidden. Before, the run ended at the fault, and
+/// the Garnet, RocketMQ and River onboardings lost the checks of such runs. None: no primary.
+pub(super) fn primary(fx: &mut F<'_>, ctx: &Ctx, group: &str) -> Step<Option<String>> {
     let g = ctx.plan.group(group).cloned().unwrap_or_else(|| {
         // read() and the names check keep unknown groups out
         crate::plan::PlanGroup {
@@ -178,14 +195,24 @@ pub(super) fn primary(fx: &mut F<'_>, ctx: &Ctx, group: &str) -> Step<String> {
             .unwrap_or("")
             .to_string();
         if r.status == 0 && g.services.contains(&first) {
-            return Ok(first);
+            return Ok(Some(first));
         }
         if r.status == 0 && !first.is_empty() && named.is_empty() {
             named = first.clone();
         }
         last = format!("exit status {}, first line {first:?}", r.status);
     }
-    die_oracle(fx, no_primary_words(group, &g.services, &named, &last))
+    let words = no_primary_words(group, &g.services, &named, &last);
+    if !named.is_empty() {
+        return die_oracle(fx, words);
+    }
+    fx.effect(|h, _| {
+        if h.no_primary.is_none() {
+            h.no_primary = Some(words);
+        }
+        Memo::Unit
+    });
+    Ok(None)
 }
 
 /// The ERROR of a group whose `primary:` command named no member in [`PROBE_TRIES`] tries,
@@ -195,9 +222,9 @@ pub fn no_primary_words(group: &str, members: &[String], named: &str, last: &str
     let secs = PROBE_TRIES - 1;
     let why = if named.is_empty() {
         format!(
-            "the group had no primary for {secs} s of guest time, or the command failed. An \
-             election after a kill or a partition of the primary can take longer: make the \
-             command wait for a primary itself, or aim the fault at a later step"
+            "the group had no primary for {secs} s of guest time, or the command failed, so the \
+             fault hit no service, and the run went on without it. An election after a kill or a partition of the primary can take longer: make the command wait \
+             for a primary itself, or aim the fault at a later step"
         )
     } else {
         format!(
