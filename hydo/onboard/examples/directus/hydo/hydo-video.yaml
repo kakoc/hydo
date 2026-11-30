@@ -1,0 +1,251 @@
+# The guided video of finding 1 (RESULTS.md): hydo.yaml with a full frame of every action and
+# the pages after a power cut (Milestone 399, `hydo guide web-apps`, "A guided video of a
+# finding"):
+#
+#   hydo build hydo-video.yaml --out .hydo-video
+#   hydo run --image .hydo-video/explore-ob-directus-video-disk.img "disk=none | run I=1 C=12" --out runs/video
+#   hydo report --video runs/video --captions video-captions.yaml -o directus-stale-cache.mp4
+#
+# Directus 12.7.0 (directus/directus: a data platform with its data studio, on PostgreSQL, with
+# Redis as its data cache) explored by hydo's walk through the data studio. Started with
+# `hydo compose ../docker-compose.yaml`, the deployment of Directus's documentation; RESULTS.md
+# says what was found.
+#
+#   sh fetch-images.sh          # the three images by digest
+#   hydo build hydo.yaml        # x86_64 only (hvx, KVM): it fetches the Playwright image and
+#                               # playwright-core into browser/
+#   hydo run "disk=none | run I=1"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# The one-shot job `seed` makes the data model through Directus's REST API, as an administrator
+# makes it in the data studio: the collections projects and tasks, the role Member with full
+# access to both, and two members (seed/seed.mjs). No Playwright test is written:
+# `browser.explore` signs in as the member ana@example.com and walks through the data studio's
+# content pages. The faults are those of the three services: kills, pauses, network faults,
+# power cuts, clock steps and disk faults.
+format: 1
+name: directus-video
+description: "Directus 12.7.0 with PostgreSQL and its Redis data cache, explored by hydo's own walk through the data studio, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.3"
+
+params:
+  # Redis's save points: the default of the redis image's own configuration. `--set
+  # redis_save=` (empty) turns the snapshot off, as a Redis that only caches is often run
+  redis_save: "3600 1 300 100 60 10000"
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 4096             # the browser beside Node, PostgreSQL and Redis
+  clock_start: 1795996800   # 2026-11-30 00:00 UTC, the day of the import
+  # the recovery boot after a power cut continues the first boot's clock, 60 s later, as a
+  # server's clock does after a restart (MANIFEST.md "Clock after a power cut")
+  clock_after_cut: 60
+
+data:
+  size_mib: 191   # hvx maps at most 4 GiB of root and data disk, and the root holds the browser (root.size_mib). PostgreSQL's data, Redis's snapshot and Directus's uploads live here (the fault target)
+  dirs: [vol/bind-data_database, vol/bind-uploads, vol/bind-extensions, vol/cache-data]
+
+root:
+  # the image services' trees are about 3,550 MiB (the browser 2,480, directus 745, database
+  # 287, cache 39); the default partition of 1.3 times its content would pass hvx's 4 GiB with
+  # the data disk, so the partition is set by hand: 3,904 and 191 MiB with the 1 MiB of the disk's own table make 4,096
+  size_mib: 3904
+  share_images: true   # directus and seed run one image (directus/directus:12.7.0): one unpacked copy, each with its own /tmp and mounts
+  files:
+    - {src: page-rules, dst: /opt/hydo/web/rules}
+    - {src: seed, dst: /opt/hydo/seed}
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 database
+      10.89.0.12 cache
+      10.89.0.13 directus
+
+services:
+  # Compose service database
+  # image postgres:17-alpine = docker.io/library/postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+  #   linux/amd64: sha256:e80acae3f1109e8e4533618b594918936f2858c63afc7204c4773148a673add8
+  #   linux/arm64/v8: sha256:e5f8ac607c7d44a0da3a42712a3e978b75fb1757e9f3e1488cd0cca4dbec76e9
+  # ready: from Compose healthcheck
+  - name: database
+    image: {x86_64: images/postgres-17-alpine-amd64.docker.tar, arm64: images/postgres-17-alpine-arm64-oci}
+    image_ref: "postgres:17-alpine"
+    env:
+      POSTGRES_USER: "directus"
+      POSTGRES_PASSWORD: "directus"
+      POSTGRES_DB: "directus"
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci database pg_isready --host=localhost --username=directus"
+    ready_timeout: 120
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/bind-data_database, dst: /var/lib/postgresql/data}
+  # Compose service cache
+  # image redis:7-alpine = docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+  #   linux/amd64: sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446
+  #   linux/arm64/v8: sha256:52d1ea8a654b10f06af3ecda4e9dbcd035c7868b5c49ee7975de917f81de13db
+  # ready: from Compose healthcheck
+  # The image's VOLUME /data is Redis's working folder, where it keeps its snapshot dump.rdb with
+  # the image's default save points (3600 1, 300 100, 60 10000). Compose gives it an anonymous
+  # volume that a restart of the container keeps; here it is a folder on the data disk.
+  - name: cache
+    image: {x86_64: images/redis-7-alpine-amd64.docker.tar, arm64: images/redis-7-alpine-arm64-oci}
+    image_ref: "redis:7-alpine"
+    cmd: [redis-server, --save, "{{redis_save}}"]
+    port: 6379
+    addr: 10.89.0.12
+    ready: "timeout 5 hydo-oci cache /bin/sh -c 'redis-cli ping | grep -q PONG'"
+    ready_timeout: 120
+    setup: chown 999:1000 /data/vol/cache-data   # the image's user redis
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/cache-data, dst: /data}
+  # Compose service directus
+  # image directus/directus:12.7.0 = docker.io/directus/directus@sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7
+  #   linux/amd64: sha256:5e78f2c097e6f25673d6d25cd41032aaff0a48e983bfd951f2036b9858471c77
+  #   linux/arm64: sha256:d6084221855449c49d6fbff361bec9fb75a7f9d656e59325d0a6135abdd61ac6
+  # ready: from Compose healthcheck
+  - name: directus
+    image: {x86_64: images/directus-directus-12.7.0-amd64.docker.tar, arm64: images/directus-directus-12.7.0-arm64-oci}
+    image_ref: "directus/directus:12.7.0"
+    env:
+      SECRET: "hydo-example-secret-not-for-production"
+      DB_CLIENT: "pg"
+      DB_HOST: "database"
+      DB_PORT: "5432"
+      DB_DATABASE: "directus"
+      DB_USER: "directus"
+      DB_PASSWORD: "directus"
+      CACHE_ENABLED: "true"
+      CACHE_AUTO_PURGE: "true"
+      CACHE_STORE: "redis"
+      REDIS: "redis://cache:6379"
+      ADMIN_EMAIL: "admin@example.com"
+      ADMIN_PASSWORD: "hydo-pass-1"
+      # the address that the guest's browser uses
+      PUBLIC_URL: "http://10.89.0.13:8055"
+      # the guest has no network: no telemetry and no marketplace
+      TELEMETRY: "false"
+      MARKETPLACE_TRUST: "local"
+    port: 8055
+    addr: 10.89.0.13
+    depends_on: [database, cache]
+    # the Compose healthcheck asks http://localhost:8055/server/ping inside the container; the
+    # service's own network namespace has no loopback address here, so the check asks its addr:
+    ready: "timeout 5 wget -q -O /dev/null http://10.89.0.13:8055/server/ping"
+    ready_timeout: 180
+    restart: "always"
+    setup: chown 1000:1000 /data/vol/bind-uploads /data/vol/bind-extensions   # the image's user node
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/bind-uploads, dst: /directus/uploads}
+      - {src: /data/vol/bind-extensions, dst: /directus/extensions}
+      - {src: /opt/hydo/seed, dst: /opt/hydo/seed}
+      # pm2 writes its pid file into /home/node/.pm2 (the root is read-only; `writable: true`
+      # would put a layer of 1,152 MiB on the data disk, past hvx's 4 GiB)
+      - {tmpfs: true, dst: /home/node, copy_up: true}
+  # The data model and the two members, made once per boot through Directus's API after Directus
+  # is ready (seed/seed.mjs; every step looks first for what it makes)
+  - name: seed
+    image: {x86_64: images/directus-directus-12.7.0-amd64.docker.tar, arm64: images/directus-directus-12.7.0-arm64-oci}
+    image_ref: "directus/directus:12.7.0"
+    entrypoint: [/.hydo/busybox, sleep, "2147483647"]
+    job: true
+    addr: 10.89.0.14
+    ready: "true"   # the setup has made the data model when the service starts
+    depends_on: [directus]
+    setup: "[ -f /tmp/hydo/job.seed.done ] || { hydo-oci directus /.hydo/busybox env ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=hydo-pass-1 SEED_URL=http://10.89.0.13:8055 node /opt/hydo/seed/seed.mjs && : > /tmp/hydo/job.seed.done; }"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+
+browser:
+  explore:
+    start: http://10.89.0.13:8055/admin/content/tasks/+   # the form of a new task
+    within: /admin/content   # the walk stays in the content module: the lists and items of projects and tasks
+    steps: 12   # about 330 s of guest time: past Redis's save point of 300 s
+    actions: 10
+    setup:
+      - {open: /admin/login}
+      - {see: Forgot Password}
+      - {fill: Email, with: ana@example.com}
+      - {fill: Password, with: hydo-pass-1}
+      - {click: Sign In}
+      - {see: Projects}
+    # /admin/login of a signed-in browser asks "ana is currently authenticated ... press
+    # continue" and has no fields, so the steps sign out first: /admin/logout ends on the form
+    # (/admin/login?reason=SIGN_OUT)
+    sign_in:
+      - {open: /admin/logout}
+      - {see: Forgot Password}   # the form, once the app has loaded
+      - {fill: Email, with: ana@example.com}
+      - {fill: Password, with: hydo-pass-1}
+      - {click: Sign In}
+      - {see: Projects}
+    signed_out: "^/admin/(login|logout)"
+    film: full
+    show:   # after the power cut, signed in again: the list that lacks the acknowledged item
+      - {page: /admin/content/projects, when: "^directus\\.studio_shows_stored$", text: [Items]}
+      - {page: /admin/content/tasks, when: "^directus\\.studio_shows_stored$", text: [Items]}
+    avoid:
+      - "sign ?out"
+      - "log ?out"
+      - "AI Assistant"
+      - "^(notifications|help|people_alt|account_circle)$"
+      - "Powered by Directus"
+      - "Import / Export"
+      - "^Skip to"
+      # the list's own settings and its search: the sort of a column, the columns, the layout,
+      # the panels, bookmarks and filters change no item
+      - "arrow_drop_down$"
+      - "Layout Options|Auto Refresh"
+      - "panel_close$|panel_open$"
+      - "^(search|bookmark|filter_list|Resize)$"
+      - "^Search Items"
+  watch:
+    requests: /items/   # the data studio's reads and writes of projects and tasks
+    # a failed write of an item must show (Directus shows an error notification)
+    failures_of: "^(POST|PATCH|DELETE) /items/"
+
+invariants:
+  - id: directus.saved_items_survive
+    msg: every task and project that Directus answered as created is in its table
+    cmd: |
+      d=/tmp/hydo/rules-saved && rm -rf $d && mkdir -p $d && chmod 777 $d
+      for t in tasks projects; do hydo-oci database psql -U directus -d directus -Atc "select id from $t order by id" > $d/$t.txt || exit 2; done
+      hydo-oci browser node /opt/hydo/web/rules/directus.mjs saved $d "$HYDO_ACKED"
+  - id: directus.revisions_kept
+    msg: every task and project has the activity row of its creation and a revision
+    cmd: |
+      d=/tmp/hydo/rules-rev && rm -rf $d && mkdir -p $d && chmod 777 $d
+      for t in tasks projects; do hydo-oci database psql -U directus -d directus -Atc "select id from $t order by id" > $d/$t.txt || exit 2; done
+      hydo-oci database psql -U directus -d directus -Atc "select collection, item, action from directus_activity where collection in ('tasks','projects')" > $d/activity.txt || exit 2
+      hydo-oci database psql -U directus -d directus -Atc "select collection, item from directus_revisions where collection in ('tasks','projects')" > $d/revisions.txt || exit 2
+      hydo-oci browser node /opt/hydo/web/rules/directus.mjs revisions $d "$HYDO_ACKED"
+  - id: directus.studio_shows_stored
+    msg: the data studio shows as many tasks and projects as the database holds
+    cmd: |
+      d=/tmp/hydo/rules-studio && rm -rf $d && mkdir -p $d && chmod 777 $d
+      for t in tasks projects; do hydo-oci database psql -U directus -d directus -Atc "select id from $t order by id" > $d/$t.txt || exit 2; done
+      hydo-oci browser node /opt/hydo/web/rules/directus.mjs studio $d "$HYDO_ACKED"
+      rc=$?
+      [ $rc -eq 3 ] && exit 2
+      exit $rc
+
+  - id: directus.cache_snapshot
+    msg: "(a note, it always holds) when Redis last wrote its snapshot, and how many changes came since"
+    cmd: |
+      hydo-oci cache redis-cli -h 10.89.0.12 info persistence | grep -E '^(rdb_last_save_time|rdb_changes_since_last_save|rdb_last_bgsave_status|loading_loaded_keys)' | tr -d '\r'
+      ls -l /data/vol/cache-data
+      exit 0
+
+# term: a graceful stop, as `docker compose restart` or an upgrade of Redis makes it
+faults: [kill, term, pause, network, oneway, cut, clock, disk]

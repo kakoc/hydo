@@ -89,3 +89,32 @@ exact query, and with `CACHE_AUTO_PURGE` it serves the data studio's reads from 
   (Milestone 401), over the 0.9.0 Linux release's guest files, at the fingerprint epoch 7.
 - The image's root partition is set by hand to 3,904 MiB, with a data disk of 191 MiB. The
   default of 1.3 times the content is 4,672 MiB, past hvx's 4,096 MiB of root and data disk.
+
+## What hydo lacked
+
+- **The root does not fit by default.** The image services' trees are 3,753 MiB: the browser
+  2,486 MiB (Firefox and WebKit, which the walk never starts, are 595 MiB of it), Directus 841,
+  PostgreSQL 293 and Redis 41. `hydo build` makes the root partition 1.3 times its content, past
+  hvx's 4,096 MiB with any data disk. `root.size_mib: 3904` and a data disk of 191 MiB fit, 1
+  MiB of the disk's own table included. `hydo build --check` still warns with the 1.3 rule, and
+  its advice names `data.size_mib` but not `root.size_mib`.
+- **A writable root costs a whole layer.** `writable: true` for Directus put a layer of 1,152
+  MiB on the data disk. pm2's pid file needed only a tmpfs at `/home/node`.
+- **The imported readiness check did not pass.** `hydo compose` turned the Compose healthcheck
+  into `hydo-oci directus ... wget --spider -q http://localhost:8055/server/ping`. Directus
+  served at 70 s, and the check failed for 180 s with `Connection refused`. A check at the
+  service's address (`wget -q -O /dev/null http://10.89.0.13:8055/server/ping`) passes. Why the
+  loopback address refused was not traced; the database's `pg_isready --host=localhost` passed.
+- **The setup cannot fill Directus's fields.** A field of Directus's forms has no label element
+  and no placeholder: its label is a button (`Title star arrow_drop_down`). The setup steps find
+  a field by its label or placeholder only, so the setup cannot make an object. The one-shot
+  job `seed` makes the data model and the first objects through the REST API instead.
+- **The walk cannot open an item of a list.** Directus's list rows are table rows with a click
+  handler, not links, so the walk edits no saved item; it makes new ones and changes them before
+  their first save. The rows' checkboxes and the batch actions are in reach.
+- **A step back to the sign-in page.** The walk's first action `go back` returns to
+  `/admin/login`, the setup's page, where Directus asks a signed-in browser to press Continue.
+  `sign_in` therefore starts at `/admin/logout`.
+- **Redis's snapshot needs time.** Redis writes its first periodic snapshot after 300 s of its
+  own uptime. A walk of 5 steps took 210 s of guest time and never reached it, so the walk has 12
+  steps (about 290 s of walk, and Redis's snapshot at about 00:05 of the guest's clock).
