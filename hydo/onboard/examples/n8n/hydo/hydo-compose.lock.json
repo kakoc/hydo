@@ -1,0 +1,153 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "n8nio/n8n:2.49.9": {
+   "index_digest": "sha256:ad0b4e4601b7bdc1bcf21aa19532001536e6db37410854a5bd8558351f08eeea",
+   "name": "n8nio/n8n",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "tini",
+       "--",
+       "/docker-entrypoint.sh"
+      ],
+      "Env": [
+       "NODE_VERSION=26.13.0-r1",
+       "NPM_CONFIG_UPDATE_NOTIFIER=false",
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_PATH=/usr/local/lib/node_modules",
+       "NODE_ENV=production",
+       "N8N_RELEASE_TYPE=stable",
+       "SHELL=/bin/sh",
+       "MAGICK_CODER_STABILITY=PRIMARY"
+      ],
+      "ExposedPorts": {
+       "5678/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "node",
+      "Volumes": null,
+      "WorkingDir": "/home/node"
+     },
+     "digest": "sha256:928aece384343f401b41254deb749773ac0eae50a2b9cbd54b130833746d0894",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "tini",
+       "--",
+       "/docker-entrypoint.sh"
+      ],
+      "Env": [
+       "NODE_VERSION=26.13.0-r1",
+       "NPM_CONFIG_UPDATE_NOTIFIER=false",
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_PATH=/usr/local/lib/node_modules",
+       "NODE_ENV=production",
+       "N8N_RELEASE_TYPE=stable",
+       "SHELL=/bin/sh",
+       "MAGICK_CODER_STABILITY=PRIMARY"
+      ],
+      "ExposedPorts": {
+       "5678/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "node",
+      "Volumes": null,
+      "WorkingDir": "/home/node"
+     },
+     "digest": "sha256:5bab66796113868a3d1a201bcdc4f73fc2b22cd203f98ca62947c85d7dc435ef",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "n8nio/n8n:2.49.9",
+   "registry": "docker.io",
+   "repo": "n8nio/n8n",
+   "tag": "2.49.9"
+  },
+  "postgres:16.16": {
+   "index_digest": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+   "name": "postgres",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/16/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=16",
+       "PG_VERSION=16.16-1.pgdg13+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:e8a7960781a4aeb21928aa4565124f0e469bd27e0bcc4321d8b9102145312f84",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/16/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=16",
+       "PG_VERSION=16.16-1.pgdg13+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:d0205a117858d3e6cb6b6a47fa4803c92cf14c393efd26dffb5d4f989ddd968c",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "postgres:16.16",
+   "registry": "docker.io",
+   "repo": "library/postgres",
+   "tag": "16.16"
+  }
+ }
+}

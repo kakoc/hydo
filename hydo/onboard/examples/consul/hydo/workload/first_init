@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# wait until every server names the same leader and the Raft configuration has three voters
+exec /bin/csc init

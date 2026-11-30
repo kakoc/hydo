@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# PUT of a new or an existing key through a server that the seed picks
+exec /bin/csc op put

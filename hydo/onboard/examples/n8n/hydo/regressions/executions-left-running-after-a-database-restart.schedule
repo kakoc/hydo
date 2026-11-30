@@ -1,0 +1,11 @@
+# A new candidate in n8n 2.49.9 (RESULTS.md, finding 1). PostgreSQL is killed before step 10 and
+# started again before step 11. Two async calls were answered "Workflow was started" just
+# before; their Wait node of 2 s ends the run with waitTill, and n8n's save of the execution as
+# waiting fails with ECONNREFUSED. n8n runs the save hook once more, fails again, logs "There was
+# a problem running hook workflowExecuteAfter" and drops the run
+# (packages/core/src/execution-engine/workflow-execute.ts, the .catch after processSuccessExecution).
+# The executions stay "running" for good: never resumed, never ended, and only a restart of n8n
+# would mark them crashed. eventually_settled: "2 executions have not ended ... 19 running - q17z;
+# 21 running - q18z" 300 s after the heal. The same calls without faults pass.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run K=postgres@10+1

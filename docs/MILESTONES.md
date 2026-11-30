@@ -1477,3 +1477,11 @@ build machine, before 2026-10-13.
   (`resources`), and the diagnosis names a full file system and a service with far more threads
   than its peers. CockroachDB's first node: its store at 601 of 613 MiB when it exited with
   status 10 and 6. Garnet's replica: 90 threads against 16 to 20. Nothing recorded moved
+- M408 (tentative number): bug campaign C onboarded Consul 2.1.0 (three servers, the key-value
+  store and sessions) and n8n 2.49.9 (webhook workflows with PostgreSQL) on hvx. Two candidates,
+  not posted. Consul: a server writes its "last seen" time at its start and every hour. It
+  refuses to start when the wall clock is more than 168 h past that time. So a forward clock step
+  of more than 7 days and a restart leave it down for good, and a power cut then leaves no
+  server. n8n: a restart of PostgreSQL of about a second leaves acknowledged webhook executions
+  `running` for good, because n8n tries their save twice and drops the run. Nothing recorded
+  moved

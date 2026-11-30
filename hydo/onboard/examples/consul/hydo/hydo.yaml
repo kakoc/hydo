@@ -1,0 +1,155 @@
+# Consul 2.1.0 (the newest release, 2026-10-22), the service catalog and key-value store, as a
+# datacenter of three server agents, as ../docker-compose.yaml runs it. Each server keeps its
+# data directory on a file system of its own. RESULTS.md has the promises under test and what
+# was found.
+#
+#   sh ../build.sh            # bin/csc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --cluster-faults --no-shrink
+#
+# Started with `hydo compose` on ../docker-compose.yaml. The services below are the importer's,
+# with these changes:
+# - each server's /consul/data is a file system of its own (storage:), the target of L= and G=,
+#   instead of the importer's folder on the shared data disk;
+# - the readiness check asks /v1/status/leader of the agent itself with the test client (csc
+#   ready), on port 8500 for every server;
+# - the servers start together (start_after: started), as Compose starts them: the cluster
+#   elects a leader only when three servers are up (bootstrap_expect 3);
+# - CONSUL_LOCAL_CONFIG turns off the update check, which needs the network, and names the
+#   Raft log's backend and the snapshot settings (Consul's defaults; the build parameters below);
+# - the test client csc is in the image (../build.sh).
+format: 1
+name: consul
+description: "Consul 2.1.0, a datacenter of three servers: every put, check-and-set, delete and transaction of the key-value store that Consul acknowledged stays as acknowledged, every consistent read returns the last acknowledged value, every server's copy agrees after the heal, every session with a TTL ends and releases its lock, and every server serves after the heal, under kills, pauses, partitions, one server's power loss, power cuts and clock steps"
+hydo_version: "0.9"
+
+params:
+  arch: amd64         # amd64 | arm64: the client's architecture, the same as the image's
+  logstore: default   # raft_logstore.backend: default (Consul's default: wal for a new data directory), wal or boltdb
+  snap: "16384"       # raft_snapshot_threshold (Consul's default); 32 makes a run take Raft snapshots
+  trail: "10240"      # raft_trailing_logs (Consul's default); 16 makes a follower that was down install a snapshot
+  snapint: 30s        # raft_snapshot_interval (Consul's default)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 1536
+  clock_start: 1795996800   # 2026-11-30 00:00 UTC, the day of the import
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+
+data:
+  size_mib: 1024  # the data disk: the three servers' own file systems of 256 MiB each, and the rest
+  dirs: [vol/c1, vol/c2, vol/c3]
+
+root:
+  share_images: true   # the three servers share one tree of the Consul image
+  files:
+    - {src: "../bin/csc-{{arch}}", dst: /bin/csc, mode: "0755"}
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 c1
+      10.89.0.12 c2
+      10.89.0.13 c3
+
+groups:
+  - name: consul
+    services: [c1, c2, c3]
+    links: all
+
+services:
+  # Compose service c1
+  # image hashicorp/consul:2.1.0 = docker.io/hashicorp/consul@sha256:259fd02f2544fe1aa03fa49efd3b105c8dd67106d710a72f5e898110266356f7
+  #   linux/amd64: sha256:2106c7472cefbf434777bd508936b2786662d38e77e52ca1c5588d3d73b8f602
+  #   linux/arm64: sha256:1286a9a782e12af2fff2f1c3732ab9703ce857ed9e42d3c2d92ed8f74b240380
+  - name: c1
+    image: {x86_64: images/hashicorp-consul-2.1.0-amd64.docker.tar, arm64: images/hashicorp-consul-2.1.0-arm64-oci}
+    image_ref: "hashicorp/consul:2.1.0"
+    cmd: [agent, "-server", "-bootstrap-expect=3", "-node=c1", "-retry-join=c2", "-retry-join=c3", "-client=0.0.0.0"]
+    env:
+      CONSUL_LOCAL_CONFIG: '{"disable_update_check": true, "raft_logstore": {"backend": "{{logstore}}"}, "raft_snapshot_threshold": {{snap}}, "raft_trailing_logs": {{trail}}, "raft_snapshot_interval": "{{snapint}}"}'
+    port: 8500
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/csc ready 10.89.0.11"
+    ready_timeout: 120
+    restart: "on-failure"
+    storage: {dir: vol/c1, size_mib: 256}   # the Raft log (raft/wal or raft/raft.db), the snapshots, serf's snapshots and node-id
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /consul/config, copy_up: true}
+      - {src: /data/vol/c1, dst: /consul/data, copy_up: true}
+  # Compose service c2
+  - name: c2
+    image: {x86_64: images/hashicorp-consul-2.1.0-amd64.docker.tar, arm64: images/hashicorp-consul-2.1.0-arm64-oci}
+    image_ref: "hashicorp/consul:2.1.0"
+    cmd: [agent, "-server", "-bootstrap-expect=3", "-node=c2", "-retry-join=c1", "-retry-join=c3", "-client=0.0.0.0"]
+    env:
+      CONSUL_LOCAL_CONFIG: '{"disable_update_check": true, "raft_logstore": {"backend": "{{logstore}}"}, "raft_snapshot_threshold": {{snap}}, "raft_trailing_logs": {{trail}}, "raft_snapshot_interval": "{{snapint}}"}'
+    port: 8500
+    addr: 10.89.0.12
+    start_after: started   # Compose starts the three servers together
+    ready: "timeout 5 /bin/csc ready 10.89.0.12"
+    ready_timeout: 120
+    restart: "on-failure"
+    storage: {dir: vol/c2, size_mib: 256}
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /consul/config, copy_up: true}
+      - {src: /data/vol/c2, dst: /consul/data, copy_up: true}
+  # Compose service c3
+  - name: c3
+    image: {x86_64: images/hashicorp-consul-2.1.0-amd64.docker.tar, arm64: images/hashicorp-consul-2.1.0-arm64-oci}
+    image_ref: "hashicorp/consul:2.1.0"
+    cmd: [agent, "-server", "-bootstrap-expect=3", "-node=c3", "-retry-join=c1", "-retry-join=c2", "-client=0.0.0.0"]
+    env:
+      CONSUL_LOCAL_CONFIG: '{"disable_update_check": true, "raft_logstore": {"backend": "{{logstore}}"}, "raft_snapshot_threshold": {{snap}}, "raft_trailing_logs": {{trail}}, "raft_snapshot_interval": "{{snapint}}"}'
+    port: 8500
+    addr: 10.89.0.13
+    start_after: started   # Compose starts the three servers together
+    ready: "timeout 5 /bin/csc ready 10.89.0.13"
+    ready_timeout: 120
+    restart: "on-failure"
+    storage: {dir: vol/c3, size_mib: 256}
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /consul/config, copy_up: true}
+      - {src: /data/vol/c3, dst: /consul/data, copy_up: true}
+
+# 40 rounds of 1 s with up to 3 commands each: about 100 writes. hvx keeps 64 KiB of the
+# guest's console, so the run stays small.
+workload:
+  steps: 40
+  timeout: 400
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 60
+  drain_timeout: 60
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Consul acknowledged is there at the end, unless a later write of the same key replaced it,
+  # and no write that Consul refused took effect. `csc readback` reads every key at ?consistent
+  # and writes each write's effect (f=1 or f=0).
+  - id: writes
+    type: messages
+    history: w
+    msg: every write that Consul acknowledged ends as Consul acknowledged it
+    final: /bin/csc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a check-and-set's false, a transaction's 409, no leader: nothing applied
+        effect: recorded
+
+faults: [kill, pause, network, oneway, cut, clock, powerloss]

@@ -1,0 +1,25 @@
+# Consul 2.1.0 (the newest release, 2026-10-22) as a cluster of three servers, the shape of
+# Consul's documented production deployment of a datacenter's server agents: three voters of the
+# Raft cluster (bootstrap_expect 3), each with a data directory of its own, joined to each other
+# with retry_join. The test client talks to the HTTP API of every server.
+services:
+  c1:
+    image: hashicorp/consul:2.1.0
+    command: ["agent", "-server", "-bootstrap-expect=3", "-node=c1", "-retry-join=c2", "-retry-join=c3", "-client=0.0.0.0"]
+    volumes: [c1:/consul/data]
+    ports: ["8500:8500"]
+    restart: on-failure
+  c2:
+    image: hashicorp/consul:2.1.0
+    command: ["agent", "-server", "-bootstrap-expect=3", "-node=c2", "-retry-join=c1", "-retry-join=c3", "-client=0.0.0.0"]
+    volumes: [c2:/consul/data]
+    restart: on-failure
+  c3:
+    image: hashicorp/consul:2.1.0
+    command: ["agent", "-server", "-bootstrap-expect=3", "-node=c3", "-retry-join=c1", "-retry-join=c2", "-client=0.0.0.0"]
+    volumes: [c3:/consul/data]
+    restart: on-failure
+volumes:
+  c1:
+  c2:
+  c3:

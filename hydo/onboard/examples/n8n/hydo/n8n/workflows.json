@@ -1,0 +1,157 @@
+[
+ {
+  "id": "hydoSync00000001",
+  "name": "hydo sync",
+  "active": false,
+  "settings": {
+   "executionOrder": "v1"
+  },
+  "versionId": "00000000-0000-4000-8000-00000000aa01",
+  "nodes": [
+   {
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "sync",
+     "responseMode": "lastNode",
+     "options": {}
+    },
+    "id": "00000000-0000-4000-8000-0000000000a1",
+    "name": "Webhook",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2.1,
+    "position": [
+     0,
+     0
+    ],
+    "webhookId": "00000000-0000-4000-8000-00000000a01"
+   },
+   {
+    "parameters": {
+     "operation": "executeQuery",
+     "query": "INSERT INTO effects (cid, kind) VALUES ($1, 'sync') RETURNING n, cid",
+     "options": {
+      "queryReplacement": "={{ $json.body.cid }}"
+     }
+    },
+    "id": "00000000-0000-4000-8000-0000000000a3",
+    "name": "Insert",
+    "type": "n8n-nodes-base.postgres",
+    "typeVersion": 2.5,
+    "position": [
+     200,
+     0
+    ],
+    "credentials": {
+     "postgres": {
+      "id": "hydoPgCred000001",
+      "name": "effects database"
+     }
+    }
+   }
+  ],
+  "connections": {
+   "Webhook": {
+    "main": [
+     [
+      {
+       "node": "Insert",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "hydoAsync0000001",
+  "name": "hydo async",
+  "active": false,
+  "settings": {
+   "executionOrder": "v1"
+  },
+  "versionId": "00000000-0000-4000-8000-00000000bb01",
+  "nodes": [
+   {
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "async",
+     "responseMode": "onReceived",
+     "options": {}
+    },
+    "id": "00000000-0000-4000-8000-0000000000b1",
+    "name": "Webhook",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2.1,
+    "position": [
+     0,
+     0
+    ],
+    "webhookId": "00000000-0000-4000-8000-00000000b01"
+   },
+   {
+    "parameters": {
+     "resume": "timeInterval",
+     "amount": "={{ $json.body.wait }}",
+     "unit": "seconds"
+    },
+    "id": "00000000-0000-4000-8000-0000000000b2",
+    "name": "Wait",
+    "type": "n8n-nodes-base.wait",
+    "typeVersion": 1.1,
+    "position": [
+     200,
+     0
+    ],
+    "webhookId": "00000000-0000-4000-8000-00000000bb02"
+   },
+   {
+    "parameters": {
+     "operation": "executeQuery",
+     "query": "INSERT INTO effects (cid, kind) VALUES ($1, 'async') RETURNING n, cid",
+     "options": {
+      "queryReplacement": "={{ $json.body.cid }}"
+     }
+    },
+    "id": "00000000-0000-4000-8000-0000000000b3",
+    "name": "Insert",
+    "type": "n8n-nodes-base.postgres",
+    "typeVersion": 2.5,
+    "position": [
+     400,
+     0
+    ],
+    "credentials": {
+     "postgres": {
+      "id": "hydoPgCred000001",
+      "name": "effects database"
+     }
+    }
+   }
+  ],
+  "connections": {
+   "Webhook": {
+    "main": [
+     [
+      {
+       "node": "Wait",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Wait": {
+    "main": [
+     [
+      {
+       "node": "Insert",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  }
+ }
+]

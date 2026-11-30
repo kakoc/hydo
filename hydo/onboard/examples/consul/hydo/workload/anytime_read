@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=20
+# a consistent read of a key with no write in flight: it must return the last acknowledged value
+exec /bin/csc read

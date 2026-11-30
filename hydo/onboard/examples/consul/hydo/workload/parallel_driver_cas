@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# a consistent read of a key, then PUT ?cas= with its ModifyIndex
+exec /bin/csc op cas

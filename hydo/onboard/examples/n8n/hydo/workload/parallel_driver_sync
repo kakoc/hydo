@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# POST /webhook/sync: n8n answers when the Postgres insert has run
+exec /bin/n8c op sync

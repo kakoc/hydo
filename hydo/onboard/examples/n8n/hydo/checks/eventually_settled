@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=300 after=heal poll=10
+# hydo-msg: 300 s after the heal every execution has ended (none new, running, or waiting past its time by 90 s)
+exec /bin/n8c check settled
