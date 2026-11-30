@@ -2336,17 +2336,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 208. What the examples `consul` and `n8n` left (M408, tentative number):
     - Neither candidate is posted. Consul's candidate is a server that never starts after a
       forward clock step of more than 7 days. It needs a step that NTP does not make on a running
-      host, and it may explain hashicorp/consul#20722. The candidate of n8n is a set of executions
-      left `running` after a restart of PostgreSQL of about a second. It is rated for posting.
-      Its cause is plain in the code, so it has no reproduction without hydo.
+      host. Consul's open issue 20722 has the same refusal without a known cause.
+    - In the n8n example, a restart of PostgreSQL leaves executions running for good. That
+      candidate is rated for posting. Its cause is plain in the code, so it has no reproduction
+      without hydo.
     - Consul's servers start during provisioning, so a new server's first seconds did not run: its
       `node-id` is written without an fsync (`agent/nodeid.go:58-63`). hydo has no operator's
       action that replaces a service's data directory during a run.
     - hydo's restart of a service after `K=` or `L=` does not follow the service's `restart:`
       policy while the service starts, as the start at the boot does (MANIFEST.md, "Restart
-      policies"). n8n exits when its database is down at its start, so a power loss of n8n while
-      PostgreSQL was down ended two runs with `ERROR n8n restart failed` (seeds 30 and 32 of the
-      second exploration), where Docker would start n8n again.
+      policies"). The n8n process exits when its database is down at its start. So a power loss
+      of n8n while PostgreSQL was down ended two runs with `ERROR n8n restart failed` (seeds 30
+      and 32 of the second exploration). Docker would start n8n again.
     - A regression whose run ends with an error (`ERROR c2 restart failed`) cannot say `expect:
       violation`, so Consul's first regression expects its fingerprint, which moves with any
       change of the image.
