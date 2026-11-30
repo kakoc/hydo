@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# DELETE of an existing object
+exec /bin/wvc op delete

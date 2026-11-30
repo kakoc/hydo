@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# an operator changes the replication factor of Item between 3 and 2 (only with the build parameter scale=yes)
+exec /bin/wvc scale

@@ -1,0 +1,71 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "semitechnologies/weaviate:1.41.0": {
+   "index_digest": "sha256:5a9445b1ff5c9ad33866cab623cf5b3301b23db828864d3922048174a5a0521d",
+   "name": "semitechnologies/weaviate",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "--host",
+       "0.0.0.0",
+       "--port",
+       "8080",
+       "--scheme",
+       "http"
+      ],
+      "Entrypoint": [
+       "/bin/weaviate"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:ceb907c09802ec30e94af7b64eaa59965e4900a97936ea5b0b795acb28d858c0",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "--host",
+       "0.0.0.0",
+       "--port",
+       "8080",
+       "--scheme",
+       "http"
+      ],
+      "Entrypoint": [
+       "/bin/weaviate"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:f863f18105b94f86c7cae05b2205780d1631199640d2aac4ff496283036f7997",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "semitechnologies/weaviate:1.41.0",
+   "registry": "docker.io",
+   "repo": "semitechnologies/weaviate",
+   "tag": "1.41.0"
+  }
+ }
+}

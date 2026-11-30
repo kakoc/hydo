@@ -1,0 +1,206 @@
+# Weaviate 1.41.0 (the newest release, 2026-11-30), the vector database, as a cluster of three
+# nodes, as ../docker-compose.yaml runs it. Each node keeps its data on a file system of its own.
+# RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/wvc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --cluster-faults --no-shrink
+#
+# Started with `hydo compose` on ../docker-compose.yaml. The services below are the importer's,
+# with these changes:
+# - each node's /var/lib/weaviate is a file system of its own (storage:), the target of L= and
+#   G=, instead of the importer's folder on the shared data disk;
+# - the readiness check asks /v1/.well-known/live, or the gossip port, with the test client
+#   (wvc ready: a node that restarts inside a partition waits to join before it serves);
+# - the nodes start together (start_after: started), as Compose starts them: the schema's Raft
+#   waits for three voters (RAFT_BOOTSTRAP_EXPECT 3);
+# - DISABLE_TELEMETRY: the guest has no network to Weaviate's telemetry endpoint;
+# - the test client wvc is in the image (../build.sh).
+format: 1
+name: weaviate
+description: "Weaviate 1.41.0, a cluster of three nodes with a collection of replication factor 3 and asynchronous replication: every insert, batch insert, replace, merge, delete and re-insert that Weaviate acknowledged at QUORUM or ALL stays as acknowledged, every object's three replicas agree after the heal, and every node serves writes at ALL after the heal into every collection and per-customer shard, also those that an operator created during the run, under kills, pauses, partitions, one node's power loss and clock steps"
+hydo_version: "0.9"
+
+params:
+  arch: amd64     # amd64 | arm64: the client's architecture, the same as the image's
+  async: "yes"    # yes | no: asyncEnabled of the collection's replicationConfig
+  deletion: ""    # the collection's deletionStrategy; empty: Weaviate's default (TimeBasedResolution)
+  creates: "yes"  # yes | no: serial_driver_collection and serial_driver_customer create collections
+                  #   and per-customer shards (no: they do nothing, for explorations past RESULTS.md finding 1)
+  fill: "no"      # yes: serial_driver_customer writes one object into each new per-customer shard at once
+  factor: "3"     # the replication factor of Item and of the collections the run creates
+  move: "no"      # yes (with factor=2, movement=true): serial_driver_move moves one replica of a shard of
+                  #   Item to the node without one, and the read-back waits for the moves to end
+  seq: "no"       # yes: parallel_driver_seq inserts k9000 before round 10 and deletes it in rounds 10
+                  #   to 13, each at ALL, and inserts it again from round 16 on at QUORUM
+                  #   (RESULTS.md, finding 3)
+  movement: "false"  # REPLICA_MOVEMENT_ENABLED of every node (Weaviate's default: false); scale=yes needs true
+  scale: "no"     # yes: serial_driver_scale changes Item's replication factor between 3 and 2, and
+                  #   the read-back brings it back to 3 and waits for the replication operations
+
+env:
+  WVC_ASYNC: "{{async}}"
+  WVC_DELETION: "{{deletion}}"
+  WVC_CREATES: "{{creates}}"
+  WVC_FILL: "{{fill}}"
+  WVC_SCALE: "{{scale}}"
+  WVC_FACTOR: "{{factor}}"
+  WVC_MOVE: "{{move}}"
+  WVC_SEQ: "{{seq}}"
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1795996800   # 2026-11-30 00:00 UTC, the day of the import
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+
+data:
+  size_mib: 1024  # the data disk: the three nodes' own file systems of 256 MiB each, and the rest
+  dirs: [vol/w1, vol/w2, vol/w3]
+
+root:
+  share_images: true   # the three nodes share one tree of the Weaviate image
+  files:
+    - {src: "../bin/wvc-{{arch}}", dst: /bin/wvc, mode: "0755"}
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 w1
+      10.89.0.12 w2
+      10.89.0.13 w3
+
+groups:
+  - name: weaviate
+    services: [w1, w2, w3]
+    links: all
+
+services:
+  # Compose service w1
+  # image semitechnologies/weaviate:1.41.0 = docker.io/semitechnologies/weaviate@sha256:5a9445b1ff5c9ad33866cab623cf5b3301b23db828864d3922048174a5a0521d
+  #   linux/amd64: sha256:ceb907c09802ec30e94af7b64eaa59965e4900a97936ea5b0b795acb28d858c0
+  #   linux/arm64: sha256:f863f18105b94f86c7cae05b2205780d1631199640d2aac4ff496283036f7997
+  - name: w1
+    image: {x86_64: images/semitechnologies-weaviate-1.41.0-amd64.docker.tar, arm64: images/semitechnologies-weaviate-1.41.0-arm64-oci}
+    image_ref: "semitechnologies/weaviate:1.41.0"
+    cmd: ["--host", 0.0.0.0, "--port", "8080", "--scheme", http]
+    env:
+      CLUSTER_HOSTNAME: "w1"
+      CLUSTER_GOSSIP_BIND_PORT: "7100"
+      CLUSTER_DATA_BIND_PORT: "7101"
+      RAFT_JOIN: "w1,w2,w3"
+      RAFT_BOOTSTRAP_EXPECT: "3"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      DEFAULT_VECTORIZER_MODULE: "none"
+      ENABLE_MODULES: ""
+      QUERY_DEFAULTS_LIMIT: "25"
+      DISABLE_TELEMETRY: "true"
+      REPLICA_MOVEMENT_ENABLED: "{{movement}}"
+    port: 8080
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/wvc ready 10.89.0.11"
+    ready_timeout: 180
+    restart: "on-failure"
+    storage: {dir: vol/w1, size_mib: 256}   # the LSM stores, the HNSW commit logs and the schema's Raft log
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/w1, dst: /var/lib/weaviate, copy_up: true}
+  # Compose service w2
+  - name: w2
+    image: {x86_64: images/semitechnologies-weaviate-1.41.0-amd64.docker.tar, arm64: images/semitechnologies-weaviate-1.41.0-arm64-oci}
+    image_ref: "semitechnologies/weaviate:1.41.0"
+    cmd: ["--host", 0.0.0.0, "--port", "8080", "--scheme", http]
+    env:
+      CLUSTER_HOSTNAME: "w2"
+      CLUSTER_GOSSIP_BIND_PORT: "7100"
+      CLUSTER_DATA_BIND_PORT: "7101"
+      CLUSTER_JOIN: "w1:7100"
+      RAFT_JOIN: "w1,w2,w3"
+      RAFT_BOOTSTRAP_EXPECT: "3"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      DEFAULT_VECTORIZER_MODULE: "none"
+      ENABLE_MODULES: ""
+      QUERY_DEFAULTS_LIMIT: "25"
+      DISABLE_TELEMETRY: "true"
+      REPLICA_MOVEMENT_ENABLED: "{{movement}}"
+    port: 8080
+    addr: 10.89.0.12
+    start_after: started   # Compose starts the three nodes together
+    ready: "timeout 5 /bin/wvc ready 10.89.0.12"
+    ready_timeout: 180
+    restart: "on-failure"
+    storage: {dir: vol/w2, size_mib: 256}   # the LSM stores, the HNSW commit logs and the schema's Raft log
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/w2, dst: /var/lib/weaviate, copy_up: true}
+  # Compose service w3
+  - name: w3
+    image: {x86_64: images/semitechnologies-weaviate-1.41.0-amd64.docker.tar, arm64: images/semitechnologies-weaviate-1.41.0-arm64-oci}
+    image_ref: "semitechnologies/weaviate:1.41.0"
+    cmd: ["--host", 0.0.0.0, "--port", "8080", "--scheme", http]
+    env:
+      CLUSTER_HOSTNAME: "w3"
+      CLUSTER_GOSSIP_BIND_PORT: "7100"
+      CLUSTER_DATA_BIND_PORT: "7101"
+      CLUSTER_JOIN: "w1:7100"
+      RAFT_JOIN: "w1,w2,w3"
+      RAFT_BOOTSTRAP_EXPECT: "3"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      DEFAULT_VECTORIZER_MODULE: "none"
+      ENABLE_MODULES: ""
+      QUERY_DEFAULTS_LIMIT: "25"
+      DISABLE_TELEMETRY: "true"
+      REPLICA_MOVEMENT_ENABLED: "{{movement}}"
+    port: 8080
+    addr: 10.89.0.13
+    start_after: started   # Compose starts the three nodes together
+    ready: "timeout 5 /bin/wvc ready 10.89.0.13"
+    ready_timeout: 180
+    restart: "on-failure"
+    storage: {dir: vol/w3, size_mib: 256}   # the LSM stores, the HNSW commit logs and the schema's Raft log
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/w3, dst: /var/lib/weaviate, copy_up: true}
+
+# 40 rounds of 1 s with up to 3 commands each: about 100 writes. hvx keeps 64 KiB of the
+# guest's console, so the run stays small.
+workload:
+  steps: 40
+  timeout: 400    # also the read-back's limit: up to 150 s for the nodes and 240 s for the replicas
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 60
+  drain_timeout: 60
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Weaviate acknowledged is there at the end, unless a later write of the same key replaced it,
+  # and no write that Weaviate refused took effect. `wvc readback` first compares each object's
+  # three replicas (for final_converge), then reads every object at consistency level ALL and
+  # writes each write's effect (f=1 or f=0).
+  - id: writes
+    type: messages
+    history: w
+    msg: every write that Weaviate acknowledged ends as Weaviate acknowledged it
+    final: /bin/wvc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 422: Weaviate applied nothing
+        effect: recorded
+
+faults: [kill, pause, network, oneway, clock, powerloss]

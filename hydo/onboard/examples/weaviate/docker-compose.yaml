@@ -1,0 +1,61 @@
+# Weaviate 1.41.0 (the newest release, 2026-11-30) as a cluster of three nodes, the shape of
+# Weaviate's multi-node Docker setup (docs: "Multi-node setup" with Docker Compose): every node
+# is a Raft voter of the schema (RAFT_BOOTSTRAP_EXPECT 3), the nodes find each other by gossip
+# through the first node, and each keeps its data in a volume of its own. Collections choose
+# their replication factor; the test client creates one with factor 3.
+services:
+  w1:
+    image: semitechnologies/weaviate:1.41.0
+    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
+    environment:
+      CLUSTER_HOSTNAME: w1
+      CLUSTER_GOSSIP_BIND_PORT: "7100"
+      CLUSTER_DATA_BIND_PORT: "7101"
+      RAFT_JOIN: w1,w2,w3
+      RAFT_BOOTSTRAP_EXPECT: "3"
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      DEFAULT_VECTORIZER_MODULE: none
+      ENABLE_MODULES: ""
+      QUERY_DEFAULTS_LIMIT: "25"
+    volumes: [w1:/var/lib/weaviate]
+    ports: ["8080:8080"]
+    restart: on-failure
+  w2:
+    image: semitechnologies/weaviate:1.41.0
+    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
+    environment:
+      CLUSTER_HOSTNAME: w2
+      CLUSTER_GOSSIP_BIND_PORT: "7100"
+      CLUSTER_DATA_BIND_PORT: "7101"
+      CLUSTER_JOIN: w1:7100
+      RAFT_JOIN: w1,w2,w3
+      RAFT_BOOTSTRAP_EXPECT: "3"
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      DEFAULT_VECTORIZER_MODULE: none
+      ENABLE_MODULES: ""
+      QUERY_DEFAULTS_LIMIT: "25"
+    volumes: [w2:/var/lib/weaviate]
+    restart: on-failure
+  w3:
+    image: semitechnologies/weaviate:1.41.0
+    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
+    environment:
+      CLUSTER_HOSTNAME: w3
+      CLUSTER_GOSSIP_BIND_PORT: "7100"
+      CLUSTER_DATA_BIND_PORT: "7101"
+      CLUSTER_JOIN: w1:7100
+      RAFT_JOIN: w1,w2,w3
+      RAFT_BOOTSTRAP_EXPECT: "3"
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      DEFAULT_VECTORIZER_MODULE: none
+      ENABLE_MODULES: ""
+      QUERY_DEFAULTS_LIMIT: "25"
+    volumes: [w3:/var/lib/weaviate]
+    restart: on-failure
+volumes:
+  w1:
+  w2:
+  w3:

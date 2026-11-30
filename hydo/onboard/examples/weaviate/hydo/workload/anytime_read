@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# every node's own copy of one key, logged for the timeline
+exec /bin/wvc read

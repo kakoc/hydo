@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# PUT of an existing object (the whole object replaced)
+exec /bin/wvc op update

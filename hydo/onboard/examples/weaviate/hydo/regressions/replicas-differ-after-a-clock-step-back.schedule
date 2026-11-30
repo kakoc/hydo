@@ -1,0 +1,9 @@
+# A clock effect of Weaviate 1.41.0 (RESULTS.md, finding 2). w3 is paused during steps 5 to 9 and
+# misses their writes, and the clock steps back 300 s before step 12. Asynchronous replication
+# sends a replica only the objects whose update time is more than 30 s before the node's clock
+# (adapters/repos/db/shard_async_replication.go, getHashBeatMaxUpdateTime), so no node sends w3
+# the objects written before the step until the clock passes them again. final_converge: "k21:
+# w1=w21 w2=w21 w3=-" 240 s after the heal. Without T= the replicas agree.
+# params: creates=no
+# expect: violation
+disk=none | run P=w3@5+5 T=12:-300

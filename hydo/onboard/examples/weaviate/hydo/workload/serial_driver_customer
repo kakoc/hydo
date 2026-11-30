@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# an operator adds a per-customer shard u<cmd> to the collection MT (Weaviate's multi-tenancy)
+exec /bin/wvc customer
