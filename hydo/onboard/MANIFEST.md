@@ -538,6 +538,13 @@ keeps the behaviour hydo always had.
 - **hydo's own faults keep their meaning.** A service killed by `K=` comes back before step
   `at+down`, one killed by `X=` at the heal, whatever its policy; pauses, freezes and the power
   cut's SIGSTOP end no process. The heal's restart passes still start every service that is down.
+- **Restarts after a fault (Milestone 413).** The policy is also in force while hydo starts a
+  service again after a fault. In the heal's restart pass, a process that ends during its
+  `ready:` check is started again within the check's `ready_timeout`, as at the boot. Before a
+  step, after `K=`, `L=` or `G=`, such a process is left to the policy: hydo starts it again
+  after Docker's delays (see "Delay") while the steps go on. So n8n, restarted while PostgreSQL
+  is still down, exits and comes back once PostgreSQL's own restart is made. Without a policy,
+  such a restart fails as before: `HYDO-ORACLE: ERROR <service> restart failed`.
 - **The host controller follows it** (every image since M136; the shell-init images before it
   did not). `hydo compose` writes the Compose file's `restart:` (or `deploy.restart_policy`)
   here.
