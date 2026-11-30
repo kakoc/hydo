@@ -134,6 +134,9 @@ services:
       - {src: /data/vol/bind-uploads, dst: /directus/uploads}
       - {src: /data/vol/bind-extensions, dst: /directus/extensions}
       - {src: /opt/hydo/seed, dst: /opt/hydo/seed}
+      # pm2 writes its pid file into /home/node/.pm2 (the root is read-only; `writable: true`
+      # would put a layer of 1,152 MiB on the data disk, past hvx's 4 GiB)
+      - {tmpfs: true, dst: /home/node, copy_up: true}
   # The data model and the two members, made once per boot through Directus's API after Directus
   # is ready (seed/seed.mjs; every step looks first for what it makes)
   - name: seed
@@ -204,5 +207,12 @@ invariants:
       rc=$?
       [ $rc -eq 3 ] && exit 2
       exit $rc
+
+  - id: directus.cache_snapshot
+    msg: "(a note, it always holds) when Redis last wrote its snapshot, and how many changes came since"
+    cmd: |
+      hydo-oci cache redis-cli info persistence | grep -E '^(rdb_last_save_time|rdb_changes_since_last_save|rdb_last_bgsave_status|loading_loaded_keys)' | tr -d '\r'
+      ls -l /data/vol/cache-data
+      exit 0
 
 faults: [kill, pause, network, oneway, cut, clock, disk]
