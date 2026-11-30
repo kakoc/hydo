@@ -93,7 +93,7 @@ const collections = [
     schema: {},
     fields: [
       idField,
-      { field: 'name', type: 'string', meta: { interface: 'input', required: true, width: 'full' }, schema: { is_nullable: false } },
+      { field: 'name', type: 'string', meta: { interface: 'input', width: 'full' }, schema: {} },
       { field: 'description', type: 'text', meta: { interface: 'input-multiline', width: 'full' }, schema: {} },
       ...tracking,
     ],
@@ -104,7 +104,8 @@ const collections = [
     schema: {},
     fields: [
       idField,
-      { field: 'title', type: 'string', meta: { interface: 'input', required: true, width: 'full' }, schema: { is_nullable: false } },
+      // not required, so that a form that the walk saves with only some fields filled is a write
+      { field: 'title', type: 'string', meta: { interface: 'input', width: 'full' }, schema: {} },
       {
         field: 'status',
         type: 'string',

@@ -161,6 +161,7 @@ browser:
     actions: 10
     setup:
       - {open: /admin/login}
+      - {see: Forgot Password}
       - {fill: Email, with: ana@example.com}
       - {fill: Password, with: hydo-pass-1}
       - {click: Sign In}
@@ -170,6 +171,7 @@ browser:
     sign_in:
       - {open: /admin/logout}
       - {open: /admin/login}
+      - {see: Forgot Password}   # the form, once the app has loaded
       - {fill: Email, with: ana@example.com}
       - {fill: Password, with: hydo-pass-1}
       - {click: Sign In}
