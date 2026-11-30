@@ -2236,6 +2236,13 @@
             "null"
           ]
         },
+        "unrun_seeds": {
+          "description": "`hydo explore --merge`: the seeds of the parts that could not run (added in Milestone\n405; each part's reason is its `shards` entry's `could_not_run`), written `lo-hi,lo-hi`.\nThey count as not run, not as failures.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "paths": {
           "description": "Which error-handling places of the image's programs ran in the first runs (added in\nMilestone 306, docs/design/error-paths.md); absent for an image without them.",
           "anyOf": [
@@ -3544,6 +3551,13 @@
         },
         "dir": {
           "description": "The part's directory, as the merge was given it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "could_not_run": {
+          "description": "Why the part could not run (added in Milestone 405): its engine never ran a schedule, so\nevery first run ended `ERROR worker` (a boot that ended in `SPIN` before S1). Its runs are\nleft out of the merged exploration, and its seeds are in `unrun_seeds`.",
           "type": [
             "string",
             "null"

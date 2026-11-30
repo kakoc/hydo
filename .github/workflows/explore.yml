@@ -8,15 +8,27 @@
 #   example's `prepare` command runs first in the example's folder (a client build, the
 #   fetch-images.sh that copies the service images by digest).
 # - shard: N runners (up to 20) each run `hydo explore --backend kvm --shard I/N` on its part
-#   of the seed range, re-run and shrink their own failures, and upload their folder.
+#   of the seed range, re-run their own failures, and upload their folder. With `shrink: merged`
+#   (the default) they explore with `--shrink-later` and shrink nothing; with `shrink: parts`
+#   each part shrinks its own failures, as before Milestone 405.
 # - merge: `hydo explore --merge` makes one exploration of the parts, without a VM: one
 #   exploration.json, events.jsonl and report.md, `hydo report`'s problem list and `hydo report
-#   --html`'s page. It runs when some shards failed too, and names the seeds no part explored.
+#   --html`'s page. It runs when some shards failed too, and names the seeds no part explored
+#   and the parts that could not run a schedule. This is the report before the shrinks.
+# - shrink (Milestone 405): one runner per problem of the merged list that waits for its shrink
+#   (`hydo shrink --list`) runs `hydo shrink <merged> --problem N`, so each problem shrinks once,
+#   not once in every part that found it. Each error kind of the services' error lines is a job
+#   of its own (`--problem kind-<signature>`).
+# - fold: `hydo shrink <merged> --fold` puts the shrinks into the merged exploration, without a
+#   VM, and uploads it again under the same name. A shrink that did not end leaves its problem
+#   "not shrunk yet", with its failing run's command.
 #
 # GitHub assigns each runner's CPU at random, AMD EPYC or Intel Xeon. KVM fingerprints differ
-# between the two vendors, so each part re-runs and shrinks its failures on its own runner, and
-# the merge compares only verdicts and signatures across parts. Each part's CPU is in the merged
-# exploration.json (`shards`) and in parts/<n>/host.txt.
+# between the two vendors, so each part re-runs its failures on its own runner, and the merge
+# compares only verdicts and signatures across parts. A shrink keeps a candidate by its verdict
+# and signature, so its runner's vendor need not be the part's; its two confirmations ran on its
+# own runner. Each part's CPU is in the merged exploration.json (`shards`) and in
+# parts/<n>/host.txt, and each shrink's in shrinks/<n>/host.txt.
 #
 # The workflow reads the repository, downloads the release from this repository and the
 # example's own inputs, and writes nothing back. Every input reaches the shell through the
@@ -57,6 +69,9 @@ on:
       id:
         description: "A label for the run's name and its artifacts' names (letters, digits, . _ -)"
         default: ""
+      shrink:
+        description: "merged: one shrink per problem after the merge; parts: each part shrinks its own; none: no shrink"
+        default: merged
   workflow_call:
     inputs:
       example: {type: string, required: true}
@@ -69,6 +84,7 @@ on:
       vcpus: {type: string, default: ""}
       prepare: {type: string, default: ""}
       id: {type: string, default: ""}
+      shrink: {type: string, default: merged}
 
 permissions:
   contents: read
@@ -87,7 +103,9 @@ env:
   EXPLORE: ${{ inputs.explore }}
   VCPUS: ${{ inputs.vcpus }}
   PREPARE: ${{ inputs.prepare }}
-  # the artifacts' names: explore-<id>-build, explore-<id>-part-<i>, explore-<id>-merged
+  SHRINK: ${{ inputs.shrink || 'merged' }}
+  # the artifacts' names: explore-<id>-build, explore-<id>-part-<i>, explore-<id>-merged,
+  # explore-<id>-shrink-<n>
   ART: explore-${{ inputs.id || 'run' }}
 
 jobs:
@@ -121,6 +139,7 @@ jobs:
           case " $EXPLORE " in *" --seeds"*|*" --shard"*|*" --out"*|*" --image"*|*" --backend"*|*" --merge"*) bad "explore: the workflow sets --seeds, --shard, --out, --image and --backend";; esac
           echo "$VCPUS" | grep -Eq '^[0-9]*$' || bad "vcpus: a number (got '$VCPUS')"
           echo "$ID" | grep -Eq '^[A-Za-z0-9._-]*$' || bad "id: letters, digits and . _ - (got '$ID')"
+          case "$SHRINK" in merged|parts|none) ;; *) bad "shrink: merged, parts or none (got '$SHRINK')";; esac
           echo "shards=[$(seq -s, 1 "$SHARDS")]" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -267,6 +286,8 @@ jobs:
           # a time limit cuts the exploration at a seed boundary, so the part still writes its
           # documents and re-runs and shrinks what it found before the job's own limit
           case " $EXPLORE " in *" --time-limit"*) ;; *) set -- "$@" --time-limit 15000;; esac
+          # Milestone 405: the merge leaves each problem to one shrink job
+          case "$SHRINK:$EXPLORE " in parts:*|*"--no-shrink "*|*"--shrink-later "*) ;; *) set -- "$@" --shrink-later;; esac
           start=$(date +%s)
           set +e
           # shellcheck disable=SC2086 # the options are words
@@ -290,6 +311,8 @@ jobs:
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      problems: ${{ steps.problems.outputs.problems }}
     steps:
       - name: Room on the disk
         run: sudo mkdir -p /mnt/w && sudo chown "$(id -u):$(id -g)" /mnt/w
@@ -342,3 +365,154 @@ jobs:
           path: /mnt/w/merged/
           compression-level: 6
           retention-days: 30
+      - name: The problems that wait for their shrink
+        id: problems
+        run: |
+          # one shrink job per problem of the merged list (hydo shrink --list), at most 40
+          p=
+          if [ "$SHRINK" = merged ] && [ -f /mnt/w/merged/unshrunk.json ]; then
+            # each a JSON string: a problem's number, or kind-<signature>
+            p=$(/mnt/w/up/bin/hydo shrink /mnt/w/merged --list | head -40 | sed 's/.*/"&"/' | paste -sd, -)
+            n=$(/mnt/w/up/bin/hydo shrink /mnt/w/merged --list | wc -l)
+            [ "$n" -le 40 ] || echo "::warning::$n problems wait; the shrink jobs take the first 40"
+          fi
+          echo "problems=[$p]" | tee -a "$GITHUB_OUTPUT"
+
+  shrink:
+    needs: [build, merge]
+    if: ${{ !cancelled() && needs.merge.result == 'success' && needs.merge.outputs.problems != '[]' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        problem: ${{ fromJSON(needs.merge.outputs.problems) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      P: ${{ matrix.problem }}
+      REL_VERSION: ${{ needs.build.outputs.release }}
+      REL_SHA: ${{ needs.build.outputs.release_sha }}
+    steps:
+      - name: Give the runner's user /dev/kvm, and room on the disk
+        run: |
+          if [ ! -w /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-hydo-kvm.rules > /dev/null
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle --timeout=10 || true
+            for _ in 1 2 3 4 5 6 7 8 9 10; do [ -w /dev/kvm ] && break; sleep 1; done
+          fi
+          test -w /dev/kvm
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo mkdir -p /mnt/w && sudo chown "$(id -u):$(id -g)" /mnt/w
+          mkdir -p /mnt/w/shrunk/consoles
+          { grep -m1 'vendor_id' /proc/cpuinfo; grep -m1 'model name' /proc/cpuinfo; uname -r; echo "cpus $(nproc)"; free -g | sed -n 2p; } | tee /mnt/w/shrunk/host.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ART }}-build
+          path: /mnt/w/up
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ART }}-merged
+          path: /mnt/w/merged
+      - name: The release, with the build's programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=hydo-linux-$REL_VERSION.tar.gz
+          gh release download "v$REL_VERSION" -R "$GITHUB_REPOSITORY" -p "$name" -D "$RUNNER_TEMP"
+          echo "$REL_SHA  $RUNNER_TEMP/$name" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$name" -C /mnt/w
+          REL=/mnt/w/hydo-linux-$REL_VERSION
+          chmod +x /mnt/w/up/bin/*
+          "$REL/bin/hydo" setup > /mnt/w/setup.txt 2>&1 || { tail -20 /mnt/w/setup.txt; exit 1; }
+          cp -f /mnt/w/up/bin/* "$REL/bin/"
+          echo "$REL/bin" >> "$GITHUB_PATH"
+      - name: hydo shrink --problem ${{ matrix.problem }}
+        run: |
+          M=/mnt/w/merged
+          names() { find "$M/consoles" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort; }
+          names > /mnt/w/before.txt
+          start=$(date +%s)
+          set +e
+          # the merged command line names /mnt/w/up/img and /mnt/w/merged, as on the parts' runners
+          timeout 20400 hydo shrink "$M" --problem "$P" > /mnt/w/shrunk/shrink.txt 2>&1
+          rc=$?
+          set -e
+          echo "exit $rc after $(( $(date +%s) - start )) s" | tee -a /mnt/w/shrunk/host.txt
+          tail -5 /mnt/w/shrunk/shrink.txt
+          # what --fold reads: the documents, the stream and the shrink's consoles
+          for f in exploration.json events.jsonl unshrunk.json; do [ ! -f "$M/$f" ] || cp "$M/$f" /mnt/w/shrunk/; done
+          names | comm -13 /mnt/w/before.txt - | while read -r c; do
+            cp -R "$M/consoles/$c" /mnt/w/shrunk/consoles/
+          done
+          [ "$rc" = 0 ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ env.ART }}-shrink-${{ matrix.problem }}
+          path: /mnt/w/shrunk/
+          compression-level: 1
+          retention-days: 7
+
+  fold:
+    needs: [build, merge, shrink]
+    if: ${{ !cancelled() && needs.merge.result == 'success' && needs.merge.outputs.problems != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Room on the disk
+        run: sudo mkdir -p /mnt/w && sudo chown "$(id -u):$(id -g)" /mnt/w
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ART }}-build
+          path: /mnt/w/up
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ART }}-merged
+          path: /mnt/w/merged
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ env.ART }}-shrink-*
+          path: /mnt/w/shrinks
+      - name: hydo shrink --fold, hydo report, hydo report --html
+        run: |
+          H=/mnt/w/up/bin/hydo
+          chmod +x "$H"
+          M=/mnt/w/merged
+          dirs=()
+          # one artifact is unpacked into the path itself, several each into a folder of its own
+          [ ! -f /mnt/w/shrinks/exploration.json ] || dirs+=(/mnt/w/shrinks)
+          for d in /mnt/w/shrinks/*/; do
+            [ "${#dirs[@]}" = 0 ] || [ "${dirs[0]}" != /mnt/w/shrinks ] || break
+            if [ -f "$d/exploration.json" ]; then dirs+=("${d%/}"); fi
+          done
+          [ "${#dirs[@]}" -gt 0 ] || { echo "::error::no shrink job left its folder"; exit 1; }
+          "$H" shrink "$M" --fold "${dirs[@]}" 2>&1 | tee /mnt/w/fold.txt
+          # each shrink job's runner and time, beside the parts'
+          for d in "${dirs[@]}"; do
+            n=$(basename "$d"); n=${n##*-shrink-}
+            mkdir -p "$M/shrinks/$n" && cp "$d/host.txt" "$d/shrink.txt" "$M/shrinks/$n/" 2>/dev/null || true
+          done
+          "$H" report --html "$M" -o "$M/report.html"
+          "$H" report "$M" > "$M/summary.txt" 2>&1 || true
+          {
+            echo '## Shrinks, one per problem'
+            echo
+            echo '```'
+            cat /mnt/w/fold.txt
+            for d in "$M"/shrinks/*/; do echo "problem $(basename "$d"): $(tail -1 "$d/host.txt")"; done
+            echo '```'
+            echo
+            echo '```'
+            head -200 "$M/summary.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ART }}-merged
+          path: /mnt/w/merged/
+          compression-level: 6
+          retention-days: 30
+          overwrite: true

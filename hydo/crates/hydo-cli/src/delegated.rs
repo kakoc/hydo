@@ -290,29 +290,76 @@ fn print_first_report(dir: &Path) {
 /// exploration reported before its shrink (`hydo explore --shrink-later`, or an exploration that
 /// was stopped during its shrinks), with the explorer's shrinker and the exploration's engine
 /// and options. The minimal schedule goes into the same folder's exploration.json, report.md
-/// and events.jsonl.
+/// and events.jsonl. Since Milestone 405 the folder may be a merged exploration: its parts
+/// explored with `--shrink-later` leave each problem of the merged list to shrink once.
+/// `--list` prints the numbers of the problems that wait, and `--fold DIR...` puts the shrinks
+/// made in copies of the folder into it.
 pub fn cmd_shrink(ctx: &Ctx, argv: &[String]) -> i32 {
-    const USAGE: &str = "usage: hydo shrink <explore dir> --problem N | --all";
+    const USAGE: &str =
+        "usage: hydo shrink <explore dir> --problem N | --all | --list | --fold DIR...";
     let mut dir: Option<String> = None;
     let mut problem: Option<usize> = None;
+    let mut kind: Option<String> = None;
     let mut all = false;
+    let mut list = false;
+    let mut fold: Option<Vec<std::path::PathBuf>> = None;
     let mut it = argv.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--problem" => match it.next().and_then(|v| v.parse().ok()) {
-                Some(n) if n > 0 => problem = Some(n),
-                _ => die(&format!("--problem takes a number from 1\n{USAGE}")),
+            "--problem" => match it.next() {
+                // Milestone 405: one error kind of the services' error lines (`--list`)
+                Some(v) if v.starts_with("kind-") && v.len() > 5 => {
+                    kind = Some(v["kind-".len()..].to_string())
+                }
+                Some(v) => match v.parse() {
+                    Ok(n) if n > 0 => problem = Some(n),
+                    _ => die(&format!(
+                        "--problem takes a number from 1, or kind-<signature>\n{USAGE}"
+                    )),
+                },
+                None => die(&format!(
+                    "--problem takes a number from 1, or kind-<signature>\n{USAGE}"
+                )),
             },
             "--all" => all = true,
+            "--list" => list = true,
+            "--fold" => fold = Some(Vec::new()),
+            d if fold.is_some() && dir.is_some() && !d.starts_with("--") => {
+                fold.as_mut().expect("fold").push(d.into())
+            }
             d if dir.is_none() && !d.starts_with("--") => dir = Some(d.to_string()),
             _ => die(USAGE),
         }
     }
     let Some(dir) = dir else { die(USAGE) };
-    if problem.is_some() == all {
+    let modes = [
+        problem.is_some() || kind.is_some(),
+        all,
+        list,
+        fold.is_some(),
+    ];
+    if modes.iter().filter(|m| **m).count() != 1 {
         die(USAGE);
     }
     let p = Path::new(&dir);
+    if let Some(from) = fold {
+        if from.is_empty() {
+            die(&format!("--fold names the folders of the shrinks\n{USAGE}"));
+        }
+        return match hydo_explore::run::shrinks::fold_main(p, &from) {
+            Ok(o) => {
+                for (seed, minimal, _) in o.shrunk {
+                    println!("hydo: the failure of seed {seed}: {minimal}");
+                }
+                for (sig, minimal, _) in o.errors {
+                    println!("hydo: the error lines of kind {sig}: {minimal}");
+                }
+                println!("See it: hydo report {}", crate::inspect::work::quote(&dir));
+                0
+            }
+            Err(e) => die(&format!("hydo shrink --fold: {e}")),
+        };
+    }
     let (doc, events) = match hydo_results::read_dir(p) {
         Ok(hydo_results::Results::Exploration {
             doc: Some(doc),
@@ -325,13 +372,42 @@ pub fn cmd_shrink(ctx: &Ctx, argv: &[String]) -> i32 {
     };
     use hydo_explore::run::shrinks;
     let waiting = shrinks::unshrunk_groups(p).unwrap_or_else(|e| die(&e));
-    let errors_waiting = !shrinks::unshrunk_errors(p)
-        .unwrap_or_else(|e| die(&e))
-        .is_empty();
+    let kinds_waiting = shrinks::unshrunk_errors(p).unwrap_or_else(|e| die(&e));
+    let errors_waiting = !kinds_waiting.is_empty();
+    if list {
+        // the problems that wait for their shrink, by their numbers in `hydo report`; the
+        // services' error lines are one problem, listed as one `kind-<signature>` per kind, so
+        // that each kind can shrink on a machine of its own (Milestone 405)
+        let st = crate::htmlreport::exploration_story(p, &doc, events.as_ref(), &dir);
+        for (i, item) in st.items.iter().enumerate() {
+            if item.link == "errors" {
+                for k in &kinds_waiting {
+                    println!("kind-{k}");
+                }
+            } else if waiting.iter().any(|x| item.seeds.contains(&x.1)) {
+                println!("{}", i + 1);
+            }
+        }
+        return 0;
+    }
     let what: shrinks::ShrinkWhat = match problem {
+        None if kind.is_some() => {
+            let k = kind.clone().unwrap_or_default();
+            if !kinds_waiting.contains(&k) {
+                die(&format!(
+                    "{dir}: no error kind {k} waits for its shrink (hydo shrink {dir} --list)"
+                ));
+            }
+            shrinks::ShrinkWhat {
+                seeds: Vec::new(),
+                errors: true,
+                kinds: vec![k],
+            }
+        }
         None => shrinks::ShrinkWhat {
             seeds: waiting.iter().map(|x| x.1).collect(),
             errors: errors_waiting,
+            kinds: Vec::new(),
         },
         Some(n) => {
             let st = crate::htmlreport::exploration_story(p, &doc, events.as_ref(), &dir);
@@ -355,7 +431,11 @@ pub fn cmd_shrink(ctx: &Ctx, argv: &[String]) -> i32 {
                      does not shrink it (hydo report --details says which)"
                 ));
             }
-            shrinks::ShrinkWhat { seeds: s, errors }
+            shrinks::ShrinkWhat {
+                seeds: s,
+                errors,
+                kinds: Vec::new(),
+            }
         }
     };
     if what.seeds.is_empty() && !what.errors {

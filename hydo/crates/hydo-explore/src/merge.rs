@@ -292,6 +292,52 @@ fn check_same(parts: &[Part]) -> Result<(), String> {
     Ok(())
 }
 
+/// Why a part could not run (Milestone 405): it has first runs, and every one ended `ERROR
+/// worker`, so its engine never ran a schedule (RocketMQ's parts on one CPU model, whose boot
+/// ended in `SPIN` before S1). The reason names the first such verdict and the engine's last line
+/// that says `SPIN`, when a worker's log has one.
+fn could_not_run(p: &Part) -> Option<String> {
+    let firsts: Vec<&str> = p
+        .lines
+        .iter()
+        .filter(|(_, v)| kind(v).0 == "run" && kind(v).1 == role::FIRST)
+        .map(|(_, v)| {
+            v.pointer("/verdict/text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+        })
+        .collect();
+    if firsts.is_empty() || !firsts.iter().all(|v| v.starts_with("ERROR worker")) {
+        return None;
+    }
+    let mut why = format!(
+        "every one of its {} first runs ended `{}`",
+        firsts.len(),
+        firsts[0]
+    );
+    let mut logs: Vec<PathBuf> = std::fs::read_dir(&p.dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|f| {
+                    f.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("worker-"))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    logs.sort();
+    for l in logs {
+        let t = std::fs::read_to_string(&l).unwrap_or_default();
+        if let Some(line) = t.lines().rev().find(|x| x.contains("SPIN")) {
+            let line: String = line.trim().chars().take(200).collect();
+            why.push_str(&format!(" (the engine's log: {line})"));
+            break;
+        }
+    }
+    Some(why)
+}
+
 /// `a-b` ranges in order, joined where they touch, and by commas.
 fn ranges_text(r: &[(u64, u64)]) -> String {
     let mut v: Vec<(u64, u64)> = r.to_vec();
@@ -321,7 +367,7 @@ fn kind(v: &Value) -> (&str, &str, Option<i64>, &str) {
 
 /// The local number of a shrink chain's tag (`shrink-…` and `min-a` are 0, `shrink3-…` and
 /// `min3-b` are 2), and the rest of the tag after its prefix.
-fn chain_of(tag: &str) -> Option<(usize, String)> {
+pub(crate) fn chain_of(tag: &str) -> Option<(usize, String)> {
     let num = |d: &str| -> Option<usize> {
         if d.is_empty() {
             Some(0)
@@ -573,7 +619,7 @@ fn part_of(parts: &[Part], seed: i64) -> Option<usize> {
 }
 
 /// Copy a file, or a directory with everything in it, unless the target is there.
-fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
     if to.exists() {
         return Ok(());
     }
@@ -599,8 +645,44 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         .collect::<Result<_, _>>()?;
     parts.sort_by_key(|p| (p.lo == 0, p.lo));
     check_same(&parts)?;
+    // Milestone 405: a part whose engine never ran a schedule (every first run ended `ERROR
+    // worker`, as a boot that ended in SPIN before S1) could not run; its seeds are not failures
+    let (parts, unrun): (Vec<Part>, Vec<Part>) =
+        parts.into_iter().partition(|p| could_not_run(p).is_none());
+    if parts.is_empty() {
+        return Err(format!(
+            "no part ran a schedule: {}",
+            unrun
+                .iter()
+                .map(|p| format!(
+                    "{} ({})",
+                    p.dir.display(),
+                    could_not_run(p).unwrap_or_default()
+                ))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
+    }
+    for p in &unrun {
+        eprintln!(
+            "hydo explore --merge: warning: {} could not run its seeds {}-{}: {}; they count as \
+             not run, not as failures",
+            p.dir.display(),
+            p.lo,
+            p.hi,
+            could_not_run(p).unwrap_or_default()
+        );
+    }
     let a = parts[0].args.clone();
     let explored: Vec<(u64, u64)> = parts
+        .iter()
+        .chain(&unrun)
+        .filter(|p| p.lo != 0)
+        .map(|p| (p.lo, p.hi))
+        .collect();
+    let mut explored = explored;
+    explored.sort();
+    let unrun_ranges: Vec<(u64, u64)> = unrun
         .iter()
         .filter(|p| p.lo != 0)
         .map(|p| (p.lo, p.hi))
@@ -666,9 +748,22 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         }
     }
     // each kept shrink: its part, the part's chain number, and the merged number
-    let mut kept: Vec<(usize, usize)> = Vec::new();
-    // Milestone 387: a chosen failure that its part has not shrunk yet keeps its problem open
+    let mut kept: Vec<(usize, usize, usize)> = Vec::new();
+    // Milestone 387: a chosen failure that its part has not shrunk yet keeps its problem open.
+    // Milestone 405: its entry of the part's `unshrunk.json` goes into the merged one, with the
+    // merged chain number, so that `hydo shrink <merged dir>` shrinks each problem once
     let mut open: Vec<(String, String)> = Vec::new();
+    let mut waiting: Vec<Value> = Vec::new();
+    let mut raw: HashMap<usize, (Vec<Value>, Vec<Value>)> = HashMap::new();
+    let mut raw_of = |i: usize| -> Result<(Vec<Value>, Vec<Value>), String> {
+        if let Some(r) = raw.get(&i) {
+            return Ok(r.clone());
+        }
+        let r = crate::run::shrinks::raw_unshrunk(&parts[i].dir)?;
+        raw.insert(i, r.clone());
+        Ok(r)
+    };
+    let mut g = 0usize;
     for (i, sd) in &chosen {
         match parts[*i]
             .doc
@@ -676,7 +771,10 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
             .iter()
             .position(|s| s.from_seed == *sd)
         {
-            Some(k) => kept.push((*i, k)),
+            Some(k) => {
+                kept.push((*i, k, g));
+                g += 1;
+            }
             None => {
                 let f = parts[*i]
                     .doc
@@ -692,11 +790,23 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
                             f.signature.clone(),
                         ));
                     }
-                    eprintln!(
-                        "hydo explore --merge: note: {} has not shrunk the failure of seed {sd}                          yet; the merged report shows its failing run (hydo shrink {} --problem N,                          then merge again)",
-                        parts[*i].dir.display(),
-                        parts[*i].dir.display()
-                    );
+                    let entry = raw_of(*i)?
+                        .0
+                        .into_iter()
+                        .find(|c| c.get("seed").and_then(Value::as_i64) == Some(*sd));
+                    match entry {
+                        Some(mut c) => {
+                            c["k"] = Value::from(g);
+                            waiting.push(c);
+                            g += 1;
+                        }
+                        None => eprintln!(
+                            "hydo explore --merge: note: {} lists no shrink of the failure of \
+                             seed {sd} in its unshrunk.json; the merged report shows its failing \
+                             run, and `hydo shrink` of the merged folder cannot shrink it",
+                            parts[*i].dir.display()
+                        ),
+                    }
                 } else {
                     eprintln!(
                         "hydo explore --merge: warning: {} did not shrink the failure of seed {sd}, which one exploration of the range shrinks",
@@ -709,9 +819,8 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
     let renames: Vec<HashMap<usize, usize>> = (0..parts.len())
         .map(|i| {
             kept.iter()
-                .enumerate()
-                .filter(|(_, (p, _))| *p == i)
-                .map(|(g, (_, k))| (*k, g))
+                .filter(|(p, _, _)| *p == i)
+                .map(|(_, k, g)| (*k, *g))
                 .collect()
         })
         .collect();
@@ -723,6 +832,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         .collect();
     let mut error_kinds = (!ek.is_empty()).then(|| merge_kinds(&ek));
     let mut err_from: Vec<(String, usize)> = Vec::new();
+    let mut ewaiting: Vec<Value> = Vec::new();
     if let Some(k) = error_kinds.as_mut() {
         let agg: Vec<Aggregate> = k.kinds.iter().map(Aggregate::from_model).collect();
         if !a.no_shrink && a.errors_shrink > 0 {
@@ -760,14 +870,23 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
                     .as_ref()
                     .and_then(|e| e.kinds.iter().find(|q| q.signature == x.sig))
                     .and_then(|q| q.shrink.clone());
-                match shrink {
-                    Some(s) => {
+                let wait = raw_of(pi)?
+                    .1
+                    .into_iter()
+                    .find(|e| e.get("sig").and_then(Value::as_str) == Some(x.sig.as_str()));
+                match (shrink, wait) {
+                    (Some(s), _) => {
                         if let Some(q) = k.kinds.iter_mut().find(|q| q.signature == x.sig) {
                             q.shrink = Some(s);
                         }
                         err_from.push((x.sig.clone(), pi));
                     }
-                    None => eprintln!(
+                    // Milestone 405: a kind its part left to shrink later waits in the merge
+                    (None, Some(mut e)) => {
+                        e["i"] = Value::from(ewaiting.len() + err_from.len());
+                        ewaiting.push(e);
+                    }
+                    (None, None) => eprintln!(
                         "hydo explore --merge: warning: {} did not shrink the error kind {}, which one exploration of the range shrinks",
                         parts[pi].dir.display(),
                         x.sig
@@ -844,13 +963,13 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
             }
         }
     }
-    for (g, (pi, k)) in kept.iter().enumerate() {
+    for (pi, k, g) in &kept {
         let p = &parts[*pi];
         let sd = p.doc.shrinks[*k].from_seed;
         for (l, v) in &p.lines {
             let (ty, ro, seed, _) = kind(v);
             if ty == "run" && (ro == role::SHRINK || ro == role::MINIMAL) && seed == Some(sd) {
-                if *k == g {
+                if k == g {
                     ev.push_str(l);
                 } else {
                     let mut v = v.clone();
@@ -878,7 +997,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         }
     }
     let mut shrinks: Vec<Shrink> = Vec::new();
-    for (pi, k) in &kept {
+    for (pi, k, _) in &kept {
         let mut v = serde_json::to_value(&parts[*pi].doc.shrinks[*k]).map_err(|e| e.to_string())?;
         rename_value(&mut v, &renames[*pi]);
         shrinks.push(serde_json::from_value(v).map_err(|e| e.to_string())?);
@@ -1021,6 +1140,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
     let lv: Vec<&[Liveness]> = parts.iter().map(|p| p.doc.liveness.as_slice()).collect();
     let shards: Vec<MergedShard> = parts
         .iter()
+        .chain(&unrun)
         .map(|p| MergedShard {
             index: p.doc.config.shard.as_ref().map(|s| s.index),
             seeds: p.doc.config.seeds.clone().unwrap_or_default(),
@@ -1031,8 +1151,15 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
             sweep_wall_s: p.doc.summary.sweep_wall_s,
             total_wall_s: p.doc.summary.total_wall_s,
             dir: Some(p.dir.display().to_string()),
+            could_not_run: could_not_run(p),
         })
         .collect();
+    let mut shards = shards;
+    shards.sort_by_key(|s| {
+        hydo_manifest::ci::parse_seeds(&s.seeds)
+            .map(|x| x.0)
+            .unwrap_or(0)
+    });
     let doc = Exploration {
         config,
         engine,
@@ -1050,6 +1177,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         ),
         shards,
         missing_seeds: (!missing.is_empty()).then(|| ranges_text(&missing)),
+        unrun_seeds: (!unrun_ranges.is_empty()).then(|| ranges_text(&unrun_ranges)),
         ..parts[0].doc.clone()
     };
     if let Some(m) = &doc.missing_seeds {
@@ -1116,12 +1244,38 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
                     | "host.txt" => copy_all(&e.path(), &mine.join(&name)),
                     hydo_results::EVENTS => Ok(()),
                     n if n.starts_with("worker-") => copy_all(&e.path(), &mine.join(&name)),
+                    // Milestone 405: the part's own list; the merged one is written below
+                    crate::run::shrinks::UNSHRUNK => copy_all(&e.path(), &mine.join(&name)),
                     _ => copy_all(&e.path(), &out.join(&name)),
                 };
                 r.map_err(|e| format!("{}: {e}", out.display()))?;
             }
         }
     }
+    // Milestone 405: the documents and engine logs of the parts that could not run
+    for (j, p) in unrun.iter().enumerate() {
+        let mine = out.join("parts").join((parts.len() + j + 1).to_string());
+        std::fs::create_dir_all(&mine).map_err(|e| format!("{}: {e}", mine.display()))?;
+        if let Ok(rd) = std::fs::read_dir(&p.dir) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if [
+                    hydo_results::EXPLORATION_DOC,
+                    "report.md",
+                    "host.txt",
+                    "explore.txt",
+                ]
+                .contains(&name.as_str())
+                    || name.starts_with("worker-")
+                {
+                    copy_all(&e.path(), &mine.join(&name))
+                        .map_err(|e| format!("{}: {e}", out.display()))?;
+                }
+            }
+        }
+    }
+    // Milestone 405: the shrinks the parts left, once each, with the merged numbers
+    crate::run::shrinks::write_merged(out, waiting, ewaiting)?;
     // Milestone 336: the statistics of the whole range, from the parts' own
     let stats: Vec<hydo_results::StatsDoc> = parts
         .iter()

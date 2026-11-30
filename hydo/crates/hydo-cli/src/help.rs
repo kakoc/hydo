@@ -93,12 +93,20 @@ The explorer's options (hydo explore passes them on; --image and --out have the 
             .to_string(),
         "shrink" => "usage: hydo shrink <explore dir> --problem N
        hydo shrink <explore dir> --all
+       hydo shrink <explore dir> --list
+       hydo shrink <explore dir> --fold DIR...
   shrinks a problem that the exploration reported before its shrink: one explored with
   `hydo explore --shrink-later`, or one stopped while it shrank. N is the problem's number in
   `hydo report`. It uses the explorer's shrinker with the engine and the options of the
   exploration's command line, so run it where the exploration ran. The minimal schedule goes
   into the same folder: exploration.json, report.md and events.jsonl. --all shrinks every
-  problem that waits. `hydo save` then keeps the minimal schedule as a regression."
+  problem that waits. `hydo save` then keeps the minimal schedule as a regression.
+  The folder may be a merged exploration (`hydo explore --merge`) whose parts explored with
+  --shrink-later: each problem of the merged list then shrinks once, not once per part.
+  --list prints the numbers of the problems that wait, one per line, and each error kind of
+  the services' error lines as kind-<signature>, which --problem takes too. --fold DIR...
+  puts into the folder the shrinks made in copies of it, each copy shrunk apart (one machine
+  per problem); the folder then equals one that shrank every problem in one call."
             .to_string(),
         "report" => "usage: hydo report [DIR] [--details]
        hydo report DIR DIR... [--html [-o FILE]]

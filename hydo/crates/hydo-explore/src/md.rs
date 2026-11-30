@@ -179,6 +179,20 @@ pub fn parts_md(doc: &Exploration) -> Vec<String> {
         l.push(String::new());
         l.push(format!("No part explored the seeds {m}."));
     }
+    if let Some(m) = &doc.unrun_seeds {
+        l.push(String::new());
+        l.push(format!(
+            "The parts of the seeds {m} could not run a schedule, so their seeds count as not \
+             run, not as failures:"
+        ));
+        for s in doc.shards.iter().filter(|s| s.could_not_run.is_some()) {
+            l.push(format!(
+                "- seeds {}: {}",
+                s.seeds,
+                s.could_not_run.as_deref().unwrap_or("")
+            ));
+        }
+    }
     l
 }
 

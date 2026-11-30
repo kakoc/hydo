@@ -29033,3 +29033,139 @@ the stale answers before the pages after the restart opened) and `video-captions
 on this Mac.
 
 **Tests.** No product code changed.
+
+## Milestone 405 (tentative number): one shrink per problem of a merged exploration
+
+Status: done on 2026-11-30 on this Mac and on GitHub's KVM runners, with the proofs on the
+scripted engine and on the KVM engine. Nothing recorded moved, and the fingerprint epoch stays 7.
+
+**Why.** Five sharded onboardings paid hours of shrinks or explored with `--no-shrink` (open
+item 153; the evidence of "CI stage 3" in the feature review of 2026-11-30):
+
+- Each part of `hydo explore --shard I/N` shrank its own failures. A problem that several parts
+  found was shrunk in each of them, and the merge kept the earliest shrink. In Redpanda's part of
+  seeds 27 and 28 such shrinks took most of its 9,469 s (Milestone 304).
+- In Garnet's explorations 7 parts were still shrinking at the end of the round and were
+  cancelled, so no merged report exists (Milestone 371). RocketMQ and Gitea explored with
+  `--no-shrink` and judged their failures by directed runs.
+- `hydo shrink` (Milestone 387) refused a merged exploration.
+- On AMD EPYC 7763 runners RocketMQ's image ended in `SPIN` before S1. The merged report counted
+  those 14 seeds as failures with `ERROR worker: ''` (Milestone 378).
+
+**What was built.** Each part is its own commit.
+
+- `hydo explore --merge` of parts explored with `--shrink-later` writes the merged folder's
+  `unshrunk.json` from the parts' lists. It holds each problem of the merged list once, chosen
+  as one exploration of the range chooses (the first failure of each class and signature, and
+  more causes with `--shrink-causes`). Each entry has the chain number that one exploration
+  gives it, so its shrink's runs are `shrink<k>-…` and `min<k>-a`. A new error kind that its
+  part left to shrink waits there too. The parts' own lists go to `parts/<n>/`.
+- `hydo shrink <merged dir> --problem N | --all` shrinks those problems once, with the
+  exploration's image and options (`hydo_explore::shrink_main`). It no longer refuses a merged
+  folder.
+- `hydo shrink <dir> --list` prints the numbers of the problems that wait, one per line.
+  `hydo shrink <dir> --fold DIR...` (`hydo_explore::run::shrinks::fold_main`) puts into the
+  folder the shrinks made in copies of it: each copy's shrinks of the problems that wait, their
+  runs and their consoles. It runs no VM.
+- The stream is now written in the order one exploration writes it, whatever the order of the
+  calls: the first runs and the re-runs, the shrinks' runs chain by chain, the error kinds' runs,
+  the shrinks' records in the order of their first runs, then the end. Before, shrinks made in
+  several calls put their runs in the order of the calls (open item 195).
+- The services' error lines are one problem, but each of its error kinds shrinks apart. `--list`
+  prints each waiting kind as `kind-<signature>`, `--problem kind-<signature>` shrinks that kind
+  alone, and `--fold` takes the kinds that came back. On Dragonfly one job shrank two kinds in
+  turn, in 1,136 s against 302 s for the job of the other problem (run 46374552148).
+- `hydo shrink` takes its engine as `hydo repro` does: `--backend` or `HYDO_BACKEND`, else the
+  engine the exploration recorded, else the machine's. The first shrink jobs on GitHub stopped
+  with "the hvx engine cannot run" before a KVM exploration's shrink (run 46372580837).
+- The merge counts a part whose engine never ran a schedule as not run: every one of its first
+  runs ended `ERROR worker`. Its runs are left out of the merged exploration. The results
+  additions are `unrun_seeds` and each `shards` entry's `could_not_run`, which quotes the engine's
+  last line with `SPIN` when a worker's log has one. report.md names the seeds.
+- `explore.yml` has the input `shrink`. With `merged`, the default, the parts explore with
+  `--shrink-later`, and the merge job lists the problems that wait. One job per problem (at most
+  40, 20 at once) runs `hydo shrink <merged> --problem N` on a runner of its own. A job `fold`
+  then runs `hydo shrink --fold` and uploads `explore-<id>-merged` again. `parts` is the earlier
+  way, and `none` shrinks nothing. `ci/remote-explore.sh` takes `--shrink` and writes each job's
+  times to `jobs.txt`.
+
+A shrink keeps a candidate by its verdict and signature, so a shrink job's runner need not have
+the CPU vendor of the part that found the failure. Each shrink job's runner is in
+`shrinks/<n>/host.txt` of the merged folder.
+
+**The proofs on the scripted engine** (hydo-explore's `fake_engine`):
+
+- `merged_shrinks_equal_one_exploration`: the options of `merge_equals_one_exploration` (seeds
+  1-60, failures of several signatures and causes, error kinds and their shrinks). 7 parts with
+  `--shrink-later`, merged, list each problem once, with one exploration's chain numbers. Shrunk
+  in one call, or problem by problem in copies (each error kind in one of its own) that were
+  folded back in reverse order, the
+  merged folder gives one exploration's `exploration.json`, `events.jsonl` and `report.md`. Only
+  the merge's parts and the option `--shrink-later` differ. The shrinks ran 233 shrink runs; the
+  7 parts that shrink their own copies ran 522.
+- `a_part_that_could_not_run_is_no_failure`: a part whose scripted engine stops before its first
+  run, with a `SPIN` line in its log, is merged with a part that ran. The merged exploration has
+  the 10 schedules of the part that ran and no `ERROR worker` failure. `unrun_seeds` is `11-20`,
+  and the part's `could_not_run` quotes the `SPIN` line.
+
+**The proofs on GitHub's KVM runners**, from the branch `tmp-merged-shrink` (deleted after):
+
+| example | the parts shrink their own | one shrink per problem |
+|---|---|---|
+| Redis, seeds 1-40, 8 parts, the default options | run 46372611135: 5 parts made 7 shrinks of 43 shrink runs | run 46374427666: 3 shrink jobs made 4 shrinks of 22 shrink runs |
+| Dragonfly, seeds 1-60, 20 parts, `--strategy process --new-faults --cluster-faults` | run 46374592743: 7 parts shrank failures and 3 parts error kinds, 10 shrinks of 856 shrink runs | runs 46374552148 and 46384738997: 2 and 3 shrink jobs made 3 shrinks of 254 shrink runs |
+| Redpanda, seeds 1-40, 20 parts, `--strategy process --new-faults --storage-faults --cluster-faults --workers 2` | run 46391886029: 16 shrinks of 1,264 shrink runs | runs 46378725707 and 46417592006: 6 and 12 shrink jobs made 12 shrinks of 964 shrink runs |
+
+- **Redis.** Both ways gave the same 8 failures and the same 4 minimal schedules, from seeds 1,
+  8, 20 and 31. The shrink jobs ran on two AMD EPYC 9V74 hosts and an AMD EPYC 7763; each
+  shrink took 3 to 4 s, and each job 1 to 2.5 minutes with its downloads and the release's
+  setup. The first run of the new way (46372580837) stopped in its shrink jobs before the fix of
+  the engine's choice.
+
+- **Dragonfly.** Both ways gave the same 9 failures of `VIOLATION [durable]`, the same minimal
+  schedule of the failure of seed 4 (`K=df1@21+1 T=10:-162000 W=ddb740e7,p5,q2,r150`, 81 shrink
+  runs), and the same minimal schedules of the two new error kinds. The old way shrank the
+  failures of 7 parts and the kind `c4968ba27475` twice, and kept one of each. Its parts took
+  17 minutes, the slowest 858 s, and the run 25 minutes. The new way's parts took 8 minutes, so
+  its report before the shrinks came 19.5 minutes after the run started. Its two shrink jobs ran
+  on Xeon 6975P-C hosts for 302 s and 1,136 s, the second shrinking both error kinds in turn,
+  and the run took 41 minutes.
+- **Dragonfly with a job per error kind** (run 46384738997, after the commit that splits the
+  kinds; run 46381939314 before it skipped its shrink jobs, because `kind-<signature>` was no
+  JSON string in the matrix). The same three minimal schedules came from three jobs: the
+  failure in 299 s on a Xeon 6975P-C, the kind `ac3088a9065e` in 793 s on a Xeon 6975P-C and the
+  kind `c4968ba27475` in 254 s on an AMD EPYC 9V74. The parts took 6 minutes, and the run 40
+  minutes. One shrink job waited 16.5 minutes for the download of the build's artifact (the
+  image), which the parts download too; that set the run's time, not the shrinks.
+
+- **Redpanda.** Both ways gave the same 12 failures, the same minimal schedules of the 5
+  failures that one exploration shrinks (seeds 10, 25, 28, 33 and 37) and of the 7 new error
+  kinds, each with the same number of shrink runs. The old way shrank 16 times in its parts and
+  took 2 hours 40 minutes, its slowest part 8,906 s. The new way's report before the shrinks came
+  22 minutes after the run started (the parts took 13 minutes). Its 5 shrink jobs of failures
+  ended within 61 minutes of the start, after 943 to 1,976 s of shrinking each, on AMD EPYC 9V74,
+  Xeon Platinum 8573C and Xeon 6975P-C hosts. That run was built before the commit that gives
+  each error kind a job, so one job shrank the 7 kinds in turn, in 14,766 s, and the run took
+  4 hours 32 minutes.
+- **Redpanda with a job per error kind** (run 46417592006). The same 12 minimal schedules came
+  from 12 jobs on Xeon 6975P-C, Xeon Platinum 8370C and 8573C, AMD EPYC 9V74 and 7763 hosts. The
+  report before the shrinks came after 22 minutes, the 5 failures' minimal schedules within 53
+  minutes (1,015 to 1,742 s of shrinking each), and the last error kind (`7e041c0eadbe`, 6,769 s
+  of shrinking) ended the run after 2 hours 18 minutes. The old way's run of the same commit took
+  2 hours 40 minutes, and its report with every minimal schedule came only at its end. Milestone
+  304's run of the old way took 2 hours 53 minutes.
+
+**Goldens.** The explorer's corpus and identity goldens and the scripted engine's goldens gave
+their answers unchanged: without `--shrink-later` on the parts, the merge writes no
+`unshrunk.json` and its documents are those of before. `hydo/schema/results-v1.json` gained
+`unrun_seeds` and `could_not_run`. `equivalence::cli_matches_golden` fails in the two lines of
+`hydo guide manifest` (`len=287390` against the recorded 287393) on this Mac; it fails the same
+way on `origin/main` (`d73bd819`) without this milestone, and `hydo guide manifest` run by hand
+prints the recorded 287,393 bytes. Its cause was not traced.
+
+**Tests.** `cargo fmt`, `cargo clippy -D warnings` of hydo-results, hydo-explore and hydo, all
+targets of hydo-explore and hydo (but the golden above), hydo-results' tests, hydo-agents'
+`public_content::`, actionlint and shellcheck of the workflow and the script, and `sh
+ci/vale.sh` passed on this Mac with the last commit.
+
+**What is left.** Open item 208.

@@ -167,6 +167,48 @@ fn unshrunk(dir: &Path) -> Result<UnshrunkFile, String> {
     }
 }
 
+/// A part's shrinks that have not ended, as JSON, for `hydo explore --merge` (Milestone 405):
+/// the failures' (each with its chain number `k` and its seed) and the error kinds' (each with
+/// its place `i` and its signature).
+pub(crate) fn raw_unshrunk(dir: &Path) -> Result<(Vec<Value>, Vec<Value>), String> {
+    let f = unshrunk(dir)?;
+    let v = |x: Result<Value, serde_json::Error>| x.map_err(|e| e.to_string());
+    Ok((
+        f.shrinks
+            .iter()
+            .map(|c| v(serde_json::to_value(c)))
+            .collect::<Result<_, _>>()?,
+        f.errors
+            .iter()
+            .map(|e| v(serde_json::to_value(e)))
+            .collect::<Result<_, _>>()?,
+    ))
+}
+
+/// Write a merged exploration's `UNSHRUNK` from its parts' entries, renumbered by the merge
+/// (Milestone 405), or remove it when nothing waits.
+pub(crate) fn write_merged(
+    out: &Path,
+    shrinks: Vec<Value>,
+    errors: Vec<Value>,
+) -> Result<(), String> {
+    let f = UnshrunkFile {
+        shrinks: shrinks
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?,
+        errors: errors
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?,
+        ..UnshrunkFile::default()
+    };
+    write_left(out, f);
+    Ok(())
+}
+
 /// A problem's group: its class's shrink group and its signature.
 pub type Group = (String, String);
 
@@ -189,6 +231,9 @@ pub fn unshrunk_errors(dir: &Path) -> Result<Vec<String>, String> {
 pub struct ShrinkWhat {
     pub seeds: Vec<i64>,
     pub errors: bool,
+    /// With `errors`: only these error kinds, by signature (Milestone 405: one shrink job per
+    /// kind); empty: every kind that waits.
+    pub kinds: Vec<String>,
 }
 
 /// `hydo shrink`'s answer: each shrink that ran, as (from seed, minimal schedule, shrink runs),
@@ -209,15 +254,8 @@ pub fn shrink_main(dir: &Path, what: &ShrinkWhat, env: &Env) -> Result<ShrinkOut
             doc_path.display()
         )
     })?;
-    let mut doc: Exploration =
+    let doc: Exploration =
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", doc_path.display()))?;
-    if !doc.shards.is_empty() {
-        return Err(format!(
-            "{}: an exploration merged from parts; shrink the problem in the folder of the part \
-             that found it, then merge the parts again",
-            dir.display()
-        ));
-    }
     let all = unshrunk(dir)?;
     let todo: Vec<Chosen> = all
         .shrinks
@@ -226,7 +264,11 @@ pub fn shrink_main(dir: &Path, what: &ShrinkWhat, env: &Env) -> Result<ShrinkOut
         .cloned()
         .collect();
     let etodo: Vec<ErrChosen> = if what.errors {
-        all.errors.clone()
+        all.errors
+            .iter()
+            .filter(|e| what.kinds.is_empty() || what.kinds.contains(&e.sig))
+            .cloned()
+            .collect()
     } else {
         Vec::new()
     };
@@ -279,71 +321,177 @@ pub fn shrink_main(dir: &Path, what: &ShrinkWhat, env: &Env) -> Result<ShrinkOut
         )
     });
     pool.close();
-    // the stream: the shrinks' runs, the error kinds' runs, then the shrinks' records, before
-    // the end record, as one exploration writes them
-    let models: Vec<hydo_results::Shrink> = done.iter().map(|s| cx.shrink_model(s)).collect();
-    let mut add = String::new();
-    for s in &done {
-        for r in &s.log {
-            add.push_str(&hydo_results::to_line(r));
+    let added = Added {
+        models: done.iter().map(|s| cx.shrink_model(s)).collect(),
+        runs: done
+            .iter()
+            .flat_map(|s| s.log.iter().map(hydo_results::to_line))
+            .collect(),
+        eruns: edone
+            .iter()
+            .flat_map(|(_, _, log)| log.iter().map(hydo_results::to_line))
+            .collect(),
+        errors: edone
+            .iter()
+            .map(|(sig, es, _)| (sig.clone(), es.clone()))
+            .collect(),
+        consoles: Vec::new(),
+    };
+    let seeds: Vec<i64> = todo.iter().map(|c| c.seed).collect();
+    let kinds: Vec<String> = etodo.iter().map(|e| e.sig.clone()).collect();
+    write_back(dir, doc, all, added, &seeds, &kinds)?;
+    Ok(ShrinkOut {
+        shrunk: done
+            .iter()
+            .map(|s| {
+                (
+                    s.rec["from_seed"].as_i64().unwrap_or(0),
+                    py_str(&s.rec["minimal"]),
+                    s.rec["tries"].as_u64().unwrap_or(0),
+                )
+            })
+            .collect(),
+        errors: edone
+            .iter()
+            .map(|(sig, es, _)| (sig.clone(), es.minimal.clone(), es.tries))
+            .collect(),
+    })
+}
+
+/// What shrinks add to an exploration's folder: the shrinks' records, the lines of their runs and
+/// of the error kinds' runs, the error kinds' shrinks, and the consoles of a copy of the folder
+/// where they ran ([`fold_main`]).
+struct Added {
+    models: Vec<hydo_results::Shrink>,
+    runs: Vec<String>,
+    eruns: Vec<String>,
+    errors: Vec<(String, hydo_results::ErrorShrink)>,
+    consoles: Vec<PathBuf>,
+}
+
+/// Put what shrinks added into the folder: the stream, the document, report.md and `UNSHRUNK`.
+/// `seeds` are the failures whose shrinks ended, and `kinds` the error kinds whose shrinks did.
+///
+/// The stream is written in the order one exploration writes it, whatever the order of the
+/// calls (Milestone 405): its first runs and re-runs, the shrinks' runs chain by chain, the
+/// error kinds' runs, the shrinks' records in the order of their first runs, and the end.
+fn write_back(
+    dir: &Path,
+    mut doc: Exploration,
+    all: UnshrunkFile,
+    added: Added,
+    seeds: &[i64],
+    kinds: &[String],
+) -> Result<(), String> {
+    let doc_path = dir.join(hydo_results::EXPLORATION_DOC);
+    let cons = dir.join("consoles");
+    for c in &added.consoles {
+        if let Some(name) = c.file_name() {
+            let to = cons.join(name);
+            if !to.exists() {
+                crate::merge::copy_all(c, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+            }
         }
     }
-    for (_, _, log) in &edone {
-        for r in log {
-            add.push_str(&hydo_results::to_line(r));
-        }
-    }
-    for m in &models {
-        add.push_str(&hydo_results::to_line(m));
-    }
-    let ev = dir.join(hydo_results::EVENTS);
-    let old = std::fs::read_to_string(&ev).unwrap_or_default();
-    let mut lines: Vec<&str> = old.lines().collect();
-    let end = lines
-        .last()
-        .filter(|l| l.contains("\"type\":\"end\""))
-        .map(|l| l.to_string());
-    if end.is_some() {
-        lines.pop();
-    }
-    let mut text = String::new();
-    for l in lines {
-        text.push_str(l);
-        text.push('\n');
-    }
-    text.push_str(&add);
-    if let Some(e) = end {
-        text.push_str(&e);
-        text.push('\n');
-    }
-    let tmp = dir.join(format!("{}.tmp", hydo_results::EVENTS));
-    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &ev).map_err(|e| format!("{}: {e}", ev.display()))?;
     // the document: the shrinks in the order of their first runs, as one exploration has them
-    doc.shrinks.extend(models);
-    let order = |seed: i64| {
+    doc.shrinks.extend(added.models);
+    let order = |doc: &Exploration, seed: i64| {
         doc.failures
             .iter()
             .position(|f| f.run.seed == Some(seed))
             .unwrap_or(usize::MAX)
     };
     let mut shrinks = std::mem::take(&mut doc.shrinks);
-    shrinks.sort_by_key(|s| order(s.from_seed));
+    shrinks.sort_by_key(|s| order(&doc, s.from_seed));
     doc.shrinks = shrinks;
     if let Some(ek) = doc.error_kinds.as_mut() {
-        for (sig, es, _) in &edone {
+        for (sig, es) in &added.errors {
             if let Some(k) = ek.kinds.iter_mut().find(|k| &k.signature == sig) {
                 k.shrink = Some(es.clone());
             }
         }
     }
+    // the stream
+    let ev = dir.join(hydo_results::EVENTS);
+    let old = std::fs::read_to_string(&ev).unwrap_or_default();
+    let mut rest: Vec<String> = Vec::new();
+    let mut chains: Vec<(usize, String)> = Vec::new();
+    let mut eruns: Vec<String> = Vec::new();
+    let mut end: Option<String> = None;
+    let sort_chain = |l: String, chains: &mut Vec<(usize, String)>| {
+        let v: serde_json::Value = serde_json::from_str(&l).unwrap_or_default();
+        let tag = v.get("tag").and_then(Value::as_str).unwrap_or("");
+        let k = crate::merge::chain_of(tag)
+            .map(|c| c.0)
+            .unwrap_or(usize::MAX);
+        chains.push((k, l));
+    };
+    for l in old.lines() {
+        let v: serde_json::Value = serde_json::from_str(l).unwrap_or_default();
+        let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+        let ro = v.get("role").and_then(Value::as_str).unwrap_or("");
+        let l = format!("{l}\n");
+        match (ty, ro) {
+            ("end", _) => end = Some(l),
+            ("shrink", _) => {}
+            ("run", role::SHRINK | role::MINIMAL) => sort_chain(l, &mut chains),
+            ("run", role::ERROR_SHRINK | role::ERROR_MINIMAL) => eruns.push(l),
+            _ => rest.push(l),
+        }
+    }
+    for l in added.runs {
+        sort_chain(l, &mut chains);
+    }
+    eruns.extend(added.eruns);
+    // the error kinds' runs in the order of the kinds (their place in the list of kinds)
+    let all_kinds: Vec<String> = doc
+        .error_kinds
+        .as_ref()
+        .map(|e| e.kinds.iter().map(|k| k.signature.clone()).collect())
+        .unwrap_or_default();
+    let kind_of = |l: &str| -> usize {
+        let v: serde_json::Value = serde_json::from_str(l).unwrap_or_default();
+        let tag = v.get("tag").and_then(Value::as_str).unwrap_or("");
+        all_kinds
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                tag.starts_with(&format!("errshrink-{s}-"))
+                    || tag == format!("errmin-a-{s}")
+                    || tag == format!("errmin-b-{s}")
+            })
+            .max_by_key(|(_, s)| s.len())
+            .map(|(i, _)| i)
+            .unwrap_or(usize::MAX)
+    };
+    let mut eruns: Vec<(usize, String)> = eruns.into_iter().map(|l| (kind_of(&l), l)).collect();
+    // stable: a chain's runs keep their order
+    chains.sort_by_key(|c| c.0);
+    eruns.sort_by_key(|c| c.0);
+    let mut text: String = rest.concat();
+    for (_, l) in chains.into_iter().chain(eruns) {
+        text.push_str(&l);
+    }
+    for m in &doc.shrinks {
+        text.push_str(&hydo_results::to_line(m));
+    }
+    if let Some(e) = end {
+        text.push_str(&e);
+    }
+    let tmp = dir.join(format!("{}.tmp", hydo_results::EVENTS));
+    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &ev).map_err(|e| format!("{}: {e}", ev.display()))?;
     let left = UnshrunkFile {
         shrinks: all
             .shrinks
             .into_iter()
-            .filter(|c| !what.seeds.contains(&c.seed))
+            .filter(|c| !seeds.contains(&c.seed))
             .collect(),
-        errors: if what.errors { Vec::new() } else { all.errors },
+        errors: all
+            .errors
+            .into_iter()
+            .filter(|e| !kinds.contains(&e.sig))
+            .collect(),
         ..UnshrunkFile::default()
     };
     use hydo_results::shrink_state as st;
@@ -371,20 +519,121 @@ pub fn shrink_main(dir: &Path, what: &ShrinkWhat, env: &Env) -> Result<ShrinkOut
     std::fs::write(&tmp, md::report(&doc)).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, &p).map_err(|e| format!("{}: {e}", p.display()))?;
     write_left(dir, left);
-    Ok(ShrinkOut {
-        shrunk: done
+    Ok(())
+}
+
+/// `hydo shrink <explore dir> --fold DIR...` (Milestone 405): put into the exploration in `dir`
+/// the shrinks that ran in copies of it, each copy shrunk apart (`hydo shrink <copy> --problem
+/// N` on a machine of its own, the shrink jobs of explore.yml). A copy gives the shrinks of the
+/// problems that wait in `dir`, their runs and their consoles; what it does not give stays
+/// waiting. The stream is written in the order one exploration writes it, so the folder equals
+/// one that shrank every problem in one call. It runs no VM.
+pub fn fold_main(dir: &Path, from: &[PathBuf]) -> Result<ShrinkOut, String> {
+    let read = |d: &Path| -> Result<Exploration, String> {
+        let p = d.join(hydo_results::EXPLORATION_DOC);
+        let t = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        serde_json::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))
+    };
+    let doc = read(dir)?;
+    let all = unshrunk(dir)?;
+    let mut added = Added {
+        models: Vec::new(),
+        runs: Vec::new(),
+        eruns: Vec::new(),
+        errors: Vec::new(),
+        consoles: Vec::new(),
+    };
+    let mut seeds: Vec<i64> = Vec::new();
+    let mut out = ShrinkOut {
+        shrunk: Vec::new(),
+        errors: Vec::new(),
+    };
+    let esigs: Vec<String> = all.errors.iter().map(|e| e.sig.clone()).collect();
+    let mut esdone: Vec<String> = Vec::new();
+    for d in from {
+        let c = read(d)?;
+        let new: Vec<&hydo_results::Shrink> = c
+            .shrinks
             .iter()
-            .map(|s| {
-                (
-                    s.rec["from_seed"].as_i64().unwrap_or(0),
-                    py_str(&s.rec["minimal"]),
-                    s.rec["tries"].as_u64().unwrap_or(0),
-                )
+            .filter(|s| {
+                all.shrinks.iter().any(|w| w.seed == s.from_seed) && !seeds.contains(&s.from_seed)
             })
-            .collect(),
-        errors: edone
+            .collect();
+        let enew: Vec<(String, hydo_results::ErrorShrink)> = c
+            .error_kinds
             .iter()
-            .map(|(sig, es, _)| (sig.clone(), es.minimal.clone(), es.tries))
-            .collect(),
-    })
+            .flat_map(|e| e.kinds.iter())
+            .filter(|k| esigs.contains(&k.signature) && !esdone.contains(&k.signature))
+            .filter_map(|k| k.shrink.clone().map(|s| (k.signature.clone(), s)))
+            .collect();
+        if new.is_empty() && enew.is_empty() {
+            eprintln!(
+                "hydo shrink --fold: {} has no shrink of a problem that waits in {}",
+                d.display(),
+                dir.display()
+            );
+            continue;
+        }
+        let ev = d.join(hydo_results::EVENTS);
+        let text = std::fs::read_to_string(&ev).map_err(|e| format!("{}: {e}", ev.display()))?;
+        let mut tags: Vec<String> = Vec::new();
+        for l in text.lines() {
+            let v: serde_json::Value = serde_json::from_str(l).unwrap_or_default();
+            if v.get("type").and_then(Value::as_str) != Some("run") {
+                continue;
+            }
+            let ro = v.get("role").and_then(Value::as_str).unwrap_or("");
+            let seed = v.get("seed").and_then(Value::as_i64);
+            let tag = v
+                .get("tag")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let line = format!("{l}\n");
+            if (ro == role::SHRINK || ro == role::MINIMAL)
+                && new.iter().any(|s| Some(s.from_seed) == seed)
+            {
+                added.runs.push(line);
+                tags.push(tag);
+            } else if (ro == role::ERROR_SHRINK || ro == role::ERROR_MINIMAL)
+                && enew.iter().any(|(sig, _)| {
+                    tag.starts_with(&format!("errshrink-{sig}-"))
+                        || tag == format!("errmin-a-{sig}")
+                        || tag == format!("errmin-b-{sig}")
+                })
+            {
+                added.eruns.push(line);
+                tags.push(tag);
+            }
+        }
+        // the consoles of those runs: `<tag>.<suffix>` files and folders
+        if let Ok(rd) = std::fs::read_dir(d.join("consoles")) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let stem = name.split_once('.').map(|x| x.0).unwrap_or(&name);
+                if tags.iter().any(|t| t == stem) {
+                    added.consoles.push(e.path());
+                }
+            }
+        }
+        for s in new {
+            seeds.push(s.from_seed);
+            out.shrunk.push((s.from_seed, s.minimal.clone(), s.tries));
+            added.models.push(s.clone());
+        }
+        for (sig, es) in enew {
+            esdone.push(sig.clone());
+            out.errors.push((sig.clone(), es.minimal.clone(), es.tries));
+            added.errors.push((sig, es));
+        }
+    }
+    if seeds.is_empty() && esdone.is_empty() {
+        return Err(format!(
+            "{}: no folder of --fold has a shrink of a problem that waits here ({UNSHRUNK} lists \
+             them)",
+            dir.display()
+        ));
+    }
+    write_back(dir, doc, all, added, &seeds, &esdone)?;
+    Ok(out)
 }
