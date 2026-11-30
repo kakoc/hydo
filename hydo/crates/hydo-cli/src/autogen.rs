@@ -42,6 +42,17 @@ pub struct Generated {
     pub manifest: String,
     /// One line per service: which resource it got and why, or why none.
     pub said: Vec<String>,
+    /// Set when no service got a resource: the one line that says what a person must add. The
+    /// plan then holds a commented example, and the rest is written as for a full plan.
+    pub needs: Option<String>,
+}
+
+/// The line of `--auto` when the plan names no resource.
+pub const NEEDS_RESOURCE: &str = "no service has an API that hydo-drive can write to by itself (no Redis-compatible store, no known HTTP API, no OpenAPI description and no write route that the scan reads). Add a `resource` with its `write` and `read` lines to hydo/workload/helper_drive.conf (the commented example there; hydo/onboard/MANIFEST.md, \"A client without code\"), then run `hydo onboard --auto` again";
+
+/// A plan names a resource.
+pub fn plan_has_resource(plan: &str) -> bool {
+    plan.lines().any(|l| l.starts_with("resource "))
 }
 
 const REDIS_IMAGES: &[&str] = &["redis", "valkey", "keydb", "dragonfly", "garnet", "redict"];
@@ -542,7 +553,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             );
             ready.push((
                 s.name.clone(),
-                format!("hydo-drive ready http {}:{port}", host_of(s)),
+                format!("hydo-drive ready http {}:{port} /health", host_of(s)),
             ));
             g.said.push(format!(
                 "{}: resource {id}, Meilisearch's documents API (an addition is acknowledged when it is enqueued; the read-back waits for it)",
@@ -607,7 +618,19 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         }
     }
     if res == 0 {
-        return Err("no service has an API that hydo-drive can write to by itself: no Redis-compatible store, no known HTTP API, no OpenAPI description and no write route of the project. Add a `resource` to hydo/workload/helper_drive.conf by hand (hydo/onboard/MANIFEST.md, \"A client without code\"), or write the workload (hydo guide workflow)".into());
+        g.needs = Some(NEEDS_RESOURCE.to_string());
+        let (host, port) = svcs
+            .iter()
+            .find(|s| s.port.is_some())
+            .map(|s| (host_of(s), s.port.unwrap_or(80)))
+            .unwrap_or(("127.0.0.1".into(), 80));
+        body.push_str(&format!(
+            "# No service got a resource. An example for an HTTP API, to edit and uncomment:\n\
+             # resource r0 http {host}:{port}\n\
+             #   write POST /items {{\"name\":\"{{v}}\"}}\n\
+             #   sid json id\n\
+             #   read /items/{{sid}}\n"
+        ));
     }
     let settle = if async_http { 120 } else { 60 };
     plan.push_str(&format!("settle {settle}\n"));
@@ -705,14 +728,21 @@ pub fn rewrite(text: &str, ready: &[(String, String)], settle: u64) -> String {
             }
             if t.starts_with("ready: ") {
                 if let Some((_, r)) = ready.iter().find(|(n, _)| *n == svc) {
-                    if t == "ready: \"true\"" || t.starts_with("ready: \"true\"") {
-                        let pad = " ".repeat(ind);
+                    let pad = " ".repeat(ind);
+                    if !(t == "ready: \"true\"" || t.starts_with("ready: \"true\"")) {
+                        // the Compose healthcheck may need a tool that the image lacks
                         out.push(format!(
-                            "{pad}ready: \"{r}\"   # hydo-drive's probe of its protocol"
+                            "{pad}# the import's check: {}",
+                            t.trim_start_matches("ready: ")
                         ));
-                        out.push(format!("{pad}ready_timeout: 120"));
-                        continue;
                     }
+                    out.push(format!(
+                        "{pad}ready: \"{r}\"   # hydo-drive's probe of its protocol"
+                    ));
+                    if !text.contains("ready_timeout:") {
+                        out.push(format!("{pad}ready_timeout: 120"));
+                    }
+                    continue;
                 }
             }
         }
@@ -846,13 +876,25 @@ fn json_at(p: &Path) -> Option<Value> {
 }
 
 /// `hydo onboard --auto` after the import: generate, fetch, build, one clean run, explore.
-pub fn run_auto(dir: &Path, had_hydo: bool, seeds: &str, explore: bool) -> i32 {
+pub fn run_auto(
+    dir: &Path,
+    had_hydo: bool,
+    seeds: &str,
+    workers: Option<&str>,
+    explore: bool,
+) -> i32 {
     let t0 = std::time::Instant::now();
     let hydo = dir.join("hydo");
     let of = if explore { 5 } else { 4 };
     // 1. the client
     if had_hydo {
         println!("hydo: auto: step 1 of {of}, the client: hydo/workload/helper_drive.conf is there, kept as it is");
+        let plan =
+            std::fs::read_to_string(hydo.join("workload/helper_drive.conf")).unwrap_or_default();
+        if !plan_has_resource(&plan) {
+            println!("hydo: auto: {NEEDS_RESOURCE}");
+            return 1;
+        }
     } else {
         println!("hydo: auto: step 1 of {of}, the client: hydo-drive's plan from the import, the images and the repository's API");
         let text = match std::fs::read_to_string(hydo.join("hydo.yaml")) {
@@ -877,6 +919,10 @@ pub fn run_auto(dir: &Path, had_hydo: bool, seeds: &str, explore: bool) -> i32 {
             return 1;
         }
         println!("hydo: auto:   wrote hydo/workload/helper_drive.conf, {} commands and checks, and hydo/hydo.yaml's workload, test:, checks: and errors:", g.files.len());
+        if let Some(line) = &g.needs {
+            println!("hydo: auto: {line}");
+            return 1;
+        }
     }
     // 2. the images
     let fetch = hydo.join("fetch-images.sh");
@@ -970,6 +1016,9 @@ pub fn run_auto(dir: &Path, had_hydo: bool, seeds: &str, explore: bool) -> i32 {
         .unwrap_or(false);
     if groups {
         args.insert(5, "--cluster-faults".into());
+    }
+    if let Some(w) = workers {
+        args.extend(["--workers".to_string(), w.to_string()]);
     }
     step(5, of, "the first exploration", dir, "hydo", &args);
     let e = json_at(&exp.join("exploration.json"));
@@ -1076,8 +1125,15 @@ mod tests {
     #[test]
     fn nothing_to_drive() {
         let t = "format: 1\nname: x\nservices:\n  - name: db\n    image_ref: postgres:16\n    port: 5432\n";
-        assert!(generate(t, Path::new("/nonexistent"))
-            .unwrap_err()
+        let g = generate(t, Path::new("/nonexistent")).unwrap();
+        assert!(g
+            .needs
+            .as_deref()
+            .unwrap()
             .contains("no service has an API"));
+        assert!(
+            !plan_has_resource(&g.plan) && g.plan.contains("# resource r0 http 127.0.0.1:5432")
+        );
+        assert!(g.manifest.contains("final: hydo-drive readback"));
     }
 }
