@@ -292,6 +292,52 @@ fn check_same(parts: &[Part]) -> Result<(), String> {
     Ok(())
 }
 
+/// Why a part could not run (Milestone 402): it has first runs, and every one ended `ERROR
+/// worker`, so its engine never ran a schedule (RocketMQ's parts on one CPU model, whose boot
+/// ended in `SPIN` before S1). The reason names the first such verdict and the engine's last line
+/// that says `SPIN`, when a worker's log has one.
+fn could_not_run(p: &Part) -> Option<String> {
+    let firsts: Vec<&str> = p
+        .lines
+        .iter()
+        .filter(|(_, v)| kind(v).0 == "run" && kind(v).1 == role::FIRST)
+        .map(|(_, v)| {
+            v.pointer("/verdict/text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+        })
+        .collect();
+    if firsts.is_empty() || !firsts.iter().all(|v| v.starts_with("ERROR worker")) {
+        return None;
+    }
+    let mut why = format!(
+        "every one of its {} first runs ended `{}`",
+        firsts.len(),
+        firsts[0]
+    );
+    let mut logs: Vec<PathBuf> = std::fs::read_dir(&p.dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|f| {
+                    f.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("worker-"))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    logs.sort();
+    for l in logs {
+        let t = std::fs::read_to_string(&l).unwrap_or_default();
+        if let Some(line) = t.lines().rev().find(|x| x.contains("SPIN")) {
+            let line: String = line.trim().chars().take(200).collect();
+            why.push_str(&format!(" (the engine's log: {line})"));
+            break;
+        }
+    }
+    Some(why)
+}
+
 /// `a-b` ranges in order, joined where they touch, and by commas.
 fn ranges_text(r: &[(u64, u64)]) -> String {
     let mut v: Vec<(u64, u64)> = r.to_vec();
@@ -599,8 +645,44 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         .collect::<Result<_, _>>()?;
     parts.sort_by_key(|p| (p.lo == 0, p.lo));
     check_same(&parts)?;
+    // Milestone 402: a part whose engine never ran a schedule (every first run ended `ERROR
+    // worker`, as a boot that ended in SPIN before S1) could not run; its seeds are not failures
+    let (parts, unrun): (Vec<Part>, Vec<Part>) =
+        parts.into_iter().partition(|p| could_not_run(p).is_none());
+    if parts.is_empty() {
+        return Err(format!(
+            "no part ran a schedule: {}",
+            unrun
+                .iter()
+                .map(|p| format!(
+                    "{} ({})",
+                    p.dir.display(),
+                    could_not_run(p).unwrap_or_default()
+                ))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
+    }
+    for p in &unrun {
+        eprintln!(
+            "hydo explore --merge: warning: {} could not run its seeds {}-{}: {}; they count as \
+             not run, not as failures",
+            p.dir.display(),
+            p.lo,
+            p.hi,
+            could_not_run(p).unwrap_or_default()
+        );
+    }
     let a = parts[0].args.clone();
     let explored: Vec<(u64, u64)> = parts
+        .iter()
+        .chain(&unrun)
+        .filter(|p| p.lo != 0)
+        .map(|p| (p.lo, p.hi))
+        .collect();
+    let mut explored = explored;
+    explored.sort();
+    let unrun_ranges: Vec<(u64, u64)> = unrun
         .iter()
         .filter(|p| p.lo != 0)
         .map(|p| (p.lo, p.hi))
@@ -1058,6 +1140,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
     let lv: Vec<&[Liveness]> = parts.iter().map(|p| p.doc.liveness.as_slice()).collect();
     let shards: Vec<MergedShard> = parts
         .iter()
+        .chain(&unrun)
         .map(|p| MergedShard {
             index: p.doc.config.shard.as_ref().map(|s| s.index),
             seeds: p.doc.config.seeds.clone().unwrap_or_default(),
@@ -1068,8 +1151,15 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
             sweep_wall_s: p.doc.summary.sweep_wall_s,
             total_wall_s: p.doc.summary.total_wall_s,
             dir: Some(p.dir.display().to_string()),
+            could_not_run: could_not_run(p),
         })
         .collect();
+    let mut shards = shards;
+    shards.sort_by_key(|s| {
+        hydo_manifest::ci::parse_seeds(&s.seeds)
+            .map(|x| x.0)
+            .unwrap_or(0)
+    });
     let doc = Exploration {
         config,
         engine,
@@ -1087,6 +1177,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         ),
         shards,
         missing_seeds: (!missing.is_empty()).then(|| ranges_text(&missing)),
+        unrun_seeds: (!unrun_ranges.is_empty()).then(|| ranges_text(&unrun_ranges)),
         ..parts[0].doc.clone()
     };
     if let Some(m) = &doc.missing_seeds {
@@ -1158,6 +1249,28 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
                     _ => copy_all(&e.path(), &out.join(&name)),
                 };
                 r.map_err(|e| format!("{}: {e}", out.display()))?;
+            }
+        }
+    }
+    // Milestone 402: the documents and engine logs of the parts that could not run
+    for (j, p) in unrun.iter().enumerate() {
+        let mine = out.join("parts").join((parts.len() + j + 1).to_string());
+        std::fs::create_dir_all(&mine).map_err(|e| format!("{}: {e}", mine.display()))?;
+        if let Ok(rd) = std::fs::read_dir(&p.dir) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if [
+                    hydo_results::EXPLORATION_DOC,
+                    "report.md",
+                    "host.txt",
+                    "explore.txt",
+                ]
+                .contains(&name.as_str())
+                    || name.starts_with("worker-")
+                {
+                    copy_all(&e.path(), &mine.join(&name))
+                        .map_err(|e| format!("{}: {e}", out.display()))?;
+                }
             }
         }
     }

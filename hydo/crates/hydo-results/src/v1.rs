@@ -2041,6 +2041,11 @@ pub struct MergedShard {
     /// The part's directory, as the merge was given it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir: Option<String>,
+    /// Why the part could not run (added in Milestone 402): its engine never ran a schedule, so
+    /// every first run ended `ERROR worker` (a boot that ended in `SPIN` before S1). Its runs are
+    /// left out of the merged exploration, and its seeds are in `unrun_seeds`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub could_not_run: Option<String>,
 }
 
 /// The numbers of an exploration. Absent fields do not apply to its mode.
@@ -2297,6 +2302,11 @@ pub struct Exploration {
     /// not finish), written `lo-hi,lo-hi`; absent when the parts cover the range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing_seeds: Option<String>,
+    /// `hydo explore --merge`: the seeds of the parts that could not run (added in Milestone
+    /// 402; each part's reason is its `shards` entry's `could_not_run`), written `lo-hi,lo-hi`.
+    /// They count as not run, not as failures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unrun_seeds: Option<String>,
     /// Which error-handling places of the image's programs ran in the first runs (added in
     /// Milestone 306, docs/design/error-paths.md); absent for an image without them.
     #[serde(default, skip_serializing_if = "Option::is_none")]

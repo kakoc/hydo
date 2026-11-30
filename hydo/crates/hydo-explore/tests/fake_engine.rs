@@ -321,6 +321,9 @@ fn scenario(name: &str, args: &[&str]) {
     if name == MERGED_SHRINK_SCENARIO {
         return merged_shrink_scenario();
     }
+    if name == UNRUN_PART_SCENARIO {
+        return unrun_part_scenario();
+    }
     if name == REPEATS_SCENARIO {
         return repeats_scenario();
     }
@@ -708,6 +711,8 @@ const SCENARIOS: &[(&str, &[&str])] = &[
     // no golden: merged_shrink_scenario() compares the shrinks of a merged exploration with
     // one exploration's (Milestone 402)
     (MERGED_SHRINK_SCENARIO, &[]),
+    // no golden: unrun_part_scenario() merges a part whose engine ran nothing (Milestone 402)
+    (UNRUN_PART_SCENARIO, &[]),
     // no golden: repeats_scenario() compares an exploration with the same one in VMs only
     (REPEATS_SCENARIO, &[]),
     // no golden: restart_scenario() checks which errors are shrunk
@@ -847,6 +852,7 @@ const CACHE_SCENARIO: &str = "cache_key_is_the_image_bytes";
 const TIME_LIMIT_SCENARIO: &str = "time_limit_cuts_at_a_seed_boundary";
 const MERGE_SCENARIO: &str = "merge_equals_one_exploration";
 const MERGED_SHRINK_SCENARIO: &str = "merged_shrinks_equal_one_exploration";
+const UNRUN_PART_SCENARIO: &str = "a_part_that_could_not_run_is_no_failure";
 const REPEATS_SCENARIO: &str = "repeats_take_the_earlier_result";
 const RESTART_SCENARIO: &str = "restart_errors_are_shrunk";
 const SHRINK_LATER_SCENARIO: &str = "shrink_later_equals_shrinking_as_it_goes";
@@ -1824,6 +1830,83 @@ fn merged_shrink_scenario() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Milestone 402: a part whose engine never ran a schedule (every first run `ERROR worker`, as a
+/// boot that ended in SPIN before S1) counts as not run. The scripted engine answers every run of
+/// the part with an empty line (`HYDO_FAKE_NO_BOOT`); the merge leaves its runs out of the
+/// failures, names its seeds in `unrun_seeds` and its reason in its `shards` entry.
+fn unrun_part_scenario() {
+    let dir = scratch(UNRUN_PART_SCENARIO);
+    let part = |i: usize, no_boot: bool| -> PathBuf {
+        let out = dir.join(format!("part{i}"));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hydo-explore"));
+        c.args(["--seeds", "1-20", "--new-faults", "--no-shrink"])
+            .args(["--shard", &format!("{i}/2")])
+            .args(IMAGE)
+            .args(["--workers", "2", "--out"])
+            .arg(&out);
+        if no_boot {
+            c.env("HYDO_FAKE_NO_BOOT", "1");
+        }
+        run(&mut c, &dir, &out);
+        out
+    };
+    let (a, b) = (part(1, false), part(2, true));
+    let bd: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(b.join("exploration.json")).unwrap())
+            .unwrap();
+    assert!(
+        bd["failures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["run"]["verdict"]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("ERROR worker")),
+        "{}",
+        bd["failures"]
+    );
+    let out = dir.join("merged");
+    let o = Command::new(env!("CARGO_BIN_EXE_hydo-explore"))
+        .arg("--merge")
+        .args([&a, &b])
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .expect("run");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("could not run its seeds 11-20"), "{err}");
+    let m: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("exploration.json")).unwrap())
+            .unwrap();
+    assert_eq!(m["unrun_seeds"], "11-20");
+    assert!(m.get("missing_seeds").is_none());
+    assert_eq!(m["summary"]["schedules"], 10);
+    for f in m["failures"].as_array().unwrap() {
+        assert!(f["run"]["seed"].as_i64().unwrap() <= 10, "{f}");
+        assert!(!f["run"]["verdict"]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("ERROR worker"));
+    }
+    let sh = m["shards"].as_array().unwrap();
+    assert_eq!(sh.len(), 2);
+    assert!(sh[0].get("could_not_run").is_none());
+    assert!(
+        sh[1]["could_not_run"]
+            .as_str()
+            .unwrap()
+            .contains("ERROR worker")
+            && sh[1]["could_not_run"].as_str().unwrap().contains("SPIN"),
+        "{}",
+        sh[1]
+    );
+    let md = std::fs::read_to_string(out.join("report.md")).unwrap();
+    assert!(md.contains("could not run a schedule"), "{md}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The statistics (Milestone 336): one exploration's `stats.json` counts its first runs, their
 /// cost and the faults they drew; the merge of its parts gives the same curve, the same first
 /// runs with what each showed first, and the same faults drawn, and records its parts' workers.
@@ -2496,6 +2579,11 @@ mod engine {
         if args[0] == "one" {
             writeln!(out, "{}", answer(consoles, "one", &args[2])).unwrap();
             return;
+        }
+        // Milestone 402: a boot that never reaches its snapshot, as RocketMQ's on one CPU model
+        if std::env::var_os("HYDO_FAKE_NO_BOOT").is_some_and(|v| v == "1") {
+            eprintln!("hydo-kvm: SPIN after 12695 stops without progress (before S1)");
+            std::process::exit(1);
         }
         writeln!(out, "READY boot_secs=2.5").unwrap();
         out.flush().unwrap();
