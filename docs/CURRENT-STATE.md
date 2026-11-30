@@ -1287,6 +1287,25 @@ locks, holders and cycle, and `--check-run --every 10` kept every fingerprint. T
 `docs/design/inspect-stacks.md`, the how-to `hydo guide inspect` section 5; the details are in
 `docs/HISTORY.md` Milestones 383 and 398 (open item 194).
 
+**Each service's resources at its exit and at the verdict (M406, tentative number; hvx).** At
+each stop where the agent reports a service's `exit`, and at the stop of the verdict, the engine
+writes the stop's state (`DUMP`) and the host reads from it (`hydo_contracts::stacks::resources`):
+- each service's processes (those whose file descriptor 1 is the service's log), their
+  threads, their resident memory (`mm->rss_stat`), and their open files (`fdt->open_fds`);
+- the data disk's and each own file system's use as `df` gives it, from ext4's counters. hvx's
+  kernel loads ext4 as a module, so its layouts come from the module's BTF that the kernel
+  keeps (`btf_modules`, read as split BTF).
+
+`result.json` keeps every account (`resources`), `hydo run` prints the one at the verdict, and a
+full file system is a warning. The diagnosis names a full file system first, then a
+`no space left on device` with room left, then a service with far more threads than the
+services of the same program. A run reads at most 8 stops, and a service that ends with the same
+status again is not read again. It needs `<kernel>.System.map` beside the kernel (and on KVM
+`<kernel>.btf`); without it nothing is read. `HYDO_RESOURCES=0` turns it off. The control
+transcript does not change, and the pinned reproducers and Garnet's finding A kept their
+fingerprints. The design is `docs/design/resource-account.md`, the details are in
+`docs/HISTORY.md` Milestone 406 (open item 211).
+
 **Function contracts (M241 and M255, a prototype on the Mac and KVM engines).** `// hydo:
 requires` and `ensures` comments next to a function, with `old()` and `result`, are checked at
 every call. The manifest's `contracts:` names the program and its sources. `hydo build` compiles

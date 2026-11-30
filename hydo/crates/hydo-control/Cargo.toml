@@ -31,6 +31,8 @@ hydo-engine = { workspace = true }
 hydo-image = { workspace = true }
 hydo-results = { workspace = true }
 hydo-composer = { workspace = true }
+# the resource account (Milestone 406): a stop's state read with the guest kernel's layouts
+hydo-contracts = { workspace = true, features = ["compile"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 # the error-log scan's POSIX expressions (M123): leftmost-longest needs regex-automata's DFA

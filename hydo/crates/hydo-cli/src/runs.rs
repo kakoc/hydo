@@ -886,6 +886,12 @@ fn run_document(
     run.control = hydo_control::agent::controls_in(outdir, "", "");
     // Milestone 237: the performance measures of an image with `perf:`
     run.perf = crate::perf::of_run_dir(outdir, image, backend);
+    // Milestone 406: the resource account, and a full file system among the warnings
+    run.resources = hydo_control::resources::read(outdir, "");
+    if let Some(r) = &run.resources {
+        let w = hydo_control::resources::warnings(r, &run.findings);
+        run.warnings.extend(w);
+    }
     run.artifacts
         .get_or_insert_with(Default::default)
         .engine_log = Some("engine.log".into());
@@ -998,6 +1004,26 @@ pub fn eventually_lines(run: &hydo_results::Run) -> Vec<String> {
 pub fn print_warnings(run: &hydo_results::Run) {
     for w in &run.warnings {
         println!("hydo: warning: {w}");
+    }
+}
+
+/// Milestone 406: the resources at the verdict, and what was not read.
+fn print_resources(run: &hydo_results::Run) {
+    let Some(r) = &run.resources else { return };
+    if let Some(a) = r.accounts.iter().rev().find(|a| a.at == "end") {
+        for l in hydo_control::resources::lines(a) {
+            println!("hydo: {l}");
+        }
+    }
+    let exits = r.accounts.iter().filter(|a| a.at == "exit").count();
+    if exits > 0 {
+        println!(
+            "hydo: resources: also read at {exits} service exit{} (result.json \"resources\")",
+            if exits == 1 { "" } else { "s" }
+        );
+    }
+    for n in &r.notes {
+        println!("hydo: resources: {n}");
     }
 }
 
@@ -1194,6 +1220,7 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
         );
     }
     print_warnings(&run);
+    print_resources(&run);
     // M178: why a failed run failed, after everything the run recorded is written (the
     // evidence is read by a separate replay; `--no-diagnose` skips it)
     if run.verdict.kind != "ok" {

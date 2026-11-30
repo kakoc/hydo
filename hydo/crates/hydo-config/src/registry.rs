@@ -434,6 +434,11 @@ variables! {
     /// before its checks, which moves the run's timing (an experiment,
     /// docs/design/cost-tracking.md).
     HYDO_COST: Control, Developer, "`0`, `1` or `full`", "off", "hydo-control";
+    /// `0`: the host does not read each service's resources and each file system's use from
+    /// guest memory at each service's exit and at the verdict (the run's `resources`,
+    /// docs/design/resource-account.md). Reading them writes the guest's RAM to a file once per
+    /// stop read; no fingerprint depends on it.
+    HYDO_RESOURCES: Control, User, "flag: exactly `0` turns it off", "on", "hydo-control";
 
     // ------------------------------------------------------------------ Cli
     /// `linux` or `mac`: run the `hydo` command as the other platform's (the CLI test checks

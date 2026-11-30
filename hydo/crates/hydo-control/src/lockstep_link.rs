@@ -6,7 +6,7 @@
 //! disk). A verdict ending becomes `END <verdict>`; a snapshot ending ends the run with the
 //! engine's own verdict.
 
-use crate::control::{Ending, EngineAction, StopInfo, VTime, Why};
+use crate::control::{Ending, EngineAction, Seen, StopInfo, VTime, Why};
 use crate::runner::{Link, LinkError, LinkNext};
 use hydo_engine::lockstep::{self, Lockstep, Next, Phase, SnapAnswer, StopWhy};
 
@@ -20,6 +20,11 @@ pub struct LockstepLink<'a, 'b> {
     dark: bool,
     /// The run's RESULT line, once the engine printed it.
     pub result: Option<hydo_engine::RunResult>,
+    /// Milestone 406: the resource account, taken at each service's exit and at the verdict
+    /// (docs/design/resource-account.md); None: not taken.
+    pub account: Option<crate::resources::Taker>,
+    /// The number of the last stop.
+    last_n: u64,
 }
 
 impl<'a, 'b> LockstepLink<'a, 'b> {
@@ -30,6 +35,23 @@ impl<'a, 'b> LockstepLink<'a, 'b> {
             cut: false,
             dark: false,
             result: None,
+            account: None,
+            last_n: 0,
+        }
+    }
+
+    /// With the resource account.
+    pub fn with_account(mut self, t: Option<crate::resources::Taker>) -> Self {
+        self.account = t;
+        self
+    }
+
+    /// The conversation of the last stop as `hydo inspect start --at` names it.
+    fn conv(&self) -> &'static str {
+        match self.phase {
+            Some(Phase::Boot) => "boot",
+            Some(Phase::Recovery) => "recovery",
+            _ => "run",
         }
     }
 }
@@ -71,6 +93,7 @@ impl Link for LockstepLink<'_, '_> {
                 }
                 self.phase = Some(rep.stop.phase);
                 self.dark = rep.stop.dark;
+                self.last_n = rep.stop.n;
                 Ok(LinkNext::Stop {
                     stop: StopInfo {
                         n: rep.stop.n,
@@ -149,7 +172,28 @@ impl Link for LockstepLink<'_, '_> {
         self.ls.cont().map_err(err)
     }
 
+    fn before_step(&mut self, stop: &StopInfo, seen: &[Seen]) -> Result<(), LinkError> {
+        let conv = self.conv();
+        if let Some(t) = self.account.as_mut() {
+            for s in seen {
+                if let Seen::Event(hydo_agent_proto::msg::Event::Exit(x)) = s {
+                    t.exit(self.ls, conv, stop.n, x).map_err(err)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn end(&mut self, e: &Ending) -> Result<String, LinkError> {
+        // Milestone 406: the resources at the stop where the verdict is given
+        if let (Ending::Verdict(_), Some(t)) = (e, self.account.as_mut()) {
+            let conv = match self.phase {
+                Some(Phase::Boot) => "boot",
+                Some(Phase::Recovery) => "recovery",
+                _ => "run",
+            };
+            t.end(self.ls, conv, self.last_n).map_err(err)?;
+        }
         let r = match e {
             Ending::Verdict(v) => self.ls.end(Some(v)).map_err(err)?,
             Ending::AtSnapshot(_) => self.ls.end(None).map_err(err)?,

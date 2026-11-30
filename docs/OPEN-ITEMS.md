@@ -2359,3 +2359,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A run with a power cut whose fault found no primary still ends with the ERROR at the cut,
       because the recovery boot does not carry the fault. None of the three runs of the evidence
       ran again with this tree.
+211. Each service's resources at its exit and at the verdict (M406, tentative number;
+    `docs/design/resource-account.md`). What is left:
+    - No KVM run was made: the build machine did not answer, and GitHub's runners need a pushed
+      branch. The four KVM kernels' layouts (`<kernel>.btf`) hold every member the reading
+      needs, with and without SMP, and their maps have `super_blocks`.
+    - The Mac engine refuses `DUMP`, so its runs have no account (open item 194).
+    - No release carries the guest kernels' `System.map` or KVM's `.btf` yet (open item 194), so
+      an installed hydo reads no account. The proofs put the map beside the kernel by hand.
+    - Prometheus's first clean run never filled its file system: the server's preallocation of
+      512 MB was refused whole on 488 MiB, and the file system stayed at 2 MiB used. The run's
+      warning links the 8 lines of `no space left on device` with the 451 MiB free instead.
+    - A process whose output is not its service's log, and whose environment lacks `HYDO_SVC`,
+      counts for no service.
+    - Counts at chosen stops of a run, to show a growth (the evidence's Milestone 2b), are not
+      built. Only ext4 file systems are read.

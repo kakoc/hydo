@@ -437,6 +437,19 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
     d.exits = exits.into_iter().rev().take(10).collect();
     d.exits.reverse();
     let dir = rec.dir.display();
+    // Milestone 406: what the run's resource account says. A full file system comes first: a
+    // service that cannot write fails in ways its own message rarely names (CockroachDB's exit
+    // status 6 and 10); then a service with far more threads than its peers.
+    if let Some(r) = &rec.doc.resources {
+        // the full file systems, and a `no space left on device` with room left
+        let space = hydo_control::resources::warnings(r, &rec.doc.findings);
+        let full = hydo_control::resources::full_filesystems(r).len();
+        let all = hydo_control::resources::findings(r);
+        for (i, l) in space.iter().enumerate() {
+            d.likely.insert(i, l.clone());
+        }
+        d.likely.extend(all.into_iter().skip(full));
+    }
     d.next = vec![
         format!("hydo inspect diagnose {dir} --evidence"),
         format!("hydo inspect start {dir} --at end"),

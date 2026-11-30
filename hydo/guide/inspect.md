@@ -37,6 +37,14 @@ command's last 20 lines of output, at most 2,000 bytes.
 A command that reports a violation (exit 100) gets a `HYDO-CHECK-OUT` line, and `result.json`
 keeps those lines with the finding, as it does for a failing check.
 
+Every run also keeps each service's resources (`resources` in `result.json`). At each service's
+exit and at the verdict, hydo reads each service's threads, resident memory, and open files from
+the guest's memory. It also reads the use of the data disk and of each own file system.
+It runs nothing in the guest, so the run does not change. `hydo run` prints them as `hydo:
+resources at the verdict`. A full file system is a warning, and the diagnosis names it and a
+service with far more threads than the others of its program. The reading needs the guest
+kernel's `System.map` beside the kernel, as section 5 says. `HYDO_RESOURCES=0` turns it off.
+
 A session of `hydo inspect start` keeps the guest's memory (`guest.ram_mib`) until
 `hydo inspect stop <id>`, or until it is idle for 15 minutes. `hydo inspect list` shows the
 sessions. When `hydo run` refuses for lack of memory, it names the sessions that are running.

@@ -83,6 +83,10 @@ pub struct Control {
     /// docs/design/cost-tracking.md): 0 off (unset, empty or `0`, the default), 2 `full` (also
     /// before the verdict), 1 any other value (only after the verdict).
     pub cost: u8,
+    /// Not `HYDO_RESOURCES=0`: the host reads each service's resources and each file system's
+    /// use from guest memory at each service's exit and at the verdict (Milestone 406,
+    /// docs/design/resource-account.md). Default on.
+    pub resources: bool,
 }
 
 impl Default for Control {
@@ -100,6 +104,7 @@ impl Control {
                 Some("full") => 2,
                 Some(_) => 1,
             },
+            resources: !e.is(HYDO_RESOURCES, "0"),
         }
     }
 }

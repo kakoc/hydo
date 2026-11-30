@@ -1,0 +1,727 @@
+//! The resource account of a run (Milestone 406, docs/design/resource-account.md): at each
+//! service's exit and at the stop where the verdict is given, the engine writes the stop's state
+//! (`DUMP`, which only reads the guest) and the host reads each service's processes, threads,
+//! resident memory and open files, and each `storage:` file system's use, from it
+//! (`hydo_contracts::stacks::resources`). No command reaches the guest and the control transcript
+//! does not change, so no fingerprint moves.
+//!
+//! It needs the guest kernel's `System.map` beside the kernel (`<kernel>.System.map`, as
+//! `hydo inspect stacks` does) and, for a kernel without BTF in its image (KVM's), its layouts
+//! (`<kernel>.btf`). Without the map the account is not taken. `HYDO_RESOURCES=0` turns it off.
+
+use crate::plan::Plan;
+use hydo_agent_proto::msg::Exit;
+use hydo_contracts::stacks::resources as res;
+use hydo_engine::lockstep::Lockstep;
+use hydo_engine::EngineError;
+use hydo_results::{FileSystemUse, ResourceAccount, RunResources, ServiceResources};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// The most stops one run reads (each writes the guest's RAM to a file once).
+pub const MAX_ACCOUNTS: usize = 8;
+
+/// The file of a run's accounts beside its other files (`<prefix>resources.json`).
+pub fn file_name(prefix: &str) -> String {
+    format!("{prefix}resources.json")
+}
+
+/// One file system the account names: its device, its mount point and the services whose
+/// storage is on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FsPlace {
+    pub dev: String,
+    pub dir: String,
+    pub services: Vec<String>,
+    /// A service's own file system (`storage: {dir:, size_mib:}`); else the data disk's.
+    pub own: bool,
+}
+
+/// What the account needs of an image and its kernel, read once per engine.
+#[derive(Clone, Debug)]
+pub struct Setup {
+    kernel_map: String,
+    kernel_btf: Option<Vec<u8>>,
+    /// Each service and its log.
+    services: Vec<(String, String)>,
+    fs: Vec<FsPlace>,
+}
+
+/// The kernel's name of a device (`/dev/vda5` -> `vda5`).
+fn dev_name(dev: &str) -> String {
+    dev.rsplit('/').next().unwrap_or(dev).to_string()
+}
+
+impl Setup {
+    /// The setup of `plan` on `kernel`; Err(why) when the kernel has no `System.map` beside it.
+    pub fn of(plan: &Plan, kernel: &Path) -> Result<Setup, String> {
+        let beside = |ext: &str| {
+            let mut k = kernel.as_os_str().to_owned();
+            k.push(ext);
+            PathBuf::from(k)
+        };
+        let map = beside(".System.map");
+        let kernel_map = std::fs::read_to_string(&map).map_err(|_| {
+            format!(
+                "the guest kernel's symbols are not beside it ({} is missing)",
+                map.display()
+            )
+        })?;
+        let kernel_btf = std::fs::read(beside(".btf")).ok();
+        let l = &plan.layout;
+        let services = plan
+            .services
+            .iter()
+            .map(|s| (s.name.clone(), l.log_of(&s.name)))
+            .collect();
+        let mut fs = vec![FsPlace {
+            dev: dev_name(&l.data_dev),
+            dir: l.data_dir.clone(),
+            services: Vec::new(),
+            own: false,
+        }];
+        for st in &plan.storage {
+            match st.dev(l) {
+                Some(d) => fs.push(FsPlace {
+                    dev: dev_name(&d),
+                    dir: st.dir.clone(),
+                    services: vec![st.svc.clone()],
+                    own: true,
+                }),
+                None => fs[0].services.push(st.svc.clone()),
+            }
+        }
+        Ok(Setup {
+            kernel_map,
+            kernel_btf,
+            services,
+            fs,
+        })
+    }
+
+    /// For tests: a setup with these services (name, log) and file systems.
+    pub fn with(services: Vec<(String, String)>, fs: Vec<FsPlace>) -> Setup {
+        Setup {
+            kernel_map: String::new(),
+            kernel_btf: None,
+            services,
+            fs,
+        }
+    }
+}
+
+/// The service whose log process `p` writes: its standard output is the service's log, or,
+/// when its output is no hydo log, its environment's `HYDO_SVC` names the service.
+fn service_of<'a>(services: &'a [(String, String)], p: &res::Proc) -> Option<&'a str> {
+    if let Some(out) = &p.stdout {
+        // the path within its file system: a log under a mount point reads without it
+        if let Some((s, _)) = services
+            .iter()
+            .find(|(s, log)| out.ends_with(&format!("/{s}.log")) && log.ends_with(out.as_str()))
+        {
+            return Some(s);
+        }
+        if out.ends_with(".log") {
+            return None;
+        }
+    }
+    let env = p.service_env.as_deref()?;
+    services
+        .iter()
+        .find(|(s, _)| s == env)
+        .map(|(s, _)| s.as_str())
+}
+
+/// The account of one stop from what the dump gave: every service of the setup, in its order,
+/// and every file system it names that is mounted.
+pub fn account(setup: &Setup, a: &res::Account) -> (Vec<ServiceResources>, Vec<FileSystemUse>) {
+    let mut svcs: Vec<ServiceResources> = setup
+        .services
+        .iter()
+        .map(|(s, _)| ServiceResources {
+            service: s.clone(),
+            ..ServiceResources::default()
+        })
+        .collect();
+    let mut most: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+    for p in &a.procs {
+        let Some(s) = service_of(&setup.services, p) else {
+            continue;
+        };
+        if let Some(x) = svcs.iter_mut().find(|x| x.service == s) {
+            if x.processes == 0 || p.threads > most.get(s).copied().unwrap_or(0) {
+                most.insert(s.to_string(), p.threads);
+                x.program = p.program.clone().or_else(|| Some(p.comm.clone()));
+            }
+            x.processes += 1;
+            x.threads += p.threads;
+            x.rss_kib += p.rss_kib.unwrap_or(0);
+            x.open_files += p.open_files.unwrap_or(0);
+        }
+    }
+    let mut fs = Vec::new();
+    for place in &setup.fs {
+        let Some(f) = a.fs.iter().find(|f| f.dev == place.dev) else {
+            continue;
+        };
+        fs.push(FileSystemUse {
+            services: place.services.clone(),
+            own: place.own,
+            dir: place.dir.clone(),
+            dev: f.dev.clone(),
+            size_kib: f.size_kib,
+            used_kib: f.used_kib,
+            avail_kib: f.avail_kib,
+            inodes: f.inodes,
+            inodes_used: f.inodes_used,
+            full: is_full(f.size_kib, f.used_kib, f.inodes, f.inodes_used),
+        });
+    }
+    (svcs, fs)
+}
+
+/// At least 95 % used (ext4 keeps 5 % for privileged writers by default), or no inode free.
+pub fn is_full(size: u64, used: u64, inodes: u64, inodes_used: u64) -> bool {
+    (size > 0 && used * 100 >= size * 95) || (inodes > 0 && inodes_used >= inodes)
+}
+
+/// The accounts of one engine run, taken at its stops.
+pub struct Taker {
+    setup: Arc<Setup>,
+    /// Where the engine writes the dump (removed after each reading).
+    dump: PathBuf,
+    pub out: RunResources,
+    /// The engine refused a dump: no more are asked for.
+    off: bool,
+    /// The (conversation, service, status) of each exit read: a service that ends the same way
+    /// again in the same conversation is not read again.
+    exits: BTreeSet<(String, String, u64)>,
+    more: usize,
+}
+
+impl Taker {
+    pub fn new(setup: Arc<Setup>, dump: PathBuf) -> Taker {
+        Taker {
+            setup,
+            dump,
+            out: RunResources::default(),
+            off: false,
+            exits: BTreeSet::new(),
+            more: 0,
+        }
+    }
+
+    /// The accounts and notes of the run, with a note of the exits that were not read.
+    pub fn finish(mut self) -> RunResources {
+        if self.more > 0 {
+            self.out.notes.push(format!(
+                "{} more stops were not read (at most {MAX_ACCOUNTS} a run)",
+                self.more
+            ));
+        }
+        self.out
+    }
+
+    /// A service's process ended (`exit` at this stop of conversation `conv`).
+    pub fn exit(
+        &mut self,
+        ls: &mut Lockstep<'_>,
+        conv: &str,
+        n: u64,
+        e: &Exit,
+    ) -> Result<(), EngineError> {
+        if !self.setup.services.iter().any(|(s, _)| *s == e.h) {
+            return Ok(());
+        }
+        let key = (conv.to_string(), e.h.clone(), e.status as u64);
+        if !self.exits.insert(key) {
+            return Ok(());
+        }
+        let mut acc = ResourceAccount {
+            at: "exit".into(),
+            point: format!("{conv}:{n}"),
+            service: Some(e.h.clone()),
+            status: Some(e.status as u64),
+            signal: e.sig.map(u64::from),
+            ..ResourceAccount::default()
+        };
+        if self.take(ls, &mut acc)? {
+            self.out.accounts.push(acc);
+        }
+        Ok(())
+    }
+
+    /// The stop where the verdict is given.
+    pub fn end(&mut self, ls: &mut Lockstep<'_>, conv: &str, n: u64) -> Result<(), EngineError> {
+        let mut acc = ResourceAccount {
+            at: "end".into(),
+            point: format!("{conv}:{n}"),
+            ..ResourceAccount::default()
+        };
+        // the end is read even when the exits used up the run's readings
+        if self.out.accounts.len() >= MAX_ACCOUNTS {
+            self.out.accounts.remove(0);
+            self.more += 1;
+        }
+        if self.take(ls, &mut acc)? {
+            self.out.accounts.push(acc);
+        }
+        Ok(())
+    }
+
+    /// Dump this stop and read it into `acc`; Ok(false) when it was not read.
+    fn take(
+        &mut self,
+        ls: &mut Lockstep<'_>,
+        acc: &mut ResourceAccount,
+    ) -> Result<bool, EngineError> {
+        if self.off {
+            return Ok(false);
+        }
+        if acc.at == "exit" && self.out.accounts.len() >= MAX_ACCOUNTS - 1 {
+            self.more += 1;
+            return Ok(false);
+        }
+        let path = self.dump.display().to_string();
+        if let Err(why) = ls.dump(&path)? {
+            self.off = true;
+            self.out
+                .notes
+                .push(format!("the engine wrote no state of a stop: {why}"));
+            return Ok(false);
+        }
+        let r = res::read(
+            &self.dump,
+            &self.setup.kernel_map,
+            self.setup.kernel_btf.as_deref(),
+        );
+        let _ = std::fs::remove_file(&self.dump);
+        match r {
+            Ok(a) => {
+                let (s, f) = account(&self.setup, &a);
+                acc.services = s;
+                acc.filesystems = f;
+                for n in a.notes {
+                    if !self.out.notes.contains(&n) {
+                        self.out.notes.push(n);
+                    }
+                }
+                Ok(true)
+            }
+            Err(why) => {
+                // a kernel the reading does not fit fails the same way at every stop
+                self.off = true;
+                self.out
+                    .notes
+                    .push(format!("the stop's state could not be read: {why}"));
+                Ok(false)
+            }
+        }
+    }
+}
+
+/// Write a run's accounts beside its other files; nothing when there is nothing to say.
+pub fn write(dir: &Path, prefix: &str, r: &RunResources) {
+    if r.accounts.is_empty() && r.notes.is_empty() {
+        return;
+    }
+    if let Ok(t) = serde_json::to_string_pretty(r) {
+        let _ = std::fs::write(dir.join(file_name(prefix)), t + "\n");
+    }
+}
+
+/// A run's accounts from its files (`<prefix>resources.json` in `dir`).
+pub fn read(dir: &Path, prefix: &str) -> Option<RunResources> {
+    let t = std::fs::read_to_string(dir.join(file_name(prefix))).ok()?;
+    serde_json::from_str(&t).ok()
+}
+
+/// A size in KiB for people: whole MiB (rounded down), KiB below 1 MiB, GiB from 10 GiB on.
+pub fn mib(kib: u64) -> String {
+    if kib >= 10 << 20 {
+        format!("{:.1} GiB", kib as f64 / (1 << 20) as f64)
+    } else if kib < 1024 {
+        format!("{kib} KiB")
+    } else {
+        format!("{} MiB", kib / 1024)
+    }
+}
+
+/// The lines for people of one account.
+pub fn lines(a: &ResourceAccount) -> Vec<String> {
+    let mut out = Vec::new();
+    let head = match (a.at.as_str(), &a.service) {
+        ("exit", Some(s)) => format!(
+            "at {s}'s exit (status {}{}, {})",
+            a.status.unwrap_or(0),
+            a.signal
+                .map(|g| format!(", signal {g}"))
+                .unwrap_or_default(),
+            a.point
+        ),
+        _ => format!("at the verdict ({})", a.point),
+    };
+    out.push(format!("resources {head}:"));
+    for s in &a.services {
+        if s.processes == 0 {
+            out.push(format!("  {:<14} no process", s.service));
+        } else {
+            out.push(format!(
+                "  {:<14} {} resident, {} threads, {} open files ({} process{})",
+                s.service,
+                mib(s.rss_kib),
+                s.threads,
+                s.open_files,
+                s.processes,
+                if s.processes == 1 { "" } else { "es" }
+            ));
+        }
+    }
+    for f in &a.filesystems {
+        let whose = if f.own {
+            format!("{}'s own file system", f.services.join(", "))
+        } else {
+            "the data disk's file system".to_string()
+        };
+        out.push(format!(
+            "  {} ({}, {}): {} of {} used, {} free{}",
+            whose,
+            f.dir,
+            f.dev,
+            mib(f.used_kib),
+            mib(f.size_kib),
+            mib(f.avail_kib),
+            if f.full { ", FULL" } else { "" }
+        ));
+    }
+    out
+}
+
+/// What the accounts say for the diagnosis: a full file system, and a service whose threads are
+/// far more than those of the other services that run the same program (the members of a
+/// cluster). One sentence each, the stop named.
+pub fn findings(r: &RunResources) -> Vec<String> {
+    let mut out = full_filesystems(r);
+    // the threads at the last account
+    if let Some(a) = r.accounts.last() {
+        out.extend(thread_outliers(a));
+    }
+    out
+}
+
+/// Each file system that was full at a stop read, once, at the first such stop.
+pub fn full_filesystems(r: &RunResources) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen_full: BTreeSet<String> = BTreeSet::new();
+    for a in &r.accounts {
+        let when = match (a.at.as_str(), &a.service) {
+            ("exit", Some(s)) => format!(
+                "when {s} exited with status {} ({})",
+                a.status.unwrap_or(0),
+                a.point
+            ),
+            _ => format!("at the verdict ({})", a.point),
+        };
+        for f in a.filesystems.iter().filter(|f| f.full) {
+            if !seen_full.insert(f.dev.clone()) {
+                continue;
+            }
+            let whose = if f.own {
+                format!("{}'s own file system ({})", f.services.join(", "), f.dir)
+            } else {
+                format!("the data disk's file system ({})", f.dir)
+            };
+            let what = if f.inodes > 0 && f.inodes_used >= f.inodes {
+                format!("every one of its {} inodes is used", f.inodes)
+            } else {
+                format!("{} of {} used", mib(f.used_kib), mib(f.size_kib))
+            };
+            out.push(format!(
+                "{whose} was full {when}: {what}, {} free; a service that cannot write stops or \
+                 fails (give it more room: storage.size_mib, or data.size_mib)",
+                mib(f.avail_kib)
+            ));
+        }
+    }
+    out
+}
+
+/// The run's warnings from its accounts: each full file system, and each service whose error
+/// log says `no space left on device` while its file system was not full at the verdict (a
+/// single write or preallocation larger than the free space, as Prometheus's 512 MB chunk files
+/// on a file system of 488 MiB). `findings` are the run's, whose `error-log` kinds name a
+/// service and a template.
+pub fn warnings(r: &RunResources, findings: &[hydo_results::Finding]) -> Vec<String> {
+    let mut out = full_filesystems(r);
+    let Some(last) = r.accounts.iter().rev().find(|a| a.at == "end") else {
+        return out;
+    };
+    let mut named: BTreeSet<String> = BTreeSet::new();
+    for f in findings.iter().filter(|f| f.kind == "error-log") {
+        let text = |k: &str| f.details.get(k).and_then(|v| v.as_str()).unwrap_or("");
+        let (svc, tpl) = (text("service"), text("template"));
+        if !tpl.to_lowercase().contains("no space left on device") || !named.insert(svc.into()) {
+            continue;
+        }
+        let fs = last
+            .filesystems
+            .iter()
+            .find(|x| x.own && x.services.iter().any(|s| s == svc))
+            .or_else(|| last.filesystems.iter().find(|x| !x.own));
+        let Some(fs) = fs.filter(|x| !x.full) else {
+            continue;
+        };
+        let lines = f.details.get("lines").and_then(|v| v.as_u64()).unwrap_or(0);
+        let whose = if fs.own {
+            "its own file system"
+        } else {
+            "the data disk's file system"
+        };
+        out.push(format!(
+            "{svc}'s log says `no space left on device` ({lines} line{}), but at the verdict \
+             ({}) {whose} ({}) had {} of {} free: one write or preallocation asked for more \
+             than was free (give it more room, or make the service allocate less)",
+            if lines == 1 { "" } else { "s" },
+            last.point,
+            fs.dir,
+            mib(fs.avail_kib),
+            mib(fs.size_kib)
+        ));
+    }
+    out
+}
+
+/// The last name of a program's path (`/oci/g1/app/GarnetServer` -> `GarnetServer`): the
+/// members of a cluster run one program, each from its own root.
+fn program_name(s: &ServiceResources) -> &str {
+    let p = s.program.as_deref().unwrap_or("");
+    p.rsplit('/').next().unwrap_or(p)
+}
+
+/// A service with at least twice the threads of the median of the other services that run the
+/// same program (at least two of them), and 16 more.
+fn thread_outliers(a: &ResourceAccount) -> Vec<String> {
+    let running: Vec<&ServiceResources> = a
+        .services
+        .iter()
+        .filter(|s| s.processes > 0 && !program_name(s).is_empty())
+        .collect();
+    let mut out = Vec::new();
+    for s in &running {
+        let mut others: Vec<u64> = running
+            .iter()
+            .filter(|o| o.service != s.service && program_name(o) == program_name(s))
+            .map(|o| o.threads)
+            .collect();
+        if others.len() < 2 {
+            continue;
+        }
+        others.sort_unstable();
+        let med = others[others.len() / 2];
+        if s.threads >= 2 * med && s.threads >= med + 16 {
+            let (lo, hi) = (others[0], others[others.len() - 1]);
+            let range = if lo == hi {
+                lo.to_string()
+            } else {
+                format!("{lo} to {hi}")
+            };
+            out.push(format!(
+                "{} had {} threads at the verdict ({}), far more than the {range} of the other services that run {}: \
+                 threads that wait and do not end (`hydo inspect stacks <run dir> --at end` \
+                 shows where each one waits)",
+                s.service,
+                s.threads,
+                a.point,
+                program_name(s)
+            ));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(stdout: &str, env: Option<&str>, threads: u64) -> res::Proc {
+        res::Proc {
+            pid: 1,
+            program: Some(format!("/oci/{}/app/GarnetServer", threads)),
+            threads,
+            rss_kib: Some(1024),
+            open_files: Some(5),
+            stdout: (!stdout.is_empty()).then(|| stdout.to_string()),
+            service_env: env.map(str::to_string),
+            ..res::Proc::default()
+        }
+    }
+
+    fn setup() -> Setup {
+        Setup::with(
+            ["g1", "g2", "g3", "g4"]
+                .iter()
+                .map(|s| (s.to_string(), format!("/tmp/hydo/{s}.log")))
+                .collect(),
+            vec![
+                FsPlace {
+                    dev: "vda2".into(),
+                    dir: "/data".into(),
+                    services: vec![],
+                    own: false,
+                },
+                FsPlace {
+                    dev: "vda5".into(),
+                    dir: "/data/vol/g1".into(),
+                    services: vec!["g1".into()],
+                    own: true,
+                },
+            ],
+        )
+    }
+
+    #[test]
+    fn processes_count_for_the_service_whose_log_they_write() {
+        let a = res::Account {
+            procs: vec![
+                p("/hydo/g1.log", Some("g4"), 18),
+                // a child of g1 with its output elsewhere: its environment names the service
+                p("/dev/null", Some("g1"), 1),
+                p("/tmp/hydo/g2.log", None, 19),
+                p("/hydo/g3.log", None, 18),
+                p("/hydo/g4.log", None, 80),
+                // the workload: another log, though its environment names the last service
+                p("/hydo/workload.log", Some("g4"), 3),
+            ],
+            fs: vec![
+                res::Fs {
+                    dev: "vda5".into(),
+                    fstype: "ext4".into(),
+                    size_kib: 614 << 10,
+                    used_kib: 601 << 10,
+                    avail_kib: 0,
+                    ..res::Fs::default()
+                },
+                res::Fs {
+                    dev: "vda1".into(),
+                    ..res::Fs::default()
+                },
+            ],
+            ..res::Account::default()
+        };
+        let (s, f) = account(&setup(), &a);
+        let t: Vec<(u64, u64)> = s.iter().map(|x| (x.processes, x.threads)).collect();
+        assert_eq!(t, vec![(2, 19), (1, 19), (1, 18), (1, 80)]);
+        assert_eq!(s[0].rss_kib, 2048);
+        assert_eq!(
+            f.len(),
+            1,
+            "the data disk is not mounted, the root is not named"
+        );
+        assert!(f[0].full);
+        let r = RunResources {
+            accounts: vec![ResourceAccount {
+                at: "end".into(),
+                point: "recovery:412".into(),
+                services: s,
+                filesystems: f,
+                ..ResourceAccount::default()
+            }],
+            notes: vec![],
+        };
+        let found = findings(&r);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found[0].starts_with(
+            "g1's own file system (/data/vol/g1) was full at the verdict (recovery:412): 601 MiB \
+             of 614 MiB used"
+        ));
+        assert!(
+            found[1].starts_with("g4 had 80 threads at the verdict (recovery:412), far more than the 18 to 19 of the other services that run GarnetServer"),
+            "{}",
+            found[1]
+        );
+        let l = lines(&r.accounts[0]);
+        assert_eq!(l[0], "resources at the verdict (recovery:412):");
+        assert!(l.iter().any(|x| x.contains("g1's own file system (/data/vol/g1, vda5): 601 MiB of 614 MiB used, 0 KiB free, FULL")), "{l:?}");
+    }
+
+    #[test]
+    fn threads_compare_only_among_services_of_one_program() {
+        let svc = |n: &str, prog: &str, threads: u64| ServiceResources {
+            service: n.into(),
+            program: Some(prog.into()),
+            processes: 1,
+            threads,
+            ..ServiceResources::default()
+        };
+        let mut a = ResourceAccount {
+            at: "end".into(),
+            point: "run:9".into(),
+            services: vec![
+                svc("kafka", "/usr/bin/java", 60),
+                svc("redis", "/usr/bin/redis-server", 5),
+                svc("front", "/bin/front", 25),
+            ],
+            ..ResourceAccount::default()
+        };
+        assert!(thread_outliers(&a).is_empty());
+        // two members of one program are too few to compare
+        a.services.push(svc("kafka2", "/usr/bin/java", 20));
+        assert!(thread_outliers(&a).is_empty());
+        a.services.push(svc("kafka3", "/oci/k3/usr/bin/java", 21));
+        let f = thread_outliers(&a);
+        assert_eq!(f.len(), 1);
+        assert!(f[0].starts_with("kafka had 60 threads"), "{}", f[0]);
+    }
+
+    #[test]
+    fn no_space_with_room_left_names_the_file_system() {
+        let fs = FileSystemUse {
+            services: vec!["prometheus".into()],
+            own: true,
+            dir: "/data/vol/prom".into(),
+            dev: "vda5".into(),
+            size_kib: 488 << 10,
+            used_kib: 2 << 10,
+            avail_kib: 451 << 10,
+            ..FileSystemUse::default()
+        };
+        let r = RunResources {
+            accounts: vec![ResourceAccount {
+                at: "end".into(),
+                point: "run:391538".into(),
+                filesystems: vec![fs],
+                ..ResourceAccount::default()
+            }],
+            notes: vec![],
+        };
+        let mut d = serde_json::Map::new();
+        d.insert("service".into(), "prometheus".into());
+        d.insert(
+            "template".into(),
+            "msg='compaction failed' err='... preallocate: no space left on device'".into(),
+        );
+        d.insert("lines".into(), 8.into());
+        let f = hydo_results::Finding {
+            kind: "error-log".into(),
+            id: "4c5cad9edd7f".into(),
+            status: "new".into(),
+            message: String::new(),
+            details: d,
+        };
+        let w = warnings(&r, &[f.clone(), f]);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].starts_with(
+            "prometheus's log says `no space left on device` (8 lines), but at the verdict \
+             (run:391538) its own file system (/data/vol/prom) had 451 MiB of 488 MiB free"
+        ));
+    }
+
+    #[test]
+    fn fullness() {
+        assert!(!is_full(100, 94, 0, 0));
+        assert!(is_full(100, 95, 0, 0));
+        assert!(is_full(100, 1, 10, 10));
+        assert!(!is_full(0, 0, 0, 0));
+    }
+}

@@ -47,6 +47,11 @@ struct Ty {
 pub struct Btf {
     types: Vec<Ty>,
     by_name: HashMap<String, Vec<u32>>,
+    /// The length of the string section, and of the base's before it: a module's split BTF
+    /// (Milestone 406) names its strings from this length on.
+    str_len: u32,
+    /// The string section (with the base's first).
+    strings: Vec<u8>,
 }
 
 /// A member's place: its byte offset, its size in bytes (of the type, or of the bitfield's
@@ -64,6 +69,17 @@ fn u32_at(b: &[u8], o: usize) -> Option<u32> {
 
 impl Btf {
     pub fn parse(b: &[u8]) -> Result<Btf, String> {
+        Btf::parse_on(b, None)
+    }
+
+    /// A kernel module's BTF, which only adds to the kernel's own (split BTF, Milestone 406):
+    /// its type ids follow the base's last, and its string offsets the base's string section.
+    /// The result has the base's types and the module's.
+    pub fn parse_split(&self, b: &[u8]) -> Result<Btf, String> {
+        Btf::parse_on(b, Some(self))
+    }
+
+    fn parse_on(b: &[u8], base: Option<&Btf>) -> Result<Btf, String> {
         if b.get(0..2) != Some(&[0x9f, 0xeb]) {
             return Err("no BTF magic (the kernel has no CONFIG_DEBUG_INFO_BTF?)".into());
         }
@@ -79,19 +95,29 @@ impl Btf {
         );
         let tb = b.get(hdr + toff..hdr + toff + tlen).ok_or_else(bad)?;
         let sb = b.get(hdr + soff..hdr + soff + slen).ok_or_else(bad)?;
+        // a split BTF's strings start after the base's
+        let first = base.map(|x| x.str_len).unwrap_or(0);
         let name = |o: u32| -> String {
-            let s = sb.get(o as usize..).unwrap_or(&[]);
+            if o < first {
+                return base.map(|x| x.string(o)).unwrap_or_default();
+            }
+            let s = sb.get((o - first) as usize..).unwrap_or(&[]);
             let e = s.iter().position(|&c| c == 0).unwrap_or(s.len());
             String::from_utf8_lossy(&s[..e]).into_owned()
         };
-        // type id 0 is void
-        let mut types = vec![Ty {
-            kind: 0,
-            name: String::new(),
-            size_or_type: 0,
-            members: Vec::new(),
-            array: None,
-        }];
+        // type id 0 is void; a split BTF's first id follows the base's last
+        let mut types = match base {
+            Some(x) => x.types.clone(),
+            None => vec![Ty {
+                kind: 0,
+                name: String::new(),
+                size_or_type: 0,
+                members: Vec::new(),
+                array: None,
+            }],
+        };
+        let mut strings = base.map(|x| x.strings.clone()).unwrap_or_default();
+        strings.extend_from_slice(sb);
         let mut p = 0usize;
         while p + 12 <= tb.len() {
             let name_off = u32_at(tb, p).ok_or_else(bad)?;
@@ -149,7 +175,19 @@ impl Btf {
                 by_name.entry(t.name.clone()).or_default().push(i as u32);
             }
         }
-        Ok(Btf { types, by_name })
+        Ok(Btf {
+            types,
+            by_name,
+            str_len: first + slen as u32,
+            strings,
+        })
+    }
+
+    /// The string at offset `o` of the string section (the base's and its own).
+    fn string(&self, o: u32) -> String {
+        let s = self.strings.get(o as usize..).unwrap_or(&[]);
+        let e = s.iter().position(|&c| c == 0).unwrap_or(s.len());
+        String::from_utf8_lossy(&s[..e]).into_owned()
     }
 
     /// The type behind typedefs and qualifiers.
@@ -414,5 +452,39 @@ pub mod tests {
         );
         assert_eq!(b.off("outer", "nope"), None);
         assert!(Btf::parse(b"xx").is_err());
+    }
+
+    #[test]
+    fn a_split_btf_adds_to_its_base() {
+        // the base: 1 long, 2 struct base { long x; }
+        let base = Btf::parse(&structs(&[("base", 8, &[("x", 0, "long")])])).unwrap();
+        // the module: 3 struct m { long y; struct base b; }, its names after the base's
+        let first = base.str_len;
+        let mut strs = vec![0u8];
+        let mut s = |x: &str| {
+            let o = first + strs.len() as u32;
+            strs.extend_from_slice(x.as_bytes());
+            strs.push(0);
+            o
+        };
+        let (m, y, bb) = (s("m"), s("y"), s("b"));
+        let mut t: Vec<u8> = Vec::new();
+        for v in [m, (KIND_STRUCT << 24) | 2, 16, y, 1, 0, bb, 2, 64] {
+            t.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&[0x9f, 0xeb, 1, 0]);
+        for v in [24u32, 0, t.len() as u32, t.len() as u32, strs.len() as u32] {
+            raw.extend_from_slice(&v.to_le_bytes());
+        }
+        raw.extend_from_slice(&t);
+        raw.extend_from_slice(&strs);
+        let both = base.parse_split(&raw).unwrap();
+        assert_eq!(both.struct_size("m"), Some(16));
+        assert_eq!(both.off("m", "b.x"), Some(8));
+        assert_eq!(both.member("m", "y").unwrap().size, 8);
+        // the base's own types stay
+        assert_eq!(both.off("base", "x"), Some(0));
+        assert_eq!(base.struct_size("m"), None);
     }
 }
