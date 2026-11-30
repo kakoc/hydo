@@ -1409,8 +1409,10 @@ fn size_pool(cx: &Cx, engine: &dyn Engine, mut spec: BootSpec) -> (usize, BootSp
     };
     let fits = avail.is_some_and(|m| m >= n as u64 * per_mem);
     let memory = hvx && fits;
-    // M179: a guest may have 8 GiB; say it before the workers fail to make their VMs
-    if let Err(e) = hydo_engine::guest_fits(ram) {
+    // M179: a guest may have 8 GiB; say it before the workers fail to make their VMs. The
+    // scripted engine of the tests makes no VM, so a busy CI machine does not stop its runs.
+    let scripted = cx.env.config.pool.scripted_engine.is_some();
+    if let (false, Err(e)) = (scripted, hydo_engine::guest_fits(ram)) {
         match &cx.env.memory_hint {
             Some(h) => die(&format!("explore: {e}. {h}")),
             None => die(&format!("explore: {e}")),

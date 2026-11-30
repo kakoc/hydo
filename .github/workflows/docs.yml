@@ -60,4 +60,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: external links
+        # lychee sends the token with its requests to github.com, which answers many requests
+        # without one with 503 Service Unavailable (seen 2026-11-30)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: sh ci/links-external.sh
