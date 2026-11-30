@@ -133,8 +133,12 @@ fn host_of(s: &Svc) -> String {
     s.addr.clone().unwrap_or_else(|| "127.0.0.1".to_string())
 }
 
-/// A Redis-compatible store's driver: (port, ack, replica of `<service>`), or None.
-fn redis_of(s: &Svc) -> Option<(u16, &'static str, Option<String>, String)> {
+/// A Redis-compatible store's driver: its port, `reply` or `save`, the service it is a replica
+/// of, and why.
+type RedisOf = (u16, &'static str, Option<String>, String);
+
+/// A Redis-compatible store's driver, or None.
+fn redis_of(s: &Svc) -> Option<RedisOf> {
     let img = image_name(&s.image);
     let kind = REDIS_IMAGES.iter().find(|k| img.contains(*k))?;
     let port = s
@@ -502,7 +506,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     let mut ready: Vec<(String, String)> = Vec::new();
     let mut body = String::new();
     // Redis-compatible primaries, with their replicas
-    let redis: Vec<(Svc, (u16, &str, Option<String>, String))> = svcs
+    let redis: Vec<(Svc, RedisOf)> = svcs
         .iter()
         .filter_map(|s| redis_of(s).map(|r| (s.clone(), r)))
         .collect();

@@ -28896,5 +28896,11 @@ Meilisearch's findings 1 and 4 need index swaps and index creations and deletion
 protocols of the 37 (NATS, AMQP, NSQ, Kafka, S3 and etcd) have no driver. Open item 205 has what
 is left.
 
-**Tests.** hydo-drive's tests against a scripted store and a scripted HTTP API, the generator's
-unit tests, and the tests that the record lists in the commit of the records.
+**Tests.** hydo-drive's tests against a scripted store and a scripted HTTP API (6), the
+generator's unit tests (4), `cargo test -p hydo` (the binary's 269 and the 80 of `it`, with
+`equivalence::cli_matches_golden` recorded again for the new MANIFEST.md and SKILL.md text),
+`cargo test -p hydo-config`, `-p hydo-agents --test it` (`public_content::`, `guide_topics`,
+`skill_check::`), clippy with `-D warnings`, `cargo fmt --check`, and `sh ci/vale.sh`. Of
+`cargo test -p hydo-build`, `equivalence::print_and_check_outputs_match_hydo_build` fails with
+126 mismatches. Each names the list of fault kinds, which gained `term` in Milestone 401 after its
+golden was recorded. This change does not touch that list.
