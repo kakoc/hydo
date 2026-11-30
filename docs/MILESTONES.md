@@ -1451,3 +1451,9 @@ build machine, before 2026-10-13.
   cache. Redis may start again from its periodic snapshot, after a crash of Redis alone or a power
   cut. Then the lists lack items that Directus acknowledged, because Directus never purges its
   cache at a start. Without Redis's snapshot the same schedules pass. Nothing recorded moved
+- M407 (tentative number): three fixes that many onboardings asked for. `hydo compose` takes a
+  service's port from what the Compose project names before the image's first `EXPOSE` (112 of
+  117 hand-written example ports, from 81). `hydo build --check` sizes the whole x86_64 disk as
+  the build does and refuses one that hvx does not map. A fault at a group without a primary lets
+  the run reach its checks, and the release's `guest/store.tar` message names `hydo setup`.
+  Nothing recorded moved
