@@ -454,6 +454,12 @@ containers gave its by-design loss at 15 minutes ahead. A read costs 21.2 µs of
 The Mac engine needs an arm64 port (the design page). The details are in `docs/HISTORY.md`
 Milestone 379 (open item 190).
 
+**Two nodes' clocks milliseconds apart on Weaviate (M403's follow-up).** The Weaviate example's
+`skew/hydo.yaml` gives the three nodes `clock: own`. A client deletes an object through w2 and
+inserts it again 9 ms later through w1, while the link between w1 and w3 is cut. With w2's clock
+20 ms ahead of w1's, asynchronous replication later removes the acknowledged re-insert on every
+replica; with 10 ms it stays. The details are in the example's RESULTS.md, finding 3.
+
 ## Guest control and the product
 
 **Guest control.** Every image is an agent image. The guest agent `hydo-agent` (0.3.0) is PID 1

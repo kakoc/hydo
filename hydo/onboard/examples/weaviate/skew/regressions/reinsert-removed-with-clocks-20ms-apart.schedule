@@ -1,0 +1,11 @@
+# A clock effect of Weaviate 1.41.0 (RESULTS.md, finding 3), with skew/hydo.yaml. w2's own clock
+# runs 20 ms ahead of w1's from step 1. parallel_driver_seq (seq=replace) deletes k9001 at ALL
+# through w2 and 9 ms later inserts it again at QUORUM through w1, while the link between w1 and
+# w3 is cut, so w3 holds the delete but not the new insert. Weaviate answers 204 and 200. The
+# delete's time (w2's clock) is later than the new object's time (w1's clock), and after the heal
+# asynchronous replication deletes the object on every replica (TimeBasedResolution:
+# adapters/repos/db/replication.go and shard_async_replication.go). writes.acked-outcome:
+# "r.k9001.3.w35 was acknowledged and ended succeeded, but its effect is not there".
+# params: seq=replace creates=no
+# expect: violation
+disk=none | run T=w2@1:20ms N=w1-w3@11-20:loss,100%

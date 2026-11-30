@@ -35,7 +35,9 @@ params:
                   #   Item to the node without one, and the read-back waits for the moves to end
   seq: "no"       # yes: parallel_driver_seq inserts k9000 before round 10 and deletes it in rounds 10
                   #   to 13, each at ALL, and inserts it again from round 16 on at QUORUM
-                  #   (RESULTS.md, finding 3)
+                  #   (RESULTS.md, finding 3); replace: it inserts k9001 at ALL through w1 before round
+                  #   10, and in a round from 12 on deletes it at ALL through w2 and at once inserts it
+                  #   again at QUORUM through w1 (RESULTS.md, finding 3, with skew/hydo.yaml)
   movement: "false"  # REPLICA_MOVEMENT_ENABLED of every node (Weaviate's default: false); scale=yes needs true
   scale: "no"     # yes: serial_driver_scale changes Item's replication factor between 3 and 2, and
                   #   the read-back brings it back to 3 and waits for the replication operations

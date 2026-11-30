@@ -10,7 +10,8 @@
 //	wvc customer          add the per-customer shard u<cmd> to the collection MT (serial_driver_customer)
 //	wvc scale             change Item's replication factor between 3 and 2 (serial_driver_scale)
 //	wvc move              move a replica of one of Item's shards to the node without one (serial_driver_move)
-//	wvc seq               insert k9000, delete it, and insert it again later (parallel_driver_seq)
+//	wvc seq               insert k9000, delete it, and insert it again later (parallel_driver_seq);
+//	                      with WVC_SEQ=replace, k9001 deleted through w2 and at once inserted again through w1
 //	wvc readback          the final: of the messages check: the replicas compared, then each
 //	                      write's effect, read back at consistency level ALL
 //	wvc check <rule>      one check: converge, serves
@@ -313,7 +314,7 @@ func pickKey(r *rand.Rand, want string) (string, keyState) {
 	r.Shuffle(len(ks), func(i, j int) { ks[i], ks[j] = ks[j], ks[i] })
 	ok := func(s keyState) bool { return (want == "dead") == (s.val == "-") }
 	for _, k := range ks {
-		if k == "k9000" { // parallel_driver_seq's key, written by it alone
+		if k == "k9000" || k == "k9001" { // parallel_driver_seq's keys, written by it alone
 			continue
 		}
 		s, found := loadState(k)
@@ -504,13 +505,21 @@ func runOp(kind string) int {
 	return 0
 }
 
-// seqOp writes one op of the key k9000 through w1 at the level lv and records it in the history w.
-func seqOp(o op, method, path string, body []byte, before keyState, had bool, lv string) bool {
+// seqOp writes one op of parallel_driver_seq's key through node at the level lv and records it
+// in the history w.
+func seqOp(node string, o op, method, path string, body []byte, before keyState, had bool, lv string) bool {
 	begin([]op{o})
-	a := call("w1", method, path+"?consistency_level="+lv, body, 30*time.Second)
+	a := call(node, method, path+"?consistency_level="+lv, body, 30*time.Second)
 	oc, why := outcome(a)
-	finish(o, oc, why+" (seq through w1 at "+lv+")", before, had)
-	console(fmt.Sprintf("wvc: seq %s at %s: %s", o.id(), lv, a.text()))
+	finish(o, oc, why+" (seq through "+node+" at "+lv+")", before, had)
+	full := a.text()
+	if a.err == nil {
+		full = fmt.Sprintf("HTTP %d %s", a.status, strings.TrimSpace(string(a.body)))
+		if len(full) > 1500 {
+			full = full[:1500] + "..."
+		}
+	}
+	console(fmt.Sprintf("wvc: seq %s through %s at %s: %s", o.id(), node, lv, full))
 	return oc == "ack"
 }
 
@@ -519,7 +528,11 @@ func seqOp(o op, method, path string, body []byte, before keyState, had bool, lv
 // the same UUID again at QUORUM in a round from 16 on. A schedule puts a clock step back between
 // the delete and the new insert (T=14:-5) and a pause of w3 over the new insert (P=w3@16+4).
 func seq() int {
-	if envDef("WVC_SEQ", "no") != "yes" {
+	switch envDef("WVC_SEQ", "no") {
+	case "replace":
+		return replace()
+	case "yes":
+	default:
 		return 0
 	}
 	key := "k9000"
@@ -537,14 +550,69 @@ func seq() int {
 	switch {
 	case phase == "" && round < 10:
 		body, _ := json.Marshal(object(key, tag, r))
-		ok := seqOp(op{"i", key, 1, tag}, "POST", "/v1/objects", body, keyState{}, false, "ALL")
+		ok := seqOp("w1", op{"i", key, 1, tag}, "POST", "/v1/objects", body, keyState{}, false, "ALL")
 		os.WriteFile(st, []byte(map[bool]string{true: "1", false: "x"}[ok]), 0o644)
 	case phase == "1" && round >= 10 && round <= 13:
-		ok := seqOp(op{"d", key, s.seq + 1, "-"}, "DELETE", "/v1/objects/"+class+"/"+uuidOf(key), nil, s, true, "ALL")
+		ok := seqOp("w1", op{"d", key, s.seq + 1, "-"}, "DELETE", "/v1/objects/"+class+"/"+uuidOf(key), nil, s, true, "ALL")
 		os.WriteFile(st, []byte(map[bool]string{true: "2", false: "x"}[ok]), 0o644)
 	case phase == "2" && round >= 16:
 		body, _ := json.Marshal(object(key, tag, r))
-		seqOp(op{"r", key, s.seq + 1, tag}, "POST", "/v1/objects", body, s, true, "QUORUM")
+		seqOp("w1", op{"r", key, s.seq + 1, tag}, "POST", "/v1/objects", body, s, true, "QUORUM")
+		os.WriteFile(st, []byte("3"), 0o644)
+	}
+	return 0
+}
+
+// replace (WVC_SEQ=replace, parallel_driver_seq) is a client that replaces an object by deleting
+// it and inserting it again with the same UUID, through two nodes behind a load balancer: it
+// inserts k9001 at ALL through w1 in a round before 10, and in its first round from 12 on it
+// deletes k9001 at ALL through w2 and at once inserts it again at QUORUM through w1. A schedule
+// cuts the link between w1 and w3 over the second round (N=w1-w3@11-20:loss,100%), so that w3
+// gets the delete through w2 but not the new insert, and gives w2's own clock an offset ahead of
+// w1's (T=w2@1:20ms, skew/hydo.yaml). The console line "wvc: replace" has the guest's clock at
+// each step and the new object's lastUpdateTimeUnix as w1 stored it.
+func replace() int {
+	key := "k9001"
+	if !lock(key) {
+		return 0
+	}
+	defer unlock(key)
+	round := atoiDef(os.Getenv("HYDO_ROUND"), 0)
+	r := rng()
+	st := filepath.Join(stateDir, "replace")
+	b, _ := os.ReadFile(st)
+	phase := strings.TrimSpace(string(b))
+	tag := fmt.Sprintf("w%d", cmdID())
+	s, _ := loadState(key)
+	switch {
+	case phase == "" && round < 10:
+		body, _ := json.Marshal(object(key, tag, r))
+		ok := seqOp("w1", op{"i", key, 1, tag}, "POST", "/v1/objects", body, keyState{}, false, "ALL")
+		os.WriteFile(st, []byte(map[bool]string{true: "1", false: "x"}[ok]), 0o644)
+	case phase == "1" && round >= 12:
+		os.WriteFile(st, []byte("2"), 0o644)
+		t0 := time.Now().UnixMilli()
+		ok := seqOp("w2", op{"d", key, s.seq + 1, "-"}, "DELETE", "/v1/objects/"+class+"/"+uuidOf(key), nil, s, true, "ALL")
+		t1 := time.Now().UnixMilli()
+		if !ok {
+			return 0
+		}
+		s, _ = loadState(key)
+		body, _ := json.Marshal(object(key, tag, r))
+		ok = seqOp("w1", op{"r", key, s.seq + 1, tag}, "POST", "/v1/objects", body, s, true, "QUORUM")
+		t2 := time.Now().UnixMilli()
+		lu := "-"
+		if ok {
+			a := call("w1", "GET", "/v1/objects/"+class+"/"+uuidOf(key)+"?node_name=w1", nil, 10*time.Second)
+			var o struct {
+				LastUpdateTimeUnix int64 `json:"lastUpdateTimeUnix"`
+			}
+			if a.err == nil && a.status == 200 && json.Unmarshal(a.body, &o) == nil {
+				lu = strconv.FormatInt(o.LastUpdateTimeUnix, 10)
+			}
+		}
+		console(fmt.Sprintf("wvc: replace in round %d: delete sent at %d, answered at %d (+%d ms), insert answered at %d (+%d ms); the object's lastUpdateTimeUnix on w1 %s (guest clock, ms)",
+			round, t0, t1, t1-t0, t2, t2-t1, lu))
 		os.WriteFile(st, []byte("3"), 0o644)
 	}
 	return 0

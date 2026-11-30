@@ -1451,3 +1451,7 @@ build machine, before 2026-10-13.
   cache. Redis may start again from its periodic snapshot, after a crash of Redis alone or a power
   cut. Then the lists lack items that Directus acknowledged, because Directus never purges its
   cache at a start. Without Redis's snapshot the same schedules pass. Nothing recorded moved
+- M403's follow-up, Weaviate's finding 3 with the nodes' own clocks. A client deletes an object
+  through one node and inserts it again 9 ms later through another, with one link cut. The
+  acknowledged re-insert is lost when the deleting node's clock is 20 ms ahead, and stays with
+  10 ms. Not posted. The example's image changes, and its recorded values were not re-recorded
