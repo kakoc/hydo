@@ -30,7 +30,10 @@ fi
 cd "$root"
 # www.npmjs.com answers every request without a browser with 403 Forbidden (seen 2026-11-11), so
 # its package pages cannot be checked from CI; `npm view <package>` checks them instead.
+# github.com/user-attachments serves a video of the README only to a browser with a session and
+# answers every other request with 404 Not Found (seen 2026-11-30).
 # shellcheck disable=SC2046
 "$cache/$LYCHEE/lychee" --no-progress --scheme https --scheme http --max-retries 3 \
   --exclude '^https://www\.npmjs\.com/' \
+  --exclude '^https://github\.com/user-attachments/' \
   $(sh ci/vale.sh --list)
