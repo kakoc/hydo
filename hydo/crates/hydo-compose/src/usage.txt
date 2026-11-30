@@ -38,7 +38,11 @@ What it does, per Compose service (the table in MANIFEST.md lists every key):
     services that depend on it.
   * healthcheck (or the image's HEALTHCHECK) -> ready: (run inside the image with hydo-oci);
     without one, a TCP check of the service's port.
-  * ports / expose (else the image's EXPOSE) -> port: (the first container port).
+  * ports / expose -> port: (the first container port). Without them, the port that the project
+    names: one that a service of the same image and command publishes first, the port other
+    services reach it on (name:port in their command, environment or mounted files), a port of
+    the image's EXPOSE that its own command, environment or mounted files name, or the port its
+    healthcheck asks; else the image's first EXPOSE.
   * networks: the manifest gets `network: bridge` (MANIFEST.md "Service networks"): like Docker's
     bridge network, every service runs in its own network namespace with its own address
     (addr: 10.89.0.11, .12, ...) and a private localhost, so two services may use the same port and
