@@ -2302,12 +2302,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       and the re-insert of `parallel_driver_seq` is 35 s. Two nodes with their own clocks a few
       milliseconds apart (`clock: own`) and a delete and a re-insert milliseconds apart were not
       tried.
-    - A restarted node's readiness check holds the run while a partition that the schedule ends
-      at a later step is still in place, so a node that waits to join before it serves never
-      becomes ready (seed 32 of the second exploration). The example's readiness check takes
+    - A restarted node's readiness check holds the run while a partition is still in place. The
+      schedule ends that partition at a later step, so a node that waits to join before it
+      serves never becomes ready (seed 32 of the second exploration). The example's readiness check takes
       the gossip port instead.
     - A serial driver runs in 1 of 4 compositions only, so the operator's actions (new
       collections and shards, replica moves) are missing from most schedules.
-    - Not run: KVM and the Mac engine, more than three nodes, `cut` (#13563 is known), the scale
-      plan (Weaviate 1.41.0 refuses its own plan of 3 to 2), searches at QUORUM and ALL
-      (#13302 is known), backups, and the vector index's own promises.
+    - Not run: KVM and the Mac engine, more than three nodes, and `cut` (#13563 is known). Nor
+      the scale plan, which Weaviate 1.41.0 refuses (3 to 2). Searches at QUORUM and at ALL
+      (#13302 is known), backups, and the vector index's own promises did not run either.

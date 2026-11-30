@@ -1438,10 +1438,10 @@ build machine, before 2026-10-13.
   finding 1 and Meilisearch's finding 2, and on the stranger ntfy a power cut lost its last
   acknowledged message. Nothing recorded moved
 - M403 (tentative number): the onboarding of Weaviate 1.41.0 on hvx, three nodes with a
-  collection of replication factor 3 and asynchronous replication. New: a power loss of a node
-  within about 30 s after a shard is created (a new collection, or a new per-customer shard)
-  leaves the shard's `proplengths` file empty, and that node never loads the shard again, while
-  it reports `HEALTHY`. Two clock effects: after a step back, asynchronous replication holds
-  back the objects written before it for the step's length, and an acknowledged re-insert of a
-  deleted object is removed when its time is earlier than the delete's. Nothing posted, nothing
+  collection of replication factor 3 and asynchronous replication. New: a node's power loss
+  within about 30 s after a shard is created leaves the shard's `proplengths` file empty. That
+  node never loads the shard again, and it reports `HEALTHY`. Two clock effects: after a step
+  back, asynchronous replication holds back the objects written before it for the step's
+  length. An acknowledged re-insert of a deleted object is removed when its time is earlier
+  than the delete's. Nothing posted, nothing
   recorded moved
