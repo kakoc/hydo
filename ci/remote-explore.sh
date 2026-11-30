@@ -1,17 +1,22 @@
 #!/bin/sh
 # Explore an example on GitHub's KVM runners (Milestone 304): start the workflow explore.yml,
-# wait for it, download the merged exploration and print its problems.
+# wait for it, download the merged exploration and print its problems. Since Milestone 402 the
+# parts shrink nothing, and one runner per problem of the merged list shrinks it once (--shrink
+# merged, the default); --shrink parts makes each part shrink its own failures, and --shrink none
+# leaves every problem "not shrunk yet" (`hydo shrink DIR --problem N` shrinks one later).
 #
 #   sh ci/remote-explore.sh --example hydo/onboard/examples/redis [--manifest hydo.yaml]
 #       [--set "KEY=VALUE ..."] [--seeds 1-40] [--shards 8] [--explore "--strategy swarm ..."]
-#       [--ref REF] [--vcpus N] [--prepare "sh build.sh"] [--out DIR] [--wait MINUTES]
+#       [--ref REF] [--vcpus N] [--prepare "sh build.sh"] [--shrink merged|parts|none]
+#       [--out DIR] [--wait MINUTES]
 #       [--repo OWNER/NAME] [--workflow-ref BRANCH]
 #
 # It needs `gh`, logged in with the right to start workflows in the repository. The workflow
 # must be on the default branch (or name a branch that has it with --workflow-ref). --ref is
 # the commit or branch the runners build; it must be on GitHub (pushed). The result goes to
 # --out (default hydo-out/remote-<id>): exploration.json, events.jsonl, report.md, report.html,
-# summary.txt (the problems in words) and the consoles. `hydo report DIR` and
+# summary.txt (the problems in words), jobs.txt (each job's start, end and result) and the
+# consoles. `hydo report DIR` and
 # `hydo report --html DIR` read it like a local exploration.
 #
 # Every wait has a time limit: --wait (default 360 minutes) for the run, 10 minutes for the run
@@ -19,7 +24,7 @@
 set -eu
 
 example='' manifest=hydo.yaml set='' seeds=1-40 shards=8 explore='' ref='' vcpus='' prepare=''
-out='' wait=360 repo='' wref=''
+out='' wait=360 repo='' wref='' shrink=merged
 while [ $# -gt 0 ]; do
   case "$1" in
     --example) example=$2; shift 2;;
@@ -31,14 +36,16 @@ while [ $# -gt 0 ]; do
     --ref) ref=$2; shift 2;;
     --vcpus) vcpus=$2; shift 2;;
     --prepare) prepare=$2; shift 2;;
+    --shrink) shrink=$2; shift 2;;
     --out) out=$2; shift 2;;
     --wait) wait=$2; shift 2;;
     --repo) repo=$2; shift 2;;
     --workflow-ref) wref=$2; shift 2;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0;;
     *) echo "remote-explore.sh: unknown argument $1 (--help)" >&2; exit 2;;
   esac
 done
+case "$shrink" in merged|parts|none) ;; *) echo "remote-explore.sh: --shrink merged, parts or none" >&2; exit 2;; esac
 [ -n "$example" ] || { echo "remote-explore.sh: --example DIR is required (--help)" >&2; exit 2; }
 command -v gh > /dev/null || { echo "remote-explore.sh: gh is not installed" >&2; exit 2; }
 [ -n "$repo" ] || repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
@@ -47,7 +54,7 @@ id=r$(date -u +%Y%m%d%H%M%S)-$$
 
 set -- -R "$repo" -f example="$example" -f manifest="$manifest" -f set="$set" -f seeds="$seeds" \
   -f shards="$shards" -f explore="$explore" -f ref="$ref" -f vcpus="$vcpus" \
-  -f prepare="$prepare" -f id="$id"
+  -f prepare="$prepare" -f shrink="$shrink" -f id="$id"
 [ -z "$wref" ] || set -- "$@" --ref "$wref"
 gh workflow run explore.yml "$@"
 echo "remote-explore.sh: started explore.yml in $repo (id $id); waiting for the run to appear"
@@ -78,6 +85,9 @@ times=$(gh run view "$run" -R "$repo" --json createdAt,updatedAt -q '.createdAt 
 echo "remote-explore.sh: run $run $st (created and last updated: $times)"
 
 mkdir -p "$out"
+# each job's start, end and result: the parts, the merge, the shrinks and the fold
+gh run view "$run" -R "$repo" --json jobs \
+  -q '.jobs[] | .name + "\t" + .startedAt + "\t" + .completedAt + "\t" + .conclusion' > "$out/jobs.txt" || true
 if ! gh run download "$run" -R "$repo" -n "explore-$id-merged" -D "$out"; then
   echo "remote-explore.sh: run $run left no merged exploration ($url)" >&2
   exit 1
