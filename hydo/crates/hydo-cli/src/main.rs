@@ -51,6 +51,7 @@ mod syncscan;
 mod update;
 mod versions;
 mod video;
+mod why;
 mod writescan;
 
 use ctx::{Ctx, Platform};

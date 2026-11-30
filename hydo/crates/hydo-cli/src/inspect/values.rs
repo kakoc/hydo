@@ -53,7 +53,7 @@ pub fn plan_of(rec: &Recorded, given: Option<&Path>) -> Result<(PathBuf, Plan), 
 
 /// Where a stop of the run was: the workload's step range, after the workload, or the recovery
 /// boot.
-fn step_of(t: Option<&Transcript>, conv: Conv, stop: Option<u64>) -> Option<String> {
+pub fn step_of(t: Option<&Transcript>, conv: Conv, stop: Option<u64>) -> Option<String> {
     if conv == Conv::Recovery {
         return Some("the recovery boot".into());
     }

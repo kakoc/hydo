@@ -2437,6 +2437,162 @@ pub struct Diff {
     /// before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_preempt: Option<Divergence>,
+    /// `hydo explain --why`: where the system first behaved differently, with each service's
+    /// first different log lines, the threads' stacks at that stop in both runs, and the
+    /// recorded values there (added in Milestone 412).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<DiffWhy>,
+}
+
+/// `hydo explain --why` (added in Milestone 412, docs/design/explain.md "Why: the first
+/// difference of the system"). Both runs' events are aligned as `hydo inspect events` lists
+/// them: commands, faults, the agent's answers, guest lines, checks and recorded values.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DiffWhy {
+    /// The first event of any kind that differs: where the two schedules' difference first acts
+    /// (often the fault itself).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<WhyPoint>,
+    /// The first thing the system did differently: the services, the answers to the workload's
+    /// commands, the guest's lines, the checks and the recorded values. The commands, notes and
+    /// faults of hydo's controller are left out, and so are the answers to commands only one
+    /// run sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<WhyPoint>,
+    /// The same with the numbers in the events left out (times, ids, counts): the first thing
+    /// the system did differently, not only at another time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_words: Option<WhyPoint>,
+    /// The last event both runs have at the same stop and the same engine clock: up to there the
+    /// two runs are the same run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_until: Option<TimelineEvent>,
+    /// Each service's first log lines that differ in words between the runs, from the logs the
+    /// services had at the end of each run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logs: Vec<WhyLog>,
+    /// The threads' stacks at the stop of `system_words` (else `system`, else `first`) in each
+    /// run: the threads whose stacks the other run does not have there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stacks: Vec<WhyStacks>,
+    /// The recorded values (`// hydo: record`) whose histories first differ between the runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<WhyValue>,
+    /// What could not be read, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+/// A place where the two runs' events part (Milestone 412).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WhyPoint {
+    /// The service the first differing event is about, when it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    /// The workload's steps around it (`workload steps 1..3`, `after the workload`, `the
+    /// recovery boot`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// The last fault or note of hydo's controller before it in run A (`hydo-ob: KILLED rabbit2
+    /// before step 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// The events both runs share right before it, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<TimelineEvent>,
+    /// The first differing events only run A has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub a: Vec<TimelineEvent>,
+    /// The first differing events only run B has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub b: Vec<TimelineEvent>,
+    /// Where it is in each run (`run:645519`): the first differing event, or on the side that
+    /// has none, the next shared event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a_point: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b_point: Option<String>,
+}
+
+/// One service's first log lines that differ in words (Milestone 412).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WhyLog {
+    /// The service, or `<service> before its restart` for the log it wrote before its last
+    /// restart.
+    pub service: String,
+    /// The lines both logs share right before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<String>,
+    /// The first differing lines only run A's log has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub a: Vec<String>,
+    /// The first differing lines only run B's log has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub b: Vec<String>,
+    /// The line numbers of the first differing line in each log (1 is the first line).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a_line: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b_line: Option<u64>,
+    /// The number of separate places where the two logs differ in words.
+    pub places: u64,
+    /// The first lines of run A's log whose words run B's log never has, each once: what only
+    /// one run ever logged, such as another node chosen as a leader.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only_a: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only_b: Vec<String>,
+}
+
+/// The threads of one run at one stop that the other run does not have there (Milestone 412).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WhyStacks {
+    /// `a` or `b`.
+    pub run: String,
+    /// The stop (`run:645519`).
+    pub point: String,
+    /// The threads read there.
+    pub threads: u64,
+    /// The threads whose program, name, state, system call and functions the other run does
+    /// not have at its stop, with their stacks; the threads of `only_services` are left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differing: Vec<StackThread>,
+    /// The services that have threads here and none in the other run at its stop (a service the
+    /// other run killed, or one that has not started there yet).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only_services: Vec<WhyServiceThreads>,
+    /// The stacks could not be read: why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// A service and the number of its threads at a stop (Milestone 412).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WhyServiceThreads {
+    pub service: String,
+    pub threads: u64,
+}
+
+/// A recorded value whose history first differs between the runs (Milestone 412).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WhyValue {
+    /// The key (`// hydo: key`); empty for a function without one.
+    pub key: String,
+    /// The value's name.
+    pub name: String,
+    /// The value in each run at the first call where the two differ (absent: that run has no
+    /// such call).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a_point: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b_point: Option<String>,
+    /// The function and the call (`blnk.applyOverdraft entry`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 tag!(CiRunType, "ci-run");

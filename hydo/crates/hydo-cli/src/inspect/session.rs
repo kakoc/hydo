@@ -292,6 +292,48 @@ pub fn oneshot(ctx: &Ctx, dir: &Path, at: &str, req: Req) -> Result<Value, Probl
     Ok(v)
 }
 
+/// The calls of [`oneshot_many`]: several requests at one stop, their answers kept in order.
+struct Many {
+    reqs: std::collections::VecDeque<Req>,
+    out: Vec<Value>,
+}
+
+impl Calls for Many {
+    fn next(&mut self) -> Option<Req> {
+        self.reqs.pop_front()
+    }
+    fn answer(&mut self, v: Value) {
+        self.out.push(v);
+    }
+}
+
+/// [`oneshot`] with several calls at one stop, one after another on the live branch (`hydo
+/// explain --why`, Milestone 412): one replay for all of them. Each answer is an `inspect` or an
+/// `inspect-error` document, in the order of `reqs`.
+pub fn oneshot_many(
+    ctx: &Ctx,
+    dir: &Path,
+    at: &str,
+    reqs: Vec<Req>,
+) -> Result<Vec<Value>, Problem> {
+    let rec = Recorded::load(dir)?;
+    let target = target_of(&rec, at)?;
+    let tmp = scratch(ctx, "oneshot");
+    let m = machine(ctx, &rec, &tmp)?;
+    let mut calls = Many {
+        reqs: reqs.into(),
+        out: Vec::new(),
+    };
+    let pt = run_point(&rec, target);
+    let r = {
+        let mut lt = LiveTaker::new(&mut calls, m.plan.clone(), pt, None);
+        m.reach(&rec, target, &mut lt, false, &tmp.join("engine.err"))
+    };
+    let _ = std::fs::remove_dir_all(&tmp);
+    r?;
+    Ok(calls.out)
+}
+
 /// `hydo inspect stacks <run dir> --check-run [--every N]` (Milestone 383): replay the whole run
 /// with the engine writing the stop's state at every N-th stop, and compare the replay's
 /// fingerprint with the recorded run's: equal values mean that reading the stops left the run as

@@ -3884,6 +3884,17 @@
               "type": "null"
             }
           ]
+        },
+        "why": {
+          "description": "`hydo explain --why`: where the system first behaved differently, with each service's\nfirst different log lines, the threads' stacks at that stop in both runs, and the\nrecorded values there (added in Milestone 412).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiffWhy"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -4096,6 +4107,540 @@
         "only_b"
       ]
     },
+    "DiffWhy": {
+      "description": "`hydo explain --why` (added in Milestone 412, docs/design/explain.md \"Why: the first\ndifference of the system\"). Both runs' events are aligned as `hydo inspect events` lists\nthem: commands, faults, the agent's answers, guest lines, checks and recorded values.",
+      "type": "object",
+      "properties": {
+        "first": {
+          "description": "The first event of any kind that differs: where the two schedules' difference first acts\n(often the fault itself).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhyPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "system": {
+          "description": "The first thing the system did differently: the services, the answers to the workload's\ncommands, the guest's lines, the checks and the recorded values. The commands, notes and\nfaults of hydo's controller are left out, and so are the answers to commands only one\nrun sent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhyPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "system_words": {
+          "description": "The same with the numbers in the events left out (times, ids, counts): the first thing\nthe system did differently, not only at another time.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhyPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "same_until": {
+          "description": "The last event both runs have at the same stop and the same engine clock: up to there the\ntwo runs are the same run.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimelineEvent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "logs": {
+          "description": "Each service's first log lines that differ in words between the runs, from the logs the\nservices had at the end of each run.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WhyLog"
+          }
+        },
+        "stacks": {
+          "description": "The threads' stacks at the stop of `system_words` (else `system`, else `first`) in each\nrun: the threads whose stacks the other run does not have there.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WhyStacks"
+          }
+        },
+        "values": {
+          "description": "The recorded values (`// hydo: record`) whose histories first differ between the runs.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WhyValue"
+          }
+        },
+        "notes": {
+          "description": "What could not be read, and why.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "WhyPoint": {
+      "description": "A place where the two runs' events part (Milestone 412).",
+      "type": "object",
+      "properties": {
+        "service": {
+          "description": "The service the first differing event is about, when it names one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "step": {
+          "description": "The workload's steps around it (`workload steps 1..3`, `after the workload`, `the\nrecovery boot`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "after": {
+          "description": "The last fault or note of hydo's controller before it in run A (`hydo-ob: KILLED rabbit2\nbefore step 1`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "context": {
+          "description": "The events both runs share right before it, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimelineEvent"
+          }
+        },
+        "a": {
+          "description": "The first differing events only run A has.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimelineEvent"
+          }
+        },
+        "b": {
+          "description": "The first differing events only run B has.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimelineEvent"
+          }
+        },
+        "a_point": {
+          "description": "Where it is in each run (`run:645519`): the first differing event, or on the side that\nhas none, the next shared event.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "b_point": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "TimelineEvent": {
+      "description": "One event of a run's timeline (added in M178).",
+      "type": "object",
+      "properties": {
+        "point": {
+          "description": "`<conversation>:<stop>`, the form `hydo inspect start --at` takes; absent for the run's\nresult.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conversation": {
+          "type": "string"
+        },
+        "stop": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "at": {
+          "description": "The engine's virtual clock at the stop.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "kind": {
+          "description": "An open set: `command` (the host typed an agent command), `exit` (a process the host\nstarted ended), `probe` (a readiness check ended), `done` (a command ended), `fault` (a\nfault applied or healed), `note` (the host controller's note), `report` (a line of the\nrun's report), `assertion`, `guest` (a line the guest printed), `snapshot`, `engine`,\n`end` (the end of a conversation), `verdict`, `preempt` (a forced preemption point,\nplaced at the stop that follows it, `at` its exit count; added in Milestone 208), `value`\n(a call's entry or return with the values its `// hydo: record` lines name, `details` a\n[`ValuePoint`]; added in Milestone 285).",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "service": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "details": {
+          "description": "The record behind it (an agent event, a command)."
+        }
+      },
+      "required": [
+        "conversation",
+        "kind",
+        "text"
+      ]
+    },
+    "WhyLog": {
+      "description": "One service's first log lines that differ in words (Milestone 412).",
+      "type": "object",
+      "properties": {
+        "service": {
+          "description": "The service, or `<service> before its restart` for the log it wrote before its last\nrestart.",
+          "type": "string"
+        },
+        "context": {
+          "description": "The lines both logs share right before it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "a": {
+          "description": "The first differing lines only run A's log has.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "b": {
+          "description": "The first differing lines only run B's log has.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "a_line": {
+          "description": "The line numbers of the first differing line in each log (1 is the first line).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "b_line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "places": {
+          "description": "The number of separate places where the two logs differ in words.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "only_a": {
+          "description": "The first lines of run A's log whose words run B's log never has, each once: what only\none run ever logged, such as another node chosen as a leader.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "only_b": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "service",
+        "places"
+      ]
+    },
+    "WhyStacks": {
+      "description": "The threads of one run at one stop that the other run does not have there (Milestone 412).",
+      "type": "object",
+      "properties": {
+        "run": {
+          "description": "`a` or `b`.",
+          "type": "string"
+        },
+        "point": {
+          "description": "The stop (`run:645519`).",
+          "type": "string"
+        },
+        "threads": {
+          "description": "The threads read there.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "differing": {
+          "description": "The threads whose program, name, state, system call and functions the other run does\nnot have at its stop, with their stacks; the threads of `only_services` are left out.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StackThread"
+          }
+        },
+        "only_services": {
+          "description": "The services that have threads here and none in the other run at its stop (a service the\nother run killed, or one that has not started there yet).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WhyServiceThreads"
+          }
+        },
+        "error": {
+          "description": "The stacks could not be read: why.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "run",
+        "point",
+        "threads"
+      ]
+    },
+    "StackThread": {
+      "description": "One guest thread (a task of the guest kernel).",
+      "type": "object",
+      "properties": {
+        "pid": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tid": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "comm": {
+          "description": "The thread's name (`comm`).",
+          "type": "string"
+        },
+        "program": {
+          "description": "The process's program, as its path in the guest.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "service": {
+          "description": "The hydo service the process runs for (`HYDO_SVC` in its environment).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "`running`, `sleeping`, `disk-sleep`, `stopped`, `traced`, `frozen`, `zombie`, `dead`,\nor `idle`.",
+          "type": "string"
+        },
+        "vcpu": {
+          "description": "The vCPU the thread runs on at the stop.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "syscall": {
+          "description": "The system call the thread is in.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StackSyscall"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waits_on": {
+          "description": "The lock the thread waits on (`locks[].addr`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "user": {
+          "description": "The user stack, innermost frame first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StackFrame"
+          }
+        },
+        "kernel": {
+          "description": "The kernel stack, innermost frame first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StackFrame"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "pid",
+        "tid",
+        "comm",
+        "state"
+      ]
+    },
+    "StackSyscall": {
+      "description": "The system call a thread is in, from the registers the kernel saved at its entry.",
+      "type": "object",
+      "properties": {
+        "nr": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "name": {
+          "description": "`futex`, `read`, `epoll_wait`, ... (empty when hydo does not know the number).",
+          "type": "string"
+        },
+        "args": {
+          "description": "The first arguments, in hexadecimal.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "nr",
+        "name",
+        "args"
+      ]
+    },
+    "StackFrame": {
+      "description": "One frame of a stack.",
+      "type": "object",
+      "properties": {
+        "pc": {
+          "description": "The program counter, in hexadecimal.",
+          "type": "string"
+        },
+        "function": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "how": {
+          "description": "How the frame was found: `regs` (the registers), `cfi` (the program's call frame\ninformation), `fp` (frame pointers), `go` (Go's table of frame sizes), `orc` (the\nkernel's unwind tables), `scan` (an address in the kernel's text found on the stack).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pc",
+        "how"
+      ]
+    },
+    "WhyServiceThreads": {
+      "description": "A service and the number of its threads at a stop (Milestone 412).",
+      "type": "object",
+      "properties": {
+        "service": {
+          "type": "string"
+        },
+        "threads": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "service",
+        "threads"
+      ]
+    },
+    "WhyValue": {
+      "description": "A recorded value whose history first differs between the runs (Milestone 412).",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The key (`// hydo: key`); empty for a function without one.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The value's name.",
+          "type": "string"
+        },
+        "a": {
+          "description": "The value in each run at the first call where the two differ (absent: that run has no\nsuch call).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "b": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "a_point": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "b_point": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "call": {
+          "description": "The function and the call (`blnk.applyOverdraft entry`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "name"
+      ]
+    },
     "DiagnosisDoc": {
       "description": "`hydo inspect diagnose <run dir>`: a run's [`Diagnosis`] as a document (added in M178).",
       "type": "object",
@@ -4251,60 +4796,6 @@
         "conversation",
         "first_stop",
         "last_stop"
-      ]
-    },
-    "TimelineEvent": {
-      "description": "One event of a run's timeline (added in M178).",
-      "type": "object",
-      "properties": {
-        "point": {
-          "description": "`<conversation>:<stop>`, the form `hydo inspect start --at` takes; absent for the run's\nresult.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "conversation": {
-          "type": "string"
-        },
-        "stop": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "at": {
-          "description": "The engine's virtual clock at the stop.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "kind": {
-          "description": "An open set: `command` (the host typed an agent command), `exit` (a process the host\nstarted ended), `probe` (a readiness check ended), `done` (a command ended), `fault` (a\nfault applied or healed), `note` (the host controller's note), `report` (a line of the\nrun's report), `assertion`, `guest` (a line the guest printed), `snapshot`, `engine`,\n`end` (the end of a conversation), `verdict`, `preempt` (a forced preemption point,\nplaced at the stop that follows it, `at` its exit count; added in Milestone 208), `value`\n(a call's entry or return with the values its `// hydo: record` lines name, `details` a\n[`ValuePoint`]; added in Milestone 285).",
-          "type": "string"
-        },
-        "text": {
-          "type": "string"
-        },
-        "service": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "details": {
-          "description": "The record behind it (an agent event, a command)."
-        }
-      },
-      "required": [
-        "conversation",
-        "kind",
-        "text"
       ]
     },
     "PreemptSummary": {
@@ -4909,162 +5400,6 @@
         "engine",
         "arch",
         "threads"
-      ]
-    },
-    "StackThread": {
-      "description": "One guest thread (a task of the guest kernel).",
-      "type": "object",
-      "properties": {
-        "pid": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "tid": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "comm": {
-          "description": "The thread's name (`comm`).",
-          "type": "string"
-        },
-        "program": {
-          "description": "The process's program, as its path in the guest.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "service": {
-          "description": "The hydo service the process runs for (`HYDO_SVC` in its environment).",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "state": {
-          "description": "`running`, `sleeping`, `disk-sleep`, `stopped`, `traced`, `frozen`, `zombie`, `dead`,\nor `idle`.",
-          "type": "string"
-        },
-        "vcpu": {
-          "description": "The vCPU the thread runs on at the stop.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "syscall": {
-          "description": "The system call the thread is in.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StackSyscall"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "waits_on": {
-          "description": "The lock the thread waits on (`locks[].addr`).",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "user": {
-          "description": "The user stack, innermost frame first.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/StackFrame"
-          }
-        },
-        "kernel": {
-          "description": "The kernel stack, innermost frame first.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/StackFrame"
-          }
-        },
-        "notes": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "pid",
-        "tid",
-        "comm",
-        "state"
-      ]
-    },
-    "StackSyscall": {
-      "description": "The system call a thread is in, from the registers the kernel saved at its entry.",
-      "type": "object",
-      "properties": {
-        "nr": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "name": {
-          "description": "`futex`, `read`, `epoll_wait`, ... (empty when hydo does not know the number).",
-          "type": "string"
-        },
-        "args": {
-          "description": "The first arguments, in hexadecimal.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "nr",
-        "name",
-        "args"
-      ]
-    },
-    "StackFrame": {
-      "description": "One frame of a stack.",
-      "type": "object",
-      "properties": {
-        "pc": {
-          "description": "The program counter, in hexadecimal.",
-          "type": "string"
-        },
-        "function": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "file": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "line": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0
-        },
-        "how": {
-          "description": "How the frame was found: `regs` (the registers), `cfi` (the program's call frame\ninformation), `fp` (frame pointers), `go` (Go's table of frame sizes), `orc` (the\nkernel's unwind tables), `scan` (an address in the kernel's text found on the stack).",
-          "type": "string"
-        }
-      },
-      "required": [
-        "pc",
-        "how"
       ]
     },
     "StackGoroutine": {
