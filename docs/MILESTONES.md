@@ -1443,5 +1443,11 @@ build machine, before 2026-10-13.
   node never loads the shard again, and it reports `HEALTHY`. Two clock effects: after a step
   back, asynchronous replication holds back the objects written before it for the step's
   length. An acknowledged re-insert of a deleted object is removed when its time is earlier
-  than the delete's. Nothing posted, nothing
+  than the delete's. The first is posted as weaviate/weaviate#14107 (2026-11-30). Nothing
   recorded moved
+- M404 (tentative number): the onboarding of Directus 12.7.0 on hvx, the fourth web app of the
+  walk. It runs PostgreSQL and its Redis data cache as Directus's documentation deploys them. One
+  new candidate, not posted. With `CACHE_AUTO_PURGE` the data studio reads its lists from the
+  cache. Redis may start again from its periodic snapshot, after a crash of Redis alone or a power
+  cut. Then the lists lack items that Directus acknowledged, because Directus never purges its
+  cache at a start. Without Redis's snapshot the same schedules pass. Nothing recorded moved

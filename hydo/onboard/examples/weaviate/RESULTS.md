@@ -8,7 +8,8 @@ in one guest of hvx on the bare-metal machine, and looks for bugs that nobody re
 
 ## The short answers
 
-- **What was found?** Three candidates. Nothing was posted.
+- **What was found?** Three candidates. The first is posted as
+  [weaviate/weaviate#14107](https://github.com/weaviate/weaviate/issues/14107).
   1. **New: a power loss soon after a shard is created leaves the shard unloadable for good.** A
      new shard writes its file `proplengths` with a temporary file and a rename, without an
      fsync. A power loss of a node in the next seconds leaves the file with length 0, and at
@@ -301,8 +302,7 @@ client writes objects of a collection with replication factor 3 and asynchronous
 QUORUM or ALL through any node. As an operator does, it also creates collections and
 per-customer shards and moves replicas. A messages check with `acked_outcome` judges the writes.
 Two more checks compare every object's replicas and write at ALL into every collection after
-the heal. Three candidates,
-not posted:
+the heal. Three candidates; the first is posted as weaviate/weaviate#14107:
 
 - New: a power loss of a node within about 30 s after a shard is created leaves its
   `proplengths` file empty, and the node never loads the shard again while it reports

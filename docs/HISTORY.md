@@ -28958,3 +28958,78 @@ of 3 to 2, which Weaviate proposes and then refuses ("minimum replication factor
 **The explorations.** 80 schedules of the process strategy with cluster and storage faults, on
 four builds: 19 failures, every one judged (RESULTS.md, "The explorations"). Open item 206 has
 what is left.
+
+## Milestone 404 (tentative number): Directus, stale cached lists after Redis restarts
+
+Status: done on 2026-11-30, on hvx on the bare-metal machine.
+
+Directus 12.7.0 became the example `hydo/onboard/examples/directus` (RESULTS.md), the fourth web
+app of hydo's walk through the pages, after Memos, Vikunja and Gitea. It ran with hydo built from
+`main` at `d73bd819` (Milestone 401) over the 0.9.0 Linux release's guest files, at the
+fingerprint epoch 7. One new candidate, not posted; nothing recorded moved.
+
+**The choice.** Of the round's five candidates, Directus was the first that fit hvx's disk of 4
+GiB beside the browser and needed no outside sign-in. It has an official Compose file in its
+documentation, an x86_64 image, GitHub issues (300 open), and local accounts with a password.
+Mattermost's and n8n's images are about 1 GB and more unpacked, Outline needs an outside sign-in
+provider, and Plane runs about ten services.
+
+**The example.** The deployment of Directus's documentation, imported with `hydo compose`:
+PostgreSQL, Redis as the data cache with `CACHE_AUTO_PURGE`, and Directus, with
+`postgres:17-alpine` and `redis:7-alpine` for the documentation's larger images. A one-shot job
+`seed` makes the collections `projects` and `tasks`, the role Member, and two members through the
+REST API (`seed/seed.mjs`). Directus 12 keeps permission rules over rows for its licensed
+editions (`403 custom_permission_rules_enabled is a restricted resource`), so the members share
+every row. The walk signs in as ana, starts on the form of a new task, and takes 120 actions in
+12 steps; `sign_in` starts at `/admin/logout`. Four invariants (`page-rules/directus.mjs`): every
+acknowledged creation is in its table; every row has its creation's activity and a revision; the
+data studio's own reads of each list (the header's count and the first page, with the list's
+`Referer`) show the database's rows for 30 s; and a note of Redis's snapshot. The build parameter
+`redis_save` holds Redis's save points; `--set redis_save=` turns the snapshot off.
+`hydo-video.yaml` adds `film: full`, `show`, and `CACHE_TTL: 30m`.
+
+**Finding 1, new.** Directus caches each GET answer in Redis, and with `CACHE_AUTO_PURGE` serves
+the data studio's reads from it too (`api/src/utils/should-skip-cache.ts`, lines 16 to 35). Each
+write purges the cache after its transaction (`api/src/services/items.ts`, lines 426, 505, 719,
+971, 1068 and 1195). Redis's periodic snapshot keeps the cached answers of its moment, so a Redis
+that starts again from it serves answers older than later writes. Directus purges the data cache
+only around migrations (`api/src/database/migrations/run.ts`, lines 91, 120 and 145), not at a
+start or at Redis's reconnect. A purge that fails while Redis is down is only logged
+(`api/src/cache.ts`, line 59), and the write is still answered 200. The same lines are on `main`
+at `4856582eec`. Directed runs:
+
+- `disk=none | run I=1 C=12`: a power cut after the walk. The recovery boot's Redis loaded 15
+  keys from its snapshot of about 300 s, and `directus.studio_shows_stored` failed: the
+  projects list counts 3 and the table has 4. Twice `637c3a6921975929` on the final image.
+- `disk=none | run I=1 K=cache@11+1`: a crash of Redis alone, with Directus running. The same
+  failure, twice `f098c06f474c5632`.
+- Contrasts: the walk without faults passes twice (`3500bdd6a59c2395`); the power cut on the
+  image without Redis's snapshot passes (`33a9232d56d158f4`), and so does the crash
+  (`264080cc056df1fe`).
+- A graceful stop of Redis until the heal (`K=cache@4+1:term`, `A=walk.write_acked@9:term-cache`)
+  passed: while Redis was down every request of Directus waited for ioredis's retries, the
+  pages did not draw, and the walk saved nothing.
+
+`native/stale-cache.sh` gives the crash and a graceful restart of Redis with Docker and the
+documentation's Compose file. No issue or pull request names the cause; #28181 (closed by its
+author without a cause) reports stale content with Redis.
+
+**The explorations.** e1: seeds 1 to 20 of `--strategy process --no-shrink`, one worker, 1 h
+45 min, every schedule passed. e2: seeds 21 to 28 with `--link-cuts`,
+stopped after 2 h; 7 passed. Seed 22's
+`ERROR directus restart failed` came from its own schedule: a reaction killed PostgreSQL in step 2
+and kept it down until the heal, and Directus's graceful restart before step 9 had no database.
+
+**What hydo lacked.** The section of that name of RESULTS.md. In short: the default root
+partition of 1.3 times its content passes hvx's 4 GiB with the browser, and `--check` warns by
+that rule although `root.size_mib` is set. `writable: true` puts a layer of 1,152 MiB on the data
+disk. The readiness check that `hydo compose` imported asked `localhost` and never passed. The
+setup's steps find a field only by its label or placeholder, and Directus's fields have neither.
+The walk cannot open an item of Directus's lists, whose rows are not links.
+
+**The video.** `hydo-video.yaml` (with `CACHE_TTL: 30m`, because the default 5 minutes expired
+the stale answers before the pages after the restart opened) and `video-captions.yaml`. The run
+`disk=none | run I=1 C=12` gave `1515bc7677977076` twice, and `hydo report --video` drew 46.9 s
+on this Mac.
+
+**Tests.** No product code changed.

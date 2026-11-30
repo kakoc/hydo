@@ -1,0 +1,32 @@
+# The words of the guided video of finding 1 (Milestone 404, tentative number):
+#
+#   hydo report --video runs/video --captions video-captions.yaml -o directus-stale-cache.mp4
+#
+# The shots are lines of the run's screens/film.jsonl: `9.<k>` are actions of the walk's step 9,
+# `after.<k>` the lines of the recovery boot. The image is hydo-video.yaml's (CACHE_TTL 30m), the
+# schedule `disk=none | run I=1 C=12`. The walk's other steps are left out.
+system: Directus 12.7.0
+title: After a power cut, Directus lists its tasks from an old copy in Redis
+lead: >-
+  A member of a Directus team saves a new task, and Directus counts 9 tasks. Then the power of
+  the whole server goes out. PostgreSQL keeps the task; Redis, Directus's cache, starts again
+  from a snapshot that it wrote before the task was saved.
+shots:
+  - 9.1
+  - 9.4
+  - 9.5
+  - after.setup-2
+  - after.setup-4
+  - after.show-2
+groups:
+  9.1: Save a new task
+  after.setup-2: Directus starts again, and the member signs in
+  after.show-2: The list of tasks after the restart
+steps:
+  9.1: The member opens the form of a new task
+  9.4: They fill a field and click Save; Directus answers "Item Created", and the list has 9 items
+  9.5: They go on to the projects
+  after.setup-2: The machine boots again from its disk; the member types their address
+  after.setup-4: and signs in
+  after.show-2: The list of tasks counts 8 items
+bug: The task saved before the power cut is in PostgreSQL, but the list from Redis's old copy lacks it

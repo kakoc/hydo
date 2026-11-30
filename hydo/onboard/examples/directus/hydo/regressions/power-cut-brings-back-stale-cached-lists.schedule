@@ -1,0 +1,10 @@
+# Directus 12.7.0 (RESULTS.md, finding 1). The walk of 12 steps makes projects and tasks in the
+# data studio, about 290 s of guest time. Redis writes its periodic snapshot dump.rdb at about
+# 300 s of its uptime (the save point "300 100" of the image's default configuration), with the
+# cached answers of that moment. The walk's later writes purge the cache in Redis's memory only.
+# The power is cut after the walk. In the recovery boot Redis loads the snapshot, Directus does
+# not purge its cache at start, and the data studio's list of projects counts 3 while
+# PostgreSQL holds 4: directus.studio_shows_stored fails. With Redis's snapshot off
+# (`hydo build --set redis_save=`) the same schedule passes, and so does the run without C=.
+# expect: violation      (change to ok if Directus purges its data cache after Redis restarts)
+disk=none | run I=1 C=12

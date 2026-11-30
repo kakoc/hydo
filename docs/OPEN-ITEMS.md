@@ -2295,9 +2295,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The proofs ran the first exploration only, without shrinks. `hydo shrink` was not run on
       their problems.
 206. What the example `weaviate` left (M403, tentative number):
-    - None of the three candidates is posted. Finding 1 (an empty `proplengths` after a power
-      loss) is new; #5268 (a panic on the same file state in 1.19) is older and has no
-      reproduction. Findings 2 and 3 are clock effects of the documented behaviour.
+    - Finding 1 (an empty `proplengths` after a power loss) is posted as weaviate/weaviate#14107
+      (2026-11-30), replayed twice from a clean clone of `efb1bb64` with 0.9.0. It is new;
+      #5268 (a panic on the same file state in 1.19) is older and has no reproduction. Findings
+      2 and 3 are clock effects of the documented behaviour, not posted.
     - Finding 3 ran with a whole-guest clock step of 60 s, because the gap between the delete
       and the re-insert of `parallel_driver_seq` is 35 s. Two nodes with their own clocks a few
       milliseconds apart (`clock: own`) and a delete and a re-insert milliseconds apart were not
@@ -2311,3 +2312,24 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Not run: KVM and the Mac engine, more than three nodes, and `cut` (#13563 is known). Nor
       the scale plan, which Weaviate 1.41.0 refuses (3 to 2). Searches at QUORUM and at ALL
       (#13302 is known), backups, and the vector index's own promises did not run either.
+207. What the example `directus` left (M404, tentative number):
+    - Finding 1 (stale cached lists after Redis restarts) is not reported upstream. The blind
+      explorations did not reach it; only directed runs and the native script did.
+    - The walk cannot open a saved item. Directus's list rows are table rows with a click
+      handler, not links. So no walk changed a saved item, and no two accounts edited one item.
+    - Directus 12 keeps permission rules over rows for its licensed editions, so the example's
+      two members share every row, and `explore.second`'s checks of one account's objects did not
+      run.
+    - The setup's steps find a field by its label or placeholder only. Directus's form fields
+      have neither, so the seed job makes the data model and the first objects through the API.
+    - The readiness check that `hydo compose` imported from the Compose healthcheck
+      (`hydo-oci directus ... wget --spider -q http://localhost:8055/server/ping`) never passed,
+      although Directus served at 70 s. Why the loopback address refused was not traced.
+    - `hydo build --check` warns by the rule of 1.3 times the root's content also when
+      `root.size_mib` is set, and its advice does not name `root.size_mib`. The Playwright image's
+      Firefox and WebKit, which the walk never starts, take 595 MiB of hvx's 4 GiB.
+    - While Redis was stopped, every request of Directus waited for ioredis's retries, so the
+      walk saved nothing. The second trigger of finding 1, a write during Redis's outage, ran
+      only with Docker.
+    - Not run: KVM and the Mac engine, uploads (the walk has no file chooser), flows, a second
+      Directus instance, and the WebSocket subscriptions.
