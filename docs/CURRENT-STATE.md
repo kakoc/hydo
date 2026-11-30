@@ -1025,6 +1025,21 @@ commit; none moves a recorded value:
 
 The details are in `docs/HISTORY.md` Milestone 407.
 
+**Two gaps of the n8n onboarding (M413, tentative number).** Each fix is its own commit:
+- `hydo build` reads zstd-compressed layers as it reads gzip ones, with the pure-Rust decoder
+  `ruzstd` 0.7.3 (MIT), so the static Linux release needs no C library. A layer may hold several
+  frames and skippable frames. `--check` counts a zstd layer by decoding it. The image of
+  `n8nio/n8n:2.49.9`, which has five zstd layers, gives the same disk byte for byte as the same
+  image made plain first.
+- A service's `restart:` policy is in force while hydo starts it again after a fault. The heal's
+  restart pass restarts a process that ends during its `ready:` check in place, as the boot
+  does. A restart before a step (`K=`, `L=`, `G=`) leaves such a process to the service's
+  supervisor, which starts it again after Docker's delays while the steps go on. A plan without
+  a policy gives the same commands as before.
+
+The reference is MANIFEST.md, sections "Services from a Docker/OCI image" and "Restart
+policies"; the details are in `docs/HISTORY.md` Milestone 413.
+
 **What the Lago onboarding lacked (M225).** Six additions, each a format-1 or results addition
 that changes nothing for a manifest without it:
 

@@ -29377,3 +29377,145 @@ clean. These tests passed:
 The identity corpus failed at first at its input list, also on `main`: Milestone 404 added the
 Directus example without its lines in `corpus-quick.txt`. Recorded again with `HYDO_BLESS=1`, the
 corpus gained Directus's two lines, and no transcript moved (its own commit).
+
+## Milestone 413 (tentative number): zstd layers and restart policies after a fault
+
+Status: done on 2026-11-30, on the bare-metal machine (the tests, the builds and the runs) from
+this Mac. The two fixes are two commits. The evidence is the n8n onboarding of campaign C (its
+RESULTS.md, the section "What hydo lacked"; the example is on its own branch). No engine, agent, guest program or
+guest kernel changed, and the fingerprint epoch stays 7.
+
+**1. zstd-compressed layers.** The image `n8nio/n8n:2.49.9` has five zstd-compressed layers, and
+hydo-build 0.9.0 stopped: `layer ... is zstd-compressed; this build cannot decompress zstd`. The
+onboarding made the layers plain with a script (`hydo/unzstd-layers.sh`) before each build. Now
+the three readers of a layer decode zstd as they decode gzip:
+
+- the unpack of the layer, which checks the blob's digest and the layer's `diff_id`;
+- the tree size of `hydo build --check` (Milestone 407), which reads the layer's members;
+- the size estimate of Milestone 324, which decodes a zstd layer to count it, because a zstd
+  frame seldom records its size.
+
+The decoder is `ruzstd` 0.7.3, the version that hydo-read already uses. It is pure Rust and MIT
+licensed, so the static Linux release needs no C library. A layer may hold several frames and
+skippable frames, as `zstd:chunked` layers do. The decoder does not check a frame's checksum;
+the layer's `diff_id` is checked instead. `hydo-fetch-image` and `hydo compose` copy layers as
+they are and read only manifests and configs, so they had no such gap.
+
+The test `oci::zstd_layers_stage_as_the_plain_ones` replaces every layer of the golden `docker
+save` archives with a zstd stream made by hand. Each stream has two frames, a skippable frame,
+raw and RLE blocks, and a checksum. The staged tree, the owners and modes, the service data and
+the printed lines equal those of the plain archives on both architectures, and so do both sizes
+of `--check`.
+
+**The proof on n8n's image.** `hydo-fetch-image` fetched `n8nio/n8n:2.49.9` for amd64
+(`sha256:928aece3…`, 20 layers, 5 of them zstd) into a `docker save` archive. One copy stayed as
+it came, and the other was made plain with the onboarding's `unzstd-layers.sh`. The example's
+manifest, with PostgreSQL 16.16 beside n8n, was built from each on the bare-metal machine:
+
+| build | the n8n archive | `explore-ob-n8n-disk.img` |
+|---|---|---|
+| hydo 0.9.0 | made plain | `13e0b47e2c9511f1…` |
+| this tree's hydo | made plain | `13e0b47e2c9511f1…` |
+| this tree's hydo | with its zstd layers | `13e0b47e2c9511f1…` |
+
+The data partition (`9cd9597ea8aa09d9…`) and n8n's own file system (`0c411b911319001d…`) are the
+same in all three, and `diff -r` finds no difference between the two staged roots of this tree's
+builds (551 MiB). The disk is also the one that the onboarding built with hydo 0.9.0, whose run
+records `13e0b47e…`. The two builds of this tree took 1,209 s and 1,234 s on the shared machine,
+with a peak of 341 MB and 340 MB. `hydo build --check` prints the same lines for both archives.
+The hydo-build tests, among them the image equivalence tests, pass.
+
+**2. The restart policy during a restart after a fault.** In the n8n onboarding a power loss of
+n8n came while PostgreSQL was killed (`L=n8n@28+1` with `K=postgres@28+2`). n8n started again
+before step 29, found no database, and exited with status 1. The run ended `ERROR n8n restart
+failed (after its power loss)`. Under Docker, `restart: always` starts n8n again until the
+database answers. Since Milestone 204 the boot follows the policy while it starts a service, but
+the restarts after a fault did not. Retrying in place would not have helped: PostgreSQL's restart
+is due before step 30, which the run reaches only after n8n's restart. Now the host controller
+starts services in three ways:
+
+- At the boot and in the recovery boot, as before: a process that ends during its `ready:`
+  check is started again in place, within the check's `ready_timeout`.
+- In the heal's restart pass, the same, since this milestone. Before, such a process ended the
+  run with `ERROR restart after the faults (<service>)`.
+- Before a step, after `K=`, `L=` or `G=`: a process that ends during its check, and that the
+  policy restarts, is left to the service's supervisor. The supervisor starts it again after
+  Docker's delays, 100 ms doubled after each restart up to 60 s, while the steps go on. The log
+  says `n8n exited (status 1) while it restarted; its restart policy starts it again (restart:
+  always)`. Without a running supervisor (a reboot's boot, or after a power cut) the policy
+  restarts the process in place.
+
+A supervisor now waits while a start of its service is in progress, so that the start's own
+restarts and the supervisor's do not run twice. A service without a policy, a check that ends
+otherwise, and a policy that does not restart the exit (`on-failure` and status 0) end as before.
+The controller tests `restart::a_restart_after_a_fault_follows_the_policy_while_it_starts` and
+`restart::the_heals_restart_follows_the_policy_while_it_starts` show each case. Each run is made twice, and its transcript is typed again.
+
+**The proof on n8n.** The run of seed 30 of the onboarding's second exploration, on the
+image of part 1 (`13e0b47e…`), on hvx:
+
+```text
+disk=none dseed=0 | run K=postgres@28+2 P=postgres@11+1 T=21:3600 W=672ff4c4,p3,q3,r500 L=n8n@28+1
+```
+
+With hydo 0.9.0 it ends as in the onboarding, with the same fingerprint `30b4af353426a3d5`:
+
+```text
+hydo-ob: restarting n8n before step 29
+hydo-ob: n8n DIED
+HYDO-ORACLE: ERROR n8n restart failed (after its power loss)
+```
+
+With this tree's hydo it passes, twice with the fingerprint `038f2abf730976f6` (`ctl=117a00f2…`):
+
+```text
+hydo-ob: restarting n8n before step 29
+hydo-ob: n8n DIED
+hydo-ob: n8n exited (status 1) while it restarted; its restart policy starts it again (restart: always)
+hydo-ob: n8n exited (status 1); restarting it in 100 ms (restart: always)
+hydo-ob: restarting n8n (restart: always, restart 1)
+hydo-ob: restarting postgres before step 30
+hydo-ob: postgres ready after 2 polls
+hydo-ob: n8n ready after 26 polls
+HYDO-ORACLE: OK invariants=2 held (compose.commands: started=81 ok=81 failed=0 timeout=0 violation=0 killed=0 skipped=0)
+```
+
+The history check `calls.acked-outcome` holds too: 62 acknowledged calls and 19 with an unknown
+outcome, all read back as succeeded.
+
+**What did not move.** A plan without a restart policy gives the same commands as before. The
+new starts call the old readiness check when the service has no policy, and such a plan has no
+supervisor. A start that comes up sends the same commands with a policy too. No image of
+`hydo/onboard/recorded.json` has a restart policy, so no recorded value moves. Runs that can
+move are those of manifests with a policy. In such a run, a service exits during its restart
+after a fault.
+Open item 105 names them.
+
+**The values checked unchanged**, with this tree's `hydo` on hvx through `hvx-run`:
+
+- the four pinned reproducers of `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`:
+  `a76d7fe857fdb37c` and `efbde7b57264be0f` in `~/hydo/build/m204`, and `db33d71069816103` and
+  `c421af1ccb714225` in `~/hydo/build/rel080`;
+- three runs of the n8n image, whose two services have `restart: always`, the same with hydo
+  0.9.0 and with this tree:
+
+| schedule | fingerprint | `ctl` | verdict |
+|---|---|---|---|
+| `disk=none \| run` | `8c0d53c7e00e9baf` | `22a79a382568a584` | OK |
+| `disk=none \| run K=n8n@10+3` | `ee687a465cdf1850` | `06d4f17a7bc107d1` | OK |
+| `disk=none \| run K=postgres@10+1` | `10774881f8aeb5bb` | `6d559cd49101b543` | VIOLATION, the onboarding's finding 1 |
+
+**Tests.** On the bare-metal machine `cargo clippy --workspace --all-targets -- -D warnings` was
+clean. These tests passed:
+
+- every test of `hydo-build`, with the image equivalence tests, and of `hydo-manifest`;
+- every test of `hydo-control`, with its identity corpus (127 tests, 2,343 s);
+- `hydo-config`, `hydo-release --test it` and `hydo-agents --test it public_content::`;
+- `hydo --test it`, after the two answers of `hydo guide manifest` were recorded again with
+  `HYDO_BLESS=1`, because MANIFEST.md changed.
+
+The new crate needs no change of the release's component list: `hydo-release` finds the Rust
+crates of the shipped programs itself. Its check that each crate has a license and the license
+texts in its registry source passes with `ruzstd` 0.7.3 (MIT, `LICENSE`).
+
+**What stays open** is open item 214.

@@ -1470,3 +1470,8 @@ build machine, before 2026-10-13.
   the build does and refuses one that hvx does not map. A fault at a group without a primary lets
   the run reach its checks, and the release's `guest/store.tar` message names `hydo setup`.
   Nothing recorded moved
+- M413 (tentative number): two gaps of the n8n onboarding. `hydo build` reads zstd-compressed
+  layers with a pure-Rust decoder, and an image with zstd layers gives the same disk as the same
+  image made plain. A service's `restart:` policy is in force while hydo starts it again after a
+  fault, so n8n comes back after PostgreSQL's restart. No recorded value of
+  `hydo/onboard/recorded.json` moved

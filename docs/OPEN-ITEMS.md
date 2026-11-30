@@ -355,7 +355,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
     milestone and the values it moves; the pass removes the lines. Since the 0.9.0 pass
-    (docs/REBASELINE.md section 36) no line is open.
+    (docs/REBASELINE.md section 36) these lines are open:
+    - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
+      recorded image has a restart policy. Values that the examples' RESULTS.md files give can
+      move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
+      its restart's readiness check after a fault. Such runs ended `ERROR <service> restart
+      failed`, with or without `(after its power loss)` or `(its files were corrupted)`, or
+      `ERROR restart after the faults (<service>)`. Among them are GreptimeDB's
+      `G=datanode0@11+1` row and the restart failures of the Directus, Ghost, NATS JetStream,
+      Pulsar, RabbitMQ, Restate, Redpanda, and ClickHouse explorations.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -388,8 +396,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     PostgreSQL (as open item 97). A group's `primary:` that asks the database names no primary
     while a kill of the database at the same step holds. Since M407 the run then goes on to its
     checks without the fault. A failing `hydo run` on hvx prints no `hydo:
-    VERDICT` line. The restart of a `K=` fault ignores the service's restart policy: a worker
-    that exits during its readiness check ends the run with `restart failed`. The import copies
+    VERDICT` line. Since M413 the restart of a `K=` fault follows the service's restart policy: a
+    worker that exits during its readiness check is started again by the policy. The import copies
     a Compose healthcheck `pg_isready` without `-h`, which passes during the PostgreSQL image's
     temporary init server. The River example ran on hvx only: the Mac engine was not tried.
 112. The Temporal example (M231). Runs whose `eventually_` checks wait their whole deadline
@@ -2359,3 +2367,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A run with a power cut whose fault found no primary still ends with the ERROR at the cut,
       because the recovery boot does not carry the fault. None of the three runs of the evidence
       ran again with this tree.
+214. What the two fixes of the n8n onboarding left (M413, tentative number):
+    - The n8n example's `hydo/fetch-images.sh` still runs `hydo/unzstd-layers.sh`. The example is
+      on its own branch; once it is merged, the workaround can go.
+    - The zstd decoder does not check a frame's own checksum. The layer's `diff_id` is checked
+      instead, as for a gzip layer. Only x86_64 images with zstd layers were built; the arm64
+      build on the Mac was not run.
+    - Two kinds of start still do not follow the policy during the readiness check: the members
+      of a group with `restart: together`, and the start of a new version by `U=`.
+    - A restart that the policy takes over after a fault does not count toward `on-failure:<max>`;
+      the supervisor counts only its own restarts.
