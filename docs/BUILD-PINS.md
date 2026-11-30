@@ -472,6 +472,21 @@ repository's workspace), so no dependency update elsewhere changes it. The pins:
   The x86_64 images of Milestone 112 carry the first, the Mac images the third. The Go program
   it replaced was 10.3 MB, and nixpkgs Go and upstream Go built different bytes of it (M96).
 
+## hydo-drive: the ready-made client of `hydo onboard --auto` (Milestone 402)
+
+`hydo/crates/hydo-drive` (docs/design/auto-onboard.md) is staged into an image only when a
+command or a folder file names `hydo-drive`, so its bytes are inside those images' fingerprints
+and no other image. It has its own Cargo workspace and lock file and no dependency outside the
+standard library. It builds with `hydo/crates/hydo-drive/build.sh [x86_64|aarch64|all] [OUTDIR]`
+(Rust 1.90.0, both musl targets, rust-lld, through `rustc-stable` as hydo-sql does) into
+`build/hydo-drive` and `build/hydo-drive-arm64`, the names `hydo-build` looks for
+(`HYDO_DRIVE_BIN`, `HYDO_DRIVE_BIN_ARM64`). No release ships it yet. The values for Milestone 402:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 593,344 | `26134562fe7e776062316c4ca71aed250e4aaeb6d55e4cbb4ba84f203a1c45be` |
+| aarch64 | aarch64-apple-darwin (the Mac) | 517,632 | `5c7f049e15ef15dfd73fbd0d67df365c8424a7517373ff6806adbdb9d7ac6b54` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is

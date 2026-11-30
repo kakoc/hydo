@@ -1429,3 +1429,11 @@ build machine, before 2026-10-13.
   rqlite's finding 2 was found blind and shrunk to the stop alone, and NSQ kept its messages at a
   graceful stop. Gitea's finding 2 was found blind in 4 of 20 schedules. rqlite's finding 3 was
   found blind, and its shrink kept five other faults. Nothing recorded moved
+- M402 (tentative number): onboarding without a hand-written client. `hydo onboard --auto`
+  imports the Compose file and writes the plan of hydo's ready-made client `hydo-drive`. The
+  client writes its own items to a Redis-compatible store or an HTTP API, known from the image,
+  an OpenAPI description or the write routes. A messages check reads every acknowledged item back. Then it
+  builds, runs once without faults, and explores 20 seeds. On hvx the first clean run came 37 to
+  149 s after the start. The first exploration reached Dragonfly's findings 1 and 2, Valkey's
+  finding 1 and Meilisearch's finding 2, and on the stranger ntfy a power cut lost its last
+  acknowledged message. Nothing recorded moved

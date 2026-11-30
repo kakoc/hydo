@@ -98,7 +98,12 @@ its data directory, its dependencies, and the file where you found each fact. Sh
 
 ## 3. Write the folder
 
-1. Start the folder as `hydo guide workflow` says (with a Compose file: import it first).
+1. Start the folder as `hydo guide workflow` says (with a Compose file: import it first). With a
+   Compose file, first run `hydo onboard --auto` in a copy of the repository or before any
+   `hydo/` folder exists (`hydo guide workflow`, "Onboarding without a client"). Its first
+   exploration needs no client and takes minutes. Show the user what it found, then keep its
+   plan as one more workload beside the client you write, or start the folder again by hand.
+   When it stops with a line, that line says what a person must add.
 2. Decide where every program comes from: the guest has no network, so each program must be in
    the image (`hydo guide workflow`, "Where each program comes from").
 3. One service per long-running process (`hydo guide services`). Give each the restart behaviour

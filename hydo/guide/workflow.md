@@ -50,6 +50,31 @@ existing `hydo/` folder. It installs the onboarding skill for the AI tools it fi
 names them, `--no-skill` installs none) and prints the next step. `hydo onboard --help` lists its
 options.
 
+### Onboarding without a client: `hydo onboard --auto`
+
+```sh
+hydo onboard --auto
+```
+
+`--auto` gives a repository with a Compose file its first exploration without a hand-written
+client. After the import it writes the plan of hydo's ready-made client, `hydo-drive`, into
+`hydo/workload/helper_drive.conf`. A Redis-compatible store and Meilisearch are known by their
+images. The project's own API comes from its OpenAPI description, or from the routes that `hydo
+rules scan --kind writes` lists. `--auto` also writes the commands that call the client, the
+checks, and a messages check whose read-back judges every acknowledged write (`acked_outcome`).
+Then it fetches the images, builds, runs once without faults, and explores 20 seeds of the
+process strategy without shrinks, as "The first hour of exploring" below says. It prints each step
+with its time. A step that needs a person stops with one line that names what to add, for
+example a `resource` of the plan for an API that it cannot read. Run `hydo onboard --auto` again
+after the fix: it keeps the folder and goes on from the images. `--seeds` and `--workers` set
+the exploration, and `--no-explore` stops after the clean run. The plan's format is the section
+"A client without code" of MANIFEST.md.
+
+The client writes items of its own and reads them back. It knows no business rule of the
+project, so its checks are the generic ones. They find lost acknowledged writes, replicas that
+lag their primary after the heal, a system that no longer takes writes, and error lines in the
+logs. Add the project's own workload and rules after the first exploration.
+
 The two commands it runs also work alone:
 
 ```sh
