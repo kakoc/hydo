@@ -635,6 +635,101 @@ impl Image {
         Ok(total)
     }
 
+    /// Milestone 407: the bytes that the image's tree takes on the build machine's disk once
+    /// unpacked, as `du` counts them, read from the layers' members without unpacking them: the
+    /// layers applied in order with their whiteouts, each directory one block of 4 KiB, each
+    /// regular file its size in whole blocks, a hard link and a short symbolic link nothing, and a
+    /// symbolic link of 60 bytes or more one block. The RocketMQ image's tree took 382.1 MiB, and
+    /// this reads 380.6 MiB; the layers' own sizes ([`Image::unpacked_bytes`]) say 370.7 MiB.
+    pub fn tree_bytes(&self) -> R<u64> {
+        // path -> blocks of 4 KiB
+        let mut tree: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        let norm = |n: &str| -> String {
+            let mut v: Vec<&str> = Vec::new();
+            for c in n.split('/') {
+                match c {
+                    "" | "." => {}
+                    ".." => {
+                        v.pop();
+                    }
+                    c => v.push(c),
+                }
+            }
+            v.join("/")
+        };
+        let under = |tree: &mut std::collections::BTreeMap<String, u64>, p: &str, me: bool| {
+            let pre = format!("{p}/");
+            let gone: Vec<String> = tree
+                .range(pre.clone()..)
+                .take_while(|(k, _)| k.starts_with(&pre))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for k in gone {
+                tree.remove(&k);
+            }
+            if me {
+                tree.remove(p);
+            }
+        };
+        for (name, _) in &self.layers {
+            let mut raw = self.src.open(&self.path, name)?;
+            let mut head = Vec::new();
+            (&mut raw)
+                .take(4)
+                .read_to_end(&mut head)
+                .map_err(|e| e.to_string())?;
+            let cat = std::io::Cursor::new(head.clone()).chain(raw);
+            let r: Box<dyn Read> = if head.len() >= 2 && head[..2] == [0x1f, 0x8b] {
+                Box::new(flate2::read::MultiGzDecoder::new(cat))
+            } else if head == [0x28, 0xb5, 0x2f, 0xfd] {
+                return Err(format!("{}: layer {name} is zstd-compressed", self.path));
+            } else {
+                Box::new(cat)
+            };
+            let mut f = tarball::Forward::new(std::io::BufReader::with_capacity(1 << 20, r));
+            let mems = tarball::members(&mut f)?;
+            for mi in &mems {
+                let n = norm(&mi.name);
+                let (dir, base) = match n.rsplit_once('/') {
+                    Some((d, b)) => (d.to_string(), b),
+                    None => (String::new(), n.as_str()),
+                };
+                if base == ".wh..wh..opq" {
+                    under(&mut tree, &dir, false);
+                } else if let Some(t) = base.strip_prefix(".wh.") {
+                    let p = if dir.is_empty() {
+                        t.to_string()
+                    } else {
+                        format!("{dir}/{t}")
+                    };
+                    under(&mut tree, &p, true);
+                }
+            }
+            for mi in &mems {
+                let n = norm(&mi.name);
+                if n.is_empty() || n.rsplit('/').next().unwrap_or("").starts_with(".wh.") {
+                    continue;
+                }
+                let blocks = if mi.isdir() {
+                    1
+                } else if mi.isreg() {
+                    mi.size.div_ceil(4096)
+                } else if mi.issym() {
+                    u64::from(mi.linkname.len() >= 60)
+                } else {
+                    0
+                };
+                if !mi.isdir() {
+                    // a file over a directory of an earlier layer replaces it and its content
+                    under(&mut tree, &n, false);
+                }
+                tree.insert(n, blocks);
+            }
+        }
+        // the root directory itself
+        Ok((tree.values().sum::<u64>() + 1) * 4096)
+    }
+
     fn config_section(&self) -> Value {
         sget(&self.config, "config")
             .filter(|c| py::truthy(c))
@@ -2356,6 +2451,184 @@ pub fn root_fit_warnings(oci: &[OciService], m: &Value, arch: &str) -> Vec<Strin
         },
         fix.join("; ")
     )]
+}
+
+/// Milestone 407: the disk of an x86_64 image as the build lays it out, from the manifest and
+/// the images' layers, before anything is unpacked. `base` is what the build adds to the root
+/// besides the image services' trees (the store closures, hydo's programs, `root.files`), in
+/// bytes as `du` counts them. The disk is the 1 MiB before the root partition, the root
+/// partition (`root.size_mib`, else 1.3 times the root's content in steps of 64 MiB, at least
+/// 64), the data partition (`data.size_mib` and the `writable: true` services' layers at 1.3
+/// times their content), and the services' own file systems. The hvx engine refuses a disk of
+/// more than [`crate::image::DISK_MAX_BYTES`] at the boot (`HVX_SET_DISK: Invalid argument`).
+///
+/// Gitea's root of 3,584 MiB and data disk of 512 MiB made a disk 1 MiB over, and RocketMQ's
+/// root of 640 MiB beside 1,792 MiB of data and 1,668 MiB of own file systems one 5 MiB over:
+/// `--check` printed OK for both after Milestone 367, which counted neither the partition table
+/// nor hydo's own files. The trees' sizes come from the layers' records first
+/// ([`Image::unpacked_bytes`]); only a disk within a tenth of the limit reads the layers'
+/// members ([`Image::tree_bytes`]), so that `--check` stays fast for the others. Some(the
+/// refusal) when the disk is larger than the engine maps.
+pub fn x86_disk_refusal(oci: &[OciService], m: &Value, base: u64) -> Option<String> {
+    let max = crate::image::DISK_MAX_BYTES >> 20;
+    let cheap = x86_disk(oci, m, base, false)?;
+    if cheap.total * 10 <= max * 9 {
+        return None;
+    }
+    let d = x86_disk(oci, m, base, true)?;
+    if d.total <= max {
+        return None;
+    }
+    let root = if d.explicit {
+        format!("the root partition of root.size_mib {}", d.rmib)
+    } else {
+        format!(
+            "the root partition of {} MiB (1.3 times its content of about {} MiB: {}, and \
+             hydo's own files of {} MiB)",
+            d.rmib,
+            d.content,
+            d.detail.join("; "),
+            mib_of(base)
+        )
+    };
+    let mut parts = vec![
+        "1 MiB of partition table".to_string(),
+        root,
+        format!("data.size_mib {}", d.data),
+    ];
+    if d.layers > 0 {
+        parts.push(format!("{} MiB of the writable services' layers", d.layers));
+    }
+    if d.vols > 0 {
+        parts.push(format!(
+            "the services' own file systems of {} MiB with 1 MiB before each",
+            d.vols
+        ));
+    }
+    let mut fix = vec![format!(
+        "a smaller data.size_mib (it needs only the run's own files: the services' own file \
+         systems come on top of it){}",
+        if d.vols > 0 {
+            ", smaller storage size_mib values"
+        } else {
+            ""
+        }
+    )];
+    if d.explicit {
+        fix.push("a smaller root.size_mib, or none (the build then sizes the root)".into());
+    }
+    if let Some((groups, shared)) = &d.share {
+        fix.push(format!(
+            "{}, a disk of about {shared} MiB",
+            share_words(groups)
+        ));
+    }
+    fix.push("fewer or smaller images; guest.ram_mib does not help".into());
+    Some(format!(
+        "hydo-build: the disk would be about {} MiB ({}), more than the {max} MiB that the hvx \
+         engine maps: it refuses the image at the boot. To fix it: {}",
+        d.total,
+        and_words(&parts),
+        fix.join("; ")
+    ))
+}
+
+/// The sizes of [`x86_disk_refusal`], in MiB.
+struct X86Disk {
+    total: u64,
+    rmib: u64,
+    explicit: bool,
+    content: u64,
+    data: u64,
+    layers: u64,
+    vols: u64,
+    /// Each image's tree, in words.
+    detail: Vec<String>,
+    /// The services that could share one tree, and the disk with `root.share_images: true`.
+    share: Option<(Vec<String>, u64)>,
+}
+
+/// The disk of [`x86_disk_refusal`]; `exact` reads the layers' members. None when an image
+/// cannot be read (the build says why).
+fn x86_disk(oci: &[OciService], m: &Value, base: u64, exact: bool) -> Option<X86Disk> {
+    let share = m.get("root").and_then(|r| r.get("share_images")) == Some(&Value::Bool(true));
+    let get = |sec: &str, k: &str| m.get(sec).and_then(|s| s.get(k)).and_then(Value::as_u64);
+    let explicit = get("root", "size_mib").filter(|n| *n != 0);
+    let data = get("data", "size_mib").unwrap_or(512);
+    let vols = crate::image::volumes_mib(m);
+    // the images by config digest, in service order: their services, writable or not, and bytes
+    let mut images: Vec<(String, Vec<String>, Vec<bool>, u64)> = Vec::new();
+    for o in oci {
+        let d = &o.img.config_digest;
+        match images.iter_mut().find(|x| &x.0 == d) {
+            Some(x) => {
+                x.1.push(o.svc.clone());
+                x.2.push(o.writable);
+            }
+            None => {
+                let n = if exact {
+                    o.img.tree_bytes().ok()?
+                } else {
+                    o.img.unpacked_bytes().ok()?
+                };
+                images.push((d.clone(), vec![o.svc.clone()], vec![o.writable], n));
+            }
+        }
+    }
+    // as the build stages them: a writable service's tree goes to the data disk; the others are
+    // one per service, or one per image when shared
+    let trees = |shared: bool| -> (u64, u64) {
+        let (mut root, mut layers) = (0u64, 0u64);
+        for (_, _, writable, n) in &images {
+            let plain = writable.iter().filter(|w| !**w).count() as u64;
+            let own = writable.len() as u64 - plain;
+            let plain = if shared { plain.min(1) } else { plain };
+            root += n * plain;
+            layers += n * own;
+        }
+        (root, layers)
+    };
+    // the build: du -sm of the staged tree, 1.3 times that, rounded up to 64 MiB, at least 64
+    let part = |bytes: u64| ((mib_of(bytes) * 13 / 10).div_ceil(64) * 64).max(64);
+    let disk = |shared: bool| -> (u64, u64, u64, u64) {
+        let (root, layers) = trees(shared);
+        let content = mib_of(root + base);
+        let rmib = explicit.unwrap_or_else(|| part(root + base));
+        // the writable layers: 1.3 times their content in steps of 64 MiB
+        let lmib = (mib_of(layers) * 13 / 10).div_ceil(64) * 64;
+        (1 + rmib + data + lmib + vols, rmib, content, lmib)
+    };
+    let (total, rmib, content, layers) = disk(share);
+    let detail = images
+        .iter()
+        .map(|(_, names, _, n)| match (names.len(), share) {
+            (1, _) => format!("{}: {} MiB", names[0], mib_of(*n)),
+            (_, true) => format!(
+                "{}: one tree of {} MiB (root.share_images)",
+                and_words(names),
+                mib_of(*n)
+            ),
+            _ => format!("{}: {} MiB each", and_words(names), mib_of(*n)),
+        })
+        .collect();
+    let groups: Vec<String> = images
+        .iter()
+        .filter(|(_, _, w, _)| w.iter().filter(|x| !**x).count() > 1)
+        .map(|(_, names, _, _)| and_words(names))
+        .collect();
+    let shared = disk(true).0;
+    let share = (!share && explicit.is_none() && shared < total).then_some((groups, shared));
+    Some(X86Disk {
+        total,
+        rmib,
+        explicit: explicit.is_some(),
+        content,
+        data,
+        layers,
+        vols,
+        detail,
+        share,
+    })
 }
 
 /// [`stage_with`] with the same `share` and `layers`, so that each service's tree is looked at

@@ -476,13 +476,28 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
     }
     // the image services' roots against the guest's RAM (the Mac) or the engine's disk (hvx),
     // before anything is unpacked (Milestone 324)
-    let fit = oci::root_fit_warnings(&p.oci, m, &a.arch);
+    // on x86_64 the disk's refusal below takes the place of the estimate's warning
+    let x86 = a.arch == "x86_64";
+    let fit = if x86 {
+        Vec::new()
+    } else {
+        oci::root_fit_warnings(&p.oci, m, &a.arch)
+    };
     // an image service's own file system that its user cannot write (Milestone 374)
     let owners = oci::storage_owner_warnings(&p.oci, m);
     // the disk that its assembly would refuse, before anything is unpacked (Milestone 367)
     if let Some(r) = image::disk_refusal(m) {
         errln(io, &r);
         return 1;
+    }
+    // Milestone 407: the whole disk as the x86_64 build sizes it, with hydo's own files and the
+    // partition table, which the hvx engine refuses beyond its limit
+    if x86 {
+        let base = x86::root_base_bytes(ctx, m, &a.path, Path::new(&a.build_dir));
+        if let Some(r) = oci::x86_disk_refusal(&p.oci, m, base) {
+            errln(io, &r);
+            return 1;
+        }
     }
     if has("--check") {
         for line in hydo_manifest::check_summary(&a.path, &p.loaded) {

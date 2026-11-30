@@ -568,6 +568,113 @@ pub fn put_exec(src: &str, dst: &Path) -> Result<(), Fail> {
 }
 
 // ------------------------------------------------------------------ build
+/// The store paths that the root gets for `roots` (root.nix, iproute2, iptables), one entry per
+/// store path name, in name order (the order of a closure taken from /nix/store alone). A machine
+/// with Nix and the release's bundled closures (M140) can reach the same store path twice, once in
+/// /nix/store and once in the bundle; both hold the same content, and copying it twice would
+/// write into the first copy's read-only directories.
+pub fn closure_paths(store: &Store, roots: &[String]) -> Result<Vec<String>, Fail> {
+    let mut by_name = std::collections::BTreeMap::new();
+    for n in roots {
+        for p in store.closure(n)? {
+            let name = Path::new(&p)
+                .file_name()
+                .map(|x| x.to_string_lossy().into_owned())
+                .unwrap_or_else(|| p.clone());
+            let keep = by_name.get(&name).is_some_and(|q: &String| {
+                q.starts_with("/nix/store/") || !p.starts_with("/nix/store/")
+            });
+            if !keep {
+                by_name.insert(name, p);
+            }
+        }
+    }
+    Ok(by_name.into_values().collect())
+}
+
+/// The bytes that `du` counts for a file or a tree, without following symbolic links (0 for a
+/// path that is missing).
+fn du_bytes(p: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(md) = std::fs::symlink_metadata(p) else {
+        return 0;
+    };
+    let mut n = md.blocks() * 512;
+    if md.is_dir() {
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                n += du_bytes(&e.path());
+            }
+        }
+    }
+    n
+}
+
+/// Milestone 407: what the build puts into the root besides the image services' trees, in bytes
+/// as `du` counts them, for [`crate::oci::x86_disk_refusal`] before anything is staged: the store
+/// closures that the build copies, busybox, hvx_seedrng and hydo's programs that the manifest
+/// uses, `root.files`, and 3 MiB for the kernel modules, /etc and the directories. The RocketMQ
+/// root had 76 MiB of closures and 13 MiB of the rest beside its tree of 383 MiB.
+pub fn root_base_bytes(ctx: &Ctx, m: &Value, manifest_path: &str, bdir: &Path) -> u64 {
+    let Ok(store) = Store::new(ctx) else {
+        return 0;
+    };
+    let faults = shell::fault_kinds(m);
+    let want_tc = faults.iter().any(|f| f == "network" || f == "oneway");
+    let mut roots: Vec<String> = Vec::new();
+    if let Ok(Some(n)) = section(m, "root").and_then(|r| pyv::get(r, "nix")) {
+        if let Ok(items) = pyv::items(Some(n), "root.nix") {
+            roots.extend(items.iter().map(py::str_of));
+        }
+    }
+    if want_tc || shell::has_netns(m) {
+        roots.push(ctx.inputs.iproute2.or(IPROUTE2));
+    }
+    let freeze = faults.iter().any(|f| f == "freeze");
+    if freeze {
+        roots.push(ctx.inputs.iptables.or(IPTABLES));
+    }
+    let mut n: u64 = closure_paths(&store, &roots)
+        .unwrap_or_default()
+        .iter()
+        .map(|p| du_bytes(Path::new(p)))
+        .sum();
+    let at = |input: &hydo_config::build::Input, name: &str| {
+        du_bytes(&store.view(&input.or(&bdir.join(name).to_string_lossy())))
+    };
+    n += du_bytes(&store.view(&ctx.inputs.busybox.or(BUSYBOX)));
+    n += at(&ctx.inputs.seedrng, "hvx_seedrng");
+    if uses_readers(m).unwrap_or(false) {
+        n += at(&ctx.inputs.read_bin, "hydo-read");
+    }
+    if uses_own_clock(m) {
+        n += at(&ctx.inputs.clockbin, "hydo-clock");
+    }
+    if uses_sql(m).unwrap_or(false) {
+        n += at(&ctx.inputs.sql_bin, "hydo-sql");
+    }
+    if uses_drive(m).unwrap_or(false) {
+        n += at(&ctx.inputs.drive_bin, "hydo-drive");
+    }
+    if freeze {
+        n += at(&ctx.inputs.fcbin, "hydo_fc");
+    }
+    if shell::has_world(m) {
+        n += at(&ctx.inputs.worldbin, "hydo-world");
+    }
+    let mdir = py::dirname(&py::abspath(manifest_path));
+    if let Ok(Some(files)) = section(m, "root").and_then(|r| pyv::get(r, "files")) {
+        for e in pyv::items(Some(files), "root.files").unwrap_or_default() {
+            let mut src = expanduser(&py::str_of(e.get("src").unwrap_or(&Value::Null)));
+            if !src.starts_with('/') {
+                src = format!("{}/{}", mdir.trim_end_matches('/'), src);
+            }
+            n += du_bytes(Path::new(&src));
+        }
+    }
+    n + (3 << 20)
+}
+
 /// hydo-build's `build(m, manifest_path, out, bdir, params, oci)`.
 pub fn build(
     ctx: &Ctx,
@@ -639,26 +746,7 @@ pub fn build(
     }
     roots.extend(iproute2.clone());
     roots.extend(iptables.clone());
-    // One entry per store path name, in name order (the order of a closure taken from /nix/store
-    // alone). A machine with Nix and the release's bundled closures (M140) can reach the same store
-    // path twice, once in /nix/store and once in the bundle; both hold the same content, and copying
-    // it twice would write into the first copy's read-only directories.
-    let mut by_name = std::collections::BTreeMap::new();
-    for n in &roots {
-        for p in store.closure(n)? {
-            let name = Path::new(&p)
-                .file_name()
-                .map(|x| x.to_string_lossy().into_owned())
-                .unwrap_or_else(|| p.clone());
-            let keep = by_name.get(&name).is_some_and(|q: &String| {
-                q.starts_with("/nix/store/") || !p.starts_with("/nix/store/")
-            });
-            if !keep {
-                by_name.insert(name, p);
-            }
-        }
-    }
-    let paths: Vec<String> = by_name.into_values().collect();
+    let paths = closure_paths(&store, &roots)?;
     let stamp = bdir.join(format!("{out}-root.closures"));
     let joined = paths.join("\n");
     let reuse = r.is_dir()

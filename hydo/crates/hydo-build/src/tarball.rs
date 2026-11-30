@@ -6,7 +6,6 @@
 //! that does not check out after the first member.
 
 use std::collections::HashMap;
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
 pub const REGTYPE: u8 = b'0';
@@ -126,8 +125,53 @@ fn block(n: u64) -> u64 {
     n.div_ceil(512) * 512
 }
 
+/// A stream read from its start that [`members`] can read: it seeks forward only, by reading and
+/// dropping the bytes in between, which is all [`members`] asks for (its offsets only grow).
+/// Milestone 407 reads a compressed layer's members this way, without unpacking it to a file.
+pub struct Forward<R: Read> {
+    inner: R,
+    at: u64,
+}
+
+impl<R: Read> Forward<R> {
+    pub fn new(inner: R) -> Forward<R> {
+        Forward { inner, at: 0 }
+    }
+}
+
+impl<R: Read> Read for Forward<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl<R: Read> Seek for Forward<R> {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let want = match to {
+            SeekFrom::Start(n) => n,
+            SeekFrom::Current(d) if d >= 0 => self.at + d as u64,
+            _ => {
+                return Err(std::io::Error::other(
+                    "a forward-only stream cannot seek back",
+                ))
+            }
+        };
+        if want < self.at {
+            return Err(std::io::Error::other(
+                "a forward-only stream cannot seek back",
+            ));
+        }
+        let skip = want - self.at;
+        let n = std::io::copy(&mut (&mut self.inner).take(skip), &mut std::io::sink())?;
+        self.at += n;
+        Ok(self.at)
+    }
+}
+
 /// The members of a tar file, as `tarfile.open(path, "r:").getmembers()` lists them.
-pub fn members(f: &mut File) -> Result<Vec<Member>, String> {
+pub fn members<F: Read + Seek>(f: &mut F) -> Result<Vec<Member>, String> {
     let mut out = Vec::new();
     let mut offset: u64 = 0;
     let mut global: HashMap<String, String> = HashMap::new();
@@ -147,7 +191,7 @@ pub fn members(f: &mut File) -> Result<Vec<Member>, String> {
     Ok(out)
 }
 
-fn read_header(f: &mut File, offset: u64) -> Result<Header, String> {
+fn read_header<F: Read + Seek>(f: &mut F, offset: u64) -> Result<Header, String> {
     f.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
     let mut buf = vec![0u8; 512];
     let mut got = 0;
@@ -209,7 +253,7 @@ fn read_header(f: &mut File, offset: u64) -> Result<Header, String> {
     ))
 }
 
-fn read_data(f: &mut File, off: u64, n: u64) -> Result<Vec<u8>, String> {
+fn read_data<F: Read + Seek>(f: &mut F, off: u64, n: u64) -> Result<Vec<u8>, String> {
     f.seek(SeekFrom::Start(off)).map_err(|e| e.to_string())?;
     let mut v = vec![0u8; n as usize];
     f.read_exact(&mut v).map_err(|e| e.to_string())?;
@@ -271,8 +315,8 @@ fn apply_pax(m: &mut Member, pax: &HashMap<String, String>) {
     }
 }
 
-fn read_member(
-    f: &mut File,
+fn read_member<F: Read + Seek>(
+    f: &mut F,
     offset: &mut u64,
     global: &mut HashMap<String, String>,
 ) -> Result<Option<Member>, String> {
@@ -352,6 +396,7 @@ fn read_member(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
     use std::io::Write;
 
     /// One 512-byte ustar header with a correct checksum.
@@ -375,6 +420,25 @@ mod tests {
     fn padded(mut v: Vec<u8>) -> Vec<u8> {
         v.resize(v.len().div_ceil(512) * 512, 0);
         v
+    }
+
+    /// Milestone 407: a stream that seeks forward only gives the members a file gives.
+    #[test]
+    fn a_forward_stream_reads_the_same_members() {
+        let mut tar = header("a.txt", REGTYPE, 3);
+        tar.extend(padded(b"abc".to_vec()));
+        tar.extend(header("d", DIRTYPE, 0));
+        tar.extend(header("b.txt", REGTYPE, 600));
+        tar.extend(padded(vec![7u8; 600]));
+        tar.extend(vec![0u8; 1024]);
+        let names = |m: Vec<Member>| {
+            m.iter()
+                .map(|x| (x.name.clone(), x.size))
+                .collect::<Vec<_>>()
+        };
+        let seek = members(&mut std::io::Cursor::new(tar.clone())).unwrap();
+        let fwd = members(&mut Forward::new(&tar[..])).unwrap();
+        assert_eq!(names(seek), names(fwd));
     }
 
     /// A PAX header whose value is not UTF-8 (a file capability, as Docker writes for setcap

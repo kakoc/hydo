@@ -82,7 +82,11 @@ Guest settings:
   compressed root into a file system of half the RAM it has left. So a root of 467 MiB with an
   archive of 142 MiB needs 1,280 MiB. `hydo build --check` warns with the estimate in MiB when
   the root does not fit, and says which `guest.ram_mib` does. Services of one image share one root with `root.share_images: true`, which `hydo
-  compose` writes for them. Each service keeps its own `/tmp`. On hvx the root and the data disk together take at most 4,096 MiB.
+  compose` writes for them. Each service keeps its own `/tmp`. On hvx the whole disk takes at most 4,096 MiB:
+  the 1 MiB partition table, the root, the data disk, and the services' own file systems.
+  `hydo build --check` refuses a larger x86_64 disk before anything is unpacked and names each
+  part. The root is `root.size_mib`, or else 1.3 times its content, in steps of 64 MiB: the
+  image trees and about 80 to 100 MiB of hydo's own files.
 - `guest.cpu: v3` when a binary needs AVX or AVX2 (x86_64 only).
 - `guest.cpu_cache` is on by default (x86_64). Keep it on with `guest.cpu: v3` when an image is
   built on Red Hat Enterprise Linux 8 or a rebuild of it (AlmaLinux 8, Rocky Linux 8, UBI 8).
