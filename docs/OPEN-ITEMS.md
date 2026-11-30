@@ -2294,3 +2294,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       not traced in a run; the cause is read from go-sqlite3's default. Nothing was posted.
     - The proofs ran the first exploration only, without shrinks. `hydo shrink` was not run on
       their problems.
+206. What the example `weaviate` left (M403, tentative number):
+    - None of the three candidates is posted. Finding 1 (an empty `proplengths` after a power
+      loss) is new; #5268 (a panic on the same file state in 1.19) is older and has no
+      reproduction. Findings 2 and 3 are clock effects of the documented behaviour.
+    - Finding 3 ran with a whole-guest clock step of 60 s, because the gap between the delete
+      and the re-insert of `parallel_driver_seq` is 35 s. Two nodes with their own clocks a few
+      milliseconds apart (`clock: own`) and a delete and a re-insert milliseconds apart were not
+      tried.
+    - A restarted node's readiness check holds the run while a partition that the schedule ends
+      at a later step is still in place, so a node that waits to join before it serves never
+      becomes ready (seed 32 of the second exploration). The example's readiness check takes
+      the gossip port instead.
+    - A serial driver runs in 1 of 4 compositions only, so the operator's actions (new
+      collections and shards, replica moves) are missing from most schedules.
+    - Not run: KVM and the Mac engine, more than three nodes, `cut` (#13563 is known), the scale
+      plan (Weaviate 1.41.0 refuses its own plan of 3 to 2), searches at QUORUM and ALL
+      (#13302 is known), backups, and the vector index's own promises.

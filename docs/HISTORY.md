@@ -28904,3 +28904,57 @@ generator's unit tests (4), `cargo test -p hydo` (the binary's 269 and the 80 of
 `cargo test -p hydo-build`, `equivalence::print_and_check_outputs_match_hydo_build` fails with
 126 mismatches. Each names the list of fault kinds, which gained `term` in Milestone 401 after its
 golden was recorded. This change does not touch that list.
+
+## Milestone 403 (tentative number): Weaviate, a shard that a power loss leaves unloadable, and two clock effects
+
+Status: done on 2026-11-30, on hvx on the bare-metal machine, with the released hydo 0.9.0.
+
+Weaviate 1.41.0 became the example `hydo/onboard/examples/weaviate` (RESULTS.md): three nodes from
+the official image in the shape of Weaviate's multi-node Docker setup, imported with `hydo
+compose`, each node's data on a file system of its own. Three candidates, not posted; nothing
+recorded moved.
+
+**The choice.** Of Kafka in KRaft mode, ScyllaDB, Weaviate and Consul, Weaviate fit best: one Go
+program per node, an official x86_64 image of 93 MB, a multi-node Docker setup in its
+documentation, tunable replication with asynchronous repair, and open issues about lost data
+(#7162, #10805, #13563). Kafka needs three JVMs, ScyllaDB about 1 GiB per node and Seastar's CPU
+requirements, and Consul's KV and sessions were analysed before.
+
+**The example.** The client `wvc` (Go) writes objects of a collection with replication factor 3
+and asynchronous replication, at QUORUM or ALL through any node: inserts, batches, replaces,
+merges, deletes and re-inserts. A messages check with `acked_outcome` judges them. Its read-back
+first compares each object's three replicas, read with `node_name` on each node, and then reads
+at ALL. `eventually_serves` writes at ALL into every collection and per-customer shard of the
+schema. Operators' actions: new collections, new per-customer shards of a collection with
+multi-tenancy, and replica moves (`factor=2 move=yes movement=true`).
+
+**The findings.**
+
+1. New. A new shard writes `proplengths` with a temporary file and a rename and no fsync
+   (`adapters/repos/db/inverted/new_prop_length_tracker.go:343-359`). A power loss of a node in
+   the next seconds leaves the file empty, and the node refuses the shard at every later start
+   (`:112-114`) while it reports `HEALTHY`; writes at ALL into the collection fail.
+   `disk=none | run A=wv.customer_added+10:powerloss-w2` failed twice with `fp=b608adcfbf018b11`;
+   a whole-guest cut made all three nodes refuse the shard (`fp=9a790b22b5a671e1`, twice). The
+   same power loss 38 s after the creation passed. Found blind in 10 of 14 failures of the first
+   two explorations.
+2. A clock effect. Asynchronous replication sends only objects whose update time is 30 s before
+   the node's clock (`adapters/repos/db/shard_async_replication.go:2353-2366`), so after a step
+   back it holds back the objects written before the step, for the step's length.
+   `disk=none | run P=w3@5+5 T=12:-300` (build `creates=no`) failed twice with
+   `fp=d71f3ff3bfb27941`; without `T=` it passed.
+3. A clock effect. `TimeBasedResolution` orders a delete and a later re-insert by the
+   coordinators' wall clocks. A re-insert at QUORUM while a replica is down, after a step back of
+   60 s, was answered 200 and then deleted by asynchronous replication on every replica
+   (`replication.go:857-890`, `shard_async_replication.go:2082-2090`). `disk=none | run T=14:-60
+   P=w3@16+4` (build `seq=yes creates=no`) failed twice with `fp=97812724feabf6d5`; without the
+   pause, or without the step, it passed. Found blind first in seed 79 with replica moves.
+
+**Not bugs.** The client's batch records (one send for several objects) and its reads with
+`consistency_level` and `node_name` together, which Weaviate refuses. A node restarted inside a
+partition (hydo waits for its readiness before the step that ends the partition). The scale plan
+of 3 to 2, which Weaviate proposes and then refuses ("minimum replication factor 3").
+
+**The explorations.** 80 schedules of the process strategy with cluster and storage faults, on
+four builds: 19 failures, every one judged (RESULTS.md, "The explorations"). Open item 206 has
+what is left.
