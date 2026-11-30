@@ -16,6 +16,8 @@
 #   for a mount point (the file system's root holds lost+found);
 # - n8n starts through n8n/start.sh, which imports the test's two workflows and their
 #   credential once and publishes the workflows (the guest has no browser to do it in the editor);
+# - n8n's root is writable (writable: true), as a container's is: n8n writes its static assets
+#   into /home/node/.cache at every start;
 # - n8n's readiness check asks /healthz/readiness with the test client (n8c ready);
 # - the settings that need the network (telemetry, version notifications, templates) are off;
 # - the test client n8c is in the image (../build.sh).
@@ -101,6 +103,7 @@ services:
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       N8N_TEMPLATES_ENABLED: "false"
     entrypoint: [tini, "--", /bin/sh, /hydo-n8n/start.sh]
+    writable: true   # a container's writable layer, as under Docker: n8n writes /home/node/.cache at its start
     port: 5678
     addr: 10.89.0.12
     depends_on: [postgres]
@@ -119,7 +122,7 @@ services:
 # 40 rounds of 1 s with up to 3 calls each.
 workload:
   steps: 40
-  timeout: 600    # also the read-back's limit: up to 150 s for n8n and 240 s for the executions
+  timeout: 700    # also the read-back's limit: up to 150 s for n8n and 300 s for the executions
 
 test:
   parallel: 4

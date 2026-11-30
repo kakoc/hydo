@@ -324,9 +324,14 @@ func effects() (map[string]int, error) {
 }
 
 // unsettled lists the executions that have not ended: new, running or unknown, and waiting ones
-// whose time passed more than 90 s ago (n8n looks for due waits every 60 s).
-func unsettled() ([]string, error) {
-	rows, err := sql(`SELECT e.id, e.status, coalesce(to_char(e."waitTill" AT TIME ZONE 'UTC', 'HH24:MI:SS'), '-'), coalesce(substring(d.data from '"(q[0-9]+z)"'), '') FROM execution_entity e LEFT JOIN execution_data d ON d."executionId" = e.id WHERE e.status IN ('new', 'running', 'unknown') OR (e.status = 'waiting' AND e."waitTill" < now() - interval '90 seconds') ORDER BY e.id`)
+// whose time passed more than 90 s ago (n8n looks for due waits every 60 s). With all, every
+// waiting execution counts, also one whose time has not come yet.
+func unsettled(all bool) ([]string, error) {
+	due := `AND e."waitTill" < now() - interval '90 seconds'`
+	if all {
+		due = ""
+	}
+	rows, err := sql(`SELECT e.id, e.status, coalesce(to_char(e."waitTill" AT TIME ZONE 'UTC', 'HH24:MI:SS'), '-'), coalesce(substring(d.data from '"(q[0-9]+z)"'), '') FROM execution_entity e LEFT JOIN execution_data d ON d."executionId" = e.id WHERE e.status IN ('new', 'running', 'unknown') OR (e.status = 'waiting' ` + due + `) ORDER BY e.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -369,14 +374,14 @@ func readBack() int {
 		fmt.Println("no read-back: n8n was not ready within 150 s")
 		return 0
 	}
-	// the executions end: up to 240 s for the waits of 75 s and n8n's poll of 60 s
+	// the executions end: up to 300 s for the waits of 75 s and n8n's poll of 60 s
 	start := time.Now()
 	for {
-		un, err := unsettled()
+		un, err := unsettled(true)
 		if err == nil && len(un) == 0 {
 			break
 		}
-		if time.Since(start) > 240*time.Second {
+		if time.Since(start) > 300*time.Second {
 			fmt.Printf("executions not ended %.0f s after the heal: %v %v\n", time.Since(start).Seconds(), un, err)
 			break
 		}
@@ -466,7 +471,7 @@ func checkOnce() int {
 	}
 	var dup []string
 	for cid, n := range ef {
-		if n > 1 {
+		if n > 1 && strings.HasPrefix(cid, "q") {
 			dup = append(dup, fmt.Sprintf("%s %d times", cid, n))
 		}
 	}
@@ -488,7 +493,7 @@ func checkOnce() int {
 
 // checkSettled (an eventually_ check): every execution has ended.
 func checkSettled() int {
-	un, err := unsettled()
+	un, err := unsettled(false)
 	if err != nil {
 		fmt.Println("no read:", err)
 		return 1
@@ -539,7 +544,7 @@ func cmdInit() int {
 	}
 	for _, w := range []string{"sync", "async"} {
 		for {
-			a := call("POST", "/webhook/"+w, []byte(`{"cid":"probe","wait":2}`), 30*time.Second)
+			a := call("POST", "/webhook/"+w, []byte(`{"cid":"probe-`+w+`","wait":2}`), 30*time.Second)
 			if a.err == nil && a.status == 200 {
 				fmt.Println("webhook", w, "answers:", a.text())
 				break
@@ -554,7 +559,7 @@ func cmdInit() int {
 	// the probe's wait of 2 s ends before the run starts
 	for t := 0; t < 30; t++ {
 		ef, err := effects()
-		if err == nil && ef["probe"] >= 2 {
+		if err == nil && ef["probe-sync"] >= 1 && ef["probe-async"] >= 1 {
 			break
 		}
 		time.Sleep(time.Second)
