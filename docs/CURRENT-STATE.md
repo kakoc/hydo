@@ -481,6 +481,19 @@ crates. The project format (`hydo/schema/project-v1.json`), the results format
 (`docs/design/explain.md`). `hydo inspect` and the diagnosis in `result.json` show why a run
 failed (`docs/design/inspect.md`).
 
+**Why a failing run differs from a passing one (M412, tentative number; hvx and KVM).** `hydo
+explain --why` aligns the events of a failing run and a passing run as `hydo inspect events` lists
+them. It names where the schedules' difference first acts. It names the first thing the system did
+differently, with hydo's own commands, faults, and notes left out, and again with numbers left
+out. Each service's log gets the place where it first differs in words, and the lines that only
+one run's log has. Every thread's stack at the stop of the system's difference is read in both
+runs, and a run with a value history also gets the first values that differ. The passing run is
+given with `--with`, or hydo runs the schedule without each fault and takes the closest passing
+run. Each run without kept logs is replayed once to its end, and each run once more to the stop.
+`diff.json` keeps the result as `why`, and `why.txt` is the view. The design is the section "Why:
+the first difference of the system" of `docs/design/explain.md`, and the how-to is `hydo guide
+inspect` section 6 (open item 212).
+
 ## Faults
 
 **Faults on several services (M195).** A manifest's `groups:` names a set of services, with an

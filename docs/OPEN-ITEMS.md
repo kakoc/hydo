@@ -2359,3 +2359,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A run with a power cut whose fault found no primary still ends with the ERROR at the cut,
       because the recovery boot does not carry the fault. None of the three runs of the evidence
       ran again with this tree.
+212. Why a failing run differs from a passing one (M412, tentative number;
+    `docs/design/explain.md`, "Why: the first difference of the system"). What is left:
+    - The logs are read at the end of each run, so a log line has no stop. Part 4 cannot say
+      at which stop a service logged a line, and the stacks come at the stop of the events'
+      difference, not at a log line's.
+    - Part 4 shows the first six lines of each log that the other log never has. On RabbitMQ
+      that showed the passing run's decision (the stream's writer of epoch 2 on `rabbit2`). The
+      failing run's own decision (the writer on `rabbit3`) came later in its log.
+    - A run whose guest reboots before the stop gives no logs and no stacks. `hydo inspect`'s
+      replay cannot reboot the guest, which Mender's image does.
+    - A replay to the stop costs about as long as the run up to there: 100 to 250 s each for
+      RabbitMQ and Garnet on a loaded bare-metal machine.
+    - The second step of the benchmark's plan is not built. It adds system calls, interrupts,
+      VM exits, packets and disk requests, for the gaps of hydo's own engines (part B). So is the
+      counterfactual branch that moves or leaves out a fault from a snapshot.
+    - The case A8 (rqlite seed 28) was not proven: it fails only on exploration e1's image,
+      which is gone. No case ran on KVM.
+    - Frames of stripped code are named after a nearby symbol (`_fini` in RabbitMQ's BEAM), and
+      .NET's frames have no names (open item 194).

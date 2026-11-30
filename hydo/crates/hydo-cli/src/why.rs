@@ -111,8 +111,8 @@ fn events(rec: &Recorded) -> Vec<E> {
             let d = ev.details.clone().unwrap_or(Value::Null);
             let key = if ev.kind == "command" {
                 command_key(&ev.conversation, &d)
-            } else if ev.kind == "note" && ev.text.starts_with("hydo-ob: command:") {
-                // the controller's echo of the schedule differs whenever the schedules do
+            } else if ev.text.starts_with("hydo-ob: command:") {
+                // the controller's copy of the schedule differs whenever the schedules do
                 format!("{}\tnote\thydo-ob: command:", ev.conversation)
             } else {
                 format!("{}\t{}\t{}", ev.conversation, ev.kind, ev.text)
@@ -142,10 +142,13 @@ fn events(rec: &Recorded) -> Vec<E> {
 }
 
 /// Whether an event is the system's (not hydo's controller's own command, fault or note). The
-/// assertions `fault.*` are the controller's records of its own faults (`fault.paused`).
+/// assertions `fault.*` are the controller's records of its own faults (`fault.paused`), and the
+/// guest's lines `hydo-ob: ...` are the notes of a controller that runs in the guest.
 fn of_system(e: &E) -> bool {
     let own_fault = e.ev.kind == "assertion" && e.ev.text.starts_with("assert fault.");
-    !(CONTROLLER.contains(&e.ev.kind.as_str()) || own_fault)
+    // an image whose controller runs in the guest prints its notes and faults as guest lines
+    let own_note = e.ev.kind == "guest" && e.ev.text.starts_with("hydo-ob:");
+    !(CONTROLLER.contains(&e.ev.kind.as_str()) || own_fault || own_note)
 }
 
 /// The keys of the commands that only one run sent, and the handles of the processes it alone
@@ -886,7 +889,10 @@ pub fn render(w: &DiffWhy) -> String {
         None => s.push_str("3. The two runs part from their first stop.\n"),
     }
     s.push('\n');
-    if w.logs.is_empty() {
+    let unread = w.notes.iter().any(|n| n.contains("logs of run"));
+    if w.logs.is_empty() && unread {
+        s.push_str("4. The services' logs were not compared: see the notes at the end.\n");
+    } else if w.logs.is_empty() {
         s.push_str("4. The services' logs at the end of the runs do not differ in words.\n");
     } else {
         s.push_str(

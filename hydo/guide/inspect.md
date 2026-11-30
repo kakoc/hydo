@@ -242,6 +242,33 @@ hydo inspect stacks <run dir> --check-run --every 25
 The example `hydo/onboard/examples/deadlock` has a Go service and a Rust service that hang after a
 pause, and its RESULTS.md shows the answer.
 
+## 6. Why a failing run differs from a passing one
+
+A schedule fails, and the same schedule without one of its faults passes. Both runs are the same
+run up to some moment, because hydo replays them exactly. `hydo explain --why` finds that moment
+and says what the system did differently there:
+
+```sh
+hydo explain --why <run dir> --with "<the schedule without the fault>"
+hydo explain --why <run dir> --with <a passing run's directory>
+hydo explain --why hydo-out/<image> "<schedule>"
+```
+
+Without `--with`, it runs the schedule once without each of its faults and takes the passing run
+that stays the same for longest. `why.txt` in the output folder has the report, in five parts:
+
+1. Where the two schedules' difference first acts. This is often the fault itself.
+2. The first thing the system did differently. hydo's own commands and faults are left out, and
+   so are the answers to commands that only one run sent. A second line leaves the numbers out,
+   so that a thing done only at another time does not count.
+3. Up to which stop the two runs are the same run.
+4. Where each service's log first differs in words, with the times left out.
+5. Every thread's stack at the stop of part 2, in both runs: the threads that the other run does
+   not have there. A run with `// hydo: record` lines also gets the first values that differ.
+
+Each run that has no logs kept is replayed once to its end, and each run once more to the stop of
+part 2. The recorded runs do not change. The stacks need hvx or KVM, as in section 5.
+
 ## A worked example
 
 An image whose provisioning fills memory ends with `ERROR provision failed`:

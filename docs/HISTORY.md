@@ -29377,3 +29377,184 @@ clean. These tests passed:
 The identity corpus failed at first at its input list, also on `main`: Milestone 404 added the
 Directus example without its lines in `corpus-quick.txt`. Recorded again with `HYDO_BLESS=1`, the
 corpus gained Directus's two lines, and no transcript moved (its own commit).
+
+## Milestone 412 (tentative number): why a failing run differs from a passing one
+
+Status: done on 2026-11-30, on the bare-metal machine (the builds, the tests, and the proofs)
+from this Mac. Nothing recorded moved. The change is in the host's comparison of two runs, a new optional
+member `why` of `diff.json`, and replays that follow the recorded runs. No engine, agent, guest
+program, or image byte changed. The fingerprint epoch stays 7. The evidence is the
+debug benchmark of Milestone 388 (`docs/design/debug-benchmark.md`). The first divergence is the
+primary tool of 21 of its 72 failures. Its first proofs are A5, A8, A2, and A22.
+
+**What was built.** `hydo explain --why` takes a failing run (a run directory, or an image and a
+schedule) and a passing run (`--with` a schedule or a run directory). Without `--with`, it runs
+the schedule without each of its faults and without its disk faults, and it takes the passing run
+whose first difference comes latest. The comparison is `hydo/crates/hydo-cli/src/why.rs`:
+
+- Both runs' events are aligned as `hydo inspect events` lists them. These are the commands, the
+  faults, the agent's answers (exits, ends of commands, readiness checks), the guest's lines, the
+  checks, and the recorded values. A command is compared without its id and its nonce.
+- Part 1 is the first event of any kind that differs: where the schedules' difference first acts.
+- Part 2 is the first thing the system did differently. The controller's commands, faults, and
+  notes are left out, with its records of its own faults (`fault.paused`) and the notes of a
+  controller that runs in the guest. So are the answers to commands that only one run sent, and
+  an exit by a signal that only one run sent. Part 2 is given exactly and again with numbers as `#`. Digits
+  that end a word stay (`rabbit3`, `g1`, `s29`).
+- Part 3 is the last event both runs have at the same stop and engine clock.
+- Part 4 compares each service's log at the end of each run, with the log before the last restart
+  in front. The logs are aligned without their numbers. It gives the first place where they
+  differ and the first six lines whose words the other log never has.
+- Part 5 reads every thread's stack in both runs at the stop of part 2 (the form without numbers).
+  It lists the threads that the other run does not have there, and the services with no thread in
+  the other run. A run with a value history also gets the first call where each key differs.
+
+A run without kept logs is replayed once to its end (`diagnose::keep_evidence`, the evidence of a
+failed `hydo run` for any run). The stacks need one replay of each run to the stop
+(`session::oneshot_many`). The results format gains `Diff.why` (`DiffWhy`, `WhyPoint`, `WhyLog`,
+`WhyStacks`, `WhyServiceThreads`, `WhyValue`), additions only; `hydo/schema/results-v1.json` was
+regenerated.
+
+**How the proofs ran.** On the bare-metal machine, in this milestone's own tree, with the 0.9.0
+Linux release's guest files and this tree's `hydo` and `hydo-hvx`. The guest kernel's
+`System.map` (`ee14553c…`) was copied from the nixpkgs output whose `bzImage` is the release's
+(`0a9ede35…`) to `guest/bzImage.System.map`, as in Milestone 383. Every VM ran through
+`~/bin/hvx-run` under umask 022. The module was not loaded or reloaded. The images are the
+onboardings' own, used in place. They are RabbitMQ's final image (`0f93b104…`), Garnet's `fs` image, and
+Mender's image `6d46a6a1…`. Each failing run gave its recorded fingerprint, so each comparison is
+of the recorded runs.
+
+**A5, RabbitMQ finding 1, with and without `K=rabbit2@1+3`.** The benchmark asks why the loss
+of the confirmed message `s29` needs the kill of `rabbit2` before step 1, and it names what to
+record: the first coordinator decision that differs. The failing run gave `46d06ab61b82f53e`,
+the value of the regression, and the run without the kill passed with `80a7693f0d42193d`. The
+report, shortened:
+
+```text
+2. The first thing the system did differently (...):
+   Where: workload steps 0..0, stop run:612710 in A and run:612715 in B.
+     only A run:612710     report    HYDO-HIST s 1 invoke 28930248000 send s s1
+     only B run:612715     report    HYDO-HIST s 1 invoke 28930249000 send s s1
+   With the numbers left out (...):
+   Where: workload steps 0..15, stop run:615118 in A and run:615684 in B.
+     only B run:615684     report    HYDO-HIST o 60004 invoke 31935538000 recv k -
+3. The two runs are the same run, at the same stops and the same engine clock, up to
+   run:612059: mkdir /tmp/hydo/compose
+4. rabbit2: line 266 in A, line 266 in B (29 places differ)
+     The first lines that the other run's log never has:
+     only A ... osiris replica starting in epoch 1, next offset 1, tail info {1,{1,0,1795651226486}}
+     only A ... dets: file ".../quorum/rabbit@rabbit2/meta.dets" not properly closed, repairing ...
+     only A ... rabbit_stream_coordinator: follower did not have entry at 14 in 1. Requesting ... from 10
+     only B ... queue 'j' in vhost '/': candidate -> leader in term: 2 machine version: 9, last applied 24
+     only B ... osiris_writer:init/1: name: __s_1795651224285559000 committed offset: -1 ... epoch: 2
+   rabbit3: line 237 in A, line 237 in B (34 places differ)
+     only A ... node rabbit@rabbit2 down: connection_closed
+     only B ... rabbit_stream_coordinator: started writer __s_1795651224285559000 on rabbit@rabbit2 in 2
+5. run B at run:615684: 80 threads in all.
+     rabbit2: 22 threads here, and no thread in the other run at its stop (its process is not
+     running there).
+```
+
+What it named against the benchmark: the decision, on one side. In the passing run the
+coordinator on `rabbit3` started the stream's writer of epoch 2 on `rabbit2`, and part 4 shows
+that line (`started writer ... on rabbit@rabbit2 in 2`). In the failing run the restarted
+`rabbit2` came back with its coordinator member behind (`follower did not have entry at 14`) and
+its replica at offset 1, and part 4 shows both lines. The failing run's own decision is the writer
+of epoch 2 on `rabbit3` (RESULTS.md, step 1 of "What happened"). It is in `rabbit3`'s log of run
+A, beyond the six lines that part 4 shows. The exact difference of part 2 is a shift of 1 µs
+that the controller's copy of the schedule on the console makes. Without numbers, part 2 is a
+receive of the workload that only the passing run made: the workload's own view, not the cause.
+So the logs answer the benchmark's question, and the events alone do not. Two reports of the same
+pair (`x2` and `x3`) named the same stops and lines.
+
+**A2, Garnet finding B, with and without the pause `P=g1@12+3`.** The benchmark asks which node
+named which owner of slot 13404 at each failover. Without `--with`, hydo ran the one fault
+neighbour, the schedule without the pause. The failing run gave `674c2b16f5e9438b` (the recorded
+hvx value, `converge` failed: a replica differs from its primary in 2 keys), and the neighbour
+passed with `4239689f3f3ff03e`, the value RESULTS.md records for it. The report, shortened:
+
+```text
+2. With the numbers left out (...):
+   Where: workload steps 12..14, stop run:1146954 in A and run:676083 in B.
+   After: hydo-ob: PAUSED g1 before step 12
+     only A run:1146954    report    HYDO-HIST writes 21 info 49300000000 send writes incr.c6.21.+1
+     only A run:1146954    report    HYDO-CMD-OUT {..."lines":["gnc: incr.c6.21.+1: unknown: i/o timeout"]...}
+     only B run:676083     report    HYDO-HIST writes 21 ok 34690000000 send writes incr.c6.21.+1
+4. g1: (3 places differ)
+     only B 12::00::33 warn: MigrateSession - 63935578[0] Store migrate scan range [64, 536]
+   g6: (2 places differ)
+     only A 12::00::36 warn: ClusterManager[0] GOSSIP to remote node [e9f0b362... 10.89.0.11:6379] timeout
+     only A 12::01::29 warn: FailoverManager[0] WaitingForAttachToComplete Error ... could not acquire recoverLock
+     only A 12::01::33 warn: ClusterManager[0] Epoch Collision 10 <> 10 [10.89.0.16:6379,7d95f721] [10.89.0.11:6379,e9f0b362]
+     only B 12::00::50 warn: MigrateSession - 12568153[0] Store migrate scan range [64, 592]
+5. run A at run:1146954: 112 threads in all.
+     42 threads that the other run does not have:
+     g1: thread 142 (GarnetServer) stopped in futex, waits on 0x55fd2038f1a4
+```
+
+What it named against the recorded cause: the cause's two steps. RESULTS.md says three things.
+The pause only moves the moment of the failover. `g6`'s failover takes over with config epoch 10,
+the epoch of `g1`'s claim. With equal epochs no node moves the slot. The report shows the
+migration from `g1` at 00:33 in the passing run and not in the failing one. In `g6`'s log of the
+failing run it shows the failover and the collision of epoch 10 between `g6` (`10.89.0.16`) and
+`g1` (`10.89.0.11`). It does not name slot 13404, because Garnet logs no slot numbers there. Part 2 names the
+client's write that timed out against the paused `g1`, and part 5 its threads, `stopped`. The
+.NET frames have no names: the stacks reader does not read .NET's own frame tables (open item
+194).
+
+**A22, Mender's cut 64 ms after the commit's event against 65 ms.** Both runs fail, in two forms.
+The benchmark asks for the first event that differs. With `--with` the second schedule, `--why`
+compared the two failing runs. They gave `fd33a106f88aaed4` and `e4d30da273d37f33`, the values of
+M276's scan on the same image. The image runs its controller in the guest (it was built with
+0.3.4), so the controller's notes are guest lines; `--why` leaves out the guest lines `hydo-ob:`.
+The first thing the system did differently is in the recovery boot after the cut. With the cut
+at +64 ms U-Boot boots partition 3 with version 2 (`boot 1: partition 3, version 2 (ok)`). With
+the cut at +65 ms U-Boot finds `bootcount 2 above bootlimit 1` and boots partition 2 with version
+1. So the two cuts leave U-Boot's environment in two states, and only the later one makes U-Boot roll back at the next boot.
+Which write of the boot environment that millisecond holds is not in the records: the runs have
+no stop between the commit's event and the cut. The logs and the stacks could not be read. The
+image's guest reboots during the run, and `hydo inspect`'s replay cannot reboot the guest
+(`this engine link cannot reboot the guest`).
+
+**A8, rqlite seed 28 with and without `O=`, was not proven.** Its schedule fails only on the
+image of exploration e1 (`af825e4a…`), and that image is gone; RESULTS.md records its runs only.
+On the final image (`c4d29886…`) the schedule passed, and so did both fault neighbours, so `hydo
+explain --why` found no passing run to compare and said so. The recorded runs of e1 are still on
+the bare-metal machine, but the passing ones keep no logs, and a replay needs the image.
+
+**Times.** Each time is the wall time on the bare-metal machine, which ran other sessions' VMs and
+builds at a load of 11 to 15 on 8 threads.
+
+| case | what ran | total | the runs | the logs' replays | the stacks' replays |
+|---|---|---|---|---|---|
+| A5 | the passing run (the failing run was a `hydo run` with its logs, 232 s) | 409 s | 122 s | 128 s | 156 s |
+| A5 | both runs given | 205 s | 0 | 0 | 205 s |
+| A2 | both runs and their logs, hydo's pick of the neighbour | 1,522 s | 641 s | 634 s | 245 s |
+| A2 | both runs given | 236 s | 0 | 0 | 236 s |
+| A22 | both runs (the logs and stacks could not be read) | 82 s | 38 s | 21 s | 23 s |
+
+The comparison itself (`from_events`, the logs and the text) took under a second each time. The
+runs and replays take the time. Garnet's failing run is 391 s of guest time. The same pair, compared
+twice (A5's `x2` and `x3`), gave the same stops and lines.
+
+**The recorded values did not move.** With this tree's `hydo` and `hydo-hvx`, the pinned
+reproducer `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` gave `a76d7fe857fdb37c`
+and `efbde7b57264be0f` on `~/hydo/build/m204`, and `db33d71069816103` and `c421af1ccb714225` on
+`~/hydo/build/rel080`, the recorded values. The case runs gave their recorded fingerprints too:
+`46d06ab61b82f53e` (RabbitMQ), `674c2b16f5e9438b` and `4239689f3f3ff03e` (Garnet), and
+`fd33a106f88aaed4` and `e4d30da273d37f33` (Mender). The module stayed `91D86B693F4D4035C368F9B`.
+
+**Not on KVM.** The KVM engine writes the dump since Milestone 398, but KVM does not run on the
+bare-metal machine. The KVM runs of the project are on GitHub's runners and on the build machine,
+and none of the benchmark's cases has a KVM image on either. `--why` works there the same way,
+since it needs only the replays and the dump; no run showed it.
+
+**Tests.** On the bare-metal machine these passed: `cargo test -p hydo --bin hydo` (276, with
+the new tests of `why` and `explain`), `-p hydo-results` (15), `-p hydo-config`, `-p hydo-release
+--test it` (21), and `-p hydo --test it` (80). The golden answers of the command line did not
+change. The main help does not list `--why`, and `hydo explain --help` is not a recorded answer.
+`cargo clippy --workspace --all-targets -- -D warnings` passed. The test
+`skillupdate::tests::each_agent_gets_its_folder` needs a git repository around the tree, and it
+passed after `git init` in the copied tree. The new unit tests use the power-cut fixture of `hydo
+inspect`. In them, a fault that only one run has is no difference of the system. A list that
+differs only in numbers differs only in when, and a list with one item fewer differs in words.

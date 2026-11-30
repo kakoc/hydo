@@ -1470,3 +1470,8 @@ build machine, before 2026-10-13.
   the build does and refuses one that hvx does not map. A fault at a group without a primary lets
   the run reach its checks, and the release's `guest/store.tar` message names `hydo setup`.
   Nothing recorded moved
+- M412 (tentative number): `hydo explain --why`, where a failing run first differs from a
+  passing one. It names the first thing the system did differently beyond the schedule's faults,
+  each service's log lines that only one run has, and every thread's stack there in both runs.
+  On hvx it named RabbitMQ's stream writer of epoch 2 and Garnet's collision of config epoch 10.
+  Nothing recorded moved

@@ -115,7 +115,7 @@ pub fn neighbours(sched: &str) -> Vec<(String, String)> {
 }
 
 /// The guest tokens that are faults: a neighbour of `--why` leaves out one of them. The others
-/// (`W=` the composed workload, `I=` a walk, the knobs such as `R=`) set what the run does.
+/// (`W=` the composed workload, `I=` a walk, the settings such as `R=`) set what the run does.
 const FAULTS: &str = "KJPNOCTQXBHFAGLU";
 
 /// The neighbours of `hydo explain --why` without `--with`: the schedule without each of its
