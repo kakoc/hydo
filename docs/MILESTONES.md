@@ -1463,4 +1463,4 @@ build machine, before 2026-10-13.
 - M403's follow-up, Weaviate's finding 3 with the nodes' own clocks. A client deletes an object
   through one node and inserts it again 9 ms later through another, with one link cut. The
   acknowledged re-insert is lost when the deleting node's clock is 20 ms ahead, and stays with
-  10 ms. Not posted. The example's image changes, and its recorded values were not re-recorded
+  10 ms. Posted as weaviate/weaviate#14110 (2026-11-30). The example's image changes, and its recorded values were not re-recorded
