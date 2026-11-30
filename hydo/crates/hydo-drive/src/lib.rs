@@ -34,7 +34,7 @@ pub const USAGE: &str = "hydo-drive: the ready-made client of `hydo onboard --au
   hydo-drive replicas                    every replica holds what its primary holds (eventually_)
   hydo-drive serves                      every resource takes a write and shows it (eventually_)
   hydo-drive init [--wait S]             the plan's setup, then a trial write and read per resource
-  hydo-drive ready redis|http <host:port>   the server answers
+  hydo-drive ready redis|http <host:port> [/path]   the server answers (a path: with 2xx)
   hydo-drive config                      the plan as read
 the plan: /hydo/workload/helper_drive.conf ($HYDO_DRIVE_CONF)
 ";
@@ -174,11 +174,7 @@ pub fn write_item(r: &Resource, item: &str) -> Outcome {
                 Net::Answer(Resp::Simple(s)) if s == "OK" => match r.ack {
                     Ack::Reply => Outcome::Ack(item.into()),
                     // the SET is in memory: without the snapshot's answer it may or may not last
-                    Ack::Save => match net::redis(&r.addr, &[b"SAVE"]) {
-                        Net::Answer(Resp::Simple(s)) if s == "OK" => Outcome::Ack(item.into()),
-                        Net::Answer(a) => Outcome::Unknown(format!("SAVE answered {a:?}")),
-                        Net::Fail(e) | Net::Unknown(e) => Outcome::Unknown(format!("SAVE: {e}")),
-                    },
+                    Ack::Save => save(&r.addr, item),
                 },
                 Net::Answer(Resp::Error(e)) => Outcome::Fail(e),
                 Net::Answer(a) => Outcome::Unknown(format!("SET answered {a:?}")),
@@ -222,6 +218,22 @@ pub fn write_item(r: &Resource, item: &str) -> Outcome {
             }
         }
     }
+}
+
+/// SAVE after a write, tried again while another save runs (a server answers an error then):
+/// the first `+OK` acknowledges the write, because that snapshot was taken after it.
+fn save(addr: &str, item: &str) -> Outcome {
+    let mut last = String::new();
+    for _ in 0..20 {
+        match net::redis(addr, &[b"SAVE"]) {
+            Net::Answer(Resp::Simple(s)) if s == "OK" => return Outcome::Ack(item.into()),
+            Net::Answer(Resp::Error(e)) => last = format!("SAVE answered {e}"),
+            Net::Answer(a) => return Outcome::Unknown(format!("SAVE answered {a:?}")),
+            Net::Fail(e) | Net::Unknown(e) => return Outcome::Unknown(format!("SAVE: {e}")),
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Outcome::Unknown(last)
 }
 
 /// What a read of an item found.
@@ -646,9 +658,16 @@ fn cmd_ready(args: &[String]) -> i32 {
             Net::Answer(Resp::Simple(s)) if s == "PONG" => 0,
             _ => 1,
         },
-        "http" => match net::http(addr, "GET", "/", &[], "") {
-            Net::Answer(_) => 0,
-            _ => 1,
+        // with a path, a 2xx answer of it; without, any answer of `/`
+        "http" => match args.get(2) {
+            Some(path) => match net::http(addr, "GET", path, &[], "") {
+                Net::Answer(a) if a.status / 100 == 2 => 0,
+                _ => 1,
+            },
+            None => match net::http(addr, "GET", "/", &[], "") {
+                Net::Answer(_) => 0,
+                _ => 1,
+            },
         },
         _ => 2,
     }
