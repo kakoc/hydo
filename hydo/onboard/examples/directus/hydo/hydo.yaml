@@ -20,6 +20,11 @@ name: directus
 description: "Directus 12.7.0 with PostgreSQL and its Redis data cache, explored by hydo's own walk through the data studio, under kills, pauses, network faults, power cuts, clock steps and disk faults"
 hydo_version: "0.3"
 
+params:
+  # Redis's save points: the default of the redis image's own configuration. `--set
+  # redis_save=` (empty) turns the snapshot off, as a Redis that only caches is often run
+  redis_save: "3600 1 300 100 60 10000"
+
 network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
 
 guest:
@@ -83,6 +88,7 @@ services:
   - name: cache
     image: {x86_64: images/redis-7-alpine-amd64.docker.tar, arm64: images/redis-7-alpine-arm64-oci}
     image_ref: "redis:7-alpine"
+    cmd: [redis-server, --save, "{{redis_save}}"]
     port: 6379
     addr: 10.89.0.12
     ready: "timeout 5 hydo-oci cache /bin/sh -c 'redis-cli ping | grep -q PONG'"
@@ -157,7 +163,7 @@ browser:
   explore:
     start: http://10.89.0.13:8055/admin/content/tasks/+   # the form of a new task
     within: /admin/content   # the walk stays in the content module: the lists and items of projects and tasks
-    steps: 8
+    steps: 12   # about 330 s of guest time: past Redis's save point of 300 s
     actions: 10
     setup:
       - {open: /admin/login}
