@@ -8,7 +8,20 @@ for bugs that nobody reported.
 
 ## The short answers
 
-SHORT
+- **What was found?** One candidate, not posted. **New: a restart of PostgreSQL leaves
+  acknowledged executions "running" for good.** An asynchronous webhook answers "Workflow was
+  started" once n8n created the execution. When PostgreSQL restarts for about a second while such
+  an execution reaches its Wait node, n8n's save of the execution as waiting fails. n8n tries the
+  save once more, logs `There was a problem running hook "workflowExecuteAfter"`, and drops the
+  run. The execution stays `running` in the executions list: it never resumes, never ends, and
+  never fails where the user sees it, while n8n serves new calls. Only a restart of n8n closes it,
+  as crashed (`regressions/executions-left-running-after-a-database-restart.schedule`).
+- **What held?** Every synchronous call that n8n answered had its effect, and no call took effect
+  twice. Every asynchronous call ended with its effect or as a failed execution under kills and
+  pauses of n8n, pauses of PostgreSQL, network faults between them, and power cuts of the whole
+  guest. Waits parked in the database resumed after a restart of n8n.
+- **What did hydo lack?** hydo-build 0.9.0 cannot read the zstd layers of n8n's image (section
+  "What hydo lacked").
 
 ## The version
 
@@ -76,3 +89,68 @@ client reads the executions and the effects with `psql` in the PostgreSQL image.
 - `eventually_settled`: within 300 s of the heal, no execution is new, running or unknown, and no
   waiting execution is more than 90 s past its time (n8n looks for due waits every 60 s).
 - `eventually_serves`: within 180 s of the heal, a sync call is answered 200.
+
+## Without faults, and the regressions
+
+FIRSTRUN
+
+## What was found
+
+### 1. New: a restart of PostgreSQL leaves acknowledged executions "running" for good
+
+`disk=none | run K=postgres@10+1`: PostgreSQL is killed before step 10 and started again before
+step 11. Two asynchronous calls, `q17z` and `q18z` with a wait of 2 s, were answered "Workflow was
+started" just before. 300 s after the heal their executions are still `running`: the run ended
+`VIOLATION [settled] ... 2 executions have not ended (id status waitTill cid): 19 running - q17z;
+21 running - q18z` twice with `fp=13e296e16e8ac47d`, and `calls.acked-outcome` named both calls
+as acknowledged without an effect. A restart of 3 steps (`K=postgres@10+3`) gave the same, twice
+`fp=88d8cc7bde011c23`. The rows at the end, read with `hydo inspect`: status `running`, no
+`waitTill`, no `stoppedAt`. The execution of `q16z`, whose wait of 75 s had been saved just before
+the kill, resumed and ended `success`. n8n's log at the kill: `Postgres pool client error:
+terminating connection due to unexpected postmaster exit`, then twice `There was a problem running
+hook "workflowExecuteAfter" Error: connect ECONNREFUSED 10.89.0.11:5432`.
+
+Contrasts: the same calls without faults pass twice (`fp=b317e58be21ae6f4`). A kill of n8n
+(`K=n8n@10+3`) passes, because n8n's startup recovery marks the interrupted executions crashed. A
+pause of PostgreSQL for 8 steps (`P=postgres@10+8`) passes: the queries wait instead of failing. A
+power cut of the guest (`disk=cut | run C=20`) passes, because n8n starts again. A power loss of
+PostgreSQL's file system (`L=postgres@10+3:strict`) left four executions running.
+
+The cause, in n8n 2.49.9 and on `master` at `e84914bc0a`:
+
+- A time-interval Wait puts the execution to wait (`packages/nodes-base/nodes/Wait/Wait.node.ts`,
+  lines 579 and 595), and the run ends with `waitTill` set.
+- The regular mode's `workflowExecuteAfter` handler saves the outcome once with
+  `saveExecutionOutcome` (`packages/cli/src/execution-lifecycle/execution-lifecycle-hooks.ts`,
+  lines 683 to 870, the save at line 849). A database error throws out of the hook.
+- The success path runs the hook (`packages/core/src/execution-engine/workflow-execute.ts`, line
+  3065). When it throws, the `.catch` at lines 2874 to 2897 runs the same hook once more and
+  swallows its error with `console.error`. Nothing marks the execution failed, and the run is gone
+  from memory.
+- Only the startup recovery closes unfinished executions
+  (`packages/cli/src/eventbus/message-event-bus/message-event-bus.ts`, lines 280 to 376,
+  `findUnfinishedIds`). A running n8n has no sweep for them, and the wait tracker looks only for
+  status `waiting`.
+
+Found blind too: seeds 4 and 9 of the first exploration, with a kill and a power loss of
+PostgreSQL.
+
+### Not bugs
+
+- **A Wait after a clock step back.** n8n stores a wait's end as a wall-clock time, so a step back
+  of 300 s delays a Wait of 75 s by 300 s, and a step back of 30 days by 30 days. Seeds 3, 5, 7 and
+  13 of the first exploration stepped the clock back by an hour to 30 days, and the first client
+  judged the parked executions lost. The client now leaves an execution that still waits
+  undecided, and `eventually_settled` judges a wait more than 90 s past its time.
+
+## The duplicate searches
+
+`gh search issues` in n8n-io/n8n on 2026-11-30, with 30 queries, among them "stuck running",
+"status running", "executions running forever", "wait node never resumes", "zombie executions",
+"There was a problem running hook", "execution stays running", "Connection terminated",
+"Database ping failed", "postgres failover" and "database restart". Related, not the same: #44265
+(open: the pool never recovers after a primary restart; here it recovers at once), #21746
+(closed: the same hook's save failed for large binary data, and the issue closed without a
+change), #38399 (open: an execution stays running after a response, the "Do not save" setting),
+#37040 and #21262 (zombie executions with "Do not save"), #38551, #36886, #28541 and #28664
+(other causes of executions that stay running or waits that do not resume).
