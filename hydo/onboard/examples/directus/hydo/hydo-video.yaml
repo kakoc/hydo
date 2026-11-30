@@ -1,6 +1,6 @@
 # The guided video of finding 1 (RESULTS.md): hydo.yaml with a full frame of every action and
 # the pages after a power cut (Milestone 399, `hydo guide web-apps`, "A guided video of a
-# finding"):
+# finding"). It also sets CACHE_TTL to 30m (below):
 #
 #   hydo build hydo-video.yaml --out .hydo-video
 #   hydo run --image .hydo-video/explore-ob-directus-video-disk.img "disk=none | run I=1 C=12" --out runs/video
@@ -125,6 +125,10 @@ services:
       DB_PASSWORD: "directus"
       CACHE_ENABLED: "true"
       CACHE_AUTO_PURGE: "true"
+      # the video only: the documentation suggests a long TTL for read-heavy sites ("every hour
+      # or so"); with the default 5m the stale answers of finding 1 expire before the pages
+      # after the power cut open, about 5 minutes after Redis's snapshot
+      CACHE_TTL: "30m"
       CACHE_STORE: "redis"
       REDIS: "redis://cache:6379"
       ADMIN_EMAIL: "admin@example.com"
