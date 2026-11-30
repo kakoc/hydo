@@ -248,7 +248,7 @@ hydo report --video runs/video --captions video-captions.yaml -o directus-stale-
 The run failed with the rule's words for tasks: the list counts 8, and the table has 9. The
 video (46.9 s) shows the save of task 9 at the walk's action 9.4 ("Item Created", "9 Items"),
 the sign-in after the restart, and the list with "8 Items" boxed. Its runs gave
-`1515bc7677977076` VIDEO4. It was drawn on this Mac with its Chrome and ffmpeg from the run folder
+`1515bc7677977076` twice. It was drawn on this Mac with its Chrome and ffmpeg from the run folder
 copied back. The file is not in git.
 
 ## The duplicate searches
@@ -304,3 +304,31 @@ start", "cache clear error", and "purge cache error". No result names the cause.
 - **Redis's snapshot needs time.** Redis writes its first periodic snapshot after 300 s of its
   own uptime. A walk of 5 steps took 210 s of guest time and never reached it, so the walk has 12
   steps (about 290 s of walk, and Redis's snapshot at about 00:05 of the guest's clock).
+
+## Time
+
+| phase | wall time |
+|---|---|
+| Scouting, the choice, and a first reading of the cache's code | 40 minutes |
+| Setup to the first clean run: the seed, the read-only root, the readiness check, the walk's sign-in, and seven image builds of about 8 minutes | 3 hours |
+| Directed runs of finding 1 and its contrasts, with Docker on this Mac beside them | 2 hours |
+| The explorations e1 and e2, one worker each, beside the directed runs | 3 h 30 min of machine time |
+| The video, the duplicate search and the write-up | 1 h 30 min |
+
+A walk of 12 steps takes 6 minutes on hvx, and a run with a power cut 13 minutes, of which the
+recovery boot's start of Directus and its rules take half.
+
+## Summary
+
+**Directus, the fourth web app of the walk (M404, tentative number).** Directus 12.7.0, a data
+platform with its data studio, runs with PostgreSQL and Redis as its data cache in
+`hydo/onboard/examples/directus` (RESULTS.md), as its documentation's Compose file deploys it,
+imported with `hydo compose`. A one-shot job makes the data model and two members through the
+REST API, and the walk saves tasks and projects in the data studio for 12 steps. Rules judge the
+saved items, their revisions, and the data studio's own reads of each list. One new candidate,
+not posted: after Redis starts again from its periodic snapshot (a crash of Redis alone, or a
+power cut), the data studio's lists lack items that Directus acknowledged. Directus purges its
+cache after each write but not at a start or at Redis's reconnect
+(`api/src/services/items.ts`, `api/src/cache.ts`). Without Redis's snapshot the same schedules
+pass. Every acknowledged item and its revision survived 40 blind schedules. Open item 207 has
+what is left.
