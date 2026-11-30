@@ -200,6 +200,7 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
     while let Some(w) = take(&mut args, "--with") {
         with.push(w);
     }
+    let with_given = !with.is_empty();
     let _ = std::fs::create_dir_all(&out);
     // the failing run: a run directory's, or a new one
     let given_dir = args
@@ -419,8 +420,9 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
         .enumerate()
         .filter(|(_, (_, _, d, _))| d.b.verdict.kind != a.run.verdict.kind)
         .max_by_key(|(_, (_, _, d, _))| (reach(d), std::cmp::Reverse(d.hunks)));
-    // `--why` with the runs given: the closest of them, also when it fails too
-    if best.is_none() && why && !given_runs.is_empty() {
+    // `--why` with the runs given: the closest of them, also when it fails too (two forms of
+    // one failure, such as a cut at +64 ms against one at +65 ms)
+    if best.is_none() && why && with_given {
         best = rows
             .iter()
             .enumerate()
@@ -435,8 +437,13 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
             a.run.verdict.kind
         )),
         Some((how, s, d, dir)) => {
+            let which = if d.b.verdict.kind == a.run.verdict.kind {
+                "The closest given run (it fails too)"
+            } else {
+                "The closest neighbour with another verdict"
+            };
             text.push_str(&format!(
-                "\nThe closest neighbour with another verdict: {how}\n  {s}\n  ({})\n\n",
+                "\n{which}: {how}\n  {s}\n  ({})\n\n",
                 dir.display()
             ));
             text.push_str(&diff::render(d));

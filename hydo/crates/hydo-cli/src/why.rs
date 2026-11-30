@@ -141,9 +141,11 @@ fn events(rec: &Recorded) -> Vec<E> {
         .collect()
 }
 
-/// Whether an event is the system's (not hydo's controller's own command, fault or note).
+/// Whether an event is the system's (not hydo's controller's own command, fault or note). The
+/// assertions `fault.*` are the controller's records of its own faults (`fault.paused`).
 fn of_system(e: &E) -> bool {
-    !CONTROLLER.contains(&e.ev.kind.as_str())
+    let own_fault = e.ev.kind == "assertion" && e.ev.text.starts_with("assert fault.");
+    !(CONTROLLER.contains(&e.ev.kind.as_str()) || own_fault)
 }
 
 /// The keys of the commands that only one run sent, and the handles of the processes it alone
@@ -832,7 +834,8 @@ fn thread_text(s: &mut String, t: &StackThread) {
 pub fn render(w: &DiffWhy) -> String {
     let mut s = String::from("Why the runs differ (hydo explain --why)\n");
     s.push_str(
-        "A is the failing run and B the passing one. A stop is a point of the run that hydo can \
+        "A is the failing run and B the run it is compared with, a passing one unless you gave \
+         another. A stop is a point of the run that hydo can \
          replay to (hydo inspect start <run dir> --at <stop>).\n\n",
     );
     match &w.first {
