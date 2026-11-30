@@ -20,8 +20,9 @@ one guest of hvx on the bare-metal machine, and looks for bugs that nobody repor
   and every server's own copy agreed after the heal. Every session with a TTL of 10 s ended, and
   every server took writes after the heal. That held under kills, pauses, partitions, one-way
   loss, one server's power loss, power cuts of the whole guest with a write cache, and clock
-  steps up to a day, in 160 blind schedules. It also held with Raft snapshots every few seconds,
-  so that a follower that was down installed a snapshot.
+  steps forward of up to a day and back of up to 30 days, in 160 blind schedules. It also held
+  with a Raft snapshot every few seconds and a log cut to 16 entries behind it, and with the
+  BoltDB store.
 - **What did hydo lack?** Nothing that stopped the work (section "What hydo lacked").
 
 ## The version
@@ -145,8 +146,8 @@ The cause, in Consul 2.1.0 and on `main`:
 So the check measures how far the wall clock moved since the last write, not how long the server
 was offline. A server that starts with a clock more than a week behind, and is restarted within
 the hour after NTP steps the clock, never starts again, and the file is never rewritten. The
-blind explorations found it with steps of a year (seed 25 with a power loss of c2, seeds 57 and
-103 with a power cut). The smallest step that triggers it is just over `server_rejoin_age_max`,
+blind explorations found it 5 times, each with a step of a year: seed 25 with a power loss of
+c2, seeds 57 and 103 with a power cut, and seeds 147 and 171 with a kill or a power loss. The smallest step that triggers it is just over `server_rejoin_age_max`,
 which is not a step that NTP makes on a running host; it is the step after a boot with a stale
 clock (a lost RTC time, a VM restored from an old snapshot). Related, open: #20722, where a
 server refused after a restart of "a fraction of a second" and the cause was not found.
@@ -214,5 +215,6 @@ writes through every server. One candidate, not posted:
   (`disk=cut | run T=10:605000 C=20`). A step 800 s shorter passes.
 
 Every acknowledged write held under kills, pauses, partitions, one server's power loss, power
-cuts and clock steps up to a day, also with frequent Raft snapshots and with the BoltDB store.
+cuts and clock steps up to a day forward. It held with frequent Raft snapshots, and with the
+BoltDB store.
 Open item 208 has what is left.
