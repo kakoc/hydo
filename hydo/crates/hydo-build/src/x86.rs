@@ -675,6 +675,30 @@ pub fn root_base_bytes(ctx: &Ctx, m: &Value, manifest_path: &str, bdir: &Path) -
     n + (3 << 20)
 }
 
+/// Open item 98 (Milestone 407): a store path of the Linux release that is still in its
+/// `guest/store.tar`, because `hydo setup` has not unpacked it. The message said only `set
+/// HYDO_IPROUTE2`, and five onboardings (Blnk, Gitea, Iggy, Restate, rqlite) unpacked the tar by
+/// hand.
+fn store_hint(ctx: &Ctx, f: Fail) -> Fail {
+    let Release::Linux { root } = &ctx.release else {
+        return f;
+    };
+    let tar = root.join("guest/store.tar");
+    match f {
+        Fail::Exit(m)
+            if m.contains("/nix/store/") && tar.is_file() && !root.join("guest/store").exists() =>
+        {
+            Fail::Exit(format!(
+                "{m}. The release keeps that store path in {}, which `{} setup` unpacks once \
+                 into guest/store: run it, then build again",
+                tar.display(),
+                root.join("bin/hydo").display()
+            ))
+        }
+        f => f,
+    }
+}
+
 /// hydo-build's `build(m, manifest_path, out, bdir, params, oci)`.
 pub fn build(
     ctx: &Ctx,
@@ -702,17 +726,23 @@ pub fn build(
     let mut iproute2 = None;
     let mut modroot = None;
     if want_tc || netns {
-        iproute2 = Some(tool(&ctx.inputs.iproute2, IPROUTE2, |x| {
-            isfile(&format!("{x}/bin/tc"))
-        })?);
+        iproute2 = Some(
+            tool(&ctx.inputs.iproute2, IPROUTE2, |x| {
+                isfile(&format!("{x}/bin/tc"))
+            })
+            .map_err(|f| store_hint(ctx, f))?,
+        );
         modroot = Some(tool(&ctx.inputs.modroot, MODROOT, isdir)?);
     }
     let mut iptables = None;
     let mut fcbin = None;
     if faults.iter().any(|f| f == "freeze") {
-        iptables = Some(tool(&ctx.inputs.iptables, IPTABLES, |x| {
-            isfile(&format!("{x}/bin/xtables-legacy-multi"))
-        })?);
+        iptables = Some(
+            tool(&ctx.inputs.iptables, IPTABLES, |x| {
+                isfile(&format!("{x}/bin/xtables-legacy-multi"))
+            })
+            .map_err(|f| store_hint(ctx, f))?,
+        );
         fcbin = Some(tool(
             &ctx.inputs.fcbin,
             &bdir.join("hydo_fc").to_string_lossy(),
