@@ -157,7 +157,7 @@ browser:
   explore:
     start: http://10.89.0.13:8055/admin/content/tasks/+   # the form of a new task
     within: /admin/content   # the walk stays in the content module: the lists and items of projects and tasks
-    steps: 5
+    steps: 8
     actions: 10
     setup:
       - {open: /admin/login}
@@ -167,10 +167,10 @@ browser:
       - {click: Sign In}
       - {see: Projects}
     # /admin/login of a signed-in browser asks "ana is currently authenticated ... press
-    # continue" and has no fields, so the steps sign out first
+    # continue" and has no fields, so the steps sign out first: /admin/logout ends on the form
+    # (/admin/login?reason=SIGN_OUT)
     sign_in:
       - {open: /admin/logout}
-      - {open: /admin/login}
       - {see: Forgot Password}   # the form, once the app has loaded
       - {fill: Email, with: ana@example.com}
       - {fill: Password, with: hydo-pass-1}
@@ -225,8 +225,9 @@ invariants:
   - id: directus.cache_snapshot
     msg: "(a note, it always holds) when Redis last wrote its snapshot, and how many changes came since"
     cmd: |
-      hydo-oci cache redis-cli info persistence | grep -E '^(rdb_last_save_time|rdb_changes_since_last_save|rdb_last_bgsave_status|loading_loaded_keys)' | tr -d '\r'
+      hydo-oci cache redis-cli -h 10.89.0.12 info persistence | grep -E '^(rdb_last_save_time|rdb_changes_since_last_save|rdb_last_bgsave_status|loading_loaded_keys)' | tr -d '\r'
       ls -l /data/vol/cache-data
       exit 0
 
-faults: [kill, pause, network, oneway, cut, clock, disk]
+# term: a graceful stop, as `docker compose restart` or an upgrade of Redis makes it
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
