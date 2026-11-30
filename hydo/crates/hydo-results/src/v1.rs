@@ -2041,7 +2041,7 @@ pub struct MergedShard {
     /// The part's directory, as the merge was given it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir: Option<String>,
-    /// Why the part could not run (added in Milestone 402): its engine never ran a schedule, so
+    /// Why the part could not run (added in Milestone 405): its engine never ran a schedule, so
     /// every first run ended `ERROR worker` (a boot that ended in `SPIN` before S1). Its runs are
     /// left out of the merged exploration, and its seeds are in `unrun_seeds`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2303,7 +2303,7 @@ pub struct Exploration {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing_seeds: Option<String>,
     /// `hydo explore --merge`: the seeds of the parts that could not run (added in Milestone
-    /// 402; each part's reason is its `shards` entry's `could_not_run`), written `lo-hi,lo-hi`.
+    /// 405; each part's reason is its `shards` entry's `could_not_run`), written `lo-hi,lo-hi`.
     /// They count as not run, not as failures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unrun_seeds: Option<String>,

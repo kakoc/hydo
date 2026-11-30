@@ -709,9 +709,9 @@ const SCENARIOS: &[(&str, &[&str])] = &[
     // no golden: merge_scenario() compares a merged exploration with one exploration
     (MERGE_SCENARIO, &[]),
     // no golden: merged_shrink_scenario() compares the shrinks of a merged exploration with
-    // one exploration's (Milestone 402)
+    // one exploration's (Milestone 405)
     (MERGED_SHRINK_SCENARIO, &[]),
-    // no golden: unrun_part_scenario() merges a part whose engine ran nothing (Milestone 402)
+    // no golden: unrun_part_scenario() merges a part whose engine ran nothing (Milestone 405)
     (UNRUN_PART_SCENARIO, &[]),
     // no golden: repeats_scenario() compares an exploration with the same one in VMs only
     (REPEATS_SCENARIO, &[]),
@@ -1675,7 +1675,7 @@ fn shrink_cmd(dir: &Path, args: &[&std::ffi::OsStr]) -> std::process::Output {
         .expect("run")
 }
 
-/// Milestone 402: one shrink per problem across the parts. The parts explored with `--shard I/N
+/// Milestone 405: one shrink per problem across the parts. The parts explored with `--shard I/N
 /// --shrink-later` shrink nothing, and their merge lists each problem of the merged list once in
 /// its `unshrunk.json`, with one exploration's chain numbers. Shrinking the merged folder, in one
 /// call or problem by problem (each error kind apart) in copies of it whose shrinks are then
@@ -1835,7 +1835,7 @@ fn merged_shrink_scenario() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Milestone 402: a part whose engine never ran a schedule (every first run `ERROR worker`, as a
+/// Milestone 405: a part whose engine never ran a schedule (every first run `ERROR worker`, as a
 /// boot that ended in SPIN before S1) counts as not run. The scripted engine answers every run of
 /// the part with an empty line (`HYDO_FAKE_NO_BOOT`); the merge leaves its runs out of the
 /// failures, names its seeds in `unrun_seeds` and its reason in its `shards` entry.
@@ -2585,7 +2585,7 @@ mod engine {
             writeln!(out, "{}", answer(consoles, "one", &args[2])).unwrap();
             return;
         }
-        // Milestone 402: a boot that never reaches its snapshot, as RocketMQ's on one CPU model
+        // Milestone 405: a boot that never reaches its snapshot, as RocketMQ's on one CPU model
         if std::env::var_os("HYDO_FAKE_NO_BOOT").is_some_and(|v| v == "1") {
             eprintln!("hydo-kvm: SPIN after 12695 stops without progress (before S1)");
             std::process::exit(1);

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Explore an example on GitHub's KVM runners (Milestone 304): start the workflow explore.yml,
-# wait for it, download the merged exploration and print its problems. Since Milestone 402 the
+# wait for it, download the merged exploration and print its problems. Since Milestone 405 the
 # parts shrink nothing, and one runner per problem of the merged list shrinks it once (--shrink
 # merged, the default); --shrink parts makes each part shrink its own failures, and --shrink none
 # leaves every problem "not shrunk yet" (`hydo shrink DIR --problem N` shrinks one later).

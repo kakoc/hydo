@@ -292,7 +292,7 @@ fn check_same(parts: &[Part]) -> Result<(), String> {
     Ok(())
 }
 
-/// Why a part could not run (Milestone 402): it has first runs, and every one ended `ERROR
+/// Why a part could not run (Milestone 405): it has first runs, and every one ended `ERROR
 /// worker`, so its engine never ran a schedule (RocketMQ's parts on one CPU model, whose boot
 /// ended in `SPIN` before S1). The reason names the first such verdict and the engine's last line
 /// that says `SPIN`, when a worker's log has one.
@@ -645,7 +645,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         .collect::<Result<_, _>>()?;
     parts.sort_by_key(|p| (p.lo == 0, p.lo));
     check_same(&parts)?;
-    // Milestone 402: a part whose engine never ran a schedule (every first run ended `ERROR
+    // Milestone 405: a part whose engine never ran a schedule (every first run ended `ERROR
     // worker`, as a boot that ended in SPIN before S1) could not run; its seeds are not failures
     let (parts, unrun): (Vec<Part>, Vec<Part>) =
         parts.into_iter().partition(|p| could_not_run(p).is_none());
@@ -750,7 +750,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
     // each kept shrink: its part, the part's chain number, and the merged number
     let mut kept: Vec<(usize, usize, usize)> = Vec::new();
     // Milestone 387: a chosen failure that its part has not shrunk yet keeps its problem open.
-    // Milestone 402: its entry of the part's `unshrunk.json` goes into the merged one, with the
+    // Milestone 405: its entry of the part's `unshrunk.json` goes into the merged one, with the
     // merged chain number, so that `hydo shrink <merged dir>` shrinks each problem once
     let mut open: Vec<(String, String)> = Vec::new();
     let mut waiting: Vec<Value> = Vec::new();
@@ -881,7 +881,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
                         }
                         err_from.push((x.sig.clone(), pi));
                     }
-                    // Milestone 402: a kind its part left to shrink later waits in the merge
+                    // Milestone 405: a kind its part left to shrink later waits in the merge
                     (None, Some(mut e)) => {
                         e["i"] = Value::from(ewaiting.len() + err_from.len());
                         ewaiting.push(e);
@@ -1244,7 +1244,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
                     | "host.txt" => copy_all(&e.path(), &mine.join(&name)),
                     hydo_results::EVENTS => Ok(()),
                     n if n.starts_with("worker-") => copy_all(&e.path(), &mine.join(&name)),
-                    // Milestone 402: the part's own list; the merged one is written below
+                    // Milestone 405: the part's own list; the merged one is written below
                     crate::run::shrinks::UNSHRUNK => copy_all(&e.path(), &mine.join(&name)),
                     _ => copy_all(&e.path(), &out.join(&name)),
                 };
@@ -1252,7 +1252,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
             }
         }
     }
-    // Milestone 402: the documents and engine logs of the parts that could not run
+    // Milestone 405: the documents and engine logs of the parts that could not run
     for (j, p) in unrun.iter().enumerate() {
         let mine = out.join("parts").join((parts.len() + j + 1).to_string());
         std::fs::create_dir_all(&mine).map_err(|e| format!("{}: {e}", mine.display()))?;
@@ -1274,7 +1274,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
             }
         }
     }
-    // Milestone 402: the shrinks the parts left, once each, with the merged numbers
+    // Milestone 405: the shrinks the parts left, once each, with the merged numbers
     crate::run::shrinks::write_merged(out, waiting, ewaiting)?;
     // Milestone 336: the statistics of the whole range, from the parts' own
     let stats: Vec<hydo_results::StatsDoc> = parts

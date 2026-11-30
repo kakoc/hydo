@@ -290,7 +290,7 @@ fn print_first_report(dir: &Path) {
 /// exploration reported before its shrink (`hydo explore --shrink-later`, or an exploration that
 /// was stopped during its shrinks), with the explorer's shrinker and the exploration's engine
 /// and options. The minimal schedule goes into the same folder's exploration.json, report.md
-/// and events.jsonl. Since Milestone 402 the folder may be a merged exploration: its parts
+/// and events.jsonl. Since Milestone 405 the folder may be a merged exploration: its parts
 /// explored with `--shrink-later` leave each problem of the merged list to shrink once.
 /// `--list` prints the numbers of the problems that wait, and `--fold DIR...` puts the shrinks
 /// made in copies of the folder into it.
@@ -307,7 +307,7 @@ pub fn cmd_shrink(ctx: &Ctx, argv: &[String]) -> i32 {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--problem" => match it.next() {
-                // Milestone 402: one error kind of the services' error lines (`--list`)
+                // Milestone 405: one error kind of the services' error lines (`--list`)
                 Some(v) if v.starts_with("kind-") && v.len() > 5 => {
                     kind = Some(v["kind-".len()..].to_string())
                 }
@@ -377,7 +377,7 @@ pub fn cmd_shrink(ctx: &Ctx, argv: &[String]) -> i32 {
     if list {
         // the problems that wait for their shrink, by their numbers in `hydo report`; the
         // services' error lines are one problem, listed as one `kind-<signature>` per kind, so
-        // that each kind can shrink on a machine of its own (Milestone 402)
+        // that each kind can shrink on a machine of its own (Milestone 405)
         let st = crate::htmlreport::exploration_story(p, &doc, events.as_ref(), &dir);
         for (i, item) in st.items.iter().enumerate() {
             if item.link == "errors" {

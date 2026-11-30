@@ -167,7 +167,7 @@ fn unshrunk(dir: &Path) -> Result<UnshrunkFile, String> {
     }
 }
 
-/// A part's shrinks that have not ended, as JSON, for `hydo explore --merge` (Milestone 402):
+/// A part's shrinks that have not ended, as JSON, for `hydo explore --merge` (Milestone 405):
 /// the failures' (each with its chain number `k` and its seed) and the error kinds' (each with
 /// its place `i` and its signature).
 pub(crate) fn raw_unshrunk(dir: &Path) -> Result<(Vec<Value>, Vec<Value>), String> {
@@ -186,7 +186,7 @@ pub(crate) fn raw_unshrunk(dir: &Path) -> Result<(Vec<Value>, Vec<Value>), Strin
 }
 
 /// Write a merged exploration's `UNSHRUNK` from its parts' entries, renumbered by the merge
-/// (Milestone 402), or remove it when nothing waits.
+/// (Milestone 405), or remove it when nothing waits.
 pub(crate) fn write_merged(
     out: &Path,
     shrinks: Vec<Value>,
@@ -231,7 +231,7 @@ pub fn unshrunk_errors(dir: &Path) -> Result<Vec<String>, String> {
 pub struct ShrinkWhat {
     pub seeds: Vec<i64>,
     pub errors: bool,
-    /// With `errors`: only these error kinds, by signature (Milestone 402: one shrink job per
+    /// With `errors`: only these error kinds, by signature (Milestone 405: one shrink job per
     /// kind); empty: every kind that waits.
     pub kinds: Vec<String>,
 }
@@ -373,7 +373,7 @@ struct Added {
 /// `seeds` are the failures whose shrinks ended, and `kinds` the error kinds whose shrinks did.
 ///
 /// The stream is written in the order one exploration writes it, whatever the order of the
-/// calls (Milestone 402): its first runs and re-runs, the shrinks' runs chain by chain, the
+/// calls (Milestone 405): its first runs and re-runs, the shrinks' runs chain by chain, the
 /// error kinds' runs, the shrinks' records in the order of their first runs, and the end.
 fn write_back(
     dir: &Path,
@@ -522,7 +522,7 @@ fn write_back(
     Ok(())
 }
 
-/// `hydo shrink <explore dir> --fold DIR...` (Milestone 402): put into the exploration in `dir`
+/// `hydo shrink <explore dir> --fold DIR...` (Milestone 405): put into the exploration in `dir`
 /// the shrinks that ran in copies of it, each copy shrunk apart (`hydo shrink <copy> --problem
 /// N` on a machine of its own, the shrink jobs of explore.yml). A copy gives the shrinks of the
 /// problems that wait in `dir`, their runs and their consoles; what it does not give stays

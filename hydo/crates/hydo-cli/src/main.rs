@@ -262,7 +262,7 @@ fn main() {
     }
     // repro and inspect of a recorded run follow the engine it recorded (`hydo repro <dir>`,
     // `hydo inspect <sub> <dir>` and `hydo inspect start <dir>`), unless one was chosen; so does
-    // `hydo shrink <explore dir>`, which runs the exploration's engine (Milestone 402: a KVM
+    // `hydo shrink <explore dir>`, which runs the exploration's engine (Milestone 405: a KVM
     // exploration's shrink on a runner without hvx)
     match argv.get(1).map(String::as_str) {
         Some("repro" | "versions" | "shrink") => {

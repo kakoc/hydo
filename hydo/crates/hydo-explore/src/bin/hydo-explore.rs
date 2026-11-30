@@ -54,7 +54,7 @@ fn shrink(argv: &[String], env: &hydo_explore::Env) -> i32 {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--errors" => errors = true,
-            // Milestone 402: one error kind only (with --errors)
+            // Milestone 405: one error kind only (with --errors)
             "--kind" => match it.next() {
                 Some(k) => kinds.push(k.clone()),
                 None => {
@@ -62,7 +62,7 @@ fn shrink(argv: &[String], env: &hydo_explore::Env) -> i32 {
                     return 2;
                 }
             },
-            // Milestone 402: the shrinks made in copies of the folder, put into it
+            // Milestone 405: the shrinks made in copies of the folder, put into it
             "--fold" => fold = Some(Vec::new()),
             d if fold.is_some() && dir.is_some() => {
                 fold.as_mut().expect("fold").push(PathBuf::from(d))
