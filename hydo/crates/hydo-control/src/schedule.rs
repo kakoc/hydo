@@ -1820,19 +1820,35 @@ fn mount_data(fx: &mut F<'_>, ctx: &Ctx, verdict: &str) -> Step<()> {
 /// supervisor and the main sequence may both start one); a plan without a restart policy has only
 /// the main sequence's starts, which never wait here.
 fn start_svc(fx: &mut F<'_>, ctx: &Ctx, s: &str) -> Step<bool> {
-    start_svc_with(fx, ctx, s, false)
+    start_svc_with(fx, ctx, s, Policy::Off)
 }
 
-/// `start_svc`; `policy`: [`start_all`]'s start, in which the service's restart policy is in
-/// force during its readiness check ([`await_ready_starting`], M204).
-fn start_svc_with(fx: &mut F<'_>, ctx: &Ctx, s: &str, policy: bool) -> Step<bool> {
+/// Whether a start of a service follows its restart policy during its readiness check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Policy {
+    /// No: a process that ends during the check is a failed start (a restart policy's own
+    /// restarts, and the upgrades' starts).
+    Off,
+    /// The policy restarts the process in place, within the check's time limit
+    /// ([`await_ready_starting`]): [`start_all`]'s starts (M204) and, since Milestone 413, the
+    /// heal's restart pass ([`restart_dead`]).
+    InPlace,
+    /// Milestone 413: a restart before a step after a fault (`K=`, `L=`, `G=`). A process that
+    /// ends during the check and that the policy restarts is left to the service's supervisor
+    /// ([`after_fault`]), so the steps go on, as other containers do while Docker restarts one.
+    AfterFault,
+}
+
+/// `start_svc` with the restart policy in force as `policy` says.
+fn start_svc_with(fx: &mut F<'_>, ctx: &Ctx, s: &str, policy: Policy) -> Step<bool> {
     fx.until(|h, _| !h.starting.contains(s))?;
     fx.effect(|h, _| {
         h.starting.insert(s.to_string());
         Memo::Unit
     });
     let up = match launch_svc(fx, ctx, s)? {
-        Some(e) if policy => await_ready_starting(fx, ctx, s, e)?,
+        Some(e) if policy == Policy::InPlace => await_ready_starting(fx, ctx, s, e)?,
+        Some(e) if policy == Policy::AfterFault => after_fault(fx, ctx, s, e)?,
         Some(e) => await_ready(fx, ctx, s, e)?,
         None => false,
     };
@@ -2057,30 +2073,8 @@ fn await_ready_starting(fx: &mut F<'_>, ctx: &Ctx, s: &str, e: Vec<String>) -> S
             return Ok(r == Probed::Up);
         }
         used += tries.max(1) * 1000;
-        // the exit status of the process that ended (127: its start was refused)
-        fx.until(|h, f| {
-            h.services.get(s).is_some_and(|v| {
-                f.exits.contains_key(&v.spawn) || matches!(f.replies.get(&v.spawn), Some(Err(_)))
-            })
-        })?;
-        let status = match fx.effect(|h, f| {
-            let id = h.services[s].spawn;
-            Memo::Text(
-                f.exits
-                    .get(&id)
-                    .map(|x| x.status)
-                    .unwrap_or(127)
-                    .to_string(),
-            )
-        }) {
-            Memo::Text(t) => t.parse::<u32>().unwrap_or(127),
-            m => unreachable!("memo out of step: {m:?}"),
-        };
-        let again = match pol {
-            hydo_manifest::Restart::No => false,
-            hydo_manifest::Restart::Always | hydo_manifest::Restart::UnlessStopped => true,
-            hydo_manifest::Restart::OnFailure { max } => status != 0 && (max == 0 || count < max),
-        };
+        let status = exit_status(fx, s)?;
+        let again = policy_restarts(pol, status, count);
         if !again {
             log(
                 fx,
@@ -2119,6 +2113,84 @@ fn await_ready_starting(fx: &mut F<'_>, ctx: &Ctx, s: &str, e: Vec<String>) -> S
             None => return Ok(false),
         }
     }
+}
+
+/// The exit status of the service's current process, once it has ended (127: its start was
+/// refused, the shell's "not found").
+fn exit_status(fx: &mut F<'_>, s: &str) -> Step<u32> {
+    fx.until(|h, f| {
+        h.services.get(s).is_some_and(|v| {
+            f.exits.contains_key(&v.spawn) || matches!(f.replies.get(&v.spawn), Some(Err(_)))
+        })
+    })?;
+    Ok(
+        match fx.effect(|h, f| {
+            let id = h.services[s].spawn;
+            Memo::Text(
+                f.exits
+                    .get(&id)
+                    .map(|x| x.status)
+                    .unwrap_or(127)
+                    .to_string(),
+            )
+        }) {
+            Memo::Text(t) => t.parse::<u32>().unwrap_or(127),
+            m => unreachable!("memo out of step: {m:?}"),
+        },
+    )
+}
+
+/// Docker's decision (moby `restartmanager`): whether `pol` starts a process again that ended
+/// with `status`, after `count` restarts.
+fn policy_restarts(pol: hydo_manifest::Restart, status: u32, count: u64) -> bool {
+    match pol {
+        hydo_manifest::Restart::No => false,
+        hydo_manifest::Restart::Always | hydo_manifest::Restart::UnlessStopped => true,
+        hydo_manifest::Restart::OnFailure { max } => status != 0 && (max == 0 || count < max),
+    }
+}
+
+/// Milestone 413: the readiness check of a restart before a step after a fault (`K=`, `L=`,
+/// `G=`; [`Policy::AfterFault`]). The n8n onboarding: a power loss of n8n while PostgreSQL was
+/// killed, n8n started again before PostgreSQL's restart, found no database and exited, and the
+/// run ended `ERROR n8n restart failed`; under Docker, `restart: always` starts n8n again until
+/// the database answers. Now a process that ends during this check and that its policy restarts
+/// (Docker's decision, [`policy_restarts`]) is left to the service's supervisor
+/// (`schedule/restart.rs`), which starts it again after Docker's delays while the steps go on,
+/// and the restart counts as made. The fault's later restarts (PostgreSQL's) are then reached. A
+/// service without a policy, a check that ends otherwise, or a policy that does not restart the
+/// process, ends as before (a failed restart). Without a running supervisor (none in a reboot's
+/// boot, or after a power cut) the policy restarts it in place, as at the boot.
+fn after_fault(fx: &mut F<'_>, ctx: &Ctx, s: &str, e: Vec<String>) -> Step<bool> {
+    let sv = ctx.plan.service(s).expect("a service of the plan");
+    let pol = sv.restart;
+    if !pol.restarts() {
+        return await_ready(fx, ctx, s, e);
+    }
+    if !restart::watching(fx) {
+        return await_ready_starting(fx, ctx, s, e);
+    }
+    let deadline = (sv.timeout.max(0) as u64) * 1000;
+    let r = probe_ready(fx, ctx, s, e, deadline)?.0;
+    if r != Probed::Died {
+        return Ok(r == Probed::Up);
+    }
+    let status = exit_status(fx, s)?;
+    let name = pol.name();
+    if !policy_restarts(pol, status, 0) {
+        log(
+            fx,
+            format!(
+                "{s} exited (status {status}) while it restarted; not restarted (restart: {name})"
+            ),
+        );
+        return Ok(false);
+    }
+    log(
+        fx,
+        format!("{s} exited (status {status}) while it restarted; its restart policy starts it again (restart: {name})"),
+    );
+    Ok(true)
 }
 
 /// One readiness check of a started service within `deadline_ms`: how it ended, and its tries.
@@ -2223,7 +2295,7 @@ fn start_all(fx: &mut F<'_>, ctx: &Ctx, verdict: &str, recovery: bool) -> Step<(
                     )
                 }
             }
-        } else if !start_svc_with(fx, ctx, &s.name, true)? {
+        } else if !start_svc_with(fx, ctx, &s.name, Policy::InPlace)? {
             return reboot::instead_of_failed_start(fx, ctx, format!("{verdict} ({})", s.name));
         }
     }
@@ -2276,7 +2348,8 @@ fn restart_dead(fx: &mut F<'_>, ctx: &Ctx, verdict: &str, may_fail: bool) -> Ste
                     continue;
                 }
                 log(fx, format!("{} is down; restarting it", s.name));
-                start_svc(fx, ctx, &s.name)?
+                // Milestone 413: with the restart policy in force, as at the boot
+                start_svc_with(fx, ctx, &s.name, Policy::InPlace)?
             }
         };
         if !up {
@@ -3520,7 +3593,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                     ups.remove(i).1
                 } else {
                     log(fx, format!("restarting {ksvc} before step {p}"));
-                    start_svc(fx, ctx, &ksvc)?
+                    start_svc_with(fx, ctx, &ksvc, Policy::AfterFault)?
                 };
                 if !up {
                     // M136: a K= restart that falls after the workload's last step is a restart
@@ -3614,7 +3687,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             log(fx, format!("restarting {svc} before step {p}"));
             // K= on the same service would wait for this process to end before its restart
             kdown.retain(|k| k != svc);
-            if !start_svc(fx, ctx, svc)? {
+            if !start_svc_with(fx, ctx, svc, Policy::AfterFault)? {
                 let after_faults =
                     p == steps && ctx.plan.service(svc).is_some_and(|s| s.restart_may_fail);
                 if !after_faults {

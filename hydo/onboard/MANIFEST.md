@@ -389,8 +389,8 @@ skopeo copy docker://docker.io/library/redis@sha256:<digest> oci:redis-oci:redis
 ```
 
 (gzip-compressed tars and OCI layouts holding a multi-platform index work too; the build picks
-the `linux/<arch>` manifest. zstd layers are not supported by hydo-build: re-export
-with `skopeo copy --dest-compress-format gzip`.) Pin by digest: `skopeo copy ...@sha256:...`,
+the `linux/<arch>` manifest. Layers may be plain, gzip-compressed or, since Milestone 413,
+zstd-compressed.) Pin by digest: `skopeo copy ...@sha256:...`,
 and/or `image_ref: sha256:<manifest digest>` (OCI layout) or `sha256:<image id>` (docker save).
 Every blob is checked against its digest and every layer against the config's `diff_ids`.
 `examples/redis-oci/fetch-image.sh` is a complete example.
@@ -538,6 +538,13 @@ keeps the behaviour hydo always had.
 - **hydo's own faults keep their meaning.** A service killed by `K=` comes back before step
   `at+down`, one killed by `X=` at the heal, whatever its policy; pauses, freezes and the power
   cut's SIGSTOP end no process. The heal's restart passes still start every service that is down.
+- **Restarts after a fault (Milestone 413).** The policy is also in force while hydo starts a
+  service again after a fault. In the heal's restart pass, a process that ends during its
+  `ready:` check is started again within the check's `ready_timeout`, as at the boot. Before a
+  step, after `K=`, `L=` or `G=`, such a process is left to the policy: hydo starts it again
+  after Docker's delays (see "Delay") while the steps go on. So n8n, restarted while PostgreSQL
+  is still down, exits and comes back once PostgreSQL's own restart is made. Without a policy,
+  such a restart fails as before: `HYDO-ORACLE: ERROR <service> restart failed`.
 - **The host controller follows it** (every image since M136; the shell-init images before it
   did not). `hydo compose` writes the Compose file's `restart:` (or `deploy.restart_policy`)
   here.
@@ -3459,7 +3466,7 @@ image keeps working after hydo is upgraded").
   the image services' trees, hydo's own files, and the compressed root, which the kernel holds
   while it unpacks the root into a tmpfs of half the RAM left (Milestone 338). `hydo build`
   also measures the staged root itself. No xattrs/capabilities or devices from layers (FIFOs
-  since Milestone 316); no zstd layers.
+  since Milestone 316).
 - An image's hard links stay links in the root from the fingerprint epoch 5 (Milestone 338).
   Before, each path of an arm64 root was a whole copy: the 400 applets of the busybox image
   took 446 MiB of guest RAM, and 14 MiB with the links.

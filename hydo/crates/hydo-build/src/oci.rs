@@ -604,13 +604,20 @@ impl Image {
 
     /// About how many bytes the image's layers hold unpacked, read without unpacking them: a
     /// plain layer's size, and a gzip layer's own record of its size (the last 4 bytes of a gzip
-    /// stream, modulo 4 GiB; Milestone 324). A zstd layer counts its compressed size. A file
+    /// stream, modulo 4 GiB; Milestone 324). A zstd layer is decoded and counted (Milestone 413;
+    /// before, it counted its compressed size). A file
     /// that a later layer replaces or deletes counts in each layer, so the estimate errs high.
     pub fn unpacked_bytes(&self) -> R<u64> {
         let mut total = 0u64;
         for (name, _) in &self.layers {
             let (size, head, tail) = self.src.ends(&self.path, name)?;
-            let n = if head.len() >= 2 && head[..2] == [0x1f, 0x8b] && tail.len() == 4 {
+            let n = if head == ZSTD_MAGIC {
+                // Milestone 413: a zstd frame seldom records its size, so the layer is decoded
+                let r = self.src.open(&self.path, name)?;
+                let mut z = Zstd::new(std::io::BufReader::with_capacity(1 << 20, r));
+                std::io::copy(&mut z, &mut std::io::sink())
+                    .map_err(|e| format!("{}: layer {name}: {e}", self.path))?
+            } else if head.len() >= 2 && head[..2] == [0x1f, 0x8b] && tail.len() == 4 {
                 let mut n = u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]) as u64;
                 // a layer of more than 4 GiB unpacked: its record wrapped around
                 while n < size {
@@ -681,8 +688,8 @@ impl Image {
             let cat = std::io::Cursor::new(head.clone()).chain(raw);
             let r: Box<dyn Read> = if head.len() >= 2 && head[..2] == [0x1f, 0x8b] {
                 Box::new(flate2::read::MultiGzDecoder::new(cat))
-            } else if head == [0x28, 0xb5, 0x2f, 0xfd] {
-                return Err(format!("{}: layer {name} is zstd-compressed", self.path));
+            } else if head == ZSTD_MAGIC {
+                Box::new(Zstd::new(std::io::BufReader::with_capacity(1 << 20, cat)))
             } else {
                 Box::new(cat)
             };
@@ -738,6 +745,83 @@ impl Image {
     }
 }
 
+/// The first 4 bytes of a zstd frame.
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+
+/// Milestone 413: a zstd-compressed layer, uncompressed, as one reader: every frame in turn, and
+/// skippable frames skipped (one stream may hold several frames, and zstd:chunked layers end in
+/// skippable ones). The decoder is ruzstd's, pure Rust, so the static Linux release needs no C
+/// library. It does not check the frames' own checksums; the layer's diff_id is checked instead.
+/// n8nio/n8n:2.49.9 has five zstd layers, and hydo-build 0.9.0 refused them.
+struct Zstd<Rd: std::io::BufRead> {
+    src: Rd,
+    dec: ruzstd::FrameDecoder,
+    /// a frame is being decoded
+    live: bool,
+}
+
+impl<Rd: std::io::BufRead> Zstd<Rd> {
+    fn new(src: Rd) -> Zstd<Rd> {
+        Zstd {
+            src,
+            dec: ruzstd::FrameDecoder::new(),
+            live: false,
+        }
+    }
+}
+
+fn zstd_err(e: impl std::fmt::Display) -> std::io::Error {
+    std::io::Error::other(format!("zstd: {e}"))
+}
+
+impl<Rd: std::io::BufRead> Read for Zstd<Rd> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if !self.live {
+                // the next frame, or the end of the stream
+                if self.src.fill_buf()?.is_empty() {
+                    return Ok(0);
+                }
+                match self.dec.reset(&mut self.src) {
+                    Ok(()) => self.live = true,
+                    Err(ruzstd::frame_decoder::FrameDecoderError::ReadFrameHeaderError(
+                        ruzstd::frame::ReadFrameHeaderError::SkipFrame { length, .. },
+                    )) => {
+                        let n = std::io::copy(
+                            &mut (&mut self.src).take(u64::from(length)),
+                            &mut std::io::sink(),
+                        )?;
+                        if n != u64::from(length) {
+                            return Err(zstd_err("a skippable frame ends early"));
+                        }
+                    }
+                    Err(e) => return Err(zstd_err(e)),
+                }
+                continue;
+            }
+            while self.dec.can_collect() < buf.len() && !self.dec.is_finished() {
+                let more = buf.len() - self.dec.can_collect();
+                self.dec
+                    .decode_blocks(
+                        &mut self.src,
+                        ruzstd::BlockDecodingStrategy::UptoBytes(more),
+                    )
+                    .map_err(zstd_err)?;
+            }
+            let n = self.dec.read(buf)?;
+            if n > 0 {
+                return Ok(n);
+            }
+            if self.dec.is_finished() {
+                self.live = false;
+            }
+        }
+    }
+}
+
 /// A reader that hashes what passes through it.
 struct HashReader<Rd: Read> {
     inner: Rd,
@@ -770,12 +854,6 @@ fn layer_to_file(
         .take(4)
         .read_to_end(&mut head)
         .map_err(|e| e.to_string())?;
-    if head == [0x28, 0xb5, 0x2f, 0xfd] {
-        return Err(format!(
-            "{}: layer {name} is zstd-compressed; this build cannot decompress zstd. Re-export it gzip-compressed (skopeo copy --dest-compress-format gzip ...)",
-            img.path
-        ));
-    }
     let uh = {
         let mut fo = File::create(out).map_err(|e| e.to_string())?;
         let mut uh = Sha256::new();
@@ -795,6 +873,11 @@ fn layer_to_file(
         let cat = std::io::Cursor::new(head.clone()).chain(&mut hr);
         if head.len() >= 2 && head[..2] == [0x1f, 0x8b] {
             let mut d = flate2::read::MultiGzDecoder::new(cat);
+            copy(&mut d)?;
+        } else if head == ZSTD_MAGIC {
+            // Milestone 413: the buffer holds only bytes that the hash has seen; the rest of
+            // the blob is hashed below
+            let mut d = Zstd::new(std::io::BufReader::with_capacity(1 << 20, cat));
             copy(&mut d)?;
         } else {
             let mut c = cat;

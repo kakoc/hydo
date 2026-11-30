@@ -413,3 +413,67 @@ fn a_kill_now_reactions_kill_keeps_the_schedules_meaning() {
         "{ns:#?}"
     );
 }
+
+/// Milestone 413: a restart after a fault follows the policy while the service starts. The n8n
+/// onboarding: n8n, restarted after its power loss while PostgreSQL was down, exited, and the run
+/// ended `ERROR n8n restart failed`. Here the worker's K= restart (its second process) exits at
+/// once with status 1: the policy's supervisor starts it again after Docker's first delay, and
+/// the run goes on. Without a policy, and with a policy that does not restart that exit, the
+/// restart fails as before.
+#[test]
+fn a_restart_after_a_fault_follows_the_policy_while_it_starts() {
+    let sched = "disk=none | run K=worker@1+2";
+    let c = run(&plan(Some("always"), "2/+0/1"), sched);
+    let r = &c.run.run;
+    let sp = worker_spawns(&r.items);
+    let who: Vec<&str> = sp.iter().map(|(_, w)| w.as_str()).collect();
+    assert_eq!(who, ["main", "restart:worker"], "{sp:?}");
+    let ns = notes(&r.items);
+    for want in [
+        "hydo-ob: restarting worker before step 3",
+        "hydo-ob: worker exited (status 1) while it restarted; its restart policy starts it again (restart: always)",
+        "hydo-ob: worker exited (status 1); restarting it in 100 ms (restart: always)",
+        "hydo-ob: restarting worker (restart: always, restart 1)",
+    ] {
+        assert!(ns.iter().any(|n| n == want), "{want}: {ns:#?}");
+    }
+    assert!(verdict(r).starts_with("HYDO-ORACLE: OK"), "{}", verdict(r));
+    // without a policy: the restart fails, as before
+    let c = run(&plan(None, "2/+0/1"), sched);
+    assert_eq!(
+        verdict(&c.run.run),
+        "HYDO-ORACLE: ERROR worker restart failed"
+    );
+    // on-failure does not restart an exit with status 0
+    let c = run(&plan(Some("on-failure"), "2/+0/0"), sched);
+    let r = &c.run.run;
+    assert_eq!(verdict(r), "HYDO-ORACLE: ERROR worker restart failed");
+    assert!(notes(&r.items).contains(
+        &"hydo-ob: worker exited (status 0) while it restarted; not restarted (restart: on-failure)"
+            .to_string()
+    ));
+}
+
+/// Milestone 413: the heal's restart pass follows the policy while the service starts, as the
+/// boot does. The worker exits with status 0 during the workload (on-failure leaves it down), the
+/// heal starts it again, that process exits at once with status 1, and the policy restarts it in
+/// place.
+#[test]
+fn the_heals_restart_follows_the_policy_while_it_starts() {
+    let c = run(
+        &plan(Some("on-failure"), "1/wl+20/0,2/+0/1"),
+        "disk=none | run",
+    );
+    let r = &c.run.run;
+    let who: Vec<String> = worker_spawns(&r.items).into_iter().map(|x| x.1).collect();
+    assert_eq!(who, ["main", "main"]);
+    let ns = notes(&r.items);
+    for want in [
+        "hydo-ob: worker is down; restarting it",
+        "hydo-ob: worker exited (status 1) while it started; restarting it in 100 ms (restart: on-failure)",
+        "hydo-ob: restarting worker (restart: on-failure, restart 1 while it started)",
+    ] {
+        assert!(ns.iter().any(|n| n == want), "{want}: {ns:#?}");
+    }
+    assert!(verdict(r).starts_with("HYDO-ORACLE: OK"), "{}", verdict(r));
+}

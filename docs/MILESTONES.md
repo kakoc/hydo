@@ -1485,3 +1485,8 @@ build machine, before 2026-10-13.
   server. n8n: a restart of PostgreSQL of about a second leaves acknowledged webhook executions
   `running` for good, because n8n tries their save twice and drops the run. Nothing recorded
   moved
+- M413 (tentative number): two gaps of the n8n onboarding. `hydo build` reads zstd-compressed
+  layers with a pure-Rust decoder, and an image with zstd layers gives the same disk as the same
+  image made plain. A service's `restart:` policy is in force while hydo starts it again after a
+  fault, so n8n comes back after PostgreSQL's restart. No recorded value of
+  `hydo/onboard/recorded.json` moved

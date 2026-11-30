@@ -13,7 +13,12 @@
 //!   the recovery boot), the policy acts inside each service's readiness check instead
 //!   (`await_ready_starting`, Milestone 204): a process that ends during its check is restarted
 //!   as below, within the check's time limit, so a service that crashes because a dependency is
-//!   not ready yet comes up as under Docker.
+//!   not ready yet comes up as under Docker. Since Milestone 413 the heal's restart pass does the
+//!   same, and a restart before a step after a fault (`K=`, `L=`, `G=`) whose process ends during
+//!   its check, and that the policy restarts, is this supervisor's: it starts the service again
+//!   after the delays below while the steps go on (the n8n onboarding: n8n restarted while
+//!   PostgreSQL was down, exited, and the run ended `ERROR n8n restart failed`). A supervisor
+//!   does not react while a start of its service is in progress.
 //! - **What it reacts to.** The exit of the service's current process that hydo did not cause:
 //!   a process that hydo's own faults killed (`K=`, `X=`) keeps the schedule's meaning (`K=`
 //!   restarts it before step at+down, the heal restarts the rest), whatever the policy. Pauses,
@@ -43,6 +48,8 @@ use hydo_manifest::Restart;
 #[derive(Clone, Debug, Default)]
 pub(super) struct State {
     threads: Vec<usize>,
+    /// the supervisors were stopped (a power cut, a reboot)
+    stopped: bool,
 }
 
 pub(super) fn label(svc: &str) -> String {
@@ -72,6 +79,7 @@ pub(super) fn start(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
 /// Stop every supervisor (a power cut).
 pub(super) fn stop(fx: &mut F<'_>) {
     let ts = fx.effect_text(|h, _| {
+        h.restart.stopped = true;
         h.restart
             .threads
             .iter()
@@ -82,6 +90,11 @@ pub(super) fn stop(fx: &mut F<'_>) {
     for t in ts.split(',').filter(|t| !t.is_empty()) {
         fx.cancel(t.parse().expect("a thread number"));
     }
+}
+
+/// Milestone 413: whether the supervisors watch the services (started and not stopped).
+pub(super) fn watching(fx: &mut F<'_>) -> bool {
+    fx.effect_bool(|h, _| !h.restart.threads.is_empty() && !h.restart.stopped)
 }
 
 /// The guest's CLOCK_MONOTONIC in ms (None when the agent did not answer).
@@ -107,14 +120,17 @@ pub(super) fn watch(fx: &mut F<'_>, ctx: &Ctx, svc: &str) -> Step<()> {
         // (or its start was refused, which counts as exit status 127, the shell's "not found");
         // a kill-now relay's kill (Milestone 305) says so on the console before the agent can
         // report the exit, so that exit is hydo's too
+        // (Milestone 413: and no start of the service is in progress: a start that follows the
+        // policy restarts its own process, and a start that fails is its caller's to report)
         fx.until(|h, f| {
-            h.services.get(svc).is_some_and(|s| {
-                Some(s.spawn) != handled
-                    && !s.killed
-                    && super::react::kills_of(f, svc) == s.kn
-                    && (f.exits.contains_key(&s.spawn)
-                        || matches!(f.replies.get(&s.spawn), Some(Err(_))))
-            })
+            !h.starting.contains(svc)
+                && h.services.get(svc).is_some_and(|s| {
+                    Some(s.spawn) != handled
+                        && !s.killed
+                        && super::react::kills_of(f, svc) == s.kn
+                        && (f.exits.contains_key(&s.spawn)
+                            || matches!(f.replies.get(&s.spawn), Some(Err(_))))
+                })
         })?;
         let (spawn, status) = match fx.effect(|h, f| {
             let id = h.services[svc].spawn;

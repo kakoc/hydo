@@ -23,7 +23,8 @@ Check each item and report what you found.
   whose readiness needs its peers, `hydo guide services`); killed services are restarted; the
   recovery boot after a power cut is automatic. A service that crashes by itself is started again
   only at the heal, unless it has a `restart:` policy such as `always` or `on-failure`. The policy
-  is in force from the service's start (MANIFEST.md, section `Restart policies`). A service that
+  is in force from the service's start, also when hydo starts it again after a fault
+  (MANIFEST.md, section `Restart policies`). A service that
   does not come back at the heal ends the run in ERROR,
   unless it has `restart_may_fail: true` (MANIFEST.md "A restart after the faults that may fail").
 - Faults (kill, pause, the freeze of a power cut) reach a service's whole process tree.

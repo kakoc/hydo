@@ -224,3 +224,172 @@ fn oci_staging_matches_hydo_oci() {
     );
     assert_eq!(compared, 10);
 }
+
+/// `data` as a zstd stream that a zstd encoder could write, built by hand (the workspace has no
+/// encoder): two frames with a skippable frame between them, raw blocks of at most 64 KiB, the
+/// second frame with a content checksum (4 bytes the decoder reads and does not check), and the
+/// trailing zeros of a tar archive as one RLE block.
+fn zstd_by_hand(data: &[u8]) -> Vec<u8> {
+    let zeros = data.iter().rev().take_while(|b| **b == 0).count().min(1024);
+    let body = &data[..data.len() - zeros];
+    let (one, two) = body.split_at(body.len() / 2);
+    let mut out = Vec::new();
+    // a frame header: the magic, a descriptor (bit 2: a checksum follows), a window of 128 KiB
+    let header = |out: &mut Vec<u8>, checksum: bool| {
+        out.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd]);
+        out.push(if checksum { 0x04 } else { 0x00 });
+        out.push(0x38);
+    };
+    // a block header: bit 0 the last block, bits 1-2 the type (0 raw, 1 RLE), the rest the size
+    let block = |out: &mut Vec<u8>, last: bool, kind: u32, size: usize| {
+        let h = u32::from(last) | (kind << 1) | ((size as u32) << 3);
+        out.extend_from_slice(&h.to_le_bytes()[..3]);
+    };
+    let raw = |out: &mut Vec<u8>, part: &[u8], last_if_done: bool| {
+        let chunks: Vec<&[u8]> = part.chunks(64 << 10).collect();
+        for (i, c) in chunks.iter().enumerate() {
+            block(out, last_if_done && i + 1 == chunks.len(), 0, c.len());
+            out.extend_from_slice(c);
+        }
+        if chunks.is_empty() && last_if_done {
+            block(out, true, 0, 0);
+        }
+    };
+    header(&mut out, false);
+    raw(&mut out, one, true);
+    // a skippable frame (zstd:chunked layers end in such frames)
+    out.extend_from_slice(&0x184D_2A50u32.to_le_bytes());
+    out.extend_from_slice(&5u32.to_le_bytes());
+    out.extend_from_slice(b"hydo!");
+    header(&mut out, true);
+    raw(&mut out, two, zeros == 0);
+    if zeros > 0 {
+        block(&mut out, true, 1, zeros);
+        out.push(0);
+    }
+    out.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
+    out
+}
+
+/// Milestone 413: zstd-compressed layers. The golden `docker save` archives with every layer
+/// replaced by its zstd stream (several frames, a skippable frame, raw and RLE blocks, a
+/// checksum) stage the same tree, the same owners and modes, the same service data and the same
+/// printed lines as the plain archives, and the size estimates of `--check` read the same sizes.
+/// hydo-build 0.9.0 refused such layers ("this build cannot decompress zstd").
+#[test]
+fn zstd_layers_stage_as_the_plain_ones() {
+    // SAFETY: umask only sets the process's file creation mask.
+    unsafe {
+        libc::umask(0o022);
+    }
+    let tmp = TmpDir::fresh(
+        std::env::temp_dir().join(format!("hydo-build-oci-zstd-{}", std::process::id())),
+    );
+    let busybox = golden_dir().join("busybox");
+    let st = Command::new("tar")
+        .arg("-C")
+        .arg(&tmp)
+        .arg("-xzf")
+        .arg(golden_dir().join("images.tar.gz"))
+        .status()
+        .expect("tar");
+    assert!(st.success());
+    for arch in ["amd64", "arm64"] {
+        let d = tmp.join(format!("z-{arch}"));
+        std::fs::create_dir_all(&d).unwrap();
+        let st = Command::new("tar")
+            .arg("-C")
+            .arg(&d)
+            .arg("-xf")
+            .arg(tmp.join(format!("demo-{arch}.docker.tar")))
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let mut members = vec!["manifest.json".to_string()];
+        for e in std::fs::read_dir(&d).unwrap().filter_map(Result::ok) {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.ends_with(".json") && n != "manifest.json" {
+                members.push(n);
+            }
+        }
+        for layer in ["layer0/layer.tar", "layer1/layer.tar"] {
+            let p = d.join(layer);
+            let plain = std::fs::read(&p).unwrap();
+            let z = zstd_by_hand(&plain);
+            assert_eq!(z[..4], [0x28, 0xb5, 0x2f, 0xfd]);
+            std::fs::write(&p, z).unwrap();
+            members.push(layer.to_string());
+        }
+        let st = Command::new("tar")
+            .env("COPYFILE_DISABLE", "1")
+            .arg("-C")
+            .arg(&d)
+            .arg("-cf")
+            .arg(tmp.join(format!("demozstd-{arch}.docker.tar")))
+            .args(&members)
+            .status()
+            .unwrap();
+        assert!(st.success());
+    }
+    let m = std::fs::read_to_string(tmp.join("docker.json")).unwrap();
+    assert!(m.contains("demo-amd64.docker.tar"));
+    std::fs::write(tmp.join("dockerzstd.json"), m.replace("demo-", "demozstd-")).unwrap();
+    for arch in ["x86_64", "arm64"] {
+        let plain = norm(
+            &rust_case(
+                &tmp.join("docker.json"),
+                arch,
+                &tmp.join(format!("rs-plain-{arch}")),
+                &busybox,
+            ),
+            &tmp,
+        );
+        assert!(plain.get("error").is_none(), "{plain}");
+        let zstd = rust_case(
+            &tmp.join("dockerzstd.json"),
+            arch,
+            &tmp.join(format!("rs-zstd-{arch}")),
+            &busybox,
+        );
+        let zstd: Value =
+            serde_json::from_str(&norm(&zstd, &tmp).to_string().replace("demozstd-", "demo-"))
+                .unwrap();
+        for k in ["error", "meta", "services", "out", "err"] {
+            assert_eq!(plain.get(k), zstd.get(k), "{arch}: {k}");
+        }
+        // the staged trees: the same but for image.json, which names the archive it came from
+        let (pr, zr) = (
+            tmp.join(format!("rs-plain-{arch}")),
+            tmp.join(format!("rs-zstd-{arch}")),
+        );
+        let info = "etc/hydo/oci/a/image.json";
+        let (mut pt, mut zt) = (tree(&pr), tree(&zr));
+        assert!(pt.remove(info).is_some() && zt.remove(info).is_some());
+        assert!(pt == zt, "{arch}: the staged trees differ");
+        assert_eq!(
+            std::fs::read_to_string(pr.join(info)).unwrap(),
+            std::fs::read_to_string(zr.join(info))
+                .unwrap()
+                .replace("demozstd-", "demo-"),
+            "{arch}: image.json"
+        );
+        let a = if arch == "x86_64" { "amd64" } else { "arm64" };
+        let img = |f: &str| {
+            hydo_build::oci::Image::new(
+                &tmp.join(format!("{f}-{a}.docker.tar")).to_string_lossy(),
+                Some("demo:1.0"),
+                arch,
+            )
+            .unwrap()
+        };
+        let (p, z) = (img("demo"), img("demozstd"));
+        assert_eq!(p.unpacked_bytes().unwrap(), z.unpacked_bytes().unwrap());
+        assert_eq!(p.tree_bytes().unwrap(), z.tree_bytes().unwrap());
+    }
+    let _ = Command::new("chmod")
+        .arg("-R")
+        .arg("u+w")
+        .arg(&tmp)
+        .status();
+    let _ = std::fs::remove_dir_all(&tmp);
+}
