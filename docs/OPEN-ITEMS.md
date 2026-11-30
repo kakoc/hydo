@@ -2271,8 +2271,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       141) after 2 minutes, as in open item 200. The machine had about 13 GB free beside other
       sessions. One worker ran it.
 205. Onboarding without a hand-written client (M402, tentative number). What is left:
-    - Only hvx ran it. The Mac engine and KVM did not, and no release ships `hydo-drive` yet; the
-      next release's re-pin adds it to both releases' `guest/`.
+    - Only hvx ran it. The Mac engine and KVM did not. Both releases ship `guest/hydo-drive` since
+      0.10.0.
     - Drivers for HTTP and the Redis protocol only. NATS, AMQP, NSQ, Kafka, S3, and etcd
       have none, and the plan does not use `hydo sql-gen` for a SQL database.
     - The client writes plain items. It has no administration commands but `SAVE` (no

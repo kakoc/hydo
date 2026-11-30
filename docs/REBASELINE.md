@@ -4269,3 +4269,35 @@ files of the release commit `77ed1b96` gave every value of the list with `hydo-b
 43 images and 141 schedules (9,105 s), and KVM's 6 images and 19 schedules on three AMD hosts of
 run 46244248701 (the three Intel hosts gave the same verdicts with Intel's own fingerprints).
 Every image built twice with the same bytes, and every run gave one value twice from fresh boots.
+
+## 37. hydo 0.10.0 (2026-11-30)
+
+Made with `hydo-bench rebaseline --write --thorough --changed-only` on the bare-metal machine and
+on a Mac, with the quick 0.10.0 candidates as `--release` (docs/HISTORY.md "The 0.10.0 release"),
+as in section 36. The values are in `hydo/onboard/recorded.json`, and this section records only
+the decisions.
+
+**The fingerprint epoch stays 7.** Milestones 399 to 405 moved no recorded value
+(docs/OPEN-ITEMS.md open item 105 had no line). The version moves the same programs as at 0.6.0
+to 0.9.0: `guest/hydo-world`, `guest/hydo-world-tls` and `guest/hydo-grpc` have new pins
+(docs/BUILD-PINS.md), and the SDK versions are in rust-kv's program, node-kv's `package.json` and
+python-kv's `__init__.py`. Both releases ship `guest/hydo-drive` since 0.10.0 (open item 205). No
+image of the list calls it, so it moves no value.
+
+**What moved.** hvx (the bare-metal machine, the Linux candidate `bf76089e…` unpacked under umask
+022, the module `91D86B693F4D4035C368F9B`, 6,092 s and 1,826 s): 9 of 43 images have new bytes and
+30 of 141 runs new values (redis-proxy, redis-bridge, rust-kv, the shop's two images, the three
+gRPC stack images and the generated-driver stack). The first pass could not stage the six stack
+images that need a git checkout and the two Qdrant images, whose test programs were missing; the
+second pass staged them, and their bytes are the recorded ones. The Mac (the unsigned Mac
+candidate `7ec13ee5…`, one VM at a time, 861 s): 9 of 21 images and 36 of 76 runs (redis-bridge,
+node-kv, python-kv, python-kv-hist, rust-kv, the shop's two images, the gRPC demo's two images).
+These are the images and runs that moved at 0.6.0 to 0.9.0. Every verdict is unchanged, every
+image built twice with the same bytes, and every moved run gave the same values twice from fresh
+boots. The other 34 hvx and 12 Mac images built with their recorded bytes, so their runs keep their
+values.
+
+**KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
+workflow `tmp-rel0100-kvm` checked it with the final Linux tarball.
+
+**The release files.** RELEASE-CHECKS
