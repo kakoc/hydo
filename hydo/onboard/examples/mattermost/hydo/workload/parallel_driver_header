@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# A change of a channel's header, as a channel admin makes it. It is not in the history: the checks of the channels' counts judge it.
+exec /bin/mmc header "$HYDO_CMD_ID" "$HYDO_SEED"

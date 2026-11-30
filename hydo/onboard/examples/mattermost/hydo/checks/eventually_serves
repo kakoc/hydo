@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=180 after=heal poll=5
+# hydo-msg: 180 s after the heal Mattermost answers its ping
+exec /bin/mmc ready

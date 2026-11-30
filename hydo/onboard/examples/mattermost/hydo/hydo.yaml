@@ -1,0 +1,113 @@
+# Mattermost Team Edition 12.1.0 with PostgreSQL 16, as Mattermost's Docker deployment runs them
+# (../docker-compose.yaml): one Mattermost server and its database, each data directory on a file
+# system of its own. The test client posts, replies, deletes and reacts in three channels while a
+# channel admin changes the channels' headers. RESULTS.md has the promises under test and the
+# findings.
+#
+#   sh fetch-images.sh                   # the images by digest (network, once)
+#   sh ../build.sh                       # the test client, bin/mmc-amd64
+#   hydo build hydo.yaml
+format: 1
+hydo_version: "0.9"
+name: mattermost
+description: "Mattermost 12.1.0 with PostgreSQL 16: acknowledged posts, replies, deletions and reactions stay as answered, and each channel's message counts (its unread badges) and each thread's reply count match its posts, under kills, pauses, network faults, one service's power loss, power cuts and clock steps"
+
+network: bridge   # each service in its own network namespace at its addr:
+
+guest:
+  ram_mib: 3072
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+
+data:
+  size_mib: 256   # the data disk: the client's list of writes (/data/mmc); the services' file systems come on top
+  dirs: [vol/db_data, vol/mm_data]
+
+root:
+  files:
+    - {src: ../bin/mmc-amd64, dst: /bin/mmc, mode: "0755"}
+  text:
+    /etc/hosts: |
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 db
+      10.89.0.12 mm
+
+errors: true
+
+services:
+  - name: db
+    image: images/postgres-16.16-amd64.docker.tar
+    image_ref: "postgres:16.16"
+    env:
+      POSTGRES_USER: "mmuser"
+      POSTGRES_PASSWORD: "mmpw"
+      POSTGRES_DB: "mattermost"
+      PGDATA: /var/lib/postgresql/data/pgdata   # a directory below the file system's root, which holds lost+found
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -h localhost -U mmuser -d mattermost'"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    errors:
+      format: none
+      match: ' (PANIC|FATAL): '
+    storage: {dir: vol/db_data, size_mib: 512}
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/db_data, dst: /var/lib/postgresql/data, copy_up: true}
+  - name: mm
+    image: images/mattermost-team-edition-12.1.0-amd64.docker.tar
+    image_ref: "mattermost/mattermost-team-edition:12.1.0"
+    env:
+      TZ: "UTC"
+      MM_SQLSETTINGS_DRIVERNAME: "postgres"
+      MM_SQLSETTINGS_DATASOURCE: "postgres://mmuser:mmpw@db:5432/mattermost?sslmode=disable&connect_timeout=10"
+      MM_SERVICESETTINGS_SITEURL: "http://mm:8065"
+      MM_SERVICESETTINGS_ENABLESECURITYFIXALERT: "false"   # the guest has no network
+      MM_LOGSETTINGS_ENABLEDIAGNOSTICS: "false"
+      MM_LOGSETTINGS_CONSOLELEVEL: "INFO"
+      MM_LOGSETTINGS_ENABLEFILE: "false"
+      MM_PLUGINSETTINGS_ENABLE: "false"                    # RESULTS.md: the prepackaged plugins need more memory than the guest has
+      MM_EMAILSETTINGS_SENDEMAILNOTIFICATIONS: "false"
+    writable: true   # a container's writable layer, as under Docker: Mattermost writes its config.json
+    port: 8065
+    addr: 10.89.0.12
+    depends_on: [db]
+    setup: "chown 2000:2000 /data/vol/mm_data"   # the user mattermost of the image (uid 2000) owns its file system
+    ready: "timeout 5 /bin/mmc ready"
+    ready_timeout: 300
+    restart: "unless-stopped"
+    errors:
+      format: none
+      match: '"level":"(error|fatal)"'
+    storage: {dir: vol/mm_data, size_mib: 128}   # the uploaded files
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /data/vol/mm_data, dst: /mattermost/data, copy_up: true}
+
+provision: /bin/mmc init
+
+workload:
+  steps: 60
+  timeout: 600
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 60
+  drain_timeout: 60
+
+checks:
+  - id: mm
+    type: messages
+    history: mm
+    msg: every post, reply, deletion and reaction that Mattermost acknowledged is in the database as answered, and none is stored twice
+    final: /bin/mmc readback
+    claims:
+      acked_outcome:
+        effect: recorded
+
+faults: [kill, pause, network, oneway, cut, clock, powerloss]

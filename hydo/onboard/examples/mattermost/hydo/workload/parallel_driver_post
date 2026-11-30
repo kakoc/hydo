@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# A new root post in a channel the seed picks.
+exec /bin/mmc post "$HYDO_CMD_ID" "$HYDO_SEED"

@@ -118,6 +118,7 @@ groups:
   - name: nodes
     services: [n1, n2, n3]
     primary: /bin/kclient-$(uname -m) leader
+    restart: together            # a node is ready only with a quorum: the members that one fault killed start together
 
 # the topic exists before the window under test: 3 partitions, 3 replicas
 provision: /bin/kclient-$(uname -m) create
