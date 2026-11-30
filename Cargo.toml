@@ -52,6 +52,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 sha2 = "0.10"
+# zstd-compressed image layers (Milestone 413): a pure-Rust decoder, so the static release needs no
+# C library (the version hydo-read uses)
+ruzstd = { version = "0.7.3", default-features = false, features = ["std"] }
 hydo-config = { version = "0.9.0", path = "hydo/crates/hydo-config" }
 hydo-schedule = { version = "0.9.0", path = "hydo/crates/hydo-schedule" }
 hydo-manifest = { version = "0.9.0", path = "hydo/crates/hydo-manifest" }

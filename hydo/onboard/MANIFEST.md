@@ -389,8 +389,8 @@ skopeo copy docker://docker.io/library/redis@sha256:<digest> oci:redis-oci:redis
 ```
 
 (gzip-compressed tars and OCI layouts holding a multi-platform index work too; the build picks
-the `linux/<arch>` manifest. zstd layers are not supported by hydo-build: re-export
-with `skopeo copy --dest-compress-format gzip`.) Pin by digest: `skopeo copy ...@sha256:...`,
+the `linux/<arch>` manifest. Layers may be plain, gzip-compressed or, since Milestone 413,
+zstd-compressed.) Pin by digest: `skopeo copy ...@sha256:...`,
 and/or `image_ref: sha256:<manifest digest>` (OCI layout) or `sha256:<image id>` (docker save).
 Every blob is checked against its digest and every layer against the config's `diff_ids`.
 `examples/redis-oci/fetch-image.sh` is a complete example.
@@ -3459,7 +3459,7 @@ image keeps working after hydo is upgraded").
   the image services' trees, hydo's own files, and the compressed root, which the kernel holds
   while it unpacks the root into a tmpfs of half the RAM left (Milestone 338). `hydo build`
   also measures the staged root itself. No xattrs/capabilities or devices from layers (FIFOs
-  since Milestone 316); no zstd layers.
+  since Milestone 316).
 - An image's hard links stay links in the root from the fingerprint epoch 5 (Milestone 338).
   Before, each path of an arm64 root was a whole copy: the 400 applets of the busybox image
   took 446 MiB of guest RAM, and 14 MiB with the links.

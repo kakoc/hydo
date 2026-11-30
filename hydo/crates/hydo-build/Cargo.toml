@@ -35,6 +35,8 @@ hydo-contracts = { workspace = true, features = ["compile"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 flate2 = { workspace = true }
+# zstd layers of images (Milestone 413)
+ruzstd = { workspace = true }
 regex = "1"
 libc = "0.2"
 # the test CA and certificates of `tls:` fakes and proxies (src/tls.rs): deterministic ECDSA
