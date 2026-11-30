@@ -165,6 +165,13 @@ fn d(v: &Value, what: &str) -> Result<String, Fail> {
 
 /// `_compose_stage(m, R)`.
 pub fn compose_stage(m: &Value, root: &Path) -> Result<(), Fail> {
+    compose_stage_to(m, &root.join("hydo"), &root.join("etc/hydo"))
+}
+
+/// [`compose_stage`] with the folder's directories under `hydo` (the root's `/hydo`) and the
+/// plan's files in `plan` (the root's `/etc/hydo`); the client partition (Milestone 409) holds
+/// both itself (`crate::client`).
+pub fn compose_stage_to(m: &Value, hydo: &Path, plan: &Path) -> Result<(), Fail> {
     let Some(full) = m.get("_compose").filter(|c| py::truthy(c)) else {
         return Ok(());
     };
@@ -186,7 +193,7 @@ pub fn compose_stage(m: &Value, root: &Path) -> Result<(), Fail> {
             .unwrap_or_default();
         dirs.sort();
         for (sub, src) in dirs {
-            let dst = root.join("hydo").join(&sub);
+            let dst = hydo.join(&sub);
             if dst.is_dir() {
                 std::fs::remove_dir_all(&dst)
                     .map_err(|e| fsx::io_fail("cannot remove", &dst, e))?;
@@ -194,7 +201,7 @@ pub fn compose_stage(m: &Value, root: &Path) -> Result<(), Fail> {
             fsx::copytree(Path::new(&src), &dst)?;
         }
     }
-    let eh = root.join("etc/hydo");
+    let eh = plan.to_path_buf();
     fsx::makedirs(&eh)?;
     let mut t = String::new();
     for (i, c) in list(&meta, "commands").iter().enumerate() {
@@ -243,7 +250,7 @@ pub fn compose_stage(m: &Value, root: &Path) -> Result<(), Fail> {
         }
     }
     if !saved.is_empty() {
-        let dd = root.join("etc/hydo/compose.saved");
+        let dd = plan.join("compose.saved");
         fsx::makedirs(&dd)?;
         saved.sort();
         for (k, c) in saved {
@@ -251,7 +258,7 @@ pub fn compose_stage(m: &Value, root: &Path) -> Result<(), Fail> {
         }
     }
     if !regs.is_empty() {
-        let dd = root.join("hydo").join("regressions");
+        let dd = hydo.join("regressions");
         fsx::makedirs(&dd)?;
         for r in regs {
             let p = dd.join(format!("{}.schedule", py::str_of(&r["name"])));

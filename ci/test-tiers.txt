@@ -26,6 +26,7 @@ hydo-bench                               fast
 hydo-bench::golden                       fast
 hydo-bench::recorded                     fast
 hydo-build                               fast
+hydo-build::client_partition             fast
 hydo-build::control                      fast
 hydo-build::equivalence                  full
 hydo-build::errlog                       fast

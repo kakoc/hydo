@@ -14,8 +14,8 @@
 I	.claude-plugin/marketplace.json	741fb32e26fc58465e999dd3920968f01f05fb7feca4e8171d870f9ec15a0c6e
 I	.github/workflows/ci-full.yml	068483317f716968083ea6d5503d03d453c6a3300517b1fb3ba114214d694342
 I	.github/workflows/ci.yml	177e2ac67bf9a052a376c81b029752e9fe91157776d1e157c6238abf75371015
-I	.github/workflows/docs.yml	e8a288305982a758ee25d465685e41b100a658a68bf59c511733999f17a902bb
-I	.github/workflows/explore.yml	6b994f14d2401e9d6342bf58da0eb71799f744f0c88d8d27a2c3a046beb3196e
+I	.github/workflows/docs.yml	f13e7cfd757f3e1abf2d9180eac7c5c581afa9868192c6fe00fbfb9d60539241
+I	.github/workflows/explore.yml	9f043a1d3e7126e3e00f19768228b3e214ee060a17b74c05518200f3cc8119ce
 I	.github/workflows/packages.yml	4e1cb37d6e855b75ba5cc2348d92b5408fe1fdb1b66dcbdcd51940dc5fcf6db0
 I	.github/workflows/release.yml	5e514892a63e780c0d62127ee28687896103d397884ff943f24681ecb1c25544
 I	.vale/styles/hydo/Banned.yml	1242fa98a5d058dea3fd6d0ad405e258de6f351bf210a91830cd519a42c2696d
@@ -2506,7 +2506,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/case170.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus, zzz (known: b…#8f6a0feeab5e33f4"
+R	^	<tmp>/case170.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus, zzz (known: b…#2073e7f24e9c3107"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -3880,7 +3880,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant27.7.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: must be a mapping\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant27.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant27.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant27.9.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[0].src: a string (or a whole number),…#595f5c4e2d9a508d"
@@ -3898,7 +3898,7 @@ R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant27.13.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[0]: unknown field(s) bogus (known: af…#0044df4d46759703"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant27.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant27.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant27.15.json --arch x86_64 --check	run	1	""	"hydo-build: faults: unknown kind 'A b' (known: clock, corrup…#e1be9ea61383a9fd"
@@ -3910,7 +3910,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant28.1.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[0].a: unknown field `a`, expected one…#980e2b701f684191"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant28.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant28.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant28.3.json --arch x86_64 --check	run	0	#2eaade630574005b/82	""
@@ -4000,7 +4000,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant34.15.json --arch x86_64 --check	run	0	#6567c7f3e9adfbf7/84	""
 R	^	^ --arch x86_64 --print-shell	run	0	#6dc8a45ab76f66f8/4094	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant95.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant95.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant95.1.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[0]: unknown field(s) bogus (known: af…#0044df4d46759703"
@@ -4012,7 +4012,7 @@ R	^	^ --arch x86_64 --print-world	run	0	#a5847e82365a65b2/234	^
 R	^	<tmp>/mutant95.3.json --arch x86_64 --check	run	1	""	"hydo-build: faults: unknown kind None (known: clock, corrupt…#5e42b837872733c0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant95.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant95.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant95.5.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[2]: duplicate id 'redis.ping'\n"
@@ -4030,7 +4030,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant95.9.json --arch x86_64 --check	run	1	""	"hydo-build: proxies[0]: service '12' is not a service with a port:\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant95.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant95.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant95.11.json --arch x86_64 --check	run	1	""	"hydo-build: faults: unknown kind '' (known: clock, corrupt, …#e2eddd35cdaa7ddf"
@@ -4042,13 +4042,13 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant95.13.json --arch x86_64 --check	run	0	#9abf02d285e48ea6/84	""
 R	^	^ --arch x86_64 --print-shell	run	0	#a0a35ad92279f178/1827	^
 R	^	^ --arch x86_64 --print-world	run	0	#a5847e82365a65b2/234	^
-R	^	<tmp>/mutant95.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant95.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant95.15.json --arch x86_64 --check	run	0	#00b4d5e7b47db358/84	""
 R	^	^ --arch x86_64 --print-shell	run	0	#48742361d8c6b7d4/1801	^
 R	^	^ --arch x86_64 --print-world	run	0	#a5847e82365a65b2/234	^
-R	^	<tmp>/mutant98.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant98.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant98.1.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'steps'\n"
@@ -4081,7 +4081,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant98.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: field 'steps' must be a int\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant98.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant98.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant98.12.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4090,7 +4090,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant98.13.json --arch x86_64 --check	run	1	""	"hydo-build: top level: missing required field 'name'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant98.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant98.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant98.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4099,7 +4099,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant99.0.json --arch arm64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant99.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant99.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant99.2.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4180,7 +4180,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant100.11.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant100.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant100.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant100.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4189,13 +4189,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant100.14.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant100.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant100.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant101.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: missing required field 'name'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant101.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant101.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant101.2.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4210,7 +4210,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant101.5.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant101.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant101.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant101.7.json --arch x86_64 --check	run	1	""	"hydo-build: name: use lowercase letters, digits and '-' (got '10.89.0.7')\n"
@@ -4219,7 +4219,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant101.8.json --arch arm64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant101.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant101.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant101.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4243,13 +4243,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant102.0.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'steps'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant102.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant102.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant102.2.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant102.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant102.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant102.4.json --arch arm64 --check	run	1	""	"hydo-build: name: use lowercase letters, digits and '-' (got '5000')\n"
@@ -4294,19 +4294,19 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant103.1.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant103.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant103.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant103.3.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant103.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant103.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant103.5.json --arch x86_64 --check	run	1	""	"hydo-build: top level: missing required field 'name'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant103.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant103.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant103.7.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'steps'\n"
@@ -4315,7 +4315,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant103.8.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant103.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant103.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant103.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4324,7 +4324,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant103.11.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant103.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant103.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant103.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
@@ -4372,7 +4372,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant104.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: missing required field 'name'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant104.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant104.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant104.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4438,7 +4438,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant106.1.json --arch x86_64 --check	run	1	""	"hydo-build: name: use lowercase letters, digits and '-' (got '10.89.0.7')\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant106.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant106.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant106.3.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4465,7 +4465,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant106.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant106.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant106.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant106.12.json --arch arm64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
@@ -4552,19 +4552,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant108.7.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant108.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant108.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant108.9.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant108.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant108.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant108.11.json --arch x86_64 --check	run	1	""	"hydo-build: name: use lowercase letters, digits and '-' (got 'A b')\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant108.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant108.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant108.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload.steps: {{p}} is not a declared parameter\n"
@@ -4579,7 +4579,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant109.0.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant109.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant109.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant109.2.json --arch x86_64 --check	run	1	""	"hydo-build: workload: unknown field(s) bogus (known: descrip…#5ebeb26e7909b622"
@@ -4594,7 +4594,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant109.5.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant109.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant109.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant109.7.json --arch x86_64 --check	run	1	""	"hydo-build: workload: unknown field(s) bogus (known: descrip…#5ebeb26e7909b622"
@@ -4672,7 +4672,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant110.15.json --arch x86_64 --check	run	1	""	"hydo-build: test: unknown field(s) bogus (known: budget_ms, …#fb03673609370df6"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant111.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant111.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant111.1.json --arch x86_64 --check	run	1	""	^
@@ -4684,7 +4684,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant111.3.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant111.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant111.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant111.5.json --arch x86_64 --check	run	1	""	^
@@ -4714,7 +4714,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant111.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload.steps: between 1 and 1000\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant111.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant111.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant111.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: unknown field(s) bogus (known: descrip…#5ebeb26e7909b622"
@@ -4729,7 +4729,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant112.2.json --arch x86_64 --check	run	1	""	"hydo-build: workload: unknown field(s) bogus (known: descrip…#5ebeb26e7909b622"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant112.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant112.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant112.4.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4756,7 +4756,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant112.11.json --arch x86_64 --check	run	1	""	"hydo-build: workload: unknown field(s) bogus (known: descrip…#5ebeb26e7909b622"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant112.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant112.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant112.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
@@ -4774,7 +4774,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant113.1.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant113.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant113.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant113.3.json --arch x86_64 --check	run	1	""	"hydo-build: name: use lowercase letters, digits and '-' (got 'True')\n"
@@ -4801,7 +4801,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant113.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant113.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant113.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant113.12.json --arch arm64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
@@ -4819,7 +4819,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant114.0.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant114.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant114.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant114.2.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4837,7 +4837,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant114.6.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant114.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant114.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant114.8.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -4876,7 +4876,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant115.3.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant115.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant115.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant115.5.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
@@ -4894,13 +4894,13 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant115.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: field 'name' must be a str\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant115.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant115.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant115.11.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant115.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant115.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant115.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload.steps: between 1 and 1000\n"
@@ -4921,7 +4921,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant120.2.json --arch x86_64 --check	run	0	#dba188aece5bfdf6/307	^
 R	^	^ --arch x86_64 --print-shell	run	0	#aa69bf9b2e6a2a43/1921	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant120.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant120.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant120.4.json --arch arm64 --check	run	0	#78cc60f9590b3935/307	""
@@ -4936,7 +4936,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant120.7.json --arch x86_64 --check	run	0	#9ccb26ab0ce2f63d/307	^
 R	^	^ --arch x86_64 --print-shell	run	0	#aa69bf9b2e6a2a43/1921	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant120.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant120.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant120.9.json --arch x86_64 --check	run	1	""	"hydo-build: test.commands[2]: must be a mapping\n"
@@ -4984,7 +4984,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant121.7.json --arch x86_64 --check	run	0	#114c488cd9210a5d/307	""
 R	^	^ --arch x86_64 --print-shell	run	0	#aa69bf9b2e6a2a43/1921	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant121.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant121.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant121.9.json --arch x86_64 --check	run	1	""	"hydo-build: test.commands[1]: kind must be one of first, par…#3ab847a2a652e786"
@@ -5011,7 +5011,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant122.0.json --arch arm64 --check	run	1	""	"hydo-build: invariants[2]: unknown field(s) bogus (known: af…#d966b129a98c03b4"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant122.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant122.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant122.2.json --arch x86_64 --check	run	1	""	"hydo-build: env.DATABASE_MAX_CONNS: a string, a number or tr…#72a817275cfe8912"
@@ -5077,7 +5077,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant123.6.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant123.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant123.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant123.8.json --arch arm64 --check	run	1	""	"hydo-build: workload.steps: between 1 and 1000\n"
@@ -5149,13 +5149,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant124.14.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant124.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant124.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant125.0.json --arch arm64 --check	run	1	""	"hydo-build: name: {{v}} is not a declared parameter\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant125.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant125.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant125.2.json --arch x86_64 --check	run	1	""	"hydo-build: knobs[0]: unknown field(s) bogus (known: default…#b0bf85c530ea3f22"
@@ -5170,7 +5170,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant125.5.json --arch x86_64 --check	run	1	""	"hydo-build: the manifest cannot be read: 'int' object is not iterable\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant125.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant125.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant125.7.json --arch x86_64 --check	run	1	""	"hydo-build: data.dirs: {{p}} is not a declared parameter\n"
@@ -5221,7 +5221,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant126.6.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'steps'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant126.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant126.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant126.8.json --arch arm64 --check	run	0	#877ad7c241a552ad/248	""
@@ -5353,7 +5353,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant129.2.json --arch x86_64 --check	run	0	#0375ed62053fd8f2/238	^
 R	^	^ --arch x86_64 --print-shell	run	0	#cfaaa8cab0ba6ea5/2110	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant129.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant129.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant129.4.json --arch arm64 --check	run	0	#c61c19bd40206ea8/233	""
@@ -5467,7 +5467,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant131.8.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant131.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant131.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant131.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -5509,7 +5509,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant132.6.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[0]: field 'id' must be a str\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant132.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant132.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant132.8.json --arch arm64 --check	run	1	""	"hydo-build: faults: unknown kind 1 (known: clock, corrupt, c…#fefc1e7a4014590b"
@@ -5701,7 +5701,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant136.6.json --arch x86_64 --check	run	1	""	"hydo-build: the manifest cannot be read: int object is not iterable\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant136.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant136.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant136.8.json --arch arm64 --check	run	1	""	"hydo-build: root.files[16].dst: a string (or a whole number)…#7cf5bba4f658b660"
@@ -5728,7 +5728,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant136.15.json --arch x86_64 --check	run	1	""	"hydo-build: invariants: at least one invariant (or one entry…#3433516125c90427"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant137.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant137.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant137.1.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[0]: unknown field(s) bogus (known: af…#0044df4d46759703"
@@ -5773,19 +5773,19 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant137.14.json --arch x86_64 --check	run	1	""	"hydo-build: env: invalid type: string \"12\", expected a mappi…#2c5add55a4e8016f"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant137.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant137.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant138.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: missing required field 'name'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant138.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant138.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant138.2.json --arch x86_64 --check	run	0	#d6d4764836a85d13/236	""
 R	^	^ --arch x86_64 --print-shell	run	0	#1015a3b98c18be01/1879	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant138.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant138.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant138.4.json --arch arm64 --check	run	1	""	"hydo-build: invariants[1].cmd: {{p}} is not a declared parameter\n"
@@ -5803,13 +5803,13 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant138.8.json --arch arm64 --check	run	1	""	"hydo-build: invariants[2]: duplicate id 'avx.results_match_scalar'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant138.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant138.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant138.10.json --arch x86_64 --check	run	0	#2c366baa6aefaa09/246	""
 R	^	^ --arch x86_64 --print-shell	run	0	#1015a3b98c18be01/1879	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant138.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant138.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant138.12.json --arch arm64 --check	run	1	""	^
@@ -5968,7 +5968,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant141.15.json --arch x86_64 --check	run	1	""	"hydo-build: test.round_ms: a whole number in [10, 60000] (got True)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant142.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant142.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant142.1.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -6019,7 +6019,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant143.0.json --arch arm64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#a9226138379d03be"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant143.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant143.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant143.2.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -6082,7 +6082,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant145.5.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (s3_emulator): image <tmp>/emulators…#d78968108d5a6dac"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant145.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant145.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant145.7.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (s3_emulator): image <tmp>/emulators…#d78968108d5a6dac"
@@ -6100,7 +6100,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant145.11.json --arch x86_64 --check	run	1	""	"hydo-build: emulators[0]: use: one of stripe, smtp, s3 (got '127.0.0.1')\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant145.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant145.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant145.13.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (s3_emulator): image <tmp>/emulators…#d78968108d5a6dac"
@@ -6154,7 +6154,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant146.13.json --arch x86_64 --check	run	1	""	"hydo-build: emulators[0]: use: one of stripe, smtp, s3 (got nothing)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant146.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant146.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant146.15.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (s3_emulator): image <tmp>/emulators…#d78968108d5a6dac"
@@ -6274,7 +6274,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant151.5.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (clickhouse): image <tmp>/../hydo/im…#7fe60f185e3b85f6"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant151.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant151.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant151.7.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: missing required field 'ready'\n"
@@ -6466,7 +6466,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant157.5.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (vote): image <tmp>/images/dockersam…#3fc1eb5c73b15672"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant157.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant157.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant157.7.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (vote): image <tmp>/images/dockersam…#3fc1eb5c73b15672"
@@ -6571,7 +6571,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant161.8.json --arch arm64 --check	run	1	""	"hydo-build: services[0] (vote): image <tmp>/images/dockersam…#4ac2013f364b3092"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant161.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant161.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant161.10.json --arch x86_64 --check	run	1	""	"hydo-build: services[1]: addr \"{'x': 'y'}\" must be a loopbac…#e21e9e509c4ebb7b"
@@ -6787,7 +6787,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant166.0.json --arch arm64 --check	run	1	""	"hydo-build: invariants[0]: missing required field 'cmd'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant166.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant166.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant166.2.json --arch x86_64 --check	run	1	""	^
@@ -6895,7 +6895,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant168.4.json --arch arm64 --check	run	1	""	"hydo-build: invariants[0]: unknown field(s) A (known: after,…#e503b4c4157fffdc"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant168.5.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant168.5.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant168.6.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[0]: unknown field(s) b (known: after,…#91d7e1ca9ca288f4"
@@ -7006,7 +7006,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant170.9.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'steps'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant170.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant170.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant170.11.json --arch x86_64 --check	run	0	#c76da5fe6163734c/244	""
@@ -7042,7 +7042,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant171.5.json --arch x86_64 --check	run	0	#d00dd2aeac222d88/254	""
 R	^	^ --arch x86_64 --print-shell	run	0	#eb4b937ddeb5926e/1623	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant171.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant171.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant171.7.json --arch x86_64 --check	run	0	#938453bc4b35781d/254	""
@@ -7069,7 +7069,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant171.14.json --arch x86_64 --check	run	0	#0ac36b5ed3e0675c/255	""
 R	^	^ --arch x86_64 --print-shell	run	0	#0cf169169a2e6d75/1336	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant171.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant171.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant172.0.json --arch arm64 --check	run	1	""	"hydo-build: services[0]: storage: dir \"\": a directory under …#b2fe963b93e95d6e"
@@ -7081,7 +7081,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant172.2.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[0].id: a string (or a whole number), …#1471c1728a7f9691"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant172.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant172.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant172.4.json --arch arm64 --check	run	1	""	"hydo-build: services[0]: storage: dir \" 7 \": a directory und…#5945c039471c0a05"
@@ -7090,7 +7090,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant172.5.json --arch x86_64 --check	run	1	""	"hydo-build: services: must be a list (it may be empty: a pro…#a73c150f25d1fea2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant172.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant172.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant172.7.json --arch x86_64 --check	run	0	#34e7d70a51776629/84	""
@@ -7108,7 +7108,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant172.11.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: must be a mapping\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant172.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant172.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant172.13.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: must be a mapping\n"
@@ -7117,13 +7117,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant172.14.json --arch x86_64 --check	run	0	#12cb3f3bcb1584b2/239	""
 R	^	^ --arch x86_64 --print-shell	run	0	#52e628d5f795d26b/1126	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant172.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant172.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant173.0.json --arch arm64 --check	run	1	""	"hydo-build: services[0]: unknown field(s) bogus (known: addr…#6e7acaefbc965ea1"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant173.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant173.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant173.2.json --arch x86_64 --check	run	0	#c48e9e19e555428c/238	""
@@ -7234,7 +7234,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant178.5.json --arch x86_64 --check	run	0	#3a781c536640d521/255	""
 R	^	^ --arch x86_64 --print-shell	run	0	#9abaae8a155cda7b/2375	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant178.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant178.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant178.7.json --arch x86_64 --check	run	0	#a9b68c11b05e35e5/255	""
@@ -7261,7 +7261,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant178.14.json --arch x86_64 --check	run	1	""	"hydo-build: workload.kind: system or test (got 4096)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant178.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant178.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant179.0.json --arch arm64 --check	run	1	""	"hydo-build: services[2].versions[1]: field 'name' must be a str\n"
@@ -7540,7 +7540,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant187.11.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant187.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant187.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant187.13.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#255b2a21d1f5bf1e"
@@ -7672,7 +7672,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant203.7.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (alma): image <tmp>/images/almalinux…#edec76e5e607be8e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant203.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant203.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant203.9.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: unknown field(s) bogus (known: addr…#6e7acaefbc965ea1"
@@ -7687,7 +7687,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant203.12.json --arch arm64 --check	run	1	""	"hydo-build: services[0]: unknown field(s) bogus (known: addr…#6e7acaefbc965ea1"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant203.13.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant203.13.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant203.14.json --arch x86_64 --check	run	1	""	"hydo-build: workload: unknown field(s) bogus (known: descrip…#5ebeb26e7909b622"
@@ -8080,7 +8080,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant220.15.json --arch x86_64 --check	run	1	""	"hydo-build: data.size_mib: invalid type: mapping, expected a…#b9ad0a92542e6dc9"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant221.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant221.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant221.1.json --arch x86_64 --check	run	1	""	"hydo-build: the manifest cannot be read: unhashable type in faults:\n"
@@ -8347,7 +8347,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant235.8.json --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant235.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant235.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant235.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -8395,7 +8395,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant238.8.json --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant238.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant238.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant238.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -8479,7 +8479,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant244.4.json --arch arm64 --check	run	1	""	"hydo-build: services: must be a list (it may be empty: a pro…#a73c150f25d1fea2"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant244.5.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant244.5.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant244.6.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -8488,13 +8488,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant244.7.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant244.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant244.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant244.9.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant244.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant244.10.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant244.11.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -8641,7 +8641,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant250.10.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: unknown field(s) bogus (known: addr…#6e7acaefbc965ea1"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant250.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant250.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant250.12.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -8713,7 +8713,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant252.2.json --arch x86_64 --check	run	1	""	"hydo-build: knobs[0]: field 'set' must be a str\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant252.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant252.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant252.4.json --arch arm64 --check	run	1	""	"hydo-build: workload.run: a string (or a whole number), not …#bb27806df374f294"
@@ -8752,7 +8752,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant252.15.json --arch x86_64 --check	run	1	""	"hydo-build: faults: unknown kind 4096 (known: clock, corrupt…#4ab914bcd88c5310"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant253.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant253.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant253.1.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[0]: invalid type: string \"10.89.0.7\",…#e3588fa58ec05969"
@@ -8791,7 +8791,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant253.12.json --arch arm64 --check	run	1	""	"hydo-build: params: must be a mapping of name: default value\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant253.13.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant253.13.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant253.14.json --arch x86_64 --check	run	1	""	"hydo-build: workload.run: {{procs}} is not a declared parameter\n"
@@ -8836,7 +8836,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant254.11.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant254.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant254.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant254.13.json --arch x86_64 --check	run	1	""	^
@@ -9007,7 +9007,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant262.4.json --arch arm64 --check	run	1	""	"hydo-build: services[0]: port must be a number\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant262.5.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant262.5.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant262.6.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -9202,7 +9202,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant269.5.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant269.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant269.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant269.7.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -9241,7 +9241,7 @@ R	^	^ --arch x86_64 --print-world	run	0	#fb782305adeeb4b6/2039	^
 R	^	<tmp>/mutant272.2.json --arch x86_64 --check	run	1	""	"hydo-build: fakes[0].routes[1]: name 'A b': [a-z][a-z0-9_]*,…#0ca3fe69c8e2f3a9"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant272.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant272.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant272.4.json --arch arm64 --check	run	0	#4b0db728606e39c3/83	""
@@ -9301,7 +9301,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant273.6.json --arch x86_64 --check	run	0	#7b7a2a1efe12f5d4/246	""
 R	^	^ --arch x86_64 --print-shell	run	1	""	"hydo-build: data.dirs: 1 is not a string\n"
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	""
-R	^	<tmp>/mutant273.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant273.7.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant273.8.json --arch arm64 --check	run	1	""	"hydo-build: services[0]: unknown field(s) bogus (known: addr…#6e7acaefbc965ea1"
@@ -9322,7 +9322,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant273.13.json --arch x86_64 --check	run	1	""	"hydo-build: description: a string, a number or true/false, n…#a126a9ab0dbb6933"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant273.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant273.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant273.15.json --arch x86_64 --check	run	1	""	^
@@ -9373,7 +9373,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant274.14.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant274.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant274.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant280.0.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -9382,7 +9382,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant280.1.json --arch x86_64 --check	run	1	""	"hydo-build: services[2]: missing required field 'name'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant280.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant280.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant280.3.json --arch x86_64 --check	run	1	""	"hydo-build: services[2]: start_after: ready or started (got 0)\n"
@@ -9508,7 +9508,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant285.11.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant285.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant285.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant285.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -9580,7 +9580,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant287.3.json --arch x86_64 --check	run	1	""	"hydo-build: knobs[0]: unknown field(s) 1 (known: default, de…#991634d73bf8dd17"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant287.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant287.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant287.5.json --arch x86_64 --check	run	1	""	"hydo-build: buggify: must be true or false\n"
@@ -9661,7 +9661,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant288.14.json --arch x86_64 --check	run	0	#f4e73bdb53209e97/301	^
 R	^	^ --arch x86_64 --print-shell	run	0	#545312b933516e12/1767	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant288.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant288.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant291.0.json --arch arm64 --check	run	1	""	"hydo-build: groups[0]: {{p}} is not a declared parameter\n"
@@ -9799,7 +9799,7 @@ R	^	^ --arch x86_64 --print-world	run	0	#131e0eafd9de5b5f/235	^
 R	^	<tmp>/mutant293.12.json --arch arm64 --check	run	1	""	"hydo-build: invariants[1]: unknown field(s) bogus (known: af…#6dcb78a6f79e4190"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant293.13.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant293.13.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant293.14.json --arch x86_64 --check	run	1	""	"hydo-build: proxies[0]: protocol must be http, grpc or tcp\n"
@@ -9910,7 +9910,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant296.1.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant296.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant296.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant296.3.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'steps'\n"
@@ -10036,7 +10036,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant299.11.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant299.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant299.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant299.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
@@ -10441,7 +10441,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant308.2.json --arch x86_64 --check	run	0	#c64c066fdaaf33fa/84	""
 R	^	^ --arch x86_64 --print-shell	run	0	#69ba0405030f5d4e/1561	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant308.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant308.3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant308.4.json --arch arm64 --check	run	1	""	"hydo-build: workload: field 'steps' must be a int\n"
@@ -10456,7 +10456,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant308.7.json --arch x86_64 --check	run	0	#d00fa4703a8ebdef/84	""
 R	^	^ --arch x86_64 --print-shell	run	0	#69ba0405030f5d4e/1561	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant308.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant308.8.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant308.9.json --arch x86_64 --check	run	1	""	^
@@ -10573,7 +10573,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant316.14.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant316.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant316.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant317.0.json --arch arm64 --check	run	1	""	"hydo-build: guest: unknown field(s)  , 7 (known: branch_tick…#303f364171034fbc"
@@ -10891,7 +10891,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant333.8.json --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant333.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant333.9.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant333.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -10948,7 +10948,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant334.11.json --arch x86_64 --check	run	0	#61f70a090a78d9a7/238	^
 R	^	^ --arch x86_64 --print-shell	run	0	#ce21dafea4398355/1287	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant334.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant334.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant334.13.json --arch x86_64 --check	run	1	""	^
@@ -11281,7 +11281,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant348.10.json --arch x86_64 --check	run	0	#7d793cf85242fe3c/85	""
 R	^	^ --arch x86_64 --print-shell	run	0	#ea41428d777ea15a/4696	^
 R	^	^ --arch x86_64 --print-world	run	0	#d1f698326c9c1e7b/333	^
-R	^	<tmp>/mutant348.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant348.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant348.12.json --arch arm64 --check	run	1	""	^
@@ -11293,7 +11293,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant348.14.json --arch x86_64 --check	run	1	""	"hydo-build: faults: unknown kind 'eventually' (known: clock,…#86eb05dc61607700"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant348.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant348.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant349.0.json --arch arm64 --check	run	1	""	"hydo-build: knobs[0]: missing required field 'default'\n"
@@ -11350,7 +11350,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant350.1.json --arch x86_64 --check	run	1	""	"hydo-build: services[4]: duplicate service name 'redis'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant350.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant350.2.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant350.3.json --arch x86_64 --check	run	1	""	"hydo-build: knobs[1]: unknown field(s) bogus (known: default…#bd39a71c77d341d0"
@@ -11530,7 +11530,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant356.13.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant356.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant356.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant356.15.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: unknown field(s) bogus (known: addr…#6e7acaefbc965ea1"
@@ -11650,7 +11650,7 @@ R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant359.5.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[7].bogus: unknown field `bogus`, expe…#9902f12bc3f2427c"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant359.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant359.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant359.7.json --arch x86_64 --check	run	0	#6fa76fcb3b0cf006/286	""
@@ -11794,7 +11794,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant368.5.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant368.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant368.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant368.7.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -11821,7 +11821,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant368.14.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant368.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant368.15.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant369.0.json --arch arm64 --check	run	1	""	"hydo-build: services[0]: missing required field 'ready'\n"
@@ -11872,7 +11872,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant369.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload.steps: {{p}} is not a declared parameter\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant370.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant370.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant370.1.json --arch x86_64 --check	run	1	""	"hydo-build: name: use lowercase letters, digits and '-' (got '-1')\n"
@@ -11890,7 +11890,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant370.5.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant370.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant370.6.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant370.7.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: unknown field(s) bogus (known: addr…#6e7acaefbc965ea1"
@@ -11920,7 +11920,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant370.15.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant371.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant371.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant371.1.json --arch x86_64 --check	run	1	""	"hydo-build: test.per_round: a whole number in [1, 8] (got 5000)\n"
@@ -11962,7 +11962,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant371.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: unknown field(s) bogus (known: descrip…#5ebeb26e7909b622"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant371.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant371.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant371.15.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[0].src: {{tb}} is not a declared parameter\n"
@@ -12202,7 +12202,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant382.13.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant382.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant382.14.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant382.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -12241,7 +12241,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant385.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant385.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant385.11.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant385.12.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -12316,7 +12316,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant411.3.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant411.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#f5acf88fd95b1581"
+R	^	<tmp>/mutant411.4.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant411.5.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -12400,13 +12400,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant414.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	tracked manifest candidates	<root>/.claude-plugin/marketplace.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) owner, plugins (know…#17954ba947fef49c"
+R	tracked manifest candidates	<root>/.claude-plugin/marketplace.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) owner, plugins (know…#606e50aabc79b9e1"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.github/workflows/ci-full.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) concurrency, default…#c864f72f65a3b3c1"
+R	^	<root>/.github/workflows/ci-full.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) concurrency, default…#a29ec831e511e312"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12424,31 +12424,31 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.github/workflows/explore.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) defaults, jobs, on, …#1a14d3961605cdf6"
+R	^	<root>/.github/workflows/explore.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) defaults, jobs, on, …#3b228b665b943d80"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.github/workflows/packages.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) defaults, jobs, on, …#e35f2b306c58be5e"
+R	^	<root>/.github/workflows/packages.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) defaults, jobs, on, …#e5b970b69dcef4bf"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.github/workflows/release.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) concurrency, default…#c864f72f65a3b3c1"
+R	^	<root>/.github/workflows/release.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) concurrency, default…#a29ec831e511e312"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.vale/styles/hydo/Banned.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#45e2237743b50d12"
+R	^	<root>/.vale/styles/hydo/Banned.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#443aa1bf0de7bddb"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.vale/styles/hydo/BoldInSentence.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, level, mess…#39edfbebd830e504"
+R	^	<root>/.vale/styles/hydo/BoldInSentence.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, level, mess…#17d75477008e12e2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12460,55 +12460,55 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.vale/styles/hydo/Hedging.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#45e2237743b50d12"
+R	^	<root>/.vale/styles/hydo/Hedging.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#443aa1bf0de7bddb"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.vale/styles/hydo/Nicknames.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#15e9efec6b2fe8d4"
+R	^	<root>/.vale/styles/hydo/Nicknames.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#9212c0537fadbb58"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.vale/styles/hydo/NotJustButAlso.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#b91dd27a94a49375"
+R	^	<root>/.vale/styles/hydo/NotJustButAlso.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#d346fb9d95025dcb"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.vale/styles/hydo/Questions.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, level, mess…#39edfbebd830e504"
+R	^	<root>/.vale/styles/hydo/Questions.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, level, mess…#17d75477008e12e2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.vale/styles/hydo/SentenceLength.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, level, max,…#d85130ea8050fca3"
+R	^	<root>/.vale/styles/hydo/SentenceLength.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, level, max,…#1225d29f9df7bb72"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/.vale/styles/hydo/Weasel.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#45e2237743b50d12"
+R	^	<root>/.vale/styles/hydo/Weasel.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) extends, ignorecase,…#443aa1bf0de7bddb"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/action/action.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) author, branding, in…#8261489d526df202"
+R	^	<root>/action/action.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) author, branding, in…#76acc7922f56db97"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/action/examples/hydo-record.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) concurrency, jobs, o…#a80fb2db689b53ce"
+R	^	<root>/action/examples/hydo-record.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) concurrency, jobs, o…#95d9624fab00e56c"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/action/examples/hydo.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) jobs, on, permission…#725844b98da8bf4a"
+R	^	<root>/action/examples/hydo.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) jobs, on, permission…#75257d7ba83cf849"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12520,7 +12520,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/docs/design/rule-suggestion/blnk-bulk.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) project, rules, sour…#fa3dc6ccb82321ca"
+R	^	<root>/docs/design/rule-suggestion/blnk-bulk.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) project, rules, sour…#1457667282d80ebc"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12574,7 +12574,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: guest.cpu: v3 (AVX/AVX2) is an x86_64 option; --…#b2d519f950a5ac0e"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/bench/m56/map-d0.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) both, control_only, …#08821232bb7527c0"
+R	^	<root>/hydo/bench/m56/map-d0.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) both, control_only, …#deca4a3b5d3c5dc0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12622,7 +12622,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/k8s/voting/db-deployment.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) apiVersion, kind, me…#0b169433e18224c0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/k8s/voting/db-deployment.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) apiVersion, kind, me…#994ea8c3ac6e6829"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12688,49 +12688,49 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/openapi/petstore-expanded.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) components, info, op…#a3751702334971d8"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/openapi/petstore-expanded.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) components, info, op…#070a1d113a981a58"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-elasticsearch-logstash-kibana/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks (known: bro…#486c2020cb8e7ecb"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-elasticsearch-logstash-kibana/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks (known: bro…#3a25130202c2f16d"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-elasticsearch-logstash-kibana/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-elasticsearch-logstash-kibana/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-gitea-postgres/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-gitea-postgres/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-gitea-postgres/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-gitea-postgres/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nextcloud-redis-mariadb/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#f4518e58d21908c4"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nextcloud-redis-mariadb/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#0f6e09e045b35261"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nextcloud-redis-mariadb/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nextcloud-redis-mariadb/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nginx-flask-mysql/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, secrets, v…#849cebe04ddac9ff"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nginx-flask-mysql/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, secrets, v…#8dd8cb73f1b419c0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12742,13 +12742,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nginx-flask-mysql/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nginx-flask-mysql/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nginx-golang-postgres/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) secrets, volumes (kn…#a0589bfa054efcb5"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nginx-golang-postgres/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) secrets, volumes (kn…#5aa7713c511e51c3"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12760,19 +12760,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nginx-golang-postgres/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-nginx-golang-postgres/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-pihole-cloudflared-doh/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, version (k…#47d60e07b4b26ba2"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-pihole-cloudflared-doh/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, version (k…#7b68f146bb9cfb44"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-pihole-cloudflared-doh/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-pihole-cloudflared-doh/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12784,25 +12784,25 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-postgresql-pgadmin/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-postgresql-pgadmin/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-prometheus-grafana/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-prometheus-grafana/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-prometheus-grafana/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-prometheus-grafana/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-react-express-mongodb/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#f4518e58d21908c4"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-react-express-mongodb/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#0f6e09e045b35261"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12814,13 +12814,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-react-express-mongodb/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-react-express-mongodb/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-spring-postgres/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, secrets, v…#849cebe04ddac9ff"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-spring-postgres/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, secrets, v…#8dd8cb73f1b419c0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12832,7 +12832,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-spring-postgres/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-spring-postgres/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12850,37 +12850,37 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-traefik-golang/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-traefik-golang/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-wordpress-mysql/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-wordpress-mysql/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-wordpress-mysql/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/awesome-wordpress-mysql/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/bitnami-kafka/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/bitnami-kafka/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/bitnami-kafka/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/bitnami-kafka/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/example-voting-app/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#f4518e58d21908c4"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/example-voting-app/docker-compose.images.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#0f6e09e045b35261"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12892,19 +12892,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/example-voting-app/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/example-voting-app/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/immich/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/immich/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/immich/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/immich/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12916,19 +12916,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/mastodon/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/mastodon/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/n8n-postgres/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/n8n-postgres/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/n8n-postgres/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/n8n-postgres/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12946,19 +12946,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/sentry-self-hosted/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/sentry-self-hosted/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/temporal/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, version (k…#47d60e07b4b26ba2"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/temporal/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, version (k…#7b68f146bb9cfb44"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/temporal/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#416b1e0c2e2fc1f0"
+R	^	<root>/hydo/crates/hydo-compose/tests/fixtures/realworld/temporal/lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) images (known: brows…#878accf1d6429cb2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -12976,7 +12976,7 @@ R	^	^ --arch x86_64 --print-world	run	0	#a5847e82365a65b2/234	^
 R	^	^ --arch arm64 --check	run	0	#c12cd582e1a1a3a9/133	^
 R	^	^ --arch arm64 --print-shell	run	0	#6f59decd5f0b4b72/1832	^
 R	^	^ --arch arm64 --print-world	run	0	#a5847e82365a65b2/234	^
-R	^	<root>/hydo/crates/hydo-explore/tests/fixtures/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#ce09cc26b33a9f8c"
+R	^	<root>/hydo/crates/hydo-explore/tests/fixtures/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#b0c3af227d1cd981"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13102,7 +13102,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/dist/linux/third-party.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) about, components, n…#ee1b6af351e2114e"
+R	^	<root>/hydo/dist/linux/third-party.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) about, components, n…#f95c5db40d5ea170"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13114,7 +13114,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/grpcgen/demo/hints.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) deadline_ms, rpcs, s…#a3518c1008432e52"
+R	^	<root>/hydo/grpcgen/demo/hints.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) deadline_ms, rpcs, s…#16c6c5c7c0fc208c"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13264,7 +13264,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression bulk-partial-after-redis-pau…#a9b56ad1a8fdf39b"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/blnk/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression bulk-partial-after-redis-pau…#57c4c20966c88983"
+R	^	<root>/hydo/onboard/examples/blnk/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression bulk-partial-after-redis-pau…#a55219197fd5e92d"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13288,13 +13288,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (stripe_emulator): image <root>/hydo…#c30ff9c5209be59a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/clickhouse/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/clickhouse/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/clickhouse/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/clickhouse/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13324,7 +13324,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/cockroachdb/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/cockroachdb/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13354,13 +13354,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (vote): image <root>/hydo/onboard/ex…#e897212a67056fba"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/compose-voting/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#f4518e58d21908c4"
+R	^	<root>/hydo/onboard/examples/compose-voting/docker-compose.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#0f6e09e045b35261"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/compose-voting/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/compose-voting/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13450,7 +13450,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/dragonfly/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/dragonfly/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13462,7 +13462,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: guest.cpu: v3 (AVX/AVX2) is an x86_64 option; --…#b2d519f950a5ac0e"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/dragonfly/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#ce09cc26b33a9f8c"
+R	^	<root>/hydo/onboard/examples/dragonfly/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#b0c3af227d1cd981"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13498,19 +13498,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression retry-after-lost-answer: sav…#a5faf1cb409bcdb0"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/formance-ledger/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression retry-after-lost-answer: sav…#2b002e202ccf0582"
+R	^	<root>/hydo/onboard/examples/formance-ledger/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression retry-after-lost-answer: sav…#86c869ba07f71978"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/garage/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/garage/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/garage/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/garage/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13528,13 +13528,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (garage1): image <root>/hydo/onboard…#eea02773b645e6d8"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/garnet/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#f4518e58d21908c4"
+R	^	<root>/hydo/onboard/examples/garnet/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#0f6e09e045b35261"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/garnet/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/garnet/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13546,13 +13546,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (g1): image <root>/hydo/onboard/exam…#e24ac48e7d8fbc0f"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/ghost/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/ghost/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/ghost/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/ghost/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13570,7 +13570,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/gitea/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/gitea/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13600,7 +13600,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (server): image <root>/hydo/onboard/…#7104c82d8271ecc9"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/gitea/hydo/video-captions.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bug, lead, shots, st…#611c4d9fba7faea1"
+R	^	<root>/hydo/onboard/examples/gitea/hydo/video-captions.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bug, lead, shots, st…#85796a1a01c56aed"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13612,7 +13612,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/glibc-cache/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/glibc-cache/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13636,7 +13636,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/greptimedb/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression manifest-cache-truncated: W=…#78cc97fed0419c79"
+R	^	<root>/hydo/onboard/examples/greptimedb/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression manifest-cache-truncated: W=…#a19c3d9b810e489e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13648,7 +13648,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression manifest-cache-truncated: W=…#f15b9601e8501105"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/greptimedb/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression manifest-cache-truncated: W=…#3b3245cb5afbdd32"
+R	^	<root>/hydo/onboard/examples/greptimedb/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression manifest-cache-truncated: W=…#eeecd6e5c267b2e1"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13660,7 +13660,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/hatchet/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/hatchet/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13678,19 +13678,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (postgres): image <root>/hydo/onboar…#1cf5435629a732b0"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/hatchet/hydo/rules.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) rules (known: browse…#590523169903ce45"
+R	^	<root>/hydo/onboard/examples/hatchet/hydo/rules.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) rules (known: browse…#619620798b2d886e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/iggy/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/iggy/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/iggy/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/iggy/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13744,13 +13744,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (kv1): image <root>/hydo/onboard/exa…#6a0717070bba9895"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/kvrocks/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/kvrocks/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/kvrocks/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/kvrocks/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13762,13 +13762,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (kv1): image <root>/hydo/onboard/exa…#2e5c856be43f3756"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/lago/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/lago/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/lago/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/lago/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13792,7 +13792,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/lago/native/compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/lago/native/compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13804,7 +13804,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/libsql-replica/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/libsql-replica/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13816,7 +13816,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (primary): image <root>/hydo/onboard…#8b86fad024253a21"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/libsql-replica/upstream/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/libsql-replica/upstream/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13834,7 +13834,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (postgres): image: has no entry for arm64\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/medusa/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#ce09cc26b33a9f8c"
+R	^	<root>/hydo/onboard/examples/medusa/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#b0c3af227d1cd981"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13846,7 +13846,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/meilisearch/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/meilisearch/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13858,7 +13858,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (meilisearch): image <root>/hydo/onb…#7a676864c1999113"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/meilisearch/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/meilisearch/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13876,7 +13876,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/memos/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/memos/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13930,19 +13930,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (n1): image <root>/hydo/onboard/exam…#a015bf864a836499"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/nats-jetstream/blocks/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#ce09cc26b33a9f8c"
+R	^	<root>/hydo/onboard/examples/nats-jetstream/blocks/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#b0c3af227d1cd981"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/nats-jetstream/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/nats-jetstream/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/nats-jetstream/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/nats-jetstream/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13966,7 +13966,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (n1): image <root>/hydo/onboard/exam…#e7884b9e80bf1aa4"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/nats-jetstream/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#ce09cc26b33a9f8c"
+R	^	<root>/hydo/onboard/examples/nats-jetstream/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#b0c3af227d1cd981"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13978,7 +13978,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (n1): image <root>/hydo/onboard/exam…#a60419967fe830d9"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/nats-jetstream/storage/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#ce09cc26b33a9f8c"
+R	^	<root>/hydo/onboard/examples/nats-jetstream/storage/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#b0c3af227d1cd981"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -13996,13 +13996,13 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#22a850d1a7f0b2b9/108	^
 R	^	^ --arch arm64 --print-shell	run	0	#cec88402d1c0955f/1418	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/nsq/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/nsq/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/nsq/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/nsq/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14020,7 +14020,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (nsqlookupd): image <root>/hydo/onbo…#a6568b58e159d662"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/nsq/hydo/showcase-notes.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) notes (known: browse…#8b9b7d8dfe26b7f9"
+R	^	<root>/hydo/onboard/examples/nsq/hydo/showcase-notes.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) notes (known: browse…#934a19c9f988f669"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14050,13 +14050,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (db): image <root>/hydo/onboard/exam…#8f0cfc9b72434f04"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/prometheus/config/agent.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) global, remote_write…#7c6c6be1e99e71e3"
+R	^	<root>/hydo/onboard/examples/prometheus/config/agent.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) global, remote_write…#81b130137aa12f2c"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/prometheus/config/prometheus-stale.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) global, scrape_confi…#2d903139a6f089b3"
+R	^	<root>/hydo/onboard/examples/prometheus/config/prometheus-stale.yml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) global, scrape_confi…#291911443ce77c9d"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14068,13 +14068,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/prometheus/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/prometheus/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/prometheus/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/prometheus/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14086,7 +14086,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (prometheus): image <root>/hydo/onbo…#e582fc30c36dea30"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/prometheus/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#ce09cc26b33a9f8c"
+R	^	<root>/hydo/onboard/examples/prometheus/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#b0c3af227d1cd981"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14098,13 +14098,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services: prometheus: clock: own is an x86_64 op…#d09d798b0961a7d0"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/pulsar/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/pulsar/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/pulsar/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/pulsar/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14134,13 +14134,13 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#4f0be02d0f5ab9a2/343	^
 R	^	^ --arch arm64 --print-shell	run	0	#545312b933516e12/1767	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/rabbitmq/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#f4518e58d21908c4"
+R	^	<root>/hydo/onboard/examples/rabbitmq/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#0f6e09e045b35261"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/rabbitmq/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression stream-keeps-no-leader-after…#a14a98b1e9754b8c"
+R	^	<root>/hydo/onboard/examples/rabbitmq/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression stream-keeps-no-leader-after…#f2cca146def146e5"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14188,7 +14188,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#0aeab89735b3c781/386	^
 R	^	^ --arch arm64 --print-shell	run	0	#333e118aae59f10b/3120	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/redis-errors/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression lost-update: W=0000002a,p4,q…#0cfda05d35679aff"
+R	^	<root>/hydo/onboard/examples/redis-errors/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression lost-update: W=0000002a,p4,q…#a7dec0f8bad07859"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14260,7 +14260,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#9bd797b5a1e4b50d/116	^
 R	^	^ --arch arm64 --print-shell	run	0	#3518b89eeede04f7/1569	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/redpanda/conf/bootstrap-write-caching.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) auto_create_topics_e…#0ef5496c03911480"
+R	^	<root>/hydo/onboard/examples/redpanda/conf/bootstrap-write-caching.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) auto_create_topics_e…#5f6db52fd5f8c958"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14272,7 +14272,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/redpanda/conf/n1.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) redpanda, rpk (known…#19aaac88280bb59e"
+R	^	<root>/hydo/onboard/examples/redpanda/conf/n1.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) redpanda, rpk (known…#01a7e64f8a2087f7"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14308,13 +14308,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: guest.cpu: v3 (AVX/AVX2) is an x86_64 option; --…#b2d519f950a5ac0e"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/restate/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/restate/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/restate/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression held-after-a-clock-step-and-…#85b63713e1728050"
+R	^	<root>/hydo/onboard/examples/restate/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression held-after-a-clock-step-and-…#c5a43076c91503fe"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14326,25 +14326,25 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression held-after-a-clock-step-and-…#a9011f5d4480b24b"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/restate/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression held-after-a-clock-step-and-…#c98fe34515cdbab4"
+R	^	<root>/hydo/onboard/examples/restate/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression held-after-a-clock-step-and-…#395291c02fa9085a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/restate/native/q.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) query (known: browse…#439f8fb974e840e4"
+R	^	<root>/hydo/onboard/examples/restate/native/q.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) query (known: browse…#47907d7f3a561a31"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/river/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/river/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/river/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression two-leaders-after-postgres-c…#8d33b0070618cb24"
+R	^	<root>/hydo/onboard/examples/river/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression two-leaders-after-postgres-c…#df685577ff069e65"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14356,13 +14356,13 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression two-leaders-after-postgres-c…#9c0fee44309f4ba8"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/rocketmq/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#f4518e58d21908c4"
+R	^	<root>/hydo/onboard/examples/rocketmq/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) networks, volumes (k…#0f6e09e045b35261"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/rocketmq/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/rocketmq/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14392,7 +14392,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression node-removed-while-down-neve…#3f8fe2f821f442d4"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/rqlite/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression queued-write-with-wait-acked…#12537c481de55ce9"
+R	^	<root>/hydo/onboard/examples/rqlite/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression queued-write-with-wait-acked…#96593a5df7e634fe"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14410,13 +14410,13 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#e2e1bc44ab406890/261	^
 R	^	^ --arch arm64 --print-shell	run	0	#ce21dafea4398355/1287	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/saleor/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/saleor/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/saleor/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression gift-card-charged-without-re…#d2a2cd74a336340c"
+R	^	<root>/hydo/onboard/examples/saleor/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression gift-card-charged-without-re…#4869188cf168b6e9"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14434,7 +14434,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression gift-card-charged-without-re…#0e87e34ddafc4a14"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/saleor/hydo/rules.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression gift-card-charged-without-re…#62f82e319bac304c"
+R	^	<root>/hydo/onboard/examples/saleor/hydo/rules.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression gift-card-charged-without-re…#23dc521c0953c8db"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14446,19 +14446,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/seaweedfs/config/s3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) identities (known: b…#203d2692d3e6bba1"
+R	^	<root>/hydo/onboard/examples/seaweedfs/config/s3.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) identities (known: b…#bd7758d188fd01d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/seaweedfs/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/seaweedfs/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/seaweedfs/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/seaweedfs/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14518,19 +14518,19 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#6187b987296d06a2/106	^
 R	^	^ --arch arm64 --print-shell	run	0	#5e8892f048a1fee8/4306	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/stack/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#ce09cc26b33a9f8c"
+R	^	<root>/hydo/onboard/examples/stack/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#b0c3af227d1cd981"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/surrealdb/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/surrealdb/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/surrealdb/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/surrealdb/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14560,19 +14560,19 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#514d32f8153af84d/377	^
 R	^	^ --arch arm64 --print-shell	run	0	#d1d1923a66e98c1b/2092	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/temporal/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/temporal/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/temporal/dynamicconfig/development-sql.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) limit.maxIDLength, s…#cc3311ea4becd141"
+R	^	<root>/hydo/onboard/examples/temporal/dynamicconfig/development-sql.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) limit.maxIDLength, s…#133823680ea3acc4"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/temporal/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/temporal/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14590,7 +14590,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (postgresql): image <root>/hydo/onbo…#725840c3c5c2985b"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/temporal/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#ce09cc26b33a9f8c"
+R	^	<root>/hydo/onboard/examples/temporal/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) known, unknown (know…#b0c3af227d1cd981"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14638,7 +14638,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/tikv/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/tikv/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14662,7 +14662,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/typesense/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression follower-lacks-documents-aft…#8631b82bb9d05645"
+R	^	<root>/hydo/onboard/examples/typesense/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression follower-lacks-documents-aft…#3a032791761ac80f"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14686,7 +14686,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/valkey/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression known-5354-keepttl-ttl-lost-…#10d4460104ecdc27"
+R	^	<root>/hydo/onboard/examples/valkey/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression known-5354-keepttl-ttl-lost-…#78f2bd7f1a197fa6"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14698,7 +14698,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (valkey1): image <root>/hydo/onboard…#fec21cd213607b1d"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/valkey/native/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#ac31ce0aa6f6140a"
+R	^	<root>/hydo/onboard/examples/valkey/native/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14716,7 +14716,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression month-deleted-after-clock-st…#cfbc13948af14dd3"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/victoriametrics/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression month-deleted-after-clock-st…#e1c520a65b1fd0f0"
+R	^	<root>/hydo/onboard/examples/victoriametrics/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression month-deleted-after-clock-st…#281156c58520ff8f"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14728,7 +14728,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression month-deleted-after-clock-st…#cfbc13948af14dd3"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/victoriametrics/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression month-deleted-after-clock-st…#ed11ef88d3603af9"
+R	^	<root>/hydo/onboard/examples/victoriametrics/hydo/known-errors.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression month-deleted-after-clock-st…#c98a7ed04add34a1"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14740,7 +14740,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/vikunja/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14788,7 +14788,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/vikunja/upgrade/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/vikunja/upgrade/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14800,25 +14800,25 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (vikunja): image <root>/hydo/onboard…#3705019a1c0254b8"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/web-shop/app/package-lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) lockfileVersion, pac…#09370c59b6527f3d"
+R	^	<root>/hydo/onboard/examples/web-shop/app/package-lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) lockfileVersion, pac…#b6fba1eb53b78cc3"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/web-shop/app/package.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) dependencies, devDep…#c80d1de6875abd30"
+R	^	<root>/hydo/onboard/examples/web-shop/app/package.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) dependencies, devDep…#2c09378e986432a0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/web-shop/e2e/package-lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) lockfileVersion, pac…#09370c59b6527f3d"
+R	^	<root>/hydo/onboard/examples/web-shop/e2e/package-lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) lockfileVersion, pac…#b6fba1eb53b78cc3"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/web-shop/e2e/package.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) devDependencies, lic…#58862411cedd3e3a"
+R	^	<root>/hydo/onboard/examples/web-shop/e2e/package.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) devDependencies, lic…#d7139c785eb0397d"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14860,7 +14860,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (browser): image <root>/hydo/onboard…#75309cc0e17bdfb1"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/web-shop/video-captions.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bug, lead, steps, ti…#2c72af8cef61868e"
+R	^	<root>/hydo/onboard/examples/web-shop/video-captions.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bug, lead, steps, ti…#040e3572f331be08"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14878,7 +14878,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/yugabyte/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#d34a9646873203b6"
+R	^	<root>/hydo/onboard/examples/yugabyte/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) generated_by, images…#994944b8924815d0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -14890,25 +14890,25 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: guest.cpu: v3 (AVX/AVX2) is an x86_64 option; --…#b2d519f950a5ac0e"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/recorded.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) about, epoch, images…#638def3cb9bc1fae"
+R	^	<root>/hydo/onboard/recorded.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) about, epoch, images…#c38069c82b757b6b"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/stack/grpc-hints.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) deadline_ms, record,…#c54216177f9376a6"
+R	^	<root>/hydo/stack/grpc-hints.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) deadline_ms, record,…#5cd6590defe017d7"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/plugin/.claude-plugin/plugin.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) author, homepage, ke…#f8ee1faa985666fa"
+R	^	<root>/plugin/.claude-plugin/plugin.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) author, homepage, ke…#c0d1037164a033a7"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/sdk/cases/assert/always.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) about, needs, runs, …#e5074c48a50c0c66"
+R	^	<root>/sdk/cases/assert/always.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) about, needs, runs, …#23554bfc63f0d2b7"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -15334,7 +15334,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/sdk/js/package.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bugs, engines, expor…#79a87e5442751f95"
+R	^	<root>/sdk/js/package.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bugs, engines, expor…#45177e295cb17bdf"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^

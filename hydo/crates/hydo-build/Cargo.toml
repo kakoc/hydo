@@ -33,7 +33,8 @@ hydo-image = { workspace = true }
 # the function contracts' plan next to an image (M241)
 hydo-contracts = { workspace = true, features = ["compile"] }
 serde_json = { workspace = true }
-sha2 = { workspace = true }
+# `compress`: the SHA-256 state of a disk's system part, kept between quick builds (M409)
+sha2 = { workspace = true, features = ["compress"] }
 flate2 = { workspace = true }
 regex = "1"
 libc = "0.2"

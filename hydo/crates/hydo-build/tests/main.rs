@@ -5,6 +5,7 @@
 
 mod tmpdir;
 
+mod client_partition;
 mod control;
 mod equivalence;
 mod errlog;

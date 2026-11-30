@@ -497,3 +497,29 @@ faults: [kill, powerloss]
     assert!(cs.iter().any(|c| c.contains("umount")), "{cs:#?}");
     assert!(!cs.iter().any(|c| c.contains("oci-mnt")), "{cs:#?}");
 }
+
+/// Milestone 409: an image with a client partition (`client.partition: true`, whose root's
+/// `/etc/hydo/client` names `/dev/vda4`) has it mounted read-only on /hydo before the data disk,
+/// at every boot; a plan without one mounts what it mounted before.
+#[test]
+fn the_client_partition_is_mounted_first() {
+    let mut p = plan();
+    let before = mounts(&support::boot(&p, "storage-test").unwrap().boot.items);
+    assert!(!before.iter().any(|m| m.1 == "/hydo"));
+    p.layout.client_dev = "/dev/vda4".into();
+    let b = support::boot(&p, "storage-test").unwrap();
+    let m = mounts(&b.boot.items);
+    assert_eq!(m[0], ("/dev/vda4".into(), "/hydo".into(), None), "{m:?}");
+    assert_eq!(m[1..], before[..], "{m:?}");
+    let ro = b.boot.items.iter().any(|i| {
+        matches!(i, Item::Send { cmd: Command::Mount(mt), .. }
+            if mt.dst == "/hydo"
+                && mt.flags.as_deref() == Some(&[hydo_agent_proto::msg::MountFlag::Ro,
+                    hydo_agent_proto::msg::MountFlag::Noatime][..]))
+    });
+    assert!(ro, "read-only");
+    assert!(has(
+        &notes(&b.boot.items),
+        "mounted /dev/vda4 on /hydo (read-only)"
+    ));
+}

@@ -720,13 +720,15 @@ pub fn assemble_disk_volumes(
     Ok(total)
 }
 
-/// The `sha256(<name>)=<hex>` lines a build ends with.
-pub fn print_shas(io: &mut Io, paths: &[&Path]) -> Result<(), Fail> {
+/// The `sha256(<name>)=<hex>` lines a build ends with; returns (file name, sha256) of each.
+pub fn print_shas(io: &mut Io, paths: &[&Path]) -> Result<Vec<(String, String)>, Fail> {
+    let mut out = Vec::new();
     for p in paths {
         let h = fsx::sha(p)?;
         crate::outln(io, &format!("  sha256({})={}", fsx::basename_str(p), h));
+        out.push((fsx::basename_str(p), h));
     }
-    Ok(())
+    Ok(out)
 }
 
 #[cfg(test)]

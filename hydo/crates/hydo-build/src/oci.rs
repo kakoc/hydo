@@ -1104,6 +1104,16 @@ pub struct Mount {
     pub size: Option<String>,
 }
 
+impl Mount {
+    /// The mount as text, for the key of a build's system part (`client::system_key`).
+    pub fn key_text(&self) -> String {
+        format!(
+            "{} {:?} {} {} {:?}",
+            self.dst, self.src, self.tmpfs, self.copy_up, self.size
+        )
+    }
+}
+
 fn words(argv: &[Value]) -> String {
     argv.iter()
         .map(|a| shq(&py::str_of(a)))

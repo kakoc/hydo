@@ -56,6 +56,7 @@ pub const KNOWN_TOP: &[&str] = &[
     "emulators",
     "browser",
     "configs",
+    "client",
 ];
 /// The keys of a `groups:` entry (Milestone 195).
 pub const KNOWN_GROUP: &[&str] = &[
@@ -143,6 +144,8 @@ pub(crate) const KNOWN_ROOT: &[&str] = &[
     "fix_pyc",
     "description",
 ];
+/// The keys of `client:` (Milestone 409).
+pub(crate) const KNOWN_CLIENT: &[&str] = &["partition", "files", "description"];
 pub(crate) const KNOWN_GUEST: &[&str] = &[
     "ram_mib",
     "clock_start",
@@ -974,6 +977,7 @@ pub fn validate(m: &mut Value) -> R<()> {
             return Err(err("root.fix_pyc: must be true or false"));
         }
     }
+    client_section(m)?;
     let guest = or_map(obj_get(m, "guest"));
     unknown(&guest, KNOWN_GUEST, "guest")?;
     if has(&guest, "clock_after_cut")? {
@@ -2521,6 +2525,76 @@ fn guest_disks(d: &Value) -> Result<(), ManifestError> {
                 return Err(err(format!(
                     "{w}.cache: volatile (writes wait in the disk's cache until a flush of that disk; the default) or none (every write is durable at once) (got {})",
                     repr(c)
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `client:` (Milestone 409): `partition` is true or false, `files` is a list of entries with
+/// src and an absolute dst, as root.files, and needs `partition: true`.
+fn client_section(m: &Value) -> R<()> {
+    let Some(c) = obj_get(m, "client") else {
+        return Ok(());
+    };
+    if c.is_null() {
+        return Ok(());
+    }
+    if !c.is_object() {
+        return Err(err("client: must be a mapping (partition: true, files:)"));
+    }
+    unknown(c, KNOWN_CLIENT, "client")?;
+    let on = match obj_get(c, "partition") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(err("client.partition: must be true or false")),
+    };
+    let files = match obj_get(c, "files") {
+        None | Some(Value::Null) => return Ok(()),
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err(err("client.files: must be a list of {src, dst, mode}")),
+    };
+    if !files.is_empty() && !on {
+        return Err(err(
+            "client.files: needs client.partition: true (the files go on the client's partition)",
+        ));
+    }
+    for (i, e) in files.iter().enumerate() {
+        let wh = format!("client.files[{i}]");
+        let Some(o) = e.as_object() else {
+            return Err(err(format!("{wh}: a mapping with src and dst")));
+        };
+        unknown(e, &["src", "dst", "mode"], &wh)?;
+        let (Some(Value::String(src)), Some(Value::String(dst))) = (o.get("src"), o.get("dst"))
+        else {
+            return Err(err(format!("{wh}: needs src and dst (strings)")));
+        };
+        if src.is_empty() {
+            return Err(err(format!("{wh}: src is empty")));
+        }
+        if !dst.starts_with('/')
+            || dst.split('/').any(|p| p == "..")
+            || dst.trim_end_matches('/') == "/hydo"
+            || dst == "/"
+        {
+            return Err(err(format!(
+                "{wh}: dst {} must be an absolute path of a file (not /, /hydo, or with ..)",
+                repr(&Value::String(dst.clone()))
+            )));
+        }
+        if dst.starts_with("/hydo/.") {
+            return Err(err(format!(
+                "{wh}: dst {dst}: the names under /hydo/ that start with a dot are hydo's own"
+            )));
+        }
+        if let Some(md) = o.get("mode") {
+            let ok = md
+                .as_str()
+                .is_some_and(|t| !t.is_empty() && t.chars().all(|ch| ('0'..='7').contains(&ch)));
+            if !ok {
+                return Err(err(format!(
+                    "{wh}: mode must be octal text such as \"0755\""
                 )));
             }
         }
