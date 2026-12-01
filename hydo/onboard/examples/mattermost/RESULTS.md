@@ -7,13 +7,14 @@ looks for bugs that nobody reported.
 
 ## The short answers
 
-- **What was found?** Two candidates, not posted, both about the channel counts behind the unread counts. The first: **A change of a channel's header at the same
+- **What was found?** Two candidates, posted together as
+  [mattermost/mattermost#40517](https://github.com/mattermost/mattermost/issues/40517), both about the channel counts behind the unread counts. The first: **A change of a channel's header at the same
   time as new posts loses the posts from the channel's message count.** A member's unread count is
   the channel's `TotalMsgCount` minus the count at the member's last view, so the lost posts never
   show as unread. The header change reads the channel row and writes the whole row back, the
   counters included, over the increments of the posts that committed in between. It needs no
   fault: 8 clients at once lost 2 of 42 posts of one channel.
-- **A second candidate, not posted, with the same symptom.** A post is saved in one transaction,
+- **A second candidate, in the same report, with the same symptom.** A post is saved in one transaction,
   and the channel's counters are raised by a separate statement after the commit, whose error is
   only logged. When the database stops answering in that moment, the post is answered 201 but
   never counted. One fault showed it: 65 % of the database's answers lost for 15 s.

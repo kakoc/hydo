@@ -109,7 +109,7 @@ menus, and the batch selection. A run takes about 6 minutes of wall time and 290
 time. On the final image both runs gave `3500bdd6a59c2395`, and every invariant held. Redis
 wrote its first periodic snapshot at about 00:05 of the guest's clock, 300 s after it started.
 
-## Finding 1 (new candidate): after Redis restarts from its snapshot, the data studio's lists lack acknowledged items
+## Finding 1 (new, posted as [directus/directus#28570](https://github.com/directus/directus/issues/28570)): after Redis restarts from its snapshot, the data studio's lists lack acknowledged items
 
 **What breaks.** Directus caches each GET answer in Redis for `CACHE_TTL` (5 minutes by
 default), and with `CACHE_AUTO_PURGE` every create, update, and delete purges the whole cache
@@ -333,7 +333,7 @@ platform with its data studio, runs with PostgreSQL and Redis as its data cache 
 imported with `hydo compose`. A one-shot job makes the data model and two members through the
 REST API, and the walk saves tasks and projects in the data studio for 12 steps. Rules judge the
 saved items, their revisions, and the data studio's own reads of each list. One new candidate,
-not posted: after Redis starts again from its periodic snapshot (a crash of Redis alone, or a
+posted as directus/directus#28570: after Redis starts again from its periodic snapshot (a crash of Redis alone, or a
 power cut), the data studio's lists lack items that Directus acknowledged. Directus purges its
 cache after each write but not at a start or at Redis's reconnect
 (`api/src/services/items.ts`, `api/src/cache.ts`). Without Redis's snapshot the same schedules
