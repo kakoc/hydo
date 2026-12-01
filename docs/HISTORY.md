@@ -30010,11 +30010,16 @@ each node.
   a crash in its first seconds (`hydo/scylla-start.sh`).
 - Finding 1, held back: seed 1 of the first exploration left c1's first applied transaction only
   on n3 after a power cut, so the read at SERIAL and a read at QUORUM through n1 miss it and a read
-  through n2 has it (`fp=f1e24aa2cd8a58a0` twice). It needs n2's restart, packet loss on n2, and
-  the cut; the clock step and the pause are not needed. `MUTATION_FRAGMENTS` on each node shows the
+  through n2 has it (`fp=f1e24aa2cd8a58a0` twice). It needs n2's restart, n1's power loss,
+  packet loss on n2, and the cut: `disk=cut dseed=0 | run K=n2@1+8 N=n2-*@34-39:loss,72% C=40
+  W=3e71cf9e,p1,q3,r2000 L=n1@11+3` gave `fp=3461f3446ca93360` twice, and each of the four
+  faults left out passed. The clock step and the pause are not needed. `MUTATION_FRAGMENTS` on each node shows the
   write in neither the SSTables nor the replayed commit log of n1 and n2. The cause is not found.
 - The five other failures of that exploration were the read-back's own mistake: it read only the
   counters with a transaction in the run.
+- Held: with `clock: own` on the three nodes (`skew/hydo.yaml`), n2's clock 20 ms or 1.5 s behind,
+  or n2 and n3 100 ms apart, passed every check. `disk=none | run` on the final client gave
+  `fp=7eb5e2de50f0e060` twice.
 
 **Outline.** Outline with PostgreSQL 18.7 and Redis 8.12.0 from the official images in one guest of
 3,072 MiB, in the shape of the Compose file of Outline's Docker documentation, with local file

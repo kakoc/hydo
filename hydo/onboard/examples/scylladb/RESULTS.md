@@ -8,9 +8,15 @@ image in one guest of hvx on the bare-metal machine, and looks for bugs that nob
 
 ## The short answers
 
-- **What was found?** TODO
-- **What held?** TODO
-- **What did hydo lack?** TODO
+- **What was found?** One candidate, held back: after a power cut of the whole cluster, an
+  applied lightweight transaction is on one of three replicas only, so reads at SERIAL miss it and
+  reads at QUORUM depend on the coordinator. It needs four faults, and the cause is not found.
+- **What held?** Every write acknowledged at QUORUM or ALL, every logged batch, and every other
+  lightweight transaction, under kills, graceful stops, pauses, partitions, one node's power loss,
+  power cuts with `commitlog_sync: batch`, and clock steps, in 11 blind schedules and the directed
+  runs. The lightweight transactions held with the nodes' clocks 20 ms, 100 ms and 1.5 s apart.
+- **What did hydo lack?** PCLMULQDQ in hvx's guest CPU, and an exploration that survives the
+  host's OOM killer (section "What hydo lacked").
 
 ## The version
 
@@ -87,7 +93,10 @@ no answer leave the outcome unknown.
 
 ## Without faults, and the regressions
 
-TODO
+`disk=none | run` passed with 97 acknowledged writes judged on the client of commit 5c481e2b
+(`fp=36bd3db6ee942096`). On the final client it passed twice with `fp=7eb5e2de50f0e060`. No ScyllaDB
+schedule is saved as a regression: finding 1 is held back, and its schedule passes on the final
+client, whose read-back fix moved the timing. Its image is the folder at commit 5c481e2b.
 
 ## What was found
 
@@ -105,8 +114,11 @@ guest loses its power before step 40 with a volatile disk cache.
 
 - It gave `fp=f1e24aa2cd8a58a0` in the exploration and in a `hydo run` of the same image.
 - Without the clock step it fails the same way (`fp=b83d6acbca953bf2`).
-- Without the power cut (`fp=363f31ba4cd20125`), without n2's kill (`fp=7af03fad5f98d28d`), or
-  without n2's packet loss (`fp=f544a65025338678`) it passes.
+- Without the pause and the clock step it fails the same way: `disk=cut dseed=0 | run K=n2@1+8
+  N=n2-*@34-39:loss,72% C=40 W=3e71cf9e,p1,q3,r2000 L=n1@11+3` (`fp=3461f3446ca93360`, twice).
+- Without the power cut (`fp=363f31ba4cd20125`), without n2's kill (`fp=7af03fad5f98d28d`),
+  without n2's packet loss (`fp=f544a65025338678`), or without n1's power loss
+  (`fp=522ee85c94ca4a10`) it passes.
 
 `SELECT * FROM MUTATION_FRAGMENTS(ks.cas)` on each node at the end of the run shows x32's list
 cell only on n3, in an SSTable written before the cut. n1 and n2 hold x48, x57 and x69 in the
@@ -121,6 +133,23 @@ or the write never reached the second replica's commit log. It is held back unti
 known. The schedule is not saved as a regression: the client fix of the read-back moved the
 timing, and the same schedule passes on the final image (see "Without faults, and the
 regressions").
+
+### The nodes' own clocks: held
+
+`skew/hydo.yaml` is `hydo/hydo.yaml` with `clock: own` on the three nodes and the name
+`scylladb-skew`, built with hydo-clock of this tree. The client gives every plain write its own
+timestamp, so the nodes' clocks touch only the lightweight transactions' ballots, which each
+coordinator takes from its own clock, and the times of tombstones. Four runs passed every check:
+
+| schedule | fingerprint |
+|---|---|
+| `disk=none \| run` | `4b64ba964cff6b74` |
+| `disk=none \| run T=n2@1:-20ms` | `91e210bb957f5e5d` |
+| `disk=none \| run T=n2@1:50ms T=n3@1:-50ms` | `1ba35995d066bf6c` |
+| `disk=none \| run T=n2@1:-1500ms` | `a3bb035f911e2da8` |
+
+Each run ran 91 commands, among them 9 applied lightweight transactions on three counters,
+each through a coordinator that the seed picks.
 
 ## Not judged
 
@@ -144,7 +173,14 @@ appends reordered across coordinators), #16261 (open, LWT timeouts under content
 
 ## The explorations
 
-TODO
+All on hvx, `--strategy process --cluster-faults --storage-faults --no-shrink`, 2 workers.
+
+| seeds | build | run | failures | judged |
+|---|---|---|---|---|
+| 1-20 | the first build (commit 5c481e2b) | 11 (the exploration ended with status 141 after the host's OOM killer ended an engine) | 6 | 1 finding 1, 5 the read-back's own mistake ("Not judged") |
+
+The runs took 5 to 10 minutes each on the shared machine. A second round did not run (open item
+218).
 
 ## What hydo lacked
 
@@ -168,4 +204,15 @@ TODO
 
 ## Summary (moved from AGENTS.md)
 
-TODO
+**ScyllaDB with lightweight transactions (M417, tentative number).** ScyllaDB 2026.4.0 runs as
+three nodes from the official image in one hvx guest of 4,096 MiB, in
+`hydo/onboard/examples/scylladb` (RESULTS.md), each node with one shard of 768 MiB, its data on
+a file system of its own, and `commitlog_sync: batch`. A Go client writes a keyspace of
+replication factor 3 with tablets at QUORUM or ALL, logged batches, and lightweight transactions
+on three counters, and an operator repairs and compacts. A messages check with `acked_outcome`,
+a check of each counter's order of transactions, a check of batches, and writes at ALL through
+every node judge it. The image runs with `guest.cpu: v3` and its CPU check for PCLMULQDQ patched
+out. One candidate, held back: an applied lightweight transaction is on one replica only after a
+power cut (`disk=cut | run K=n2@1+8 N=n2-*@34-39:loss,72% C=40 L=n1@11+3`), cause not found.
+Everything else held, also with the nodes' own clocks up to 1.5 s apart. Open item 218 has what
+is left.

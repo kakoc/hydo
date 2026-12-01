@@ -8,9 +8,24 @@ on the bare-metal machine, and looks for bugs that nobody reported.
 
 ## The short answers
 
-- **What was found?** TODO
-- **What held?** TODO
-- **What did hydo lack?** TODO
+- **What was found?** Three candidates, none posted.
+  1. **New: an edit that a delete and a restore follow within 5 minutes never gets a
+     revision.** The debounce of revisions drops the edit's delayed event because the restore
+     moved the document's `updatedAt`, and a restore queues no update. No fault is needed
+     (`regressions/edit-without-revision-after-a-delete-and-a-restore.schedule`).
+  2. **New: an acknowledged upload is gone after a power cut a few seconds later.** Local file
+     storage writes the file without an fsync and answers at once; the attachment's record
+     stays in PostgreSQL without its file
+     (`regressions/attachment-lost-after-a-power-cut.schedule`).
+  3. **Held back: an edit acknowledged just before a power cut, or a Redis restart, never gets a
+     revision.** The job that makes it lives only in Redis, which runs without persistence as the
+     documentation leaves it.
+- **What held?** Every acknowledged create, edit, delete and restore of a document (PostgreSQL),
+  the search, and Outline's service after the heal, under kills, graceful stops, pauses, network
+  faults, one service's power loss, power cuts and clock steps.
+- **What did hydo lack?** A reaction's power cut that came after the workload's last step,
+  Redis's data directory on an own file system, and engines that the host's OOM killer ended
+  (section "What hydo lacked").
 
 ## The version
 
@@ -167,7 +182,16 @@ holds the newer text.
 
 ## The explorations
 
-TODO
+All on hvx, `--strategy process --storage-faults --no-shrink`, on the build `restore=no`.
+
+| seeds | workers | failures | judged |
+|---|---|---|---|
+| 1-3 | 2 (the exploration ended with status 141 after the host's OOM killer ended an engine) | 2 | 1 finding 3 (a power cut and a kill of Redis), 1 a clock step back of a day (seed 3): two documents had no revision within 600 s; not judged further, because a step of a day is not realistic |
+| 4-9 | 1 | 2 | 2 finding 3 (power cuts) |
+
+Every other check held in all nine schedules: no acknowledged write or upload ended other than
+acknowledged, the search found every live document, and Outline served after the heal. The
+directed runs of findings 2 and 3 are in "What was found".
 
 ## What hydo lacked
 
@@ -191,4 +215,20 @@ TODO
 
 ## Summary (moved from AGENTS.md)
 
-TODO
+**Outline with PostgreSQL and Redis (M417, tentative number).** Outline 1.13.0 runs with
+PostgreSQL 18.7 and Redis 8.12.0 from the official images in one hvx guest of 3,072 MiB, in
+`hydo/onboard/examples/outline` (RESULTS.md), in the shape of the Compose file of Outline's Docker
+documentation with local file storage. A Go client creates the workspace with
+`installation.create`, then creates, edits, deletes and restores documents and uploads
+attachments through the API. A messages check with `acked_outcome` judges every write and every
+upload's bytes, and two `eventually_` checks judge the revisions and the search after the heal.
+Three candidates, not posted:
+
+- New: an edit that a delete and a restore follow within 5 minutes never gets a revision, without
+  faults (`disk=none | run`).
+- New: an acknowledged upload on local storage is gone after a power cut a few seconds later,
+  because the file is not synced (`disk=cut | run C=10`).
+- Held back: an edit acknowledged just before a power cut never gets a revision, because the job
+  lives only in Redis.
+
+Open item 218 has what is left.
