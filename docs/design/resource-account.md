@@ -1,7 +1,7 @@
 # Each service's resources at its exit and at the verdict (Milestone 406)
 
-Status: built on hvx (Milestone 406, tentative number). The code reads the KVM engine's kernels
-too, but no KVM run was made. The Mac engine refuses the stop's state, so it gives no account.
+Status: built on hvx (Milestone 406, tentative number) and on the Mac engine (Milestone 418,
+tentative number). The code reads the KVM engine's kernels too, but no KVM run was made.
 [Left for later](#left-for-later) lists the rest.
 
 Four onboardings spent one to three `hydo inspect` sessions to learn what a service used
@@ -66,9 +66,10 @@ same program.
    keeps each module's BTF in memory (the list `btf_modules`, each `struct btf` with its
    `data`). That BTF is split BTF: its type numbers and its strings continue the kernel's. Hydo
    reads it on top of the kernel's (`Btf::parse_split`). The KVM kernels have ext4 built in, and
-   their `<kernel>.btf` holds every layout.
+   their `<kernel>.btf` holds every layout, and so do the Mac kernels' (ext4 built in, no
+   modules).
 7. **The account needs the kernel's symbols beside the kernel.** As for `hydo inspect stacks`,
-   the reading needs `<kernel>.System.map` (and on KVM `<kernel>.btf`). Without the map, no
+   the reading needs `<kernel>.System.map` (and on KVM and the Mac `<kernel>.btf`). Without the map, no
    account is read and the run's files do not change. `HYDO_RESOURCES=0` turns the account off.
 
 ## What a run shows
@@ -104,13 +105,30 @@ On the bare-metal machine with hvx, with the 0.9.0 release's guest files and the
 The Prometheus server asks for 512 MB at once, and ext4 refuses that whole on 488 MiB. So its
 file system never fills, and the account cannot name a full one. The warning names the cause.
 
+On the Mac (Milestone 418), with `Image-explore-io.System.map` and `Image-explore-io.btf` beside
+the kernel, the release's Redis example and Ledger example (with a spin) gave each of their 9
+recorded fingerprints with the account and with `HYDO_RESOURCES=0`. A small example whose
+service fills its own file system of 64 MiB showed it full:
+
+```text
+RESULT one fp=91380984110a8c58 ... verdict=HYDO-ORACLE: OK invariants=1 held (writer.room: )
+hydo: warning: writer's own file system (/data/part) was full when writer exited with status 1 (run:268): 42 MiB of 43 MiB used, 0 KiB free; ...
+hydo: resources at the verdict (run:406):
+hydo:   writer         1 MiB resident, 2 threads, 6 open files (2 processes)
+hydo:   idle           892 KiB resident, 2 threads, 6 open files (2 processes)
+hydo:   the data disk's file system (/data, vda2): 24 KiB of 43 MiB used, 39 MiB free
+hydo:   writer's own file system (/data/part, vda5): 42 MiB of 43 MiB used, 0 KiB free, FULL
+```
+
+The run gave `91380984110a8c58` with the account and without it. ext4's journal and its
+metadata take 21 of the 64 MiB.
+
 ## Left for later
 
 - No KVM run was made. The KVM kernels' layouts (`<kernel>.btf`) hold every member the reading
   needs, with and without SMP, but no KVM host was reachable for this milestone.
-- The Mac engine refuses `DUMP`, so its runs have no account.
-- No release carries the kernels' `System.map` or KVM's `.btf` yet (open item 194), so an
-  installed hydo reads no account until they are beside the kernel.
+- No release carries the kernels' `System.map` or the `.btf` of KVM and the Mac yet (open items
+  194 and 219), so an installed hydo reads no account until they are beside the kernel.
 - Each reading writes the guest's RAM to a file, holes aside. On the loaded bare-metal machine
   the reproducer's two readings stayed within the noise of its run time. An exploration's runs
   read too, and their cost was not measured apart.

@@ -1507,3 +1507,11 @@ build machine, before 2026-10-13.
   same microsecond shared one temporary folder, and an engine could read the empty initrd that
   the other test had just truncated. Each engine of the tests now gets a folder of its own. The
   engine and the real KVM runs were not affected, and nothing recorded moved
+- M418 (tentative number): thread stacks and the resource account on the Mac engine. The Mac
+  engine answers `DUMP` with its vCPU's registers and guest RAM. The stacks' reader reads arm64
+  guests: three levels of tables, arm64's `pt_regs`, frame records for the kernel stacks, and
+  `adrp` references for the likely holders. `SYMBOLS=1` of the Mac kernels' scripts makes
+  each kernel's `System.map` and `.btf`. On this Mac the deadlock example gave hvx's locks and
+  cycles, and Garnet's replica showed 113 threads against 16 to 19. The 9 recorded runs of the
+  release's Redis and Ledger examples kept their fingerprints with dumps and without them.
+  Nothing recorded moved

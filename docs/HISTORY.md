@@ -30053,3 +30053,106 @@ session's builds and VMs, with four `yes` processes of this work:
 - On the machine without this work's load, `cargo test -p hydo-kvm` passed: 58 unit tests and
   the 24 tests of `abi` and `engine`. `cargo clippy -p hydo-kvm --all-targets -- -D warnings`
   and `cargo fmt --check` passed.
+
+## Milestone 418 (tentative number): thread stacks and the resource account on the Mac engine
+
+Status: done on 2026-12-01, on this Mac, with the kernels' symbol files made on the bare-metal
+machine. The Mac engine answers `DUMP`, and the stacks' reader reads arm64 guests. No guest
+program, image byte or kernel byte changed, and nothing recorded moved. The fingerprint epoch
+stays 7.
+
+**What was asked.** `hydo inspect stacks` (Milestones 383 and 398) and the resource account
+(Milestone 406) worked on hvx and KVM. The Mac engine refused `DUMP`, so a Mac run had neither.
+The dump had to be read-only: a run that never asks for one, and a run that asks for many, give
+the recorded fingerprint.
+
+**The engine.** `hydo_hvm::dump` writes the file of hvx's format with `"arch":"arm64"` and
+`"engine":"hvm"`. Its vCPU is the one `Vmm::vtake` reads for the fingerprint: x0 to x30, `pc`,
+`cpsr`, `SP_EL0`, `SP_EL1`, `TTBR0_EL1`, `TTBR1_EL1`, `TCR_EL1`, `TPIDR_EL1`, `ELR_EL1`,
+`SPSR_EL1`, `ESR_EL1` and `FAR_EL1`, and `sp` is the stack pointer that `cpsr` selects. The RAM is
+one range at guest-physical 1 GiB, and a page of zeros is a hole of the file. `serve.rs` answers
+`OK dump at=<n> bytes=<n>` as the KVM engine does. A unit test reads a written dump with
+`hydo_contracts::stacks::mem::Dump`.
+
+**The kernels' files.** The Mac kernels are `allnoconfig` builds without BTF, as KVM's are. The
+new `hv/hvm/explore/kernel-symbols.sh`, sourced by `build-guest-cg.sh` and
+`build-guest-containers.sh` with `SYMBOLS=1`, keeps the pinned build's `System.map`. It then
+builds the same list again with `CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT` and runs nixpkgs's
+pahole 1.26 on its `vmlinux`. It stops when debugging information changed any other option. The
+pinned Images came out with their pinned sha256 (`21928f71…`, `40b1a3e2…`, `81fb1b5c…`). The
+debug builds' symbols differ from the pinned ones in a block of `.init.data` only (237 lines for
+`Image-explore-io`, 212 for `Image-explore-netns-io`, 213 for `Image-explore-containers-io`).
+docs/BUILD-PINS.md "The Mac kernels'
+symbols and layouts" has the files.
+
+**The reader.** `hydo_contracts::stacks` reads arm64 where it read only x86_64:
+
+- `mem::Arch::Arm64 { va_bits }` from `TCR_EL1.T1SZ`. The Mac kernels have 39 bits, so their
+  tables have three levels. The kernel's tables are `TTBR1_EL1`, and the linear map starts at
+  `memstart_addr`.
+- `linux::Layout::read(btf, arch)` takes arm64's `pt_regs` (`regs[31]`, `sp`, `pc`, `pstate`,
+  `orig_x0`, `syscallno`) and `thread.cpu_context`'s `sp`, `fp` and `pc`.
+- The running task is `__entry_task` per CPU, and a vCPU at EL0 runs in user mode.
+- A kernel stack follows the frame records (`linux::unwind_records`), from `cpu_context` or the
+  vCPU's x29.
+- The system calls use arm64's numbers (`futex` is 98) and their first argument is `orig_x0`.
+- A user stack that starts in a leaf function, such as a C library's system call stub, takes the
+  caller from x30 (`lr`). It stops at `__clone`, whose frame pointer is the parent thread's.
+- A likely holder's code reference on arm64 is an `adrp` and its `add`, load or store
+  (`program::arm64_refers`).
+
+Two changes hold for both architectures. A function that a waiter of the lock runs too no longer
+makes a holder, and a waiter on another part of the lock's variable is no holder. Before them,
+the release's Redis example showed a false cycle of waits: its three background threads each
+wait on their own element of the array `bio_newjob_cond`, all in `bioProcessBackgroundJobs`. A
+symbol without a size (`_fini`) no longer names a shared library's address. `hydo inspect stacks`
+also finds the root tree beside a Mac image (`<name>.cpio.gz` beside `<name>-root`).
+
+**The proofs.** On this Mac, with `HVM_RAM_SHARE=0`, one VM at a time, the scratch copy of the
+0.9.0 release with this tree's `hydo`, `hydo-hvm` and `hydo-build`, and the two files beside each
+kernel:
+
+| What | Result |
+|---|---|
+| The release's Redis example, 7 recorded schedules, and its Ledger example with a spin, 2 | Each of the 9 gave its recorded fingerprint and control transcript with the account (a dump at the verdict and at each exit) and with `HYDO_RESOURCES=0`. Without the files beside the kernel, `disk=none \| run` gave `690ba17b113132a5` too. |
+| `--check-run --every 10` | Redis `disk=none \| run`: 40 dumps, `690ba17b113132a5`. The deadlock example's `P=bank_go@3+2`: 319 dumps, `f0dd16c7f61c5fcd`; `P=bank_rs@3+2`: 385 dumps, `ff1378717b4cbd9d`. Each is the run's own value. |
+| The deadlock example, built for arm64 | Both cycles, both locks by name, the holders in `main.transfer (main.go:35)`, `main.checkJournal`, `bank::transfer (main.rs:23)` and `bank::check_journal`, as on hvx. |
+| Redis at the verdict | 27 threads, the kernel stacks from `__switch_to` to `el0t_64_sync`, Redis's frames named, and no cycle |
+| A service that fills its own file system of 64 MiB | `writer's own file system (/data/part, vda5): 42 MiB of 43 MiB used, 0 KiB free, FULL`, and the warning at the writer's exit; `91380984110a8c58` with and without the account |
+| Garnet's finding A (`fs` image for arm64, the regression `replica-hangs-after-a-kill-during-a-checkpoint`) | `VIOLATION [converge]` (g4 answers nothing), `da681976421b0740` with the account and with `HYDO_RESOURCES=0`. The account: g4 113 threads, the other nodes 16 to 19, and the run's `likely:` line names g4. `hydo inspect stacks --at end`: 102 of g4's threads are `.NET TP Worker` threads asleep in `futex`. The image builds and runs at 3 GiB; the run took 200 to 240 s of host time. |
+
+The Redis stacks at the verdict, part:
+
+```text
+27 threads, 0 goroutines, 4 locks waited on (hvm arm64 guest, Linux 6.6.35-hydo-hvm)
+
+lock bio_newjob_cond.lto_priv.0+0x28 (futex, pid 29): waited on by tid 31 (bio_close_file)
+...
+pid 29 tid 31 (bio_close_file) sleeping in futex(0x5557bbf160, 0x189, 0x0), waits on 0x5557bbf160
+    program /bin/redis-server
+    kernel:
+      __switch_to+0xac  0xffffffc080408048  [fp]
+      __schedule+0x20c  0xffffffc0804082f4  [fp]
+      schedule+0x4c  0xffffffc08040875c  [fp]
+      futex_wait_queue+0x68  0xffffffc0800a9b88  [fp]
+      futex_wait+0xe0  0xffffffc0800aa110  [fp]
+      do_futex+0xd8  0xffffffc0800a6b58  [fp]
+      __arm64_sys_futex+0xc8  0xffffffc0800a6cc4  [fp]
+      invoke_syscall.constprop.0+0x58  0xffffffc08001c41c  [fp]
+      do_el0_svc+0x3c  0xffffffc08001c4fc  [fp]
+      el0_svc+0x18  0xffffffc0804052a8  [fp]
+      el0t_64_sync_handler+0x118  0xffffffc080405f50  [fp]
+      el0t_64_sync+0x14c  0xffffffc08001148c  [fp]
+    user:
+      ?  0x7f85fa1e50  [regs]
+      ?  0x7f85fa495c  [fp]
+      bioProcessBackgroundJobs  0x5557a0e7d8  [fp]
+```
+
+**What the release must ship.** Beside each Mac kernel of epoch 7, in `hv/hvm/explore/out/`:
+`Image-explore-io.System.map` and `.btf`, `Image-explore-netns-io.System.map` and `.btf`, and
+`Image-explore-containers-io.System.map` and `.btf`. Without them an installed hydo reads no stacks
+and no account on the Mac. With them every Mac run of an epoch-7 image takes the account by
+default, which the proofs above show moves no fingerprint.
+
+**What is left.** Open item 219.

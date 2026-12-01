@@ -1,8 +1,8 @@
 # Every guest thread's stack at a stop (Milestone 383)
 
-Status: a first version on hvx (Milestone 383, tentative number) and on KVM (Milestone 398,
-tentative number). The Mac engine answers the new engine command with a refusal.
-[What each engine needs](#what-each-engine-needs) says what it lacks.
+Status: a first version on hvx (Milestone 383, tentative number), on KVM (Milestone 398,
+tentative number) and on the Mac engine (Milestone 418, tentative number).
+[What each engine needs](#what-each-engine-needs) says what each engine reads.
 
 A service hangs under one schedule. Its processes stop with no error, and its log just stops.
 The run replays the same way each time, but nobody can say which lock the threads wait on. The
@@ -39,8 +39,8 @@ hydo inspect stacks <run dir> --check-run --every 25        # the proof that rea
    the kernel's compressed symbol tables without a symbol is a search of the whole image by
    pattern, which a new kernel version can break. The map is checked against the guest: the name
    of `init_task` must read `swapper/0`.
-   The KVM engine's kernels are `allnoconfig` builds without debugging information, so they keep
-   no BTF. For each of them `hv/kvm/linux/kernel-symbols.nix` makes `<kernel>.btf`, the layouts
+   The KVM engine's kernels and the Mac engine's are `allnoconfig` builds without debugging
+   information, so they keep no BTF. For each of them `hv/kvm/linux/kernel-symbols.nix` makes `<kernel>.btf`, the layouts
    as raw BTF, from a second build of the same sources and the same list with debugging
    information added; `pahole` turns the build's DWARF into BTF. The kernel's own
    `CONFIG_DEBUG_INFO_BTF` was not the way: it needs `CONFIG_BPF_SYSCALL`, which adds two members
@@ -50,26 +50,38 @@ hydo inspect stacks <run dir> --check-run --every 25        # the proof that rea
    build's own `vmlinux`, and it compares the second build's symbols with it. `hydo inspect
    stacks` reads `<kernel>.btf` beside the kernel, or the file that `--kernel-btf` names. A file
    of another kernel is refused: `init_task`'s list of tasks must read as a list. The pinned
-   kernels and the release's guest files do not change.
+   kernels and the release's guest files do not change. The Mac kernels are built without Nix,
+   so `hv/hvm/explore/kernel-symbols.sh` does the same steps inside their scripts: `SYMBOLS=1`
+   of `build-guest-cg.sh` and `build-guest-containers.sh` keeps the pinned build's `System.map`,
+   builds the same list again with debugging information, and runs nixpkgs's pahole 1.26 on it.
 3. **Threads come from the kernel's task list.** hydo walks `init_task.tasks` (the thread
    groups) and each group's `signal->thread_head` (its threads). For each thread it reads the
    pid, the tid, `comm`, `__state`, the program (`mm->exe_file`'s path, from its dentries), the
    user registers, and the system call the thread is in. A thread that a vCPU runs (the vCPU's
-   `pcpu_hot.current_task`) has the vCPU's registers. Any other thread has the registers the
-   kernel saved at the top of its kernel stack (`struct pt_regs`), and its kernel stack starts at
-   the frame `__switch_to_asm` left (`thread.sp`, `struct inactive_task_frame`).
+   `pcpu_hot.current_task`, on arm64 `__entry_task`) has the vCPU's registers. Any other thread
+   has the registers the kernel saved at the top of its kernel stack (`struct pt_regs`). On
+   x86_64 its kernel stack starts at the frame `__switch_to_asm` left (`thread.sp`, `struct
+   inactive_task_frame`), on arm64 at the frame record and the return address that
+   `cpu_switch_to` left (`thread.cpu_context.fp` and `.pc`). arm64 keeps a system call's number
+   in `pt_regs.syscallno` and its first argument in `orig_x0`.
 4. **Addresses are translated by each process's own page tables.** A process's top table is
    `mm->pgd`. The kernel's image and its direct map of RAM are translated by their fixed offsets
    (`phys_base`, `page_offset_base`, read from the kernel), and the rest, such as the
    virtually mapped kernel stacks, by `init_top_pgt`. The walk handles x86_64's four levels with
-   2 MiB and 1 GiB pages, and arm64's four levels with 4 KiB pages and blocks, tested on tables
-   made in the tests.
+   2 MiB and 1 GiB pages, and arm64's three or four levels with 4 KiB pages and blocks. On arm64
+   the number of levels comes from the vCPU's `TCR_EL1` (the Mac kernels have 39 bits of
+   address, so three levels). The kernel's tables are the vCPU's `TTBR1_EL1`, and the linear map
+   of RAM starts at `memstart_addr`.
 5. **A stack is unwound from what the program keeps.** In this order: Go's table of frame sizes
    (`.gopclntab`, which a stripped Go program keeps too); the call frame information
    (`.eh_frame`, which Rust and C programs have); frame pointers. The kernel's stacks use the
-   kernel's ORC tables (`CONFIG_UNWINDER_ORC`, in its image). A kernel without them gets the
-   kernel text addresses found on the stack, marked `scan`. Each frame says how it was found
-   (`regs`, `go`, `cfi`, `fp`, `orc`, `scan`).
+   kernel's ORC tables (`CONFIG_UNWINDER_ORC`, in its image). arm64's kernel always has frame
+   pointers, so its stacks follow the frame records (x29 and x30); an interrupt's `pt_regs` keeps
+   a record too, and the record of zeros of an entry from user mode ends the stack. A kernel
+   without either gets the kernel text addresses found on the stack, marked `scan`. On arm64 a
+   function that has not stored its frame record yet, such as a C library's system call stub,
+   keeps its caller in x30, and the unwind takes that caller from x30 (`lr`). Each frame says
+   how it was found (`regs`, `go`, `cfi`, `fp`, `lr`, `orc`, `scan`).
 6. **Frames are named from the image's own files.** `hydo build` keeps the image's root tree
    beside the image (`<name>-root`), so the guest path of a process's program is a file on the
    host. Its symbols name the function (Rust's names demangled), its DWARF line tables or Go's
@@ -87,10 +99,14 @@ hydo inspect stacks <run dir> --check-run --every 25        # the proof that rea
 9. **The holder is a likely one, and the answer says why.** Neither a futex nor Go's mutex
    records its owner. hydo takes as a likely holder another thread or goroutine with a frame
    whose function refers to the lock's variable (on x86_64, a 32-bit `rip`-relative
-   displacement in the function's code that points into the variable) and has not returned. When
-   no function refers to it, a stack slot that keeps the lock's address counts. The waits and the
-   likely holders make a graph; a cycle in it is a deadlock, and the answer lists each wait of the
-   cycle.
+   displacement in the function's code that points into the variable; on arm64, an `adrp` and the
+   `add`, load or store that completes the address) and has not returned. When no function refers
+   to it, a stack slot that keeps the lock's address counts. A function that a waiter of the lock
+   runs too is not counted, and neither is a thread that waits on another part of the same
+   variable: Redis's three background threads each wait on their own element of one array of
+   condition variables, in one function, and made a false cycle before this rule. The waits and
+   the likely holders make a graph; a cycle in it is a deadlock, and the answer lists each wait of
+   the cycle.
 10. **Reading a stop moves nothing, and a command proves it.** `hydo inspect stacks <run dir>
     --check-run --every N` replays the whole recorded run with a dump at every N-th stop and
     compares the replay's fingerprint with the recorded run's. Equal values mean that the guest's
@@ -116,7 +132,7 @@ is in the session's folder and is removed after the reading.
 |---|---|---|
 | hvx | Built. The engine program reads `HVX_GET_SNAPSHOT` per vCPU and the guest RAM it maps. No module change, no new ioctl. | Built for its guest kernel, nixpkgs's 6.6.35 with BTF and ORC. |
 | KVM | Built (Milestone 398): `KVM_GET_REGS` and `KVM_GET_SREGS` per vCPU and the engine's guest RAM, in hvx's format with `"engine":"kvm"`. | Built for the kernels of the fingerprint epoch 7, with `<kernel>.btf` and `<kernel>.System.map` beside each (Decision 2). They have ORC tables, so the kernel stacks are unwound as on hvx. A kernel without SMP has no `__per_cpu_offset`, and its running task is the one `pcpu_hot` at its own address. |
-| Mac (hvm) | Not built: the engine's vCPU registers (including `TTBR0_EL1`, `TTBR1_EL1` and `SP_EL0`) and its guest RAM. | The arm64 kernels need the same list of offsets. The page walk is built and tested. arm64's `pt_regs` and `cpu_context` replace x86_64's, and the frame records (x29, x30) replace ORC. |
+| Mac (hvm) | Built (Milestone 418): the vCPU's registers as the fingerprint reads them (x0 to x30, `pc`, `cpsr`, `SP_EL0`, `SP_EL1`, `TTBR0_EL1`, `TTBR1_EL1`, `TCR_EL1` and others) and the guest RAM, which starts at guest-physical 1 GiB, with `"arch":"arm64","engine":"hvm"`. | Built for the kernels of the fingerprint epoch 7, with `<kernel>.btf` and `<kernel>.System.map` beside each (Decision 2). The walk reads three levels of tables, `pt_regs` and `cpu_context` by arm64's names, and the kernel stacks by frame records. |
 
 ## The proof
 
@@ -142,6 +158,16 @@ cycle. The fingerprints are each vendor's own, as every KVM fingerprint is. `--c
 10` replayed each failing run with 117 to 180 dumps and ended with the recorded fingerprint.
 `docs/HISTORY.md` Milestone 398 has the values.
 
+On the Mac engine (Milestone 418) the same example, built for arm64 from the same sources with
+Go 1.27.3 and Rust 1.90.0, gave the same answers at the stop of the verdict: `main.journalMu`
+held by goroutine 7 in `main.checkJournal` and `main.accountsMu` held by goroutine 6 in
+`main.transfer (main.go:35)`; `bank::JOURNAL` held by the `watchdog` in `bank::check_journal` and
+`bank::ACCOUNTS` held by the `worker` in `bank::transfer (main.rs:23)`; and both cycles. The
+kernel stacks run from `__switch_to` through `futex_wait` to `el0t_64_sync`. `--check-run
+--every 10` replayed the two failing runs with 319 and 385 dumps, and the quickstart's Redis run
+with 40, and each ended with its recorded fingerprint (`f0dd16c7f61c5fcd`, `ff1378717b4cbd9d`,
+`690ba17b113132a5`). A dump of these guests took about a second on the Mac.
+
 Three cases of `docs/design/debug-benchmark.md` were tried:
 
 | Case | Engine | What the answer gave |
@@ -149,14 +175,18 @@ Three cases of `docs/design/debug-benchmark.md` were tried:
 | ClickHouse Keeper's loop (M325, C8), known | hvx | At M325's stop, the two `KeeperHandler` threads 333 and 338 of `keeper2` are the only runnable threads of the Keeper, with `exit_to_user_mode_prepare` under `schedule`, as M325's 100 samples had it. Its other handlers sleep in `futex`. |
 | Typesense's crash at start (M373, C9), known | KVM | Not handled: a crash needs a stop at the signal. KVM writes the dump since Milestone 398, and the image's kernel of epoch 7 no longer crashes it (Milestone 376). |
 | Garnet's replica that answers nothing (M371, A), open | hvx | The replica `g4` has 90 threads against 16 to 19 in each other node: 78 thread-pool workers, each asleep in `futex` on its own address. Its .NET frames are not named. |
+| Garnet's replica that answers nothing (M371, A), open | Mac (M418) | The `fs` image built for arm64 fails the same way. `g4` has 113 threads against 16 to 19: 102 thread-pool workers, each asleep in `futex`. |
 
 The two recorded runs were made by other versions of hydo (the 0.4 era and 0.6.0), and the
 replays followed them, so a run recorded before this milestone can be read.
 
 ## Left for later
 
-- The Mac engine (the table before), and several vCPUs on hvx: the code reads each vCPU's
-  registers and its current task, but no hvx run with `--vcpus 2` was made. KVM ran two vCPUs.
+- Several vCPUs on hvx: the code reads each vCPU's registers and its current task, but no hvx
+  run with `--vcpus 2` was made. KVM ran two vCPUs. The Mac engine has one vCPU.
+- On the Mac only the kernels of the fingerprint epoch 7 (`Image-explore-io`,
+  `Image-explore-netns-io`, `Image-explore-containers-io`) have their two files. An image of an
+  older epoch boots a kernel without them.
 - On KVM no thread of the services ran on a vCPU at any reading, so the running task of a kernel
   without SMP was read in a unit test only.
 - The KVM kernels of the fingerprint epoch 6 and before have no `.btf` and no `.System.map` made
@@ -179,6 +209,6 @@ replays followed them, so a run recorded before this milestone can be read.
   DWARF's inlined calls would give the caller's line.
 - A dump writes the guest's whole RAM, holes aside. The proofs' guests had 512 MiB; a guest of
   several GiB writes that much to the session's folder for each reading.
-- The release does not carry the kernel's `System.map` yet, nor KVM's `.btf` files:
-  `hydo inspect stacks` looks for them beside the kernel, and `--kernel-map` and `--kernel-btf`
-  name them.
+- The release does not carry the kernel's `System.map` yet, nor the `.btf` files of KVM and the
+  Mac: `hydo inspect stacks` looks for them beside the kernel, and `--kernel-map` and
+  `--kernel-btf` name them.

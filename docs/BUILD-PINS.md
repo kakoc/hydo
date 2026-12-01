@@ -900,6 +900,43 @@ bytes than the pin, which no reading uses. A GitHub runner with a sandboxed Nix 
 built `bzImage-kvm-io`'s two files with the same bytes (run 46186818580, the one-off workflow
 `tmp-kvm-stacks`).
 
+## The Mac kernels' symbols and layouts (Milestone 418, tentative number)
+
+`hydo inspect stacks` and the resource account on the Mac engine read the same two files beside
+the guest kernel as on KVM: `<kernel>.System.map` and `<kernel>.btf`. The Mac kernels are built
+without Nix, so `hv/hvm/explore/kernel-symbols.sh` makes them inside the kernels' own scripts.
+With `SYMBOLS=1` it keeps the pinned build's `System.map`, builds the same list again with
+`CONFIG_DEBUG_KERNEL=y` and `CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT=y`, and runs nixpkgs's
+pahole 1.26 (`--btf_encode_detached`, `PAHOLE=<path>`) on that build's `vmlinux`. It stops when
+the `.config` sets any option beyond the debugging ones. It also writes
+`<kernel>.symbols-check.txt`, with both builds' Image sha256 and the difference of their symbols.
+
+```sh
+SYMBOLS=1 PROCIO=1 NETNS=0 sh hv/hvm/explore/build-guest-cg.sh      # Image-explore-io
+SYMBOLS=1 PROCIO=1 NETNS=1 sh hv/hvm/explore/build-guest-cg.sh      # Image-explore-netns-io
+SYMBOLS=1 PROCIO=1 sh hv/hvm/explore/build-guest-containers.sh      # Image-explore-containers-io
+```
+
+The kernels themselves and their pins do not change: each pinned Image came out with its sha256
+of the table "The guest kernels with /proc/<pid>/io". No release ships these files yet; put them
+beside the kernel in `hv/hvm/explore/out/`, or name them with `--kernel-map` and `--kernel-btf`.
+
+| file | bytes | sha256 |
+|---|---|---|
+| `Image-explore-io.System.map` | 898,128 | `f4fd97874b84ac10de6a4602dc34f3bfe1b56139cdc52cfbb880b460b49f6440` |
+| `Image-explore-io.btf` | 1,668,971 | `fc016bbc323cb8891bdbf8c6dc4d87f2ab0954eff1d6dae6eacd2fca0f2f5cc9` |
+| `Image-explore-netns-io.System.map` | 971,700 | `419a915b3216a32e18716e36ad5b196e390edb120c52c85e9f2ec5e657384af5` |
+| `Image-explore-netns-io.btf` | 1,787,782 | `56f407736b932a8af6ded5407372f015680d8e93cd6f337d90d509bc8c927539` |
+| `Image-explore-containers-io.System.map` | 1,178,535 | `5a03e13077beca0f589245f3d503d0677007a3ae8131f3c3630110c5738a2ef7` |
+| `Image-explore-containers-io.btf` | 2,133,007 | `3b71563ad23fa22c6417e63eebd03e0ff996b71a8f20b23f59bd3c4015142e20` |
+
+Proof: the bare-metal machine built each once with the Arm GNU Toolchain 13.3.Rel1 of "Mac guest
+kernel for service networks" and the pahole 1.26 of its Nix store. The second build's symbols
+differ from the pinned build's in a block of `.init.data` only: 237 lines for
+`Image-explore-io`, 212 for `Image-explore-netns-io` and 213 for `Image-explore-containers-io`.
+The map kept is the pinned build's own. Each `.btf` gives the reader's layouts for arm64, ext4's
+included. A second build of the files themselves, to check their bytes, was not made.
+
 ## Headless Chromium and the GUI driver (Milestone 166, an experiment)
 
 `hydo/onboard/examples/compose-voting-browser/` (docs/design/gui-testing.md) puts a real browser
