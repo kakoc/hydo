@@ -28,7 +28,9 @@
 # - the schema commit log's segments are 32 MiB instead of 128 MiB, to fit the small disks;
 # - the REST API listens on the node's address, for the test client's repair and compaction;
 # - the scylla program is the image's own without its start-up check of the CPU's PCLMULQDQ flag,
-#   which hvx's guest CPU does not list (patch-scylla.sh, RESULTS.md "What hydo lacked").
+#   which hvx's guest CPU does not list (patch-scylla.sh, RESULTS.md "What hydo lacked");
+# - scylla-start.sh starts scylla once more when it ends by a signal within 30 s of its start
+#   (RESULTS.md, "Not judged: a segmentation fault at the start").
 format: 1
 name: scylladb-skew
 description: "ScyllaDB 2026.4.0, a cluster of three nodes with a keyspace of replication factor 3: every insert, update, delete, re-insert and logged batch that ScyllaDB acknowledged at QUORUM or ALL stays as acknowledged, a batch without an answer takes effect whole or not at all, every counter's lightweight transactions form one order with no stale read at SERIAL, and every node serves writes at ALL after the heal, under kills, graceful stops, pauses, partitions, one node's power loss, power cuts and clock steps"
@@ -66,6 +68,7 @@ root:
   share_images: true   # the three nodes share one tree of the ScyllaDB image
   files:
     - {src: ../hydo/images/scylla-cpucheck-off, dst: /opt/hydo-scylla/scylla, mode: "0755"}   # sh patch-scylla.sh
+    - {src: ../hydo/scylla-start.sh, dst: /opt/hydo-scylla/start.sh, mode: "0755"}
   text:
     /etc/hosts: |
       127.0.0.1 localhost
@@ -86,7 +89,7 @@ services:
     clock: own   # Milestone 372: a wall clock of its own (T=<svc>@<at>:<change>)
     image: {x86_64: ../hydo/images/scylladb-scylla-2026.4.0-amd64.docker.tar}
     image_ref: "scylladb/scylla:2026.4.0"
-    entrypoint: [/opt/scylladb/bin/scylla]
+    entrypoint: [/bin/bash, /opt/hydo-scylla/start.sh]   # scylla, started again after a crash at its start
     cmd:
       - "--options-file"
       - "/etc/scylla/scylla.yaml"
@@ -117,7 +120,7 @@ services:
       - "0"
     port: 9042
     addr: 10.89.0.11
-    setup: "chown 998:1000 /data/vol/n1"   # the image's user scylla (998:1000) owns its data directory
+    setup: "sysctl -w fs.aio-max-nr=1048576 && chown 998:1000 /data/vol/n1"   # seastar asks for 66563 AIO events per node; the image's user scylla (998:1000) owns its data directory
     ready: "timeout 5 /bin/scy ready 10.89.0.11"
     ready_timeout: 600
     restart: "on-failure"
@@ -125,13 +128,14 @@ services:
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {src: /opt/hydo-scylla/scylla, dst: /opt/scylladb/libexec/scylla}   # without the CPU check (patch-scylla.sh)
+      - {src: /opt/hydo-scylla/start.sh, dst: /opt/hydo-scylla/start.sh}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {src: /data/vol/n1, dst: /var/lib/scylla, copy_up: true}
   - name: n2
     clock: own   # Milestone 372: a wall clock of its own (T=<svc>@<at>:<change>)
     image: {x86_64: ../hydo/images/scylladb-scylla-2026.4.0-amd64.docker.tar}
     image_ref: "scylladb/scylla:2026.4.0"
-    entrypoint: [/opt/scylladb/bin/scylla]
+    entrypoint: [/bin/bash, /opt/hydo-scylla/start.sh]   # scylla, started again after a crash at its start
     cmd:
       - "--options-file"
       - "/etc/scylla/scylla.yaml"
@@ -163,7 +167,7 @@ services:
     port: 9042
     addr: 10.89.0.12
     start_after: started   # the nodes start together; Raft orders their joins
-    setup: "chown 998:1000 /data/vol/n2"   # the image's user scylla (998:1000) owns its data directory
+    setup: "sysctl -w fs.aio-max-nr=1048576 && chown 998:1000 /data/vol/n2"   # seastar asks for 66563 AIO events per node; the image's user scylla (998:1000) owns its data directory
     ready: "timeout 5 /bin/scy ready 10.89.0.12"
     ready_timeout: 600
     restart: "on-failure"
@@ -171,13 +175,14 @@ services:
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {src: /opt/hydo-scylla/scylla, dst: /opt/scylladb/libexec/scylla}   # without the CPU check (patch-scylla.sh)
+      - {src: /opt/hydo-scylla/start.sh, dst: /opt/hydo-scylla/start.sh}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {src: /data/vol/n2, dst: /var/lib/scylla, copy_up: true}
   - name: n3
     clock: own   # Milestone 372: a wall clock of its own (T=<svc>@<at>:<change>)
     image: {x86_64: ../hydo/images/scylladb-scylla-2026.4.0-amd64.docker.tar}
     image_ref: "scylladb/scylla:2026.4.0"
-    entrypoint: [/opt/scylladb/bin/scylla]
+    entrypoint: [/bin/bash, /opt/hydo-scylla/start.sh]   # scylla, started again after a crash at its start
     cmd:
       - "--options-file"
       - "/etc/scylla/scylla.yaml"
@@ -209,7 +214,7 @@ services:
     port: 9042
     addr: 10.89.0.13
     start_after: started
-    setup: "chown 998:1000 /data/vol/n3"   # the image's user scylla (998:1000) owns its data directory
+    setup: "sysctl -w fs.aio-max-nr=1048576 && chown 998:1000 /data/vol/n3"   # seastar asks for 66563 AIO events per node; the image's user scylla (998:1000) owns its data directory
     ready: "timeout 5 /bin/scy ready 10.89.0.13"
     ready_timeout: 600
     restart: "on-failure"
@@ -217,6 +222,7 @@ services:
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {src: /opt/hydo-scylla/scylla, dst: /opt/scylladb/libexec/scylla}   # without the CPU check (patch-scylla.sh)
+      - {src: /opt/hydo-scylla/start.sh, dst: /opt/hydo-scylla/start.sh}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {src: /data/vol/n3, dst: /var/lib/scylla, copy_up: true}
 

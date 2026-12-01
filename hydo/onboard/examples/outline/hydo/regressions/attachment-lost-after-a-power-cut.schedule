@@ -1,0 +1,10 @@
+# A new candidate in Outline 1.13.0 (RESULTS.md, finding 2). The uploads of steps 3 and 8 are
+# acknowledged, and the whole guest loses its power before step 10 with a volatile disk cache.
+# LocalStorage.store writes the file without an fsync (server/storage/files/LocalStorage.ts:85-87)
+# and files.create answers at once, so after the recovery boot attachments.redirect finds no
+# file for either upload. writes.acked-outcome: "a.a13.1.1beae57c0655 was acknowledged ... but
+# its effect is not there". The same run also shows finding 3: d7's last edit never gets a
+# revision, because its delayed job was only in Redis.
+# params: restore=no
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=10

@@ -1502,3 +1502,11 @@ build machine, before 2026-10-13.
   byte for byte. On hvx a client change of the Redpanda example took 1.1 to 5.3 seconds instead
   of 144 to 150 seconds. On the Mac a composed Redis project took 0.13 seconds instead of 4.1.
   Nothing recorded moved
+- M417 (tentative number): bug campaign E onboarded ScyllaDB 2026.4.0 and Outline 1.13.0 on hvx.
+  The ScyllaDB example has three nodes, writes at QUORUM and ALL, logged batches, and lightweight
+  transactions. The Outline example has documents and attachments with PostgreSQL and Redis. Three
+  candidates, not posted. On Outline an edit never gets a revision when a delete and a restore
+  follow it within 5 minutes, without faults. An acknowledged upload on Outline's local storage
+  is gone after a power cut a few seconds later. On ScyllaDB, held back: an applied lightweight
+  transaction is missing on two of three replicas after a power cut, and the cause is not found.
+  Nothing recorded moved

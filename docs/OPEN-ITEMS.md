@@ -2454,3 +2454,23 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       of a group with `restart: together`, and the start of a new version by `U=`.
     - A restart that the policy takes over after a fault does not count toward `on-failure:<max>`;
       the supervisor counts only its own restarts.
+218. What the examples `scylladb` and `outline` left (M417, tentative number):
+    - ScyllaDB's finding 1, an applied lightweight transaction missing on two of three replicas
+      after a power cut, has no cause yet. It needs a node's restart, packet loss on that node,
+      and the power cut, around an operator's repair (`storage_service/tablets/repair`). The
+      next steps are two. Read the first boot's logs of every node between the transaction and
+      the cut with `hydo inspect` before the cut. Run the schedule with `tablets=off`.
+    - hvx's guest CPU at `guest.cpu: v3` does not list PCLMULQDQ, so ScyllaDB's image runs only
+      with its start-up check patched out (`scylladb/hydo/patch-scylla.sh`). A CPU level that
+      lists PCLMULQDQ and AES-NI, which the host's processor has, would run the image as it is.
+    - `scylla` ended with a segmentation fault at its start in 2 of 3 nodes' first starts of two
+      runs, and `scylladb/hydo/scylla-start.sh` starts it again. It is not judged. The binary
+      has no symbols, and no node log read after `fs.aio-max-nr` was raised shows the crash.
+    - A reaction's power cut (`A=ol.upload_acked+200:cut`) came after the workload's last step,
+      although the run logged that it was due right after the first upload.
+    - On the shared bare-metal machine the host's OOM killer ended engines of several sessions.
+      `hydo run` then reports `ERROR harness boot vm` or `the engine exited`, and `hydo explore`
+      ended with status 141 twice, without a line that names the lost engine.
+    - Not run: a second blind round of ScyllaDB, because the first ended after 11 schedules. Also
+      not run: KVM, the Mac engine, Outline's browser walk and its collaborative editor, and
+      ScyllaDB with `commitlog_sync: periodic` or with vnodes.
