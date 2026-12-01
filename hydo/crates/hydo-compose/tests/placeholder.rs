@@ -132,3 +132,81 @@ networks:
         "{err}"
     );
 }
+
+/// ntfy's Compose file from its install page (Milestone 421): `user: UID:GID` is for the reader
+/// to fill in, and the run without faults stopped on it.
+const NTFY: &str = "services:
+  ntfy:
+    image: binwiederhier/ntfy:v2.11.0
+    container_name: ntfy
+    command:
+      - serve
+    environment:
+      - TZ=UTC    # optional: set desired timezone
+    user: UID:GID # optional: replace with your own user/group or uid/gid
+    volumes:
+      - /var/cache/ntfy:/var/cache/ntfy
+      - /etc/ntfy:/etc/ntfy
+    ports:
+      - 80:80
+    restart: unless-stopped
+";
+
+#[test]
+fn a_user_placeholder_is_left_out_with_a_note() {
+    let y = import("ntfy", NTFY);
+    assert!(!y.contains("    user:"), "{y}");
+    assert!(
+        y.contains("user \"UID:GID\" is a placeholder for the reader to fill in"),
+        "{y}"
+    );
+    // the same with the variables Compose takes from the shell, which are not set here
+    let y = import(
+        "ntfy-env",
+        &NTFY.replace("user: UID:GID", "user: \"${UID}:${GID}\""),
+    );
+    assert!(!y.contains("    user:"), "{y}");
+    assert!(
+        y.contains("user \":\" has an empty part, from a variable such as ${UID}"),
+        "{y}"
+    );
+    // a real user stays
+    let y = import(
+        "ntfy-1000",
+        &NTFY.replace("user: UID:GID", "user: \"1000:1000\""),
+    );
+    assert!(y.contains("    user: \"1000:1000\""), "{y}");
+    let y = import(
+        "ntfy-default",
+        &NTFY.replace("user: UID:GID", "user: \"${UID:-1000}:${GID:-1000}\""),
+    );
+    assert!(y.contains("    user: \"1000:1000\""), "{y}");
+}
+
+#[test]
+fn what_a_user_placeholder_is() {
+    use hydo_compose::user_placeholder as p;
+    for u in [
+        "",
+        ":",
+        "UID:GID",
+        "PUID:PGID",
+        "MY_UID",
+        "1000:",
+        ":1000",
+        "USER",
+    ] {
+        assert!(p(u), "{u:?}");
+    }
+    for u in [
+        "1000",
+        "1000:1000",
+        "root",
+        "ntfy",
+        "nobody:nogroup",
+        "app:APP",
+        "0:0",
+    ] {
+        assert!(!p(u), "{u:?}");
+    }
+}

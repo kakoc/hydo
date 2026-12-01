@@ -207,6 +207,28 @@ impl Warn {
     }
 }
 
+/// A Compose `user:` that a person must fill in, not a user (Milestone 421): empty, a side of
+/// `user:group` left empty (an unset `${UID}`), or a side in capitals that names a user or a
+/// group id (`UID`, `GID`, `PUID`, `MY_UID`, `USER`, `GROUP`). Docker runs no service with it.
+pub fn user_placeholder(u: &str) -> bool {
+    let u = u.trim();
+    if u.is_empty() {
+        return true;
+    }
+    let place = |p: &str| {
+        p.is_empty()
+            || p.contains('$')
+            || (p.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+                && ["UID", "GID", "USER", "GROUP"]
+                    .iter()
+                    .any(|w| p.contains(w)))
+    };
+    match u.split_once(':') {
+        Some((a, b)) => place(a) || place(b),
+        None => place(u),
+    }
+}
+
 // ---------------------------------------------------------------- restart policies (M134)
 
 /// A Compose `restart:` value in Compose's words, or None when it is not one.
@@ -2353,7 +2375,25 @@ impl<'a> Importer<'a> {
             svc.workdir = Some(pstr(wd));
         }
         if let Some(u) = s.get("user").filter(|x| !x.is_none()) {
-            svc.user = Some(pstr(u));
+            let u = pstr(u);
+            if user_placeholder(&u) {
+                // Milestone 421: ntfy's file has `user: UID:GID` for the reader to fill in, and
+                // `"${UID}:${GID}"` takes the values from the shell of whoever runs Compose
+                let what = if u.split(':').any(|p| p.trim().is_empty()) {
+                    "has an empty part, from a variable such as ${UID} that is not set here"
+                } else {
+                    "is a placeholder for the reader to fill in"
+                };
+                let note = format!(
+                    "user {u:?} {what}; Docker Compose takes the user from the shell of whoever \
+                     runs it, so the import left it out and the service runs as its image's user \
+                     (set user: to a real uid:gid to change that)"
+                );
+                self.w.warn(&format!("{n}.user"), format!("{n}: {note}"));
+                svc.comments.push(note);
+            } else {
+                svc.user = Some(u);
+            }
         }
         let user = match &svc.user {
             Some(u) => u.clone(),
