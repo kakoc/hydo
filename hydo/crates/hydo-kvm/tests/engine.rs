@@ -154,6 +154,19 @@ impl Host {
         epoch: Option<u64>,
         disk: Option<&[u8]>,
     ) -> (Host, Out) {
+        Host::start_full(mode, hv, vcpus, o, epoch, disk, Box::new(std::io::sink()))
+    }
+
+    /// [`Host::start_disk`] with the engine's diagnostic lines written to `diag`.
+    fn start_full(
+        mode: Mode,
+        hv: Script,
+        vcpus: usize,
+        o: KvmOptions,
+        epoch: Option<u64>,
+        disk: Option<&[u8]>,
+        diag: Box<dyn std::io::Write + Send>,
+    ) -> (Host, Out) {
         let dir = Arc::new(engine_dir());
         let k = dir.join("bzImage-kvm");
         std::fs::write(&k, hydo_kvm::script::bzimage()).unwrap();
@@ -179,14 +192,7 @@ impl Host {
         let hv = Box::new(hv);
         let out = start.outdir.clone();
         let join = std::thread::spawn(move || {
-            run(
-                start,
-                &o,
-                Box::new(ChanPort::new(hrx, etx)),
-                Box::new(std::io::sink()),
-                None,
-                hv,
-            )
+            run(start, &o, Box::new(ChanPort::new(hrx, etx)), diag, None, hv)
         });
         (
             Host {
@@ -813,33 +819,66 @@ fn runs_of_epoch(
         .collect()
 }
 
+/// The engine's diagnostic lines, shared with the test that reads them.
+#[derive(Clone, Default)]
+struct DiagLines(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for DiagLines {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl DiagLines {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
 #[test]
 fn a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time() {
     // Milestone 265: the SPIN limit counts the guest's own running, not the observer's looks;
-    // a loop whose counter decides its branch is neither a cycle nor a counter loop
+    // a loop whose counter decides its branch is neither a cycle nor a counter loop.
+    // Milestone 421: "in time" is counted in the engine's own checks, not in host time. The
+    // engine checks both limits at each kick of the stretch without exits. With the host-time
+    // limit (SPIN_WALL) the SPIN came at the fourth or fifth kick on the bare-metal machine;
+    // without it, after 16 to 22 kicks and 8 s, as the looks took most of the time. A loaded
+    // host makes the looks slower, so fewer kicks come before the host-time limit. The host
+    // time of the whole run grows with the load: on an overloaded Mac it took 6.5 s to 7.7 s,
+    // although the stretch ended at its limit.
     let mut p = counter_program();
     p.ops[16] = Op::JmpIfCountBelow(u64::MAX, 15);
+    let spin = 0.5;
     let o = KvmOptions {
-        spin_secs: Some("0.5".into()),
+        spin_secs: Some(spin.to_string()),
+        // the line of the stretch (HYDO_KVM_GAPS), with its kicks
+        gaps: Some((spin / 2.0).to_string()),
         ..KvmOptions::default()
     };
-    let (mut h, _) = Host::start_with(
+    let diag = DiagLines::default();
+    let (mut h, _) = Host::start_full(
         Mode::Serve {
             boot: Some(sched("rb=4 | run")),
         },
-        p,
+        Script::new(p),
+        1,
         o,
+        None,
+        None,
+        Box::new(diag.clone()),
     );
     boot(&mut h);
     h.recv();
-    let t0 = std::time::Instant::now();
     h.tx.send(HostMsg::Request(Request::Ctl {
         tag: "c".into(),
         schedule: sched("rb=4 | run"),
     }))
     .unwrap();
     let r = h.drive(|_, _, _, _| false);
-    let took = t0.elapsed().as_secs_f64();
     h.quit();
     assert!(
         r.verdict
@@ -847,9 +886,37 @@ fn a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time() {
         "{}",
         r.verdict
     );
+    let text = diag.text();
+    let line_of = |what: &str| {
+        text.lines()
+            .find(|l| l.contains(what))
+            .unwrap_or_else(|| panic!("no line with {what:?} in the engine's output:\n{text}"))
+            .to_string()
+    };
+    let num = |line: &str, after: &str| -> f64 {
+        let rest = &line[line.find(after).unwrap() + after.len()..];
+        let w = rest.split_whitespace().next().unwrap();
+        w.trim_end_matches([',', ';']).parse().unwrap()
+    };
+    // "no VM exit for <free> s of the guest's own running (<wall> s of host time)"
+    let spin_line = line_of("hydo-kvm: SPIN: no VM exit for ");
+    let (free, wall) = (
+        num(&spin_line, "no VM exit for "),
+        num(&spin_line, "own running ("),
+    );
+    // "gap <wall> s at exit <n> (SPIN) ...: run <s> s, obs <s> s in <n> looks, ..., kicks <n>"
+    let gap_line = line_of("(SPIN) rip");
+    let kicks = num(&gap_line, "kicks ");
+    eprintln!("{spin_line}\n{gap_line}");
+    // the SPIN came after one of the limits (the line has two decimals: 0.005 s of rounding)
+    let wall_limit = hydo_kvm::vmm::SPIN_WALL * spin;
     assert!(
-        (0.5..hydo_kvm::vmm::SPIN_WALL * 0.5 + 5.0).contains(&took),
-        "the SPIN came after {took:.2} s"
+        free >= spin - 0.005 || wall >= wall_limit - 0.005,
+        "the SPIN came before either limit: {spin_line}"
+    );
+    assert!(
+        kicks <= 10.0,
+        "the SPIN came late, after {kicks} of the engine's checks: {spin_line}\n{gap_line}"
     );
 }
 
