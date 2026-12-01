@@ -30341,3 +30341,82 @@ them at the merge.
 **Tests.** No product code changed.
 
 **What stays open** is open item 215.
+
+## Milestone 422 (tentative number): gaps of the ScyllaDB and Outline onboardings
+
+Status: done on 2026-12-01, on hvx on the bare-metal machine and on this Mac, with hydo built
+from `main` at `95c12955` and the changes of this milestone.
+
+Campaign E (Milestone 417) onboarded ScyllaDB and Outline, and the section "What hydo lacked" of
+each example's RESULTS.md named four gaps that this milestone closes. No recorded value moves, the
+pinned reproducers keep their fingerprints, and the epoch stays 7.
+
+**A reaction's power cut came at the end (a bug since M139).** `disk=cut | run
+A=ol.upload_acked+200:cut` logged "power cut due" right after Outline's first upload, but the cut
+came after the workload's last step. The cause: a composed plan (the `workload/` folder) waits in
+`composer::step` until the composer reaches its round, and that wait did not watch the reaction.
+The plain workload's call (`react::workload`) and the per-step calls of `guest.reboot`
+(`reboot::steps`) end their waits at a due cut; the composer's did not, so the cut came only
+after the range's last round, at the end of the composition. Now the composer's wait ends at the
+cut too: it logs `workload steps a..b interrupted: a reaction's power cut`, and the main sequence
+freezes the composition with the workload and the services. The daemon launches no more
+commands, and each running command (`cmd:<entry>`) gets SIGSTOP, before the cut's reads
+(`composer::freeze_at_cut`). The controller test
+`react::a_reactions_cut_in_a_composition_comes_when_it_is_due` runs three reactions on the
+composed Redis example in three worlds of the scripted agent. It checks that no command starts
+after the cut is due, that the composition did not drain before the cut, and that the running
+commands stop before the reads; two runs agree and the replay gives the same records. Before the
+fix it failed at its first schedule. The fake writes a console record of each composed command
+that succeeds only when the schedule reacts to `fake.cmd_ok`, so no golden moved.
+
+What can move: only composed schedules with a reaction `:cut`. No value of
+`hydo/onboard/recorded.json`, no golden, and no pinned reproducer has one. Four saved schedules
+have one, and their cut now comes earlier: Kvrocks's
+`node-unstartable-after-full-sync-and-power-cut.schedule`, Meilisearch's
+`payload-lost-at-a-power-cut.schedule` and `swap-runs-twice-after-a-crash.schedule`, and Garage's
+`schedules/sqlite-acked-writes-lost-at-a-power-cut.schedule`. Their findings were made with the
+cut at the end of the composition, so their verdicts can change (open item 223).
+
+**SIGILL names the guest's CPU.** ScyllaDB 2026.4.0 is built for x86-64-v3, and on the default
+CPU the diagnosis said only "killed by SIGILL". The diagnosis now gives a conclusion for SIGILL:
+at `guest.cpu: v2`, "set `guest.cpu: v3`"; at `v3`, the features that no CPU level of hvx or KVM
+lists (AVX-512, PCLMULQDQ, AES-NI, RDRAND, RDSEED, ADX); on the Mac engine, its arm64 CPU. A
+process whose output speaks of the CPU or the processor and names such a feature gets the same
+words, so ScyllaDB's own check ("Scylla requires a processor with SSE 4.2 and PCLMUL support")
+gets "its output names PCLMULQDQ, which hydo's guest CPU on hvx lacks at every `guest.cpu`
+level". The unit test `sigill_and_a_cpu_check_name_the_guest_cpu` covers both. The kernel module
+is unchanged: a CPU level with PCLMULQDQ and AES-NI is open item 223.
+
+**A service's own file system has an empty root.** Outline's Redis 8 refused every write: its
+entrypoint gives `/data` to the user redis only when the directory holds no file it does not
+know, and a new ext4 has `lost+found`. hydo-build now removes `lost+found` from each service's
+file system right after mke2fs (`image::remove_lost_found`). The edit is the one of debugfs's
+`rmdir lost+found`, made on the image's bytes, so the Linux build and the Mac build give the
+same bytes; the Mac build's mke2fs runs in a helper VM without debugfs. The test
+`an_own_file_system_has_an_empty_root` compared it on the bare-metal machine with debugfs's
+`rmdir`, with and without `uninit_bg`. e2fsck found nothing to fix in either and the same counts
+of files and blocks. The root lists only `.` and `..`, and two images give the same bytes. A
+Redis 8.12.0 image with `storage: {dir: vol/redis, size_mib: 64}` mounted on `/data`, and no
+`setup:`, shows the fix on hvx. Built by hydo 0.9.0, Redis printed "Unknown file
+'./lost+found' found in data dir. Permissions will not be modified", then "Can't open or create
+append-only dir appendonlydir: Permission denied", and the run ended `ERROR service start
+(redis)` (`fp=1ea365bcbde8314e`). Built with this milestone, `disk=none | run` passed twice with
+`fp=81fac098d485b370` (`acked=20 all present`). `disk=cut | run C=12 R=everysec` lost `k:1`, as
+`appendfsync everysec` allows (`fp=b23293d4762e006f`). A copy of the image and its record in
+another folder gave `fp=81fac098d485b370` too.
+No recorded image has such a file system; a rebuilt image of an example with one has other bytes.
+
+**A finding's image after a client change.** ScyllaDB's finding needed the old client's image, and
+the campaign copied a folder of 4 GB to keep it. With the client partition (M409), building the
+old client's files again writes only the client partition and gives the finding's image byte for
+byte, as ScyllaDB's `fp=f1e24aa2cd8a58a0` showed. `hydo guide workflow` now says so, and how to
+keep two images with a copy that shares blocks. No `hydo build --keep` was added.
+
+**Proof.** The pinned reproducers with this tree's `hydo` on hvx: `~/hydo/build/m204` gave
+`a76d7fe857fdb37c` (VIOLATION) and `efbde7b57264be0f` (OK), and `~/hydo/build/rel080` gave
+`db33d71069816103` and `c421af1ccb714225`, all as recorded. On the bare-metal machine `cargo fmt
+--all --check` and `cargo clippy --workspace --all-targets -- -D warnings` were clean, and the
+tests of `hydo-control` (181), `hydo-build` (62), `hydo` (357), `hydo-config`, `hydo-release
+--test it` and `hydo-agents --test it` passed. The CLI golden took the new length of `hydo guide
+manifest` (`HYDO_BLESS=1`), and the skill's hash in `agents.jsonl` moved with it. No new test
+program, so `ci/test-tiers.txt` is unchanged.

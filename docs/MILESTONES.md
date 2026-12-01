@@ -1528,3 +1528,9 @@ build machine, before 2026-10-13.
   counted. Both keep posts out of the unread counts. Kafka held every promise; a power cut of all
   three nodes loses acknowledged records, as its default flush settings say. Nothing recorded
   moved
+- M422 (tentative number): four gaps of campaign E. A reaction's power cut in a composed plan now
+  comes when it is due, not after the composition's last round (a bug since M139). A service that
+  dies of SIGILL is named with the guest's CPU level and the features no level lists, such as
+  ScyllaDB's PCLMULQDQ. A service's own file system has an empty root without `lost+found`, so
+  Redis 8 writes to it without a `setup:`. The workflow guide says how to replay a finding of an
+  older client. Nothing recorded moved

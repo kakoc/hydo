@@ -1200,6 +1200,25 @@ The references are `hydo guide inspect`, `hydo guide error-logs`, `hydo guide wo
 section "Services from a Docker/OCI image" of MANIFEST.md; the details are in `docs/HISTORY.md`
 Milestone 348.
 
+**Gaps of the ScyllaDB and Outline onboardings (M422, tentative number).** Four fixes from
+campaign E (M417). No recorded value moves, and the epoch stays 7:
+- A reaction's power cut (`A=<event>+<ms>:cut`) in a composed plan comes when it is due. Since
+  M139 the composer's wait for its round did not watch the reaction, so the cut came after the
+  composition's last round. The main sequence now freezes the composition's running commands
+  with the services. Only composed schedules with a reaction `:cut` change, and no recorded
+  value has one.
+- A service that dies of SIGILL is named with the guest's CPU. At `guest.cpu: v2` the diagnosis
+  says to set `v3`. At `v3` it names the features that no level of hvx or KVM lists (AVX-512,
+  PCLMULQDQ, AES-NI, RDRAND, RDSEED, ADX). A program's own CPU check that names a missing feature gets the same words.
+- A service's own file system (`storage: {dir:, size_mib:}`) has an empty root: hydo-build
+  removes `lost+found` from the new ext4 image, as debugfs's `rmdir` would, so the Linux and Mac
+  builds give the same bytes. Redis 8's entrypoint then takes the directory without a `setup:`.
+  No recorded image has such a file system.
+- `hydo guide workflow` says how to replay a finding of an older client: build that client
+  again, which writes only the client partition.
+
+The details are in `docs/HISTORY.md` Milestone 422; open item 223 has what is left.
+
 ## Rules and audits
 
 **Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from
