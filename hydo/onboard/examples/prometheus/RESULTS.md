@@ -117,11 +117,9 @@ Three settings differ from production, for a test of minutes:
   targets of `G=` and `L=`. The agent's unused anonymous volume `/prometheus` is left out.
 - The exporter is the client's own program in the guest's root instead of a busybox image.
 - The readiness checks ask each Prometheus's `/-/ready`.
-- Five build parameters (`hydo.yaml`, `params:`):
+- Four build parameters (`hydo.yaml`, `params:`):
   - `ooo_snapshots` (`judge`, or `skip` for the explorations), the rule of finding 1;
   - `scrape_times` (`judge`, or `skip` for the explorations), the check of finding 2;
-  - `powerloss` (`no`, or `yes` for the explorations with `--storage-faults`), the rule after a
-    power loss of the server alone;
   - `adjust` (the default `--scrape.adjust-timestamps`, or `--no-scrape.adjust-timestamps`),
     finding 2's comparison;
   - `server_config` (`prometheus`, or `prometheus-stale` for the stale-series compaction of the
@@ -160,7 +158,7 @@ Each write and snapshot writes an assertion record of kind `sometimes` for react
 
 | rule | promise | where |
 |---|---|---|
-| `samples` | promises 1 to 3 and 5: every acknowledged sample is queryable with its value (`/api/v1/query` of `hydo_rw[100y]` at 2100). After a power cut, a sample must be there when a block that the server listed after the acknowledgement holds it. The same holds after a power loss of the server in an image built with `powerloss=yes`. An out-of-order block counts only for out-of-order samples acknowledged 5 s before it. A sample older than one day before the head's newest sample may be gone. Every scrape that a read found must be there by the same rule | `checks/final_samples` |
+| `samples` | promises 1 to 3 and 5: every acknowledged sample is queryable with its value (`/api/v1/query` of `hydo_rw[100y]` at 2100). After a power cut, a sample must be there when a block that the server listed after the acknowledgement holds it. The same holds for a sample acknowledged before a power loss of the server alone ends: the rule reads the run's faults from `$HYDO_FAULTS` (`guest.faults_file`, Milestone 415; before it, a build parameter `powerloss` said whether the image's runs drew one). An out-of-order block counts only for out-of-order samples acknowledged 5 s before it. A sample older than one day before the head's newest sample may be gone. Every scrape that a read found must be there by the same rule | `checks/final_samples` |
 | `snapshots` | promise 4: every snapshot still holds every sample acknowledged before it, also in the recovery boot after a power cut | `checks/final_snapshots` |
 | `scrape` | promise 6: of the scrapes the exporter served 10 to 45 s ago, at least one is in the server. Not judged while the clock is more than the out-of-order window behind the head's newest sample, because the server then refuses every new sample by design | `checks/eventually_scrape`, `within=120 after=heal` |
 | `times` | promise 7: two scrapes that the exporter served at least 900 ms apart carry two timestamps in the server | `checks/final_times` |
@@ -325,7 +323,8 @@ results are not in this page (open item 170).
    in the same boot. The rules read the server's start time from its runtime information and take
    the build parameter `powerloss`, and the explorations with `--storage-faults` use an image of
    their own. Two versions of the rule were wrong on e3's seed 43 (`L=prometheus@12+3`), before the
-   start time was in the block and snapshot records.
+   start time was in the block and snapshot records. Since Milestone 415 the rules read the run's
+   faults from `$HYDO_FAULTS` instead (the section "The rules read the run's faults").
 2. **One clock for every service.** The agent and the server share the guest's clock, so a server
    whose clock alone runs ahead of its senders cannot be tested. That case is #8312's and #10169's
    field report (open item 170, the idea "Clocks per service"). Since Milestone 375 `clock: own`
@@ -398,6 +397,36 @@ tree's `hydo` over the 0.6.0 Linux release's guest files, and the onboarding's c
   two services apart. Every schedule passed. Its three new error kinds came from steps of the
   guest's clock of 30 days back, as in the explorations above. The drawn steps are at most 5
   minutes, below the 10 minutes of both limits.
+
+## The rules read the run's faults (Milestone 415)
+
+The manifest sets `guest.faults_file: true`, so every check reads `$HYDO_FAULTS`, hydo's record
+of the faults of the run. The rules `samples` and `snapshots`, the anytime read and the snapshot
+command no longer read the build parameter `powerloss`, which is gone. A sample acknowledged in
+this boot must be there unless a `power-loss prometheus` line ends after the sample's
+acknowledgement: the client compares its own uptime mark with the line's `up_after_ms`
+(`lostPower` in `client/main.go`). A kill and a restart of the server excuse nothing. One image
+now serves the explorations with and without `--storage-faults`.
+
+The runs on hvx on the bare-metal machine, with hydo before the change on the old example and
+with hydo after it on this one:
+
+| image | schedule | before | after |
+|---|---|---|---|
+| default | `disk=none \| run` (regression 1) | VIOLATION, findings `snapshots` and the snapshot command's | the same findings |
+| default | `disk=none \| run T=20:-300` (regression 2) | VIOLATION, findings `snapshots`, `times` and the snapshot command's | the same findings |
+| exploration | `disk=none \| run L=prometheus@12+3` (e3's seed 43) | VIOLATION with `powerloss=no`: findings `samples`, `snapshots` and both anytime commands' | OK, twice with `fp=705f7262d87a3440`: "177 acknowledged writes: every sample that must be there is there with its value (120 may be gone ...)" |
+| exploration with `powerloss=yes` | the same | OK, the same words | (no such image) |
+| exploration | `disk=none \| run K=prometheus@12+3` | OK | OK |
+
+The power loss's line in that run:
+
+```text
+power-loss prometheus boot=1 step=12 wall_before_ms=1795392037597 up_before_ms=40054 wall_after_ms=1795392037746 up_after_ms=40203
+```
+
+The fingerprints moved, because the controller reads the guest's clocks around each fault and
+writes the file. The regressions expect verdicts, so they stay.
 
 ## Time
 

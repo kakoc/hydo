@@ -9,7 +9,7 @@
 #   sh fetch-images.sh        # the image by digest
 #   hydo build hydo.yaml      # the default image: its runs show findings 1 and 2
 #   hydo run "disk=none | run"
-#   # the explorations leave findings 1 and 2 out; with --storage-faults also powerloss=yes
+#   # the explorations leave findings 1 and 2 out
 #   hydo build hydo.yaml --set ooo_snapshots=skip --set scrape_times=skip --out .hydo-x
 #   hydo explore --image .hydo-x/explore-ob-prometheus-disk.img --seeds 1-40 \
 #     --strategy process --new-faults --more-faults --workers 1
@@ -33,9 +33,6 @@ params:
   arch: amd64     # amd64 | arm64: the client's architecture, the same as the image's
   ooo_snapshots: judge   # judge | skip: whether a snapshot must hold the out-of-order samples of
                          # the head (RESULTS.md, finding 1); the explorations build with skip
-  powerloss: "no"        # yes | no: yes for the explorations that draw one service's power loss
-                         # (L=, --storage-faults): the rules then excuse the unsynced samples of
-                         # a server that started again
   scrape_times: judge    # judge | skip: whether two scrapes a second apart must carry two
                          # timestamps (RESULTS.md, finding 2); the explorations build with skip
   adjust: "--scrape.adjust-timestamps"   # the default of both programs; --no-scrape.adjust-timestamps
@@ -49,6 +46,8 @@ guest:
   ram_mib: 2048   # the server and the agent take about 200 MiB each; promtool dumps a snapshot beside them
   clock_start: 1795392000   # 2026-11-23 00:00 UTC, the day of the import
   clock_after_cut: 60       # samples carry wall-clock timestamps: no real clock runs back across a power cut
+  faults_file: true         # the rules read the run's faults from $HYDO_FAULTS: a power loss of the
+                            # server alone (L=) may lose its WAL's unsynced part, a kill loses nothing
 
 data:
   size_mib: 256   # the exporter's log of served scrapes and the error-log scan's files
@@ -67,7 +66,6 @@ root:
       10.89.0.12 agent
       10.89.0.13 exporter
     /etc/promc/ooo_snapshots: "{{ooo_snapshots}}"
-    /etc/promc/powerloss: "{{powerloss}}"
     /etc/promc/scrape_times: "{{scrape_times}}"
   # prometheus and agent run one image, prom/prometheus:v3.16.0.
   # They share one unpacked copy of their image in the root, each service with its own
