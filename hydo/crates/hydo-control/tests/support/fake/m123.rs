@@ -162,6 +162,15 @@ impl Fake {
             if kind == "cmd" || kind == "end" {
                 self.m123_activity(&format!("cmd{id}"));
             }
+            // Milestone 422: a schedule with a reaction to `fake.cmd_ok` gets the SDK's record of
+            // each composed command that succeeds, on the console halfway through the command,
+            // so that a reaction can act in the middle of a composition (others get none)
+            if kind == "cmd" && status == 0 && self.salt.contains("A=fake.cmd_ok") {
+                let line = format!(
+                    "HYDO-ASSERT {{\"t\":\"sometimes\",\"id\":\"fake.cmd_ok\",\"ok\":true,\"msg\":\"fake\",\"details\":{{\"cmd\":\"{h}\"}}}}"
+                );
+                self.emit(t + 1 + dur / 2, super::Msg::Kernel(line));
+            }
             self.emit(
                 t + 1 + dur,
                 Fake::exit_ev(h, id, status, Fake::timeout_sig(status)),

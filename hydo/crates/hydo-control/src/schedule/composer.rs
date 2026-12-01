@@ -891,8 +891,10 @@ fn step_budget(t: i64) -> i64 {
     }
 }
 
-/// step_range's workload for a composed plan (`compose.sh step FROM TO`): its exit status.
-pub(super) fn step(fx: &mut F<'_>, ctx: &Ctx, a: i64, b: i64) -> Step<u32> {
+/// step_range's workload for a composed plan (`compose.sh step FROM TO`): its exit status, or
+/// None when a reaction's power cut became due first (Milestone 422: before, the wait ended only
+/// at the round, so the cut came at the end of the range, after the composition's last command).
+pub(super) fn step(fx: &mut F<'_>, ctx: &Ctx, a: i64, b: i64) -> Step<Option<u32>> {
     let steps = ctx.plan.steps;
     mkdir_c(fx, ctx)?;
     let first = fx.effect_bool(|h, _| {
@@ -922,11 +924,20 @@ pub(super) fn step(fx: &mut F<'_>, ctx: &Ctx, a: i64, b: i64) -> Step<u32> {
             || c.stopped
             || f.exits.contains_key(&tm)
             || matches!(f.replies.get(&tm), Some(Err(_)))
+            || h.react.cut.is_some()
     })?;
-    // the loop's order: the round reached (or the drain done), the daemon gone, the time up
+    // the loop's order: the round reached (or the drain done), the daemon gone, the time up; a
+    // reaction's power cut only when none of them came at the same stop (only a schedule with a
+    // reaction `:cut` sets it)
     let outcome = fx.effect_text(|h, _| {
         let c = &h.compose;
-        if (b >= steps && c.done) || (b < steps && c.at == Some(b)) {
+        let ended = (b >= steps && c.done)
+            || (b < steps && c.at == Some(b))
+            || c.died.is_some()
+            || c.stopped;
+        if h.react.cut.is_some() && !ended {
+            "cut".into()
+        } else if (b >= steps && c.done) || (b < steps && c.at == Some(b)) {
             "ok".into()
         } else if c.died.is_some() || c.stopped {
             // `kill -0 $_dp` fails: the daemon died, or stop_all killed it
@@ -942,9 +953,21 @@ pub(super) fn step(fx: &mut F<'_>, ctx: &Ctx, a: i64, b: i64) -> Step<u32> {
         }
     });
     match outcome.as_str() {
+        "cut" => {
+            // Milestone 422: the main sequence freezes the composition ([`freeze_at_cut`])
+            post(fx, signal_cmd(&format!("compose-step:{b}"), Sig::Kill))?;
+            log(
+                fx,
+                format!(
+                    "workload steps {a}..{} interrupted: a reaction's power cut",
+                    b - 1
+                ),
+            );
+            Ok(None)
+        }
         "ok" => {
             post(fx, signal_cmd(&format!("compose-step:{b}"), Sig::Kill))?;
-            Ok(0)
+            Ok(Some(0))
         }
         "died" => {
             post(fx, signal_cmd(&format!("compose-step:{b}"), Sig::Kill))?;
@@ -958,14 +981,39 @@ pub(super) fn step(fx: &mut F<'_>, ctx: &Ctx, a: i64, b: i64) -> Step<u32> {
                 fx,
                 super::write_cmd(&format!("{}/workload.log", ctx.plan.layout.dir), &t, true),
             )?;
-            Ok(1)
+            Ok(Some(1))
         }
-        "late" => Ok(1),
+        "late" => Ok(Some(1)),
         _ => {
             stop_all(fx, ctx, a, b)?;
-            Ok(1)
+            Ok(Some(1))
         }
     }
+}
+
+/// Milestone 422: a reaction's power cut freezes the composition as it freezes a plain workload:
+/// the daemon launches nothing more, and every running command and its tree is stopped
+/// (SIGSTOP), in the order of their entries, before the cut's reads. No end line follows: the
+/// commands did not end before the power went.
+pub(super) fn freeze_at_cut(fx: &mut F<'_>) -> Step<()> {
+    let dt = fx.effect_text(|h, _| h.compose.daemon.map(|d| d.to_string()).unwrap_or_default());
+    if let Ok(d) = dt.parse::<usize>() {
+        fx.cancel(d);
+    }
+    let open = fx.effect_text(|h, _| {
+        let mut v: Vec<&Launched> = h.compose.running().collect();
+        v.sort_by_key(|l| l.entry);
+        v.iter()
+            .map(|l| format!("{} {}", l.entry, l.thread))
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    for l in open.lines() {
+        let (e, t) = l.split_once(' ').expect("entry thread");
+        post(fx, signal_cmd(&format!("cmd:{e}"), Sig::Stop))?;
+        fx.cancel(t.parse().expect("thread"));
+    }
+    Ok(())
 }
 
 /// stop_all: the step ran into workload.timeout: the daemon and every running command are

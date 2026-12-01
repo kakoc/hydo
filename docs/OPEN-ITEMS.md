@@ -2492,11 +2492,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `scylla` ended with a segmentation fault at its start in 2 of 3 nodes' first starts of two
       runs, and `scylladb/hydo/scylla-start.sh` starts it again. It is not judged. The binary
       has no symbols, and no node log read after `fs.aio-max-nr` was raised shows the crash.
-    - A reaction's power cut (`A=ol.upload_acked+200:cut`) came after the workload's last step,
-      although the run logged that it was due right after the first upload.
-    - On the shared bare-metal machine the host's OOM killer ended engines of several sessions.
-      `hydo run` then reports `ERROR harness boot vm` or `the engine exited`, and `hydo explore`
-      ended with status 141 twice, without a line that names the lost engine.
     - Not run: a second blind round of ScyllaDB, because the first ended after 11 schedules. Also
       not run: KVM, the Mac engine, Outline's browser walk and its collaborative editor, and
       ScyllaDB with `commitlog_sync: periodic` or with vnodes.
@@ -2547,3 +2542,19 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       shared machine's memory was not exhausted on purpose.
     - The command outputs are kept for composed commands only, not for a plain `workload.run` or
       for checks that pass.
+223. What the fixes of campaign E's gaps left (M422, tentative number):
+    - hvx's and KVM's guest CPU lists PCLMULQDQ and AES-NI at no `guest.cpu` level, although the
+      bare-metal machine's processor has both. ScyllaDB's image runs only with its start-up check
+      patched out (item 218). A level `v3` with both, or a new level, needs the module's CPUID
+      and KVM's table, and it is opt-in so that no recorded value moves.
+    - The four saved schedules of composed plans with a reaction `:cut` were found while the cut
+      came at the end of the composition (M422). Run each again on its image and record its
+      verdict. They are Kvrocks's `node-unstartable-after-full-sync-and-power-cut.schedule`,
+      Meilisearch's `payload-lost-at-a-power-cut.schedule` and
+      `swap-runs-twice-after-a-crash.schedule`, and Garage's
+      `schedules/sqlite-acked-writes-lost-at-a-power-cut.schedule`. The strategies guide's
+      claims about them ("cuts 40 ms after an addition's `202`") wait for those runs.
+    - The diagnosis names a missing CPU feature only when the process's output names it. hydo
+      does not read the instruction at the faulting address.
+    - Item 218 keeps ScyllaDB's finding 1, its segmentation faults at start, and the memory of the
+      shared host. Its reaction cut and the SIGILL wording are closed by M422.

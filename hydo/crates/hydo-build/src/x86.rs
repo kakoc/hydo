@@ -295,7 +295,7 @@ pub fn under(r: &Path, rel: &str) -> PathBuf {
 }
 
 /// The services' own file systems (services[].storage with size_mib), each an empty journaled
-/// ext4 image `<prefix>-<service>.img` in the build directory, in the manifest's order: the
+/// ext4 image (Milestone 422: without lost+found, so its root is empty) `<prefix>-<service>.img` in the build directory, in the manifest's order: the
 /// logical partitions /dev/vda5, /dev/vda6, ... of the data disk (docs/design/storage-faults.md).
 pub fn volume_images(
     ctx: &Ctx,
@@ -319,6 +319,8 @@ pub fn volume_images(
             None,
             true,
         )?;
+        // Milestone 422: an empty root, as Docker's new volume (no lost+found)
+        image::remove_lost_found(&img)?;
         image::zero_times(&img, true)?;
         out.push((img, mib));
     }

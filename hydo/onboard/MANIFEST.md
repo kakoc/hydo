@@ -942,7 +942,10 @@ faults: [kill, cut, corrupt, powerloss]
   had not is lost, as at a power loss of that machine alone. The other services run on. The
   service starts again before step `at+down`. Not taken away: writes the kernel had handed to the
   disk but not flushed (a real disk's volatile cache could lose them; the whole-guest cut `C=`
-  does). The disk, with every own file system, stays within 4 GiB.
+  does). The disk, with every own file system, stays within 4 GiB. Since Milestone 422 the
+  file system's root is an empty directory, as a new Docker volume is: hydo removes the
+  `lost+found` that mke2fs makes. Its owner is root, as for every directory of the image's root. An image's entrypoint that takes only an empty data directory
+  (Redis 8) then needs no `setup:` that changes the directory's owner.
 - **The strict power loss, `L=<svc>@<at>+<down>:strict`** (Milestone 245). Before the first
   step, Linux's periodic writeback is turned off for the whole guest
   (`vm.dirty_writeback_centisecs=0`), and the service's file system is mounted again without

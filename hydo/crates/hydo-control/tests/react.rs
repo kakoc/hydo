@@ -544,3 +544,100 @@ fn mine_reported(items: &[Item]) -> bool {
         .iter()
         .any(|i| matches!(i, Item::Report { line, .. } if line.contains("\"fault.reacted\"")))
 }
+
+/// Milestone 422: in a composed plan a reaction's power cut comes where it became due, in the
+/// middle of the composition. Until then the composer's wait for its round did not watch the
+/// reaction, so the cut came only after the composition drained (`HYDO-COMPOSE done`), however
+/// early its event was (Outline, `A=ol.upload_acked+200:cut`). The fake writes the record
+/// `fake.cmd_ok` of each composed command that succeeds on the console. Checked: the cut's line
+/// follows the reaction's "power cut due" with no composed command started between them and no
+/// drain before it; every command that still ran is stopped (SIGSTOP) before the cut's reads;
+/// two runs give the same transcript, and the transcript typed again gives the same records.
+#[test]
+fn a_reactions_cut_in_a_composition_comes_when_it_is_due() {
+    let plan = plan_of("hydo/onboard/examples/redis-composed/hydo/hydo.yaml").unwrap();
+    assert!(plan.composed());
+    let boots: Vec<support::Booted> = (1..20)
+        .filter_map(|i| boot(&plan, &format!("react-compose-{i}")).ok())
+        .take(3)
+        .collect();
+    assert_eq!(boots.len(), 3);
+    let mut early = 0;
+    for b in &boots {
+        for text in [
+            "disk=cut | run A=fake.cmd_ok:cut",
+            "disk=cut | run A=fake.cmd_ok+300:cut",
+            "disk=cut | run A=fake.cmd_ok#3:cut",
+        ] {
+            let s: Schedule = text.parse().unwrap();
+            let ran = run_schedule(b, &s).unwrap();
+            assert_eq!(
+                ran.replay.records, ran.run.fin.transcript.records,
+                "{text}: replay"
+            );
+            let again = run_schedule(b, &s).unwrap();
+            assert_eq!(
+                again.run.fin.transcript, ran.run.fin.transcript,
+                "{text}: two runs"
+            );
+            let items = &ran.run.items;
+            let note = |pat: &str| {
+                items.iter().find_map(|i| match i {
+                    Item::Note { line, .. } if line.contains(pat) => Some(i.stop()),
+                    _ => None,
+                })
+            };
+            let Some(due) = note("power cut due") else {
+                continue; // the event never came in this world
+            };
+            let cut = note("POWER CUT at the reaction").expect("the cut");
+            assert!(
+                matches!(ran.run.fin.ending, Some(Ending::PowerCut { .. })),
+                "{text}"
+            );
+            assert!(
+                note("interrupted: a reaction's power cut").is_some(),
+                "{text}: the composition's wait ended at the cut"
+            );
+            // no command of the composition starts after the cut became due
+            let spawned_after = items.iter().any(|i| {
+                matches!(i, Item::Send { cmd: Command::Spawn(x), .. } if x.h.starts_with("cmd:"))
+                    && i.stop() > due
+            });
+            assert!(
+                !spawned_after,
+                "{text}: a command started after the cut was due"
+            );
+            // the composition did not drain before the cut
+            let drained = items.iter().any(|i| {
+                matches!(i, Item::Report { line, .. } if line.starts_with("HYDO-COMPOSE done"))
+                    && i.stop() <= cut
+            });
+            assert!(!drained, "{text}: the composition drained before the cut");
+            // every command still running is frozen by the main sequence before the reads
+            let main: Vec<&Item> = items
+                .iter()
+                .filter(|i| i.by() == Some("main") && i.stop() >= due)
+                .collect();
+            let froze = main.iter().position(|i| {
+                matches!(i, Item::Send { cmd: Command::Signal(x), .. } if x.h.starts_with("cmd:") && x.sig == Sig::Stop)
+            });
+            let read = main.iter().position(|i| {
+                matches!(
+                    i,
+                    Item::Send {
+                        cmd: Command::Read(_),
+                        ..
+                    }
+                )
+            });
+            if let Some(f) = froze {
+                assert!(f < read.unwrap(), "{text}: frozen before the reads");
+                early += 1;
+            }
+            assert!(ran.recovery.is_some(), "{text}: the recovery boot");
+        }
+    }
+    eprintln!("{early} cuts froze running commands");
+    assert!(early >= 3, "{early} cuts froze running commands");
+}

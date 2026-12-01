@@ -572,8 +572,13 @@ schedule then replays with other timing, and a failure that it found can pass. T
 onboarding saw this: the hang of seed 9 came back only on the image it was found on. Do these
 steps after a client change:
 
-- Keep a copy of the image of each finding that you still need to replay exactly. The image's
-  files are in `.hydo/`.
+- Keep the client's files of each finding that you still need to replay exactly, for example as
+  a commit. To replay the finding, check out those files and run `hydo build`. It writes only
+  the client partition, in seconds, and gives the finding's image byte for byte. Replay, then
+  check out the new files and build again. One image for each folder and name is enough.
+- To keep two images at once, copy the image and its record (`.hydo/<image>-disk.img` and
+  `.hydo/<image>-disk.img.json`) with a copy that shares the blocks: `cp --reflink=always` on
+  Btrfs or XFS, `cp -c` on macOS. A plain copy writes the image's full size, 4 GB for ScyllaDB.
 - Replay the saved regressions on the new image (`hydo repro --regressions`) before you trust
   their verdicts.
 - Expect new fingerprints (`fp=`). Two builds of the same files give the same fingerprints.
