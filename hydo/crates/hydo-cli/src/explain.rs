@@ -150,7 +150,7 @@ pub fn reach(d: &Diff) -> (usize, u64) {
 
 const USAGE: &str = "usage: hydo explain [IMG] \"<schedule>\" [--image IMG] [--out DIR]
                     [--with \"<schedule>\" | <run dir>]... [--with-image IMG2] [--max N]
-                    [--why] [--vcpus N] [--turn-margin N]
+                    [--why [--lines N]] [--vcpus N] [--turn-margin N]
        hydo explain <run dir> [--out DIR] [...]
     runs a failing schedule (or takes a run directory's) and its neighbours: the schedule with one
     guest token removed, with one fault moved one step, without its disk faults (--max N runs the
@@ -168,6 +168,9 @@ const USAGE: &str = "usage: hydo explain [IMG] \"<schedule>\" [--image IMG] [--o
     each of its faults and takes the passing run that stays the same for longest. Each run is
     replayed to read its logs and its stacks; the recorded runs do not change. The report is
     why.txt in DIR, and \"why\" in the neighbour's diff.json.
+  --lines N  with --why: shows up to N lines of each log that the other run's log never has
+    (default 6). When a log has more, the first half of them come first, then the lines that
+    name what the other run's own lines name (a node, a stream, a queue).
 
   The run options:";
 
@@ -185,6 +188,12 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
     let max: Option<usize> = take(&mut args, "--max").map(|m| {
         m.parse()
             .unwrap_or_else(|_| die(&format!("--max {m}: not a number")))
+    });
+    let lines: usize = take(&mut args, "--lines").map_or(crate::why::LOG_ONLY, |m| {
+        m.parse()
+            .ok()
+            .filter(|n| *n > 0)
+            .unwrap_or_else(|| die(&format!("--lines {m}: not a number above 0")))
     });
     let given_opts = (args.iter().any(|a| a == "--vcpus" || a == "--turn-margin"))
         .then(|| RunOpts::take(ctx, &mut args));
@@ -450,7 +459,7 @@ pub fn cmd_explain(ctx: &Ctx, argv: &[String]) -> i32 {
             if why {
                 let mut times = crate::why::Times::default();
                 let b_run = best_run.clone().unwrap_or_else(|| dir.clone());
-                match crate::why::why(ctx, &a_dir, &b_run, &mut times) {
+                match crate::why::why(ctx, &a_dir, &b_run, lines, &mut times) {
                     Ok(w) => {
                         let wt = crate::why::render(&w);
                         let mut d = d.clone();

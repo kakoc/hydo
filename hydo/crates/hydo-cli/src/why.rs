@@ -35,8 +35,13 @@ const SHOWN: usize = 4;
 /// Differing log lines shown on each side, and shared lines before them.
 const LOG_SHOWN: usize = 3;
 const LOG_CONTEXT: usize = 2;
-/// Lines of each log shown whose words the other log never has.
-const LOG_ONLY: usize = 6;
+/// Lines of each log shown whose words the other log never has, by default
+/// (`hydo explain --why --lines N`).
+pub const LOG_ONLY: usize = 6;
+/// A word names an object (a node, a stream, a queue) when it has a letter, at least this many
+/// characters, and is in at most one line of each [`OBJECT_RARE`] lines of its log.
+const OBJECT_LEN: usize = 3;
+const OBJECT_RARE: usize = 4;
 /// In a log cut at its start, the first lines are left out of those.
 const LOG_CUT_SKIP: usize = 5;
 /// The longest log line shown.
@@ -380,8 +385,70 @@ fn cut_line(s: &str) -> String {
     timeline::diff_cut(s, LOG_WIDTH)
 }
 
-/// The first place where two logs differ in words, and the number of places.
-pub fn log_place(service: &str, a: &str, b: &str, cut: bool) -> Option<WhyLog> {
+/// The words of a log's lines that name objects: rare words with a letter ([`OBJECT_LEN`],
+/// [`OBJECT_RARE`]), for each line of `f` (each line's words, numbers already replaced).
+fn objects(f: &[String]) -> Vec<BTreeSet<&str>> {
+    let mut lines_with: BTreeMap<&str, usize> = BTreeMap::new();
+    let per_line: Vec<BTreeSet<&str>> = f
+        .iter()
+        .map(|l| {
+            l.split(|c: char| c.is_whitespace() || "()[]{}<>,;:='\"".contains(c))
+                .filter(|w| w.len() >= OBJECT_LEN && w.chars().any(|c| c.is_alphabetic()))
+                .collect()
+        })
+        .collect();
+    for set in &per_line {
+        for w in set {
+            *lines_with.entry(w).or_default() += 1;
+        }
+    }
+    let most = (f.len() / OBJECT_RARE).max(1);
+    per_line
+        .into_iter()
+        .map(|set| set.into_iter().filter(|w| lines_with[w] <= most).collect())
+        .collect()
+}
+
+/// Of a log's lines whose words the other log never has (`cand`, indexes in log order), the
+/// ones shown: all when there are at most `n`. Otherwise the first half of `n` in log order, and
+/// the rest the lines that name the most objects the other log's own lines name (`other`: their
+/// objects), earlier first; shown in log order (Milestone 421: on RabbitMQ the failing run's
+/// own decision came after six other lines).
+fn pick_only(
+    cand: &[usize],
+    mine: &[BTreeSet<&str>],
+    other: &BTreeSet<&str>,
+    n: usize,
+) -> Vec<usize> {
+    if cand.len() <= n {
+        return cand.to_vec();
+    }
+    let first = n.div_ceil(2);
+    let mut rest: Vec<(usize, usize)> = cand[first..]
+        .iter()
+        .map(|&i| (mine[i].iter().filter(|w| other.contains(*w)).count(), i))
+        .filter(|(score, _)| *score > 0)
+        .collect();
+    rest.sort_by_key(|&(score, i)| (std::cmp::Reverse(score), i));
+    let mut out: Vec<usize> = cand[..first].to_vec();
+    out.extend(rest.iter().map(|&(_, i)| i));
+    // fewer naming lines than room: the next lines in log order fill it
+    for &i in &cand[first..] {
+        if out.len() >= n {
+            break;
+        }
+        if !out.contains(&i) {
+            out.push(i);
+        }
+    }
+    out.truncate(n);
+    out.sort_unstable();
+    out
+}
+
+/// The first place where two logs differ in words, and the number of places; `lines`: the
+/// lines of each log shown whose words the other log never has.
+pub fn log_place(service: &str, a: &str, b: &str, cut: bool, lines: usize) -> Option<WhyLog> {
     let la: Vec<&str> = a.lines().filter(|l| !l.trim().is_empty()).collect();
     let lb: Vec<&str> = b.lines().filter(|l| !l.trim().is_empty()).collect();
     let fa: Vec<String> = la.iter().map(|l| words(l)).collect();
@@ -432,7 +499,7 @@ pub fn log_place(service: &str, a: &str, b: &str, cut: bool) -> Option<WhyLog> {
         _ => None,
     });
     // the lines whose words the other log never has, first occurrence each
-    let only = |l: &[&str], f: &[String], other: &[String]| -> Vec<String> {
+    let cand = |f: &[String], other: &[String]| -> Vec<usize> {
         let o: BTreeSet<&String> = other.iter().collect();
         let mut seen: BTreeSet<&String> = BTreeSet::new();
         let skip = if cut { LOG_CUT_SKIP } else { 0 };
@@ -440,13 +507,27 @@ pub fn log_place(service: &str, a: &str, b: &str, cut: bool) -> Option<WhyLog> {
             .enumerate()
             .skip(skip)
             .filter(|(_, x)| !o.contains(x) && seen.insert(x))
-            .take(LOG_ONLY)
-            .map(|(i, _)| cut_line(l[i]))
+            .map(|(i, _)| i)
             .collect()
     };
+    let (ca, cb) = (cand(&fa, &fb), cand(&fb, &fa));
+    let (oa, ob) = (objects(&fa), objects(&fb));
+    let named = |c: &[usize], o: &[BTreeSet<&'_ str>]| -> BTreeSet<String> {
+        c.iter()
+            .flat_map(|&i| o[i].iter().map(|w| w.to_string()))
+            .collect()
+    };
+    let (na, nb) = (named(&ca, &oa), named(&cb, &ob));
+    let only = |l: &[&str], c: &[usize], o: &[BTreeSet<&str>], other: &BTreeSet<String>| {
+        let other: BTreeSet<&str> = other.iter().map(String::as_str).collect();
+        pick_only(c, o, &other, lines)
+            .into_iter()
+            .map(|i| cut_line(l[i]))
+            .collect::<Vec<String>>()
+    };
     Some(WhyLog {
-        only_a: only(&la, &fa, &fb),
-        only_b: only(&lb, &fb, &fa),
+        only_a: only(&la, &ca, &oa, &nb),
+        only_b: only(&lb, &cb, &ob, &na),
         service: service.to_string(),
         context,
         a: da
@@ -473,8 +554,8 @@ pub fn log_place(service: &str, a: &str, b: &str, cut: bool) -> Option<WhyLog> {
     })
 }
 
-/// Each service's first log lines that differ in words.
-pub fn logs(a_dir: &Path, b_dir: &Path) -> Vec<WhyLog> {
+/// Each service's first log lines that differ in words; `lines` as for [`log_place`].
+pub fn logs(a_dir: &Path, b_dir: &Path, lines: usize) -> Vec<WhyLog> {
     let (la, lb) = (logs_of(a_dir), logs_of(b_dir));
     let names: BTreeSet<&String> = la.keys().chain(lb.keys()).collect();
     let mut out: Vec<WhyLog> = Vec::new();
@@ -482,7 +563,7 @@ pub fn logs(a_dir: &Path, b_dir: &Path) -> Vec<WhyLog> {
         let empty = (String::new(), false);
         let (ta, ca) = la.get(n).unwrap_or(&empty);
         let (tb, cb) = lb.get(n).unwrap_or(&empty);
-        if let Some(p) = log_place(n, ta, tb, *ca || *cb) {
+        if let Some(p) = log_place(n, ta, tb, *ca || *cb, lines) {
             out.push(p);
         }
     }
@@ -670,7 +751,15 @@ pub struct Times {
 /// `hydo explain --why` for a failing run A and a passing run B (both run directories): the
 /// logs are read by a replay of each run that has none, the stacks by a replay of each run to
 /// the stop of the system's first difference.
-pub fn why(ctx: &Ctx, a_dir: &Path, b_dir: &Path, times: &mut Times) -> Result<DiffWhy, String> {
+/// `lines`: the lines of each log shown whose words the other log never has ([`LOG_ONLY`] by
+/// default).
+pub fn why(
+    ctx: &Ctx,
+    a_dir: &Path,
+    b_dir: &Path,
+    lines: usize,
+    times: &mut Times,
+) -> Result<DiffWhy, String> {
     let mut notes = Vec::new();
     let t0 = Instant::now();
     for (name, d) in [("A", a_dir), ("B", b_dir)] {
@@ -688,7 +777,7 @@ pub fn why(ctx: &Ctx, a_dir: &Path, b_dir: &Path, times: &mut Times) -> Result<D
     let ra = Recorded::load(a_dir).map_err(|p| p.message)?;
     let rb = Recorded::load(b_dir).map_err(|p| p.message)?;
     let mut w = from_events(&ra, &rb);
-    w.logs = logs(a_dir, b_dir);
+    w.logs = logs(a_dir, b_dir, lines);
     match values_of(&ra, &rb) {
         None => {}
         Some(Ok(v)) => w.values = v,
@@ -919,7 +1008,7 @@ pub fn render(w: &DiffWhy) -> String {
                 s.push_str(&format!("     only B {c}\n"));
             }
             if !l.only_a.is_empty() || !l.only_b.is_empty() {
-                s.push_str("     The first lines that the other run's log never has:\n");
+                s.push_str("     Lines that the other run's log never has:\n");
                 for c in &l.only_a {
                     s.push_str(&format!("     only A {c}\n"));
                 }
@@ -1084,7 +1173,7 @@ mod tests {
     fn a_log_differs_in_words_not_in_times() {
         let a = "10:00:01 start\n10:00:02 node b down\n10:00:03 started writer on c in 2\n";
         let b = "10:00:01 start\n10:00:05 node b down\n10:00:09 started writer on a in 2\n";
-        let p = log_place("rabbit3", a, b, false).unwrap();
+        let p = log_place("rabbit3", a, b, false, LOG_ONLY).unwrap();
         assert_eq!(p.a_line, Some(3));
         assert_eq!(p.b_line, Some(3));
         assert_eq!(p.a, ["10:00:03 started writer on c in 2"]);
@@ -1095,7 +1184,8 @@ mod tests {
             "x",
             a,
             "10:00:07 start\n10:00:08 node b down\n10:00:09 started writer on c in 2\n",
-            false
+            false,
+            LOG_ONLY
         )
         .is_none());
     }
@@ -1109,19 +1199,84 @@ mod tests {
         assert_eq!(words("s29 g1 x 10.89.0.13:5672"), "s29 g1 x #.#.#.#:#");
         let a = "1 started writer on rabbit@rabbit3 in 2\n2 ok\n";
         let b = "1 started writer on rabbit@rabbit2 in 2\n2 ok\n";
-        let p = log_place("rabbit3", a, b, false).unwrap();
+        let p = log_place("rabbit3", a, b, false, LOG_ONLY).unwrap();
         assert_eq!(p.only_a, ["1 started writer on rabbit@rabbit3 in 2"]);
         assert_eq!(p.only_b, ["1 started writer on rabbit@rabbit2 in 2"]);
+    }
+
+    /// `rabbit3`'s log in RabbitMQ's runs of Milestone 412 (A fails, B passes), with the lines
+    /// that run's part 4 quoted: the failing run's own decision, the stream's writer on
+    /// `rabbit3`, comes after more than six lines that run B never logged.
+    fn rabbit3_logs() -> (String, String) {
+        let t = |s: &str, m: &str| format!("2026-11-26 00:01:{s}+00:00 [info] <0.1286.0> {m}\n");
+        let shared = t("00.100000", "rabbit_stream_coordinator: started")
+            + &t("00.200000", "Ra: starting system coordination");
+        let a = shared.clone()
+            + &t("05.100000", "node rabbit@rabbit2 down: connection_closed")
+            + &t("05.200000", "dets: file \".../quorum/rabbit@rabbit2/meta.dets\" not properly closed, repairing ...")
+            + &t("05.300000", "Mirrored supervisor: unknown child rabbit_mgmt_db_handler")
+            + &t("05.400000", "Keeping rabbit@rabbit1 listeners: the node is already back")
+            + &t("05.500000", "Autoheal: aborting, rabbit@rabbit2 down")
+            + &t("05.600000", "Waiting for Mnesia tables for 30000 ms, 9 retries left")
+            + &t("05.700000", "Successfully synced tables from a peer")
+            + &t("05.883302", "rabbit_stream_coordinator: started writer __s_1795651224285559000 on rabbit@rabbit3 in 2")
+            + &t("06.000000", "Running boot step empty_db_check defined by app rabbit");
+        let b = shared
+            + &t("05.883302", "rabbit_stream_coordinator: started writer __s_1795651224285559000 on rabbit@rabbit2 in 2")
+            + &t("06.000000", "Running boot step empty_db_check defined by app rabbit");
+        (a, b)
+    }
+
+    #[test]
+    fn the_failing_run_s_own_decision_is_among_its_lines() {
+        let (a, b) = rabbit3_logs();
+        let writer = |l: &[String], node: &str| {
+            l.iter().any(|x| {
+                x.ends_with(&format!(
+                    "started writer __s_1795651224285559000 on rabbit@{node} in 2"
+                ))
+            })
+        };
+        let p = log_place("rabbit3", &a, &b, false, LOG_ONLY).unwrap();
+        assert_eq!(p.only_a.len(), LOG_ONLY);
+        // the first lines in log order, then the line that names what run B's own line names
+        assert!(p.only_a[0].ends_with("node rabbit@rabbit2 down: connection_closed"));
+        assert!(writer(&p.only_a, "rabbit3"), "{:#?}", p.only_a);
+        assert!(writer(&p.only_b, "rabbit2"), "{:#?}", p.only_b);
+        // shown in log order: the writer's line is the last of them
+        assert!(writer(&p.only_a[LOG_ONLY - 1..], "rabbit3"));
+        // more lines: every line only run A has, in log order
+        let q = log_place("rabbit3", &a, &b, false, 20).unwrap();
+        assert_eq!(q.only_a.len(), 8);
+        assert!(writer(&q.only_a[7..], "rabbit3"));
+        // one line: the first
+        let r = log_place("rabbit3", &a, &b, false, 1).unwrap();
+        assert_eq!(r.only_a.len(), 1);
+        assert!(r.only_a[0].ends_with("connection_closed"));
+        // the other parts of the place do not change with the number of lines
+        assert_eq!(
+            (p.a, p.b, p.context, p.places),
+            (q.a, q.b, q.context, q.places)
+        );
+    }
+
+    #[test]
+    fn a_log_with_few_lines_of_its_own_shows_them_all_in_order() {
+        let a = "1 start\n2 x on n1\n3 y on n1\n4 end\n";
+        let b = "1 start\n2 z on n2\n4 end\n";
+        let p = log_place("s", a, b, false, LOG_ONLY).unwrap();
+        assert_eq!(p.only_a, ["2 x on n1", "3 y on n1"]);
+        assert_eq!(p.only_b, ["2 z on n2"]);
     }
 
     #[test]
     fn the_start_of_a_cut_log_is_not_a_difference() {
         let a = "x 1\ny 2\nz 3\nend 4\n";
         let b = "y 2\nz 3\nend 4\nonly b\n";
-        let p = log_place("s", a, b, true).unwrap();
+        let p = log_place("s", a, b, true, LOG_ONLY).unwrap();
         assert_eq!(p.b, ["only b"]);
         assert_eq!(p.places, 1);
-        let q = log_place("s", a, b, false).unwrap();
+        let q = log_place("s", a, b, false, LOG_ONLY).unwrap();
         assert_eq!(q.a, ["x 1"]);
         assert_eq!(q.places, 2);
     }

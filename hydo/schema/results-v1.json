@@ -4554,7 +4554,7 @@
           "minimum": 0
         },
         "only_a": {
-          "description": "The first lines of run A's log whose words run B's log never has, each once: what only\none run ever logged, such as another node chosen as a leader.",
+          "description": "Lines of run A's log whose words run B's log never has, each once: what only one run\never logged, such as another node chosen as a leader. Up to `hydo explain --lines` of\nthem (6 by default): the first ones, then those that name what run B's own lines name.",
           "type": "array",
           "items": {
             "type": "string"

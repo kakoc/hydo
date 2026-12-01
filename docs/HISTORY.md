@@ -30769,3 +30769,86 @@ are clean, and these pass: `hydo-config`, `hydo --test it` (80), `hydo --bin hyd
 so no transcript of the corpus changed.
 
 **What stays open** is open item 221.
+
+## Milestone 421 (tentative number): four small open items
+
+Status: done on 2026-12-01, on the bare-metal machine (the tests, the builds, and the kernel
+builds) from this Mac. It closes open item 217 and one part each of open items 205, 212 and 220.
+No engine behaviour, agent, guest program, guest kernel or image byte changed, and nothing recorded
+moved. The fingerprint epoch stays 7. No VM run was needed: each change is outside a run's bytes,
+or is proven by unit tests.
+
+**The SPIN test under load (open item 217).** The test
+`engine::a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time` of `hydo-kvm` measured the
+host time from the host's request to the run's result, and wanted it below 6.5 s. That time holds
+the engine's start, its stops and its fingerprints, whose host time grows with the host's load. On
+an overloaded Mac the whole run took 6.5 s to 7.7 s, although the stretch without exits ended at
+its limit. The engine checks both SPIN limits at each kick of the stretch: 0.5 s of the guest's
+own running, and `SPIN_WALL` times that (1.5 s) of host time. The test now counts those checks
+(`hydo/crates/hydo-kvm/tests/engine.rs`). It reads the engine's SPIN line and the line of the
+stretch that `HYDO_KVM_GAPS` writes, and it wants:
+
+- the SPIN after one of the two limits;
+- at most 10 kicks in the stretch.
+
+The measure was taken on the bare-metal machine. With the host-time limit the SPIN came at the
+fourth or fifth kick, after 1.5 s to 1.8 s. The looks took 1.4 s to 1.7 s of it, and the guest's own
+running 0.10 s to 0.15 s. With `SPIN_WALL` raised to 100 in a copy of the tree, the SPIN came only
+by the guest's own running, after 16 to 22 kicks and about 8 s. A loaded host makes each look
+slower, so fewer kicks come before the host-time limit, and the count does not grow with the load.
+The SPIN line gives both times with two decimals now, not rounded to whole seconds
+(`hydo/crates/hydo-kvm/src/vmm.rs`). The line goes only to the engine's diagnostics.
+The proof ran on the bare-metal machine (8 threads) beside 12 `yes` processes, at a load of 17 to
+27. It ran the crate's tests 27 times, 7 times with `cargo test -p hydo-kvm` and 20 times as its
+two test programs directly, two loops at once. No test failed. The stretch took up to 4.63 s of
+host time, and the vCPU's thread waited for a CPU for up to 4.18 s of it. The SPIN came at the
+second to fourth kick. A bound of twice the host-time limit on the stretch (3 s), tried first,
+would have failed in the first of these runs, whose stretch took 3.51 s.
+
+**The check of the KVM kernels' symbol files (open item 220).** `CHECK=1 SYMBOLS=1` of
+`hv/kvm/linux/build-kernel.sh` always failed, because `symbols-check.txt` held the sha256 of the
+debug build's `bzImage`. That `bzImage` differs from one build to the next, and nothing ships it.
+The recipe `hv/kvm/linux/kernel-symbols.nix` no longer writes that line. The shipped
+`<kernel>.System.map` and `<kernel>.btf` keep their bytes.
+The bare-metal machine ran `CHECK=1 SYMBOLS=1 PROCIO=1` with Nix for the four KVM kernels of
+the fingerprint epoch 7: `bzImage-kvm-io`, and with `SMP=1`, `CONTAINERS=1`, or both. Each
+`nix-build --check` reported "the second build has the same bytes". The eight shipped files have
+the sha256 values that `hydo/dist/linux/assets.sha256` pins, for example `9fa6c830…` and
+`cdbd5798…` for `bzImage-kvm-io`'s map and `.btf`. These builds ran beside 12 `yes` processes,
+which did not change their bytes.
+
+**More of each log in `hydo explain --why` (open item 212).** Part 4 showed the first six lines of
+each log that the other run's log never has. On RabbitMQ the failing run's own decision, the
+stream's writer of epoch 2 on `rabbit3`, came later in its log, so part 4 did not show it.
+`--lines N` now shows up to N such lines (6 by default). When a log has more, the first half of N
+come first in log order. The rest are the lines that name the most objects that the other run's
+own lines name, earlier lines first, and all are shown in log order. An object is a word with a
+letter, at least three characters long, and in at most a quarter of its log's lines
+(`hydo/crates/hydo-cli/src/why.rs`). The header of the list is "Lines that the other run's log
+never has". The other parts of the report do not change.
+
+The unit test `why::tests::the_failing_run_s_own_decision_is_among_its_lines` builds `rabbit3`'s
+two logs from the lines that the report of Milestone 412 quotes. Run A has eight lines of its own,
+and its writer on `rabbit3` is the eighth. With six lines, part 4 now shows the first three, the
+writer's line, and two more. With `--lines 20` it shows all eight, and with `--lines 1` the first.
+The run folders of Milestone 412 are gone, so no replay of the RabbitMQ runs ran the new pick.
+
+**A Compose `user:` to fill in (open item 205).** ntfy's Compose file has `user: UID:GID`, for the
+reader to replace. The import kept it, and the run without faults then stopped on it. The import
+now leaves out a `user:` that a person must fill in (`hydo_compose::user_placeholder`):
+
+- an empty value, or a part of `user:group` left empty, from an unset `${UID}` (Docker Compose
+  takes the value from the shell of whoever runs it);
+- a part in capitals that names a user or a group id: `UID`, `GID`, `PUID`, `MY_GID`, `USER`.
+
+A warning and a comment in `hydo.yaml` say so, and the service runs as its image's user. A real
+user such as `1000:1000`, `nobody:nogroup` or `${UID:-1000}:${GID:-1000}` stays. The tests
+`placeholder::a_user_placeholder_is_left_out_with_a_note` and
+`placeholder::what_a_user_placeholder_is` of `hydo-compose` import ntfy's Compose file in both
+forms.
+
+**Checks.** On the bare-metal machine: `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings`, and the tests of `hydo-config`, `hydo-compose`, `hydo-results`,
+`hydo-kvm`, `hydo-release --test it`, `hydo --test it`, `hydo --bins`, and `hydo-agents`'s
+`public_content::`. The CLI golden of `hydo guide manifest` and the results schema were
+re-recorded for the new text. `sh ci/vale.sh` has no findings.

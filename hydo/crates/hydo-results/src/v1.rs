@@ -2621,8 +2621,9 @@ pub struct WhyLog {
     pub b_line: Option<u64>,
     /// The number of separate places where the two logs differ in words.
     pub places: u64,
-    /// The first lines of run A's log whose words run B's log never has, each once: what only
-    /// one run ever logged, such as another node chosen as a leader.
+    /// Lines of run A's log whose words run B's log never has, each once: what only one run
+    /// ever logged, such as another node chosen as a leader. Up to `hydo explain --lines` of
+    /// them (6 by default): the first ones, then those that name what run B's own lines name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub only_a: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

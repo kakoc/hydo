@@ -976,10 +976,12 @@ add 8.6 MB to the Mac tarball before compression and about 2.6 MB after it.
 
 Proof of the bytes: the bare-metal machine built the files a second time.
 
-- `nix-build --check` of the KVM files reports that the output differs. The shipped files are
-  the same bytes in both builds. Only `symbols-check.txt` differs, and no release ships it: its
-  line with the sha256 of the debug build's `bzImage`. That `bzImage` is not shipped and no
-  reading uses it. This holds for all four KVM kernels.
+- `nix-build --check` of the KVM files reported that the output differs, for all four KVM
+  kernels. The shipped files were the same bytes in both builds. Only `symbols-check.txt`
+  differed, in its line with the sha256 of the debug build's `bzImage`, which nothing ships.
+  Since Milestone 421 the recipe writes no such line. `CHECK=1 SYMBOLS=1 PROCIO=1` of the four
+  kernels then reported "the second build has the same bytes" for each, and the eight files
+  have the sha256 values that `hydo/dist/linux/assets.sha256` pins.
 - A second build of the Mac kernels with `SYMBOLS=1` gave the pinned Image, map, and `.btf` of
   `Image-explore-io` (`21928f71…`, `f4fd9787…`, `fc016bbc…`), `Image-explore-netns-io`
   (`40b1a3e2…`, `419a915b…`, `56f40773…`), and `Image-explore-containers-io` (`81fb1b5c…`,

@@ -1236,7 +1236,7 @@ impl Vmm {
                 if self.free_secs() > self.spin_secs || wall > SPIN_WALL * self.spin_secs {
                     let (rip, free) = (self.cpu().rip(), self.free_secs());
                     self.say(&format!(
-                        "hydo-kvm: SPIN: no VM exit for {free:.0} s of the guest's own running ({wall:.0} s of host time) at exit {}, rip {rip:#x} -- \
+                        "hydo-kvm: SPIN: no VM exit for {free:.2} s of the guest's own running ({wall:.2} s of host time) at exit {}, rip {rip:#x} -- \
                          the guest loops without exits; this run is not deterministic from here and is invalid",
                         self.m.exits
                     ));

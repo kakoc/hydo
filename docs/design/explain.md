@@ -122,9 +122,13 @@ what only follows from the schedule:
   (`rabbit3`, `g1`, `s29`), so that two nodes do not compare equal.
 - **The logs.** Each run is replayed once to its end, when it has no logs kept, to read every
   service's log, as a failed `hydo run` does (`logs/`). Each service's two logs are aligned
-  without their numbers. The report gives the first place where they differ, and the first six
-  lines whose words the other run's log never has. The second list names decisions that only one run
-  made, such as another node as the writer of a stream.
+  without their numbers. The report gives the first place where they differ, and up to six
+  lines whose words the other run's log never has (`--lines N`). The second list names decisions
+  that only one run made, such as another node as the writer of a stream. When a log has more
+  such lines, the first half come first in log order. The rest are the lines that name the most
+  objects that the other run's own lines name (Milestone 421). An object is a word with a letter,
+  at least three characters long, and in at most a quarter of its log's lines. On RabbitMQ the
+  failing run's own decision came after six other lines, so the first six alone did not show it.
 - **The stacks and the values.** Each run is replayed once more to the stop of the system's first
   difference in words, and the engine writes every thread's stack there (`DUMP`, M383). The
   report lists each thread that the other run does not have there. A thread is its program, its
