@@ -168,6 +168,17 @@ mismatch between expected 2080 and file system 0 sstable: /var/lib/kvrocks/db/00
 schedule that failed by the expiry check's mistake, `disk=none dseed=0 | run T=17:-648000
 W=740c6cfa,p1,q3,r500`, passes on this image (`1d7ed724399900d4`).
 
+**Since Milestone 422.** Before Milestone 422, a reaction's power cut in a composed plan came
+only after the composition's last round. The directed regression of finding 1 therefore cut the
+power later than 5.5 s after the failover. With the cut on time, it fails the same way. These
+values are from hvx, on the image `explore-ob-kvrocks-disk.img` (`0cce552b…`), built with `--set
+arch=amd64` at the epoch 7:
+
+| hydo | verdict | fingerprint |
+|---|---|---|
+| the tree of Milestone 422 | `VIOLATION service cannot recover (committed data unrecoverable) (kv1)`, with `Sst file size mismatch between expected 2083 and file system 0` for `000014.sst` | `a7fdb57f235accfa` (two runs) |
+| the same tree without the fix of the cut | the same violation | `c843aa4e418f5dbb` (one run) |
+
 ## What was found
 
 ### 1. New: a node that has just rejoined by a full synchronization does not start again after a power loss

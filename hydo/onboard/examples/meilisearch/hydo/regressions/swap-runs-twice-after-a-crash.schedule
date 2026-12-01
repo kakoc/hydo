@@ -1,13 +1,12 @@
-# New (RESULTS.md, finding 1): the power goes 40 ms after the first addition acknowledged from
-# step 20 on, while the swap task 164 is between its two commits: the swapped index mapping is
-# committed, its succeeded status is not. The restart runs the swap again, so sa and sb end as
-# after an even number of swaps while the queue counts 21 succeeded swaps. The same schedule
-# also empties two acknowledged additions' payloads (finding 2), which the verdict line names;
-# the swap's lines are in hydo report --details <run dir>. A SIGKILL does the same in Docker
-# (native/swap-twice.sh). The moment moves with the image's bytes: on the image before the
-# build parameter dumps, the cut 2 ms after the event gave this finding. On the image of
-# Milestone 346 (the client's history records and parallel_driver_delidx) the cut comes outside
-# the swap's window: the run breaks for findings 2 and 3 only, and the swap shows with
-# swap-runs-twice-after-a-kill.schedule.
+# New (RESULTS.md, finding 1): the power goes 34 ms after the first swap acknowledged from step
+# 30 on, while a later swap task is between its two commits: the swapped index mapping is
+# committed, its succeeded status is not. The restart runs the swap again, so sa and sb end
+# swapped otherwise than the queue's 10 succeeded swaps say. On hvx the swap task 124 was
+# enqueued at 19.712 s of the first boot and started at 83.626 s, in the recovery boot.
+# Fingerprint c12bf5f23f436294 twice on hvx, with the image 224f7d48... of hydo.yaml built with
+# --set arch=amd64 (Milestone 422). A SIGKILL does the same in Docker (native/swap-twice.sh).
+# Until Milestone 422 a reaction's power cut in a composed plan came only after the composition's
+# last round, and this file held A=meili.add_acked@20+40:cut. With the cut on time that schedule
+# shows only finding 2.
 # expect: violation      (change to ok when the bugs are fixed)
-disk=none | run A=meili.add_acked@20+40:cut
+disk=none | run A=meili.swap_acked@30+34:cut
