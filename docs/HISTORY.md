@@ -30795,7 +30795,8 @@ the quiet system, and `eventually_probe` judges it.
   gave `fp=d37447a81d00b1f1` twice; a re-upload 30 s after the delete is stored.
 - Held: every acknowledged upload read back with its bytes after power cuts
   (`disk=cut | run C=10`, `fp=501030be3d075dfb` twice), because the upload stream syncs the file
-  (`flush: true`), and no two assets held one photo's bytes. EXPLORATIONS-IMMICH
+  (`flush: true`), and no two assets held one photo's bytes. Two rounds of exploration, seeds 1
+  to 50 on the build `reupload=no`, found no failure.
 
 **Paperless-ngx.** The image's web server, Celery worker and Celery beat as three services of one
 image, because its s6 supervisor must be process 1, with PostgreSQL 18.7 and Valkey 9 from the

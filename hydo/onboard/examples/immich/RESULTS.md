@@ -14,7 +14,11 @@ nobody reported.
      is gone.** The upload's duplicate check finds the deleted asset, which waits for its
      deletion job; the job then removes it. No fault is needed
      (`regressions/reupload-after-a-permanent-delete-is-gone.schedule`).
-- **What held?** EXPLORATION
+- **What held?** Every acknowledged upload, with its bytes, across power cuts: the upload
+  stream syncs the file before the answer. Also every trash, restore, permanent delete and
+  album change, and at most one asset for one photo's bytes. This held under kills, graceful
+  stops, pauses, network faults, one service's power loss, power cuts and clock steps, in 50
+  explored schedules.
 - **What did hydo lack?** A warning for an entrypoint that writes to the read-only root, the
   4,096 MiB disk of hvx, no output of the setup and the final commands, and a database storage
   that the WAL filled (section "What hydo lacked").
@@ -96,14 +100,25 @@ leave its outcome unknown.
 
 ## Without faults, and the regressions
 
-REGRESSIONS
+On the build `reupload=no` the 50 explored schedules held every check. With the default
+`reupload=yes`, `disk=none | run` failed `writes` on an earlier client (finding 1): a re-upload
+1 s after a permanent delete was answered "duplicate" and was gone at the end. Whether a run
+hits that window depends on its timing.
+
+| regression | finding | verdict | fingerprint |
+|---|---|---|---|
+| `reupload-after-a-permanent-delete-is-gone.schedule` (`probe=1,3,10,30`) | 1 | VIOLATION `[probe]` | `b93b205c3a5a626a`, twice |
+
+The fingerprints are those of `hydo repro --regressions` on the final client.
 
 ## What was found
 
 ### 1. New: a photo uploaded again soon after a permanent delete is answered "duplicate" and is gone
 
 The probe (`--set probe=1,3,10,30`, then `disk=none | run`) uploads a new photo, deletes it with
-`force: true`, waits, uploads the same bytes again, and looks 60 s later:
+`force: true`, waits, uploads the same bytes again, and looks 60 s later. `eventually_probe`
+then fails: `the re-upload 1 s after a delete for good was answered 200, and asset
+e4726f86-… is gone` (`fp=b93b205c3a5a626a` twice):
 
 | wait | answer to the second upload | 60 s later |
 |---|---|---|
@@ -149,7 +164,21 @@ after a permanent delete. Related, not the same:
 
 ## The explorations
 
-EXPLORATIONS
+On hvx, `--strategy process --storage-faults --no-shrink`, `--workers 2`, on the build
+`reupload=no`:
+
+| seeds | schedules with | failures |
+|---|---|---|
+| 1-10 | 7 with a kill (3 graceful), 4 with a power cut, 8 with a clock step | 0 |
+| 11-50 | 27 with a kill (9 graceful), 10 with a power cut, 30 with a clock step | 0 |
+
+The schedules kill, stop, pause, cut off and power off each of `immich`, `redis` and `database`,
+and step the clock by up to 30 days either way. A run takes about 90 s. The second round ran
+40 more seeds because the first found nothing, as the onboarding skill says.
+
+Directed runs, all on `reupload=no`: `disk=cut | run C=10` passed twice
+(`fp=501030be3d075dfb`, every upload acknowledged before the cut read back), as did
+`disk=cut | run A=im.purge_acked+20:cut` (`fp=c4e7f323ea999363`).
 
 ## What hydo lacked
 
@@ -168,4 +197,17 @@ EXPLORATIONS
 
 ## Summary (moved from AGENTS.md)
 
-SUMMARY
+**Immich with PostgreSQL and Valkey (M423, tentative number).** Immich 3.4.2 runs with its
+PostgreSQL 14 image (VectorChord 0.4.3) and Valkey 9 in one hvx guest of 4,096 MiB, in
+`hydo/onboard/examples/immich` (RESULTS.md), in the shape of the release's Compose file without
+the machine-learning service. A Go client uploads PNG photos with their sha1, moves them to the
+trash and back, deletes them for good, uploads them again, and changes an album. A messages check
+with `acked_outcome` finds every photo by its bytes and reads its original back. One candidate,
+not posted:
+
+- New: a photo uploaded again within seconds of a permanent delete is answered "duplicate" with
+  the deleted asset, which the deletion job then removes, without faults
+  (`--set probe=1,3,10,30`, `disk=none | run`).
+
+Every acknowledged upload held across power cuts, and 50 explored schedules found no other
+failure. Open item 224 has what is left.
