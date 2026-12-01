@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# a read of a counter at SERIAL, kept for the check lwt
+exec /bin/scy read

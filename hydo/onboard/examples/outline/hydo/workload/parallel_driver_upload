@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# an attachment of a live document: attachments.create and the upload to /api/files.create
+exec /bin/olc op upload

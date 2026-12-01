@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# UPDATE of a live key, at QUORUM or ALL
+exec /bin/scy op update

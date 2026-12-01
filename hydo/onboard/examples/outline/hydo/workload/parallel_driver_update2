@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# documents.update of a live document's text (a second driver: edits are the common write)
+exec /bin/olc op update

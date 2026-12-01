@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a lightweight transaction: read a counter at SERIAL, then move it from n to n+1 IF v = n
+exec /bin/scy op cas

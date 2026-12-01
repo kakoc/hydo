@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# INSERT of a deleted key again, at QUORUM or ALL
+exec /bin/scy op reinsert

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# DELETE of a live key, at QUORUM or ALL
+exec /bin/scy op delete

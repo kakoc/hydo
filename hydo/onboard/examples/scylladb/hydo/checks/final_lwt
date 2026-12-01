@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every counter's lightweight transactions form one order: v is the number of applied transactions, each acknowledged one is in its place, none answered [applied]=false is there, and no read at SERIAL saw a value older than an acknowledged transaction before it
+exec /bin/scy check lwt

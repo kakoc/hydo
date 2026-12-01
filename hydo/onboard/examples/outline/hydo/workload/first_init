@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=400
+# create the workspace and its admin (installation.create), an API key and two collections
+exec /bin/olc init

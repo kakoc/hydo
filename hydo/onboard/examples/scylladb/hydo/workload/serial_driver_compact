@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# the operator flushes the keyspace and runs a major compaction on one node
+exec /bin/scy compact
