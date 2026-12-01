@@ -354,8 +354,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     `skill-v1.0.0` to `skill-v2.4.0` wait for deletion after 0.5.0 is published.
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
-    milestone and the values it moves; the pass removes the lines. Since the 0.10.0 pass
-    (docs/REBASELINE.md section 37) these lines are open:
+    milestone and the values it moves; the pass removes the lines. Since the 0.11.0 pass
+    (docs/REBASELINE.md section 38) these lines are open:
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
