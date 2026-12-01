@@ -33,6 +33,10 @@ const GO_TOPS: [&str; 5] = [
     "runtime.systemstack",
 ];
 
+/// The C library's functions where a thread's stack starts: the frame pointer that `clone` leaves
+/// is its parent's, so a walk past them reads the parent's frames.
+const C_TOPS: [&str; 4] = ["__clone", "__clone3", "clone", "clone3"];
+
 /// Unwind up to `max` frames. `bias` is where the program is loaded less its link address (0
 /// for a program at a fixed address).
 pub fn unwind(
@@ -54,6 +58,12 @@ pub fn unwind(
         out.push(UFrame { pc, sp, how });
         let look = if i == 0 { pc } else { pc - 1 };
         let lpc = look.wrapping_sub(bias);
+        if prog
+            .and_then(|p| p.func(lpc))
+            .is_some_and(|f| C_TOPS.contains(&f.name.as_str()))
+        {
+            break;
+        }
         let mut next: Option<(u64, u64, u64, &'static str)> = None;
         if let Some(p) = prog {
             if let Some(g) = &p.go {
@@ -97,6 +107,21 @@ pub fn unwind(
                 }
             }
         }
+        // arm64: a function that has not stored its frame record yet (a leaf, such as a C
+        // library's system call stub) keeps its caller in x30. It is the caller when the record
+        // at x29 does not name it and, with the program's symbols, it is in another function.
+        if next.is_none() && !x86 && i == 0 && r.lr != 0 && r.lr != pc {
+            let saved = if fp != 0 { s.u64(fp + 8) } else { None };
+            // without symbols (a shared library's code), x30 a few instructions before pc is
+            // the return from a call this function made itself
+            let same_fn = match prog.and_then(|p| p.range(pc.wrapping_sub(bias))) {
+                Some(f) => prog.and_then(|p| p.range(r.lr.wrapping_sub(bias + 1))) == Some(f),
+                None => r.lr < pc && pc - r.lr < 256,
+            };
+            if saved != Some(r.lr) && !same_fn {
+                next = Some((r.lr, sp, fp, "lr"));
+            }
+        }
         if next.is_none() && fp != 0 && fp >= sp {
             // frame pointers: [fp] is the caller's, [fp + 8] the return address
             next = match (s.u64(fp), s.u64(fp + 8)) {
@@ -134,6 +159,50 @@ mod tests {
         fn gpa(&self, va: u64) -> Option<u64> {
             Some(va)
         }
+    }
+
+    #[test]
+    fn arm64_a_leaf_s_caller_from_x30_then_frame_records() {
+        let mut m = vec![0u8; 0x3000];
+        let put = |m: &mut Vec<u8>, a: u64, v: u64| {
+            m[a as usize..a as usize + 8].copy_from_slice(&v.to_le_bytes())
+        };
+        // a system call stub at 0x400100 (a leaf: x30 = 0x400800 in its caller), the caller's
+        // record at x29 = 0x2000 (its caller 0x401234), then 0x2100 (0x405678)
+        put(&mut m, 0x2000, 0x2100);
+        put(&mut m, 0x2008, 0x401234);
+        put(&mut m, 0x2100, 0);
+        put(&mut m, 0x2108, 0x405678);
+        let f = Flat(m);
+        let r = URegs {
+            pc: 0x400100,
+            sp: 0x1ff0,
+            fp: 0x2000,
+            lr: 0x400800,
+        };
+        let fr = unwind(&f, None, 0, Arch::Arm64 { va_bits: 39 }, r, 16);
+        assert_eq!(
+            fr.iter().map(|x| (x.pc, x.how)).collect::<Vec<_>>(),
+            vec![
+                (0x400100, "regs"),
+                (0x400800, "lr"),
+                (0x401234, "fp"),
+                (0x405678, "fp")
+            ]
+        );
+        // a function that stored its record: x30 is the record's, so no frame twice
+        let fr = unwind(
+            &f,
+            None,
+            0,
+            Arch::Arm64 { va_bits: 39 },
+            URegs { lr: 0x401234, ..r },
+            16,
+        );
+        assert_eq!(
+            fr.iter().map(|x| x.pc).collect::<Vec<_>>(),
+            vec![0x400100, 0x401234, 0x405678]
+        );
     }
 
     #[test]

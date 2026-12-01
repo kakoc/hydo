@@ -1512,3 +1512,11 @@ build machine, before 2026-10-13.
   clocks before and after it, and the host sees the same lines as `HYDO-FAULT` records. The
   Prometheus example's rules read it instead of the build parameter `powerloss`. An image without
   the key runs as before, so no recorded value moved
+- M418 (tentative number): thread stacks and the resource account on the Mac engine. The Mac
+  engine answers `DUMP` with its vCPU's registers and guest RAM. The stacks' reader reads arm64
+  guests: three levels of tables, arm64's `pt_regs`, frame records for the kernel stacks, and
+  `adrp` references for the likely holders. `SYMBOLS=1` of the Mac kernels' scripts makes
+  each kernel's `System.map` and `.btf`. On this Mac the deadlock example gave hvx's locks and
+  cycles, and Garnet's replica showed 113 threads against 16 to 19. The 9 recorded runs of the
+  release's Redis and Ledger examples kept their fingerprints with dumps and without them.
+  Nothing recorded moved

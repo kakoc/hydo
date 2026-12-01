@@ -1303,26 +1303,32 @@ done is the older one after a power cut (`kvrocks/backup/`).
 
 ## Looking inside programs
 
-**Every guest thread's stack at a stop (M383 and M398, tentative numbers; hvx and KVM).** `hydo
+**Every guest thread's stack at a stop (M383, M398 and M418, tentative numbers; hvx, KVM, and the
+Mac).** `hydo
 inspect stacks <session | run dir> [--at P] [--pid P] [--text]` answers which lock the threads of
 a hung service wait on, and which function likely holds it. It changes nothing in the guest. The
 engines' protocol has `DUMP <path>`. The hvx engine writes every vCPU's registers and the guest's
-RAM to a file, with no module change. Since M398 the KVM engine writes the same file. The Mac
-engine refuses it. The host reads the file (`hydo_contracts::stacks`):
+RAM to a file, with no module change. Since M398 the KVM engine writes the same file, and since
+M418 the Mac engine (`"arch":"arm64"`). The host reads the file (`hydo_contracts::stacks`):
 - the guest kernel's task list, with the layouts of its own BTF in guest memory, and the symbols
   of the `System.map` beside the kernel (`<kernel>.System.map`, or `--kernel-map`). The KVM
   kernels keep no BTF: their layouts are `<kernel>.btf` beside the kernel (or `--kernel-btf`).
   `hv/kvm/linux/kernel-symbols.nix` (`SYMBOLS=1` of `build-kernel.sh`) makes it with pahole from
   a build of the same list with debugging information, and the map from the pinned `vmlinux`.
-  No release ships them; the pins are in docs/BUILD-PINS.md;
-- each process's page tables (x86_64 and arm64), each thread's saved registers and system call,
-  and its kernel stack through the kernel's ORC tables;
+  The Mac kernels of epoch 7 have the same two files from `SYMBOLS=1` of their scripts
+  (`hv/hvm/explore/kernel-symbols.sh`). No release ships them; the pins are in
+  docs/BUILD-PINS.md;
+- each process's page tables: x86_64's four levels, and arm64's three or four by `TCR_EL1`;
+- each thread's saved registers and system call, and its kernel stack. x86_64's stacks follow
+  the kernel's ORC tables, and arm64's follow its frame records;
 - each user stack through Go's table of frame sizes, `.eh_frame` or frame pointers, named from
   the image's own programs;
 - a Go program's goroutines from its runtime, and the locks: a futex's address, or a goroutine's
   `sync.Mutex`, named by the program's globals;
-- each lock's likely holders (a frame whose function refers to the lock's variable), and the
-  cycles of waits.
+- each lock's likely holders (a frame whose function refers to the lock's variable: a
+  `rip`-relative displacement, or arm64's `adrp` with its `add` or load), and the cycles of
+  waits. A function that a waiter runs too, and a waiter on another part of the same variable,
+  are not counted; Redis's background threads made a false cycle before.
 
 `--follow` reads the stacks at each `advance`. `--check-run [--every N]` replays the run with a
 dump at every N-th stop and compares its fingerprint with the recorded one. The example
@@ -1330,11 +1336,14 @@ dump at every N-th stop and compares its fingerprint with the recorded one. The 
 M325's recorded run the command gave the Keeper loop in one call: the two handler threads were
 runnable on `exit_to_user_mode_prepare`. Garnet's hung replica had 78 thread-pool workers, each asleep in
 `futex`. On GitHub's KVM runners (M398, AMD and Intel hosts, 1 and 2 vCPUs) the example gave hvx's
-locks, holders and cycle, and `--check-run --every 10` kept every fingerprint. The design is
+locks, holders and cycle, and `--check-run --every 10` kept every fingerprint. On the Mac (M418)
+the example built for arm64 gave the same locks, holders, and cycles. There `--check-run --every
+10` kept the fingerprints of its two failing runs and of the quickstart's Redis run. The design is
 `docs/design/inspect-stacks.md`, the how-to `hydo guide inspect` section 5; the details are in
-`docs/HISTORY.md` Milestones 383 and 398 (open item 194).
+`docs/HISTORY.md` Milestones 383, 398 and 418 (open items 194 and 219).
 
-**Each service's resources at its exit and at the verdict (M406, tentative number; hvx).** At
+**Each service's resources at its exit and at the verdict (M406 and M418, tentative numbers; hvx
+and the Mac).** At
 each stop where the agent reports a service's `exit`, and at the stop of the verdict, the engine
 writes the stop's state (`DUMP`) and the host reads from it (`hydo_contracts::stacks::resources`):
 - each service's processes (those whose file descriptor 1 is the service's log), their
@@ -1347,11 +1356,13 @@ writes the stop's state (`DUMP`) and the host reads from it (`hydo_contracts::st
 full file system is a warning. The diagnosis names a full file system first, then a
 `no space left on device` with room left, then a service with far more threads than the
 services of the same program. A run reads at most 8 stops, and a service that ends with the same
-status again is not read again. It needs `<kernel>.System.map` beside the kernel (and on KVM
-`<kernel>.btf`); without it nothing is read. `HYDO_RESOURCES=0` turns it off. The control
+status again is not read again. It needs `<kernel>.System.map` beside the kernel (and on KVM and
+the Mac `<kernel>.btf`); without it nothing is read. `HYDO_RESOURCES=0` turns it off. The control
 transcript does not change, and the pinned reproducers and Garnet's finding A kept their
-fingerprints. The design is `docs/design/resource-account.md`, the details are in
-`docs/HISTORY.md` Milestone 406 (open item 211).
+fingerprints. On the Mac (M418) the 9 recorded runs of the release's Redis and Ledger examples
+gave their fingerprints with the account and without it. A service that filled its own file
+system was named full. The design is `docs/design/resource-account.md`, the details are in
+`docs/HISTORY.md` Milestones 406 and 418 (open items 211 and 219).
 
 **Function contracts (M241 and M255, a prototype on the Mac and KVM engines).** `// hydo:
 requires` and `ensures` comments next to a function, with `old()` and `result`, are checked at

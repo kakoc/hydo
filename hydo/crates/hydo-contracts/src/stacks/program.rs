@@ -266,10 +266,18 @@ impl Program {
         (s.size > 0).then_some((s.addr, s.addr + s.size))
     }
 
-    /// Whether the code in `[lo, hi)` refers to an address in `[a, b)` (x86_64: a 32-bit
+    /// Whether the code in `[lo, hi)` refers to an address in `[a, b)`. x86_64: a 32-bit
     /// displacement from the instruction's end, as `lea` and `mov` with a `rip`-relative operand
-    /// have it in their last four bytes). A heuristic: the bytes are not decoded.
+    /// have it in their last four bytes; a heuristic, the bytes are not decoded. arm64: an `adrp`
+    /// and the `add` or the load or store that completes its page address.
     pub fn refers(&self, lo: u64, hi: u64, a: u64, b: u64) -> bool {
+        if self.arch == "arm64" {
+            return self.code.iter().any(|(base, bytes)| {
+                let end = base + bytes.len() as u64;
+                let (s, e) = (lo.max(*base) & !3, hi.min(end));
+                s < e && arm64_refers(s, &bytes[(s - base) as usize..(e - base) as usize], a, b)
+            });
+        }
         if self.arch != "x86_64" {
             return false;
         }
@@ -308,7 +316,14 @@ impl Program {
             .partition_point(|s| s.addr <= pc)
             .checked_sub(1)?;
         let s = &self.funcs[i];
-        (s.size == 0 || pc < s.addr + s.size).then_some(s)
+        // a symbol without a size (`_fini`) holds only addresses of the program's own code: a
+        // shared library's addresses are above every symbol of the program
+        let inside = || {
+            self.code
+                .iter()
+                .any(|(base, b)| *base <= pc && pc < base + b.len() as u64)
+        };
+        (pc < s.addr + s.size || (s.size == 0 && inside())).then_some(s)
     }
 
     /// The global variable that holds `addr`: its name and the offset in it.
@@ -616,9 +631,77 @@ pub fn demangle(s: &str) -> String {
         .join("::")
 }
 
+/// arm64 code at `pc` that forms an address in `[a, b)`: an `adrp` into a register, then an
+/// `add` of an immediate to it, or a load or a store with an unsigned offset from it.
+pub fn arm64_refers(pc: u64, code: &[u8], a: u64, b: u64) -> bool {
+    let mut page: [Option<u64>; 32] = [None; 32];
+    for (i, w) in code.chunks_exact(4).enumerate() {
+        let insn = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        let at = pc + i as u64 * 4;
+        let rd = (insn & 31) as usize;
+        let rn = ((insn >> 5) & 31) as usize;
+        if insn & 0x9f00_0000 == 0x9000_0000 {
+            // adrp: a 21-bit signed number of 4 KiB pages from this instruction's page
+            let imm = (((insn >> 5) & 0x7ffff) << 2 | ((insn >> 29) & 3)) as u64;
+            let imm = ((imm << 43) as i64 >> 43) << 12;
+            page[rd] = Some((at & !0xfff).wrapping_add(imm as u64));
+            continue;
+        }
+        let Some(p) = page[rn] else { continue };
+        let t = if insn & 0xff80_0000 == 0x9100_0000 {
+            // add (immediate, 64 bits), its immediate shifted by 12 when bit 22 is set
+            let imm = ((insn >> 10) & 0xfff) as u64;
+            Some(
+                p + if insn & (1 << 22) != 0 {
+                    imm << 12
+                } else {
+                    imm
+                },
+            )
+        } else if insn & 0x3b00_0000 == 0x3900_0000 {
+            // a load or a store with an unsigned offset, scaled by its size
+            Some(p + ((((insn >> 10) & 0xfff) as u64) << (insn >> 30)))
+        } else {
+            None
+        };
+        if t.is_some_and(|t| a <= t && t < b) {
+            return true;
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arm64_code_refers_to_a_variable_by_adrp_and_add_or_a_load() {
+        let enc = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        // at 0x400100: adrp x1, 0x412000 (18 pages up); add x1, x1, #0x48
+        let pages = 0x12u32;
+        let adrp = 0x9000_0001 | (pages & 3) << 29 | (pages >> 2) << 5;
+        let add = 0x9100_0000 | 0x48 << 10 | 1 << 5 | 1;
+        let code = enc(&[adrp, add]);
+        assert!(arm64_refers(0x400100, &code, 0x412040, 0x412050));
+        assert!(!arm64_refers(0x400100, &code, 0x412050, 0x412060));
+        // ldr x2, [x1, #0x10] (64 bits, the offset scaled by 8)
+        let ldr = 0xf940_0000 | 2 << 10 | 1 << 5 | 2;
+        assert!(arm64_refers(
+            0x400100,
+            &enc(&[adrp, ldr]),
+            0x412010,
+            0x412018
+        ));
+        // an add from another register does not count
+        let add_x2 = 0x9100_0000 | 0x48 << 10 | 2 << 5 | 1;
+        assert!(!arm64_refers(
+            0x400100,
+            &enc(&[adrp, add_x2]),
+            0x412040,
+            0x412050
+        ));
+    }
 
     #[test]
     fn rust_names() {

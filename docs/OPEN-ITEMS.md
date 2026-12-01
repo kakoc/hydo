@@ -1972,9 +1972,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The scan without `--kind` does not list the sync audit's places.
 194. Every guest thread's stack (M383 and M398, tentative numbers;
     `docs/design/inspect-stacks.md`). What is left:
-    - hvx and, since M398, KVM write the dump. The Mac engine refuses `DUMP` and needs the
-      command. Its kernels carry no BTF, so each needs its layouts kept beside it, as the KVM
-      kernels have them.
+    - hvx, KVM (M398) and the Mac engine (M418) write the dump. What the Mac left is item 219.
     - No release carries a symbol file or a layouts file of its guest kernels yet. For the proofs
       they were put beside the kernel by hand. The KVM files are made for the four kernels of the
       fingerprint epoch 7 only. For `bzImage-kvm-containers-io` one line of the debug build's map
@@ -2389,7 +2387,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - No KVM run was made: the build machine did not answer, and GitHub's runners need a pushed
       branch. The four KVM kernels' layouts (`<kernel>.btf`) hold every member the reading
       needs, with and without SMP, and their maps have `super_blocks`.
-    - The Mac engine refuses `DUMP`, so its runs have no account (open item 194).
+    - The Mac engine writes the dump since M418; what it left is item 219.
     - No release carries the guest kernels' `System.map` or KVM's `.btf` yet (open item 194), so
       an installed hydo reads no account. The proofs put the map beside the kernel by hand.
     - Prometheus's first clean run never filled its file system: the server's preallocation of
@@ -2475,3 +2473,25 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     runs before the fix and in 6 of 30 runs after it. The fingerprints do not take the time:
     without them the run took 5.7 s to 6.5 s, and with them 5.1 s to 6.3 s. The test measures
     host time by design, so only its bound or its measure can change.
+219. Thread stacks and the resource account on the Mac engine (M418, tentative number;
+    `docs/design/inspect-stacks.md`, `docs/design/resource-account.md`). What is left:
+    - No release ships the files the reading needs beside the Mac kernels:
+      `Image-explore-io`, `Image-explore-netns-io` and `Image-explore-containers-io` each need
+      `<kernel>.System.map` and `<kernel>.btf` in `hv/hvm/explore/out/`. They were made on the
+      bare-metal machine with `SYMBOLS=1` of the kernels' scripts and put there by hand. Once a
+      release ships them, every Mac run of an epoch-7 image takes the resource account by
+      default, as hvx runs do with the map.
+    - The kernels of older epochs (`Image-explore`, `Image-explore-cg`, the `-netns` and
+      `-containers` kernels without `-io`) have no such files.
+    - The debug build's symbols differ from the pinned build's in a block of `.init.data`:
+      237 lines for `Image-explore-io`, 212 for `Image-explore-netns-io` and 213 for
+      `Image-explore-containers-io`. The kept map is the pinned build's own, and the layouts do
+      not depend on it. No run read `Image-explore-containers-io` with its files; only its
+      layouts were read.
+    - The files were built once; a second build to compare their bytes was not made.
+    - A dump writes the guest's whole RAM, and on the Mac one dump took about a second. So
+      `--check-run --every 10` of a run of 3,858 stops took about two minutes.
+    - A frame of a shared library (Redis's glibc) is not named, as on hvx. A leaf function's
+      caller is taken from x30, and a call within the same function can fool that rule. Without
+      the library's symbols, an x30 within 256 bytes before the program counter counts as the
+      function's own call.
