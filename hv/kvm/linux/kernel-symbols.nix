@@ -10,8 +10,10 @@
 #
 # Debugging information does not change a structure's layout. The build checks that its .config
 # differs from the pinned one only in debugging options, and it compares the second build's
-# symbols and bzImage with the pinned build's (symbols-check.txt in the result). The pinned
-# kernel itself, its bytes, and the release's guest files do not change.
+# symbols with the pinned build's (symbols-check.txt in the result). The pinned kernel itself,
+# its bytes, and the release's guest files do not change. symbols-check.txt holds no hash of the
+# debug build's bzImage: that bzImage differs from one build to the next, nothing ships it, and
+# with its hash `nix-build --check` always failed (Milestone 421).
 #
 #   nix-build hv/kvm/linux/kernel-symbols.nix --arg nixpkgs <pinned nixpkgs> \
 #     [--argstr recipe kernel-procio.nix] [--arg smp true] [--arg containers true]
@@ -66,7 +68,6 @@ pinned.overrideAttrs (old: {
     {
       echo "kernel: $name"
       echo "pinned bzImage: $(sha256sum < ${pinned}/$name | cut -d' ' -f1)"
-      echo "debug bzImage: $(sha256sum < arch/x86/boot/bzImage | cut -d' ' -f1)"
       if cmp -s debug.System.map $out/$name.System.map; then
         echo "symbols: the same in both builds ($(wc -l < debug.System.map) lines)"
       else
