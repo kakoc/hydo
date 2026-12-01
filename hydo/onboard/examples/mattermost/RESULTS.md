@@ -97,7 +97,7 @@ violation:
 - `hydo/regressions/channel-count-loses-posts-after-a-pause.schedule` (finding 1) failed twice
   with `fp=c6216972c89ce6f6`, `c0 totalmsgcount=16 posts=19`.
 - `hydo/regressions/post-uncounted-after-a-failed-counter-update.schedule` (finding 2) failed
-  with `fp=c833edef8fe77dfd`, `c2 totalmsgcount=7 posts=9` and `c1 totalmsgcount=4 posts=5`. With
+  twice with `fp=c833edef8fe77dfd`, `c2 totalmsgcount=7 posts=9` and `c1 totalmsgcount=4 posts=5`. With
   the header changes in this workload, both findings can lose these counts; RESULTS.md's table
   of finding 2 has the runs without them.
 

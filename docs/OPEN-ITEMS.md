@@ -2418,3 +2418,25 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       of a group with `restart: together`, and the start of a new version by `U=`.
     - A restart that the policy takes over after a fault does not count toward `on-failure:<max>`;
       the supervisor counts only its own restarts.
+215. What the examples `kafka` and `mattermost` left (M414, tentative number):
+    - A group's members that one fault killed come back one by one unless the group has `restart:
+      together` (Milestone 374). No `hydo guide` topic names that key. `hydo build --check` gives
+      no hint for a group whose members are ready only with a quorum. Kafka's three KRaft nodes
+      killed together never came back without it (`ERROR n1 restart failed`).
+    - A restart of a service during a fault of its database gives up before the fault heals.
+      Mattermost exits when its database does not answer at its start. After `L=mm` during a loss
+      on the link to the database, hydo started it once more and ended the run with `ERROR mm
+      restart failed`. The same happened while the database was killed. Docker's
+      `unless-stopped` starts it until the database answers.
+    - Two explorations of Kafka with 2 workers ended with exit status 141, a broken pipe. Each
+      ended soon after a run that ended `ERROR harness recovery vm`. The bare-metal machine had 2
+      to 5 GiB of free memory then. One such run's engine log has `HVX_SET_DISK: Out of memory
+      (os error 12)`, and the diagnosis names no cause. One Mattermost schedule with a power cut ended once with that
+      error and once with the exploration's violation.
+    - A run keeps the output of the commands that failed only. Mattermost's client writes an
+      event per answer instead, so that the answers of the header changes are visible.
+    - Not run on Kafka: `clock: own` per node, the dynamic controller quorum, membership changes
+      (`J=`), consumer groups of KIP-848, and a consumer that reads and writes in one transaction.
+    - Not run on Mattermost: its plugins, several servers (Enterprise), the read states of
+      collapsed threads, and retried posts with the same `pending_post_id`. KVM and the Mac
+      engine did not run; Mattermost's image is for amd64 only.

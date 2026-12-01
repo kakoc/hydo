@@ -1490,3 +1490,11 @@ build machine, before 2026-10-13.
   image made plain. A service's `restart:` policy is in force while hydo starts it again after a
   fault, so n8n comes back after PostgreSQL's restart. No recorded value of
   `hydo/onboard/recorded.json` moved
+- M414 (tentative number): bug campaign D onboarded Apache Kafka 4.4.0 and Mattermost 12.1.0 on
+  hvx. Kafka ran as three KRaft nodes with idempotent and transactional producers and a consumer
+  group. Mattermost ran posts, threads, and reactions with PostgreSQL. Two candidates in
+  Mattermost, not posted. A channel header change writes back the channel's old message count
+  over concurrent posts. A post whose separate counter update fails after its commit is never
+  counted. Both keep posts out of the unread counts. Kafka held every promise; a power cut of all
+  three nodes loses acknowledged records, as its default flush settings say. Nothing recorded
+  moved
