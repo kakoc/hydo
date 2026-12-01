@@ -260,6 +260,10 @@ variables! {
     HYDO_QUIET_FILE: Pool, User, "path", "", "hydo-explore, hydo-bench";
     /// A result cache: a deterministic exploration resumes from the results recorded there.
     HYDO_EXPLORE_CACHE: Pool, User, "path", "", "hydo-explore, hydo-bench";
+    /// The seconds a worker waits before it runs a schedule again whose run the host's lack of
+    /// memory ended, times the try; after two more tries the schedule counts as not run
+    /// (Milestone 420).
+    HYDO_HOST_RETRY_S: Pool, User, "integer", "60", "hydo-explore, hydo-bench";
     /// Shrinks from snapshots (Milestone 340): `1` makes shrink candidates continue from
     /// snapshots that earlier runs of their worker took at their step ranges, `0` runs every
     /// one from S1; unset, the engine's default. `hydo explore --shrink-from-snapshots` and

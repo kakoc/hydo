@@ -843,6 +843,15 @@ pub fn is_refused(verdict: &str) -> bool {
     verdict.starts_with("ERROR refused:") || verdict.starts_with("UNSUPPORTED on ")
 }
 
+pub use hydo_engine_proto::{is_host_error, HOST_OOM};
+
+/// Milestone 420: whether a run tested nothing of the system: the engine refused its schedule
+/// ([`is_refused`]), or the host's lack of memory ended it ([`is_host_error`]). Neither is a
+/// failure.
+pub fn not_run(verdict: &str) -> bool {
+    is_refused(verdict) || is_host_error(verdict)
+}
+
 /// The engine for this platform under a release root, with the configuration the program read.
 pub fn native(root: &std::path::Path, config: hydo_config::Env) -> Box<dyn ControlledEngine> {
     match EngineKind::native() {

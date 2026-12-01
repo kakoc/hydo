@@ -381,6 +381,8 @@ pub struct Core {
     vs_t0: [u64; HVX_SCHED_MAX_VCPUS],
     con: Box<hvx_console>,
     pmu_noted: bool,
+    /// Milestone 420: the first line since the last RESULT that says the host had no memory
+    oom: Option<String>,
     reaper: Option<std::sync::mpsc::SyncSender<Vm>>,
     reaper_join: Option<std::thread::JoinHandle<()>>,
     prep: Option<std::thread::JoinHandle<(Option<Vm>, Vec<String>)>>,
@@ -469,7 +471,12 @@ impl Drop for Core {
 
 macro_rules! diag {
     ($self:ident, $($a:tt)*) => {{
-        let _ = writeln!($self.diag, $($a)*);
+        let line = format!($($a)*);
+        // Milestone 420: the host's lack of memory, for the verdict of the run it ends
+        if $self.oom.is_none() && hydo_engine_proto::host_out_of_memory(&line) {
+            $self.oom = Some(line.clone());
+        }
+        let _ = writeln!($self.diag, "{line}");
         let _ = $self.diag.flush();
     }};
 }
@@ -482,6 +489,18 @@ impl Core {
     /// A RESULT from its parts (`extras`: empty, or ` <key>=<value>...`). Parts that do not make
     /// a RESULT the host can read (a cut extras text) go out as the line itself, as before.
     fn result(&mut self, tag: &str, fp: &str, wfp: &str, secs: &str, extras: &str, verdict: &str) {
+        // Milestone 420: a run that the harness could not carry out because the host had no
+        // memory for a VM (`HVX_SET_DISK: Out of memory (os error 12)`) says so: the verdict is
+        // the host's, not the system's (`hydo_engine::is_host_error`)
+        let oom = self.oom.take();
+        let host;
+        let verdict = match oom {
+            Some(why) if verdict.starts_with("ERROR harness") => {
+                host = hydo_engine_proto::host_oom_verdict(&why, verdict);
+                host.as_str()
+            }
+            _ => verdict,
+        };
         let m = match RunResult::new(tag, fp, wfp, secs, extras, verdict) {
             Some(r) => EngineMsg::Result(Box::new(r)),
             None => EngineMsg::Other(format!(
@@ -3917,6 +3936,7 @@ pub fn run(
         vs_t0: [0; HVX_SCHED_MAX_VCPUS],
         con: hvx_console::zeroed_box(),
         pmu_noted: false,
+        oom: None,
         reaper,
         reaper_join,
         boot_line,

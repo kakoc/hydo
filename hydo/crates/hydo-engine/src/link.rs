@@ -29,6 +29,33 @@ pub trait Link: Send {
     }
 }
 
+/// Milestone 420: block SIGPIPE in the calling thread, once. The `hydo` command restores the
+/// signal's default action (so that `hydo report | head` ends quietly), and then a write to an
+/// engine program that has ended killed the whole exploration with exit status 141 (Kafka's
+/// explorations, after a run that the host's lack of memory ended). Blocked in the thread that
+/// writes, the write fails with `EPIPE` instead, and the worker restarts its engine. A child
+/// process does not inherit the mask: the standard library resets it at every spawn.
+pub fn quiet_sigpipe() {
+    #[cfg(unix)]
+    {
+        use std::cell::Cell;
+        thread_local!(static DONE: Cell<bool> = const { Cell::new(false) });
+        DONE.with(|d| {
+            if d.replace(true) {
+                return;
+            }
+            // SAFETY: a signal set on the stack, changed only through libc's functions, and
+            // this thread's own mask
+            unsafe {
+                let mut set: libc::sigset_t = std::mem::zeroed();
+                libc::sigemptyset(&mut set);
+                libc::sigaddset(&mut set, libc::SIGPIPE);
+                libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+            }
+        });
+    }
+}
+
 /// The text form over a program's stdin (`w`) and stdout (`r`).
 pub struct TextLink<R, W> {
     r: R,
@@ -52,6 +79,7 @@ impl<R: BufRead, W: Write> TextLink<R, W> {
 
     /// Write one raw line (a transcript replay; normal callers send values).
     pub fn send_line(&mut self, line: &str) -> Result<(), EngineError> {
+        quiet_sigpipe();
         let r = (|| -> std::io::Result<()> {
             self.w.write_all(line.as_bytes())?;
             self.w.write_all(b"\n")?;
@@ -112,5 +140,38 @@ impl Link for ChanLink {
         self.rx
             .recv()
             .map_err(|_| EngineError::Protocol("the engine exited".into()))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::fd::FromRawFd;
+
+    /// Milestone 420: a line sent to an engine program that has ended is an error of the send,
+    /// with SIGPIPE's default action in force as the `hydo` command has it (before, the signal
+    /// ended the process with exit status 141).
+    #[test]
+    fn a_send_to_an_ended_engine_fails_without_sigpipe() {
+        let r = std::thread::spawn(|| {
+            let mut fds = [0 as libc::c_int; 2];
+            // SAFETY: a new pipe; the read end is closed at once, the write end owned by a File
+            let w = unsafe {
+                assert_eq!(libc::pipe(fds.as_mut_ptr()), 0);
+                libc::close(fds[0]);
+                libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+                std::fs::File::from_raw_fd(fds[1])
+            };
+            let mut l = TextLink::new(std::io::BufReader::new(std::io::empty()), w);
+            let r = l.send_line("QUIT");
+            // SAFETY: the test harness's own action again
+            unsafe {
+                libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+            }
+            r.is_err()
+        })
+        .join()
+        .unwrap();
+        assert!(r);
     }
 }

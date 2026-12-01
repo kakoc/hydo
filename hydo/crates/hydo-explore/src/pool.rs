@@ -955,6 +955,11 @@ fn start(i: usize, engine: &dyn Engine, spec: &BootSpec, h: &Host) -> Option<Box
     }
 }
 
+/// Milestone 420: how many more times a worker runs a schedule whose run the host's lack of
+/// memory ended ([`hydo_engine::is_host_error`]), each after a longer wait (`HYDO_HOST_RETRY_S`
+/// seconds, then twice that). A run that still ends so counts as not run, never as a failure.
+pub const HOST_RETRIES: usize = 2;
+
 /// A worker thread: boot, then run jobs until the queue closes.
 #[allow(clippy::too_many_arguments)]
 fn worker_main(
@@ -1016,7 +1021,10 @@ fn worker_main(
         let mut res = None;
         let mut state: Option<(hydo_engine::SearchRun, f64)> = None;
         let mut pre: Option<(hydo_engine::PrefixRun, f64)> = None;
-        for attempt in 0..2 {
+        // Milestone 420: the runs that the host's lack of memory ended, run again after a wait
+        let mut host_tries = 0usize;
+        let mut attempt = 0usize;
+        while attempt < 2 {
             let Some(wk) = w.as_mut() else { break };
             let r = match Schedule::parse(&job.text) {
                 // a schedule the engine refuses (a combination its module refuses, a host token
@@ -1078,7 +1086,24 @@ fn worker_main(
             };
             match r {
                 Ok(rr) => {
-                    res = Some(parse_result(&rr.line, i));
+                    let got = parse_result(&rr.line, i);
+                    let v = py_str(got.get("verdict").unwrap_or(&Value::Null));
+                    if hydo_engine::is_host_error(&v) && host_tries < HOST_RETRIES {
+                        host_tries += 1;
+                        let wait = h.pool.host_retry_s * host_tries as u64;
+                        eprintln!(
+                            "worker {i}: the host had no memory for {}'s VM ({v}); running it again \
+                             in {wait} s (try {} of {})",
+                            job.tag,
+                            host_tries + 1,
+                            HOST_RETRIES + 1
+                        );
+                        std::thread::sleep(std::time::Duration::from_secs(wait));
+                        state = None;
+                        pre = None;
+                        continue;
+                    }
+                    res = Some(got);
                     break;
                 }
                 Err(EngineError::Protocol(line)) if line != "the engine exited" => {
@@ -1089,6 +1114,7 @@ fn worker_main(
                     if attempt == 1 {
                         break;
                     }
+                    attempt += 1;
                     eprintln!(
                         "worker {i}: engine exited during {} ({e}); restarting it",
                         job.tag
