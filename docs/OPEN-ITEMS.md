@@ -2418,3 +2418,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       of a group with `restart: together`, and the start of a new version by `U=`.
     - A restart that the policy takes over after a fault does not count toward `on-failure:<max>`;
       the supervisor counts only its own restarts.
+216. What the run's faults file for the checks left (M415, tentative number):
+    - The file lists the faults that the host controller makes. It does not list the faults of
+      the engine's data disk (`disk=`, `torn=`, `mis=`, `lse=`, `hang=`), the protocol faults of
+      fakes and proxies (`H=`), freezes (`F=`) or BUGGIFY (`B=`). A cut that the engine makes at a
+      disk flush (`cf=`) gets a `cut disk` line without its `before` times.
+    - A reboot that the guest asks for (`guest.reboot`) does not carry the lines: the new boot's
+      file starts empty.
+    - The restarts of a restart policy's supervisor are not in the file; the heal's restarts are.
+    - Only the Prometheus example reads the file. The clients of Valkey, Iggy, Temporal, and Dragonfly
+      still write their own clock marks into `$HYDO_ACKED`; each can read `clock` lines instead.
+    - The messages check (`type: messages`) still finds the clock steps by their `fault.clock_*`
+      assertion records. It could read the `HYDO-FAULT` lines and their times instead.
+    - Only hvx ran the converted example. KVM and the Mac engine ran only the controller's tests.

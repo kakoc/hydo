@@ -1490,3 +1490,8 @@ build machine, before 2026-10-13.
   image made plain. A service's `restart:` policy is in force while hydo starts it again after a
   fault, so n8n comes back after PostgreSQL's restart. No recorded value of
   `hydo/onboard/recorded.json` moved
+- M415 (tentative number): a check reads the faults of its own run. With `guest.faults_file:
+  true` every command gets `$HYDO_FAULTS`, one line per fault and per end of one with the guest's
+  clocks before and after it, and the host sees the same lines as `HYDO-FAULT` records. The
+  Prometheus example's rules read it instead of the build parameter `powerloss`. An image without
+  the key runs as before, so no recorded value moved

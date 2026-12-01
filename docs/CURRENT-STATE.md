@@ -476,6 +476,15 @@ crates. The project format (`hydo/schema/project-v1.json`), the results format
 `hydo/schema/released/`. `hydo-config` owns every environment variable
 (`hydo/crates/hydo-config/INVENTORY.md`).
 
+**The run's faults for the checks.** With `guest.faults_file: true` (M415, tentative number)
+every command gets `$HYDO_FAULTS`. The file has one line for each fault that the host controller
+made so far in the run and for each end of one. A line has the kind, the target, the step, and
+the guest's wall clock and uptime just before and just after the fault. A power cut carries the lines into the
+recovery boot, and the host prints each line as `HYDO-FAULT <line>` for host-side checks
+(`hydo_history::faults`). The key is off by default, and an image without it runs as before. The
+Prometheus example's rules read the file instead of the build parameter `powerloss`. Open item
+216 lists what the file leaves out.
+
 **Finding and explaining failures.** The explorer is `hydo-explore`; the bug benchmark is
 `hydo/bench/` with `hydo-bench`. `hydo diff` and `hydo explain` compare runs
 (`docs/design/explain.md`). `hydo inspect` and the diagnosis in `result.json` show why a run
