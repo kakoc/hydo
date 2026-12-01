@@ -96,26 +96,35 @@ leave its outcome unknown.
 `disk=none | run` passed with `fp=a4b5d6964241f5c6`: 30 uploads became 30 documents, and 14 tag
 changes, 13 notes, 12 trashes and 10 restores ended as acknowledged.
 
-REGRESSIONS
+| regression | finding | verdict | fingerprint |
+|---|---|---|---|
+| `document-lost-when-the-worker-stops-during-its-consumption.schedule` | 1 | VIOLATION `[writes.acked-outcome]` | `0e0ca4257b8ad728`, twice |
+| `empty-original-after-a-power-cut.schedule` | 2 | VIOLATION `[writes.acked-outcome]` | `5ce2fe261e7d87eb`, twice |
+
+The fingerprints are those of `hydo run` of each schedule on the final client.
 
 ## What was found
 
 ### 1. New: a document that the API accepted is lost when the worker stops during its consumption
 
 `disk=none | run K=worker@11+1` (SIGKILL to the worker before round 11, a restart before round
-12) failed `writes.acked-outcome`: `i.d17.1.b63f715877e3 was acknowledged and ended succeeded,
-but its effect is not there` (`fp=51583dcf18d5f29b` twice). The worker's log before the kill
-ends with `Consuming d17.txt`. The worker after the restart is ready and never receives d17's
-task. At the end, 420 s after the heal, there is no document d17, its task is still listed, and
-`d17.txt` is still in the scratch directory, with the working copy beside it.
+12) fails `writes.acked-outcome`. On an earlier client it gave `fp=51583dcf18d5f29b` twice:
+`i.d17.1.b63f715877e3 was acknowledged and ended succeeded, but its effect is not there`. The
+worker's log before the kill ends with `Consuming d17.txt`. The worker after the restart is ready
+and never receives d17's task. At the end, 420 s after the heal, there is no document d17, its
+task is still listed, and `d17.txt` is still in the scratch directory, with the working copy
+beside it. On the final client the same schedule gave `fp=0e0ca4257b8ad728` twice and lost d13,
+d17 and d19. The worker had received their tasks and not started them: their files wait in the
+scratch directory without a working copy.
 
 `PostDocumentView` writes the upload to the scratch directory, queues `consume_file` and answers
 with the task's id (`src/documents/views.py:3472-3515`). The Celery settings set no
 `task_acks_late` (`src/paperless/settings/__init__.py:705-740`), so Celery acknowledges a task
 to the broker when the worker starts it. A worker that stops during the task leaves nothing to
-deliver again, and no code looks at the scratch directory at start. In the first run of the
-same schedule, with an earlier client, d19 was lost too: a task that the killed worker had
-prefetched, which Kombu gives back only after its visibility timeout of one hour.
+deliver again, and no code looks at the scratch directory at start. A task that the worker had
+received but not started stays unacknowledged in Valkey; Kombu's Redis transport gives it back
+only after its `visibility_timeout` of 3,600 s (`kombu/transport/redis.py:644` in the image's
+Kombu 5.6.2), because Paperless sets no other value.
 
 Contrast: `K=webserver@11+1`, the web server killed at the same moment instead, passed
 (`fp=e3412be9c4aa39cd`). A realistic trigger is `docker compose restart` during a long OCR:
@@ -129,8 +138,9 @@ working copy, so no consumption started.
 
 ### 2. New: a consumed document's original is an empty file after a power cut
 
-`disk=cut | run C=10` failed `writes.acked-outcome` (`fp=14bd1672b8cc4ad7` twice): the
-documents d1, d5, d6 and d10 and the restored d0 exist after the recovery boot, and each
+`disk=cut | run C=10` failed `writes.acked-outcome` (`fp=14bd1672b8cc4ad7` twice on an earlier
+client, `fp=5ce2fe261e7d87eb` twice on the final one): the documents d1, d5, d6 and d10 and the
+restored d0 exist after the recovery boot, and each
 original downloads as the empty file (`the document is filee3b0c44298fc`, the first digits of
 the empty file's sha256).
 

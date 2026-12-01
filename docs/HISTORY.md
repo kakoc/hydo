@@ -30792,7 +30792,8 @@ the quiet system, and `eventually_probe` judges it.
   "duplicate" with the deleted asset's id, and the deletion job then removes it. The duplicate
   check `getUploadAssetIdByChecksum` ignores the asset's status
   (`server/src/repositories/asset.repository.ts:682-693`). With the probe, `disk=none | run`
-  gave `fp=d37447a81d00b1f1` twice; a re-upload 30 s after the delete is stored.
+  fails `eventually_probe`, `fp=b93b205c3a5a626a` twice; a re-upload 30 s after the delete is
+  stored.
 - Held: every acknowledged upload read back with its bytes after power cuts
   (`disk=cut | run C=10`, `fp=501030be3d075dfb` twice), because the upload stream syncs the file
   (`flush: true`), and no two assets held one photo's bytes. Two rounds of exploration, seeds 1
@@ -30807,12 +30808,14 @@ with `acked_outcome` waits for the consumptions and reads every original back.
 - Finding 1, new: a document that `post_document` accepted is lost when the worker stops during
   its consumption, because Celery acknowledges the task when it starts it
   (`src/paperless/settings/__init__.py:705-740` sets no `task_acks_late`).
-  `disk=none | run K=worker@11+1` gave `fp=51583dcf18d5f29b` twice; the same kill of the web
-  server passed. A kill of Valkey loses a queued task the same way (exploration seed 3).
+  `disk=none | run K=worker@11+1` gave `fp=0e0ca4257b8ad728` twice on the final client
+  (`51583dcf18d5f29b` twice on an earlier one); the same kill of the web server passed. A task
+  that the worker had received but not started comes back only after Kombu's visibility timeout
+  of 3,600 s. A kill of Valkey loses a queued task the same way (exploration seed 3).
 - Finding 2, new: a consumed document's original downloads as an empty file after a power cut
   within about 30 s, because the consumer writes it without an fsync and commits the row
-  (`src/documents/consumer.py:1013-1018`). `disk=cut | run C=10` gave `fp=14bd1672b8cc4ad7`
-  twice; with the cut at step 40 every document consumed more than 32 s before the cut held.
+  (`src/documents/consumer.py:1013-1018`). `disk=cut | run C=10` gave `fp=5ce2fe261e7d87eb`
+  twice on the final client; with the cut at step 40 every document consumed more than 32 s before the cut held.
 - The exploration of seeds 1 to 8 failed 5 schedules, each reproduced: 4 with finding 2 and 1
   with finding 1.
 
