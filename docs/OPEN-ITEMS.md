@@ -2454,3 +2454,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       of a group with `restart: together`, and the start of a new version by `U=`.
     - A restart that the policy takes over after a fault does not count toward `on-failure:<max>`;
       the supervisor counts only its own restarts.
+217. The KVM engine's test of the SPIN limit fails on an overloaded machine (M416, tentative
+    number). `engine::a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time` wants the
+    SPIN verdict within 6.5 s of host time after the host asks for the run. On this Mac, six
+    copies of the test program ran at once beside four `yes` processes and another session's
+    builds, at a load of 60 to 100 on 12 threads. The test then took 6.5 s to 7.7 s in 3 of 12
+    runs before the fix and in 6 of 30 runs after it. The fingerprints do not take the time:
+    without them the run took 5.7 s to 6.5 s, and with them 5.1 s to 6.3 s. The test measures
+    host time by design, so only its bound or its measure can change.

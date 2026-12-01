@@ -1502,3 +1502,8 @@ build machine, before 2026-10-13.
   byte for byte. On hvx a client change of the Redpanda example took 1.1 to 5.3 seconds instead
   of 144 to 150 seconds. On the Mac a composed Redis project took 0.13 seconds instead of 4.1.
   Nothing recorded moved
+- M416 (tentative number): the KVM engine's scripted tests failed now and then on a busy Mac,
+  with a fingerprint that differed from the pinned one. Two tests that started an engine in the
+  same microsecond shared one temporary folder, and an engine could read the empty initrd that
+  the other test had just truncated. Each engine of the tests now gets a folder of its own. The
+  engine and the real KVM runs were not affected, and nothing recorded moved

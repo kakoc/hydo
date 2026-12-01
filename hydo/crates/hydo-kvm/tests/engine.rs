@@ -13,6 +13,7 @@ use hydo_kvm::script::{Op, Program, Script};
 use hydo_kvm::serve::{run, KvmOptions, Mode, Start};
 use hydo_schedule::Schedule;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
@@ -55,6 +56,33 @@ fn program(ticks: u64) -> Program {
         ops,
         handlers: HashMap::from([(TIMER_VECTOR, handler)]),
     }
+}
+
+/// A new folder for one engine: its kernel, its initrd and its output. The name is the process
+/// and a count, so two engines of this test program never share a folder. The time was once part
+/// of the name instead of the count. On macOS it has microseconds only, so two tests that started
+/// an engine in the same microsecond got one folder. Each emptied and wrote it, and an engine
+/// could read the initrd that the other test had just truncated: its RAM, and so its
+/// fingerprint, differed (Milestone 416, tentative number).
+fn engine_dir() -> TmpDir {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    TmpDir::fresh(std::env::temp_dir().join(format!("hydo-kvm-engine-{}-{n}", std::process::id())))
+}
+
+#[test]
+fn engines_started_at_once_get_folders_of_their_own() {
+    // eight tests that start 64 engines each at the same moment: 512 folders, all different
+    let threads: Vec<_> = (0..8)
+        .map(|_| std::thread::spawn(|| (0..64).map(|_| engine_dir()).collect::<Vec<_>>()))
+        .collect();
+    let dirs: Vec<TmpDir> = threads
+        .into_iter()
+        .flat_map(|t| t.join().unwrap())
+        .collect();
+    let names: std::collections::HashSet<&std::path::Path> =
+        dirs.iter().map(|d| d.path()).collect();
+    assert_eq!(names.len(), 512);
 }
 
 struct Host {
@@ -126,14 +154,7 @@ impl Host {
         epoch: Option<u64>,
         disk: Option<&[u8]>,
     ) -> (Host, Out) {
-        let dir = Arc::new(TmpDir::fresh(std::env::temp_dir().join(format!(
-            "hydo-kvm-engine-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ))));
+        let dir = Arc::new(engine_dir());
         let k = dir.join("bzImage-kvm");
         std::fs::write(&k, hydo_kvm::script::bzimage()).unwrap();
         let i = dir.join("initrd");
