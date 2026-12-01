@@ -4298,6 +4298,18 @@ boots. The other 34 hvx and 12 Mac images built with their recorded bytes, so th
 values.
 
 **KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
-workflow `tmp-rel0100-kvm` checked it with the final Linux tarball.
+workflow `tmp-rel0100-kvm` checked it with the final Linux tarball (below).
 
-**The release files.** RELEASE-CHECKS
+**The release files** (docs/HISTORY.md "The 0.10.0 release"). The final files of the release
+commit `8fb42cf0` gave every value of the list with `hydo-bench rebaseline --check --thorough` and
+their own programs: the Mac's 21 images and 76 schedules (1,803 s), hvx's 43 images and 141
+schedules (33,910 s, one VM at a time beside other sessions), and KVM's 6 images and 19 schedules
+on two AMD hosts of run 46521612353 (the four Intel hosts gave the same verdicts with Intel's own
+fingerprints). Every image built twice with the same bytes. On hvx two runs did not boot, because
+the kernel module could not allocate the guest's disk while the machine's memory was in use by
+other sessions (`HVX_SET_DISK: Out of memory`): one repetition of stack-old's `disk=cut
+dseed=cf949e8cc47e94d2 | run K=kafka@5+3 N=redis@19-30:delay,80ms C=28` and one of
+stack-errors-old's `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`. The other
+repetition of each gave the recorded value, and both schedules, run twice again with the release's
+`hydo` on the check's images, gave `5f25938f5879079e` and `addc4a1d9e532019` both times. Every
+other run gave one value twice from fresh boots.

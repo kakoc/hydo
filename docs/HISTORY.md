@@ -29169,3 +29169,196 @@ targets of hydo-explore and hydo (but the golden above), hydo-results' tests, hy
 ci/vale.sh` passed on this Mac with the last commit.
 
 **What is left.** Open item 208.
+
+## The 0.10.0 release (2026-11-30)
+
+0.10.0 holds everything on `main` after 0.9.0's release commit `77ed1b96`, up to `9e9f2283`:
+Milestones 399 (guided videos of web-app findings), 400 (an exploration without a fault kind or
+a known finding), 401 (three faults that the explorer draws by itself), 402 (onboarding without a
+hand-written client), 403 (Weaviate), 404 (Directus) and 405 (one shrink per problem of a merged
+exploration). A release with features raises the middle number (docs/RELEASING.md step 1). Plans
+keep `hydo_version: "0.3"`. The fingerprint epoch stays 7. The kernel module did not change since
+0.3.1, and the guest kernels and every pinned asset are 0.9.0's. The later commits of `main`
+(the follow-ups of Milestone 404, Milestone 407 and the Weaviate follow-up) are not in 0.10.0.
+The one-off branches `tmp-rel0100-ci` (the release commit, for the full CI tier) and
+`tmp-rel0100-kvm` (the release commit plus its workflow file) were pushed for their runs and
+deleted after them.
+
+**The commits**, on the branch `release-0.10.0` from `main` at `9e9f2283`:
+
+| Commit | What |
+|---|---|
+| `614cf5ef` | the version 0.10.0, the skill's four version fields, the re-pins, the released project and results schemas, and `guest/hydo-drive` in both releases |
+| `7fab9db0` | the goldens that hold the version, and the setup test counts `guest/hydo-drive` |
+| `d8f37328` | release step 6a: the guide names the engines of 0.10.0's features, and the fresh reader's findings |
+| `73d4abef` | the values the version moves, docs/REBASELINE.md section 37 |
+| `8fb42cf0` | the goldens recorded again: the release commit |
+
+**The version** (`614cf5ef`). The guest programs that carry the version were re-pinned. This
+Mac and the bare-metal machine built each of them with the same bytes: `hydo-world` x86_64
+`bd49b7c8…`, arm64 `84fe2508…`; `hydo-world-tls` `b06598da…`, `2ee4b431…`; `hydo-grpc`
+`6cadc96f…`, arm64 `48044eb0…`. Both releases ship `guest/hydo-drive`, the client of `hydo
+onboard --auto` (Milestone 402, open item 205), built by both `build-release.sh` scripts and
+pinned in `guest-programs.sha256`: x86_64 `26134562…`, arm64 `5c7f049e…`, Milestone 402's bytes,
+because its own version 0.1.0 keeps them. The released project and results schemas are the
+current ones; the other schemas did not change.
+
+**The goldens** (`7fab9db0`, `8fb42cf0`). Recorded with `HYDO_BLESS=1` on the bare-metal machine
+in a git checkout, then checked without it: the CLI goldens, the explorer's fake-engine goldens,
+the equivalence corpora of hydo-build and hydo-manifest, and the guide sizes. The second time,
+every changed line differs only in the hashes of `hydo/onboard/recorded.json` and
+`hydo/onboard/MANIFEST.md` (also in the skill folder's hash, which covers MANIFEST.md).
+
+**The quick candidates.** One build of each platform from the version commit: Linux on the
+bare-metal machine `bf76089e…`, and the Mac on this Mac `7ec13ee5…` (unsigned). The assets were
+0.9.0's. They were deleted after the final builds.
+
+**The values the version moves** (`73d4abef`; docs/REBASELINE.md section 37). `hydo-bench
+rebaseline --write --thorough --changed-only` with the quick candidates as `--release`:
+
+| Engine | Images moved | Runs moved | Verdicts changed |
+|---|---|---|---|
+| hvx (the bare-metal machine, 6,092 s and 1,826 s) | 9 of 43 | 30 of 141 | none |
+| Mac (one VM at a time, 861 s) | 9 of 21 | 36 of 76 | none |
+| KVM (run 46521612353, the final tarball, six runners) | 0 of 6 | 0 of 19 | none |
+
+These are the images that moved at 0.6.0 to 0.9.0: those with `hydo-world` or `hydo-grpc`, and
+the SDK examples. No image of the list calls `hydo-drive`. Every image built twice with the same
+bytes, and every moved run gave one result twice. The first hvx pass could not stage the six
+stack images that need a git checkout and the two Qdrant images, whose test programs were
+missing from its inputs. A second pass in a git checkout, with the Qdrant test programs, staged
+them, and their bytes are the recorded ones. The Mac pass ran with `HVM_RAM_SHARE=0` and `--jobs
+1`.
+
+**Release step 6a.** A fresh reader with no other context followed README.md and the Mac
+quickstart with the quick Mac candidate, and read the Linux quickstart against the Linux
+candidate. The guide topics of Milestones 399 to 405 and MANIFEST.md were read too. The fixes
+are in `d8f37328`: `hydo guide capabilities` lists 0.10.0's features with the engines they ran
+on; the video steps of `hydo guide web-apps` name the repository folder of the Gitea files and
+the Mac image's name; the faults topic's default list leaves `term` out; the manual says that
+only the explorer needs `term` in `faults:`, defines `HYDO_DRIVE_BIN` and an item's entry, and
+names the plan writer; the workflow topic says which commands plain `hydo onboard` runs and that
+`--auto` installs no skill; the messages topic drops a stale version note; the Mac quickstart
+names the explorer's line, says that `hydo doctor` asks GitHub once a day and how to turn it off,
+names `--prefix`, and moves the removal of an `install.sh` install after it. The deferred
+findings and their reasons are in the release notes.
+
+**The release commit `8fb42cf0`** is `8fb42cf02438cfd6905cc4b0dad2986e72d530ec`. On it the full
+CI tier, `ci-full.yml` on GitHub's Linux and macOS runners, passed (run 46514327789, from the
+one-off branch `tmp-rel0100-ci`). On the bare-metal machine, in a git checkout of the release
+commit's content, hydo-build, hydo-manifest, `hydo --test it` (80), hydo-explore's fake-engine
+goldens (38) and `hydo-bench recorded::` passed.
+
+**The release files**, each platform built twice from clean targets of the release commit's
+archive with the same bytes:
+
+- Linux on the bare-metal machine (`~/hydo-rel0100/f1` and `f2`, under umask 022,
+  `/var/tmp/hydo-QUIET` while building, the assets of 0.9.0, sources `~/hydo-m159-sources`;
+  1,378 and 1,036 s beside other sessions' work).
+- Mac on this Mac (one fixed tree path, the assets and the sources cache of the quick candidate;
+  361 and 354 s): unsigned `hydo-mac-0.10.0.tar.gz`
+  `660a515b903a39ab1de966cf534fb7031c047c479d123c280ef072b8de81b98c` (not published).
+  `sign-release.sh` on the first build: notarization `33d94d49-4180-4f67-8248-f864a54b1048`
+  Accepted; `attach-signatures.sh` with the asset on the second build gave the signed tarball
+  byte for byte.
+- The skill's archive came out of all four builds with the same bytes.
+
+  | File | Bytes | sha256 |
+  | --- | --- | --- |
+  | `hydo-linux-0.10.0.tar.gz` | 107,385,382 | `dc8663951da5ae56abeb1421111dc79815c8cb04cf27a081c0969c96f5c7d592` |
+  | `hydo-linux-0.10.0-sources.tar.gz` | 482,578,889 | `04e4adb98af4be05e2d0988ebcdff2026b2c795d406eddbcf6caa85fcfecc873` |
+  | `hydo-mac-0.10.0.tar.gz` (signed) | 60,107,903 | `4718020791d97a089754f0bb806c3c2fe74f19ae4d26fec384552e50dcd5d10c` |
+  | `hydo-mac-0.10.0-sources.tar.gz` | 690,069,346 | `56a3321542c54884d8b5dc7a509213c7ea5b360b0627c7335429532b1da7edc0` |
+  | `hydo-mac-0.10.0-signatures.tar.gz` | 107,958 | `125c90332185a93f82882cc4b7ce97f5c3695772146e49ef45d391e79a164e6f` |
+  | `hydo-skill-0.10.0.tar.gz` | 13,404 | `b3394d8dc5dd824663652b440040abe4f32e01bd88a5e3055f7f43ca887c88b9` |
+
+- All six and `SHA256SUMS` are in `hydo/dist/out/0.10.0/` of the main checkout; the release
+  notes, the release-index lines and the notary answer and log are in `prepared/`.
+- Against 0.9.0's tarballs: one file added on each platform, `guest/hydo-drive`, and none removed
+  (513 and 484 files). Linux differs in the programs, `guest/hydo-world`, `guest/hydo-world-tls`,
+  `guest/hydo-grpc`, `libexec/hydo-grpc-gen`, README.md, `THIRD-PARTY.md` (the version and
+  `guest/hydo-drive` in the rows of the Rust standard library and musl), `SHA256SUMS`, the two
+  `VERSION` files, MANIFEST.md and two files of the skill. The Mac differs in the same kinds of
+  files, without `hydo-grpc`, and in its quickstart. No guest kernel, pinned asset or other guest
+  program changed.
+
+**Verified from clean prefixes.**
+
+- Mac (the signed tarball with the quarantine attribute on `bin/*`, a HOME of its own, stubs for
+  Python, pip, Go, cargo, rustc, rustup, Nix, the compilers, make, xcrun and Docker, none called;
+  every run with `HVM_RAM_SHARE=0`, one VM at a time): `install.sh --prefix --add-to-path`; `hydo
+  setup` had nothing to do and `hydo setup --check` exits 0; `hydo doctor` all checks passed,
+  naming the Developer ID; the four programs `codesign --verify --strict` valid,
+  `flags=0x10000(runtime)`, a timestamp, `spctl` "accepted, source=Notarized Developer ID". Every
+  Mac value twice: `690ba17b113132a5`, `620ef75eee122006` (`k:0` lost), `7ba8e0d68df64e1d`,
+  `4d39c8a41d2a86b5`, `225423eca8ee85c5` with `tj=7 tjpm=500 tjmax=500`, the lying disk
+  `f7a668787021abba`, ledger-spin `eb1097f702974e96` and `7d8a8c884920df19`. The exploration
+  (`--workers 1`) gave 11 failures in 3 problems and 15 of 15 reproduced; `hydo report`, `hydo
+  report --html`, `hydo findings record` and `list`, `hydo init`, and `hydo guide strategies`
+  (116,557 bytes) ran. `hydo --version` prints `hydo 0.10.0
+  (8fb42cf02438cfd6905cc4b0dad2986e72d530ec)`. `hydo update --check`: "0.10.0, newer than the
+  newest release 0.9.0; kept".
+- hvx (the bare-metal machine, a PATH whose Python, Go, Rust, Nix, compilers and make are traps;
+  none was called): `install.sh --no-module`; `hydo --version` names the release commit; `hydo
+  doctor` 0 failed, 1 warning; the Redis image `245920356063c32a…` built three times the same;
+  `2f5a6dc34e0c8ba6` OK, `f2715295eae4d5a2` VIOLATION, `47ae607ed0a15c48` OK, the lying disk
+  `ac9baef50ca34043` and the disk errors `ae59d3042df84b1e`, each twice as the user and twice as
+  root; `hydo repro` of a run reproduced; the exploration 9 failures in 3 problems, `hydo repro
+  hydo-out/explore` 13 of 13; `hydo report`, `--html`, `hydo findings record` and `list`; netem
+  `157bbdfb…` `95b9691f0b29d173` twice; `hydo init` with `hydo_version: "0.3"` and the two
+  placeholder warnings; `hydo onboard` with a Compose file prints `First:` and `Next:`; `hydo
+  module build` from a second prefix: srcversion `91D86B693F4D4035C368F9B`, the loaded module's
+  (built only); `hydo update --check` as on the Mac.
+- KVM: the one-off workflow `tmp-rel0100-kvm` (the release commit plus its workflow file), run
+  46521612353. A job built the Linux tarball from the release commit with the assets of
+  `assets.sha256` taken by sha256 from the published 0.9.0 tarball and the sources cache from
+  0.9.0's sources archive. It rebuilt `hydo-linux-0.10.0.tar.gz` byte for byte (`dc866395…`).
+  Six jobs installed it into a clean prefix and ran `hydo doctor --backend kvm`, the quickstart
+  with `--backend kvm` (each schedule twice), the exploration and its repro (15 of 15), `hydo
+  findings record` and `list`, `hydo update --check`, `hydo-bench rebaseline --platform kvm
+  --check --thorough` with the tarball's own programs, `kvm-check.sh` (15 of 15) and
+  `smp-check.sh` (13 of 13). Every job's log was read. On the two AMD hosts (EPYC 9V74 and 9V45)
+  the quickstart gave the list's `abe369f236f79c57` and `ab57b0e096f95548` (`C=11 R=everysec`,
+  `k:1` lost), every image built twice with the same bytes and all 19 schedules gave the list's
+  values twice: exit 0. On the four Intel hosts (Xeon 6975P-C three times, Xeon Platinum 8573C)
+  the verdicts are unchanged and the fingerprints are Intel's own (exit 3).
+
+**Re-baseline checks on the release files** (`--check --thorough`): this Mac, all 21 images each
+built twice with the same bytes and all 76 schedules each run twice from fresh boots, every value
+as recorded (1,803 s, one VM at a time, the signed tarball's own programs). The bare-metal
+machine: the same check with the second Linux build's tarball, in a git checkout of the release
+commit, one VM at a time beside other sessions' work (33,910 s). It built all 43 images twice with
+the same bytes and ran each of the 141 schedules twice from fresh boots. 280 of the 282 runs gave
+the recorded values. Two runs did not boot, because the kernel module could not allocate the
+guest's disk while other sessions used the machine's memory (`HVX_SET_DISK: Out of memory`, the
+verdict `ERROR harness boot vm`): one repetition of stack-old's `disk=cut dseed=cf949e8cc47e94d2 |
+run K=kafka@5+3 N=redis@19-30:delay,80ms C=28` and one of stack-errors-old's `disk=none
+dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`. The other repetition of each gave its recorded
+value, and both schedules, run twice again with the release's `hydo` on the check's images, gave
+`5f25938f5879079e` and `addc4a1d9e532019` both times. KVM's check is the six jobs above.
+
+**Content scans** (as 0.9.0's): the Linux tarball: the GitHub owner only in the project's public
+names (the skill, README.md, ASSERTIONS.md and the programs' release URLs), the hosting company's
+letters as accidental bytes of the guest kernels, the initramfs, glibc, the public suffix list, an
+iproute2 manual page and the machine code of `bin/hydo`, the time-zone name in libstdc++, and
+loopback, guest, version and object-identifier numbers; no home path, no remote-shell command, no
+competitor name. The signed Mac tarball: the owner in the public names, the time-zone name in
+libstdc++, and the hosting company's letters only in the compressed bytes. The skill's archive:
+the owner in the public names. The signatures asset: nothing in its files. Both sources
+archives' own files: the owner in RELEASING.md's tap name and a GitHub Actions run link of
+BUILD-PINS.md.
+
+**Published** on 2026-12-01 (docs/RELEASING.md steps 7 to 10). The release workflow's dry run on
+the branch `release-0.10.0` passed first (run 46526603183; its macOS packaging job got no runner
+in 15 minutes and passed when run again). `gh release create v0.10.0` on the release commit
+uploaded the six files and `SHA256SUMS` with the release notes, and created the tag. The tag's
+workflow (run 46601148838) passed every job, and each was read: the 20 crates of `cargo install
+hydo` at 0.10.0 (`hydo-agent-proto` keeps 0.1.0) and `hydo-assert` 0.10.0 on crates.io, `hydo-assert` 0.10.0 on PyPI (with attestations) and
+on npm (with provenance), and the tag `sdk/go/v0.10.0`, which the Go module proxy serves on the
+release commit. The Homebrew tap's formula names `hydo-mac-0.10.0.tar.gz` (tap commit `8cf49bc`;
+`brew style` passed). Its first push carried the wrong author address and was replaced at once
+by the same change with the project's identity. `hydo/dist/releases.txt` on `main` has the
+release's archive lines and its 21 guest-file lines, which equal 0.9.0's guest files. This Mac's
+own hydo was updated to 0.10.0 with `hydo update --yes`, and `hydo doctor` passed. The Homebrew
+install check of step 8 (`brew install`, `brew test`, `brew audit`) did not run here, because the
+tap is not installed on this Mac, as at the earlier releases.

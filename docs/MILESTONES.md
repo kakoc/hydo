@@ -1460,3 +1460,11 @@ build machine, before 2026-10-13.
   old way's minimal schedules with 4 shrinks instead of 7, 3 instead of 10, and 12 instead of 16.
   Redpanda's failures had their minimal schedules after 53 minutes instead of 2 hours 40, and the
   run took 2 hours 18 minutes. Nothing recorded moved
+- The 0.10.0 release (no milestone number): published on 2026-12-01 from `8fb42cf0`. The version
+  is raised with the skill's four version fields, `hydo-world`, `hydo-world-tls` and `hydo-grpc`
+  are re-pinned, and both releases ship `guest/hydo-drive`. The re-pins moved 9 hvx and 9 Mac
+  images (docs/REBASELINE.md section 37), and no KVM image. Release step 6a fixed the guide's
+  engine notes, five guide topics, and the Mac quickstart. Both releases were built twice to the
+  same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and KVM,
+  where a runner rebuilt the Linux tarball byte for byte. The tag's workflow published the crates,
+  `hydo-assert` and the Go tag, and the Homebrew tap names 0.10.0
