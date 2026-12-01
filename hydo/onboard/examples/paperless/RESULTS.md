@@ -18,7 +18,9 @@ nobody reported.
      writes the original without an fsync and commits the row; every document of the last
      30 s before the cut downloads as 0 bytes
      (`regressions/empty-original-after-a-power-cut.schedule`).
-- **What held?** EXPLORATION.
+- **What held?** Every acknowledged tag change, note, trash and restore, and every document
+  consumed more than 30 s before a power cut, under kills, graceful stops, pauses, network
+  faults, one service's power loss, power cuts and clock steps of up to 30 days.
 - **What did hydo lack?** An image whose supervisor must be process 1, a top-level `env:` that
   does not reach image services, a graceful stop that signals every process of a service, and
   no output of the setup and the final commands (section "What hydo lacked").
@@ -119,6 +121,12 @@ Contrast: `K=webserver@11+1`, the web server killed at the same moment instead, 
 (`fp=e3412be9c4aa39cd`). A realistic trigger is `docker compose restart` during a long OCR:
 Docker kills the container 10 s after its SIGTERM.
 
+A kill of Valkey loses an accepted document the same way. Seed 3 of the exploration
+(`K=broker@37+2 N=broker@1-4:loss,61% P=webserver@14+5 T=28:-86400`) lost d51: its task was
+queued and not yet in Valkey's snapshot. With the default configuration that the Compose file
+keeps, Valkey writes a snapshot 300 s after 100 changes, or 60 s after 10,000. After the restart, `d51.txt` waits in the scratch directory without a
+working copy, so no consumption started.
+
 ### 2. New: a consumed document's original is an empty file after a power cut
 
 `disk=cut | run C=10` failed `writes.acked-outcome` (`fp=14bd1672b8cc4ad7` twice): the
@@ -156,7 +164,17 @@ as empty files, and the last one has no file at all.
 
 ## The explorations
 
-EXPLORATIONS
+On hvx, `--strategy process --storage-faults --no-shrink`, `--workers 2`:
+
+| seeds | failures | judged |
+|---|---|---|
+| 1-8 | 5, each reproduced once | 4 finding 2 (power cuts at step 40; seed 1 also kills the worker at step 1), 1 finding 1 (seed 3, a kill of Valkey) |
+
+The three other schedules held every check, with kills and graceful stops of the scheduler, a
+pause of PostgreSQL, a power loss of Valkey or PostgreSQL, packet loss to Valkey, and clock
+steps back of up to 30 days. A run takes about 12 minutes, because the read-back waits up to
+420 s for the consumptions; no second round ran, because the first round found both
+candidates. The directed runs of the findings are in "What was found".
 
 ## What hydo lacked
 
@@ -180,4 +198,18 @@ EXPLORATIONS
 
 ## Summary (moved from AGENTS.md)
 
-SUMMARY
+**Paperless-ngx with PostgreSQL and Valkey (M423, tentative number).** Paperless-ngx 3.5.1 runs
+with PostgreSQL 18.7 and Valkey 9 from the official images in one hvx guest of 3,072 MiB, in
+`hydo/onboard/examples/paperless` (RESULTS.md), in the shape of
+`docker/compose/docker-compose.postgres.yml`. The image's s6 supervisor must be process 1, so its
+web server, Celery worker and Celery beat run as three services of one image. A Go client uploads
+text files through `post_document`, changes tags, adds notes, and moves documents to the trash
+and back. A messages check with `acked_outcome` waits for the consumptions and judges every
+write and every original's bytes. Two candidates, not posted:
+
+- New: a document that the API accepted is lost when the worker stops during its consumption,
+  because Celery acknowledges the task when it starts it (`disk=none | run K=worker@11+1`).
+- New: a consumed document's original downloads as an empty file after a power cut within
+  about 30 s, because the consumer writes it without an fsync (`disk=cut | run C=10`).
+
+Open item 224 has what is left.
