@@ -26,15 +26,6 @@ hydo_version: "0.10"
 params:
   arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
 
-env:
-  # the environment of the three Paperless services (docker-compose.env and the Compose file)
-  PAPERLESS_REDIS: "redis://broker:6379"
-  PAPERLESS_DBHOST: "db"
-  PAPERLESS_DBENGINE: "postgresql"
-  PAPERLESS_SECRET_KEY: "6c1f0a9e3b7d4f2a8c5e1b9d7f3a6c2e4b8d0f1a3c5e7b9d"
-  PAPERLESS_ADMIN_USER: "admin"
-  PAPERLESS_ADMIN_PASSWORD: "hydo-admin-1"
-
 network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
 
 guest:
@@ -118,6 +109,12 @@ services:
     workdir: /usr/src/paperless/src
     env:
       HOME: "/usr/src/paperless"
+      PAPERLESS_REDIS: "redis://broker:6379"   # the Compose file's environment and docker-compose.env
+      PAPERLESS_DBHOST: "db"
+      PAPERLESS_DBENGINE: "postgresql"
+      PAPERLESS_SECRET_KEY: "6c1f0a9e3b7d4f2a8c5e1b9d7f3a6c2e4b8d0f1a3c5e7b9d"
+      PAPERLESS_ADMIN_USER: "admin"
+      PAPERLESS_ADMIN_PASSWORD: "hydo-admin-1"
       GRANIAN_HOST: "0.0.0.0"
       GRANIAN_PORT: "8000"
       GRANIAN_WORKERS: "1"
@@ -132,6 +129,7 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {src: /etc/paperless-webserver.sh, dst: /etc/paperless-webserver.sh}
       - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}   # Docker's /dev/shm: Celery's pool takes its locks there
       - {src: /data/pl/data, dst: /usr/src/paperless/data}
       - {src: /data/pl/media, dst: /usr/src/paperless/media}
       - {src: /data/pl/consume, dst: /usr/src/paperless/consume}
@@ -144,6 +142,12 @@ services:
     workdir: /usr/src/paperless/src
     env:
       HOME: "/usr/src/paperless"
+      PAPERLESS_REDIS: "redis://broker:6379"   # the Compose file's environment and docker-compose.env
+      PAPERLESS_DBHOST: "db"
+      PAPERLESS_DBENGINE: "postgresql"
+      PAPERLESS_SECRET_KEY: "6c1f0a9e3b7d4f2a8c5e1b9d7f3a6c2e4b8d0f1a3c5e7b9d"
+      PAPERLESS_ADMIN_USER: "admin"
+      PAPERLESS_ADMIN_PASSWORD: "hydo-admin-1"
     entrypoint: [/usr/local/bin/celery, --skip-checks, --app, paperless, worker, --loglevel, INFO, --without-mingle, --without-gossip]
     addr: 10.89.0.14
     depends_on: [webserver]
@@ -152,6 +156,7 @@ services:
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}   # Docker's /dev/shm: Celery's pool takes its locks there
       - {src: /data/pl/data, dst: /usr/src/paperless/data}
       - {src: /data/pl/media, dst: /usr/src/paperless/media}
       - {src: /data/pl/consume, dst: /usr/src/paperless/consume}
@@ -164,6 +169,12 @@ services:
     workdir: /usr/src/paperless/src
     env:
       HOME: "/usr/src/paperless"
+      PAPERLESS_REDIS: "redis://broker:6379"   # the Compose file's environment and docker-compose.env
+      PAPERLESS_DBHOST: "db"
+      PAPERLESS_DBENGINE: "postgresql"
+      PAPERLESS_SECRET_KEY: "6c1f0a9e3b7d4f2a8c5e1b9d7f3a6c2e4b8d0f1a3c5e7b9d"
+      PAPERLESS_ADMIN_USER: "admin"
+      PAPERLESS_ADMIN_PASSWORD: "hydo-admin-1"
     entrypoint: [/usr/local/bin/celery, --skip-checks, --app, paperless, beat, --loglevel, INFO]
     addr: 10.89.0.15
     depends_on: [webserver]
@@ -172,6 +183,7 @@ services:
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}   # Docker's /dev/shm: Celery's pool takes its locks there
       - {src: /data/pl/data, dst: /usr/src/paperless/data}
       - {src: /data/pl/media, dst: /usr/src/paperless/media}
       - {src: /data/pl/consume, dst: /usr/src/paperless/consume}

@@ -12,7 +12,7 @@
 // synced, so that the read-back after a power cut has them.
 //
 // A photo is a register: its key is c<n>, where n is the command that first uploaded it, and its
-// bytes are a PNG that the run's seed and n decide. Its value is the first 12 hex digits of the
+// bytes are a PNG that the command's seed and n decide, kept in /data/imc/files for a re-upload. Its value is the first 12 hex digits of the
 // bytes' sha1 while it is in the library, "t" while it is in the trash, and "-" when it is
 // deleted for good. Its membership in the album is the register m<n>, "in" or "out". The history
 // w (a messages check) has one id per write, <letter>.<key>.<seq>.<value>:
@@ -176,6 +176,13 @@ func event(id string) {
 	fmt.Fprintf(f, "HYDO-ASSERT {\"t\":\"sometimes\",\"id\":%q,\"ok\":true}\n", id)
 }
 
+func consoleLine(s string) {
+	if f, err := os.OpenFile("/dev/console", os.O_WRONLY, 0); err == nil {
+		fmt.Fprintln(f, s)
+		f.Close()
+	}
+}
+
 func enc(s string) string {
 	var b strings.Builder
 	for _, c := range []byte(s) {
@@ -190,8 +197,19 @@ func enc(s string) string {
 
 // ---- the photos' bytes ----
 
-// photo is the PNG of content n: its size and pixels come from the run's seed and n, so the
-// read-back and a re-upload make the same bytes.
+// photoFile is the PNG of content n as the first upload sent it: each command has a seed of its
+// own, so a re-upload reads the bytes back from the data disk (synced, for a power cut).
+func photoFile(n int) []byte {
+	p := filepath.Join(keyDir, "files", fmt.Sprintf("c%d.png", n))
+	if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+		return b
+	}
+	b := photo(n)
+	writeSynced(p, b)
+	return b
+}
+
+// photo is a new PNG for content n: its size and pixels come from the command's seed and n.
 func photo(n int) []byte {
 	r := rand.New(rand.NewPCG(seed(), uint64(n)*7919+1))
 	w, h := 8+r.IntN(56), 8+r.IntN(56)
@@ -459,20 +477,18 @@ func albumOutcome(a answer) (string, string) {
 // send uploads content n, sending it again (at most 3 times in all) while the answer is not
 // certain. It returns the last answer and the asset's id.
 func send(n int) (string, string, string) {
-	b := photo(n)
+	b := photoFile(n)
 	name := fmt.Sprintf("c%d.png", n)
 	var oc, why, id string
 	for try := 1; try <= 3; try++ {
 		a := uploadBytes(name, b, 40*time.Second)
 		oc, why = outcome(a)
+		// every answer goes to the command's log: a 200 "duplicate" names the asset it found
+		fmt.Fprintf(os.Stderr, "imc: c%d: try %d: %s\n", n, try, a.text())
 		if oc != "unknown" {
 			id = str(a.obj(), "id")
-			if oc == "ack" && try > 1 {
-				fmt.Fprintf(os.Stderr, "imc: c%d: try %d: %s\n", n, try, a.text())
-			}
 			break
 		}
-		fmt.Fprintf(os.Stderr, "imc: c%d: try %d: %s\n", n, try, why)
 		time.Sleep(2 * time.Second)
 	}
 	return oc, why, id
@@ -483,7 +499,7 @@ func runOp(kind string) int {
 	c := cmdID()
 	switch kind {
 	case "upload":
-		b := photo(c)
+		b := photoFile(c)
 		h := sha1hex(b)
 		k := fmt.Sprintf("c%d", c)
 		lock(k)
@@ -494,6 +510,9 @@ func runOp(kind string) int {
 		oc, why, id := send(c)
 		finish(o, oc, why, k, keyState{1, h[:12], id, 0, "out", h[:12]}, keyState{})
 	case "reupload":
+		if envDef("IMC_REUPLOAD", "yes") == "no" {
+			return 0
+		}
 		k, st := pickKey(r, func(s keyState) bool { return s.val == "-" })
 		if k == "" {
 			return 0
@@ -756,6 +775,14 @@ func readBack() int {
 			switch len(fs) {
 			case 0:
 				v = "-"
+				// the client's last known asset of the key, as Immich shows it now (the
+				// console keeps it: the read-back's own output is not kept)
+				if st, ok := loadState(k); ok && st.id != "" {
+					a := api("GET", "assets/"+st.id, nil, 20*time.Second)
+					m := a.obj()
+					consoleLine(fmt.Sprintf("imc: readback: %s: no asset holds its bytes; asset %s: HTTP %d checksum=%v isTrashed=%v visibility=%v isOffline=%v want=%s",
+						k, st.id, a.status, m["checksum"], m["isTrashed"], m["visibility"], m["isOffline"], h))
+				}
 			case 1:
 				got := original(fs[0].id)
 				curID[k] = fs[0].id
@@ -820,6 +847,38 @@ func checkServes() int {
 	}
 	fmt.Println("upload:", a.text())
 	return 1
+}
+
+// cmdProbe measures the re-upload after a delete for good on a quiet Immich, once for each delay
+// in seconds: upload a new photo, delete it with force: true, wait, upload the same bytes again,
+// and 60 s later look whether the photo is in the library. It writes one console line per delay.
+func cmdProbe(delays []string) int {
+	type res struct {
+		d, first, again, id string
+	}
+	var rs []res
+	for i, ds := range delays {
+		n := 2000000 + i
+		b := photo(n)
+		a := uploadBytes(fmt.Sprintf("probe%d.png", n), b, 30*time.Second)
+		id := str(a.obj(), "id")
+		first := a.text()
+		x := api("DELETE", "assets", map[string]any{"ids": []string{id}, "force": true}, 30*time.Second)
+		time.Sleep(time.Duration(atoiDef(ds, 1)) * time.Second)
+		a = uploadBytes(fmt.Sprintf("probe%d.png", n), b, 30*time.Second)
+		rs = append(rs, res{ds, first + " / delete " + x.text(), a.text(), str(a.obj(), "id")})
+	}
+	time.Sleep(60 * time.Second)
+	for _, r := range rs {
+		g := api("GET", "assets/"+r.id, nil, 20*time.Second)
+		o := "?"
+		if r.id != "" {
+			o = original(r.id)
+		}
+		consoleLine(fmt.Sprintf("imc: probe: delay %ss: upload %s; upload again: %s; 60 s later the asset: HTTP %d, its original: %s",
+			r.d, r.first, r.again, g.status, o))
+	}
+	return 0
 }
 
 func cmdReady() int {
@@ -896,6 +955,9 @@ func main() {
 		rc = cmdReady()
 	case "init":
 		rc = cmdInit()
+		if p := os.Getenv("IMC_PROBE"); rc == 0 && p != "" {
+			rc = cmdProbe(strings.Fields(p))
+		}
 	case "op":
 		rc = runOp(os.Args[2])
 	case "readback":

@@ -1,7 +1,7 @@
 // plc is the test client of the Paperless-ngx example: the setup, the workload's uploads and
 // edits through Paperless's REST API, the read-back and the final checks.
 //
-//	plc ready             Paperless answers /api/ (with the admin's password)
+//	plc ready             Paperless answers /api/documents/ (with the admin's password)
 //	plc init              two tags; the admin comes from PAPERLESS_ADMIN_USER
 //	plc op <kind>         one write of the history w; the composer's HYDO_* variables drive it
 //	plc readback          the final: of the messages check: each write's effect, read back
@@ -11,7 +11,7 @@
 // Paperless listens on 10.89.0.13:8000; the client signs in with HTTP basic authentication.
 //
 // A document is a register: its key is d<n>, where n is the command that uploaded it, its title
-// is the key, and its bytes are a small text file that the run's seed and n decide (text needs
+// is the key, and its bytes are a small text file that the seed of the command that uploads it decides (text needs
 // no OCR). Its value is the first 12 hex digits of the bytes' sha256 while it is a live document,
 // "t" while it is in the trash. Its tags are the register g<n> ("0", "a", "b" or "ab"); each note
 // is a key of its own, n<cmd>, whose value names the document. The history w (a messages check)
@@ -191,8 +191,8 @@ func enc(s string) string {
 var words = strings.Fields("invoice receipt contract letter statement policy order payment tax " +
 	"insurance bank account delivery notice reminder offer quote salary rent energy water")
 
-// docText is the text file of document n: its words come from the run's seed and n, so the
-// read-back and a second try make the same bytes.
+// docText is the text file of document n: its words come from the command's seed and n, so a
+// second try of the same command makes the same bytes (the read-back uses the synced sums).
 func docText(n int) []byte {
 	r := rand.New(rand.NewPCG(seed(), uint64(n)*7919+3))
 	var b strings.Builder
@@ -878,8 +878,8 @@ func readBack() int {
 
 // ---- the checks, the setup ----
 
-// checkServes: a document titled "serves" exists; when it does not, upload it (its bytes are
-// the same in every poll, so a second upload is refused as a duplicate).
+// checkServes: a document titled "serves" exists; when it does not, upload one (a poll whose
+// earlier upload is still waiting may add a second; only the title counts).
 func checkServes() int {
 	if docByTitle("serves") != "" {
 		return 0
@@ -890,7 +890,8 @@ func checkServes() int {
 }
 
 func cmdReady() int {
-	req, _ := http.NewRequest("GET", base+"/api/", nil)
+	// /api/ itself redirects to the schema's page, which answers 406 to JSON
+	req, _ := http.NewRequest("GET", base+"/api/documents/?page_size=1", nil)
 	a := do(req, 4*time.Second)
 	if a.err == nil && a.status == 200 {
 		return 0
@@ -902,7 +903,7 @@ func cmdInit() int {
 	deadline := time.Now().Add(600 * time.Second)
 	for cmdReady() != 0 {
 		if time.Now().After(deadline) {
-			fmt.Println("Paperless did not answer /api/ within 600 s")
+			fmt.Println("Paperless did not answer /api/documents/ within 600 s")
 			return 1
 		}
 		time.Sleep(2 * time.Second)
