@@ -280,7 +280,10 @@ that stays the same for longest. `why.txt` in the output folder has the report, 
    so are the answers to commands that only one run sent. A second line leaves the numbers out,
    so that a thing done only at another time does not count.
 3. Up to which stop the two runs are the same run.
-4. Where each service's log first differs in words, with the times left out.
+4. Where each service's log first differs in words, with the times left out. Then up to six
+   lines of each log that the other run's log never has. When a log has more, the first three
+   come first, then the lines that name what the other run's own lines name, such as a node or a
+   stream. `--lines N` shows up to N lines.
 5. Every thread's stack at the stop of part 2, in both runs: the threads that the other run does
    not have there. A run with `// hydo: record` lines also gets the first values that differ.
 
