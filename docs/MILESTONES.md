@@ -1494,7 +1494,7 @@ build machine, before 2026-10-13.
   passing one. It names the first thing the system did differently beyond the schedule's faults,
   each service's log lines that only one run has, and every thread's stack there in both runs.
   On hvx it named RabbitMQ's stream writer of epoch 2 and Garnet's collision of config epoch 10.
-  10 ms. Posted as weaviate/weaviate#14110 (2026-11-30). The example's image changes, and its recorded values were not re-recorded.
+  Nothing recorded moved
 - M409 (tentative number): the test client on its own partition. With `client.partition: true`
   the folder's files, the test composer's plan and `client.files` are on a file system of their
   own on `/hydo`. On x86_64 it is partition 4, and on arm64 a second archive in the initramfs. A
