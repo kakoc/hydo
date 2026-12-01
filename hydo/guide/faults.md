@@ -830,6 +830,13 @@ kills the service `ms` milliseconds after the record, before any thread of the s
 `A=<event>#<k>+<ms>:<action>` acts at the k-th record of the event instead of the first, and
 `@<step>` arms the reaction at that step.
 
+`A=<event>+<ms>:cut` cuts the power of the whole guest `ms` milliseconds after the host has seen
+the record. The workload and every service stop at once, in the middle of the step, and the
+recovery boot follows. With a composed workload (the `workload/` folder) the running commands
+stop too, and the composer starts no other command. Before hydo 0.10.0 a composed workload ran
+on to its last round before such a cut, however early its event came. Run a finding of such a
+cut again before you trust it.
+
 The window moves with the program's bytes, so do not guess the delay. Give the client an event
 just before the operation, and aim an exploration at it:
 

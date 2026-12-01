@@ -2879,7 +2879,12 @@ fn step_range_run_in(fx: &mut F<'_>, ctx: &Ctx, a: i64, b: i64) -> Step<()> {
     // a plan of only checks or regressions keeps the manifest's workload (until 2026-11-08 the
     // composer's empty rounds ran instead, and every check passed)
     let st = if ctx.plan.composed() {
-        composer::step(fx, ctx, a, b)? // SEAM(Composer): compose.sh step FROM TO
+        // SEAM(Composer): compose.sh step FROM TO; Milestone 422: its wait also ends at a
+        // reaction's power cut
+        match composer::step(fx, ctx, a, b)? {
+            Some(st) => st,
+            None => return Ok(()),
+        }
     } else if ctx.plan.reboot {
         // Milestone 263: one call per step; a reboot the guest asks for ends the boot
         return reboot::steps(fx, ctx, a, b);
@@ -3985,6 +3990,10 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             // a power cut at an instant of the workload: its client and every service frozen
             // at once, before the ids are read
             svc_sig(fx, "workload", Sig::Stop)?;
+            if plan.composed() {
+                // Milestone 422: the composition's daemon and its running commands too
+                composer::freeze_at_cut(fx)?;
+            }
             for s in &plan.services {
                 svc_sig(fx, &s.name, Sig::Stop)?;
             }
