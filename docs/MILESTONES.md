@@ -1495,3 +1495,8 @@ build machine, before 2026-10-13.
   each service's log lines that only one run has, and every thread's stack there in both runs.
   On hvx it named RabbitMQ's stream writer of epoch 2 and Garnet's collision of config epoch 10.
   Nothing recorded moved
+- M416 (tentative number): the KVM engine's scripted tests failed now and then on a busy Mac,
+  with a fingerprint that differed from the pinned one. Two tests that started an engine in the
+  same microsecond shared one temporary folder, and an engine could read the empty initrd that
+  the other test had just truncated. Each engine of the tests now gets a folder of its own. The
+  engine and the real KVM runs were not affected, and nothing recorded moved

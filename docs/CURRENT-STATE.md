@@ -2159,6 +2159,14 @@ It ran on the scripted engine and on the Mac engine with the Redis quickstart ex
 reference is `hydo guide workflow`, "Keep the findings of your runs"; the details are in
 `docs/HISTORY.md` Milestone 365 (open item 187).
 
+**The KVM engine's scripted tests (M416, tentative number).** `cargo test -p hydo-kvm` runs the
+engine on the scripted vCPU (`hydo_kvm::script`), without KVM. Each engine of these tests gets its
+own temporary folder. Its name holds the process id and a count. The name had the time in microseconds
+before, so two tests could share a folder and one engine could read an empty initrd. Its
+fingerprint then differed from the pinned value. Under load the fingerprint tests pass in every
+run. The test `engine::a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time` measures
+host time, and it still fails on an overloaded machine (open item 217).
+
 ## Documentation
 
 **Onboarding without a hand-written client (M402, tentative number).** `hydo onboard --auto

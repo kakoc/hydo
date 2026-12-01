@@ -29866,3 +29866,72 @@ change. The main help does not list `--why`, and `hydo explain --help` is not a 
 passed after `git init` in the copied tree. The new unit tests use the power-cut fixture of `hydo
 inspect`. In them, a fault that only one run has is no difference of the system. A list that
 differs only in numbers differs only in when, and a list with one item fewer differs in words.
+
+## Milestone 416 (tentative number): the KVM engine's scripted tests got one folder for two engines
+
+Status: done on 2026-12-01, on this Mac. Only the test program of `hydo-kvm` changed. No engine,
+agent, guest program, or image byte changed, and nothing recorded moved. The fingerprint epoch
+stays 7.
+
+**What was asked.** `cargo test -p hydo-kvm` runs `tests/engine.rs` on the scripted vCPU
+(`hydo_kvm::script`), without KVM. Its fingerprints must be the same however busy the machine
+is. On a busy Mac, 2 of 4 runs of the crate failed. One run failed
+`engine::one_vcpu_fingerprints_are_pinned`, and the other failed
+`engine::a_run_from_s1_equals_a_fresh_boot_wherever_s1_is_taken`. Each test passed alone.
+
+**The cause.** Each engine of the tests reads its kernel and its initrd from a temporary folder,
+which `Host::start_disk` in `tests/engine.rs` made. The folder's name was the process id and the
+time in nanoseconds. On macOS the time has microseconds only, so its last three digits are
+always 0. The harness runs the tests on 12 threads, and two tests that started an engine in the
+same microsecond got the same folder. Each test emptied the folder and wrote both files again.
+An engine could then read the initrd between the other test's truncation and its write, and boot
+with an empty initrd. The guest's RAM then differs, and so does the fingerprint, while the
+verdict and every other value of the run stay the same.
+
+**How it was found.** A copy of the tests wrote a line whenever a new folder already existed.
+Over 7 runs of the crate, it wrote 3 such lines, and one named
+`engine::one_vcpu_fingerprints_are_pinned`. The initrd written empty on purpose gave the pinned
+test this answer at epoch 3, with the same extras and verdicts as the pinned lines:
+
+```text
+idle fp=1e8c20762614e52b wfp=7e96fdc721bd4768 stops=22 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks
+```
+
+At the current epoch the same case gave `fp=33953e1bb0bd7572 wfp=a99ab7dd45d32dcb`, where the
+pinned value is `42b53f2736033a72`. The unchanged tests gave this wrong value under load:
+
+- A loop of five tests (`one_vcpu_fingerprints_are_pinned` and four short ones) ran 120 times,
+  eight at once beside four `yes` processes. One run failed
+  `engine::serve_runs_are_identical_and_equal_a_fresh_boot`: the run from S1 gave
+  `("33953e1bb0bd7572", "a99ab7dd45d32dcb")`, and the fresh boot gave the pinned
+  `("42b53f2736033a72", "dbe7e22d43054106")`.
+- A temporary test started four engines at the same moment, 300 times, with the pinned idle
+  case. Of 1,200 runs, 10 gave `fp=33953e1bb0bd7572` and 2 ended with `the engine answers:
+  Disconnected`, because the other test had removed the kernel before the engine read it.
+
+**The fix.** `engine_dir()` in `tests/engine.rs` names each folder by the process id and a count
+that only grows, so no two engines of one test program share a folder. The new test
+`engine::engines_started_at_once_get_folders_of_their_own` starts 512 folders on 8 threads at
+once and checks that they all differ.
+
+**Real KVM runs were not affected.** The engine reads the kernel and the initrd once, at its
+start, from the paths that it gets. In a real run these are the image's own files, which nothing
+writes during a run, and the output folder is the run's own. The engine has no other shared
+file or global state that a run depends on. Host time decides only when the watchdog kicks a
+vCPU and when a loop without exits ends as a SPIN. The scripted vCPU ignores the kicks, and a
+real vCPU's kick ends in a cycle that the spin observer proves, or in an invalid run. So no
+recorded KVM value is at risk.
+
+**Proof.** All runs were on this Mac, at a load of 50 to 150 on 12 threads from another
+session's builds and VMs, with four `yes` processes of this work:
+
+- The whole test program ran 30 times, six copies at once. Every fingerprint test passed in
+  every run. 6 runs failed `engine::a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time`,
+  which measures host time (6.5 s to 7.7 s against its bound of 6.5 s). Before the fix it failed
+  in 3 of 12 such runs. Open item 217 keeps it.
+- The loop of five tests passed in all of its 120 runs.
+- The temporary test of four engines started at once gave the pinned value in all of its
+  1,200 runs.
+- On the machine without this work's load, `cargo test -p hydo-kvm` passed: 58 unit tests and
+  the 24 tests of `abi` and `engine`. `cargo clippy -p hydo-kvm --all-targets -- -D warnings`
+  and `cargo fmt --check` passed.
