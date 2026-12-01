@@ -435,6 +435,212 @@ fn u32_at(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
 
+/// CRC-16 (polynomial 0x8005, reflected: 0xA001) as ext4's group descriptor checksum uses it.
+fn crc16(mut crc: u16, data: &[u8]) -> u16 {
+    for &b in data {
+        crc ^= b as u16;
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xA001
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    crc
+}
+
+/// Milestone 422: remove `lost+found` from a fresh, empty ext4 image (a service's own file
+/// system), so that its root is an empty directory, as Docker's new volume is. An image's
+/// entrypoint that refuses a data directory with files it does not know (Redis 8: "Unknown file
+/// './lost+found' found in data dir") then takes the directory as it takes Docker's.
+///
+/// The edit is the one `debugfs -w -R "rmdir lost+found"` makes, done here on the image's bytes so
+/// that the Linux build and the Mac build (whose mke2fs runs in a helper VM without debugfs) give
+/// the same image: the root's entry is merged into the entry before it and zeroed, the root's
+/// link count drops by one, inode 11 is zeroed (as an inode mke2fs never used), and its bit, its
+/// blocks' bits and the free counts of the group and the primary superblock are updated (with
+/// the group's checksum under `uninit_bg`). The image must be as mke2fs made it: no
+/// `metadata_csum` and no 64-bit descriptors (mke2fs_args), `lost+found` inode 11 with only
+/// direct blocks or one level of extents. Anything else is refused, not guessed.
+pub fn remove_lost_found(path: &Path) -> Result<(), Fail> {
+    let bad = |what: &str| {
+        Fail::Die(format!(
+            "removing lost+found from {}: {what}",
+            path.display()
+        ))
+    };
+    let mut f = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(|e| io_fail("cannot open", path, e))?;
+    let read_at = |f: &mut fs::File, o: u64, n: usize| -> Result<Vec<u8>, Fail> {
+        let mut b = vec![0u8; n];
+        f.seek(SeekFrom::Start(o))
+            .and_then(|_| f.read_exact(&mut b))
+            .map_err(|e| io_fail("cannot read", path, e))?;
+        Ok(b)
+    };
+    let write_at = |f: &mut fs::File, o: u64, b: &[u8]| -> Result<(), Fail> {
+        f.seek(SeekFrom::Start(o))
+            .and_then(|_| f.write_all(b))
+            .map_err(|e| io_fail("cannot write", path, e))
+    };
+    let mut sb = read_at(&mut f, 1024, 1024)?;
+    if u16_at(&sb, 0x38) != 0xEF53 {
+        return Err(bad("no ext4 superblock"));
+    }
+    let bs = 1024u64 << u32_at(&sb, 0x18);
+    let fdb = u32_at(&sb, 0x14) as u64;
+    let bpg = u32_at(&sb, 0x20) as u64;
+    let isize = match u16_at(&sb, 0x58) {
+        0 => 128,
+        x => x as u64,
+    };
+    let incompat = u32_at(&sb, 0x60);
+    let ro_compat = u32_at(&sb, 0x64);
+    // INCOMPAT_64BIT, RO_COMPAT_METADATA_CSUM: mke2fs_args turns both off
+    if incompat & 0x80 != 0 || ro_compat & 0x400 != 0 {
+        return Err(bad("64-bit descriptors or metadata checksums"));
+    }
+    let gdt_csum = ro_compat & 0x10 != 0;
+    let uuid: [u8; 16] = sb[0x68..0x78].try_into().expect("16 bytes");
+    let gd_at = |g: u64| (fdb + 1) * bs + g * 32;
+    let mut gd0 = read_at(&mut f, gd_at(0), 32)?;
+    let gd_sum = |g: u64, d: &[u8]| {
+        let c = crc16(0xFFFF, &uuid);
+        let c = crc16(c, &(g as u32).to_le_bytes());
+        crc16(c, &d[..0x1E])
+    };
+    if gdt_csum && gd_sum(0, &gd0) != u16_at(&gd0, 0x1E) as u16 {
+        return Err(bad("the first group's checksum does not match"));
+    }
+    let itable = u32_at(&gd0, 0x08) as u64;
+    let inode_at = |n: u64| itable * bs + (n - 1) * isize;
+    // the blocks of a directory inode: direct blocks, or the leaves of an extent tree of depth 0
+    let blocks_of = |ino: &[u8]| -> Result<Vec<u64>, Fail> {
+        let ib = &ino[0x28..0x28 + 60];
+        if u32_at(ino, 0x20) & 0x80000 != 0 {
+            if u16_at(ib, 0) != 0xF30A || u16_at(ib, 6) != 0 {
+                return Err(bad("an extent tree deeper than the inode"));
+            }
+            let mut v = Vec::new();
+            for e in 0..u16_at(ib, 2) as usize {
+                let x = &ib[12 + 12 * e..24 + 12 * e];
+                let len = u16_at(x, 4) as u64;
+                let start = ((u16_at(x, 6) as u64) << 32) | u32_at(x, 8) as u64;
+                v.extend(start..start + len.min(32768));
+            }
+            Ok(v)
+        } else {
+            if u32_at(ib, 48) != 0 {
+                return Err(bad("indirect blocks"));
+            }
+            Ok((0..12)
+                .map(|k| u32_at(ib, 4 * k) as u64)
+                .filter(|&b| b != 0)
+                .collect())
+        }
+    };
+    let mut root = read_at(&mut f, inode_at(2), isize as usize)?;
+    let lf = read_at(&mut f, inode_at(11), isize as usize)?;
+    if u16_at(&lf, 0) & 0xF000 != 0x4000 {
+        return Err(bad("inode 11 is not a directory"));
+    }
+    // the root's first block holds `.`, `..` and `lost+found` (linear: a fresh, empty root)
+    let rb = *blocks_of(&root)?
+        .first()
+        .ok_or_else(|| bad("the root has no block"))?;
+    let mut dir = read_at(&mut f, rb * bs, bs as usize)?;
+    let (mut o, mut prev) = (0usize, None);
+    let found = loop {
+        if o + 8 > dir.len() {
+            break None;
+        }
+        let ino = u32_at(&dir, o);
+        let rec = u16_at(&dir, o + 4) as usize;
+        let nl = dir[o + 6] as usize;
+        if rec < 8 {
+            break None;
+        }
+        if ino == 11 && &dir[o + 8..o + 8 + nl] == b"lost+found" {
+            break Some((o, rec, nl));
+        }
+        prev = Some(o);
+        o += rec;
+    };
+    let ((o, rec, nl), p) = match (found, prev) {
+        (Some(x), Some(p)) => (x, p),
+        _ => return Err(bad("no lost+found entry in the root")),
+    };
+    let prec = u16_at(&dir, p + 4) as usize;
+    dir[p + 4..p + 6].copy_from_slice(&((prec + rec) as u16).to_le_bytes());
+    dir[o..o + 8 + nl].fill(0);
+    let links = u16_at(&root, 0x1A);
+    root[0x1A..0x1C].copy_from_slice(&((links - 1) as u16).to_le_bytes());
+    let freed = blocks_of(&lf)?;
+    // the inode's bit and its blocks' bits
+    let ibm = u32_at(&gd0, 0x04) as u64;
+    let mut imap = read_at(&mut f, ibm * bs, bs as usize)?;
+    if imap[1] & (1 << 2) == 0 {
+        return Err(bad("inode 11 is not in use"));
+    }
+    imap[1] &= !(1 << 2);
+    let mut groups: Vec<(u64, u64)> = Vec::new(); // (group, blocks freed in it)
+    for &b in &freed {
+        let g = (b - fdb) / bpg;
+        let bit = (b - fdb) % bpg;
+        let gd = read_at(&mut f, gd_at(g), 32)?;
+        let at = u32_at(&gd, 0x00) as u64 * bs + bit / 8;
+        let mut byte = read_at(&mut f, at, 1)?;
+        if byte[0] & (1 << (bit % 8)) == 0 {
+            return Err(bad("a block of lost+found is not in use"));
+        }
+        byte[0] &= !(1 << (bit % 8));
+        write_at(&mut f, at, &byte)?;
+        match groups.iter_mut().find(|(x, _)| *x == g) {
+            Some((_, n)) => *n += 1,
+            None => groups.push((g, 1)),
+        }
+    }
+    write_at(&mut f, ibm * bs, &imap)?;
+    write_at(&mut f, rb * bs, &dir)?;
+    write_at(&mut f, inode_at(2), &root)?;
+    write_at(&mut f, inode_at(11), &vec![0u8; isize as usize])?;
+    // the groups' counts (group 0 also loses the inode and the directory)
+    if !groups.iter().any(|(g, _)| *g == 0) {
+        groups.push((0, 0));
+    }
+    for (g, n) in groups {
+        let mut gd = if g == 0 {
+            std::mem::take(&mut gd0)
+        } else {
+            read_at(&mut f, gd_at(g), 32)?
+        };
+        let add = |gd: &mut Vec<u8>, at: usize, d: i64| {
+            let v = (u16_at(gd, at) as i64 + d) as u16;
+            gd[at..at + 2].copy_from_slice(&v.to_le_bytes());
+        };
+        add(&mut gd, 0x0C, n as i64);
+        if g == 0 {
+            add(&mut gd, 0x0E, 1);
+            add(&mut gd, 0x10, -1);
+        }
+        if gdt_csum {
+            let c = gd_sum(g, &gd);
+            gd[0x1E..0x20].copy_from_slice(&c.to_le_bytes());
+        }
+        write_at(&mut f, gd_at(g), &gd)?;
+    }
+    let fb = u32_at(&sb, 0x0C) + freed.len() as u32;
+    let fi = u32_at(&sb, 0x10) + 1;
+    sb[0x0C..0x10].copy_from_slice(&fb.to_le_bytes());
+    sb[0x10..0x14].copy_from_slice(&fi.to_le_bytes());
+    write_at(&mut f, 1024, &sb)?;
+    f.flush().map_err(|e| io_fail("cannot write", path, e))
+}
+
 /// `zero_times(path, all_inode_times)`: zero every superblock time (primary and backups) and the
 /// inode times mke2fs stamped (root: atime, ctime, dtime; data disk: all four), plus the extra
 /// time fields of large inodes.
@@ -734,6 +940,87 @@ pub fn print_shas(io: &mut Io, paths: &[&Path]) -> Result<Vec<(String, String)>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A host tool from PATH or the usual sbin directories.
+    fn tool(n: &str) -> Option<String> {
+        let path = std::env::var("PATH").unwrap_or_default();
+        let found = path
+            .split(':')
+            .chain(["/sbin", "/usr/sbin"])
+            .map(|d| format!("{d}/{n}"))
+            .find(|p| Path::new(p).is_file());
+        found
+    }
+
+    /// Milestone 422: a service's own file system without lost+found. On a host with e2fsprogs
+    /// (the bare-metal machine), an image of `mke2fs_args` gets the edit, and a copy gets
+    /// debugfs's `rmdir lost+found`: e2fsck finds nothing to fix in either and reads both as the
+    /// same file system (the same counts of files and blocks), the root lists only `.` and `..`,
+    /// and the edit made twice gives the same bytes. Without e2fsprogs (the Mac) it says so.
+    #[test]
+    fn an_own_file_system_has_an_empty_root() {
+        let (Some(mke2fs), Some(debugfs), Some(e2fsck)) =
+            (tool("mke2fs"), tool("debugfs"), tool("e2fsck"))
+        else {
+            eprintln!("SKIPPED: no mke2fs, debugfs and e2fsck on this host");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("hydo-build-lf-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mine = dir.join("mine.img");
+        for gdt in [false, true] {
+            truncate_new(&mine, 64).unwrap();
+            let mut a = mke2fs_args(
+                "",
+                "0f0e0d0c-0b0a-4908-8706-050403020100",
+                "1f0e0d0c-0b0a-4908-8706-050403020100",
+                true,
+            );
+            if gdt {
+                // the uninit_bg group checksums too
+                let i = a.iter().position(|x| x.starts_with('^')).unwrap();
+                a[i].push_str(",uninit_bg");
+            }
+            let st = Command::new(&mke2fs).args(&a).arg(&mine).status().unwrap();
+            assert!(st.success());
+            let theirs = dir.join("theirs.img");
+            fs::copy(&mine, &theirs).unwrap();
+            remove_lost_found(&mine).unwrap();
+            let st = Command::new(&debugfs)
+                .args(["-w", "-R", "rmdir lost+found"])
+                .arg(&theirs)
+                .stderr(Stdio::null())
+                .status()
+                .unwrap();
+            assert!(st.success());
+            // e2fsck finds nothing to fix in either (it does not ask for lost+found)
+            let fsck = |p: &Path| {
+                let o = Command::new(&e2fsck).arg("-fn").arg(p).output().unwrap();
+                assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stdout));
+                String::from_utf8_lossy(&o.stdout).replace(&p.display().to_string(), "IMG")
+            };
+            assert_eq!(fsck(&mine), fsck(&theirs), "gdt_csum={gdt}");
+            let ls = Command::new(&debugfs)
+                .args(["-R", "ls -l /"])
+                .arg(&mine)
+                .output()
+                .unwrap();
+            let ls = String::from_utf8_lossy(&ls.stdout).into_owned();
+            assert!(!ls.contains("lost+found") && ls.contains(" .."), "{ls}");
+            // a pure function of the image: the edit of a second copy gives the same bytes
+            let again = dir.join("again.img");
+            truncate_new(&again, 64).unwrap();
+            let st = Command::new(&mke2fs).args(&a).arg(&again).status().unwrap();
+            assert!(st.success());
+            remove_lost_found(&again).unwrap();
+            zero_times(&again, true).unwrap();
+            zero_times(&mine, true).unwrap();
+            assert!(fs::read(&again).unwrap() == fs::read(&mine).unwrap());
+            // a second edit is refused: there is no lost+found left
+            assert!(remove_lost_found(&mine).is_err());
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     /// The layout of a disk with two own file systems: p1, p2 over everything after it, the
     /// extended p3 inside p2, and the chain of extended boot records with each file system's
