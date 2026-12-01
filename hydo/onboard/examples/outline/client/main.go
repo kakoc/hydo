@@ -730,6 +730,10 @@ func attachmentHash(k string) string {
 		}
 	}
 	if id == "" {
+		// /tmp is gone after a power cut: find the attachment by its name
+		id = attachmentByName(k + ".bin")
+	}
+	if id == "" {
 		return "?"
 	}
 	for t := 0; t < 5; t++ {
@@ -747,6 +751,27 @@ func attachmentHash(k string) string {
 		time.Sleep(2 * time.Second)
 	}
 	return "?"
+}
+
+// attachmentByName lists the admin's attachments and returns the id of the one named name.
+func attachmentByName(name string) string {
+	for off := 0; off < 2000; off += 100 {
+		a := api("attachments.list", map[string]any{"limit": 100, "offset": off}, 30*time.Second)
+		if a.err != nil || a.status != 200 {
+			return ""
+		}
+		ds, _ := a.json()["data"].([]any)
+		for _, x := range ds {
+			d, _ := x.(map[string]any)
+			if str(d, "name") == name {
+				return str(d, "id")
+			}
+		}
+		if len(ds) < 100 {
+			return ""
+		}
+	}
+	return ""
 }
 
 // ---- the checks ----

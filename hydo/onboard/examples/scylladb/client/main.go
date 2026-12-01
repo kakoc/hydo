@@ -706,6 +706,11 @@ func readBack() int {
 	for k := range by {
 		keys = append(keys, k)
 	}
+	for _, k := range casKeys {
+		if _, ok := by[k]; !ok {
+			keys = append(keys, k) // a counter without a transaction in this run is read too
+		}
+	}
 	sort.Strings(keys)
 	sess := map[string]*gocql.Session{}
 	get := func(n string) *gocql.Session {
@@ -720,12 +725,14 @@ func readBack() int {
 		return s
 	}
 	have := map[string]string{}
+	lastErr := map[string]string{}
 	logs := map[string][]string{}
 	vals := map[string]int{}
 	for _, k := range keys {
 		for t := 0; t < 12; t++ {
 			s := get(nodes[t%3])
 			if s == nil {
+				lastErr[k] = "no session with " + nodes[t%3]
 				time.Sleep(2 * time.Second)
 				continue
 			}
@@ -737,6 +744,7 @@ func readBack() int {
 					break
 				} else {
 					fmt.Printf("read %s at SERIAL: %v\n", k, err)
+					lastErr[k] = err.Error()
 				}
 			} else if v, err := getKV(s, k, "ALL"); err == nil {
 				have[k] = v
@@ -845,7 +853,7 @@ func readBack() int {
 	var lw []string
 	for _, k := range casKeys {
 		if _, ok := have[k]; !ok {
-			lw = append(lw, k+": not read at SERIAL")
+			lw = append(lw, k+": not read at SERIAL in 12 tries through the three nodes (the last error: "+lastErr[k]+")")
 			continue
 		}
 		lw = append(lw, lwtFacts(k, vals[k], logs[k], by[k], oc)...)

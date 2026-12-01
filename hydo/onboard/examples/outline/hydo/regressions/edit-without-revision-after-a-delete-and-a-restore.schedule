@@ -1,0 +1,8 @@
+# A new candidate in Outline 1.13.0 (RESULTS.md, finding 1). No fault: d25 is edited twice
+# (documents.update, w33 and w42), then deleted and restored within 15 s. The 5-minute debounce
+# drops the edit's delayed event because the restore moved the document's updatedAt
+# (server/queues/processors/DebounceProcessor.ts:40), and the restore queues no update of its
+# own, so no revision ever holds w42. eventually_revisions: d25's newest revision stays w25.
+# params: restore=yes
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run
