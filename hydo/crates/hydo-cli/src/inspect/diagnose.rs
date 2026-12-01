@@ -158,7 +158,153 @@ fn killed_by_hydo(rec: &Recorded, conv: Conv, h: &str) -> bool {
     })
 }
 
-fn likely_of(p: &ProcessEnd, ram: u64) -> Option<String> {
+/// What the diagnosis knows about the guest's machine: its RAM in MiB, the engine (`hvx`, `kvm`
+/// or `hvm`) and the CPU level (`v2`, `v3`).
+#[derive(Clone, Debug)]
+struct Guest {
+    ram: u64,
+    backend: String,
+    cpu: String,
+}
+
+impl Guest {
+    fn of(rec: &Recorded) -> Guest {
+        let e = rec.doc.engine.as_ref();
+        Guest {
+            ram: ram_mib(rec),
+            backend: e
+                .and_then(|e| e.backend.clone())
+                .unwrap_or_else(|| rec.backend.clone()),
+            cpu: e.and_then(|e| e.cpu.clone()).unwrap_or_else(|| "v2".into()),
+        }
+    }
+
+    fn x86(&self) -> bool {
+        self.backend != "hvm"
+    }
+}
+
+/// Milestone 422: CPU features a program's output may name, each with the lowest `guest.cpu`
+/// level of hvx and KVM that lists it (None: no level does). The words are matched whole, case
+/// and all, longest first; `AVX` is not matched inside `AVX2` or `AVX-512`.
+const CPU_FEATURES: [(&[&str], &str, Option<&str>); 11] = [
+    (&["AVX-512", "AVX512"], "AVX-512", None),
+    (&["PCLMULQDQ", "PCLMUL"], "PCLMULQDQ", None),
+    (&["AES-NI", "AESNI", "AES"], "AES-NI", None),
+    (&["RDRAND"], "RDRAND", None),
+    (&["RDSEED"], "RDSEED", None),
+    (&["ADX"], "ADX", None),
+    (&["AVX2"], "AVX2", Some("v3")),
+    (&["AVX"], "AVX", Some("v3")),
+    (&["FMA", "FMA3"], "FMA", Some("v3")),
+    (&["BMI1", "BMI2", "BMI"], "BMI1 and BMI2", Some("v3")),
+    (
+        &["SSE4.2", "SSE 4.2", "SSE4_2", "POPCNT"],
+        "SSE4.2 and POPCNT",
+        Some("v2"),
+    ),
+];
+
+/// The CPU features that `text` names, in the table's order (each once).
+fn cpu_features(text: &str) -> Vec<(&'static str, Option<&'static str>)> {
+    let word_at = |i: usize, w: &str| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + w.len()..].chars().next();
+        let edge = |c: Option<char>| {
+            c.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        };
+        edge(before) && edge(after)
+    };
+    let mut out = Vec::new();
+    for (words, name, level) in CPU_FEATURES {
+        let hit = words
+            .iter()
+            .any(|w| text.match_indices(w).any(|(i, _)| word_at(i, w)));
+        if hit {
+            out.push((name, level));
+        }
+    }
+    out
+}
+
+/// Milestone 422: what a CPU-shaped failure says, from its process's output and the guest's
+/// CPU: the features the output names that the guest's CPU level lacks, and what to set.
+fn cpu_words(p: &ProcessEnd, g: &Guest) -> Option<String> {
+    let out = p.output.as_deref().unwrap_or("");
+    let lacks: Vec<(&str, Option<&str>)> = cpu_features(out)
+        .into_iter()
+        .filter(|(_, lv)| match lv {
+            None => true,
+            Some(l) => *l == "v3" && g.cpu != "v3",
+        })
+        .collect();
+    if !g.x86() {
+        return None;
+    }
+    if lacks.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = lacks.iter().map(|(n, _)| *n).collect();
+    let v3_fixes = lacks.iter().all(|(_, l)| l.is_some());
+    Some(if v3_fixes {
+        format!(
+            "its output names {}, which the guest's CPU lacks at `guest.cpu: {}`: set `guest.cpu: \
+             v3` in hydo.yaml",
+            names.join(", "),
+            g.cpu
+        )
+    } else {
+        format!(
+            "its output names {}, which hydo's guest CPU on {} lacks at every `guest.cpu` level \
+             (v3 lists AVX, AVX2, FMA, F16C, BMI1, BMI2, LZCNT and MOVBE, and no AVX-512, \
+             PCLMULQDQ, AES-NI, RDRAND, RDSEED or ADX; open item 223): the program needs a build \
+             without it, or its CPU check skipped",
+            names.join(", "),
+            g.backend
+        )
+    })
+}
+
+fn likely_of(p: &ProcessEnd, g: &Guest) -> Option<String> {
+    let ram = g.ram;
+    // Milestone 422: an illegal instruction is almost always one the guest's CPU does not have
+    if p.signal == Some(4) {
+        let why = if !g.x86() {
+            "an instruction the Mac engine's arm64 guest CPU does not have, or the program's own \
+             trap"
+                .to_string()
+        } else if g.cpu != "v3" {
+            "an instruction the guest's CPU does not have: the default `guest.cpu: v2` (x86-64-v2) \
+             has no AVX or AVX2, and a program built for x86-64-v3 stops so. Set `guest.cpu: v3` \
+             in hydo.yaml"
+                .to_string()
+        } else {
+            format!(
+                "an instruction the guest's CPU does not have, or the program's own trap after a \
+                 CPU check: on {} `guest.cpu: v3` lists AVX, AVX2, FMA, F16C, BMI1, BMI2, LZCNT \
+                 and MOVBE, and no AVX-512, PCLMULQDQ, AES-NI, RDRAND, RDSEED or ADX (open item \
+                 223)",
+                g.backend
+            )
+        };
+        let mut t = format!(
+            "{} died of SIGILL (an illegal instruction): {why}",
+            p.handle
+        );
+        if let Some(c) = cpu_words(p, g) {
+            t.push_str("; ");
+            t.push_str(&c);
+        }
+        return Some(t);
+    }
+    if let Some(c) = cpu_words(p, g) {
+        // a program that checks the CPU itself and stops with a message (ScyllaDB: "Scylla
+        // requires a processor with SSE 4.2 and PCLMUL support")
+        let lower = p.output.as_deref().unwrap_or("").to_ascii_lowercase();
+        if lower.contains("cpu") || lower.contains("processor") || lower.contains("instruction") {
+            return Some(format!("{} stopped at a CPU check: {c}", p.handle));
+        }
+    }
     match (p.signal, p.status) {
         (Some(9), _) if p.signal_by_hydo != Some(true) => Some(format!(
             "{} was killed by SIGKILL, which hydo did not send: in a guest with {ram} MiB of RAM \
@@ -199,7 +345,7 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
         evidence_status: "not-collected".into(),
         ..Diagnosis::default()
     };
-    let ram = ram_mib(rec);
+    let guest = Guest::of(rec);
     let exits = process_ends(rec, &evs);
     d.kernel = evs
         .iter()
@@ -423,11 +569,11 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
     }
     // conclusions from every failed process (the main one first)
     if let Some(p) = &d.process {
-        d.likely.extend(likely_of(p, ram));
+        d.likely.extend(likely_of(p, &guest));
     }
     for p in &exits {
         if Some(p) != d.process.as_ref() {
-            if let Some(l) = likely_of(p, ram) {
+            if let Some(l) = likely_of(p, &guest) {
                 if !d.likely.contains(&l) {
                     d.likely.push(l);
                 }
@@ -2032,16 +2178,88 @@ mod tests {
             signal_by_hydo: Some(false),
             ..ProcessEnd::default()
         };
-        assert!(likely_of(&p, 256).unwrap().contains("out-of-memory killer"));
+        assert!(likely_of(&p, &g(256, "hvx", "v2"))
+            .unwrap()
+            .contains("out-of-memory killer"));
         let mut k = p.clone();
         k.signal_by_hydo = Some(true);
-        assert_eq!(likely_of(&k, 256), None);
+        assert_eq!(likely_of(&k, &g(256, "hvx", "v2")), None);
         let nf = ProcessEnd {
             handle: "s".into(),
             status: 127,
             ..ProcessEnd::default()
         };
-        assert!(likely_of(&nf, 1024).unwrap().contains("not found"));
+        assert!(likely_of(&nf, &g(1024, "hvx", "v2"))
+            .unwrap()
+            .contains("not found"));
+    }
+
+    fn g(ram: u64, backend: &str, cpu: &str) -> Guest {
+        Guest {
+            ram,
+            backend: backend.into(),
+            cpu: cpu.into(),
+        }
+    }
+
+    /// Milestone 422: SIGILL names the guest's CPU (ScyllaDB 2026.4.0, built for x86-64-v3, on
+    /// the default CPU), and a program's own CPU check names the feature the level lacks
+    /// (ScyllaDB at `guest.cpu: v3`).
+    #[test]
+    fn sigill_and_a_cpu_check_name_the_guest_cpu() {
+        let ill = ProcessEnd {
+            handle: "scylla1".into(),
+            status: 132,
+            signal: Some(4),
+            ..ProcessEnd::default()
+        };
+        let v2 = likely_of(&ill, &g(4096, "hvx", "v2")).unwrap();
+        assert!(
+            v2.contains("SIGILL") && v2.contains("Set `guest.cpu: v3`"),
+            "{v2}"
+        );
+        let v3 = likely_of(&ill, &g(4096, "kvm", "v3")).unwrap();
+        assert!(
+            v3.contains("PCLMULQDQ") && v3.contains("open item 223"),
+            "{v3}"
+        );
+        assert!(!v3.contains("Set `guest.cpu: v3`"), "{v3}");
+        let mac = likely_of(&ill, &g(1024, "hvm", "v2")).unwrap();
+        assert!(mac.contains("arm64"), "{mac}");
+        // the check's message: PCLMUL is missing at every level; SSE 4.2 is not
+        let check = ProcessEnd {
+            handle: "scylla1".into(),
+            status: 1,
+            output: Some(
+                "ERROR 2026-11-30 main - Scylla requires a processor with SSE 4.2 and PCLMUL \
+                 support"
+                    .into(),
+            ),
+            ..ProcessEnd::default()
+        };
+        let c = likely_of(&check, &g(4096, "hvx", "v3")).unwrap();
+        assert!(c.starts_with("scylla1 stopped at a CPU check"), "{c}");
+        assert!(
+            c.contains("names PCLMULQDQ,") && c.contains("on hvx lacks"),
+            "{c}"
+        );
+        assert!(!c.contains("SSE4.2"), "{c}");
+        // AVX2 at v2: v3 has it
+        let avx = ProcessEnd {
+            output: Some("this CPU does not support AVX2".into()),
+            ..check.clone()
+        };
+        let a = likely_of(&avx, &g(4096, "hvx", "v2")).unwrap();
+        assert!(a.contains("set `guest.cpu: v3`"), "{a}");
+        assert_eq!(likely_of(&avx, &g(4096, "hvx", "v3")), None);
+        // a word inside another, or output that does not speak of the CPU
+        assert_eq!(cpu_features("AVX2 only"), [("AVX2", Some("v3"))]);
+        assert!(cpu_features("PAES WAES BMIx").is_empty());
+        let key = ProcessEnd {
+            output: Some("could not load the AES key".into()),
+            ..check
+        };
+        assert_eq!(likely_of(&key, &g(4096, "hvx", "v3")), None);
     }
 }
 
