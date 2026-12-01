@@ -2523,12 +2523,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       patched out (item 218). A level `v3` with both, or a new level, needs the module's CPUID
       and KVM's table, and it is opt-in so that no recorded value moves.
     - The four saved schedules of composed plans with a reaction `:cut` were found while the cut
-      came at the end of the composition (M422). Run each again on its image and record its
-      verdict. They are Kvrocks's `node-unstartable-after-full-sync-and-power-cut.schedule`,
-      Meilisearch's `payload-lost-at-a-power-cut.schedule` and
-      `swap-runs-twice-after-a-crash.schedule`, and Garage's
-      `schedules/sqlite-acked-writes-lost-at-a-power-cut.schedule`. The strategies guide's
-      claims about them ("cuts 40 ms after an addition's `202`") wait for those runs.
+      came at the end of the composition (M422). Each was run again on hvx with the cut on
+      time, twice, and each finding holds. Kvrocks's and Garage's schedules and Meilisearch's
+      `payload-lost-at-a-power-cut.schedule` keep their schedules with new fingerprints.
+      Meilisearch's `swap-runs-twice-after-a-crash.schedule` showed only the payload loss, so it
+      now holds `disk=none | run A=meili.swap_acked@30+34:cut`. The examples' `RESULTS.md`
+      files record the values. Still open: the reaction grids of the explorations of composed
+      plans ran with the late cut too. Examples are Kvrocks's grid r3 (`--reactive-at
+      kvrocks.failover_done`, 14 of 30) and Garage's grids e2 and e4. Their counts in
+      `RESULTS.md` and in the strategies guide wait for a new run.
     - The diagnosis names a missing CPU feature only when the process's output names it. hydo
       does not read the instruction at the faulting address.
     - Item 218 keeps ScyllaDB's finding 1, its segmentation faults at start, and the memory of the

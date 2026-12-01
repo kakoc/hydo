@@ -12,9 +12,10 @@ the task queue promises across kills, power cuts, disk faults, and clock steps.
   1. **An index swap runs twice after a crash.** The swap commits the swapped index mapping in
      one LMDB transaction and the task's `succeeded` status in a second one. A crash between the
      two leaves the task `enqueued`, and the restart swaps the indexes back. A power cut reaches
-     it in hydo (`disk=none | run A=meili.add_acked@20+40:cut`), and so does, since Milestone
-     305, a kill at the event's moment (`A=meili.swap_acked@20+14:kill-now-meilisearch`). A plain
-     SIGKILL reaches it in Docker (`native/swap-twice.sh`, 4 of 48 rounds).
+     it in hydo (`disk=none | run A=meili.swap_acked@30+34:cut` since Milestone 422), and so
+     does, since Milestone 305, a kill at the event's moment
+     (`A=meili.swap_acked@20+14:kill-now-meilisearch`). A plain SIGKILL reaches it in Docker
+     (`native/swap-twice.sh`, 4 of 48 rounds).
   2. **A power cut empties the payload of an enqueued document addition.** The route renames
      the request's payload file into place without an `fsync` and then commits the task. After a
      power cut the task succeeds with `indexedDocuments` 0, or fails with `No such file or
@@ -154,6 +155,22 @@ without a note was the same in two runs.
 | `swap-runs-twice-after-a-kill.schedule` | `disk=none \| run A=meili.swap_acked@20+14:kill-now-meilisearch` | `VIOLATION [swap]` | `ff2e49cab7d84f41` (one run) |
 | `index-deletion-runs-twice-after-a-kill.schedule` | `disk=none \| run A=meili.delete_index_acked+13:kill-now-meilisearch` | `VIOLATION [tasks]`, and `queue.acked-outcome` | `b72d43f0a3a2d63c` |
 
+**Since Milestone 422.** Before Milestone 422, a reaction's power cut in a composed plan came
+only after the composition's last round. Every preceding value with `:cut` was recorded that way.
+These are the values with the cut on time, on hvx, on the image `explore-ob-meilisearch-disk.img`
+(`224f7d48…`), built with `--set arch=amd64` at the epoch 7. The third column is the same tree
+without the fix of the cut, on the same image, in one run.
+
+| schedule | verdict | fingerprint | without the fix |
+|---|---|---|---|
+| `disk=none \| run A=meili.add_acked@20+40:cut` (the old swap regression) | `VIOLATION [tasks]`: task 72 succeeded with `indexedDocuments` 0 (finding 2), and no swap ran twice | `589427cddbe59686` (two runs) | `VIOLATION [dumps]`, and tasks 179 and 180 failed with `No such file or directory`, `67f976585a0a8547` |
+| `disk=none \| run A=meili.swap_acked@30+34:cut`, now in `swap-runs-twice-after-a-crash.schedule` | `VIOLATION [swap]`: the swap task 124 was enqueued at 19.712 s and started again at 83.626 s, in the recovery boot (finding 1) | `c12bf5f23f436294` (two runs) | not run |
+| `disk=cut \| run A=meili.add_acked@20+2:cut` (`payload-lost-at-a-power-cut.schedule`) | `VIOLATION [docs]`: task 72 succeeded with `receivedDocuments` 14 and `indexedDocuments` 0, and its 14 documents are lost (finding 2) | `5fefd990b47840a6` (two runs) | `VIOLATION [dumps]`, and tasks 178 and 181 failed with `No such file or directory`, `de2a7f70a33cdc2e` |
+| `disk=cut \| run A=meili.add_acked@20+1000:cut` | `VIOLATION [tasks]`: an update and a deletion of batch 71 failed with `No such file or directory (os error 2)` (finding 2) | `737b6f5bf8007799` (one run) | not run |
+
+The cut 38 ms after the swap gave the swap too (`b74ae72b0ea0cc0f`), with `disk=cut` as well
+(`09ab508ce6d2b00e`). The cut 200 ms after the addition passed (`30c101091adfd3e2`).
+
 ## What was found
 
 ### 1. New: an index swap runs twice after a crash
@@ -165,7 +182,10 @@ addition acknowledged from step 20 on. The run ends with 21 succeeded swaps and 
 `sb` at home, as after an even number. The newest swap, task 164, was enqueued at 21.157 s of
 the first boot and started at 81.046 s, in the recovery boot 60 s after the cut: it ran twice.
 On the first image `disk=cut` gave the same. The verdict line names the document loss of
-finding 2, and `hydo report --details <run dir>` shows the swap:
+finding 2, and `hydo report --details <run dir>` shows the swap. That cut came after the
+composition's last round, not 40 ms after the addition (Milestone 422). With the cut on time,
+`disk=none | run A=meili.swap_acked@30+34:cut` gives the swap on hvx (the preceding table
+"Since Milestone 422"). The output of the first image:
 
 ```text
 swap: index sa holds [m] with home "sa" after 21 succeeded swaps; want one document with home "sb"
@@ -495,7 +515,7 @@ judge the queue's promises. No acknowledged task left the queue, and each index'
 order. Three new candidates, found on the Mac engine and not posted:
 - An index swap runs twice after a crash. The swap commits the swapped mapping in one LMDB
   transaction and the task's status in a later one, so the restart swaps the indexes back
-  (`disk=none | run A=meili.add_acked@20+40:cut`). A SIGKILL in Docker does it in 4 of 48
+  (`disk=none | run A=meili.swap_acked@30+34:cut`). A SIGKILL in Docker does it in 4 of 48
   rounds (`native/swap-twice.sh`); hydo's kill reactions never came inside the window.
 - A power cut empties the payload of an enqueued document addition: the file is renamed into
   place without an `fsync`. The task then succeeds with no document indexed, or fails its whole

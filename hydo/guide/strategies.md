@@ -882,9 +882,11 @@ is the exploration that drew most of them.
   - Redpanda (finding 3): `A=rp.txn_add@20+<ms>:kill-<node>` broke the claim in 5 of 9 runs, each
     node at 0, 3, and 8 ms, with no other fault.
   - Mender (finding 2): blind at seed 10 of 24, as `A=mender.commit_started:cut`.
-  - Meilisearch (findings 1 and 2): `A=meili.add_acked@20+40:cut` cuts 40 ms
-    after an addition's `202`. It empties the payloads of the additions not yet processed. It
-    also catches an index swap between its two commits, so the restart runs the swap again. A
+  - Meilisearch (findings 1 and 2): `A=meili.add_acked@20+2:cut` cuts 2 ms after an
+    addition's `202`, and the addition ends `succeeded` with no document indexed. At `+1000`
+    the payload file is missing, and its batch fails with `No such file or directory`.
+    `A=meili.swap_acked@30+34:cut` catches an index swap between its two commits, so the
+    restart runs the swap again. These are hvx runs with the cut on time (Milestone 422). A
     step boundary (`C=30`) loses no payload. Blind, seed 26 of the second exploration lost a
     payload, shrunk to `A=meili.add_acked:cut`.
   - Meilisearch (finding 1 again): `A=meili.swap_acked@20+14:kill-now-meilisearch`

@@ -351,7 +351,7 @@ input	hydo/onboard/examples/kvrocks/hydo/checks/final_counters	34b5eb321a3f7de48
 input	hydo/onboard/examples/kvrocks/hydo/fetch-images.sh	df0590ceae2a06fe99bf7ae84a1d64bd9770d15e4af327323a04e885231c2f3d
 input	hydo/onboard/examples/kvrocks/hydo/hydo-compose.lock.json	45a23d6c81ba2be795a096c3b118662e71625ff29437d6afa0904ab7102cc40b
 input	hydo/onboard/examples/kvrocks/hydo/regressions/README.md	12626dbf5d05271968e602d2f27283b99d4e2df749d5cc83d8e4678a5ddf7664
-input	hydo/onboard/examples/kvrocks/hydo/regressions/node-unstartable-after-full-sync-and-power-cut.schedule	277d2be891c6a30fc7402bb6332dd36f1e2d7f2daafe946765058480b87a0f26
+input	hydo/onboard/examples/kvrocks/hydo/regressions/node-unstartable-after-full-sync-and-power-cut.schedule	2678871635ea9592fab95ae9089210c26cd61c83c7a53ee39b08224869dee972
 input	hydo/onboard/examples/kvrocks/hydo/regressions/node-unstartable-after-full-sync-blind.schedule	91d84a195d080b37e5b1625300698a63614b1f95d405077de01d3cf7dc3769cb
 input	hydo/onboard/examples/kvrocks/hydo/regressions/wait-answers-0-after-a-backward-clock-step.schedule	27e5c72bd2bfed0fa67c441795eb152f60462baca4ac8f355f38ffb9dab38f87
 input	hydo/onboard/examples/kvrocks/hydo/workload/anytime_read	9cd521b92ecbaa1eebf6df9b2d9bc29f10430ea938a48b3af495976ab0c31ce6
@@ -453,8 +453,8 @@ input	hydo/onboard/examples/meilisearch/hydo/fetch-images.sh	4b9322e7bd38eae7398
 input	hydo/onboard/examples/meilisearch/hydo/hydo-compose.lock.json	3237351e4dd44e642c22e25a23f96a7baaddd632e14b449cba0b09e815b9955b
 input	hydo/onboard/examples/meilisearch/hydo/regressions/dump-empty-after-a-power-cut.schedule	d281540710f9a53822589c59255cfb88ccb20a09090a2a32139d52fd2582b150
 input	hydo/onboard/examples/meilisearch/hydo/regressions/index-deletion-runs-twice-after-a-kill.schedule	4fe9b96f513af93175a8cf24fb182ac9d5c2735614a7bbfbd9ae0df00778bfb5
-input	hydo/onboard/examples/meilisearch/hydo/regressions/payload-lost-at-a-power-cut.schedule	561696e064913cd53db959dcbc4518a37258d3e67bb51569c97226c5f7d8d071
-input	hydo/onboard/examples/meilisearch/hydo/regressions/swap-runs-twice-after-a-crash.schedule	e91d302b984d5300bc4ed67ec36c8135661a2d2680e5cdba528f4fff5a93a0ef
+input	hydo/onboard/examples/meilisearch/hydo/regressions/payload-lost-at-a-power-cut.schedule	b7a21992231cb396c0ea8e3cf8a80f7e452c3c87c22ca5deef334631819e7315
+input	hydo/onboard/examples/meilisearch/hydo/regressions/swap-runs-twice-after-a-crash.schedule	4566184727726facb833585851a4321b84af3e8da879905d65f499ade7e60a5f
 input	hydo/onboard/examples/meilisearch/hydo/regressions/swap-runs-twice-after-a-kill.schedule	d3a932119e0c6258beae50146f566a303122bb9f65b739ddd4d4c860248ec717
 input	hydo/onboard/examples/meilisearch/hydo/workload/first_init	70b3bc65bca2fdd74908b10fed005f7e16bd4682529e5e7c28a96ec7d8561e13
 input	hydo/onboard/examples/meilisearch/hydo/workload/parallel_driver_add	cb435596b74e80f78d13cbe13c15fd628e44cdd30bfadefd5469b599044309eb

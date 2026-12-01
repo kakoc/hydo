@@ -1,6 +1,10 @@
 # New (RESULTS.md, finding 2): the power goes 2 ms after the first addition acknowledged from
-# step 20 on. The payload files of the additions that were enqueued and not yet processed never
-# reached the disk: the restart fails their batch with "No such file or directory (os error 2)",
-# also a deletion of the same batch, which has no payload of its own.
+# step 20 on. The payload file of an addition that was enqueued and not yet processed never
+# reached the disk: after the restart the task 72 succeeded with receivedDocuments 14 and
+# indexedDocuments 0, and its 14 documents are not in the index. Fingerprint 5fefd990b47840a6
+# twice on hvx, with the image 224f7d48... of hydo.yaml built with --set arch=amd64
+# (Milestone 422, the cut on time). A missing file instead fails the whole batch with "No such
+# file or directory (os error 2)": A=meili.add_acked@20+1000:cut fails an update and a deletion
+# of one batch that way (RESULTS.md).
 # expect: violation      (change to ok when the bug is fixed)
 disk=cut | run A=meili.add_acked@20+2:cut

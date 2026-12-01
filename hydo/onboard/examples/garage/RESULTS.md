@@ -338,6 +338,17 @@ whole guest's power cut takes the last commits of every node at once. The schedu
 `schedules/sqlite-acked-writes-lost-at-a-power-cut.schedule`; it is not in `hydo/regressions/`,
 because the image of `hydo.yaml` would replay it too.
 
+**Since Milestone 422.** Before Milestone 422, a reaction's power cut in a composed plan came
+only after the composition's last round, so the cut of the preceding table came late. With the cut
+on time, 10 ms after the PutObject, the finding holds. On hvx, on new builds of both files
+(`explore-ob-garage-sqlite-disk.img` `8ee57266dfca1a3c`, `explore-ob-garage-disk.img`
+`0f452e75b3b6d571`), `disk=cut | run A=garage.put_acked@10+10:cut` gives:
+
+| hydo | SQLite | LMDB |
+|---|---|---|
+| the tree of Milestone 422 | `VIOLATION [list]`, and `objects.acked-outcome`: the PutObject `put.k31` was acknowledged and is gone, `2aca2208c956ddc0`, twice | OK, 27 operations acknowledged, `f323148e1ab6f02a` |
+| the same tree without the fix of the cut | OK, 93 operations judged, `8e982630d5f6f4b4` | not run |
+
 **Status.** Known: issue
 [#1571](https://git.deuxfleurs.fr/Deuxfleurs/garage/issues/1571) (open, 2026-10-09) reports the
 same cause on a single node and asks for a setting with `synchronous = FULL`. The configuration
