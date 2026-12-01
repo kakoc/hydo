@@ -136,6 +136,10 @@ each bug happen yourself.
   ([#4502](https://github.com/go-vikunja/vikunja/issues/4502)).
 - **[n8n](hydo/onboard/examples/n8n/)**: a database restart of about a second leaves workflows that n8n had
   already started running for good ([#45828](https://github.com/n8n-io/n8n/issues/45828)).
+- **[Mattermost](hydo/onboard/examples/mattermost/)**: posts written while someone changes the channel's header
+  never show as unread ([#40517](https://github.com/mattermost/mattermost/issues/40517)).
+- **[Directus](hydo/onboard/examples/directus/)**: after its cache restarts, lists miss items that Directus had
+  saved ([#28570](https://github.com/directus/directus/issues/28570)).
 - **[Lago](hydo/onboard/examples/lago/)**: one month can be billed twice ([#7164](https://github.com/getlago/lago-api/issues/7164)).
 - **[Hatchet](hydo/onboard/examples/hatchet/)**: after a crash, work that Hatchet had accepted never runs
   ([#5527](https://github.com/hatchet-dev/hatchet/issues/5527)).
