@@ -185,6 +185,9 @@ pub struct Finished {
     /// with what was running, or the violation of an `eventually` check that kept failing. None:
     /// the engine's verdict stands. The fingerprint and the transcript are the engine's.
     pub engine_verdict: Option<String>,
+    /// Milestone 420: every composed command's output as the host read it (not part of the
+    /// transcript; [`crate::outputs`]).
+    pub outputs: Vec<crate::outputs::CmdOutput>,
 }
 
 /// Why a conversation could not be carried out.
@@ -287,6 +290,7 @@ pub fn run_with(
     let mut snapshots = Vec::new();
     let mut console: Vec<(u64, String)> = Vec::new();
     let mut dark = false;
+    let mut outs = crate::outputs::Collector::default();
     loop {
         let next = match here.take() {
             Some(stop) => LinkNext::Stop {
@@ -308,6 +312,7 @@ pub fn run_with(
                     last_stop: None,
                     console,
                     engine_verdict,
+                    outputs: outs.finish(),
                 });
             }
             LinkNext::Stop { stop, lines } => (stop, lines),
@@ -350,6 +355,9 @@ pub fn run_with(
                     Some(Ok(Incoming::UnknownEvent { ev })) => Seen::UnknownEvent(ev),
                 },
             };
+            if let Seen::Reply { id, body } = &item {
+                outs.replied(*id, body);
+            }
             if let Seen::Console(t) = &item {
                 console.push((stop.n, t.trim_end_matches(['\r', '\n']).to_string()));
             }
@@ -426,6 +434,7 @@ pub fn run_with(
                         )));
                     }
                     s.note_sent(id, cmd.name());
+                    outs.sent(id, &cmd);
                     let mut text = HostLine::new(id, cmd).encode();
                     text.push('\n');
                     let at = match at {
@@ -508,6 +517,7 @@ pub fn run_with(
                             last_stop: Some(stop),
                             console,
                             engine_verdict: None,
+                            outputs: outs.finish(),
                         });
                     }
                 }
@@ -536,6 +546,7 @@ pub fn run_with(
                 last_stop: Some(stop),
                 console,
                 engine_verdict: None,
+                outputs: outs.finish(),
             });
         }
         link.cont()?;

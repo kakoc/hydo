@@ -30,6 +30,12 @@ codes) into the run directory as `logs/<service>.log`. The workload's output goe
 the `hydo: diagnosis:` line quotes the last lines of its log whole and names that file. Read the
 file with any tool; it needs no inspection session. `hydo run --no-diagnose` skips that replay.
 
+Every run, a passing one too, keeps the output of each composed command in
+`commands/<entry>-<command>.log`. The entry is the `i=` of the command's `HYDO-CMD start` line in
+`one.log`. Each file holds the last 16 KiB of the output. hydo reads the output during the run
+anyway, so these files need no replay and change no fingerprint. An exploration keeps them in
+`consoles/<run>.commands/`.
+
 A composed command's output stays in the guest. A run without a replay still shows why a
 command failed. The first time in a boot that a command ends with an exit status other than 0
 and 100, the run's console log (`one.log`) gets one `HYDO-CMD-OUT` line. The line has the
