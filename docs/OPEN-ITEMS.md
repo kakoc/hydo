@@ -2278,8 +2278,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The write routes give a guessed body and a read at `<path>/{id}`; the trial write of
       `hydo-drive init` says when the guess is wrong. ntfy's routes are regular expressions, which
       the scan does not read, so its plan needed five lines by hand.
-    - The import keeps a Compose file's placeholder `user: UID:GID`, and the run without faults
-      then stops on it (ntfy).
     - A plan with the system's own ids (`sid json`) keeps the map from a client's id to the
       system's in `$HYDO_OUTCOMES` lines `<id>~<system id> ack`. An item whose answer had no id
       is unknown, not acknowledged.
@@ -2401,9 +2399,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The logs are read at the end of each run, so a log line has no stop. Part 4 cannot say
       at which stop a service logged a line, and the stacks come at the stop of the events'
       difference, not at a log line's.
-    - Part 4 shows the first six lines of each log that the other log never has. On RabbitMQ
-      that showed the passing run's decision (the stream's writer of epoch 2 on `rabbit2`). The
-      failing run's own decision (the writer on `rabbit3`) came later in its log.
+    - Since M421 part 4 picks a log's lines that the other log never has by the objects that
+      the other run's own lines name (`--lines N`). A unit test proves the pick on RabbitMQ's
+      lines as the report of M412 quotes them. No replay of the RabbitMQ runs ran it, because
+      their run folders are gone.
     - A run whose guest reboots before the stop gives no logs and no stacks. `hydo inspect`'s
       replay cannot reboot the guest, which Mender's image does.
     - A replay to the stop costs about as long as the run up to there: 100 to 250 s each for
@@ -2486,14 +2485,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The messages check (`type: messages`) still finds the clock steps by their `fault.clock_*`
       assertion records. It could read the `HYDO-FAULT` lines and their times instead.
     - Only hvx ran the converted example. KVM and the Mac engine ran only the controller's tests.
-217. The KVM engine's test of the SPIN limit fails on an overloaded machine (M416, tentative
-    number). `engine::a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time` wants the
-    SPIN verdict within 6.5 s of host time after the host asks for the run. On this Mac, six
-    copies of the test program ran at once beside four `yes` processes and another session's
-    builds, at a load of 60 to 100 on 12 threads. The test then took 6.5 s to 7.7 s in 3 of 12
-    runs before the fix and in 6 of 30 runs after it. The fingerprints do not take the time:
-    without them the run took 5.7 s to 6.5 s, and with them 5.1 s to 6.3 s. The test measures
-    host time by design, so only its bound or its measure can change.
 219. Thread stacks and the resource account on the Mac engine (M418, tentative number;
     `docs/design/inspect-stacks.md`, `docs/design/resource-account.md`). What is left:
     - Since M419 the Mac release ships `<kernel>.System.map` and `<kernel>.btf` beside
@@ -2528,8 +2519,3 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       KVM. The KVM runners of the next release are the first such runs.
     - The KVM and Mac kernels of the fingerprint epochs 6 and before have no symbol files, so
       runs of their images have no stacks and no resource account.
-    - `CHECK=1 SYMBOLS=1 sh hv/kvm/linux/build-kernel.sh` fails: `nix-build --check` finds that
-      the output differs. The shipped `.System.map` and `.btf` are the same bytes in both builds.
-      Only `symbols-check.txt` differs, in its line with the sha256 of the debug build's
-      `bzImage`. Remove that line from the recipe, or compare only the two shipped files, so that
-      the check passes. The shipped files would keep their bytes.

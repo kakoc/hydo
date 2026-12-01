@@ -501,7 +501,9 @@ given with `--with`, or hydo runs the schedule without each fault and takes the 
 run. Each run without kept logs is replayed once to its end, and each run once more to the stop.
 `diff.json` keeps the result as `why`, and `why.txt` is the view. The design is the section "Why:
 the first difference of the system" of `docs/design/explain.md`, and the how-to is `hydo guide
-inspect` section 6 (open item 212).
+inspect` section 6 (open item 212). Since M421 a log shows up to six lines that only one run has,
+or N lines with `--lines N`. When a log has more, the first half come first. The rest are the
+lines that name what the other run's own lines name, for example a node.
 
 ## Faults
 
@@ -2197,8 +2199,11 @@ engine on the scripted vCPU (`hydo_kvm::script`), without KVM. Each engine of th
 own temporary folder. Its name holds the process id and a count. The name had the time in microseconds
 before, so two tests could share a folder and one engine could read an empty initrd. Its
 fingerprint then differed from the pinned value. Under load the fingerprint tests pass in every
-run. The test `engine::a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time` measures
-host time, and it still fails on an overloaded machine (open item 217).
+run. Since M421 the test `engine::a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time`
+counts the engine's checks of the SPIN limits in the stretch without exits, at most 10, not the
+host time of the whole run. The SPIN came at the fourth or fifth check, and without the host-time limit
+after 16 to 22. A loaded host makes fewer checks in the same host time. The SPIN line gives both
+times with two decimals.
 
 ## Documentation
 
@@ -2217,9 +2222,11 @@ seeds of the process strategy without shrinks. A step that needs a person stops 
 changed. On hvx the first clean run came 37 to 149 s after the start. The first exploration
 reached Dragonfly's findings 1 and 2, Valkey's finding 1, and Meilisearch's finding 2. On ntfy,
 never onboarded before, two edits by hand were needed, and a power cut lost the last acknowledged
-message of its SQLite cache (a candidate, not posted). The reference is the section "A client
-without code" of MANIFEST.md, the how-to `hydo guide workflow`, and the design `docs/design/auto-onboard.md`
-(open item 205).
+message of its SQLite cache (a candidate, not posted). Since M421 the import leaves out a
+Compose `user:` that a person must fill in, such as ntfy's `UID:GID` or an unset `${UID}`. A
+warning and a comment say so, and the service runs as its image's user. The reference is the section "A
+client without code" of MANIFEST.md, the how-to `hydo guide workflow`, and the design
+`docs/design/auto-onboard.md` (open item 205).
 
 **Documentation.** `docs/STYLE.md` is the writing standard. `sh ci/vale.sh` checks 70 documents
 (`sh ci/vale.sh --list`), and `cargo test -p hydo --test it docs::` checks their links and the

@@ -1533,3 +1533,9 @@ build machine, before 2026-10-13.
   epoch 7. The Mac tarball has both files of its three epoch-7 kernels. Each file is a pinned
   asset that `hydo setup` checks. An installed Linux candidate gave the four pinned reproducers'
   values on hvx with the resource account, and the stacks of a run. Nothing recorded moved
+- M421 (tentative number): four small open items. The KVM engine's SPIN test counts the engine's
+  checks of the SPIN limits, not host time, so a loaded host no longer fails it. The KVM kernels'
+  `symbols-check.txt` has no hash of the debug `bzImage`, so `CHECK=1 SYMBOLS=1` passes, and the
+  shipped files kept their bytes. `hydo explain --why --lines N` shows more of each log's own
+  lines and picks those that name the other run's objects. The Compose import leaves out a
+  `user:` placeholder such as ntfy's `UID:GID`. Nothing recorded moved
