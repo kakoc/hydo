@@ -230,3 +230,81 @@ fn a_restart_policy_is_in_force_while_the_service_starts() {
         boot_items(&crashing("", ""))
     );
 }
+
+/// The cluster of [`plan`] (the second and third nodes with `start_after: started`) as one group
+/// `nodes` without `restart: together`, and an `app` that is no member.
+fn grouped() -> Plan {
+    let mut text = String::from(
+        "name: cluster\ngroups:\n  - name: nodes\n    services: [n1, n2, n3]\nservices:\n",
+    );
+    for (i, a) in ["", "started", "started"].iter().enumerate() {
+        text.push_str(&format!(
+            "  - name: n{n}\n    cmd: node-{n}\n    ready: node-check HYDO_FAKE_PEERS=n1,n2,n3\n{k}",
+            n = i + 1,
+            k = if a.is_empty() {
+                String::new()
+            } else {
+                format!("    start_after: {a}\n")
+            }
+        ));
+    }
+    text.push_str("  - name: app\n    cmd: app-server\n    ready: app-ping\n");
+    text.push_str(
+        "workload:\n  steps: 4\n  run: client\ninvariants:\n  - id: all.done\n    final: true\n    cmd: final-check\n",
+    );
+    let m = hydo_manifest::from_embedded(&text, None)
+        .unwrap_or_else(|e| panic!("the manifest: {e}\n{text}"));
+    Plan::from_manifest(&m).unwrap()
+}
+
+/// Milestone 420: the members of a group that one fault killed, without `restart: together`.
+/// Kafka's three KRaft nodes killed together came back one by one, and the first waited for a
+/// quorum of peers that were not started yet (`ERROR n1 restart failed`). Now the first member's
+/// restart fails alone, and then the members that are down start together and the run passes. A
+/// kill of one member, whose peers run, sends the same commands as before.
+#[test]
+fn a_group_killed_together_comes_back_together_when_one_member_cannot_alone() {
+    let p = grouped();
+    let b = support::boot(&p, "cluster").unwrap();
+    let s = Schedule::parse("disk=none | run K=nodes.all@1+1").unwrap();
+    let r = support::run_schedule(&b, &s).unwrap();
+    assert!(
+        matches!(&r.run.fin.ending, Some(Ending::Verdict(v)) if v.starts_with("HYDO-ORACLE: OK")),
+        "{:?}",
+        r.run.fin.ending
+    );
+    let t = r.run.fin.transcript.to_jsonl();
+    assert!(
+        t.contains("n1 did not come back alone while n2 n3 of its group nodes are down"),
+        "{t}"
+    );
+    assert!(
+        t.contains("restarting n1 n2 n3 together before step 2"),
+        "{t}"
+    );
+    // the services' starts (the workload's spawns aside)
+    let svc = |items: &[Item]| -> Vec<String> {
+        starts(items)
+            .into_iter()
+            .filter(|s| s != "spawn workload")
+            .collect()
+    };
+    let st = svc(&r.run.items);
+    assert_eq!(
+        st,
+        [
+            "spawn n1", "probe n1", "spawn n1", "spawn n2", "spawn n3", "probe n1", "probe n2",
+            "probe n3"
+        ],
+        "{st:?}"
+    );
+    // twice the same
+    let again = support::run_schedule(&b, &s).unwrap();
+    assert_eq!(r.run.fin.transcript, again.run.fin.transcript);
+    // one member killed: it comes back alone, as before
+    let one =
+        support::run_schedule(&b, &Schedule::parse("disk=none | run K=n2@1+1").unwrap()).unwrap();
+    let t = one.run.fin.transcript.to_jsonl();
+    assert!(!t.contains("did not come back alone"), "{t}");
+    assert_eq!(svc(&one.run.items), ["spawn n2", "probe n2"]);
+}

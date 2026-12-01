@@ -240,6 +240,25 @@ A partition needs `addr:` on its services. The run's log names the services each
 (`K: nodes.primary = n2`), and the schedule keeps the selector. `hydo explore --cluster-faults`
 draws these tokens for a manifest with `groups:` and shrinks a selector towards one member.
 
+### Members that start only with their peers
+
+Some members are ready only when a quorum of their peers runs: Kafka's KRaft nodes, etcd, and
+other consensus clusters. Give such a group `restart: together`:
+
+```yaml
+groups:
+  - name: nodes
+    services: [n1, n2, n3]
+    restart: together     # members that one fault killed start again at once
+```
+
+With the key, hydo starts the processes of every member that one fault killed, and then checks
+each member's readiness. Without the key, hydo starts the members one by one, and each waits until
+the one before it is ready. When one member does not come back alone while other members of its
+group are down, hydo stops it and starts the members that are down together. The run's log says
+so (`n1 did not come back alone while n2 n3 of its group nodes are down`). The key avoids the wait
+for the first member's readiness limit.
+
 ### Remove a member from the cluster
 
 An operator removes a node that failed and adds it again later. Give the group the system's own
