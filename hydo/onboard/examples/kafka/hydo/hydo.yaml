@@ -159,4 +159,4 @@ checks:
       fan_out: every-group          # the full read (-) and the group g both receive every record
       after_ack: no-redelivery      # after an acknowledged offset commit, g does not receive the records again
 
-faults: [kill, pause, network, oneway, cut, clock, disk, powerloss]   # corrupt (G=) in a later round
+faults: [kill, term, pause, network, oneway, cut, clock, disk, corrupt, powerloss]

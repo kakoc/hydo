@@ -110,4 +110,4 @@ checks:
       acked_outcome:
         effect: recorded
 
-faults: [kill, pause, network, oneway, cut, clock, powerloss]
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

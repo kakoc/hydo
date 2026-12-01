@@ -1,7 +1,7 @@
 # Mattermost under hydo: posts and threads with PostgreSQL
 
 Mattermost (github.com/mattermost/mattermost) is a team chat server. Its users post messages into
-channels, reply in threads and react to posts. This example runs one Mattermost server and its
+channels, reply in threads, and react to posts. This example runs one Mattermost server and its
 PostgreSQL database from the official images in one guest of hvx on the bare-metal machine, and
 looks for bugs that nobody reported.
 
@@ -62,13 +62,13 @@ from production in these places:
 
 The test client `mmc` (`../client`, Go, net/http, one request per command, no retries) creates the
 users `admin` and `reader`, the team `hydo` and the channels `c0`, `c1` and `c2` during
-provisioning. Then, as the admin, in a channel that the seed picks:
+provisioning. Then, as the user `admin`, in a channel that the seed picks:
 
 - `parallel_driver_post`: a new root post `p<id>`;
 - `parallel_driver_reply`: a reply `r<id>` to a root post of the channel;
 - `parallel_driver_delete`: the deletion of a post of the channel;
 - `parallel_driver_react`: a reaction on a post of the channel;
-- `parallel_driver_header`: a change of the channel's header, as a channel admin or an
+- `parallel_driver_header`: a change of the channel's header, as a channel administrator or an
   integration makes it.
 
 An answer of 200 or 201 acknowledges a write, 400, 403 and 404 fail it, and every other answer or
@@ -88,11 +88,20 @@ a timeout leaves it unknown. Each write is in the history `mm` and in the file `
 - `eventually_serves`: the server answers its ping 180 s after the heal.
 - The error-log scan of both services.
 
-## Without faults, and the regression
+## Without faults, and the regressions
 
-`disk=none | run` passed twice with `fp=99f79a78d1d66609`: 78 acknowledged writes, 25 header
-changes. The regression `hydo/regressions/channel-count-loses-posts-after-a-pause.schedule`
-expects a violation; it failed twice with `fp=26ae95e01f20fa7c`.
+The example's final build (with `term` in `faults:`) passed `disk=none | run` twice with
+`fp=a364566039613dc5`: 78 acknowledged writes and 25 header changes. Its two regressions expect a
+violation:
+
+- `hydo/regressions/channel-count-loses-posts-after-a-pause.schedule` (finding 1) failed twice
+  with `fp=c6216972c89ce6f6`, `c0 totalmsgcount=16 posts=19`.
+- `hydo/regressions/post-uncounted-after-a-failed-counter-update.schedule` (finding 2) failed
+  with `fp=c833edef8fe77dfd`, `c2 totalmsgcount=7 posts=9` and `c1 totalmsgcount=4 posts=5`. With
+  the header changes in this workload, both findings can lose these counts; RESULTS.md's table
+  of finding 2 has the runs without them.
+
+The fingerprints of the sections below are of the builds before `term` was added to `faults:`.
 
 ## What was found
 
@@ -102,7 +111,7 @@ A new post raises the channel's counters in the database:
 `UPDATE Channels SET TotalMsgCount = TotalMsgCount + :count ...`
 (`server/channels/store/sqlstore/post_store.go:322-338`). A change of the channel through
 `PUT /api/v4/channels/{id}/patch` reads the channel (`server/channels/api4/channel.go:572`,
-possibly from the channel cache), applies the patch to a copy
+served from the channel cache when it is there), applies the patch to a copy
 (`server/channels/app/channel.go:1137-1138`), and writes every column back:
 `UPDATE Channels SET ... LastPostAt=:LastPostAt, TotalMsgCount=:TotalMsgCount, ...
 TotalMsgCountRoot=:TotalMsgCountRoot ...`
@@ -122,7 +131,7 @@ The runs:
 
 The pause of 17 s makes the queued posts and header changes run together when the server
 resumes. The busier workload needs no fault. The same full-row write is reached by every other
-caller of `UpdateChannel`, such as renames and purpose changes. A fix leaves the counters and
+caller of `UpdateChannel`, such as renames, and purpose changes. A fix leaves the counters and
 `LastPostAt` out of the row's update, since posts raise them with their own statement.
 
 Found blind in 4 of the first 20 seeds (3, 5, 16 and 20); each had a pause of `mm` or `db`.
@@ -175,8 +184,10 @@ channel count below a member's count gives.
 | 1, `--strategy process --storage-faults`, seeds 1-20 | the example | 20 | 4, finding 1 |
 | 2, the same, seeds 21-60 | without header changes | 40 | 2 finding 2, 2 restarts that hydo gave up |
 | a reaction grid, `--reactive-at mm.post_sent@20`, `kill-now` of each service | without header changes | 62 | none |
+| 3, the same with `term` in `faults:`, seeds 61-90 | without header changes | 30, 6 with a graceful stop | 1, a restart that hydo gave up |
 
-The faults were kills, pauses, network faults, one service's power loss, power cuts of the whole
+Directed graceful stops of each service (`K=mm@20+3:term`, `K=db@20+3:term`) passed. The faults
+were kills, pauses, network faults, one service's power loss, power cuts of the whole
 guest with and without a write cache, and clock steps of up to 30 days back and 300 s forward.
 
 ## What hydo lacked
@@ -197,16 +208,15 @@ guest with and without a write cache, and clock steps of up to 30 days back and 
 
 ## Time
 
-About four hours: one for the setup to a clean run, two for the explorations and the directed
-runs, one for the write-up. A run took 7 to 15 s of engine time, and the 40 seeds of the second
+About four hours: one for the setup to a clean run, two for the explorations and the directed runs, one for the write-up. A run took 7 to 15 s of engine time, and the 40 seeds of the second
 round took 14 minutes on one worker.
 
 ## Summary (moved from AGENTS.md)
 
 **Mattermost with PostgreSQL (M414, tentative number).** Mattermost Team Edition 12.1.0 and
 PostgreSQL 16.16 from the official images in one hvx guest of 3,072 MiB, in
-`hydo/onboard/examples/mattermost` (RESULTS.md). A Go client posts, replies, deletes and reacts in
-three channels while a channel admin changes the headers. A messages check with `acked_outcome`
+`hydo/onboard/examples/mattermost` (RESULTS.md). A Go client posts, replies, deletes, and reacts in
+three channels while a channel administrator changes the headers. A messages check with `acked_outcome`
 judges the writes, and SQL checks compare each channel's counters and each thread's reply count
 with the posts. Two candidates, not posted:
 
