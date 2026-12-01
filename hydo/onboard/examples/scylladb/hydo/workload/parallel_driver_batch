@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# a logged batch of 2 or 3 INSERTs of new keys, at QUORUM or ALL
+exec /bin/scy op batch

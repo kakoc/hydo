@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# documents.info of one document, logged for the timeline
+exec /bin/olc read

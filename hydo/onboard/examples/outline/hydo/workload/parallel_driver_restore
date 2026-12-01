@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# documents.restore of a deleted document
+exec /bin/olc op restore

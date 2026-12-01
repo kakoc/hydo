@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=600 after=heal poll=20
+# hydo-msg: within 600 s of the heal a search for each live document's text finds it
+exec /bin/olc check search

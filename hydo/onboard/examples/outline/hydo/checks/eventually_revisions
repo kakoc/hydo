@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=600 after=heal poll=20
+# hydo-msg: within 600 s of the heal every live document's newest revision holds its text (Outline makes a revision 5 minutes after the last edit)
+exec /bin/olc check revisions

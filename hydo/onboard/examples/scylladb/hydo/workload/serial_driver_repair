@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# the operator repairs the keyspace through one node's REST API
+exec /bin/scy repair

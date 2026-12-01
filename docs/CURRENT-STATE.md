@@ -475,6 +475,13 @@ inserts it again 9 ms later through w1, while the link between w1 and w3 is cut.
 20 ms ahead of w1's, asynchronous replication later removes the acknowledged re-insert on every
 replica; with 10 ms it stays. The details are in the example's RESULTS.md, finding 3.
 
+**The nodes' own clocks on ScyllaDB (M417, tentative number).** The ScyllaDB example's
+`skew/hydo.yaml` gives the three nodes `clock: own`. Its client gives every plain write its own
+timestamp, so the clocks change only the lightweight transactions' ballots and the tombstones'
+times.
+With n2's clock 20 ms or 1.5 s behind, or n2 and n3 100 ms apart, every check held. The section
+about the nodes' own clocks of the example's RESULTS.md has the details.
+
 ## Guest control and the product
 
 **Guest control.** Every image is an agent image. The guest agent `hydo-agent` (0.3.0) is PID 1

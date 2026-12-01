@@ -1,0 +1,153 @@
+# Outline 1.13.0 (the newest release, 2026-11-15), the team wiki, with PostgreSQL 18 and Redis 8
+# as Outline's Docker documentation runs it (docker-compose.yml of docs.getoutline.com, "Docker"),
+# with local file storage. Each service keeps its data on a file system of its own. RESULTS.md
+# has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/olc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Written by hand from the documentation's Compose file, with these changes:
+# - the https-portal service is left out: the test client speaks HTTP to Outline directly;
+# - Redis runs with its image's default configuration: the documentation's command names a
+#   /redis.conf that it mounts only in a comment;
+# - ENABLE_UPDATES=false: the guest has no network to the update check;
+# - the test client olc is in the image (../build.sh).
+format: 1
+name: outline
+description: "Outline 1.13.0 with PostgreSQL 18 and Redis 8: every document that Outline acknowledged as created, updated, deleted or restored ends as acknowledged, every acknowledged attachment reads back with its bytes, every live document's newest revision holds its text and a search finds it after the heal, and Outline serves after the heal, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.9"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+  restore: "yes"  # yes | no: parallel_driver_restore restores deleted documents (no: it does nothing, for
+                  #   explorations past RESULTS.md finding 1, an edit that a delete and a restore leave
+                  #   without a revision)
+
+env:
+  OLC_RESTORE: "{{restore}}"
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1796083200   # 2026-12-01 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+
+data:
+  size_mib: 128   # the data disk: the client's API key and the run's own files (the services' own file systems come on top)
+  dirs: [vol/postgres, vol/redis, vol/outline, olc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/olc-{{arch}}", dst: /bin/olc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 postgres
+      10.89.0.12 redis
+      10.89.0.13 outline
+
+services:
+  # image postgres:18.7 = docker.io/library/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+  #   linux/amd64: sha256:32f5fdbf4d27ebe0d4552313126a593400f40b21bff207e43617b2305838bce3
+  - name: postgres
+    image: {x86_64: images/postgres-18.7-amd64.docker.tar}
+    image_ref: "postgres:18.7"
+    env:
+      POSTGRES_USER: "user"
+      POSTGRES_PASSWORD: "pass"
+      POSTGRES_DB: "outline"
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci postgres /bin/sh -c 'pg_isready -h localhost -U user -d outline'"
+    ready_timeout: 120
+    storage: {dir: vol/postgres, size_mib: 384}   # /var/lib/postgresql: Outline's tables
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/postgres, dst: /var/lib/postgresql, copy_up: true}
+  # image redis:8.12.0 = docker.io/library/redis@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+  #   linux/amd64: sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5
+  - name: redis
+    image: {x86_64: images/redis-8.12.0-amd64.docker.tar}
+    image_ref: "redis:8.12.0"
+    cmd: [redis-server]
+    port: 6379
+    addr: 10.89.0.12
+    setup: "chown 999:999 /data/vol/redis"   # the image's user redis (999): its entrypoint leaves a /data with lost+found to root
+    ready: "timeout 5 hydo-oci redis /bin/sh -c 'redis-cli ping | grep -q PONG'"
+    ready_timeout: 120
+    storage: {dir: vol/redis, size_mib: 64}   # /data: the image's volume, Redis's snapshots
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {src: /data/vol/redis, dst: /data}
+  # image outlinewiki/outline:1.13.0 = docker.io/outlinewiki/outline@sha256:4583bb244dbb4464d8a632c75044d3b2f9fe44382b6a4b84d97995f473b823e4
+  #   linux/amd64: sha256:d3b1499bcc0de9522cda85f0d9d884bc5ee79e77a83bdb3fd012620a60810d43
+  - name: outline
+    image: {x86_64: images/outlinewiki-outline-1.13.0-amd64.docker.tar}
+    image_ref: "outlinewiki/outline:1.13.0"
+    env:
+      NODE_ENV: "production"
+      SECRET_KEY: "5f1c8b2e9a7d4c3b6e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d"
+      UTILS_SECRET: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"
+      DATABASE_URL: "postgres://user:pass@postgres:5432/outline"
+      PGSSLMODE: "disable"
+      REDIS_URL: "redis://redis:6379"
+      URL: "http://10.89.0.13:3000"
+      PORT: "3000"
+      FILE_STORAGE: "local"
+      FILE_STORAGE_LOCAL_ROOT_DIR: "/var/lib/outline/data"
+      FILE_STORAGE_UPLOAD_MAX_SIZE: "262144000"
+      FORCE_HTTPS: "false"
+      ENABLE_UPDATES: "false"
+      WEB_CONCURRENCY: "1"
+      DEFAULT_LANGUAGE: "en_US"
+    port: 3000
+    addr: 10.89.0.13
+    depends_on: [postgres, redis]
+    setup: "chown 1001:1001 /data/vol/outline"   # the image's user nodejs (1001) owns the file storage
+    ready: "timeout 5 /bin/olc ready"
+    ready_timeout: 400
+    storage: {dir: vol/outline, size_mib: 256}   # /var/lib/outline/data: the uploaded files
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {src: /data/vol/outline, dst: /var/lib/outline/data, copy_up: true}
+
+# 40 rounds of 1 s with up to 3 commands each: about 80 writes.
+workload:
+  steps: 40
+  timeout: 900    # also the read-back's limit, and the revisions' 5 minutes after the last edit
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 60
+  drain_timeout: 60
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Outline acknowledged is there at the end, unless a later write of the same document replaced
+  # it, and no write that Outline refused took effect. `olc readback` reads every document (live
+  # and in the trash) and every uploaded file, and writes each write's effect (f=1 or f=0).
+  - id: writes
+    type: messages
+    history: w
+    msg: every write that Outline acknowledged ends as Outline acknowledged it
+    final: /bin/olc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Outline refused the request
+        effect: recorded
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

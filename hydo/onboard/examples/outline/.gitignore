@@ -1,0 +1,8 @@
+hydo/images/
+bin/
+hydo-out/
+hydo/.hydo/
+hydo/hydo-out/
+hydo/*.log
+skew/.hydo/
+skew/hydo-out/

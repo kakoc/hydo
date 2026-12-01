@@ -30605,3 +30605,62 @@ release's archive lines and its 21 guest-file lines, which equal 0.9.0's guest f
 own hydo was updated to 0.10.0 with `hydo update --yes`, and `hydo doctor` passed. The Homebrew
 install check of step 8 (`brew install`, `brew test`, `brew audit`) did not run here, because the
 tap is not installed on this Mac, as at the earlier releases.
+
+## Milestone 417 (tentative number): ScyllaDB and Outline, an applied lightweight transaction lost on two replicas, an attachment lost after a power cut, and an edit without a revision
+
+Status: done on 2026-12-01, on hvx on the bare-metal machine, with hydo built from this branch
+(0.9.0 and the milestones after it). Three candidates, not posted; nothing recorded moved.
+
+Bug campaign E onboarded two projects that hydo had not onboarded: ScyllaDB 2026.4.0 became the
+example `hydo/onboard/examples/scylladb` and Outline 1.13.0 the example
+`hydo/onboard/examples/outline` (each with RESULTS.md). Both repositories are active and not
+archived.
+
+**ScyllaDB.** Three nodes from `scylladb/scylla:2026.4.0` in one guest of 4,096 MiB, each with one
+shard, 768 MiB, and `/var/lib/scylla` on a file system of its own, and a keyspace of replication
+factor 3 with tablets. `commitlog_sync` is a build parameter, `batch` by default. The client `scy`
+(Go, ScyllaDB's fork of gocql) writes at QUORUM or ALL with client timestamps, logged batches,
+and lightweight transactions on three counters whose `log` lists the ids of the applied ones. An
+operator repairs the keyspace and runs a major compaction. A messages check with `acked_outcome`
+judges every write; `final_lwt` judges each counter's order of transactions and the reads at
+SERIAL; `final_batch` judges batches without an answer; `eventually_serves` writes at ALL through
+each node.
+
+- To run at all, the image needed `guest.cpu: v3`, its start-up check of PCLMULQDQ patched out
+  (`hydo/patch-scylla.sh`), `fs.aio-max-nr` raised, and a wrapper that starts `scylla` again after
+  a crash in its first seconds (`hydo/scylla-start.sh`).
+- Finding 1, held back: seed 1 of the first exploration left c1's first applied transaction only
+  on n3 after a power cut, so the read at SERIAL and a read at QUORUM through n1 miss it and a read
+  through n2 has it (`fp=f1e24aa2cd8a58a0` twice). It needs n2's restart, n1's power loss,
+  packet loss on n2, and the cut: `disk=cut dseed=0 | run K=n2@1+8 N=n2-*@34-39:loss,72% C=40
+  W=3e71cf9e,p1,q3,r2000 L=n1@11+3` gave `fp=3461f3446ca93360` twice, and each of the four
+  faults left out passed. The clock step and the pause are not needed. `MUTATION_FRAGMENTS` on each node shows the
+  write in neither the SSTables nor the replayed commit log of n1 and n2. The cause is not found.
+- The five other failures of that exploration were the read-back's own mistake: it read only the
+  counters with a transaction in the run.
+- Held: with `clock: own` on the three nodes (`skew/hydo.yaml`), n2's clock 20 ms or 1.5 s behind,
+  or n2 and n3 100 ms apart, passed every check. `disk=none | run` on the final client gave
+  `fp=7eb5e2de50f0e060` twice.
+
+**Outline.** Outline with PostgreSQL 18.7 and Redis 8.12.0 from the official images in one guest of
+3,072 MiB, in the shape of the Compose file of Outline's Docker documentation, with local file
+storage. The client `olc` (Go) creates the workspace with `installation.create`, then creates,
+edits, deletes and restores documents and uploads attachments through the API. A messages check
+with `acked_outcome` judges every write and every upload's bytes; `eventually_revisions` and
+`eventually_search` judge the history and the search after the heal.
+
+- Finding 1, new: an edit that a delete and a restore follow within 5 minutes never gets a
+  revision, because the debounce drops the delayed event when `updatedAt` moved
+  (`server/queues/processors/DebounceProcessor.ts:40`). Without faults; `disk=none | run`,
+  `fp=59e957d08f759b6c` twice.
+- Finding 2, new: an acknowledged upload is gone after a power cut a few seconds later, because
+  local storage writes the file without an fsync (`server/storage/files/LocalStorage.ts:85-87`).
+  `disk=cut | run C=10`, `fp=f792d94a64ac13d3` twice; with the cut at step 40 every upload stayed.
+- Finding 3, held back: an edit acknowledged just before a power cut never gets a revision, because
+  the job that makes it lives only in Redis without persistence.
+
+**What hydo lacked** is in each RESULTS.md: PCLMULQDQ in hvx's v3 CPU, a reaction's power cut that
+came after the workload's last step, Redis's data directory with `lost+found`, the client's
+state across a power cut, and engines that the host's OOM killer ended on the shared machine.
+
+**What is left.** Open item 218.

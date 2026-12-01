@@ -1541,3 +1541,11 @@ build machine, before 2026-10-13.
   same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and KVM,
   where a runner rebuilt the Linux tarball byte for byte. The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.10.0
+- M417 (tentative number): bug campaign E onboarded ScyllaDB 2026.4.0 and Outline 1.13.0 on hvx.
+  The ScyllaDB example has three nodes, writes at QUORUM and ALL, logged batches, and lightweight
+  transactions. The Outline example has documents and attachments with PostgreSQL and Redis. Three
+  candidates, not posted. On Outline an edit never gets a revision when a delete and a restore
+  follow it within 5 minutes, without faults. An acknowledged upload on Outline's local storage
+  is gone after a power cut a few seconds later. On ScyllaDB, held back: an applied lightweight
+  transaction is missing on two of three replicas after a power cut, and the cause is not found.
+  Nothing recorded moved

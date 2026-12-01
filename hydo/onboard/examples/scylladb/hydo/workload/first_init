@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=400
+# wait until each node sees the three nodes, create the keyspace ks (replication factor 3), its tables and the counters
+exec /bin/scy init

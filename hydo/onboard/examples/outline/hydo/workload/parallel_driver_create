@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# documents.create of a new document, published into a collection
+exec /bin/olc op create

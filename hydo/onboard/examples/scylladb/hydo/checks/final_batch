@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: a logged batch whose answer was lost took effect for all its rows or for none
+exec /bin/scy check batch
