@@ -14,6 +14,9 @@
 #   WORK=<scratch dir> NETNS=0|1 [PROCIO=1] [JOBS=6] sh hv/hvm/explore/build-guest-cg.sh
 #     -> $OUT/Image-explore-cg or $OUT/Image-explore-netns-cg (with PROCIO=1 Image-explore-io or
 #        Image-explore-netns-io), and its .config
+# SYMBOLS=1 (Milestone 418, tentative number) also writes $NAME.System.map, $NAME.btf and
+# $NAME.symbols-check.txt beside it (kernel-symbols.sh, PAHOLE=<pahole 1.26>); the kernel's bytes
+# do not change.
 #
 # Byte-reproducible as build-guest-netns.sh: two builds in different directories compare equal.
 set -e
@@ -85,4 +88,6 @@ cp .config "$OUT/$NAME.config"
 $K KBUILD_BUILD_TIMESTAMP=2026-01-01 KBUILD_BUILD_USER=hydo KBUILD_BUILD_HOST=hydo KBUILD_BUILD_VERSION=1 \
    -j"$JOBS" Image >/dev/null
 cp arch/arm64/boot/Image "$OUT/$NAME"
+# SYMBOLS=1: the kernel's symbols and layouts beside it, for `hydo inspect stacks`
+if [ "${SYMBOLS:-0}" = 1 ]; then . "$HERE/kernel-symbols.sh"; fi
 cd "$OUT" && sha256sum "$NAME" "$NAME.config"

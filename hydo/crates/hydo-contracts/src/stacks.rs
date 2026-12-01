@@ -50,8 +50,29 @@ pub struct Inputs<'a> {
     pub max_frames: usize,
 }
 
-/// x86_64's system call numbers hydo names.
-fn syscall_name(nr: u64) -> &'static str {
+/// The system call numbers hydo names: x86_64's, or arm64's (the generic table).
+fn syscall_name(arch: Arch, nr: u64) -> &'static str {
+    if arch != Arch::X86_64 {
+        return match nr {
+            22 => "epoll_pwait",
+            56 => "openat",
+            63 => "read",
+            64 => "write",
+            72 => "pselect6",
+            73 => "ppoll",
+            98 => "futex",
+            101 => "nanosleep",
+            113 => "clock_gettime",
+            115 => "clock_nanosleep",
+            202 => "accept",
+            207 => "recvfrom",
+            242 => "accept4",
+            260 => "wait4",
+            441 => "epoll_pwait2",
+            449 => "futex_waitv",
+            _ => "",
+        };
+    }
     match nr {
         0 => "read",
         1 => "write",
@@ -109,6 +130,7 @@ fn funcs_of(prog: Option<&Program>, bias: u64, fr: &[user::UFrame]) -> Vec<(u64,
 
 /// The guest kernel of a dump, opened: its address space, symbols, layouts and `init_task`.
 pub struct Kernel<'d> {
+    pub arch: Arch,
     pub k: linux::KSpace<'d>,
     pub syms: linux::KSyms,
     pub btf: btf::Btf,
@@ -123,35 +145,55 @@ pub fn kernel<'d>(
     kernel_map: &str,
     kernel_btf: Option<&[u8]>,
 ) -> Result<Kernel<'d>, String> {
-    if d.arch != "x86_64" {
-        return Err(format!(
-            "the stacks of an {} guest are not built yet (docs/design/inspect-stacks.md)",
-            d.arch
-        ));
-    }
-    let arch = Arch::X86_64;
+    let arch = match d.arch.as_str() {
+        "x86_64" => Arch::X86_64,
+        // the Mac engine: the kernel's translation is TCR_EL1's
+        "arm64" => Arch::arm64_of_tcr(d.vcpus.first().map_or(0, |c| c.get("tcr_el1"))),
+        a => {
+            return Err(format!(
+                "the stacks of an {a:?} guest are not built (docs/design/inspect-stacks.md)"
+            ))
+        }
+    };
     let syms = linux::KSyms::parse(kernel_map);
     let sym = |n: &str| {
         syms.get(n)
             .ok_or_else(|| format!("the kernel's System.map has no {n}"))
     };
-    // the kernel image's place: with nokaslr phys_base is 0; read it to be sure
     let mut k = linux::KSpace {
         m: d,
         arch,
         phys_base: 0,
-        page_offset: 0xffff_8880_0000_0000,
+        page_offset: 0,
         pgd: 0,
     };
-    if let Some(v) = syms.get("phys_base").and_then(|a| k.u64(a)) {
-        k.phys_base = v;
+    match arch {
+        Arch::X86_64 => {
+            // the kernel image's place: with nokaslr phys_base is 0; read it to be sure
+            k.page_offset = 0xffff_8880_0000_0000;
+            if let Some(v) = syms.get("phys_base").and_then(|a| k.u64(a)) {
+                k.phys_base = v;
+            }
+            if let Some(v) = syms.get("page_offset_base").and_then(|a| k.u64(a)) {
+                k.page_offset = v;
+            }
+            k.pgd = k
+                .gpa(sym("init_top_pgt")?)
+                .ok_or("the kernel's page table is not in guest RAM")?;
+        }
+        Arch::Arm64 { va_bits } => {
+            // every task shares the kernel's tables (TTBR1_EL1, `swapper_pg_dir`); then the
+            // linear map's start in RAM (`memstart_addr`) lets RAM be read without them
+            k.pgd = d.vcpus.first().map_or(0, |c| c.get("ttbr1_el1"));
+            if k.pgd == 0 {
+                return Err("the dump has no TTBR1_EL1 of a vCPU".into());
+            }
+            if let Some(v) = syms.get("memstart_addr").and_then(|a| k.u64(a)) {
+                k.phys_base = v;
+                k.page_offset = linux::arm64_page_offset(va_bits);
+            }
+        }
     }
-    if let Some(v) = syms.get("page_offset_base").and_then(|a| k.u64(a)) {
-        k.page_offset = v;
-    }
-    k.pgd = k
-        .gpa(sym("init_top_pgt")?)
-        .ok_or("the kernel's page table is not in guest RAM")?;
     let init_task = sym("init_task")?;
     let btf_bytes = match kernel_btf {
         Some(b) => b.to_vec(),
@@ -160,7 +202,8 @@ pub fn kernel<'d>(
                 return Err(
                     "the guest kernel keeps no BTF in its image (its System.map has no \
                      __start_BTF), and no layouts file was given: keep <kernel>.btf beside the \
-                     kernel (hv/kvm/linux/kernel-symbols.nix) or name it with --kernel-btf"
+                     kernel (hv/kvm/linux/kernel-symbols.nix, or SYMBOLS=1 of the Mac kernels' \
+                     hv/hvm/explore scripts) or name it with --kernel-btf"
                         .into(),
                 );
             };
@@ -169,7 +212,7 @@ pub fn kernel<'d>(
         }
     };
     let btf = btf::Btf::parse(&btf_bytes)?;
-    let l = linux::Layout::read(&btf)?;
+    let l = linux::Layout::read(&btf, arch)?;
     let swapper = k.cstr(init_task + l.comm, 16).unwrap_or_default();
     if !swapper.starts_with("swapper") {
         return Err(format!(
@@ -186,6 +229,7 @@ pub fn kernel<'d>(
         );
     }
     Ok(Kernel {
+        arch,
         k,
         syms,
         btf,
@@ -197,8 +241,8 @@ pub fn kernel<'d>(
 /// Read the stacks of the stop in `dump`.
 pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
     let d = Dump::open(dump)?;
-    let arch = Arch::X86_64;
     let Kernel {
+        arch,
         k,
         syms,
         btf,
@@ -209,11 +253,21 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         .get("linux_banner")
         .and_then(|a| k.cstr(a, 200))
         .and_then(|b| b.split_whitespace().nth(2).map(str::to_string));
-    let orc = linux::Orc::read(&k, &syms);
-    // the task each vCPU runs: per CPU (`__per_cpu_offset[i]` + `pcpu_hot`), or in a kernel
-    // without SMP (the KVM engine's one-vCPU kernels) the one `pcpu_hot` at its own address
+    let x86 = arch == Arch::X86_64;
+    let orc = if x86 {
+        linux::Orc::read(&k, &syms)
+    } else {
+        None
+    };
+    // the task each vCPU runs: per CPU (`__per_cpu_offset[i]` + `pcpu_hot`, arm64's
+    // `__entry_task`), or in a kernel without SMP (the KVM engine's one-vCPU kernels) the one
+    // `pcpu_hot` at its own address
     let mut running: HashMap<u64, usize> = HashMap::new();
-    if let Some(cur) = syms.get("pcpu_hot").or_else(|| syms.get("current_task")) {
+    if let Some(cur) = syms
+        .get("pcpu_hot")
+        .or_else(|| syms.get("current_task"))
+        .or_else(|| syms.get("__entry_task"))
+    {
         let off = l.pcpu_current.unwrap_or(0);
         match syms.get("__per_cpu_offset") {
             Some(pco) => {
@@ -233,11 +287,11 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
     }
     let mut out = InspectStacks {
         engine: d.engine.clone(),
-        arch: "x86_64".into(),
+        arch: if x86 { "x86_64" } else { "arm64" }.into(),
         kernel,
         ..InspectStacks::default()
     };
-    if orc.is_none() {
+    if x86 && orc.is_none() {
         out.notes.push(
             "the kernel has no ORC tables: its stacks are kernel addresses found on the stack"
                 .into(),
@@ -275,10 +329,16 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         th.vcpu = vcpu.map(|v| v as u64);
         let top = t.stack + linux::THREAD_SIZE;
         let regs_at = top - l.regs.size;
-        let in_user = vcpu.is_some_and(|v| d.vcpus[v].get("cs") & 3 == 3);
+        let in_user = vcpu.is_some_and(|v| user_mode(arch, &d.vcpus[v]));
         // the kernel stack
         let kf = match (vcpu, &orc) {
             (Some(_), _) if in_user => Vec::new(),
+            // arm64: the frame records, from the vCPU or from where `cpu_switch_to` left it
+            (Some(v), _) if !x86 => {
+                let c = &d.vcpus[v];
+                linux::unwind_records(&k, &syms, c.get("pc"), c.get("x29"), "regs")
+            }
+            (None, _) if !x86 => linux::unwind_records(&k, &syms, t.ctx_pc, t.ctx_fp, "fp"),
             (Some(v), Some(o)) => {
                 let c = &d.vcpus[v];
                 o.unwind(&k, &l.regs, c.get("rip"), c.get("rsp"), c.get("rbp"), true)
@@ -308,24 +368,49 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         // the user registers: the vCPU's when the thread runs in user mode, else those the
         // kernel saved at the top of its stack
         let ureg = |n: &str| l.regs.get(&k, regs_at, n).unwrap_or(0);
-        let (pc, sp, fp) = if in_user {
-            let c = &d.vcpus[vcpu.unwrap_or(0)];
-            (c.get("rip"), c.get("rsp"), c.get("rbp"))
-        } else {
-            (ureg("ip"), ureg("sp"), ureg("bp"))
+        let (pc, sp, fp, lr) = match (in_user, x86) {
+            (true, true) => {
+                let c = &d.vcpus[vcpu.unwrap_or(0)];
+                (c.get("rip"), c.get("rsp"), c.get("rbp"), 0)
+            }
+            // in EL0 the stack pointer is SP_EL0
+            (true, false) => {
+                let c = &d.vcpus[vcpu.unwrap_or(0)];
+                (c.get("pc"), c.get("sp_el0"), c.get("x29"), c.get("x30"))
+            }
+            (false, true) => (ureg("ip"), ureg("sp"), ureg("bp"), 0),
+            (false, false) => (ureg("pc"), ureg("sp"), ureg("x29"), ureg("x30")),
         };
+        // the system call: its number and its first six arguments (arm64 keeps the first in
+        // `orig_x0`, as `x0` takes the result)
+        let mut futex_addr = 0;
         if !in_user {
-            let nr = ureg("orig_ax");
+            let (nr, args, futex) = if x86 {
+                (
+                    ureg("orig_ax"),
+                    ["di", "si", "dx", "r10", "r8", "r9"].map(ureg),
+                    202,
+                )
+            } else {
+                let no = l
+                    .regs
+                    .off
+                    .iter()
+                    .find(|x| x.0 == "syscallno")
+                    .and_then(|x| k.u32(regs_at + x.1))
+                    .map_or(u64::MAX, |v| v as i32 as i64 as u64);
+                (no, ["orig_x0", "x1", "x2", "x3", "x4", "x5"].map(ureg), 98)
+            };
             if (nr as i64) >= 0 && nr < 1024 && t.state != 0 {
-                let args = ["di", "si", "dx", "r10", "r8", "r9"].map(ureg);
                 th.syscall = Some(StackSyscall {
                     nr,
-                    name: syscall_name(nr).into(),
+                    name: syscall_name(arch, nr).into(),
                     args: args.iter().map(|&a| hex(a)).collect(),
                 });
                 // FUTEX_WAIT, FUTEX_LOCK_PI, FUTEX_WAIT_BITSET, FUTEX_WAIT_REQUEUE_PI
-                if nr == 202 && matches!(args[1] & 0x7f, 0 | 6 | 9 | 11) {
+                if nr == futex && matches!(args[1] & 0x7f, 0 | 6 | 9 | 11) {
                     th.waits_on = Some(hex(args[0]));
+                    futex_addr = args[0];
                 }
             }
         }
@@ -364,7 +449,7 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
             prog,
             bias,
             arch,
-            user::URegs { pc, sp, fp, lr: 0 },
+            user::URegs { pc, sp, fp, lr },
             inp.max_frames,
         );
         th.user = uf
@@ -376,7 +461,7 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         let waits = th
             .waits_on
             .as_ref()
-            .map(|_| ureg("di"))
+            .map(|_| futex_addr)
             .filter(|_| !go_prog);
         if let Some(a) = waits {
             lock_kind.insert((t.pid, a), "futex");
@@ -496,18 +581,29 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         // the global variable the lock is in (link addresses)
         let obj = prog.and_then(|p| p.object_range(addr.wrapping_sub(bias)));
         let mut holders = Vec::new();
+        // the functions the waiters are in: a function that a waiter runs too is no sign of a
+        // holder (threads that wait in one function on a condition variable of an array, such
+        // as Redis's background threads, all refer to the array)
+        let waiting_in: Vec<(u64, u64)> = actors
+            .iter()
+            .filter(|a| a.pid == pid && a.waits == Some(addr))
+            .flat_map(|a| a.funcs.iter().map(|(lo, hi, _)| (*lo, *hi)))
+            .collect();
+        // a waiter on another lock of the same variable (another element of an array of
+        // condition variables) is no holder of this one: its stack keeps the variable's address
+        // for its own wait
+        let in_obj = |w: u64| obj.is_some_and(|(lo, hi)| (lo..hi).contains(&w.wrapping_sub(bias)));
         for a in actors
             .iter()
             .filter(|a| a.pid == pid && a.waits != Some(addr))
+            .filter(|a| !a.waits.is_some_and(in_obj))
         {
             // a frame whose function refers to the lock's variable: it likely took the lock and
             // has not returned (the innermost such frame)
             if let (Some(p), Some((lo, hi))) = (prog, obj) {
-                if let Some((_, _, f)) = a
-                    .funcs
-                    .iter()
-                    .find(|(fl, fh, _)| p.refers(*fl, *fh, lo, hi))
-                {
+                if let Some((_, _, f)) = a.funcs.iter().find(|(fl, fh, _)| {
+                    !waiting_in.contains(&(*fl, *fh)) && p.refers(*fl, *fh, lo, hi)
+                }) {
                     holders.push(StackHolder {
                         who: a.who.clone(),
                         frame: Some(f.clone()),
@@ -553,6 +649,14 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
     }
     out.cycles = cycles(&out.locks);
     Ok(out)
+}
+
+/// Whether a vCPU runs in user mode: x86_64's `cs` at ring 3, arm64's `cpsr` at EL0.
+fn user_mode(arch: Arch, c: &mem::Vcpu) -> bool {
+    match arch {
+        Arch::X86_64 => c.get("cs") & 3 == 3,
+        Arch::Arm64 { .. } => c.get("cpsr") & 0xf == 0,
+    }
 }
 
 /// How far a wait's semaphore is from the lock's start (`sudog.elem` is the semaphore).

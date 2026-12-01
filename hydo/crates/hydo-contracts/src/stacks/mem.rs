@@ -1,6 +1,6 @@
 //! The state of a stop as an engine wrote it (`DUMP`, the file format of `hydo_hvx::dump`), and
-//! guest memory read through page tables: x86_64's four levels and arm64's four levels with 4 KiB
-//! pages.
+//! guest memory read through page tables: x86_64's four levels and arm64's three or four levels
+//! with 4 KiB pages.
 
 use serde_json::Value;
 use std::cell::RefCell;
@@ -150,14 +150,32 @@ impl Phys for Vec<u8> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arch {
     X86_64,
-    Arm64,
+    /// arm64 with 4 KiB pages and `va_bits` bits of virtual address (`64 - TCR_EL1.T1SZ`): 39
+    /// gives three levels of tables (the Mac engine's kernels), 48 four.
+    Arm64 {
+        va_bits: u32,
+    },
+}
+
+impl Arch {
+    /// The arm64 machine of a vCPU's `TCR_EL1` (its `T1SZ`, bits 16 to 21); 48 bits when the
+    /// register reads 0.
+    pub fn arm64_of_tcr(tcr: u64) -> Arch {
+        let t1sz = ((tcr >> 16) & 0x3f) as u32;
+        let va_bits = if (16..=39).contains(&t1sz) {
+            64 - t1sz
+        } else {
+            48
+        };
+        Arch::Arm64 { va_bits }
+    }
 }
 
 /// Translate a virtual address through the page tables whose top table is at `root`.
 pub fn translate(m: &dyn Phys, arch: Arch, root: u64, va: u64) -> Option<u64> {
     match arch {
         Arch::X86_64 => walk_x86(m, root, va),
-        Arch::Arm64 => walk_arm64(m, root, va),
+        Arch::Arm64 { va_bits } => walk_arm64(m, root, va, va_bits),
     }
 }
 
@@ -185,14 +203,19 @@ fn walk_x86(m: &dyn Phys, root: u64, va: u64) -> Option<u64> {
     None
 }
 
-/// arm64 with 4 KiB pages and 48-bit addresses: four levels; a descriptor's low two bits are 3
-/// for a table or a page and 1 for a block (the first and second level).
-fn walk_arm64(m: &dyn Phys, root: u64, va: u64) -> Option<u64> {
+/// arm64 with 4 KiB pages and `va_bits` bits of address: the walk starts at level 0 for 48 bits
+/// and at level 1 for 39 (the first table then indexes what is left above the lower levels). A
+/// descriptor's low two bits are 3 for a table or a page and 1 for a block (the first and second
+/// level).
+fn walk_arm64(m: &dyn Phys, root: u64, va: u64, va_bits: u32) -> Option<u64> {
     const ADDR: u64 = 0x0000_ffff_ffff_f000;
+    let va_bits = va_bits.clamp(25, 48);
+    let start = 4 - (va_bits - 12).div_ceil(9);
     let mut table = root & 0x0000_ffff_ffff_fffe & !0xfff;
-    for level in 0..4u32 {
+    for level in start..4u32 {
         let shift = 39 - 9 * level;
-        let e = rd64(m, table + ((va >> shift) & 511) * 8)?;
+        let width = if level == start { va_bits - shift } else { 9 };
+        let e = rd64(m, table + ((va >> shift) & ((1u64 << width) - 1)) * 8)?;
         match (e & 3, level) {
             (3, 3) => return Some((e & ADDR) | (va & 0xfff)),
             (3, _) => table = e & ADDR,
@@ -274,6 +297,8 @@ impl Space for Paged<'_> {
 mod tests {
     use super::*;
 
+    const A48: Arch = Arch::Arm64 { va_bits: 48 };
+
     fn put(m: &mut [u8], gpa: u64, v: u64) {
         m[gpa as usize..gpa as usize + 8].copy_from_slice(&v.to_le_bytes());
     }
@@ -322,18 +347,34 @@ mod tests {
             0x7000 | 3 | (1 << 10),
         );
         // the root's ASID bits are ignored
-        assert_eq!(
-            translate(&m, Arch::Arm64, 0x0005_0000_0000_1000, va),
-            Some(0x7560)
-        );
+        assert_eq!(translate(&m, A48, 0x0005_0000_0000_1000, va), Some(0x7560));
         // a 2 MiB block at the second level
         let vb = 0x0000_0000_4030_0010u64;
         put(&mut m, 0x1000 + ((vb >> 39) & 511) * 8, 0x5000 | 3);
         put(&mut m, 0x5000 + ((vb >> 30) & 511) * 8, 0x6000 | 3);
         put(&mut m, 0x6000 + ((vb >> 21) & 511) * 8, 0x20_0000 | 1);
-        assert_eq!(translate(&m, Arch::Arm64, 0x1000, vb), Some(0x30_0010));
+        assert_eq!(translate(&m, A48, 0x1000, vb), Some(0x30_0010));
         // an invalid descriptor
-        assert_eq!(translate(&m, Arch::Arm64, 0x1000, 0x10), None);
+        assert_eq!(translate(&m, A48, 0x1000, 0x10), None);
+    }
+
+    #[test]
+    fn arm64_three_levels_of_a_39_bit_kernel() {
+        // the Mac engine's kernels: TCR_EL1.T1SZ = 25, so 39 bits and three levels
+        let a = Arch::arm64_of_tcr(25 << 16 | 25);
+        assert_eq!(a, Arch::Arm64 { va_bits: 39 });
+        assert_eq!(Arch::arm64_of_tcr(0), A48);
+        let mut m = vec![0u8; 0x40_0000];
+        // a kernel address of the linear map and a user address
+        let va = 0xffff_ff80_0123_4560u64;
+        put(&mut m, 0x1000 + ((va >> 30) & 511) * 8, 0x2000 | 3);
+        put(&mut m, 0x2000 + ((va >> 21) & 511) * 8, 0x3000 | 3);
+        put(&mut m, 0x3000 + ((va >> 12) & 511) * 8, 0x9000 | 3);
+        assert_eq!(translate(&m, a, 0x1000, va), Some(0x9560));
+        let vu = 0x0000_0055_5555_1008u64;
+        put(&mut m, 0x5000 + ((vu >> 30) & 511) * 8, 0x6000 | 3);
+        put(&mut m, 0x6000 + ((vu >> 21) & 511) * 8, 0x20_0000 | 1);
+        assert_eq!(translate(&m, a, 0x5000, vu), Some(0x35_1008));
     }
 
     #[test]

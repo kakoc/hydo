@@ -39,6 +39,8 @@
 #![allow(clippy::needless_range_loop)]
 
 pub mod disk;
+/// The stop's state for `hydo inspect stacks` (`DUMP`, Milestone 418).
+pub mod dump;
 pub mod fdt;
 pub mod fnv;
 pub mod layout;

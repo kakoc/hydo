@@ -1,6 +1,7 @@
 //! The guest's Linux kernel as hydo reads it from guest memory: its symbols (the `System.map` kept
 //! beside the pinned kernel), its structures' layouts (its own BTF, in its image), its task list,
-//! each task's saved registers, and its kernel stack through the kernel's ORC tables (x86_64).
+//! each task's saved registers, and its kernel stack through the kernel's ORC tables (x86_64) or
+//! its frame records (arm64).
 
 use super::btf::Btf;
 use super::mem::{translate, Arch, Phys, Space, PAGE};
@@ -79,18 +80,38 @@ impl Space for KSpace<'_> {
         self.m
     }
     fn gpa(&self, va: u64) -> Option<u64> {
-        if self.arch == Arch::X86_64 {
-            // the kernel image (below 512 MiB of its mapping); the modules above it are mapped
-            // by the page tables (MODULES_VADDR = __START_KERNEL_map + KERNEL_IMAGE_SIZE)
-            if (KERNEL_MAP..KERNEL_MAP + KERNEL_IMAGE).contains(&va) {
-                return Some(va - KERNEL_MAP + self.phys_base);
+        match self.arch {
+            Arch::X86_64 => {
+                // the kernel image (below 512 MiB of its mapping); the modules above it are
+                // mapped by the page tables (MODULES_VADDR = __START_KERNEL_map +
+                // KERNEL_IMAGE_SIZE)
+                if (KERNEL_MAP..KERNEL_MAP + KERNEL_IMAGE).contains(&va) {
+                    return Some(va - KERNEL_MAP + self.phys_base);
+                }
+                if va >= self.page_offset && va - self.page_offset < (64 << 40) {
+                    return Some(va - self.page_offset);
+                }
             }
-            if va >= self.page_offset && va - self.page_offset < (64 << 40) {
-                return Some(va - self.page_offset);
+            Arch::Arm64 { va_bits } => {
+                // the linear map of all RAM, the lower half of the kernel's addresses
+                // ([PAGE_OFFSET, PAGE_END)), starts at RAM's start (`memstart_addr`, in
+                // `phys_base`); the kernel image and the rest go through the kernel's tables
+                // (TTBR1_EL1)
+                if self.page_offset != 0
+                    && va >= self.page_offset
+                    && va - self.page_offset < (1u64 << (va_bits - 1))
+                {
+                    return Some(va - self.page_offset + self.phys_base);
+                }
             }
         }
         translate(self.m, self.arch, self.pgd, va)
     }
+}
+
+/// arm64's start of the linear map for `va_bits` bits of address (`PAGE_OFFSET`).
+pub fn arm64_page_offset(va_bits: u32) -> u64 {
+    0u64.wrapping_sub(1u64 << va_bits)
 }
 
 /// The layouts hydo reads, from the kernel's BTF.
@@ -106,7 +127,11 @@ pub struct Layout {
     pub signal: u64,
     pub thread_node: u64,
     pub thread_head: u64,
+    /// x86_64: `thread.sp`; arm64: `thread.cpu_context.sp`.
     pub thread_sp: u64,
+    /// arm64: `thread.cpu_context.fp` and `.pc`, where `cpu_switch_to` left the task.
+    pub ctx_fp: u64,
+    pub ctx_pc: u64,
     pub mm_pgd: u64,
     pub mm_exe: u64,
     pub file_dentry: u64,
@@ -119,7 +144,8 @@ pub struct Layout {
     pub regs: PtRegs,
 }
 
-/// `struct pt_regs` (x86_64) by its members.
+/// `struct pt_regs` by its members: x86_64's names, or arm64's `x0` to `x30`, `sp`, `pc`,
+/// `pstate`, `orig_x0` and `syscallno`.
 #[derive(Clone, Debug, Default)]
 pub struct PtRegs {
     pub size: u64,
@@ -131,20 +157,51 @@ const PT_REGS: [&str; 21] = [
     "orig_ax", "ip", "cs", "flags", "sp", "ss",
 ];
 
+/// arm64's general registers by the names of `PtRegs`.
+pub const ARM64_X: [&str; 31] = [
+    "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14",
+    "x15", "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27",
+    "x28", "x29", "x30",
+];
+
 impl Layout {
-    pub fn read(b: &Btf) -> Result<Layout, String> {
+    pub fn read(b: &Btf, arch: Arch) -> Result<Layout, String> {
         let need = |s: &str, p: &str| {
             b.off(s, p)
                 .ok_or_else(|| format!("the kernel's BTF has no {s}.{p}"))
         };
+        let x86 = arch == Arch::X86_64;
         let mut regs = PtRegs {
-            size: b.struct_size("pt_regs").unwrap_or(168),
+            size: b
+                .struct_size("pt_regs")
+                .unwrap_or(if x86 { 168 } else { 336 }),
             off: Vec::new(),
         };
-        for (i, n) in PT_REGS.iter().enumerate() {
-            regs.off
-                .push((n, b.off("pt_regs", n).unwrap_or(i as u64 * 8)));
+        if x86 {
+            for (i, n) in PT_REGS.iter().enumerate() {
+                regs.off
+                    .push((n, b.off("pt_regs", n).unwrap_or(i as u64 * 8)));
+            }
+        } else {
+            // struct pt_regs { u64 regs[31]; u64 sp; u64 pc; u64 pstate; u64 orig_x0;
+            // s32 syscallno; ... }, the first four in an anonymous union
+            let x0 = need("pt_regs", "regs")?;
+            for (i, n) in ARM64_X.iter().enumerate() {
+                regs.off.push((n, x0 + i as u64 * 8));
+            }
+            for n in ["sp", "pc", "pstate", "orig_x0", "syscallno"] {
+                regs.off.push((n, need("pt_regs", n)?));
+            }
         }
+        let (thread_sp, ctx_fp, ctx_pc) = if x86 {
+            (need("task_struct", "thread.sp")?, 0, 0)
+        } else {
+            (
+                need("task_struct", "thread.cpu_context.sp")?,
+                need("task_struct", "thread.cpu_context.fp")?,
+                need("task_struct", "thread.cpu_context.pc")?,
+            )
+        };
         Ok(Layout {
             tasks: need("task_struct", "tasks")?,
             pid: need("task_struct", "pid")?,
@@ -157,7 +214,9 @@ impl Layout {
             signal: need("task_struct", "signal")?,
             thread_node: need("task_struct", "thread_node")?,
             thread_head: need("signal_struct", "thread_head")?,
-            thread_sp: need("task_struct", "thread.sp")?,
+            thread_sp,
+            ctx_fp,
+            ctx_pc,
             mm_pgd: need("mm_struct", "pgd")?,
             mm_exe: need("mm_struct", "exe_file")?,
             file_dentry: need("file", "f_path.dentry")?,
@@ -191,6 +250,9 @@ pub struct Task {
     pub stack: u64,
     pub mm: u64,
     pub thread_sp: u64,
+    /// arm64: where `cpu_switch_to` left the task (its frame record and its return address).
+    pub ctx_fp: u64,
+    pub ctx_pc: u64,
 }
 
 /// The task's state in words.
@@ -243,6 +305,16 @@ pub fn tasks(k: &dyn Space, l: &Layout, init_task: u64) -> Vec<Task> {
             stack: k.u64(t + l.stack)?,
             mm: k.u64(t + l.mm)?,
             thread_sp: k.u64(t + l.thread_sp)?,
+            ctx_fp: if l.ctx_fp != 0 {
+                k.u64(t + l.ctx_fp)?
+            } else {
+                0
+            },
+            ctx_pc: if l.ctx_pc != 0 {
+                k.u64(t + l.ctx_pc)?
+            } else {
+                0
+            },
         })
     };
     let mut p = init_task;
@@ -453,6 +525,43 @@ impl Orc {
     }
 }
 
+// ---------------------------------------------------------------------- frame records (arm64)
+
+/// An arm64 kernel stack by its frame records (`CONFIG_FRAME_POINTER`, which arm64 always has):
+/// from `pc`, each record at `fp` holds the caller's record and the return address. The walk
+/// ends at the record of zeros that the entry from user mode leaves in `pt_regs`, at a record
+/// outside kernel addresses, or at a record that goes down its own stack. An interrupt's
+/// `pt_regs` keeps a record too, so the walk goes on from the interrupt's stack into the
+/// interrupted function. `first` says how `pc` was found (`regs` for a vCPU's).
+pub fn unwind_records(
+    k: &dyn Space,
+    syms: &KSyms,
+    pc: u64,
+    fp: u64,
+    first: &'static str,
+) -> Vec<KFrame> {
+    let mut out = vec![KFrame { pc, how: first }];
+    let mut fp = fp;
+    while out.len() < 64 {
+        if fp == 0 || fp & 7 != 0 || fp >> 63 == 0 {
+            break;
+        }
+        let (Some(nfp), Some(lr)) = (k.u64(fp), k.u64(fp + 8)) else {
+            break;
+        };
+        if lr == 0 || !syms.is_text(lr) {
+            break;
+        }
+        out.push(KFrame { pc: lr, how: "fp" });
+        // a caller's record is above its callee's on the same stack (THREAD_SIZE apart)
+        if nfp != 0 && nfp <= fp && fp - nfp < THREAD_SIZE {
+            break;
+        }
+        fp = nfp;
+    }
+    out
+}
+
 /// Kernel text addresses found on a stack, innermost first (no unwind tables).
 pub fn scan(k: &dyn Space, syms: &KSyms, sp: u64, top: u64) -> Vec<KFrame> {
     let mut out = Vec::new();
@@ -498,6 +607,53 @@ mod tests {
         assert_eq!(state_name(0x402), "idle");
         assert_eq!(state_name(4), "stopped");
         assert_eq!(state_name(0x8001), "frozen");
+    }
+
+    #[test]
+    fn arm64_frame_records_to_the_entry_from_user_mode() {
+        struct S(Vec<u8>);
+        impl Phys for S {
+            fn read(&self, gpa: u64, b: &mut [u8]) -> bool {
+                self.0.read(gpa, b)
+            }
+        }
+        // a kernel stack at 0xffff_ff80_0000_0000 + [0, 0x4000), read as RAM from 0
+        struct K<'a>(&'a S);
+        impl Space for K<'_> {
+            fn phys(&self) -> &dyn Phys {
+                self.0
+            }
+            fn gpa(&self, va: u64) -> Option<u64> {
+                va.checked_sub(0xffff_ff80_0000_0000)
+            }
+        }
+        let base = 0xffff_ff80_0000_0000u64;
+        let mut m = vec![0u8; 0x4000];
+        let mut put = |a: u64, v: u64| {
+            let o = (a - base) as usize;
+            m[o..o + 8].copy_from_slice(&v.to_le_bytes())
+        };
+        // __switch_to's record at +0x3d00 -> schedule's at +0x3d40 -> the record of zeros in
+        // pt_regs at +0x3f00
+        put(base + 0x3d00, base + 0x3d40);
+        put(base + 0x3d08, 0xffff_ffc0_8001_2000);
+        put(base + 0x3d40, base + 0x3f00);
+        put(base + 0x3d48, 0xffff_ffc0_8002_0000);
+        let syms = KSyms::parse(
+            "ffffffc080000000 T _stext\nffffffc080011f00 T __switch_to\nffffffc080012000 T schedule\nffffffc080020000 T el0_svc\nffffffc080800000 T _etext\n",
+        );
+        let s = S(m);
+        let fr = unwind_records(&K(&s), &syms, 0xffff_ffc0_8001_1f40, base + 0x3d00, "fp");
+        assert_eq!(
+            fr.iter().map(|f| f.pc).collect::<Vec<_>>(),
+            vec![
+                0xffff_ffc0_8001_1f40,
+                0xffff_ffc0_8001_2000,
+                0xffff_ffc0_8002_0000
+            ]
+        );
+        assert_eq!(syms.name(fr[2].pc).as_deref(), Some("el0_svc+0x0"));
+        assert_eq!(arm64_page_offset(39), 0xffff_ff80_0000_0000);
     }
 
     #[test]

@@ -14,7 +14,7 @@
 //!   kernel), from the module's own BTF, which the kernel keeps in memory (`btf_modules`).
 
 use super::btf::Btf;
-use super::mem::{Arch, Dump, Paged, Space};
+use super::mem::{Dump, Paged, Space};
 use super::{kernel, linux, service_of, Kernel};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -226,7 +226,7 @@ fn procs(d: &Dump, kn: &Kernel, cpus: &[u64], notes: &mut Vec<String>) -> Vec<Pr
         if let Some(pgd) = k.u64(mm + l.mm_pgd).and_then(|v| k.gpa(v)) {
             let space = Paged {
                 m: d,
-                arch: Arch::X86_64,
+                arch: kn.arch,
                 root: pgd,
             };
             p.service_env = service_of(k, b, &space, mm);

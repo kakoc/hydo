@@ -1630,6 +1630,35 @@ impl Vmm {
         }
     }
 
+    /// `DUMP <path>` (docs/design/inspect-stacks.md): the vCPU's registers and the guest RAM, in
+    /// the format of `crate::dump`; the file's length. It only reads, as the fingerprint does.
+    pub fn dump(&self, path: &str) -> Result<u64, String> {
+        let s = self.vtake();
+        let sr_of = |r: u16| {
+            SR.iter()
+                .position(|&x| x == r)
+                .filter(|&i| s.ok[i] != 0)
+                .map_or(0, |i| s.sr[i])
+        };
+        let r = crate::dump::Regs {
+            x: s.x,
+            pc: s.pc,
+            cpsr: s.cpsr,
+            sp_el0: sr_of(sr::SP_EL0),
+            sp_el1: sr_of(sr::SP_EL1),
+            ttbr0_el1: sr_of(sr::TTBR0_EL1),
+            ttbr1_el1: sr_of(sr::TTBR1_EL1),
+            tcr_el1: sr_of(sr::TCR_EL1),
+            tpidr_el1: sr_of(sr::TPIDR_EL1),
+            elr_el1: sr_of(sr::ELR_EL1),
+            spsr_el1: sr_of(sr::SPSR_EL1),
+            esr_el1: sr_of(sr::ESR_EL1),
+            far_el1: sr_of(sr::FAR_EL1),
+        };
+        let cpus = [crate::dump::vcpu_json(&r, self.m.exits)];
+        crate::dump::write(self.ram.bytes(), RAM_BASE, &cpus, path)
+    }
+
     // ---------------- fingerprints ----------------
     /// hvm.c's `fingerprint()`: (console, regs, mach, ram, all).
     pub fn parts(&self) -> [u64; 5] {

@@ -198,8 +198,8 @@ dropped yet.
 
 Use this when a service stopped and its log just stops: no error, no exit. hydo reads every
 guest thread's stack at the stop from the guest's memory and its registers. It does not run
-anything in the guest and does not change the run. It works on hvx and on KVM; the Mac engine
-refuses it.
+anything in the guest and does not change the run. It works on hvx, on KVM, and on the Mac
+engine.
 
 ```sh
 hydo inspect start <run dir> --at end
@@ -237,7 +237,11 @@ The KVM engine's guest kernels keep no type information of their own. So on KVM 
 needs the kernel's structure layouts: the file `<kernel>.btf` beside the guest kernel, or the file
 that `--kernel-btf FILE` names. In a checkout, `SYMBOLS=1 PROCIO=1 sh hv/kvm/linux/build-kernel.sh`
 makes both files of `bzImage-kvm-io` with Nix. Add `SMP=1` for `--vcpus 2` and more, and
-`CONTAINERS=1` for `guest.kernel: containers`. No release ships them yet. A file of another
+`CONTAINERS=1` for `guest.kernel: containers`. The Mac engine's guest kernels need the same two
+files. On an x86_64 Linux machine, `SYMBOLS=1 PROCIO=1 NETNS=0 sh hv/hvm/explore/build-guest-cg.sh`
+makes them for `Image-explore-io`; `NETNS=1` gives `Image-explore-netns-io`, and
+`build-guest-containers.sh` with `SYMBOLS=1 PROCIO=1` gives `Image-explore-containers-io`. Put
+them in `hv/hvm/explore/out/` beside the kernel. No release ships them yet. A file of another
 kernel is refused with a message that says so.
 
 To check that reading changes nothing, replay the run with a read at one stop in every 25 and

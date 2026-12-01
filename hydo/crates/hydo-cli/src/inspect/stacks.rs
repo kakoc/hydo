@@ -92,11 +92,13 @@ pub fn kernel_btf(kernel: &Path, given: Option<&str>) -> Result<Option<Vec<u8>>,
     Ok(std::fs::read(PathBuf::from(k)).ok())
 }
 
-/// The image's root tree on the host: `<name>-root` beside `<name>-disk.img` (hydo build keeps
-/// it).
+/// The image's root tree on the host: `<name>-root` beside `<name>-disk.img` or, on the Mac
+/// engine, beside `<name>.cpio.gz` (hydo build keeps it).
 pub fn root_of(image: &Path) -> Option<PathBuf> {
     let name = image.file_name()?.to_string_lossy().into_owned();
-    let stem = name.strip_suffix("-disk.img")?;
+    let stem = name
+        .strip_suffix("-disk.img")
+        .or_else(|| name.strip_suffix(".cpio.gz"))?;
     let r = image.with_file_name(format!("{stem}-root"));
     r.is_dir().then_some(r)
 }
@@ -223,6 +225,12 @@ mod tests {
             root_of(Path::new("/a/.hydo/explore-x-disk.img")),
             None,
             "no tree beside it"
+        );
+        // the Mac engine's image is the initramfs; its tree is beside it too
+        std::fs::create_dir_all(d.join("explore-y-arm64-root")).unwrap();
+        assert_eq!(
+            root_of(&d.join("explore-y-arm64.cpio.gz")),
+            Some(d.join("explore-y-arm64-root"))
         );
         let _ = std::fs::remove_dir_all(&d);
     }
