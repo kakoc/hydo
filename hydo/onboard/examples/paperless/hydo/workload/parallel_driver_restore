@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a document of the trash restored
+exec /bin/plc op restore

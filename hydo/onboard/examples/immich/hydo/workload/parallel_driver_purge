@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a photo deleted for good (force: true)
+exec /bin/imc op purge

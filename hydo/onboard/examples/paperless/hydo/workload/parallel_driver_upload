@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=150
+# a new text document: POST /api/documents/post_document/, sent again while the answer is not certain, then a wait for its consumption
+exec /bin/plc op upload

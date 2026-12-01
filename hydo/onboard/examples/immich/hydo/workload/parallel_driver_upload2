@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=140
+# a second command of uploads, so that half the writes are uploads
+exec /bin/imc op upload

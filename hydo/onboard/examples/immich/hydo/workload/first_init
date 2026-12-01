@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=700
+# the first admin (admin-sign-up), an API key and the album
+exec /bin/imc init

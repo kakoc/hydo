@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=700
+# two tags (the admin comes from PAPERLESS_ADMIN_USER)
+exec /bin/plc init
