@@ -2561,3 +2561,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       does not read the instruction at the faulting address.
     - Item 218 keeps ScyllaDB's finding 1, its segmentation faults at start, and the memory of the
       shared host. Its reaction cut and the SIGILL wording are closed by M422.
+224. SIGPIPE on macOS (M420, found by the full CI tier of the 0.11.0 release). macOS sends the
+    SIGPIPE of a write to a pipe whose reader has ended to the process, not to the thread that
+    wrote. So the thread mask of `quiet_sigpipe` (`hydo/crates/hydo-engine/src/link.rs`) stops
+    the signal on Linux only. On a Mac, a write to an engine program that has ended can still end
+    `hydo` with exit status 141, as before M420; no Mac run showed it yet. The test
+    `link::tests::a_send_to_an_ended_engine_fails_without_sigpipe` sets the signal's default
+    action. On GitHub's macOS runner another thread of the test program took the signal, and the
+    program ended. Since 0.11.0 the test runs on Linux only. A fix for the Mac is
+    `fcntl(F_SETNOSIGPIPE)` on the engine program's stdin.
