@@ -1973,9 +1973,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 194. Every guest thread's stack (M383 and M398, tentative numbers;
     `docs/design/inspect-stacks.md`). What is left:
     - hvx, KVM (M398) and the Mac engine (M418) write the dump. What the Mac left is item 219.
-    - No release carries a symbol file or a layouts file of its guest kernels yet. For the proofs
-      they were put beside the kernel by hand. The KVM files are made for the four kernels of the
-      fingerprint epoch 7 only. For `bzImage-kvm-containers-io` one line of the debug build's map
+    - Since M419 the releases ship the symbol files and the layouts files beside the kernels (open
+      item 220). The KVM and Mac files exist for the kernels of the fingerprint epoch 7 only. For `bzImage-kvm-containers-io` one line of the debug build's map
       differs from the pinned build's. Which symbol was not traced; the kept map is the pinned
       build's own.
     - On KVM no thread of the services ran on a vCPU at the readings, so the running task of a
@@ -2388,8 +2387,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       branch. The four KVM kernels' layouts (`<kernel>.btf`) hold every member the reading
       needs, with and without SMP, and their maps have `super_blocks`.
     - The Mac engine writes the dump since M418; what it left is item 219.
-    - No release carries the guest kernels' `System.map` or KVM's `.btf` yet (open item 194), so
-      an installed hydo reads no account. The proofs put the map beside the kernel by hand.
+    - Since M419 the releases ship the kernels' symbol files (open item 220). An installed hydo
+      reads the account on hvx and on the KVM and Mac images of the fingerprint epoch 7.
     - Prometheus's first clean run never filled its file system: the server's preallocation of
       512 MB was refused whole on 488 MiB, and the file system stayed at 2 MiB used. The run's
       warning links the 8 lines of `no space left on device` with the 451 MiB free instead.
@@ -2497,12 +2496,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     host time by design, so only its bound or its measure can change.
 219. Thread stacks and the resource account on the Mac engine (M418, tentative number;
     `docs/design/inspect-stacks.md`, `docs/design/resource-account.md`). What is left:
-    - No release ships the files the reading needs beside the Mac kernels:
-      `Image-explore-io`, `Image-explore-netns-io` and `Image-explore-containers-io` each need
-      `<kernel>.System.map` and `<kernel>.btf` in `hv/hvm/explore/out/`. They were made on the
-      bare-metal machine with `SYMBOLS=1` of the kernels' scripts and put there by hand. Once a
-      release ships them, every Mac run of an epoch-7 image takes the resource account by
-      default, as hvx runs do with the map.
+    - Since M419 the Mac release ships `<kernel>.System.map` and `<kernel>.btf` beside
+      `Image-explore-io`, `Image-explore-netns-io` and `Image-explore-containers-io` in
+      `hv/hvm/explore/out/` (open item 220). Every Mac run of an epoch-7 image of an installed
+      hydo now takes the resource account by default.
     - The kernels of older epochs (`Image-explore`, `Image-explore-cg`, the `-netns` and
       `-containers` kernels without `-io`) have no such files.
     - The debug build's symbols differ from the pinned build's in a block of `.init.data`:
@@ -2510,10 +2507,29 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `Image-explore-containers-io`. The kept map is the pinned build's own, and the layouts do
       not depend on it. No run read `Image-explore-containers-io` with its files; only its
       layouts were read.
-    - The files were built once; a second build to compare their bytes was not made.
+    - Since M419 a second build of the three kernels gave the same Images, maps, and `.btf`
+      files (docs/BUILD-PINS.md, "The guest kernels' symbol files in the releases").
     - A dump writes the guest's whole RAM, and on the Mac one dump took about a second. So
       `--check-run --every 10` of a run of 3,858 stops took about two minutes.
     - A frame of a shared library (Redis's glibc) is not named, as on hvx. A leaf function's
       caller is taken from x30, and a call within the same function can fool that rule. Without
       the library's symbols, an x30 within 256 bytes before the program counter counts as the
       function's own call.
+220. The guest kernels' symbol files in the releases (M419, tentative number; docs/BUILD-PINS.md
+    "The guest kernels' symbol files in the releases"). What is left:
+    - The Linux release builds from `~/hydo-rel040-assets` on the bare-metal machine with
+      `HYDO_ASSETS_FROM`. That folder does not hold the 9 new Linux files yet, because 0.10.0
+      builds from it and its `assets.sha256` does not name them. Before the first release with
+      M419, copy the 9 files from `~/hydo-m419-symbols/linux/` into its `guest/`. Without them
+      the release build stops at the check of the assets.
+    - The Mac release needs `HYDO_KERNEL_SYMBOLS` once, to copy the 6 Mac files into
+      `hydo/dist/mac/assets/`. They are in `~/hydo-m419-symbols/mac/` on the bare-metal machine.
+    - No KVM run of an installed release with the files was made. The bare-metal machine runs no
+      KVM. The KVM runners of the next release are the first such runs.
+    - The KVM and Mac kernels of the fingerprint epochs 6 and before have no symbol files, so
+      runs of their images have no stacks and no resource account.
+    - `CHECK=1 SYMBOLS=1 sh hv/kvm/linux/build-kernel.sh` fails: `nix-build --check` finds that
+      the output differs. The shipped `.System.map` and `.btf` are the same bytes in both builds.
+      Only `symbols-check.txt` differs, in its line with the sha256 of the debug build's
+      `bzImage`. Remove that line from the recipe, or compare only the two shipped files, so that
+      the check passes. The shipped files would keep their bytes.

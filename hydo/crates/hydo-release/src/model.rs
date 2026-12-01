@@ -294,7 +294,21 @@ pub fn asset_release_path(p: Platform, asset: &str) -> Option<String> {
             if let Some(f) = a.strip_prefix("tc/").or_else(|| a.strip_prefix("netns/")) {
                 return Some(format!("guest/tc/{f}"));
             }
-            match a {
+            // the symbols and layouts of the kernels of the fingerprint epoch 7 lie beside them,
+            // where `hydo inspect stacks` and the resource account look (Milestone 419)
+            let kernel = a
+                .strip_suffix(".System.map")
+                .or_else(|| a.strip_suffix(".btf"))
+                .filter(|k| {
+                    matches!(
+                        *k,
+                        "Image-explore-io"
+                            | "Image-explore-netns-io"
+                            | "Image-explore-containers-io"
+                    )
+                })
+                .unwrap_or(a);
+            match kernel {
                 "Image-explore"
                 | "Image-explore-netns"
                 | "Image-explore-cg"

@@ -313,6 +313,7 @@
       "license": "GPL-2.0-only WITH Linux-syscall-note",
       "files": [
         "guest/bzImage",
+        "guest/bzImage.System.map",
         "guest/modules/**",
         "guest/initramfs-kafka.cpio.gz"
       ],
@@ -348,7 +349,7 @@
           ]
         }
       ],
-      "note": "guest/bzImage and the modules under guest/modules/ (and the modules inside guest/initramfs-kafka.cpio.gz) are nixpkgs's linux_6_6 output byte for byte (checked against cache.nixos.org in Milestone 158). nixpkgs applies its patches pkgs/os-specific/linux/kernel/{bridge-stp-helper,request-key-helper,randstruct-provide-seed-5.19}.patch and generates the configuration (upstream/linux-6.6.35-nixpkgs.config, the exact .config) from pkgs/os-specific/linux/kernel/common-config.nix. The initramfs (assembled by hv/hvx/images/build-linux.sh section 2l.6) holds this kernel's modules, busybox 1.37.0 and hydo's init script."
+      "note": "guest/bzImage and the modules under guest/modules/ (and the modules inside guest/initramfs-kafka.cpio.gz) are nixpkgs's linux_6_6 output byte for byte (checked against cache.nixos.org in Milestone 158). nixpkgs applies its patches pkgs/os-specific/linux/kernel/{bridge-stp-helper,request-key-helper,randstruct-provide-seed-5.19}.patch and generates the configuration (upstream/linux-6.6.35-nixpkgs.config, the exact .config) from pkgs/os-specific/linux/kernel/common-config.nix. The initramfs (assembled by hv/hvx/images/build-linux.sh section 2l.6) holds this kernel's modules, busybox 1.37.0 and hydo's init script. guest/bzImage.System.map (Milestone 419) is the System.map of the same nixpkgs output, the kernel's symbols that `hydo inspect stacks` and the resource account read beside the kernel (docs/BUILD-PINS.md \"The guest kernels' symbol files in the releases\")."
     },
     {
       "id": "linux-kvm",
@@ -365,7 +366,15 @@
         "guest/bzImage-kvm-io",
         "guest/bzImage-kvm-smp-io",
         "guest/bzImage-kvm-containers-io",
-        "guest/bzImage-kvm-smp-containers-io"
+        "guest/bzImage-kvm-smp-containers-io",
+        "guest/bzImage-kvm-io.System.map",
+        "guest/bzImage-kvm-io.btf",
+        "guest/bzImage-kvm-smp-io.System.map",
+        "guest/bzImage-kvm-smp-io.btf",
+        "guest/bzImage-kvm-containers-io.System.map",
+        "guest/bzImage-kvm-containers-io.btf",
+        "guest/bzImage-kvm-smp-containers-io.System.map",
+        "guest/bzImage-kvm-smp-containers-io.btf"
       ],
       "texts": [
         "hydo/dist/licenses/linux-6.6.35/COPYING",
@@ -394,9 +403,10 @@
         "hv/kvm/linux/hydo-kvm-containers.config",
         "hv/kvm/linux/kernel-containers.nix",
         "hv/kvm/linux/hydo-kvm-procio.config",
-        "hv/kvm/linux/kernel-procio.nix"
+        "hv/kvm/linux/kernel-procio.nix",
+        "hv/kvm/linux/kernel-symbols.nix"
       ],
-      "note": "guest/bzImage-kvm is the guest kernel of the KVM engine (bin/hydo-kvm, docs/design/kvm-engine.md): kernel.org's Linux 6.6.35 (upstream/linux-6.6.35.tar.xz) with hydo's patch hv/kvm/linux/hydo-kvm-guest.patch (all its time from the engine's exit clock, never the TSC), configured with allnoconfig plus hv/kvm/linux/hydo-kvm.config, and built by hv/kvm/linux/kernel.nix (run by build-kernel.sh) with the pinned nixpkgs tree (upstream/nixpkgs-89c49874fb15.tar.gz: its gcc 13.2.0, binutils, bc, bison, flex, perl, python3 and elfutils) in Nix's sandbox; `nix-build --check` rebuilds it to the same bytes (docs/BUILD-PINS.md \"The KVM engine's guest kernel\"). Every driver it needs is built in; it loads no modules. guest/bzImage-kvm-smp (since 0.3.2) is the same kernel for several vCPUs (`--vcpus N`, docs/design/kvm-vcpus.md): hv/kvm/linux/kernel-smp.nix (run by `SMP=1 sh build-kernel.sh`) adds hv/kvm/linux/hydo-kvm-smp.patch after hydo-kvm-guest.patch and hv/kvm/linux/hydo-kvm-smp.config on top of hydo-kvm.config, from the same upstream tarball and nixpkgs tree, in Nix's sandbox (docs/BUILD-PINS.md \"The build for several virtual CPUs\"). guest/bzImage-kvm-cg and guest/bzImage-kvm-smp-cg (Milestone 234) boot the images built at the fingerprint epoch 3 and later: hv/kvm/linux/kernel-cg.nix (run by `CGROUPS=1 sh build-kernel.sh`, with `SMP=1` for the second) adds hv/kvm/linux/hydo-kvm-cgroups.config to the lists of the first two, from the same upstream tarball and nixpkgs tree, in Nix's sandbox. guest/bzImage-kvm-containers and guest/bzImage-kvm-smp-containers (Milestone 256) boot the images whose manifest says `guest.kernel: containers`: hv/kvm/linux/kernel-containers.nix (run by `CONTAINERS=1 sh build-kernel.sh`, with `SMP=1` for the second) takes the lists of the kernels with cgroups without the options that hv/kvm/linux/hydo-kvm-containers.config names, then that file, from the same upstream tarball and nixpkgs tree, in Nix's sandbox. guest/bzImage-kvm-io, guest/bzImage-kvm-smp-io, guest/bzImage-kvm-containers-io and guest/bzImage-kvm-smp-containers-io (Milestone 376) boot the images built at the fingerprint epoch 7 and later: hv/kvm/linux/kernel-procio.nix (run by `PROCIO=1 sh build-kernel.sh`, with `SMP=1` and `CONTAINERS=1` for the others) appends hv/kvm/linux/hydo-kvm-procio.config to the lists of the kernels with cgroups and of the variant `containers`, from the same upstream tarball and nixpkgs tree, in Nix's sandbox."
+      "note": "guest/bzImage-kvm is the guest kernel of the KVM engine (bin/hydo-kvm, docs/design/kvm-engine.md): kernel.org's Linux 6.6.35 (upstream/linux-6.6.35.tar.xz) with hydo's patch hv/kvm/linux/hydo-kvm-guest.patch (all its time from the engine's exit clock, never the TSC), configured with allnoconfig plus hv/kvm/linux/hydo-kvm.config, and built by hv/kvm/linux/kernel.nix (run by build-kernel.sh) with the pinned nixpkgs tree (upstream/nixpkgs-89c49874fb15.tar.gz: its gcc 13.2.0, binutils, bc, bison, flex, perl, python3 and elfutils) in Nix's sandbox; `nix-build --check` rebuilds it to the same bytes (docs/BUILD-PINS.md \"The KVM engine's guest kernel\"). Every driver it needs is built in; it loads no modules. guest/bzImage-kvm-smp (since 0.3.2) is the same kernel for several vCPUs (`--vcpus N`, docs/design/kvm-vcpus.md): hv/kvm/linux/kernel-smp.nix (run by `SMP=1 sh build-kernel.sh`) adds hv/kvm/linux/hydo-kvm-smp.patch after hydo-kvm-guest.patch and hv/kvm/linux/hydo-kvm-smp.config on top of hydo-kvm.config, from the same upstream tarball and nixpkgs tree, in Nix's sandbox (docs/BUILD-PINS.md \"The build for several virtual CPUs\"). guest/bzImage-kvm-cg and guest/bzImage-kvm-smp-cg (Milestone 234) boot the images built at the fingerprint epoch 3 and later: hv/kvm/linux/kernel-cg.nix (run by `CGROUPS=1 sh build-kernel.sh`, with `SMP=1` for the second) adds hv/kvm/linux/hydo-kvm-cgroups.config to the lists of the first two, from the same upstream tarball and nixpkgs tree, in Nix's sandbox. guest/bzImage-kvm-containers and guest/bzImage-kvm-smp-containers (Milestone 256) boot the images whose manifest says `guest.kernel: containers`: hv/kvm/linux/kernel-containers.nix (run by `CONTAINERS=1 sh build-kernel.sh`, with `SMP=1` for the second) takes the lists of the kernels with cgroups without the options that hv/kvm/linux/hydo-kvm-containers.config names, then that file, from the same upstream tarball and nixpkgs tree, in Nix's sandbox. guest/bzImage-kvm-io, guest/bzImage-kvm-smp-io, guest/bzImage-kvm-containers-io and guest/bzImage-kvm-smp-containers-io (Milestone 376) boot the images built at the fingerprint epoch 7 and later: hv/kvm/linux/kernel-procio.nix (run by `PROCIO=1 sh build-kernel.sh`, with `SMP=1` and `CONTAINERS=1` for the others) appends hv/kvm/linux/hydo-kvm-procio.config to the lists of the kernels with cgroups and of the variant `containers`, from the same upstream tarball and nixpkgs tree, in Nix's sandbox. Beside each of these four lie <kernel>.System.map and <kernel>.btf (Milestone 419), the kernel's symbols and its structure layouts that `hydo inspect stacks` and the resource account read: hv/kvm/linux/kernel-symbols.nix (run by `SYMBOLS=1 sh build-kernel.sh` with the kernel's variables) takes the map from the pinned build's own vmlinux, and makes the layouts with the pinned nixpkgs's pahole 1.26 from a second build of the same list with debugging information, in Nix's sandbox (docs/BUILD-PINS.md \"The KVM kernels' symbols and layouts\")."
     },
     {
       "id": "busybox-1.37.0",

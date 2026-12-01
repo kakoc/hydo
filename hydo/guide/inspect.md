@@ -229,20 +229,26 @@ hydo names the frames from the programs in the image's root tree, which `hydo bu
 the image. For a copy elsewhere, give `--program /guest/path=./host/file`. A Go program needs its
 DWARF for the goroutines (do not build it with `-ldflags=-w`); a Rust program needs line tables
 for file and line (`debug = "line-tables-only"`). The guest kernel's symbols are the file
-`<kernel>.System.map` beside the guest kernel; `--kernel-map FILE` names another. No release
-ships that file yet. With a release's guest kernel, give `--kernel-map` the `System.map` of the
-same kernel build; without it, `hydo inspect stacks` stops and names the file it looked for.
+`<kernel>.System.map` beside the guest kernel; `--kernel-map FILE` names another. The release
+ships that file beside its guest kernels. Without it, `hydo inspect stacks` stops and names the
+file it looked for.
 
 The KVM engine's guest kernels keep no type information of their own. So on KVM the reading also
 needs the kernel's structure layouts: the file `<kernel>.btf` beside the guest kernel, or the file
-that `--kernel-btf FILE` names. In a checkout, `SYMBOLS=1 PROCIO=1 sh hv/kvm/linux/build-kernel.sh`
-makes both files of `bzImage-kvm-io` with Nix. Add `SMP=1` for `--vcpus 2` and more, and
-`CONTAINERS=1` for `guest.kernel: containers`. The Mac engine's guest kernels need the same two
-files. On an x86_64 Linux machine, `SYMBOLS=1 PROCIO=1 NETNS=0 sh hv/hvm/explore/build-guest-cg.sh`
-makes them for `Image-explore-io`; `NETNS=1` gives `Image-explore-netns-io`, and
+that `--kernel-btf FILE` names. The Mac engine's guest kernels need the same two files. The
+release ships both files beside the kernels of the images that hydo 0.8.0 and later build. The
+KVM and Mac kernels of older images, and of images whose manifest says `guest.proc_io: false`,
+have no such files. Their runs show no stacks and no resource account. Build such an image again
+with this hydo, without `guest.proc_io: false`, to get them.
+
+In a checkout, `SYMBOLS=1 PROCIO=1 sh hv/kvm/linux/build-kernel.sh` makes both files of
+`bzImage-kvm-io` with Nix. Add `SMP=1` for `--vcpus 2` and more, and `CONTAINERS=1` for
+`guest.kernel: containers`. For the Mac kernels, on an x86_64 Linux machine,
+`SYMBOLS=1 PROCIO=1 NETNS=0 sh hv/hvm/explore/build-guest-cg.sh` makes them for
+`Image-explore-io`; `NETNS=1` gives `Image-explore-netns-io`, and
 `build-guest-containers.sh` with `SYMBOLS=1 PROCIO=1` gives `Image-explore-containers-io`. Put
-them in `hv/hvm/explore/out/` beside the kernel. No release ships them yet. A file of another
-kernel is refused with a message that says so.
+them in `hv/hvm/explore/out/` beside the kernel. A file of another kernel is refused with a
+message that says so.
 
 To check that reading changes nothing, replay the run with a read at one stop in every 25 and
 compare its fingerprint with the recorded one:

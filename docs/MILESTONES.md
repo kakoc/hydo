@@ -1528,3 +1528,8 @@ build machine, before 2026-10-13.
   counted. Both keep posts out of the unread counts. Kafka held every promise; a power cut of all
   three nodes loses acknowledged records, as its default flush settings say. Nothing recorded
   moved
+- M419 (tentative number): the releases ship the guest kernels' symbol files. The Linux tarball
+  has the hvx kernel's `System.map` and the `System.map` and `.btf` of the four KVM kernels of
+  epoch 7. The Mac tarball has both files of its three epoch-7 kernels. Each file is a pinned
+  asset that `hydo setup` checks. An installed Linux candidate gave the four pinned reproducers'
+  values on hvx with the resource account, and the stacks of a run. Nothing recorded moved

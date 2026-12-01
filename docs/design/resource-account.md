@@ -127,8 +127,9 @@ metadata take 21 of the 64 MiB.
 
 - No KVM run was made. The KVM kernels' layouts (`<kernel>.btf`) hold every member the reading
   needs, with and without SMP, but no KVM host was reachable for this milestone.
-- No release carries the kernels' `System.map` or the `.btf` of KVM and the Mac yet (open items
-  194 and 219), so an installed hydo reads no account until they are beside the kernel.
+- Since Milestone 419 the releases ship the hvx kernel's `System.map` and both files of the KVM
+  and Mac kernels of the fingerprint epoch 7, so an installed hydo reads the account. An image
+  whose KVM or Mac kernel is of the epoch 6 or before gets no account (open item 220).
 - Each reading writes the guest's RAM to a file, holes aside. On the loaded bare-metal machine
   the reproducer's two readings stayed within the noise of its run time. An exploration's runs
   read too, and their cost was not measured apart.

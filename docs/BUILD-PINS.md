@@ -876,9 +876,9 @@ with the variables of the kernel, runs it:
 SYMBOLS=1 PROCIO=1 [SMP=1] [CONTAINERS=1] sh hv/kvm/linux/build-kernel.sh
 ```
 
-The kernels themselves, their pins and the release's guest files do not change. No release ships
-these files yet; put them beside the kernel in the release's `guest/`, or name them with
-`--kernel-map` and `--kernel-btf`.
+The kernels themselves and their pins do not change. Since Milestone 419 the Linux release
+ships these files beside the kernels in `guest/` (pinned in `hydo/dist/linux/assets.sha256`;
+"The guest kernels' symbol files in the releases" below).
 
 | file | bytes | sha256 |
 |---|---|---|
@@ -918,8 +918,9 @@ SYMBOLS=1 PROCIO=1 sh hv/hvm/explore/build-guest-containers.sh      # Image-expl
 ```
 
 The kernels themselves and their pins do not change: each pinned Image came out with its sha256
-of the table "The guest kernels with /proc/<pid>/io". No release ships these files yet; put them
-beside the kernel in `hv/hvm/explore/out/`, or name them with `--kernel-map` and `--kernel-btf`.
+of the table "The guest kernels with /proc/<pid>/io". Since Milestone 419 the Mac release ships
+these files beside the kernels in `hv/hvm/explore/out/` (pinned in `hydo/dist/mac/assets.sha256`;
+"The guest kernels' symbol files in the releases" below).
 
 | file | bytes | sha256 |
 |---|---|---|
@@ -935,7 +936,41 @@ kernel for service networks" and the pahole 1.26 of its Nix store. The second bu
 differ from the pinned build's in a block of `.init.data` only: 237 lines for
 `Image-explore-io`, 212 for `Image-explore-netns-io` and 213 for `Image-explore-containers-io`.
 The map kept is the pinned build's own. Each `.btf` gives the reader's layouts for arm64, ext4's
-included. A second build of the files themselves, to check their bytes, was not made.
+included. Milestone 419 built the files a second time and got the same bytes (the section "The
+guest kernels' symbol files in the releases" below).
+
+## The guest kernels' symbol files in the releases (Milestone 419, tentative number)
+
+From the first release with Milestone 419, both release tarballs ship the symbol files of their
+guest kernels beside the kernels. `hydo inspect stacks` and the resource account read them. Each
+file is a pinned asset in `assets.sha256`, so `hydo setup` checks and restores it as it does a
+kernel. The kernels themselves and their pins do not change.
+
+| tarball | file | made by |
+|---|---|---|
+| Linux | `guest/bzImage.System.map` | the `System.map` of nixpkgs's `linux_6_6` output (`rp8637p7…-linux-6.6.35`), the same output as `guest/bzImage` |
+| Linux | `guest/<kernel>.System.map` and `guest/<kernel>.btf` for `bzImage-kvm-io`, `bzImage-kvm-smp-io`, `bzImage-kvm-containers-io` and `bzImage-kvm-smp-containers-io` | `SYMBOLS=1` of `hv/kvm/linux/build-kernel.sh` (the section "The KVM kernels' symbols and layouts" above) |
+| Mac | `hv/hvm/explore/out/<kernel>.System.map` and `<kernel>.btf` for `Image-explore-io`, `Image-explore-netns-io` and `Image-explore-containers-io` | `SYMBOLS=1` of the kernels' scripts (the section "The Mac kernels' symbols and layouts" above) |
+
+`guest/bzImage.System.map` has 6,775,436 bytes, sha256
+`ee14553c8de406ea06c5e8883b647bef0d222bb681cb1f4ec15280463d027452`. The hvx kernel keeps its
+own layouts in its image (`CONFIG_DEBUG_INFO_BTF`), so it needs no `.btf` file. hvx boots
+`bzImage` at every fingerprint epoch, so this one map serves every hvx image. The KVM and Mac
+kernels of the epochs 6 and before have no symbol files.
+
+The files add 19.4 MB to the Linux tarball before compression and about 4.9 MB after it. They
+add 8.6 MB to the Mac tarball before compression and about 2.6 MB after it.
+
+Proof of the bytes: the bare-metal machine built the files a second time.
+
+- `nix-build --check` of the KVM files reports that the output differs. The shipped files are
+  the same bytes in both builds. Only `symbols-check.txt` differs, and no release ships it: its
+  line with the sha256 of the debug build's `bzImage`. That `bzImage` is not shipped and no
+  reading uses it. This holds for all four KVM kernels.
+- A second build of the Mac kernels with `SYMBOLS=1` gave the pinned Image, map, and `.btf` of
+  `Image-explore-io` (`21928f71…`, `f4fd9787…`, `fc016bbc…`), `Image-explore-netns-io`
+  (`40b1a3e2…`, `419a915b…`, `56f40773…`), and `Image-explore-containers-io` (`81fb1b5c…`,
+  `5a03e130…`, `3b71563a…`).
 
 ## Headless Chromium and the GUI driver (Milestone 166, an experiment)
 

@@ -128,6 +128,26 @@ filled once from the machine with the Nix store paths).
   `HYDO_KERNEL_CONTAINERS_IO`). A hydo
   built from a tree after a release can pin a guest file that the release lacks; `hydo setup`
   then names the file and refuses (Milestone 301).
+- From the first release with Milestone 419, both tarballs also ship the kernels' symbol files
+  beside the kernels. `hydo inspect stacks` and the resource account read them. Each file is a
+  pinned asset, so `hydo setup` checks it and restores it like a kernel:
+  - Linux, in `guest/`: `bzImage.System.map` (the map of the nixpkgs output of `bzImage`), and
+    `bzImage-kvm-io.System.map`, `bzImage-kvm-io.btf`, `bzImage-kvm-smp-io.System.map`,
+    `bzImage-kvm-smp-io.btf`, `bzImage-kvm-containers-io.System.map`,
+    `bzImage-kvm-containers-io.btf`, `bzImage-kvm-smp-containers-io.System.map` and
+    `bzImage-kvm-smp-containers-io.btf`. The fetch step takes the map from the store path of
+    `guest/bzImage` and the KVM files from `~/hydo/build`. For `HYDO_ASSETS_FROM`, copy them into
+    the assets directory's `guest/`. `SYMBOLS=1 PROCIO=1 [SMP=1] [CONTAINERS=1] sh
+    hv/kvm/linux/build-kernel.sh` makes the KVM files.
+  - Mac, in `hv/hvm/explore/out/`: `Image-explore-io.System.map`, `Image-explore-io.btf`,
+    `Image-explore-netns-io.System.map`, `Image-explore-netns-io.btf`,
+    `Image-explore-containers-io.System.map` and `Image-explore-containers-io.btf`.
+    `build-release.sh` copies them from the directory that `HYDO_KERNEL_SYMBOLS` names. `SYMBOLS=1`
+    of the kernels' scripts makes them (docs/BUILD-PINS.md, "The Mac kernels' symbols and
+    layouts").
+  - The kernels of the fingerprint epochs 6 and before (`bzImage-kvm` to
+    `bzImage-kvm-smp-containers`, and `Image-explore` to `Image-explore-containers`) have no
+    symbol files. hvx boots `bzImage` at every epoch, so its map serves every hvx image.
 - The two builds of each platform must give the same sha256 for the tarball and for the
   sources archive. The Mac tarball is unsigned at this point (the linker's ad-hoc signatures);
   step 2a makes the published one.
