@@ -134,6 +134,8 @@ each bug happen yourself.
   a batch that must be all or nothing can be half done ([#438](https://github.com/blnkfinance/blnk/issues/438)).
 - **[Vikunja](hydo/onboard/examples/vikunja/)**: a power cut loses tasks that Vikunja had saved
   ([#4502](https://github.com/go-vikunja/vikunja/issues/4502)).
+- **[n8n](hydo/onboard/examples/n8n/)**: a database restart of about a second leaves workflows that n8n had
+  already started running for good ([#45828](https://github.com/n8n-io/n8n/issues/45828)).
 - **[Lago](hydo/onboard/examples/lago/)**: one month can be billed twice ([#7164](https://github.com/getlago/lago-api/issues/7164)).
 - **[Hatchet](hydo/onboard/examples/hatchet/)**: after a crash, work that Hatchet had accepted never runs
   ([#5527](https://github.com/hatchet-dev/hatchet/issues/5527)).
