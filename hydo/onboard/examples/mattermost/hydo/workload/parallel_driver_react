@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# A reaction on a post the seed picks.
+exec /bin/mmc react "$HYDO_CMD_ID" "$HYDO_SEED"

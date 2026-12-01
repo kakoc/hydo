@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# The deletion of a post the seed picks.
+exec /bin/mmc delete "$HYDO_CMD_ID" "$HYDO_SEED"

@@ -1,0 +1,10 @@
+# A new candidate in Mattermost 12.1.0 (RESULTS.md, finding 2). RESULTS.md has the runs on the
+# example built without hydo/workload/parallel_driver_header, where finding 1 cannot cause it;
+# with the header changes the run fails too (fp=c833edef8fe77dfd). 65 % of the
+# database's answers to Mattermost are lost for the first 15 s. A post's transaction commits, and
+# the separate statement that raises the channel's counters afterwards runs past the 30 s query
+# timeout; Mattermost logs "Error updating Channel LastPostAt." (post_store.go:337) and answers
+# 201. channel_counts: "name=c2 totalmsgcount=9 posts=10 totalmsgcountroot=5 roots=6". The same
+# composition without the fault passes.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run O=db-mm@0-29:resp:loss,65% W=c59e8b3b,p1,q2,r500

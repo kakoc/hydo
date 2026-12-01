@@ -1,0 +1,8 @@
+# A held result in Kafka 4.4.0 (RESULTS.md, "Held: a transaction left open after a power cut and
+# a damaged index"). All three nodes are killed before step 19, n1 is paused, 32 bits of n3's
+# offset index of partition 2 (t-2/00000000000000000000.index) are flipped before step 71, and
+# the whole guest loses its power with a write cache before step 120. In the recovery boot
+# partition 2 keeps an open transaction for good: "last stable offset 70, high watermark 71"
+# (tx.no_hanging). Without the power cut, or with log.flush.interval.messages=1, it passes.
+# expect: violation      (change to ok when Kafka ends such a transaction)
+disk=cut dseed=0 | run K=nodes.all@19+1 N=n2@93-112:loss,84% C=120 P=n1@22+31 W=219dc827,p2,q1,r1000 G=n3@71+3:flip,n=32,seed=632ef4a2

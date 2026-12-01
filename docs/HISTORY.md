@@ -30257,3 +30257,87 @@ and no account on the Mac. With them every Mac run of an epoch-7 image takes the
 default, which the proofs above show moves no fingerprint.
 
 **What is left.** Open item 219.
+
+## Milestone 414 (tentative number): Kafka and Mattermost, and the channel counts that lose posts
+
+Status: done on 2026-12-01, on hvx on the bare-metal machine, with hydo built from `main` at
+`4dc8e268`.
+
+Bug campaign D onboarded two projects that hydo had not onboarded: Apache Kafka 4.4.0 became the
+example `hydo/onboard/examples/kafka` and Mattermost 12.1.0 the example
+`hydo/onboard/examples/mattermost` (each with RESULTS.md). Two candidates in Mattermost, not
+posted; none in Kafka. Nothing recorded moved.
+
+**The choice.** Kafka in KRaft mode is the brief's first target. Of the applications, Mattermost
+(github.com/mattermost/mattermost, not archived, 1,174 open issues) came first: posts and threads
+with PostgreSQL, from the official images without a license.
+
+**Kafka.** Three nodes from `apache/kafka:4.4.0` in one guest of 4,096 MiB, each a broker and a
+controller with a static quorum, each log directory on a file system of its own. Three
+replicas, `min.insync.replicas=2`, and no unclean leader election. The client `kclient` is the
+Redpanda example's franz-go client with a readiness check and a leader query: idempotent produces
+with `acks=all`, transactions that commit or abort, and a consumer group that commits offsets.
+One messages check judges loss, aborted reads, duplicates, order, both readers, and offset
+commits; an invariant judges hanging transactions. The group `nodes` has `restart: together`.
+
+- Held: no acknowledged record lost or stored twice, no aborted read, every committed
+  transaction read whole, no acknowledged offset commit undone, under kills (also of the leader
+  and of all three nodes), pauses, partitions, one node's power loss, graceful stops, damaged
+  files and clock steps from 30 days back to a year forward, in 41 blind schedules. Without
+  faults the final build passed twice with `0346f73c6728d479`.
+- Not a bug: a power cut of the whole guest with a write cache lost acknowledged records and
+  offset commits (5 of the first round's schedules). Kafka does not call `fsync` by default
+  (`docs/operations/hardware-and-os.md:66`). With `log.flush.interval.messages=1` the same
+  schedules passed: `disk=cut dseed=0 | run C=120 W=a27c6885,p3,q2,r1000` lost m141 with
+  `05f9c199c85e8057` and passed with `2257549dcc7e51b1`.
+- Held, not posted: after that power cut and 32 flipped bits in one node's offset index of
+  partition 2, a transaction stayed open for good in the recovery boot (`tx.no_hanging`: last
+  stable offset 70, high watermark 71), twice with `5cf87bfdde128085`. Without the power cut, or
+  with the flush after every record, it passed. Related: KAFKA-20716, KAFKA-13272.
+- Not bugs: a damaged checkpoint file (`recovery-point-offset-checkpoint`, a `partition.metadata`,
+  a `leader-epoch-checkpoint`, the quorum's first snapshot) stops its node at every start
+  ("Malformed line in checkpoint file"); Kafka detects the damage.
+
+**Mattermost.** Mattermost Team Edition 12.1.0 and PostgreSQL 16.16 in one guest of 3,072 MiB,
+each data directory on a file system of its own, plugins off. The client `mmc` (Go) posts,
+replies, deletes and reacts in three channels while a channel administrator changes the headers.
+A messages check with `acked_outcome` reads every write back from the database. SQL checks
+compare each channel's `TotalMsgCount`, `TotalMsgCountRoot` and `LastPostAt` and each thread's
+reply count with the posts.
+
+- Finding 1, new. A header change (`PUT /api/v4/channels/{id}/patch`) reads the channel row and
+  writes all of it back, the counters included (`channel_store.go:874-910`), over the increments
+  of the posts that committed in between (`post_store.go:322-338`). The posts never count as
+  unread. With 8 clients at once and no fault, `disk=none | run` lost 2 of 42 posts of a channel,
+  twice with `ccf2f989d8ea0ff0`; without the header command it passed (`b4373a7c65ed5ab9`). With
+  the example's workload a pause of 17 s showed it: `disk=none | run P=mm@4+17
+  W=3cc7df19,p1,q2,r1000`, twice `26ae95e01f20fa7c`, and passed without header changes
+  (`2a3c0db66632c207`). Found blind in 4 of the first 20 schedules.
+- Finding 2, new. The statement that raises the counters runs after the post's commit, and its
+  error is only logged (`post_store.go:336`). With 65 % of the database's answers lost for 15 s,
+  `disk=none | run O=db-mm@0-29:resp:loss,65% W=c59e8b3b,p1,q2,r500` (without header changes)
+  lost one post from a count, twice with `fe5939cd9a72c109`; the log has "Error updating Channel
+  LastPostAt." with `context deadline exceeded`. Without the fault it passed
+  (`f251ed93f3af9f27`).
+- Held: every acknowledged post, reply, deletion and reaction, and every thread's reply count,
+  under kills, pauses, network faults, one service's power loss, power cuts and clock steps.
+  Graceful stops of each service held (a third round of 30 schedules, 6 with a graceful stop).
+  The final build passed without faults twice (`a364566039613dc5`); the regressions failed twice
+  each (`c6216972c89ce6f6`, `c833edef8fe77dfd`).
+- No issue names either cause; #24587 (a negative unread count, closed in 2023 without a cause)
+  has the symptom.
+
+**What hydo lacked.** A group's members that one fault killed come back one by one unless the
+group has `restart: together`, which no guide topic names; Kafka's three nodes killed together
+never came back without it. A restart of Mattermost during a fault of its database gives up
+before the heal. Explorations ended with exit status 141 after runs that ended `ERROR harness
+recovery vm` or `ERROR harness boot vm`; one such run's engine log has `HVX_SET_DISK: Out of
+memory (os error 12)`, and the diagnosis does not say that the host ran out of memory. A run
+keeps only the failed commands' output.
+
+**The corpus goldens.** The two new examples change three corpus goldens; the lead re-records
+them at the merge.
+
+**Tests.** No product code changed.
+
+**What stays open** is open item 215.

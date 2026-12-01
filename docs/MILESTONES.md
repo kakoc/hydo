@@ -1520,3 +1520,11 @@ build machine, before 2026-10-13.
   cycles, and Garnet's replica showed 113 threads against 16 to 19. The 9 recorded runs of the
   release's Redis and Ledger examples kept their fingerprints with dumps and without them.
   Nothing recorded moved
+- M414 (tentative number): bug campaign D onboarded Apache Kafka 4.4.0 and Mattermost 12.1.0 on
+  hvx. Kafka ran as three KRaft nodes with idempotent and transactional producers and a consumer
+  group. Mattermost ran posts, threads, and reactions with PostgreSQL. Two candidates in
+  Mattermost, not posted. A channel header change writes back the channel's old message count
+  over concurrent posts. A post whose separate counter update fails after its commit is never
+  counted. Both keep posts out of the unread counts. Kafka held every promise; a power cut of all
+  three nodes loses acknowledged records, as its default flush settings say. Nothing recorded
+  moved

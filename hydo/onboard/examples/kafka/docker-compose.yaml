@@ -1,0 +1,29 @@
+# Three Apache Kafka nodes in KRaft mode, each a broker and a controller, as in hydo/hydo.yaml.
+# Each node reads conf/server.properties and adds its node.id in conf/start.sh.
+x-node: &node
+  image: apache/kafka:${KAFKA_VERSION:-4.4.0}
+  user: root
+  entrypoint: ["/bin/sh", "/etc/hydo/kafka/start.sh"]
+  environment:
+    KAFKA_HEAP_OPTS: "-Xmx384m -Xms384m"
+  restart: unless-stopped
+services:
+  n1:
+    <<: *node
+    hostname: n1
+    command: ["1"]
+    volumes: [./conf:/etc/hydo/kafka:ro, n1-data:/var/lib/kafka/data]
+  n2:
+    <<: *node
+    hostname: n2
+    command: ["2"]
+    volumes: [./conf:/etc/hydo/kafka:ro, n2-data:/var/lib/kafka/data]
+  n3:
+    <<: *node
+    hostname: n3
+    command: ["3"]
+    volumes: [./conf:/etc/hydo/kafka:ro, n3-data:/var/lib/kafka/data]
+volumes:
+  n1-data:
+  n2-data:
+  n3-data:

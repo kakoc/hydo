@@ -1,0 +1,10 @@
+# A new candidate in Mattermost 12.1.0 (RESULTS.md, finding 1). The Mattermost server is paused
+# for 17 s before step 4, so the queued posts and channel header changes run together when it
+# resumes. A header change reads the channel row, then writes the whole row back with the
+# counters it read (server/channels/store/sqlstore/channel_store.go, updateChannelT,
+# TotalMsgCount=:TotalMsgCount), over the increments of posts that committed in between
+# (post_store.go, SaveMultiple, TotalMsgCount = TotalMsgCount + :count). channel_counts:
+# "name=c0 totalmsgcount=16 posts=19 totalmsgcountroot=11 roots=14". The same schedule without
+# the header changes passes, and so does this composition without the pause.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run P=mm@4+17 W=3cc7df19,p1,q2,r1000
