@@ -155,5 +155,7 @@ From 0.8.0 to 0.9.0 an image you built keeps its fingerprints. Only an image wit
 or generated gRPC drivers gets new bytes when you build it again.
 From 0.9.0 to 0.10.0 an image you built keeps its fingerprints. Only an image with fakes, proxies
 or generated gRPC drivers gets new bytes when you build it again.
-From 0.10.0 to 0.11.0 an image you built keeps its fingerprints. Only an image with fakes, proxies
-or generated gRPC drivers gets new bytes when you build it again.
+From 0.10.0 to 0.11.0 an image you built keeps its fingerprints. The exception is a composed
+schedule with a reaction's power cut (`A=<event>+<ms>:cut`): its cut now comes when it is due,
+not after the composition's last round. Only an image with fakes, proxies or generated gRPC drivers,
+or with a service's own file system (`storage:`), gets new bytes when you build it again.

@@ -1795,7 +1795,9 @@ readiness check in the order of `services:`. A check that fails ends the run wit
 ERROR <service> restart failed`, as before. It acts at the end of a `K=` whose services are all
 members of the group, and in the heal's restart pass after the faults, for the members that are
 down then (kills of `X=` and of reactions among them). The restarts of `G=` and `L=` stay one by
-one. Without the key nothing changes, so a run without it keeps its fingerprint.
+one. Without the key the members restart one by one; a member that does not come back alone
+while other members of its group are down is stopped, and the members that are down start
+again together (section "Starting services together").
 
 `links:` says which links between the members the explorer cuts with `network: bridge`. With
 `depends_on`, the default, it draws a link fault only between two services where one names the

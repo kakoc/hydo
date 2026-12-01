@@ -406,10 +406,9 @@ hydo explore --backend kvm --image hydo-out/explore-ob-redis-disk.img --seeds 1-
 hydo repro hydo-out/explore
 ```
 
-If you did sections 2 to 4 already, skip the `cp` line (it would copy the example into
-`~/hydo-redis/redis`) and run `cd ~/hydo-redis` instead. `--image` names the image, because
-section 4 left a second one in `hydo-out`. Without the kernel module (no `/dev/hvx`), hydo uses
-the KVM engine by itself, so `--backend kvm` is needed only on a machine that has both engines.
+If you did sections 1 to 4 already, skip the `install.sh` line and the `cp` line (it would copy
+the example into `~/hydo-redis/redis`) and run `cd ~/hydo-redis` instead. `--image` names the
+image, because section 4 left a second one in `hydo-out`.
 
 `HYDO_BACKEND=kvm` selects it for every command instead of `--backend kvm`. The engine runs inside
 `hydo` (or as `bin/hydo-kvm` with `HYDO_KVM=process`) and boots its own build of the guest kernel,

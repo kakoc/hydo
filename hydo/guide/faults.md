@@ -254,10 +254,10 @@ groups:
 
 With the key, hydo starts the processes of every member that one fault killed, and then checks
 each member's readiness. Without the key, hydo starts the members one by one, and each waits until
-the one before it is ready. When one member does not come back alone while other members of its
-group are down, hydo stops it and starts the members that are down together. The run's log says
-so (`n1 did not come back alone while n2 n3 of its group nodes are down`). The key avoids the wait
-for the first member's readiness limit.
+the one before it is ready. In that case, when one member does not come back alone while other
+members of its group are down, hydo stops it and starts the members that are down together. The
+run's log says so (`n1 did not come back alone while n2 n3 of its group nodes are down`). The key
+avoids the wait until the first member's readiness check gives up.
 
 ### Remove a member from the cluster
 
@@ -368,7 +368,7 @@ are open"). The next step's faults wait until the switch is over. For a manifest
 
 ```yaml
 knobs:
-  - token: R                      # one capital letter, not a built-in token (K P N O C T Q X F H W B)
+  - token: R                      # one capital letter that no fault uses: not A B C F G H I J K L N O P Q T U W X
     name: Redis appendfsync
     default: always               # the safe value the image starts with
     values: [always, everysec, "no"]
