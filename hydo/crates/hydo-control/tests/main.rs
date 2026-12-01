@@ -16,6 +16,7 @@ mod corpus_net;
 mod drive;
 mod engine_end;
 mod fakes;
+mod faults_file;
 mod features;
 mod groups;
 mod image_guest;

@@ -472,10 +472,16 @@ fn watch_relay(fx: &mut F<'_>, ctx: &Ctx, i: usize, svc: &str) -> Step<()> {
         .strip_prefix("killed ")
         .and_then(|x| x.rsplit_once(' '))
     {
-        Some((_, n)) => log(
-            fx,
-            format!("KILLED {svc} at the event (reaction A={r}, {n} processes)"),
-        ),
+        Some((_, n)) => {
+            log(
+                fx,
+                format!("KILLED {svc} at the event (reaction A={r}, {n} processes)"),
+            );
+            // Milestone 415: the guest's relay killed it; both readings follow the kill
+            let m = super::faultlog::mark(fx)?;
+            let place = vec![("reaction", r.to_string()), ("by", "relay".to_string())];
+            super::faultlog::record(fx, m, "kill", svc, &place)?;
+        }
         None => log(
             fx,
             format!("{svc} was not running at the event (reaction A={r}); nothing killed"),
@@ -520,6 +526,8 @@ pub(super) fn watch(fx: &mut F<'_>, ctx: &Ctx, i: usize) -> Step<()> {
             None,
         )?;
     }
+    // Milestone 415: where a reaction's fault is made, for `$HYDO_FAULTS`
+    let place = vec![("reaction", r.to_string())];
     match &r.action {
         ReactAction::Cut => {
             fx.effect(|h, _| {
@@ -533,19 +541,27 @@ pub(super) fn watch(fx: &mut F<'_>, ctx: &Ctx, i: usize) -> Step<()> {
                 // a restart policy's start in progress ends first (M134)
                 fx.until(|h, _| !h.starting.contains(s))?;
             }
+            let m = super::faultlog::mark(fx)?;
             svc_sig(fx, s, Sig::Kill)?;
             log(fx, format!("KILLED {s} (reaction A={r})"));
+            super::faultlog::record(fx, m, "kill", s, &place)?;
         }
         ReactAction::Stop(s, ms) => {
+            let m = super::faultlog::mark(fx)?;
             svc_sig(fx, s, Sig::Stop)?;
             log(fx, format!("PAUSED {s} (reaction A={r})"));
+            super::faultlog::record(fx, m, "pause", s, &place)?;
             run(fx, vec![bb(ctx), "sleep".into(), secs(*ms, 3)], e, None)?;
+            let m = super::faultlog::mark(fx)?;
             svc_sig(fx, s, Sig::Cont)?;
             log(fx, format!("RESUMED {s} (reaction A={r})"));
+            super::faultlog::record(fx, m, "resume", s, &place)?;
         }
         ReactAction::Cont(s) => {
+            let m = super::faultlog::mark(fx)?;
             svc_sig(fx, s, Sig::Cont)?;
             log(fx, format!("RESUMED {s} (reaction A={r})"));
+            super::faultlog::record(fx, m, "resume", s, &place)?;
         }
         ReactAction::Clock(d) => {
             clock::clock_jump_at(fx, &format!("at the reaction A={r}"), *d)?;

@@ -69,6 +69,63 @@ failed tries`. To stay inside the budget, let an `eventually_` check do little p
 at the first operation that is still open, and print the count of the rest, instead of asking
 about every operation.
 
+## What the run did: `$HYDO_FAULTS`
+
+Some rules depend on the faults of the run. For example, a server that lost its power may lose
+writes that it had not synced yet, but a killed server must lose nothing. A rule about expiry
+times needs the clock before and after a clock step. A check learns these facts from hydo's own
+record of the run, so the client needs no marks of its own.
+
+Set `guest.faults_file: true` in the manifest. Every check and workload command then gets the
+variable `$HYDO_FAULTS`. It names a file with one line for every fault hydo made so far in this
+run. The end of a fault gets a line too: a restart, the end of a pause, or a healed network. This file is from a run
+of the Prometheus example, `disk=none | run L=prometheus@12+3`:
+
+```text
+power-loss prometheus boot=1 step=12 wall_before_ms=1795392037597 up_before_ms=40054 wall_after_ms=1795392037746 up_after_ms=40203
+restart prometheus boot=1 step=15 wall_before_ms=1795392043761 up_before_ms=46219 wall_after_ms=1795392044765 up_after_ms=47222
+```
+
+Each line starts with the fault's kind and its target. Then come `<field>=<value>` words:
+
+- `step=12`: hydo made the fault before workload step 12.
+- `wall_before_ms` and `wall_after_ms`: the guest's wall clock just before and just after the
+  fault, in milliseconds since 1970.
+- `up_before_ms` and `up_after_ms`: the same moments as the guest's time since its boot, the
+  clock of `/proc/uptime`. A clock step does not move it.
+- `change_ms` on a `clock` line: the size of a clock step. A service with `clock: own` gets
+  `offset_ms` and `drift_ppm` too. The regression `T=20:-300` of the same example gives this
+  line:
+
+  ```text
+  clock guest boot=1 step=20 change_ms=-300000 wall_before_ms=1795392053625 up_before_ms=56082 wall_after_ms=1795391753000 up_after_ms=56082
+  ```
+
+To judge a write, compare the uptime that the client recorded for it with the fault's
+`up_before_ms` and `up_after_ms`. The Prometheus example's rule says: an acknowledged sample
+must survive, unless a `power-loss` line of the server ends after the sample's acknowledgement
+(`client/main.go`, `lostPower`). A check in shell finds the lines with `grep`:
+
+```sh
+#!/bin/sh
+# hydo-msg: every acknowledged key is in Redis, unless Redis lost its power
+if grep -q '^power-loss redis ' "$HYDO_FAULTS"; then
+  echo "redis lost its power: not judged"
+  exit 0
+fi
+exec hydo-check subset --unreadable violation \
+     --left 'acked=hydo acked --item "k:{id}=v{id}"' \
+     --right 'redis=redis 127.0.0.1:6379 scan "k:*" --item "{key}={value}" --timeout 5'
+```
+
+This check is the pattern of `hydo guide invariant-patterns` with one more rule: a run with a
+power loss of Redis is not judged.
+
+A power cut carries the first boot's lines into the recovery boot's file, and a `cut` line ends
+it. The host prints every line on the console as `HYDO-FAULT <line>`, so host-side checks read
+the same list. The key is off by default: the file changes every fingerprint of the image.
+Every kind and field is in the section "The run's faults" of `hydo guide manifest`.
+
 ## Ready-made store readers: `hydo-read` and `hydo-check`
 
 `hydo-read <store> <args>` prints what a store holds as sorted JSON Lines (exit 2 = could not

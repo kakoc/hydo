@@ -18,7 +18,7 @@
 //! Everything for clock_after_cut does nothing for a plan without it, because hydo-build splices
 //! hydo-init-clock.sh only into such images. T= is part of hydo-init.sh itself.
 
-use super::{call, die_oracle, log, utc, xassert, Ctx, Step, F};
+use super::{call, die_oracle, faultlog, log, utc, xassert, Ctx, Step, F};
 use hydo_agent_proto::msg::{ClockGet, ClockSet, Command, Reply};
 use hydo_schedule::{ClockPoint, ServiceClockChange};
 
@@ -53,15 +53,35 @@ fn text(v: Option<i64>) -> String {
 
 /// The T= branch of explore_run before step `p`.
 pub(super) fn clock_jump(fx: &mut F<'_>, p: i64, delta: i64) -> Step<()> {
+    let m = faultlog::mark(fx)?;
     let tnow = date_now(fx)?;
-    jump(fx, &format!("before step {p}"), tnow, delta, None)
+    jump(fx, &format!("before step {p}"), tnow, delta, None)?;
+    record(fx, m, &format!("before step {p}"), delta, None)
+}
+
+/// Milestone 415: the clock step's line of `$HYDO_FAULTS` (nothing without the key).
+fn record(
+    fx: &mut F<'_>,
+    m: faultlog::Mark,
+    at: &str,
+    delta: i64,
+    to: Option<&ClockPoint>,
+) -> Step<()> {
+    let mut fields = faultlog::place(at);
+    fields.push(("change_ms", delta.saturating_mul(1000).to_string()));
+    if let Some(t) = to {
+        fields.push(("to", t.to_string()));
+    }
+    faultlog::record(fx, m, "clock", "guest", &fields)
 }
 
 /// A reaction's clock step (`A=...:clock+<s>`, Milestone 296): the T= step by `delta`, at the
 /// reaction point instead of before a step; `at` names the point for the log line.
 pub(super) fn clock_jump_at(fx: &mut F<'_>, at: &str, delta: i64) -> Step<()> {
+    let m = faultlog::mark(fx)?;
     let tnow = date_now(fx)?;
-    jump(fx, at, tnow, delta, None)
+    jump(fx, at, tnow, delta, None)?;
+    record(fx, m, at, delta, None)
 }
 
 /// `T=<at>:@<point>` before step `p`: the clock is set to the point's next instant after the
@@ -69,10 +89,12 @@ pub(super) fn clock_jump_at(fx: &mut F<'_>, at: &str, delta: i64) -> Step<()> {
 /// the log line are those of a step by that amount; the log line names the point too. A clock
 /// that cannot be read steps from 0, as `clock_jump` does.
 pub(super) fn clock_to(fx: &mut F<'_>, p: i64, to: &ClockPoint) -> Step<()> {
+    let m = faultlog::mark(fx)?;
     let tnow = date_now(fx)?;
     let now = tnow.unwrap_or(0);
     let delta = to.next_after(now) - now;
-    jump(fx, &format!("before step {p}"), tnow, delta, Some(to))
+    jump(fx, &format!("before step {p}"), tnow, delta, Some(to))?;
+    record(fx, m, &format!("before step {p}"), delta, Some(to))
 }
 
 fn jump(
@@ -165,6 +187,7 @@ pub(super) fn service_clock(
     st: &mut (i64, i64),
     change: &ServiceClockChange,
 ) -> Step<()> {
+    let m = faultlog::mark(fx)?;
     let old = *st;
     match *change {
         ServiceClockChange::Step(ms) => st.0 = st.0.saturating_add(ms),
@@ -190,6 +213,15 @@ pub(super) fn service_clock(
             old.0, st.0, old.1, st.1
         ),
     );
+    // Milestone 415: the line of `$HYDO_FAULTS`, with the service's offset and drift after it
+    let mut fields = faultlog::step(p);
+    match *change {
+        ServiceClockChange::Step(ms) => fields.push(("change_ms", ms.to_string())),
+        ServiceClockChange::Drift(ppm) => fields.push(("change_ppm", ppm.to_string())),
+    }
+    fields.push(("offset_ms", st.0.to_string()));
+    fields.push(("drift_ppm", st.1.to_string()));
+    faultlog::record(fx, m, "clock", svc, &fields)?;
     match *change {
         ServiceClockChange::Step(ms) if ms < 0 => xassert(
             fx,

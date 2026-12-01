@@ -722,6 +722,10 @@ variables! {
     /// With `perf:` (Milestone 237): the file a workload call appends its own numbers to, one
     /// `<name> <value> [<unit>]` line each; `hydo run` puts them into `result.json` `perf`.
     HYDO_PERF: Guest, Guest, "path", "", "set by hydo-control with perf:; read by the workload";
+    /// With `guest.faults_file: true` (Milestone 415): the file with one line for every fault
+    /// made so far in the run and every end of one (kind, target, step, the guest's clocks
+    /// before and after), which checks and workload commands read.
+    HYDO_FAULTS: Guest, Guest, "path", "", "set by hydo-control with guest.faults_file; read by checks and commands";
     /// With `browser:` (Milestone 253): where the watcher of the Playwright tests writes what the
     /// pages did, and where its checks read it.
     HYDO_WEB_DIR: Guest, Guest, "path", "/tmp/hydo/web", "set by browser:'s service; read by its hook.cjs, reporter.cjs and check.mjs";

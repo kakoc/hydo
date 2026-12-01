@@ -419,17 +419,48 @@ impl Net {
     /// Before step p, right after the cut check: `p == nto && netup`.
     pub(super) fn heal_n_at(&mut self, fx: &mut F<'_>, ctx: &Ctx, p: i64) -> Step<()> {
         if p == self.nto && self.netup {
+            let m = faultlog::mark(fx)?;
             self.net_off(fx, ctx)?;
             self.netup = false;
             log(fx, format!("network healed before step {p}"));
+            self.record(fx, m, "heal", 'N', faultlog::step(p))?;
         }
         Ok(())
+    }
+
+    /// Milestone 415: a network fault's line of `$HYDO_FAULTS` (nothing without the key): `kind`
+    /// `network`, `oneway` or `heal`, of the N= or O= token (`which`).
+    fn record(
+        &self,
+        fx: &mut F<'_>,
+        m: faultlog::Mark,
+        kind: &str,
+        which: char,
+        mut fields: Vec<(&'static str, String)>,
+    ) -> Step<()> {
+        let Some(t) = (if which == 'N' { &self.n } else { &self.o }) else {
+            return Ok(());
+        };
+        if kind == "heal" {
+            let of = if which == 'N' { "network" } else { "oneway" };
+            fields.push(("of", of.to_string()));
+        }
+        match t.dir {
+            Some(Direction::Req) => fields.push(("direction", "req".into())),
+            Some(Direction::Resp) => fields.push(("direction", "resp".into())),
+            None => {}
+        }
+        if kind != "heal" && !t.netem.is_empty() {
+            fields.push(("netem", netem_words(&t.netem).join(",")));
+        }
+        faultlog::record(fx, m, kind, &t.text().replace(' ', ","), &fields)
     }
 
     /// Before step p, after the kill: N= on, O= healed, O= on.
     pub(super) fn at(&mut self, fx: &mut F<'_>, ctx: &Ctx, p: i64) -> Step<()> {
         if p == self.nfrom && self.nfrom < self.nto {
             let n = self.n.clone().expect("nfrom >= 0 only with an N= token");
+            let m = faultlog::mark(fx)?;
             let on = if n.is_many() {
                 self.net_on_links(fx, ctx, &n, "dport")?
             } else {
@@ -437,12 +468,15 @@ impl Net {
             };
             if on {
                 self.netup = true;
+                self.record(fx, m, "network", 'N', faultlog::step(p))?;
             }
         }
         if p == self.oto && self.oneup {
+            let m = faultlog::mark(fx)?;
             self.net_off(fx, ctx)?;
             self.oneup = false;
             log(fx, format!("one-way fault healed before step {p}"));
+            self.record(fx, m, "heal", 'O', faultlog::step(p))?;
         }
         if p == self.ofrom && self.ofrom < self.oto {
             let o = self.o.clone().expect("ofrom >= 0 only with an O= token");
@@ -453,6 +487,7 @@ impl Net {
                 Some(Direction::Resp) => ("sport", "resp"),
                 None => unreachable!("an O= token has a direction"),
             };
+            let m = faultlog::mark(fx)?;
             let on = if o.is_many() {
                 self.net_on_links(fx, ctx, &o, om)?
             } else {
@@ -460,6 +495,7 @@ impl Net {
             };
             if on {
                 self.oneup = true;
+                self.record(fx, m, "oneway", 'O', faultlog::step(p))?;
                 xassert(
                     fx,
                     "reachable",
@@ -474,12 +510,16 @@ impl Net {
     /// No cut: `[ $netup = 1 ] && ...; [ $oneup = 1 ] && ...`.
     pub(super) fn heal_at_end(&mut self, fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         if self.netup {
+            let m = faultlog::mark(fx)?;
             self.net_off(fx, ctx)?;
             log(fx, "network healed at the end");
+            self.record(fx, m, "heal", 'N', faultlog::place("at the end"))?;
         }
         if self.oneup {
+            let m = faultlog::mark(fx)?;
             self.net_off(fx, ctx)?;
             log(fx, "one-way fault healed at the end");
+            self.record(fx, m, "heal", 'O', faultlog::place("at the end"))?;
         }
         Ok(())
     }

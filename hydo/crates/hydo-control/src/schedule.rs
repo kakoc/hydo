@@ -94,6 +94,8 @@ pub mod upgrade;
 // Milestone 401: graceful stops (K=...:term, term-<svc>) and changes of a cluster's members (J=)
 mod members;
 mod term;
+// Milestone 415: the faults of the run, for its checks (guest.faults_file)
+mod faultlog;
 
 /// What the host knows about the guest at a snapshot, carried into the conversations that resume
 /// from it (the design: host state at a snapshot is the schedule, the seeds and the events so far).
@@ -285,6 +287,9 @@ struct Host {
     /// Milestone 340: the workload's step ranges and the composition's rounds started so far
     /// ([`Controller::ranges_started`]). Only counted: nothing the controller sends reads it.
     pub(crate) ranges: u64,
+    /// Milestone 415: the lines of `$HYDO_FAULTS` so far (schedule/faultlog.rs; empty without
+    /// `guest.faults_file`), which a power cut carries into the recovery boot.
+    faults: Vec<String>,
 }
 
 /// The failed tries after which an eventually check that the exit budget cut short counts as
@@ -361,6 +366,8 @@ enum Part {
     /// P=...~: the services it pauses (one, or several since M195).
     PauseTimer {
         svcs: Vec<String>,
+        /// the step it was armed before (Milestone 415: for `$HYDO_FAULTS`)
+        at: i64,
         off: u64,
         dur: u64,
     },
@@ -373,12 +380,14 @@ enum Part {
     /// `N=<svc>@<at>~<off>:<dur>` (Milestone 393): the timed cut of one service's link.
     LinkCutTimer {
         svc: String,
+        at: i64,
         off: u64,
         dur: u64,
     },
     /// The stack's kill_timer (X=), see `explore_run`.
     KillTimer {
         svcs: Vec<String>,
+        at: i64,
         off: u64,
     },
     /// SEAM(Composer): the composer's daemon and one thread per launched command.
@@ -601,6 +610,7 @@ impl ScheduleController {
             prev: BTreeMap::new(),
             doing: BTreeMap::new(),
             ranges: 0,
+            faults: Vec::new(),
         };
         Ok(ScheduleController {
             flow: Flow::new(host, Part::Main),
@@ -733,6 +743,8 @@ impl ScheduleController {
             .carried = recovery::Carried {
             clock: inputs.clock,
             outcomes: inputs.outcomes.clone(),
+            faults: inputs.faults.clone(),
+            cut: inputs.cut.clone(),
         };
         // Milestone 238: the services a switch moved start on the version they ran at the cut
         c.flow.shared.versions = inputs.versions.iter().cloned().collect();
@@ -1166,12 +1178,19 @@ fn body(fx: &mut F<'_>, part: &Part) -> Step<()> {
             Conversation::Solo => main_solo(fx, &ctx),
         },
         Part::Every(i, exports) => periodic_loop(fx, &ctx, *i, exports),
-        Part::PauseTimer { svcs, off, dur } => pause_timer(fx, &ctx, svcs, *off, *dur),
+        Part::PauseTimer {
+            svcs,
+            at,
+            off,
+            dur,
+        } => pause_timer(fx, &ctx, svcs, *at, *off, *dur),
         Part::ThreadPauseTimer { sel, off, dur } => {
             threads::pause_threads(fx, &ctx, sel, *off, *dur)
         }
-        Part::KillTimer { svcs, off } => kill_timer(fx, &ctx, svcs, *off),
-        Part::LinkCutTimer { svc, off, dur } => storage::link_cut_timer(fx, &ctx, svc, *off, *dur),
+        Part::KillTimer { svcs, at, off } => kill_timer(fx, &ctx, svcs, *at, *off),
+        Part::LinkCutTimer { svc, at, off, dur } => {
+            storage::link_cut_timer(fx, &ctx, svc, *at, *off, *dur)
+        }
         Part::Compose(j) => composer::job(fx, &ctx, j),
         Part::Live(m) => liveness::live_monitor(fx, &ctx, m),
         Part::FreezeWatch { id, dur } => freeze::watch(fx, *id, *dur),
@@ -1236,6 +1255,10 @@ fn env_with(
     // name (open item 170); the manifest's `env:` and the init's exports may set it otherwise
     if ctx.plan.path == Some(true) {
         m.insert("PATH".into(), hydo_image::COMMAND_PATH.into());
+    }
+    // Milestone 415: `guest.faults_file` gives every command the run's faults so far
+    if faultlog::on(ctx) {
+        m.insert("HYDO_FAULTS".into(), faultlog::file(ctx));
     }
     for (k, v) in exports {
         m.insert(k.clone(), v.clone());
@@ -2332,7 +2355,12 @@ fn restart_dead(fx: &mut F<'_>, ctx: &Ctx, verdict: &str, may_fail: bool) -> Ste
             }
         }
         if gdown.len() > 1 {
-            ups.extend(start_together(fx, ctx, &gdown, "after the faults")?);
+            let m = faultlog::mark(fx)?;
+            let started = start_together(fx, ctx, &gdown, "after the faults")?;
+            for (svc, _) in started.iter().filter(|(_, up)| *up) {
+                faultlog::record(fx, m, "restart", svc, &faultlog::place("at the end"))?;
+            }
+            ups.extend(started);
         }
     }
     for s in &ctx.plan.services {
@@ -2349,7 +2377,13 @@ fn restart_dead(fx: &mut F<'_>, ctx: &Ctx, verdict: &str, may_fail: bool) -> Ste
                 }
                 log(fx, format!("{} is down; restarting it", s.name));
                 // Milestone 413: with the restart policy in force, as at the boot
-                start_svc_with(fx, ctx, &s.name, Policy::InPlace)?
+                let m = faultlog::mark(fx)?;
+                let up = start_svc_with(fx, ctx, &s.name, Policy::InPlace)?;
+                if up {
+                    let at = faultlog::place("at the end");
+                    faultlog::record(fx, m, "restart", &s.name, &at)?;
+                }
+                up
             }
         };
         if !up {
@@ -3138,7 +3172,15 @@ fn in_flight(fx: &mut F<'_>, ctx: &Ctx, e: Vec<String>) -> Step<bool> {
 
 /// pause_timer: after off ms, stop the service (asserting whether a request was in flight),
 /// for dur ms.
-fn pause_timer(fx: &mut F<'_>, ctx: &Ctx, svcs: &[String], off: u64, dur: u64) -> Step<()> {
+fn pause_timer(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    svcs: &[String],
+    at: i64,
+    off: u64,
+    dur: u64,
+) -> Step<()> {
+    let place = vec![("step", at.to_string()), ("timer_ms", off.to_string())];
     let e = env(fx, ctx, &[]);
     run(
         fx,
@@ -3151,8 +3193,10 @@ fn pause_timer(fx: &mut F<'_>, ctx: &Ctx, svcs: &[String], off: u64, dur: u64) -
     let wp = svcs.iter().any(|s| s == crate::names::WORKLOAD);
     let mid = !wp && in_flight(fx, ctx, e.clone())?;
     for svc in svcs {
+        let m = faultlog::mark(fx)?;
         svc_sig(fx, svc, Sig::Stop)?;
         log(fx, format!("PAUSED {svc} (timer, mid_request={mid})"));
+        faultlog::record(fx, m, "pause", svc, &place)?;
     }
     xassert(
         fx,
@@ -3170,8 +3214,10 @@ fn pause_timer(fx: &mut F<'_>, ctx: &Ctx, svcs: &[String], off: u64, dur: u64) -
     }
     run(fx, vec![bb(ctx), "sleep".into(), secs(dur, 3)], e, None)?;
     for svc in svcs {
+        let m = faultlog::mark(fx)?;
         svc_sig(fx, svc, Sig::Cont)?;
         log(fx, format!("RESUMED {svc} (timer)"));
+        faultlog::record(fx, m, "resume", svc, &place)?;
     }
     Ok(())
 }
@@ -3180,7 +3226,8 @@ fn pause_timer(fx: &mut F<'_>, ctx: &Ctx, svcs: &[String], off: u64, dur: u64) -
 /// service's tree (asserting whether a request was in flight). hydo-init.sh has no X= (it reads
 /// it as an unknown knob and the explorer never draws it for a manifest); the controller gives
 /// it the stack's meaning, and the service is restarted by restart_dead at the end.
-fn kill_timer(fx: &mut F<'_>, ctx: &Ctx, svcs: &[String], off: u64) -> Step<()> {
+fn kill_timer(fx: &mut F<'_>, ctx: &Ctx, svcs: &[String], at: i64, off: u64) -> Step<()> {
+    let place = vec![("step", at.to_string()), ("timer_ms", off.to_string())];
     let e = env(fx, ctx, &[]);
     run(
         fx,
@@ -3195,8 +3242,10 @@ fn kill_timer(fx: &mut F<'_>, ctx: &Ctx, svcs: &[String], off: u64) -> Step<()> 
             // may still kill the main sequence's K= restart, as the shell's timer does
             fx.until(|h, _| !h.starting.contains(svc.as_str()))?;
         }
+        let m = faultlog::mark(fx)?;
         svc_sig(fx, svc, Sig::Kill)?;
         log(fx, format!("KILLED {svc} (timer, mid_request={mid})"));
+        faultlog::record(fx, m, "kill", svc, &place)?;
     }
     xassert(fx, KILL_TIMER_DECL.0, KILL_TIMER_DECL.1, KILL_TIMER_DECL.2);
     Ok(())
@@ -3207,6 +3256,7 @@ fn kill_timer(fx: &mut F<'_>, ctx: &Ctx, svcs: &[String], off: u64) -> Step<()> 
 fn main_boot(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     boot_prelude(fx, ctx, "serve")?;
     snap(fx, "S0")?;
+    faultlog::start(fx, ctx)?; // Milestone 415: an empty $HYDO_FAULTS (guest.faults_file)
     log(fx, "command: provision");
     clock_start(fx, ctx, true)?;
     mount_data(fx, ctx, "HYDO-ORACLE: ERROR mount data")?;
@@ -3219,6 +3269,7 @@ fn main_boot(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
 fn main_solo(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     boot_prelude(fx, ctx, "solo")?;
     clock_start(fx, ctx, false)?;
+    faultlog::start(fx, ctx)?; // Milestone 415: an empty $HYDO_FAULTS (guest.faults_file)
     mount_data(fx, ctx, "HYDO-ORACLE: ERROR mount data")?;
     start_all(fx, ctx, "HYDO-ORACLE: ERROR service start", false)?;
     provision(fx, ctx)?;
@@ -3281,6 +3332,9 @@ fn main_recovery(fx: &mut F<'_>, ctx: &Ctx, acked: &[String], failed: &[String])
     }
     // SEAM(Clock): hydo-init-clock.sh's mount_data: the clock continues from the first boot's
     clock::recovery_clock(fx, ctx)?;
+    // Milestone 415: the first boot's fault records, then the cut's, once the clock is set
+    faultlog::start(fx, ctx)?;
+    faultlog::cut_done(fx, ctx)?;
     mount_data(fx, ctx, "HYDO-ORACLE: VIOLATION data disk unmountable")?;
     fx.note("hydo-stack: recovering from log");
     start_all(
@@ -3521,6 +3575,8 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         }
         post(fx, write_cmd(&f, "", false))?;
     }
+    // Milestone 415: $HYDO_FAULTS starts empty (a reboot's new boot too: open item 216)
+    faultlog::start(fx, ctx)?;
     cost::probe(fx, ctx, "start", true)?; // HYDO_COST=full: before the workload
     start_periodic(fx, ctx)?;
     restart::start(fx, ctx)?; // restart policies (M134): from the workload's start
@@ -3582,12 +3638,14 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             let down = std::mem::take(&mut kdown);
             // Milestone 374: a group with `restart: together` starts its killed members at once
             let together = restart_together(ctx, &down);
+            let kmark = faultlog::mark(fx)?;
             let mut ups = if together {
                 start_together(fx, ctx, &down, &format!("before step {p}"))?
             } else {
                 Vec::new()
             };
             for ksvc in down {
+                let m = if together { kmark } else { faultlog::mark(fx)? };
                 let up = if together {
                     let i = ups.iter().position(|(s, _)| *s == ksvc).expect("started");
                     ups.remove(i).1
@@ -3595,6 +3653,9 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                     log(fx, format!("restarting {ksvc} before step {p}"));
                     start_svc_with(fx, ctx, &ksvc, Policy::AfterFault)?
                 };
+                if up {
+                    faultlog::record(fx, m, "restart", &ksvc, &faultlog::step(p))?;
+                }
                 if !up {
                     // M136: a K= restart that falls after the workload's last step is a restart
                     // after the faults; with restart_may_fail the service stays down and the
@@ -3630,7 +3691,11 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 // Milestone 407: a group without a primary gives no service, and no timer
                 if !svcs.is_empty() {
                     let names = svcs.join(",");
-                    xtimer = Some(fx.start(Part::KillTimer { svcs, off: xoff })?);
+                    xtimer = Some(fx.start(Part::KillTimer {
+                        svcs,
+                        at: p,
+                        off: xoff,
+                    })?);
                     log(
                         fx,
                         format!("kill timer for {names} armed before step {p} (after {xoff}ms)"),
@@ -3648,8 +3713,10 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                         // Milestone 401: a graceful stop (SIGTERM, SIGKILL after the grace)
                         term::stop(fx, &ksvc, &format!("before step {p}"))?;
                     } else {
+                        let m = faultlog::mark(fx)?;
                         svc_sig(fx, &ksvc, Sig::Kill)?;
                         log(fx, format!("KILLED {ksvc} before step {p}"));
+                        faultlog::record(fx, m, "kill", &ksvc, &faultlog::step(p))?;
                     }
                     kdown.push(ksvc);
                 }
@@ -3687,7 +3754,12 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             log(fx, format!("restarting {svc} before step {p}"));
             // K= on the same service would wait for this process to end before its restart
             kdown.retain(|k| k != svc);
-            if !start_svc_with(fx, ctx, svc, Policy::AfterFault)? {
+            let m = faultlog::mark(fx)?;
+            let up = start_svc_with(fx, ctx, svc, Policy::AfterFault)?;
+            if up {
+                faultlog::record(fx, m, "restart", svc, &faultlog::step(p))?;
+            }
+            if !up {
                 let after_faults =
                     p == steps && ctx.plan.service(svc).is_some_and(|s| s.restart_may_fail);
                 if !after_faults {
@@ -3715,8 +3787,10 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             for zsvc in &zsvcs {
                 fx.until(|h, _| !h.starting.contains(zsvc))?;
                 if zup >= 0 {
+                    let m = faultlog::mark(fx)?;
                     svc_sig(fx, zsvc, Sig::Kill)?;
                     fx.until(|h, f| !running(h, f, zsvc))?;
+                    faultlog::record(fx, m, "kill", zsvc, &faultlog::step(p))?;
                     zdown.push(zsvc.clone());
                     log(
                         fx,
@@ -3747,8 +3821,10 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         net.at(fx, ctx, p)?;
         if p == pup && paused {
             for psvc in &psvcs {
+                let m = faultlog::mark(fx)?;
                 svc_sig(fx, psvc, Sig::Cont)?;
                 log(fx, format!("RESUMED {psvc} before step {p}"));
+                faultlog::record(fx, m, "resume", psvc, &faultlog::step(p))?;
             }
             paused = false;
         }
@@ -3776,6 +3852,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 let names = psvcs.join(",");
                 ptimer = Some(fx.start(Part::PauseTimer {
                     svcs: psvcs.clone(),
+                    at: p,
                     off,
                     dur,
                 })?);
@@ -3787,8 +3864,10 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 );
             } else {
                 for psvc in &psvcs {
+                    let m = faultlog::mark(fx)?;
                     svc_sig(fx, psvc, Sig::Stop)?;
                     log(fx, format!("PAUSED {psvc} before step {p}"));
+                    faultlog::record(fx, m, "pause", psvc, &faultlog::step(p))?;
                 }
                 paused = true;
                 xassert(
@@ -3804,6 +3883,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             if *at == p {
                 lctimer = Some(fx.start(Part::LinkCutTimer {
                     svc: svc.clone(),
+                    at: p,
                     off: *off,
                     dur: *dur,
                 })?);
@@ -3920,6 +4000,17 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             fx.report(format!("{} {v}", upgrade::VERSIONS_PREFIX));
             v
         };
+        // Milestone 415: the cut's first half (its place and the clocks before it), for the
+        // recovery boot's $HYDO_FAULTS (nothing without guest.faults_file)
+        let cut_half = if !faultlog::on(ctx) {
+            None
+        } else if rcut {
+            let tok = react::cut_token(ctx, fx);
+            let place = vec![("reaction", tok.trim_start_matches("A=").to_string())];
+            faultlog::cut(fx, &place)?
+        } else {
+            faultlog::cut(fx, &faultlog::step(cat))?
+        };
         // SEAM(RecoveryInputs): what the recovery conversation is given
         let ending = fakes::power_cut(ctx, &acked, &failed, outcomes);
         let Ending::PowerCut {
@@ -3938,8 +4029,12 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             world: w.clone(),
             outcomes: o.clone(),
             versions: recovery::versions_of_words(&versions),
+            faults: Vec::new(),
+            cut: cut_half,
         };
         fx.effect(|h, _| {
+            let mut inputs = inputs;
+            inputs.faults = h.faults.clone();
             h.cut = Some(inputs);
             Memo::Unit
         });
@@ -3982,8 +4077,10 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     }
     if paused {
         for psvc in &psvcs {
+            let m = faultlog::mark(fx)?;
             svc_sig(fx, psvc, Sig::Cont)?;
             log(fx, format!("RESUMED {psvc} at the end"));
+            faultlog::record(fx, m, "resume", psvc, &faultlog::place("at the end"))?;
         }
     }
     if let Some(t) = xtimer {

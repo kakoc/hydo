@@ -306,6 +306,8 @@ pub fn run(
                         world: world.clone(),
                         outcomes: outcomes.clone(),
                         versions: Vec::new(),
+                        faults: Vec::new(),
+                        cut: None,
                     });
                     let mut ctl =
                         ScheduleController::recovery_from(b.plan.clone(), &inputs, &b.s0.1)?;

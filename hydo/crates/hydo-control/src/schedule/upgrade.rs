@@ -133,6 +133,7 @@ fn switch_when(
     }
     // a restart policy's start in progress ends first (M134; never waits without a policy)
     fx.until(|h, _| !h.starting.contains(svc))?;
+    let m = super::faultlog::mark(fx)?;
     let what = if back { "ROLLING BACK" } else { "UPGRADING" };
     let alive = fx.effect_bool(|h, f| running(h, f, svc));
     if alive {
@@ -191,6 +192,15 @@ fn switch_when(
         );
     }
     log(fx, format!("{svc} runs version {to} {when}"));
+    // Milestone 415: the line of `$HYDO_FAULTS` (its `after` is once the new version is ready)
+    let mut fields = vec![("step", p.to_string())];
+    if when != format!("before step {p}") {
+        fields.push(("at", when.to_string()));
+    }
+    fields.push(("from", from));
+    fields.push(("version", to));
+    let kind = if back { "rollback" } else { "upgrade" };
+    super::faultlog::record(fx, m, kind, svc, &fields)?;
     Ok(())
 }
 
