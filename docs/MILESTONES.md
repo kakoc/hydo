@@ -1533,3 +1533,11 @@ build machine, before 2026-10-13.
   epoch 7. The Mac tarball has both files of its three epoch-7 kernels. Each file is a pinned
   asset that `hydo setup` checks. An installed Linux candidate gave the four pinned reproducers'
   values on hvx with the resource account, and the stacks of a run. Nothing recorded moved
+- The 0.10.0 release (no milestone number): published on 2026-12-01 from `8fb42cf0`. The version
+  is raised with the skill's four version fields, `hydo-world`, `hydo-world-tls` and `hydo-grpc`
+  are re-pinned, and both releases ship `guest/hydo-drive`. The re-pins moved 9 hvx and 9 Mac
+  images (docs/REBASELINE.md section 37), and no KVM image. Release step 6a fixed the guide's
+  engine notes, five guide topics, and the Mac quickstart. Both releases were built twice to the
+  same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and KVM,
+  where a runner rebuilt the Linux tarball byte for byte. The tag's workflow published the crates,
+  `hydo-assert` and the Go tag, and the Homebrew tap names 0.10.0

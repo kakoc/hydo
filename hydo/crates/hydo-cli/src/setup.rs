@@ -1575,8 +1575,8 @@ mod tests {
     #[test]
     fn the_built_in_lists_parse_and_map_into_the_release() {
         for (p, assets, guest, n_assets, n_guest) in [
-            (Platform::Linux, LINUX_ASSETS, LINUX_GUEST, 57, 6),
-            (Platform::Mac, MAC_ASSETS, MAC_GUEST, 74, 5),
+            (Platform::Linux, LINUX_ASSETS, LINUX_GUEST, 57, 7),
+            (Platform::Mac, MAC_ASSETS, MAC_GUEST, 74, 6),
         ] {
             let a = parse_sums(assets).unwrap();
             assert_eq!(a.len(), n_assets, "{p:?} assets");

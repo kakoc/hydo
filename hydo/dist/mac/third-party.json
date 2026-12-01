@@ -82,6 +82,16 @@
         "hydo-sql"
       ],
       "target": "aarch64-unknown-linux-musl"
+    },
+    {
+      "files": [
+        "guest/hydo-drive"
+      ],
+      "manifest": "hydo/crates/hydo-drive/Cargo.toml",
+      "packages": [
+        "hydo-drive"
+      ],
+      "target": "aarch64-unknown-linux-musl"
     }
   ],
   "rust_overrides": [
@@ -113,6 +123,7 @@
         "guest/hydo-world-tls",
         "guest/hydo-read",
         "guest/hydo-sql",
+        "guest/hydo-drive",
         "guest/hydo_fc",
         "guest/busybox-applets",
         "guest/tc-closure.txt",
@@ -161,7 +172,8 @@
         "guest/hydo-world",
         "guest/hydo-world-tls",
         "guest/hydo-read",
-        "guest/hydo-sql"
+        "guest/hydo-sql",
+        "guest/hydo-drive"
       ],
       "texts": [
         "hydo/dist/licenses/rust-1.90.0/COPYRIGHT-library.html",
@@ -187,7 +199,8 @@
         "guest/hydo-world",
         "guest/hydo-world-tls",
         "guest/hydo-read",
-        "guest/hydo-sql"
+        "guest/hydo-sql",
+        "guest/hydo-drive"
       ],
       "texts": [
         "hydo/dist/licenses/musl-1.2.3/COPYRIGHT"
@@ -214,7 +227,8 @@
         "guest/hydo-world",
         "guest/hydo-world-tls",
         "guest/hydo-read",
-        "guest/hydo-sql"
+        "guest/hydo-sql",
+        "guest/hydo-drive"
       ],
       "texts": [
         "hydo/dist/licenses/rust-1.90.0/licenses/Apache-2.0.txt",

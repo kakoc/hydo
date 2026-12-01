@@ -67,7 +67,7 @@ process strategy without shrinks, as "The first hour of exploring" below says. I
 with its time. A step that needs a person stops with one line that names what to add, for
 example a `resource` of the plan for an API that it cannot read. Run `hydo onboard --auto` again
 after the fix: it keeps the folder and goes on from the images. `--seeds` and `--workers` set
-the exploration, and `--no-explore` stops after the clean run. The plan's format is the section
+the exploration, and `--no-explore` stops after the clean run. `--auto` installs no skill. The plan's format is the section
 "A client without code" of MANIFEST.md.
 
 The client writes items of its own and reads them back. It knows no business rule of the
@@ -75,7 +75,7 @@ project, so its checks are the generic ones. They find lost acknowledged writes,
 lag their primary after the heal, a system that no longer takes writes, and error lines in the
 logs. Add the project's own workload and rules after the first exploration.
 
-The two commands it runs also work alone:
+`hydo onboard` without `--auto` runs one of the commands below, and each also works alone:
 
 ```sh
 hydo init

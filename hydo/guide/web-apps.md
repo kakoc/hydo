@@ -648,12 +648,17 @@ at a box or a point that the run recorded next to its screenshot.
          - {page: /hydo/demo, when: '^gitea\.repository_readable$', text: [cannot be read]}
    ```
 
-2. Build the image, and run the finding's schedule into a folder:
+2. Build the image, and run the finding's schedule into a folder. The Gitea example's files are in
+   hydo's repository, in `hydo/onboard/examples/gitea/hydo/` (`hydo-video.yaml` and
+   `video-captions.yaml`); the releases do not ship them. On Linux:
 
    ```sh
    hydo build hydo-video.yaml
    hydo run --image .hydo/explore-ob-gitea-video-disk.img "disk=none | run C=1 I=1" --out runs/video
    ```
+
+   A Mac build writes the arm64 image `.hydo/explore-ob-gitea-video-arm64.cpio.gz`: give that
+   file to `--image` there.
 
 3. Make the video:
 
@@ -690,7 +695,7 @@ A line is `<step>.<k>` of `screens/film.jsonl`, or `after.<k>` for a line of the
 `hydo report --video runs/video --captions captions.yaml` uses it. The other keys are `system`
 (the system's name), `lead` (the line under the title), `fault` (`big` and `small`, the words of
 the power cut's card), `link` and `end` (two lines of the end card). The Gitea example's
-`video-captions.yaml` is a whole file. `--still <seconds>:<file.png>`
+`video-captions.yaml` (in the repository, step 2) is a whole file. `--still <seconds>:<file.png>`
 writes single frames, and `--link <URL>` adds the link to the end card.
 
 The video's file has a note with the run's schedule, its fingerprint, and the list of what is

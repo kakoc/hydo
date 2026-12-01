@@ -43,25 +43,28 @@ The formula (in the tap https://github.com/kakoc/homebrew-tap) installs this rel
 into `$(brew --prefix hydo)/libexec`, puts `hydo` on your PATH and runs `hydo setup` there. With
 Homebrew, `~/.hydo` in the rest of this guide is that `libexec` directory:
 `cp -R "$(brew --prefix hydo)/libexec/examples/redis" ~/hydo-redis` copies the first example.
-`brew uninstall hydo` removes it again. After `install.sh`, `rm -rf ~/.hydo` removes hydo, and
-`rm -rf hydo-out .hydo` removes a project's outputs.
+`brew uninstall hydo` removes it again.
 
 With `cargo install hydo` (the README), `hydo setup` puts the release into
-`~/.hydo/versions/0.9.0`, and `~/.hydo` in the rest of this guide is that folder:
-`cp -R ~/.hydo/versions/0.9.0/examples/redis ~/hydo-redis` copies the first example.
+`~/.hydo/versions/0.10.0`, and `~/.hydo` in the rest of this guide is that folder:
+`cp -R ~/.hydo/versions/0.10.0/examples/redis ~/hydo-redis` copies the first example.
 
 Without Homebrew, download the release and its checksums, check the tarball, unpack it, and run
 its installer. The installer copies hydo into `~/.hydo` and runs `hydo setup` there, then
 `hydo doctor`.
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.9.0/hydo-mac-0.9.0.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.9.0/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.10.0/hydo-mac-0.10.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.10.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
-tar xzf hydo-mac-0.9.0.tar.gz
-./hydo-mac-0.9.0/install.sh
+tar xzf hydo-mac-0.10.0.tar.gz
+./hydo-mac-0.10.0/install.sh
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
+
+With `--prefix DIR`, the installer copies hydo into `DIR`: read `DIR` wherever this guide says
+`~/.hydo`. `rm -rf ~/.hydo` removes hydo again (and the PATH line in your shell startup file, if
+`--add-to-path` wrote one), and `rm -rf hydo-out .hydo` removes a project's outputs.
 
 `hydo setup` does four things:
 
@@ -80,7 +83,9 @@ A damaged or incomplete download is refused with the name of each file that does
 `hydo setup` again does nothing on a complete installation; `hydo setup --check` only reports
 (exit status 0: nothing to do, 1: a file is damaged, 3: setup has steps left).
 
-The installer changes nothing outside `~/.hydo` and needs no sudo. Add `--add-to-path` if you
+The installer changes nothing outside `~/.hydo` and needs no sudo. The `hydo doctor` that it runs
+asks GitHub's release list for a newer hydo, at most once a day; `HYDO_UPDATE_CHECK=0` or
+`HYDO_OFFLINE=1` turns that off. Add `--add-to-path` if you
 want it to put `~/.hydo/bin` on your PATH in your shell startup file (`~/.zshrc` for zsh,
 `~/.bash_profile` for bash). `hydo doctor` repeats the checks at any time, including what
 `hydo setup --check` would fix; on a complete installation it ends with
@@ -260,7 +265,8 @@ example has none. Its invariant is marked `[the project's own check]`, as every 
 and check of a `hydo.yaml` is. `fault.*` properties are hydo's own: one for each fault that the guest reports when it happens
 (a pause, a clock step, a one-way network fault). `NOT EXERCISED` means that no run reached it; in
 this exploration no run paused Redis or stepped its clock, so all six show it. The explorer draws
-pauses, clock jumps and one-way network faults only with `--new-faults`, as its first line says.
+pauses, clock jumps and one-way network faults only with `--new-faults`, as its line `hydo
+explore: the faults it draws` says.
 `violations=` counts the properties that failed in at least one run. The last line
 counts the runs (`runs=`). `setup-complete seen in` counts the runs whose program said through
 an SDK that its setup was done: 0 here, because the example uses no SDK. A run that stopped with an error before the
@@ -379,7 +385,7 @@ third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-mac-0.9.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-mac-0.10.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and

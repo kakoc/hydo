@@ -56,13 +56,13 @@
 # Users of the release need no Nix.
 # Everything else is built here from this tree with the pinned Rust toolchain: the programs
 # (bin/), the guest agent (guest/hydo-agent, checked against its pin by hydo-build), hydo-world,
-# hydo-world-tls, hydo-read, hydo-sql and the gRPC client hydo-grpc. The tarball's bytes depend only on the inputs (fixed
+# hydo-world-tls, hydo-read, hydo-sql, hydo-drive and the gRPC client hydo-grpc. The tarball's bytes depend only on the inputs (fixed
 # file times, owners and order; gzip without a time stamp).
 set -e
 umask 022
 D=$(cd "$(dirname "$0")" && pwd)
 TOP=$(cd "$D/../../.." && pwd)
-VERSION=${HYDO_VERSION:-0.9.0}
+VERSION=${HYDO_VERSION:-0.10.0}
 OUTDIR=${1:-$D/out}
 A=$D/assets
 GB=$TOP/target/dist-linux     # the guest programs built from this tree (not assets: they are not pinned here)
@@ -238,6 +238,12 @@ cp "$GB/read/hydo-read" "$REL/guest/hydo-read"; chmod 755 "$REL/guest/hydo-read"
 # (docs/BUILD-PINS.md "hydo-sql")
 "$TOP/hydo/crates/hydo-sql/build.sh" x86_64 "$GB/sql" >&2
 cp "$GB/sql/hydo-sql" "$REL/guest/hydo-sql"; chmod 755 "$REL/guest/hydo-sql"
+# guest/hydo-drive (since 0.10.0): the ready-made client of `hydo onboard --auto`
+# (hydo/crates/hydo-drive, its own Cargo workspace, no dependency outside the standard library,
+# Milestone 402), staged by `hydo build` only for manifests whose commands call it; the same bytes
+# on a Mac and on Linux (docs/BUILD-PINS.md "hydo-drive")
+"$TOP/hydo/crates/hydo-drive/build.sh" x86_64 "$GB/drive" >&2
+cp "$GB/drive/hydo-drive" "$REL/guest/hydo-drive"; chmod 755 "$REL/guest/hydo-drive"
 # guest/hydo-grpc: the generated drivers' static client (hydo/crates/hydo-grpc; the same bytes on a
 # Mac and on Linux, docs/BUILD-PINS.md "The gRPC client"), copied into a project by hydo-grpc-gen
 "$TOP/hydo/grpcgen/build-client.sh" --out "$GB/grpc" amd64 >&2

@@ -184,8 +184,8 @@ its own invocation, and the claims that compare processes (`members`) take the p
 The Rust SDK's `op_proc(3, "d17")` writes the token. A batch that one request sends is one `send`
 with several items, also when the system answers each item apart.
 
-The Rust SDK writes these records with the cargo feature `messages` of `hydo-assert`, which is
-new in 0.3.1 (`features = ["messages"]` on the dependency):
+The Rust SDK writes these records with the cargo feature `messages` of `hydo-assert`
+(`features = ["messages"]` on the dependency):
 
 ```rust
 use hydo_assert::history::messages::{Item, Messages};
@@ -387,7 +387,7 @@ is a violation with either value. When an exploration finds such a failure:
 ## What the run reports
 
 Each claim is a property of its own, `<check id>.<claim>`. A violated claim names a small witness:
-the records that together prove it. Example from `cargo test -p hydo-explore --test it messages_results::`:
+the records that together prove it. An example:
 
 ```text
 HYDO-ORACLE: VIOLATION [jobs.no-loss] m3 was acknowledged to process 3 at 1.012 s and never delivered in channel jobs, which was drained

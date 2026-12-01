@@ -6,7 +6,7 @@ call`, `Clock steps to a time`, `Clock after a power cut`, `Link faults`, `One-s
 
 ## Which faults a project allows
 
-`faults:` in `hydo.yaml` lists the kinds the explorer may draw (default: all except `freeze`):
+`faults:` in `hydo.yaml` lists the kinds the explorer may draw (default: all except `freeze` and `term`):
 
 | kind | what happens | schedule token |
 |---|---|---|

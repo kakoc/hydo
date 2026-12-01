@@ -96,6 +96,16 @@
         "hydo-sql"
       ],
       "target": "x86_64-unknown-linux-musl"
+    },
+    {
+      "files": [
+        "guest/hydo-drive"
+      ],
+      "manifest": "hydo/crates/hydo-drive/Cargo.toml",
+      "packages": [
+        "hydo-drive"
+      ],
+      "target": "x86_64-unknown-linux-musl"
     }
   ],
   "rust_overrides": [
@@ -132,6 +142,7 @@
         "guest/hydo-world-tls",
         "guest/hydo-read",
         "guest/hydo-sql",
+        "guest/hydo-drive",
         "guest/hydo-grpc",
         "guest/hydo_fc",
         "guest/hvx_seedrng",
@@ -198,6 +209,7 @@
         "guest/hydo-world-tls",
         "guest/hydo-read",
         "guest/hydo-sql",
+        "guest/hydo-drive",
         "guest/hydo-grpc"
       ],
       "texts": [
@@ -231,6 +243,7 @@
         "guest/hydo-world-tls",
         "guest/hydo-read",
         "guest/hydo-sql",
+        "guest/hydo-drive",
         "guest/hydo-grpc"
       ],
       "texts": [
@@ -265,6 +278,7 @@
         "guest/hydo-world-tls",
         "guest/hydo-read",
         "guest/hydo-sql",
+        "guest/hydo-drive",
         "guest/hydo-grpc"
       ],
       "texts": [

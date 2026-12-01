@@ -319,6 +319,10 @@ the `hydo` command of both releases. The pins:
   (`787873c69460aba7033ce48c824f3337383ea253a7ba40467ef4ac85e060b4e7`, 2,389,912 bytes) and arm64
   `ae07b39d…` (`ae07b39de598e8535cc2af4c97ba065a8976313be3cb0f195d1df33962ef1e24`, 1,983,000
   bytes), built on the bare-metal machine.
+  Since 0.10.0 (the version) the pins are x86_64 `bd49b7c8…`
+  (`bd49b7c80d83fe8b46b12bb9b8da7f1db745021aa127d2a7c7ef9c271a4c969e`, 2,389,912 bytes) and arm64
+  `84fe2508…` (`84fe2508a4ef0d207d54cfd1fbf33b63a39a8ed253e2aff45b8ab224a3b90856`, 1,983,000
+  bytes), built on this Mac and on the bare-metal machine with the same bytes.
   `hydo-world-tls` (Milestone 180: the same program with the cargo feature `tls`, the TLS front of
   `tls:` fakes and proxies, `HYDO_WORLD_TLS=1 hydo/crates/hydo-world/build.sh`; staged only for
   manifests with `tls:`): pure Rust (rustls 0.23 with its own RustCrypto provider: p256 0.13,
@@ -374,6 +378,10 @@ the `hydo` command of both releases. The pins:
   (`79e30bfe61eb1438bd01777b2fda41f14972f2276049e794179423a0dfeebc41`, 3,080,728 bytes) and arm64
   `a4008b21…` (`a4008b21fb7f8f057ca5cdf4e2f219fdd8aa7b99a7d9d5b14191e90fdb327331`, 2,572,448
   bytes).
+  Since 0.10.0 (the version): x86_64 `b06598da…`
+  (`b06598da0844445a51fb8e32288a8894cf5c40d421ea8715e24d5abcb17b45fd`, 3,080,760 bytes) and arm64
+  `2ee4b431…` (`2ee4b431a5b91085bd3c1b6dd8e22605fb78734d1705c09ccde6c164dc04b0c7`, 2,572,448
+  bytes), built on this Mac and on the bare-metal machine with the same bytes.
   Extra crates (Cargo.lock): tokio 1.54.1 (current-thread runtime), h2 0.4.20, http 1.5.0,
   bytes 1.12.1, httparse 1.10.1. It replaces the Go program of `hydo/onboard/world/` (Go 1.26.5,
   `2da400f3…` x86_64), whose bytes are in the images built before M111.
@@ -435,6 +443,8 @@ from go.dev it still builds `orderd-arm64` `a87ca7fa…` (M96).
   and arm64 `3a8c8c53…` (`3a8c8c53765136fa9507d8fba8c84dc9bcbfbb10f4cb401fec89f93cdccb3544`).
   Since 0.9.0 they are `e61d4390…` (`e61d43908e6572fd47af0faf773a64cb6480627b3b0346ec7b7118eeb81c4e16`)
   and arm64 `c28f99af…` (`c28f99af65ab5abd7a9a84490d17822b7357f4b54536afd0ab806648c0cdc3ae`).
+  Since 0.10.0 they are `6cadc96f…` (`6cadc96f978ac2d756b2995b5be318f38e606824e789aea137a1fae2d77e8d6f`)
+  and arm64 `48044eb0…` (`48044eb04ff77286d3edce23f6280194a165ca2c3534154130b6e6abd1376b7f`).
 - **Well-known imports:** `hydo/crates/hydo-grpc-gen/src/wkt.pb` holds the descriptors of
   `google/protobuf/*.proto` exactly as protocompile v0.14.1 with protobuf-go v1.35.2 produced them
   for the Go generator (sha256 `f9696902ad5a824e…`), so a schema that imports them is the same
@@ -480,7 +490,10 @@ and no other image. It has its own Cargo workspace and lock file and no dependen
 standard library. It builds with `hydo/crates/hydo-drive/build.sh [x86_64|aarch64|all] [OUTDIR]`
 (Rust 1.90.0, both musl targets, rust-lld, through `rustc-stable` as hydo-sql does) into
 `build/hydo-drive` and `build/hydo-drive-arm64`, the names `hydo-build` looks for
-(`HYDO_DRIVE_BIN`, `HYDO_DRIVE_BIN_ARM64`). No release ships it yet. The values for Milestone 402:
+(`HYDO_DRIVE_BIN`, `HYDO_DRIVE_BIN_ARM64`). Both releases ship `guest/hydo-drive` since 0.10.0,
+pinned in `guest-programs.sha256` with the values for Milestone 402 below (its own version 0.1.0
+keeps its bytes when hydo's version changes; 0.10.0's re-pin built both again on this Mac and the
+x86_64 one on the bare-metal machine, with the same bytes):
 
 | target | built on | size | sha256 |
 |---|---|---|---|
