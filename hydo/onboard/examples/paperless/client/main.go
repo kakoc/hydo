@@ -494,6 +494,10 @@ func runOp(kind string) int {
 		for try := 1; try <= 3; try++ {
 			a := postDocument(k, b, 30*time.Second)
 			oc, why = outcome(a)
+			if oc == "ack" {
+				// the task's id, for the read-back's look at a document that never came
+				appendSynced(filepath.Join(keyDir, "tasks"), k+" "+strings.Trim(string(a.body), "\" \n"))
+			}
 			if oc != "unknown" {
 				break
 			}
@@ -688,6 +692,38 @@ func original(id string) string {
 	return "nofile"
 }
 
+// lookMissing writes to the console (the read-back's own output is not kept) what Paperless says
+// about the task of an accepted upload that is no document, and what waits in the scratch
+// directory, which the services share on the data disk.
+func lookMissing(k string) {
+	task := ""
+	for _, l := range readLines(filepath.Join(keyDir, "tasks")) {
+		if f := strings.Fields(l); len(f) == 2 && f[0] == k {
+			task = f[1]
+		}
+	}
+	st := "no task id"
+	if task != "" {
+		a := api("GET", "tasks/?task_id="+url.QueryEscape(task), nil, 20*time.Second)
+		st = a.text()
+	}
+	var waiting []string
+	filepath.WalkDir("/data/pl/scratch", func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasPrefix(d.Name(), k+".") {
+			waiting = append(waiting, p)
+		}
+		return nil
+	})
+	consoleLine(fmt.Sprintf("plc: readback: %s: no document; task %s: %s; in the scratch directory: %v", k, task, st, waiting))
+}
+
+func consoleLine(s string) {
+	if f, err := os.OpenFile("/dev/console", os.O_WRONLY, 0); err == nil {
+		fmt.Fprintln(f, s)
+		f.Close()
+	}
+}
+
 func notesOf(id string) (map[string]bool, bool) {
 	a := api("GET", "documents/"+id+"/notes/", nil, 30*time.Second)
 	if a.err != nil || a.status != 200 {
@@ -819,6 +855,7 @@ func readBack() int {
 			say("%s: no checksum recorded", k)
 		case len(ds) == 0:
 			v = "-"
+			lookMissing(k)
 		case len(ds) > 1:
 			v = fmt.Sprintf("dup%d", len(ds))
 			say("%s: %d documents hold it", k, len(ds))
@@ -878,13 +915,15 @@ func readBack() int {
 
 // ---- the checks, the setup ----
 
-// checkServes: a document titled "serves" exists; when it does not, upload one (a poll whose
-// earlier upload is still waiting may add a second; only the title counts).
+// checkServes: a document titled "serves" exists; when none does, upload one.
 func checkServes() int {
-	if docByTitle("serves") != "" {
+	// every poll that finds none uploads new bytes (each command has its own seed), so more
+	// than one document can hold the title: one is enough
+	a := api("GET", "documents/?page_size=1&title__iexact=serves", nil, 20*time.Second)
+	if n, _ := a.obj()["count"].(float64); a.status == 200 && n >= 1 {
 		return 0
 	}
-	a := postDocument("serves", docText(1000000), 30*time.Second)
+	a = postDocument("serves", docText(1000000), 30*time.Second)
 	fmt.Println("serves: not consumed yet; post_document:", a.text())
 	return 1
 }

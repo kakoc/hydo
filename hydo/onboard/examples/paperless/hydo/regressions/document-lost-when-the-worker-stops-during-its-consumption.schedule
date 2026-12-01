@@ -1,0 +1,8 @@
+# A new candidate in Paperless-ngx 3.5.1 (RESULTS.md, finding 1). The worker is killed before
+# round 11, while it consumes d17, and starts again before round 12. Celery acknowledged the task
+# when the worker started it (no task_acks_late in src/paperless/settings/__init__.py:705-740),
+# so nothing delivers it again: d17 never becomes a document, and its file stays in the scratch
+# directory. writes.acked-outcome: "i.d17.1.b63f715877e3 was acknowledged ... but its effect is
+# not there".
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run K=worker@11+1

@@ -46,6 +46,7 @@ import (
 	"math/rand/v2"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -665,6 +666,33 @@ func original(id string) string {
 	return "nofile"
 }
 
+// trashView lists the ids that Immich's trash shows: the timeline with isTrashed=true, which
+// leaves out the assets deleted for good (status deleted) that wait for their deletion job.
+func trashView() (map[string]bool, bool) {
+	out := map[string]bool{}
+	a := api("GET", "timeline/buckets?isTrashed=true", nil, 30*time.Second)
+	var bs []map[string]any
+	if a.err != nil || a.status != 200 || json.Unmarshal(a.body, &bs) != nil {
+		fmt.Println("timeline/buckets:", a.text())
+		return nil, false
+	}
+	for _, b := range bs {
+		tb := str(b, "timeBucket")
+		a := api("GET", "timeline/bucket?isTrashed=true&timeBucket="+url.QueryEscape(tb), nil, 30*time.Second)
+		if a.err != nil || a.status != 200 {
+			fmt.Println("timeline/bucket:", a.text())
+			return nil, false
+		}
+		ids, _ := a.obj()["id"].([]any)
+		for _, x := range ids {
+			if id, ok := x.(string); ok {
+				out[id] = true
+			}
+		}
+	}
+	return out, true
+}
+
 // albumMembers lists the ids of the album's assets.
 func albumMembers() (map[string]bool, bool) {
 	out := map[string]bool{}
@@ -694,6 +722,9 @@ func readBack() int {
 		fmt.Println("no read-back: Immich did not answer users/me within 300 s of the heal")
 		return 0
 	}
+	for _, l := range readLines(filepath.Join(keyDir, "probe")) {
+		consoleLine(l)
+	}
 	sums := map[string]string{}
 	for _, l := range readLines(filepath.Join(keyDir, "sums")) {
 		if f := strings.Fields(l); len(f) == 2 {
@@ -701,6 +732,7 @@ func readBack() int {
 		}
 	}
 	members, mok := albumMembers()
+	trash, tok := trashView()
 	var keys []string
 	for k := range by {
 		keys = append(keys, k)
@@ -789,6 +821,15 @@ func readBack() int {
 				switch {
 				case got == "?":
 					v = ""
+				case fs[0].trashed && tok && !trash[fs[0].id]:
+					// deleted for good, its deletion job not run: the user sees it nowhere
+					v = "-"
+					// and the same bytes uploaded now: the answer names that asset (RESULTS.md,
+					// finding 1)
+					n := atoiDef(strings.TrimPrefix(k, "c"), 0)
+					again := uploadBytes(fmt.Sprintf("c%d.png", n), photoFile(n), 30*time.Second)
+					consoleLine(fmt.Sprintf("imc: readback: %s: asset %s is deleted for good but its row and file remain (original %s); the same bytes uploaded again: %s",
+						k, fs[0].id, got, again.text()))
 				case fs[0].trashed && got == h[:12]:
 					v = "t"
 				case fs[0].trashed:
@@ -851,7 +892,8 @@ func checkServes() int {
 
 // cmdProbe measures the re-upload after a delete for good on a quiet Immich, once for each delay
 // in seconds: upload a new photo, delete it with force: true, wait, upload the same bytes again,
-// and 60 s later look whether the photo is in the library. It writes one console line per delay.
+// and 60 s later look whether the photo is in the library. It writes one line per delay to
+// /data/imc/probe, which the read-back prints.
 func cmdProbe(delays []string) int {
 	type res struct {
 		d, first, again, id string
@@ -867,6 +909,7 @@ func cmdProbe(delays []string) int {
 		time.Sleep(time.Duration(atoiDef(ds, 1)) * time.Second)
 		a = uploadBytes(fmt.Sprintf("probe%d.png", n), b, 30*time.Second)
 		rs = append(rs, res{ds, first + " / delete " + x.text(), a.text(), str(a.obj(), "id")})
+		appendSynced(filepath.Join(keyDir, "probe-ids"), fmt.Sprintf("%s %s %d", ds, str(a.obj(), "id"), a.status))
 	}
 	time.Sleep(60 * time.Second)
 	for _, r := range rs {
@@ -875,8 +918,30 @@ func cmdProbe(delays []string) int {
 		if r.id != "" {
 			o = original(r.id)
 		}
-		consoleLine(fmt.Sprintf("imc: probe: delay %ss: upload %s; upload again: %s; 60 s later the asset: HTTP %d, its original: %s",
+		// the setup's console is not kept: the read-back prints the file
+		appendSynced(filepath.Join(keyDir, "probe"), fmt.Sprintf("imc: probe: delay %ss: upload %s; upload again: %s; 60 s later the asset: HTTP %d, its original: %s",
 			r.d, r.first, r.again, g.status, o))
+	}
+	return 0
+}
+
+// checkProbe: every re-upload of the probe that Immich acknowledged is an asset of the library
+// (no probe: it holds at once).
+func checkProbe() int {
+	bad := 0
+	for _, l := range readLines(filepath.Join(keyDir, "probe-ids")) {
+		f := strings.Fields(l)
+		if len(f) != 3 || (f[2] != "200" && f[2] != "201") {
+			continue
+		}
+		a := api("GET", "assets/"+f[1], nil, 20*time.Second)
+		if a.err == nil && a.status == 400 {
+			fmt.Printf("the re-upload %s s after a delete for good was answered %s, and asset %s is gone: %s\n", f[0], f[2], f[1], a.text())
+			bad++
+		}
+	}
+	if bad > 0 {
+		return 1
 	}
 	return 0
 }
@@ -956,7 +1021,7 @@ func main() {
 	case "init":
 		rc = cmdInit()
 		if p := os.Getenv("IMC_PROBE"); rc == 0 && p != "" {
-			rc = cmdProbe(strings.Fields(p))
+			rc = cmdProbe(strings.FieldsFunc(p, func(r rune) bool { return r == ',' || r == ' ' }))
 		}
 	case "op":
 		rc = runOp(os.Args[2])
@@ -966,6 +1031,8 @@ func main() {
 		switch os.Args[2] {
 		case "serves":
 			rc = checkServes()
+		case "probe":
+			rc = checkProbe()
 		default:
 			rc = 2
 		}

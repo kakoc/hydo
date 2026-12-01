@@ -1,0 +1,8 @@
+# A new candidate in Paperless-ngx 3.5.1 (RESULTS.md, finding 2). The whole guest loses its power
+# before round 10 with a volatile disk cache. The consumer writes each original without an fsync
+# (src/documents/consumer.py:1013-1018) and commits the document's row, so after the recovery
+# boot the documents consumed in the last half minute download as an empty file.
+# writes.acked-outcome: "i.d1.1.24fea927c919 was acknowledged ... but its effect is not there"
+# (the document is filee3b0c44298fc, the sha256 of the empty file).
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=10

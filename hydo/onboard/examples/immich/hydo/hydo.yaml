@@ -23,7 +23,7 @@ hydo_version: "0.10"
 
 params:
   arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
-  probe: ""       # "" | delays in seconds, such as "1 3 10 30": first_init then measures, on the quiet system,
+  probe: ""       # "" | delays in seconds, such as 1,3,10,30: first_init then measures, on the quiet system,
                   #   a re-upload after a delete for good after each delay (RESULTS.md, finding 1)
   reupload: "yes" # yes | no: parallel_driver_reupload uploads a photo deleted for good again (no: it does
                   #   nothing, for explorations past finding 1)
