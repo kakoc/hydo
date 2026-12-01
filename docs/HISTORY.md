@@ -30053,3 +30053,104 @@ session's builds and VMs, with four `yes` processes of this work:
 - On the machine without this work's load, `cargo test -p hydo-kvm` passed: 58 unit tests and
   the 24 tests of `abi` and `engine`. `cargo clippy -p hydo-kvm --all-targets -- -D warnings`
   and `cargo fmt --check` passed.
+
+## Milestone 415 (tentative number): a check reads the faults of its own run
+
+Status: done on 2026-12-01, on the bare-metal machine (the tests, the builds and the runs) from
+this Mac. The evidence is the rank 5 need of the onboardings' review, "a check that can read the
+faults and clock steps of its own run". Five onboardings asked for it:
+
+- Prometheus (`RESULTS.md`, "What hydo lacked", 1): the rules took a build parameter
+  `powerloss`, and two versions of the rule were wrong on a power loss of the server alone
+  (`L=prometheus@12+3`).
+- Temporal (4), Iggy (2), Valkey (2) and Dragonfly (5): each client wrote its own clock marks,
+  because no check could learn where the clock stood before and after a step.
+
+No engine, agent, guest program or guest kernel changed, and the fingerprint epoch stays 7.
+
+**What a check sees.** With `guest.faults_file: true` every command that the host controller
+starts gets `$HYDO_FAULTS` (`/tmp/hydo/faults`). The controller appends one line to the file for
+every fault it makes and for every end of one, right after it made it. Before and after the
+fault it reads the guest's clocks with the agent's `clock_get`. This is the file that the checks
+of the Prometheus example saw in `disk=none | run L=prometheus@12+3`:
+
+```text
+power-loss prometheus boot=1 step=12 wall_before_ms=1795392037597 up_before_ms=40054 wall_after_ms=1795392037746 up_after_ms=40203
+restart prometheus boot=1 step=15 wall_before_ms=1795392043761 up_before_ms=46219 wall_after_ms=1795392044765 up_after_ms=47222
+```
+
+A line is the kind, the target, `boot`, where the fault was made (`step`, `timer_ms`,
+`reaction`, or `at=end` for the heal), what it did, and the four clock readings in ms. What it
+did is a clock step's `change_ms`, a service clock's `offset_ms` and `drift_ppm`, a corruption's
+`file` and `how`, an upgrade's `from` and `version`, a network fault's `netem` and `direction`,
+or a membership command's `group` and `exit`. The kinds are `kill`, `stop`, `restart`, `pause`,
+`resume`, `clock`, `power-loss`, `corrupt`, `network`, `oneway`, `heal`, `link-cut`, `link-up`,
+`upgrade`, `rollback`, `remove`, `add` and `cut`. The code is
+`hydo/crates/hydo-control/src/schedule/faultlog.rs`; each fault's own code calls it.
+
+The host prints each line on the console as `HYDO-FAULT <line>`. `hydo_history::faults` reads
+the consoles in order, so a host-side check gets the same list. A power cut carries the first
+boot's lines into the recovery boot (`RecoveryInputs::faults`, from the transcript's records as
+the other carried values). The recovery boot's file starts with them and ends with the cut's
+line: the first boot reads its clocks before the cut (`hydo-explore-faults-cut:`), and the
+recovery boot adds its own once its clock is set.
+
+**Determinism.** Every value comes from the schedule and from the agent's replies, so a replay
+writes the same file. The test `hydo-control::faults_file` runs `K=kv@1+1 T=3:-300 P=kv@2+1` on
+the scripted agent: the file has the five lines in order, the console has the same lines, and a
+replay of the transcript gives the same records. A second test checks the carry across a power
+cut, from the controller and from the transcript alike.
+
+**A manifest without the key runs as before.** Without the key the controller sends no extra
+command, prints no extra line and sets no variable. The evidence:
+
+- every test of `hydo-control` passed, with its corpora of recorded transcripts;
+- the old Prometheus example, built with this tree's hydo, gave the image of hydo before the
+  change byte for byte (`501981b7b007f5a3…`), and `disk=none | run` gave the same
+  `fp=90f95eefaa5789a3` and `ctl=805b9e795fe9a4f6` with both;
+- the four pinned reproducers of `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` with
+  this tree's hydo on hvx: `a76d7fe857fdb37c` and `efbde7b57264be0f` in `~/hydo/build/m204`, and
+  `db33d71069816103` and `c421af1ccb714225` in `~/hydo/build/rel080`.
+
+No image of `hydo/onboard/recorded.json` has the key, so no recorded value moves.
+
+**The Prometheus example reads the file.** Its manifest sets the key, and the build parameter
+`powerloss` and its file `/etc/promc/powerloss` are gone. The rules `samples` and `snapshots`,
+the anytime read and the snapshot command ask for a sample of this boot unless a `power-loss
+prometheus` line ends after the sample's acknowledgement (`lostPower` in `client/main.go`,
+which compares the client's uptime marks with `up_after_ms`). A kill excuses nothing. The runs
+on hvx, with hydo before the change on the old example and with this tree on the new one:
+
+| image | schedule | before | after |
+|---|---|---|---|
+| default | `disk=none \| run` (regression 1) | VIOLATION: `snapshots` and the snapshot command | the same findings |
+| default | `disk=none \| run T=20:-300` (regression 2) | VIOLATION: `snapshots`, `times` and the snapshot command | the same findings |
+| exploration, `powerloss=no` | `disk=none \| run L=prometheus@12+3` | VIOLATION: `samples`, `snapshots` and both anytime commands | OK, twice `fp=705f7262d87a3440` |
+| exploration, `powerloss=yes` | the same | OK | (one image serves both now) |
+| exploration | `disk=none \| run K=prometheus@12+3` | OK | OK |
+
+After the change, the samples check of the power-loss run says what the image built with
+`powerloss=yes` said: "177 acknowledged writes: every sample that must be there is there with its
+value (120 may be gone ...)". The example's fingerprints moved, because the controller reads the
+clocks around each fault; its regressions expect verdicts.
+
+**Documentation.** `hydo guide checks` has the section "What the run did: `$HYDO_FAULTS`", and
+`hydo guide manifest` the section "The run's faults". The onboarding skill's steps did not
+change.
+
+**Tests.** On the bare-metal machine:
+
+- `cargo clippy --workspace --all-targets -- -D warnings` was clean;
+- every test of `hydo-control` (the identity corpora with them), `hydo-history`, `hydo-config`
+  and `hydo-manifest`;
+- `hydo-release --test it`, `hydo-agents --test it` and `hydo --test it`.
+
+Three recorded answers changed with the new key, each by its own `HYDO_BLESS=1` test or by hand:
+`hydo-config`'s `INVENTORY.md` has `HYDO_FAULTS`, `hydo/schema/project-v1.json` has
+`guest.faults_file`, and `hydo guide manifest`'s two answers in `hydo-cli`'s golden changed with
+MANIFEST.md. In `hydo-manifest`'s golden `answers.txt` only two kinds of answer changed: the 29
+messages that list the known keys of `guest:` (their digests), and the answers of the 60 mutants
+of the Prometheus manifest, which changed. A full `HYDO_BLESS=1` there rewrites about 15,000
+lines from files that changed since the last recording, so the two kinds were patched alone.
+
+**What stays open** is open item 216.

@@ -851,6 +851,17 @@ pub struct Guest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = false))]
     pub path: Option<bool>,
+    /// Every command (checks, workload commands, provisioning) gets `$HYDO_FAULTS`, a file with
+    /// one line for every fault that hydo made so far in this run and for every end of one: its
+    /// kind (kill, restart, pause, clock, power-loss, ...), its target, the workload step, and the
+    /// guest's wall clock and uptime just before and just after it; for a clock step the change,
+    /// for a service with `clock: own` that service's offset. The host's checks see the same
+    /// lines as `HYDO-FAULT` console records. A check can then judge a result by what was done
+    /// to the system, without marks of its own (Milestone 415; `hydo guide checks`). Off by
+    /// default: the file and its commands change every fingerprint of the image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = false))]
+    pub faults_file: Option<bool>,
     /// The Mac and KVM engines boot the guest with a kernel that has per-process I/O
     /// accounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in
     /// Typesense stops without it). The default for images built at fingerprint epoch 7 and

@@ -96,7 +96,13 @@ pub(super) fn change(
         );
         let mut argv = vec![bb(ctx), "timeout".into(), MEMBER_TIMEOUT_S.to_string()];
         argv.extend(run_argv(ctx, &cmd));
+        let m = super::faultlog::mark(fx)?;
         let r = run(fx, argv, e, Some(CAPTURE))?;
+        // Milestone 415: the line of `$HYDO_FAULTS`, with the command's exit status
+        let mut fields = super::faultlog::place(when);
+        fields.push(("group", g.name.clone()));
+        fields.push(("exit", r.status.to_string()));
+        super::faultlog::record(fx, m, key, svc, &fields)?;
         let last = r
             .out
             .lines()

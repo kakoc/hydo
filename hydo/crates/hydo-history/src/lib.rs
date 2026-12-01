@@ -41,6 +41,8 @@ pub mod cli;
 #[doc(hidden)]
 pub mod equiv;
 pub mod events;
+/// Milestone 415: the run's faults (`HYDO-FAULT` records, `guest.faults_file`).
+pub mod faults;
 mod fx;
 pub mod listappend;
 pub mod messages;

@@ -162,6 +162,7 @@ pub(crate) const KNOWN_GUEST: &[&str] = &[
     "exact_tick",
     "path",
     "proc_io",
+    "faults_file",
     "description",
 ];
 pub const KNOWN_KNOB: &[&str] = &[
@@ -994,6 +995,16 @@ pub fn validate(m: &mut Value) -> R<()> {
         if !c.is_boolean() {
             return Err(err(format!(
                 "guest.outcomes_after_cut: true or false (got {})",
+                repr(c)
+            )));
+        }
+    }
+    // Milestone 415: the faults of the run in a file for its checks
+    if has(&guest, "faults_file")? {
+        let c = index(&guest, "faults_file")?;
+        if !c.is_boolean() {
+            return Err(err(format!(
+                "guest.faults_file: true (every command gets $HYDO_FAULTS, the faults of the run so far) or false (got {})",
                 repr(c)
             )));
         }

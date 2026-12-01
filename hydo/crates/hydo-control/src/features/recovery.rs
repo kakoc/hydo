@@ -35,6 +35,12 @@ pub struct RecoveryInputs {
     /// Milestone 238: the version each service a switch (`U=`) moved ran at the cut, as
     /// (service, version); the recovery boot starts them on it (empty without `U=`).
     pub versions: Vec<(String, String)>,
+    /// Milestone 415, `guest.faults_file: true`: the first boot's lines of `$HYDO_FAULTS`, which
+    /// the recovery boot's file starts with, and the first half of the cut's own line (its
+    /// `before` times), which the recovery boot completes (schedule/faultlog.rs). Empty and None
+    /// without the key.
+    pub faults: Vec<String>,
+    pub cut: Option<String>,
 }
 
 /// The words of a `hydo-explore-versions:` line (`svc=version ...`) as (service, version).
@@ -89,6 +95,8 @@ impl RecoveryInputs {
             .next_back()
             .map(versions_of_words)
             .unwrap_or_default();
+        // Milestone 415: the run's fault records and its cut's first half (none without the key)
+        let (faults, cut) = super::faultlog::of_transcript(t);
         Some(RecoveryInputs {
             acked: acked.clone(),
             failed: failed.clone(),
@@ -96,6 +104,8 @@ impl RecoveryInputs {
             world: world.clone(),
             outcomes: outcomes.clone(),
             versions,
+            faults,
+            cut,
         })
     }
 }
@@ -106,4 +116,7 @@ pub(super) struct Carried {
     pub clock: Option<i64>,
     /// `guest.outcomes_after_cut`: the first boot's last outcomes (`<id> <outcome>` lines).
     pub outcomes: Vec<String>,
+    /// Milestone 415: the first boot's fault records and its cut's first half.
+    pub faults: Vec<String>,
+    pub cut: Option<String>,
 }

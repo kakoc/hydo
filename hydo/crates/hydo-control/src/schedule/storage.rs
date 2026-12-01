@@ -238,6 +238,7 @@ pub(super) fn corrupt(fx: &mut F<'_>, ctx: &Ctx, svc: &str, how: &Corruption, p:
         log(fx, format!("G: {svc} has no storage, ignored"));
         return Ok(());
     };
+    let m = super::faultlog::mark(fx)?;
     let files = list(fx, ctx, &st.dir)?;
     let Some((rel, edits)) = how.plan(&files) else {
         log(
@@ -331,6 +332,11 @@ pub(super) fn corrupt(fx: &mut F<'_>, ctx: &Ctx, svc: &str, how: &Corruption, p:
             done.join(", ")
         ),
     );
+    // Milestone 415: the line of `$HYDO_FAULTS`: the file, and what was done to it
+    let mut fields = super::faultlog::step(p);
+    fields.push(("file", path.to_string()));
+    fields.push(("how", done.join(",")));
+    super::faultlog::record(fx, m, "corrupt", svc, &fields)?;
     let (t, id, msg) = CORRUPT_DECL;
     xassert(fx, t, id, msg);
     Ok(())
@@ -492,7 +498,15 @@ fn links(fx: &mut F<'_>, ctx: &Ctx, svc: &str, up: bool) -> Step<bool> {
 /// `browser:` the service is the browser: its page is offline, and its requests to the server
 /// and to the fakes fail or wait until the link is back. Without network: bridge it is logged and
 /// nothing happens.
-pub(super) fn link_cut_timer(fx: &mut F<'_>, ctx: &Ctx, svc: &str, off: u64, dur: u64) -> Step<()> {
+pub(super) fn link_cut_timer(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    svc: &str,
+    at: i64,
+    off: u64,
+    dur: u64,
+) -> Step<()> {
+    let place = vec![("step", at.to_string()), ("timer_ms", off.to_string())];
     let e = env(fx, ctx, &[]);
     run(
         fx,
@@ -500,10 +514,12 @@ pub(super) fn link_cut_timer(fx: &mut F<'_>, ctx: &Ctx, svc: &str, off: u64, dur
         e.clone(),
         None,
     )?;
+    let m = super::faultlog::mark(fx)?;
     if !links(fx, ctx, svc, false)? {
         return Ok(());
     }
     log(fx, format!("LINK of {svc} cut (timer, for {dur}ms)"));
+    super::faultlog::record(fx, m, "link-cut", svc, &place)?;
     xassert(
         fx,
         "reachable",
@@ -511,8 +527,10 @@ pub(super) fn link_cut_timer(fx: &mut F<'_>, ctx: &Ctx, svc: &str, off: u64, dur
         "a service's network link was cut while a step ran",
     );
     run(fx, vec![bb(ctx), "sleep".into(), secs(dur, 6)], e, None)?;
+    let m = super::faultlog::mark(fx)?;
     links(fx, ctx, svc, true)?;
     log(fx, format!("LINK of {svc} back (timer)"));
+    super::faultlog::record(fx, m, "link-up", svc, &place)?;
     Ok(())
 }
 
@@ -551,6 +569,7 @@ pub(super) fn power_loss(
         );
         return Ok((false, false));
     };
+    let m = super::faultlog::mark(fx)?;
     // the instant the power goes: every thread of the service stops
     super::post(
         fx,
@@ -682,6 +701,12 @@ pub(super) fn power_loss(
             ),
         );
     }
+    // Milestone 415: the line of `$HYDO_FAULTS` (its `after` is once the file system is back)
+    let mut fields = super::faultlog::place(when);
+    if strict.is_some() {
+        fields.push(("strict", "yes".into()));
+    }
+    super::faultlog::record(fx, m, "power-loss", svc, &fields)?;
     let (t, id, msg) = POWER_LOSS_DECL;
     xassert(fx, t, id, msg);
     Ok((true, cut))

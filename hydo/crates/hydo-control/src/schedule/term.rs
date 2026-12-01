@@ -43,6 +43,7 @@ pub(super) fn stop(fx: &mut F<'_>, svc: &str, when: &str) -> Step<()> {
         v.spawn.to_string()
     });
     log(fx, format!("STOPPING {svc} gracefully {when} (SIGTERM)"));
+    let m = super::faultlog::mark(fx)?;
     svc_sig(fx, svc, Sig::Term)?;
     let grace = fx.start(Part::TermGrace {
         svc: svc.to_string(),
@@ -51,6 +52,8 @@ pub(super) fn stop(fx: &mut F<'_>, svc: &str, when: &str) -> Step<()> {
     fx.until(|h, f| !running(h, f, svc))?;
     fx.cancel(grace);
     log(fx, format!("STOPPED {svc} gracefully {when}"));
+    // Milestone 415: the line of `$HYDO_FAULTS` (its `after` is once the service has ended)
+    super::faultlog::record(fx, m, "stop", svc, &super::faultlog::place(when))?;
     xassert(fx, TERM_DECL.0, TERM_DECL.1, TERM_DECL.2);
     Ok(())
 }

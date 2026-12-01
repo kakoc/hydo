@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-74 user-facing and 97 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 41 test switches are read by test code; 36 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+74 user-facing and 97 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 41 test switches are read by test code; 37 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -291,6 +291,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_FROM` | guest | integer | - | set by hydo-control | The first step of a workload range. |
 | `HYDO_TO` | guest | integer | - | set by hydo-control | The last step of a workload range. |
 | `HYDO_PERF` | guest | path | - | set by hydo-control with perf:; read by the workload | With `perf:` (Milestone 237): the file a workload call appends its own numbers to, one `<name> <value> [<unit>]` line each; `hydo run` puts them into `result.json` `perf`. |
+| `HYDO_FAULTS` | guest | path | - | set by hydo-control with guest.faults_file; read by checks and commands | With `guest.faults_file: true` (Milestone 415): the file with one line for every fault made so far in the run and every end of one (kind, target, step, the guest's clocks before and after), which checks and workload commands read. |
 | `HYDO_WEB_DIR` | guest | path | /tmp/hydo/web | set by browser:'s service; read by its hook.cjs, reporter.cjs and check.mjs | With `browser:` (Milestone 253): where the watcher of the Playwright tests writes what the pages did, and where its checks read it. |
 | `HYDO_WEB_WATCH` | guest | JSON | - | set by browser:'s service; read by its hook.cjs | With `browser:` (Milestone 253): what the watcher looks for in the pages (JSON: busy and alert selectors, texts, console, the request prefix, and `screens`, which pages get a screenshot, since Milestone 254). |
 | `HYDO_WEB_WALK` | guest | JSON | - | set by browser:'s service; read by its walk.mjs | With `browser.explore` (Milestone 258): the walker's settings (JSON: the start page, the actions per step, the setup steps, the controls to avoid, the fakes' routes). |

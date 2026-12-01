@@ -1507,3 +1507,8 @@ build machine, before 2026-10-13.
   same microsecond shared one temporary folder, and an engine could read the empty initrd that
   the other test had just truncated. Each engine of the tests now gets a folder of its own. The
   engine and the real KVM runs were not affected, and nothing recorded moved
+- M415 (tentative number): a check reads the faults of its own run. With `guest.faults_file:
+  true` every command gets `$HYDO_FAULTS`, one line per fault and per end of one with the guest's
+  clocks before and after it, and the host sees the same lines as `HYDO-FAULT` records. The
+  Prometheus example's rules read it instead of the build parameter `powerloss`. An image without
+  the key runs as before, so no recorded value moved

@@ -273,6 +273,7 @@ fn freeze_for(
         sel.name.clone(),
         sel.nth.map(|k| k.to_string()).unwrap_or_default(),
     ];
+    let m = super::faultlog::mark(fx)?;
     let r = run(fx, argv, e.clone(), Some(CAPTURE))?;
     let stopped = match read_frozen(r.status, &r.out) {
         Frozen::Threads(t) => t,
@@ -316,6 +317,7 @@ fn freeze_for(
         fx,
         format!("PAUSED {what} ({by}, threads {})", list.join(", ")),
     );
+    super::faultlog::record(fx, m, "pause", &what, &place_of(by))?;
     xassert(
         fx,
         "reachable",
@@ -339,7 +341,9 @@ fn freeze_for(
         argv.push(s.dir.clone());
         argv.push(s.tid.to_string());
     }
+    let m = super::faultlog::mark(fx)?;
     let r = run(fx, argv, e, Some(CAPTURE))?;
+    super::faultlog::record(fx, m, "resume", &what, &place_of(by))?;
     if r.status != 0 {
         let why = r
             .out
@@ -409,6 +413,7 @@ pub(super) fn kill_procs_now(fx: &mut F<'_>, ctx: &Ctx, sel: &ThreadSel, by: &st
         sel.name.clone(),
         sel.nth.map(|k| k.to_string()).unwrap_or_default(),
     ];
+    let m = super::faultlog::mark(fx)?;
     let r = run(fx, argv, e, Some(CAPTURE))?;
     let killed: Vec<&str> = r.out.lines().filter_map(|l| l.strip_prefix("K ")).collect();
     if killed.is_empty() {
@@ -428,7 +433,16 @@ pub(super) fn kill_procs_now(fx: &mut F<'_>, ctx: &Ctx, sel: &ThreadSel, by: &st
         fx,
         format!("KILLED {what} ({by}, processes {})", killed.join(", ")),
     );
+    super::faultlog::record(fx, m, "kill", &what, &place_of(by))?;
     Ok(())
+}
+
+/// Milestone 415: the fields of `$HYDO_FAULTS` for the words `by` (`timer`, `reaction A=...`).
+fn place_of(by: &str) -> Vec<(&'static str, String)> {
+    match by.strip_prefix("reaction A=") {
+        Some(t) => vec![("reaction", t.to_string())],
+        None => vec![("by", by.to_string())],
+    }
 }
 
 #[cfg(test)]

@@ -28,6 +28,10 @@
 //	s~<name>~<writes acknowledged before it>~<uptime ms>~<boot>   a snapshot the server took
 //
 // Deadlines use /proc/uptime, which a clock step (T=) does not move.
+//
+// The rules read the faults of the run from $HYDO_FAULTS (the manifest's guest.faults_file): a
+// power loss of the server alone may lose what its WAL had not synced, and a kill must lose
+// nothing.
 package main
 
 import (
@@ -493,19 +497,79 @@ func serverStart() string {
 	return r.Data.StartTime
 }
 
-// powerLoss says whether the image's explorations draw a power loss of the server alone (L=,
-// the build parameter powerloss). A server that started again since a write may then have lost
-// what it had not synced, as after a power cut of the whole guest, so the rules ask only for the
-// samples of the blocks it had listed.
-func powerLoss() bool {
-	b, _ := os.ReadFile("/etc/promc/powerloss")
-	return strings.TrimSpace(string(b)) == "yes"
+// faultTok is a line of $HYDO_FAULTS: a fault that hydo made in this run, with the guest's
+// uptime just before and just after it
+type faultTok struct {
+	kind, target      string
+	boot              int
+	upBefore, upAfter int64
 }
 
-// durable says whether sample s of write a must have survived. bs are the blocks the server
-// listed, boot and start are this boot's and the server's current start.
-func durable(a ackTok, s key, bs []blockTok, boot, start string) bool {
-	if a.boot == boot && (!powerLoss() || (a.start != "-" && a.start == start)) {
+// runFaults reads $HYDO_FAULTS (empty when the variable or the file is missing)
+func runFaults() []faultTok {
+	b, _ := os.ReadFile(os.Getenv("HYDO_FAULTS"))
+	var out []faultTok
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		t := faultTok{kind: f[0], target: f[1], upBefore: -1, upAfter: -1}
+		for _, w := range f[2:] {
+			k, v, _ := strings.Cut(w, "=")
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil {
+				continue
+			}
+			switch k {
+			case "boot":
+				t.boot = int(n)
+			case "up_before_ms":
+				t.upBefore = n
+			case "up_after_ms":
+				t.upAfter = n
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// bootNo is the number hydo gives the boot whose boot_id is b: this boot is 1 and one more for
+// each power cut before it; a run has at most one power cut, so an earlier boot is boot 1
+func bootNo(b string, fs []faultTok) int {
+	if b != bootID() {
+		return 1
+	}
+	n := 1
+	for _, f := range fs {
+		if f.kind == "cut" {
+			n++
+		}
+	}
+	return n
+}
+
+// lostPower says whether the server lost its power alone (L=, or a reaction's power loss) in
+// boot b, ending after uptime from and beginning before uptime to: a write acknowledged before
+// the end of such a power loss may have been lost with the WAL's unsynced part
+func lostPower(fs []faultTok, b int, from, to int64) bool {
+	for _, f := range fs {
+		if f.kind == "power-loss" && f.target == "prometheus" && f.boot == b &&
+			(f.upAfter < 0 || f.upAfter >= from) && f.upBefore <= to {
+			return true
+		}
+	}
+	return false
+}
+
+// durable says whether sample s of write a must have survived until uptime until of boot boot
+// (math.MaxInt64: until now). bs are the blocks the server listed. A write of that boot must
+// survive unless the server lost its power alone after it; otherwise only the samples of the
+// blocks the server listed after the write are safe, as after a power cut of the whole guest.
+func durable(a ackTok, s key, bs []blockTok, boot string, until int64) bool {
+	fs := runFaults()
+	if a.boot == boot && !lostPower(fs, bootNo(boot, fs), a.up, until) {
 		return true
 	}
 	for _, b := range bs {
@@ -718,7 +782,7 @@ func read() {
 		return
 	}
 	keep := retainedFn()
-	lost, wrong, excused := judge(toks, have, func(a ackTok, s key) bool { return keep(s) && durable(a, s, bs, boot, start) })
+	lost, wrong, excused := judge(toks, have, func(a ackTok, s key) bool { return keep(s) && durable(a, s, bs, boot, math.MaxInt64) })
 	if len(lost)+len(wrong) == 0 {
 		fmt.Printf("read: %d writes acknowledged 30 s ago or earlier, every sample returned (%d past the retention)\n", len(toks), excused)
 		return
@@ -924,9 +988,9 @@ func snapshot() {
 		say("snapshot: %v", err)
 		return
 	}
-	keep, need, start := retainedFn(), snapNeed(bs, asked, boot), serverStart()
+	keep, need := retainedFn(), snapNeed(bs, asked, boot)
 	lost, wrong, excused := judge(before, have, func(a ackTok, s key) bool {
-		return keep(s) && need(a, s) && durable(a, s, bs, boot, start)
+		return keep(s) && need(a, s) && durable(a, s, bs, boot, asked)
 	})
 	if excused > 0 && !judgeOOOSnapshots() {
 		say("snapshot %s: %d samples acknowledged before it are not in it, out-of-order samples not judged (ooo_snapshots=skip)", r.Data.Name, excused)
@@ -975,7 +1039,7 @@ func recordSeen(boot, start string) {
 // checkSeen: every scrape that a read found in the server is still there, as the rule of
 // acknowledged writes says: after a power cut, or a power loss of the server, only when a block
 // that the server listed later holds its time
-func checkSeen(bs []blockTok, boot, start string) (lost []string, n int) {
+func checkSeen(bs []blockTok, boot string) (lost []string, n int) {
 	_, _, _, xs := allTokens()
 	if len(xs) == 0 {
 		return nil, 0
@@ -1000,7 +1064,8 @@ func checkSeen(bs []blockTok, boot, start string) (lost []string, n int) {
 		if found {
 			continue
 		}
-		need := x.boot == boot && (!powerLoss() || (x.start != "-" && x.start == start))
+		fs := runFaults()
+		need := x.boot == boot && !lostPower(fs, bootNo(boot, fs), x.up, math.MaxInt64)
 		for _, b := range bs {
 			if b.boot == x.boot && sameLife(x.start, b.start) && b.up > x.up+5000 && b.mint <= x.ts && x.ts < b.maxt {
 				need = true
@@ -1038,11 +1103,10 @@ func checkSamples() {
 		}
 		return false
 	}
-	start := serverStart()
 	lost, wrong, excused := judge(ws, have, func(a ackTok, s key) bool {
-		return keep(s) && (durable(a, s, bs, boot, start) || blocked(a, s))
+		return keep(s) && (durable(a, s, bs, boot, math.MaxInt64) || blocked(a, s))
 	})
-	seenLost, seen := checkSeen(bs, boot, start)
+	seenLost, seen := checkSeen(bs, boot)
 	if len(seenLost) > 0 {
 		fmt.Printf("scrapes no longer queryable: %s\n", strings.Join(seenLost[:min(len(seenLost), 20)], " "))
 		fmt.Printf("%d of %d scrapes that a read found in the server are gone\n", len(seenLost), seen)
@@ -1105,7 +1169,7 @@ func checkSnapshots() {
 			}
 		}
 		lost, wrong, _ := judge(before, have, func(a ackTok, k key) bool {
-			return keep(k) && need(a, k) && durable(a, k, earlier, s.boot, s.start)
+			return keep(k) && need(a, k) && durable(a, k, earlier, s.boot, s.up)
 		})
 		if len(lost)+len(wrong) > 0 {
 			fmt.Printf("snapshot %s (boot %s): lacks %s; wrong %s\n", s.name, s.boot, ids(lost, 10), ids(wrong, 10))

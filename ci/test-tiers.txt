@@ -66,6 +66,7 @@ hydo-control::corpus_net                 full
 hydo-control::drive                      fast
 hydo-control::engine_end                 fast
 hydo-control::fakes                      fast
+hydo-control::faults_file                fast
 hydo-control::groups                     fast
 hydo-control::image_guest                fast
 hydo-control::features                   full

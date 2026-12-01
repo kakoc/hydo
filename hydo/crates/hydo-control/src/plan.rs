@@ -254,6 +254,10 @@ pub struct Plan {
     /// `agent::plan_of_image` puts in what an absent key means at the image's fingerprint epoch
     /// (`hydo_image::EpochDefaults::command_path`, from epoch 6). None or false: no `PATH`.
     pub path: Option<bool>,
+    /// `guest.faults_file: true` (Milestone 415): every command gets `$HYDO_FAULTS`, a file with
+    /// one line per fault made so far in the run (schedule/faultlog.rs). false: no file, no
+    /// variable, and the same commands as before.
+    pub faults_file: bool,
     /// A timed pause of threads (`P=workload/<thread>@...`) finds the workload's session as a
     /// reaction's freeze does and leaves out a thread that ended before its move (Milestone 338,
     /// `hydo_image::EpochDefaults::pause_largest_session`). False from the manifest;
@@ -796,6 +800,7 @@ impl Plan {
             reboot: get(guest, "reboot").is_some_and(py::truthy),
             cgroup2: get(guest, "cgroup2").and_then(Value::as_bool),
             path: get(guest, "path").and_then(Value::as_bool),
+            faults_file: get(guest, "faults_file").and_then(Value::as_bool) == Some(true),
             pause_largest_session: false,
             cost: 0,
             perf: PlanPerf::of(d),

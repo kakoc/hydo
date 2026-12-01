@@ -148,6 +148,7 @@ guest:
                                #   (without it the recovery boot's clock starts at clock_start again)
   outcomes_after_cut: false    # optional: after a power cut the recovery boot's $HYDO_OUTCOMES holds the first boot's last outcomes
                                #   (default true since fingerprint epoch 6); see "Outcomes after a power cut"
+  faults_file: true            # optional: every command gets $HYDO_FAULTS, the faults of the run so far; see "The run's faults"
   reboot: true                 # optional: a guest program may ask for a reboot (console line HYDO-REBOOT); see "Reboots"
   disks:                       # optional (the Mac and KVM engines): disks beside the main one; see "Added disks"
     - {name: emmc, size_mib: 64, cache: volatile}
@@ -689,6 +690,7 @@ each service whose environment comes from Kubernetes Secrets, in a folder with a
 | `HYDO_ACKED` | file: one id per line for every operation the client saw acknowledged. The workload appends; invariants read. Carried across a power cut. |
 | `HYDO_OUTCOMES` | file: `<id> ack|failed|unknown` per attempt (the last line per id wins) |
 | `HYDO_FAILED` | file: ids whose last outcome was `failed` (computed before the check) |
+| `HYDO_FAULTS` | file: one line per fault of the run so far (`guest.faults_file: true` only; see "The run's faults") |
 | `HYDO_LOG` | the service's log file (`setup`/`cmd`/`ready` only) |
 | `HYDO_SVC` | the service's name |
 | `HYDO_VALUE` | the knob value (`knobs[].set` only) |
@@ -1405,6 +1407,40 @@ An image built before epoch 6 (Milestone 184 made the key) gets an empty file th
 manifest says `true`, so it keeps its recorded fingerprints. The controller's reads at the cut and
 the file's lines in the recovery boot are in every fingerprint and control transcript of a run
 with a power cut.
+
+### The run's faults (`guest.faults_file`)
+
+With `guest.faults_file: true` every command gets `$HYDO_FAULTS`. The file has one line for
+every fault that the host controller made so far in the run, and one for every end of a fault.
+A line is a kind, a target and `<field>=<value>` words:
+
+```text
+power-loss prometheus boot=1 step=12 wall_before_ms=1795392037597 up_before_ms=40054 wall_after_ms=1795392037746 up_after_ms=40203
+```
+
+The fields:
+
+- `boot`: 1 for the first boot, 2 for the recovery boot after a power cut.
+- Where the fault was made: `step=<n>` (before workload step n), `timer_ms` (a timed fault, after
+  that many ms of the step), `reaction=<token>` (an `A=` reaction), or `at=end` (the heal).
+- What it did: `change_ms` of a clock step, `offset_ms` and `drift_ppm` of a service's own clock,
+  `file` and `how` of a corruption, `version` of an upgrade, `netem` of a network fault.
+- `wall_before_ms`, `up_before_ms`, `wall_after_ms`, `up_after_ms`: the guest's realtime clock
+  and its time since the boot (`/proc/uptime`) in ms, read just before and just after the fault.
+
+The kinds are `kill`, `stop`, `restart`, `pause`, `resume`, `clock`, `power-loss`, `corrupt`,
+`network`, `oneway`, `heal`, `link-cut`, `link-up`, `upgrade`, `rollback`, `remove`, `add` and
+`cut`. A power cut carries the first boot's lines into the recovery boot's file. The cut's own
+line comes last: its `before` times are the first boot's, its `after` times the recovery boot's.
+
+The host prints each line on the console as `HYDO-FAULT <line>`, so a host-side check reads the
+same list (`hydo_history::faults`). Faults of the engine's data disk (`disk=`), the protocol
+faults of fakes and proxies (`H=`), freezes (`F=`) and BUGGIFY (`B=`) are not in the file. After
+a reboot that the guest asked for, the new boot's file starts empty.
+
+The key is off by default. With it on, the controller reads the guest's clocks around each fault
+and writes the file, so every fingerprint and control transcript of the image changes. An image
+without the key runs as before.
 
 ### Reboots (`guest.reboot`)
 
