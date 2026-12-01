@@ -33,6 +33,13 @@
 #   guest/bzImage-kvm-smp-containers-io            (Milestone 376; the same place, PROCIO=1
 #                                                  [CONTAINERS=1] [SMP=1] sh hv/kvm/linux/build-kernel.sh);
 #                                                  the four above stay for images built before
+#   guest/bzImage.System.map, and                  the symbols and layouts that `hydo inspect stacks` and
+#   guest/<each of the four>.System.map and .btf   the resource account read beside the kernel (Milestone
+#                                                  419): the map of the nixpkgs output of guest/bzImage (whose
+#                                                  BTF is in its image), and the KVM kernels' files from the
+#                                                  same place (SYMBOLS=1 PROCIO=1 [CONTAINERS=1] [SMP=1] sh
+#                                                  hv/kvm/linux/build-kernel.sh; docs/BUILD-PINS.md "The KVM
+#                                                  kernels' symbols and layouts")
 #   guest/busybox                                  static busybox 1.37.0 (every image's /bin)
 #   guest/hvx_seedrng, guest/hydo_fc               static helpers, compiled there with the pinned
 #                                                  musl gcc from hv/hvx/images/hvx_seedrng.c, hydo/onboard/hydo_fc.c
@@ -65,7 +72,8 @@ E2FS=/nix/store/24s0phlx9kly7x7qb8gal3mmn51ndmlx-e2fsprogs-1.47.0-bin
 FAKETIME=/nix/store/fs0gp7zyfjnbvaq82yvwbcsvqh7876d1-libfaketime-0.9.10
 IPROUTE2=/nix/store/dx4fsbxs5v82l9lzmjkpkhx5ygqcwm69-iproute2-6.8.0
 IPTABLES=/nix/store/xnrrq638db6170pg7dvz84f8nr1q2wvi-iptables-1.8.10
-KMODS=/nix/store/rp8637p734k6rshqjqlnfdm97b4jn8w9-linux-6.6.35/lib/modules/6.6.35
+LINUX_OUT=/nix/store/rp8637p734k6rshqjqlnfdm97b4jn8w9-linux-6.6.35
+KMODS=$LINUX_OUT/lib/modules/6.6.35
 REDIS=/nix/store/ky1xq6xa88qhwwagnh4anm4sjl3c7vyk-redis-static-x86_64-unknown-linux-musl-7.2.4
 GCC_MUSL=/nix/store/aa1jsl19ywwfpqp0438vqbncc7sndnyw-gcc-static-x86_64-unknown-linux-musl-13.2.0/bin/gcc
 MUSL_ROOT=/nix/store/0nlqfwsn4qpx1453gb4zvx6dvn3121l4-musl-static-x86_64-unknown-linux-musl-1.2.6
@@ -89,6 +97,10 @@ if [ ! -f "$A/.complete" ]; then
     cd \$W && tar xf - >&2
     mkdir -p out/guest/modules out/tools/bin out/tools/lib out/redis
     cp ~/hydo/build/bzImage ~/hydo/build/bzImage-kvm ~/hydo/build/bzImage-kvm-smp ~/hydo/build/bzImage-kvm-cg ~/hydo/build/bzImage-kvm-smp-cg ~/hydo/build/bzImage-kvm-containers ~/hydo/build/bzImage-kvm-smp-containers ~/hydo/build/bzImage-kvm-io ~/hydo/build/bzImage-kvm-smp-io ~/hydo/build/bzImage-kvm-containers-io ~/hydo/build/bzImage-kvm-smp-containers-io ~/hydo/build/initramfs-kafka.cpio.gz out/guest/
+    cp $LINUX_OUT/System.map out/guest/bzImage.System.map
+    for k in bzImage-kvm-io bzImage-kvm-smp-io bzImage-kvm-containers-io bzImage-kvm-smp-containers-io; do
+      cp ~/hydo/build/\$k.System.map ~/hydo/build/\$k.btf out/guest/
+    done
     cp $BUSYBOX out/guest/busybox
     $GCC_MUSL -static -O2 -Wall -B $MUSL_ROOT/lib hv/hvx/images/hvx_seedrng.c -o out/guest/hvx_seedrng >&2
     $GCC_MUSL -static -O2 -Wall -B $MUSL_ROOT/lib hydo/onboard/hydo_fc.c -o out/guest/hydo_fc >&2
@@ -106,7 +118,7 @@ if [ ! -f "$A/.complete" ]; then
       ldd \$b | sed -n 's#.*=> \(/nix/store/[^ ]*\) .*#\1#p; s#^\s*\(/nix/store/[^ ]*ld-linux-x86-64.so.2\) .*#\1#p'
     done | sort -u | while read l; do cp -L \$l out/tools/lib/\$(basename \$l); done
     cp $REDIS/bin/redis-server $REDIS/bin/redis-cli out/redis/
-    chmod -R u+w out/tools out/redis out/guest/bzImage out/guest/bzImage-kvm out/guest/bzImage-kvm-smp out/guest/bzImage-kvm-cg out/guest/bzImage-kvm-smp-cg out/guest/bzImage-kvm-containers out/guest/bzImage-kvm-smp-containers out/guest/bzImage-kvm-io out/guest/bzImage-kvm-smp-io out/guest/bzImage-kvm-containers-io out/guest/bzImage-kvm-smp-containers-io out/guest/initramfs-kafka.cpio.gz out/guest/busybox
+    chmod -R u+w out/tools out/redis out/guest/bzImage out/guest/bzImage-kvm out/guest/bzImage-kvm-smp out/guest/bzImage-kvm-cg out/guest/bzImage-kvm-smp-cg out/guest/bzImage-kvm-containers out/guest/bzImage-kvm-smp-containers out/guest/bzImage-kvm-io out/guest/bzImage-kvm-smp-io out/guest/bzImage-kvm-containers-io out/guest/bzImage-kvm-smp-containers-io out/guest/initramfs-kafka.cpio.gz out/guest/busybox out/guest/*.System.map out/guest/*.btf
     cd out && tar cf - .
   " | ( cd "$A" && tar xpf - )
   touch "$A/.complete"

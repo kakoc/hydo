@@ -189,8 +189,8 @@ replays followed them, so a run recorded before this milestone can be read.
   older epoch boots a kernel without them.
 - On KVM no thread of the services ran on a vCPU at any reading, so the running task of a kernel
   without SMP was read in a unit test only.
-- The KVM kernels of the fingerprint epoch 6 and before have no `.btf` and no `.System.map` made
-  yet; `SYMBOLS=1` of `build-kernel.sh` with their variables makes them.
+- The KVM kernels of the fingerprint epoch 6 and before have no `.btf` and no `.System.map`, and
+  no release ships them; `SYMBOLS=1` of `build-kernel.sh` with their variables makes them.
 - A shared library's frames are not named: hydo reads the program's own file only, and a
   dynamically linked program's `libc.so` frames show as addresses. The process's mappings
   (`mm->mm_mt`, a maple tree) are not read, so no library's load address is known, and an
@@ -209,6 +209,8 @@ replays followed them, so a run recorded before this milestone can be read.
   DWARF's inlined calls would give the caller's line.
 - A dump writes the guest's whole RAM, holes aside. The proofs' guests had 512 MiB; a guest of
   several GiB writes that much to the session's folder for each reading.
-- The release does not carry the kernel's `System.map` yet, nor the `.btf` files of KVM and the
-  Mac: `hydo inspect stacks` looks for them beside the kernel, and `--kernel-map` and
-  `--kernel-btf` name them.
+- Since Milestone 419 the releases ship the files beside the kernels: the hvx kernel's
+  `System.map`, and both files of the KVM and Mac kernels of the fingerprint epoch 7. The KVM and
+  Mac kernels of the epochs 6 and before ship without them. A kernel that the install cache
+  fetches from another release's archive (docs/design/install-cache.md) comes without them too.
+  `--kernel-map` and `--kernel-btf` name files elsewhere.

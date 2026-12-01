@@ -30257,3 +30257,74 @@ and no account on the Mac. With them every Mac run of an epoch-7 image takes the
 default, which the proofs above show moves no fingerprint.
 
 **What is left.** Open item 219.
+
+## Milestone 419 (tentative number): the releases ship the guest kernels' symbol files
+
+Status: done on 2026-12-01, on this Mac and on the bare-metal machine. Both release tarballs ship
+the symbol files of their guest kernels beside the kernels, as pinned assets. No kernel, guest
+program, or image byte changed, and nothing recorded moved. The fingerprint epoch stays 7.
+
+**What was asked.** `hydo inspect stacks` (Milestones 383, 398, and 418) and the resource account
+(Milestones 406 and 418) read `<kernel>.System.map` beside the guest kernel, and on KVM and the
+Mac also `<kernel>.btf`. No release shipped these files, so an installed hydo read no stacks and
+no account. The proofs of those milestones put the files beside the kernel by hand (open items
+194, 211, and 219).
+
+**What the releases ship.** Each file is a line of the platform's `assets.sha256`, so `hydo setup`
+checks it and restores it as it does a kernel:
+
+- Linux, in `guest/`: `bzImage.System.map`, the map of nixpkgs's `linux_6_6` output that
+  `guest/bzImage` comes from (6,775,436 bytes, `ee14553c…`). The hvx kernel keeps its layouts in
+  its image, so it has no `.btf`. Also `<kernel>.System.map` and `<kernel>.btf` of the four KVM
+  kernels of epoch 7 (`bzImage-kvm-io`, `-smp-io`, `-containers-io`, `-smp-containers-io`), with
+  the pins of Milestone 398.
+- Mac, in `hv/hvm/explore/out/`: both files of `Image-explore-io`, `Image-explore-netns-io`, and
+  `Image-explore-containers-io`, with the pins of Milestone 418.
+
+The kernels of the epochs 6 and before have no symbol files. docs/BUILD-PINS.md has the section
+"The guest kernels' symbol files in the releases".
+
+**The changes.**
+
+- `hydo setup` (`hydo-cli/src/setup.rs`) and `hydo-release` (`model.rs`) put a Mac kernel's two
+  files in `hv/hvm/explore/out/` beside it. The setup test counts 57 Linux assets (48 before) and
+  74 Mac assets (68 before), and checks that each epoch-7 kernel has both files pinned.
+- `hydo/dist/linux/build-release.sh`: the fetch step copies the map from the nixpkgs output of
+  `guest/bzImage`, and the KVM files from `~/hydo/build` of the machine with the Nix store paths.
+- `hydo/dist/mac/build-release.sh`: `HYDO_KERNEL_SYMBOLS=<dir>` names the directory with the six
+  Mac files, which the script copies into the assets once.
+- `third-party.json` of both platforms names the new files and their recipes
+  (`hv/kvm/linux/kernel-symbols.nix`, `hv/hvm/explore/kernel-symbols.sh`).
+- docs/RELEASING.md section 2, `hydo guide inspect`, and the two design documents say what the
+  releases ship.
+
+**The proofs.** Two quick candidates from this tree, each installed into a clean prefix:
+
+| What | Result |
+|---|---|
+| The Linux candidate (bare-metal machine, `HYDO_ASSETS_FROM` with the 9 new files) | `hydo-linux-0.9.0.tar.gz` 112,604,185 bytes. `install.sh --no-module` gave the 9 files in `guest/` with their pins, and `hydo setup` passed. 0.9.0's tarball has 106,817,207 bytes; the 9 files compress to about 4.9 MB of the difference. |
+| The pinned reproducers with the installed candidate on hvx, through `~/bin/hvx-run` | `a76d7fe857fdb37c` (VIOLATION) and `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and `db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK) on `~/hydo/build/rel080`: the recorded values, each with the resource account. `HYDO_RESOURCES=0` gave `db33d71069816103` too. |
+| The account at the verdict of the rel080 VIOLATION | redis 3 MiB resident, 5 threads, 8 open files; mysql 223 MiB, 25 threads, 29 open files; kafka 300 MiB, 60 threads, 141 open files; `front` no process; `/data` 108 MiB of 487 MiB used. |
+| `hydo inspect stacks <run dir> --text` on that run | 91 threads, 75 locks waited on, and no cycle of waits, from the map in the prefix and nothing else. |
+| The Mac candidate (this Mac, `HYDO_KERNEL_SYMBOLS` with the 6 files) | `hydo-mac-0.9.0.tar.gz` 63,061,343 bytes, unsigned. The installed candidate gave the recorded values of the release's Redis example, `690ba17b113132a5` for `disk=none \| run` and `620ef75eee122006` for `disk=cut \| run C=12 R=everysec`, with the account and the stacks. |
+
+The first boot of the m204 OK image stopped with `HVX_SET_DISK: Out of memory`: the host had
+about 1 GB free while other sessions ran their VMs. The same run, started again with 5 GB free,
+gave its recorded value.
+
+**Are the files reproducible.** The bare-metal machine built the files a second time:
+
+- `nix-build --check --keep-failed` of the KVM files reported that the output differs. The
+  file-by-file comparison shows that the shipped files are the same bytes in both builds. Only
+  `symbols-check.txt` differs, in one line: the sha256 of the debug build's `bzImage`. That
+  `bzImage` is not shipped and no reading uses it. The debug `bzImage` of `bzImage-kvm-io` was `7e8e1951…` and
+  `26568321…`, and of `bzImage-kvm-smp-io` `5c031d47…` and `7c0e6131…`, and of `bzImage-kvm-containers-io` `4c53ad17…`
+  and `ea1e181a…`, and of `bzImage-kvm-smp-containers-io` `54aa0c41…` and `7f09f548…`.
+- A second build of the three Mac kernels with `SYMBOLS=1` gave the pinned Images, maps, and
+  `.btf` files: `Image-explore-io` (`21928f71…`, `f4fd9787…`, `fc016bbc…`),
+  `Image-explore-netns-io` (`40b1a3e2…`, `419a915b…`, `56f40773…`), and
+  `Image-explore-containers-io` (`81fb1b5c…`, `5a03e130…`, `3b71563a…`). Their debug builds'
+  symbols differed from the pinned builds' in 237, 212, and 213 lines, the counts of
+  Milestone 418.
+
+**What is left.** Open item 220.

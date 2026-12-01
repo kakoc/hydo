@@ -1316,8 +1316,9 @@ M418 the Mac engine (`"arch":"arm64"`). The host reads the file (`hydo_contracts
   `hv/kvm/linux/kernel-symbols.nix` (`SYMBOLS=1` of `build-kernel.sh`) makes it with pahole from
   a build of the same list with debugging information, and the map from the pinned `vmlinux`.
   The Mac kernels of epoch 7 have the same two files from `SYMBOLS=1` of their scripts
-  (`hv/hvm/explore/kernel-symbols.sh`). No release ships them; the pins are in
-  docs/BUILD-PINS.md;
+  (`hv/hvm/explore/kernel-symbols.sh`). Since M419 both releases ship them beside the kernels,
+  with the hvx kernel's map, as pinned assets (docs/BUILD-PINS.md, "The guest kernels' symbol
+  files in the releases"). The KVM and Mac kernels of the epochs 6 and before have none;
 - each process's page tables: x86_64's four levels, and arm64's three or four by `TCR_EL1`;
 - each thread's saved registers and system call, and its kernel stack. x86_64's stacks follow
   the kernel's ORC tables, and arm64's follow its frame records;
@@ -1357,7 +1358,9 @@ full file system is a warning. The diagnosis names a full file system first, the
 `no space left on device` with room left, then a service with far more threads than the
 services of the same program. A run reads at most 8 stops, and a service that ends with the same
 status again is not read again. It needs `<kernel>.System.map` beside the kernel (and on KVM and
-the Mac `<kernel>.btf`); without it nothing is read. `HYDO_RESOURCES=0` turns it off. The control
+the Mac `<kernel>.btf`); without it nothing is read. Since M419 the releases ship these files.
+An installed hydo reads the account on every hvx run and on the KVM and Mac runs of images of
+the epoch 7. `HYDO_RESOURCES=0` turns it off. The control
 transcript does not change, and the pinned reproducers and Garnet's finding A kept their
 fingerprints. On the Mac (M418) the 9 recorded runs of the release's Redis and Ledger examples
 gave their fingerprints with the account and without it. A service that filled its own file

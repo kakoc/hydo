@@ -1520,3 +1520,8 @@ build machine, before 2026-10-13.
   cycles, and Garnet's replica showed 113 threads against 16 to 19. The 9 recorded runs of the
   release's Redis and Ledger examples kept their fingerprints with dumps and without them.
   Nothing recorded moved
+- M419 (tentative number): the releases ship the guest kernels' symbol files. The Linux tarball
+  has the hvx kernel's `System.map` and the `System.map` and `.btf` of the four KVM kernels of
+  epoch 7. The Mac tarball has both files of its three epoch-7 kernels. Each file is a pinned
+  asset that `hydo setup` checks. An installed Linux candidate gave the four pinned reproducers'
+  values on hvx with the resource account, and the stacks of a run. Nothing recorded moved

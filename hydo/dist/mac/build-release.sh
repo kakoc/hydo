@@ -24,6 +24,10 @@
 #     $HYDO_KERNEL_CONTAINERS_IO, built by hv/hvm/explore/build-guest-cg.sh PROCIO=1 NETNS=0 and
 #     NETNS=1 and build-guest-containers.sh PROCIO=1 (docs/BUILD-PINS.md); the five above stay for
 #     images built before;
+#   - the symbols and layouts of these three kernels (Milestone 419), <kernel>.System.map and
+#     <kernel>.btf, which `hydo inspect stacks` and the resource account read beside the kernel:
+#     $HYDO_KERNEL_SYMBOLS, a directory with the six files, made by SYMBOLS=1 of the same scripts
+#     (hv/hvm/explore/kernel-symbols.sh; docs/BUILD-PINS.md "The Mac kernels' symbols and layouts");
 #   - the freeze helper hydo_fc: $HYDO_FC_BIN, hydo/onboard/hydo_fc.c compiled for aarch64 with the
 #     pinned Arm GNU toolchain (docs/BUILD-PINS.md; the toolchain is an x86_64 Linux program, so on
 #     a Mac it runs in an x86_64 Linux container);
@@ -106,6 +110,13 @@ if [ ! -f "$A/Image-explore-containers-io" ]; then
   [ -n "$HYDO_KERNEL_CONTAINERS_IO" ] || { echo "set HYDO_KERNEL_CONTAINERS_IO to an Image-explore-containers-io built by PROCIO=1 sh hv/hvm/explore/build-guest-containers.sh" >&2; exit 1; }
   cp "$HYDO_KERNEL_CONTAINERS_IO" "$A/Image-explore-containers-io"
 fi
+for k in Image-explore-io Image-explore-netns-io Image-explore-containers-io; do
+  for s in System.map btf; do
+    [ -f "$A/$k.$s" ] && continue
+    [ -n "$HYDO_KERNEL_SYMBOLS" ] || { echo "set HYDO_KERNEL_SYMBOLS to a directory with $k.$s, made by SYMBOLS=1 of the kernel's script (docs/BUILD-PINS.md)" >&2; exit 1; }
+    cp "$HYDO_KERNEL_SYMBOLS/$k.$s" "$A/$k.$s"
+  done
+done
 if [ ! -f "$A/hydo_fc" ]; then
   [ -n "$HYDO_FC_BIN" ] || { echo "set HYDO_FC_BIN to hydo/onboard/hydo_fc.c built for aarch64 with the pinned toolchain (docs/BUILD-PINS.md)" >&2; exit 1; }
   cp "$HYDO_FC_BIN" "$A/hydo_fc"
@@ -207,6 +218,10 @@ cp "$TOP/hv/hvm/hv.entitlements" "$REL/hv/hvm/"
 cp "$A/Image-explore" "$A/Image-explore-netns" "$A/Image-explore-cg" "$A/Image-explore-netns-cg" \
   "$A/Image-explore-containers" "$A/Image-explore-io" "$A/Image-explore-netns-io" \
   "$A/Image-explore-containers-io" "$REL/hv/hvm/explore/out/"
+# beside each kernel of the fingerprint epoch 7, its symbols and layouts (Milestone 419)
+for k in Image-explore-io Image-explore-netns-io Image-explore-containers-io; do
+  cp "$A/$k.System.map" "$A/$k.btf" "$REL/hv/hvm/explore/out/"
+done
 cp "$A/busybox" "$A/mke2fs" "$REL/guest/"; chmod 755 "$REL/guest/busybox" "$REL/guest/mke2fs"
 # guest/hydo-world: the in-guest program of fakes: and proxies: (hydo/crates/hydo-world, Rust since
 # M111), a static aarch64 musl build made here on the Mac; `hydo build` stages it

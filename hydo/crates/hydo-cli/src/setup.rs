@@ -138,7 +138,21 @@ pub fn asset_release_path(p: Platform, asset: &str) -> Option<String> {
             if let Some(f) = a.strip_prefix("tc/").or_else(|| a.strip_prefix("netns/")) {
                 return Some(format!("guest/tc/{f}"));
             }
-            match a {
+            // the symbols and layouts of the kernels of the fingerprint epoch 7 lie beside them,
+            // where `hydo inspect stacks` and the resource account look (Milestone 419)
+            let kernel = a
+                .strip_suffix(".System.map")
+                .or_else(|| a.strip_suffix(".btf"))
+                .filter(|k| {
+                    matches!(
+                        *k,
+                        "Image-explore-io"
+                            | "Image-explore-netns-io"
+                            | "Image-explore-containers-io"
+                    )
+                })
+                .unwrap_or(a);
+            match kernel {
                 "Image-explore"
                 | "Image-explore-netns"
                 | "Image-explore-cg"
@@ -1561,8 +1575,8 @@ mod tests {
     #[test]
     fn the_built_in_lists_parse_and_map_into_the_release() {
         for (p, assets, guest, n_assets, n_guest) in [
-            (Platform::Linux, LINUX_ASSETS, LINUX_GUEST, 48, 6),
-            (Platform::Mac, MAC_ASSETS, MAC_GUEST, 68, 5),
+            (Platform::Linux, LINUX_ASSETS, LINUX_GUEST, 57, 6),
+            (Platform::Mac, MAC_ASSETS, MAC_GUEST, 74, 5),
         ] {
             let a = parse_sums(assets).unwrap();
             assert_eq!(a.len(), n_assets, "{p:?} assets");
@@ -1573,6 +1587,32 @@ mod tests {
                 if let Some(old) = seen.insert(rel.clone(), sha.clone()) {
                     assert_eq!(&old, sha, "{p:?}: {rel} pinned twice with different sha256");
                 }
+            }
+            // Milestone 419: each kernel of the fingerprint epoch 7 has its symbols beside it,
+            // where `hydo inspect stacks` and the resource account look; the hvx kernel keeps
+            // its layouts in its image, so it has only the map
+            let kernels: &[&str] = match p {
+                Platform::Linux => &[
+                    "guest/bzImage-kvm-io",
+                    "guest/bzImage-kvm-smp-io",
+                    "guest/bzImage-kvm-containers-io",
+                    "guest/bzImage-kvm-smp-containers-io",
+                ],
+                Platform::Mac => &[
+                    "hv/hvm/explore/out/Image-explore-io",
+                    "hv/hvm/explore/out/Image-explore-netns-io",
+                    "hv/hvm/explore/out/Image-explore-containers-io",
+                ],
+            };
+            for k in kernels {
+                for s in [".System.map", ".btf"] {
+                    let want = format!("{k}{s}");
+                    assert!(seen.contains_key(*k), "{p:?}: {k} not pinned");
+                    assert!(seen.contains_key(&want), "{p:?}: {want} not pinned");
+                }
+            }
+            if p == Platform::Linux {
+                assert!(seen.contains_key("guest/bzImage.System.map"));
             }
             let g = parse_sums(guest).unwrap();
             assert_eq!(g.len(), n_guest, "{p:?} guest programs");
