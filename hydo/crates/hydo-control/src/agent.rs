@@ -557,6 +557,14 @@ pub fn write_run_files(dir: &Path, tag: &str, prefix: &str, ran: &Ran, boot: Opt
     );
     let [b, r, rc] = transcript_files(prefix);
     let _ = std::fs::write(dir.join(&r.1), run_t.to_jsonl());
+    // Milestone 420: every composed command's output, a passing one's too
+    crate::outputs::write(dir, prefix, "", &ran.run.outputs);
+    if let Some(rec) = &ran.recovery {
+        crate::outputs::write(dir, prefix, "recovery-", &rec.outputs);
+    }
+    for (i, (_, f)) in ran.reboots.iter().enumerate() {
+        crate::outputs::write(dir, prefix, &format!("reboot{}-", i + 1), &f.outputs);
+    }
     if let Some(rec) = &ran.recovery {
         // Milestone 334: the recovery boot's files (the read-back check's pages) join the first
         // boot's, whose filmstrip the controller copied out before the power cut

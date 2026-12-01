@@ -52,6 +52,10 @@ pub struct Pool {
     /// `HYDO_SHRINK_SNAPSHOTS_KEEP`: `<keep>,<per run>` (Milestone 340); None when unset or not
     /// two numbers.
     pub shrink_snapshots_keep: Option<(usize, usize)>,
+    /// `HYDO_HOST_RETRY_S`: the seconds a worker waits before it runs a schedule again whose
+    /// run the host's lack of memory ended, times the try (Milestone 420). Default 60 (0 in
+    /// [`Pool::default`]).
+    pub host_retry_s: u64,
 }
 
 impl Pool {
@@ -69,6 +73,10 @@ impl Pool {
                 let (a, b) = t.split_once(',')?;
                 Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
             }),
+            host_retry_s: e
+                .nonempty(HYDO_HOST_RETRY_S)
+                .and_then(|t| t.trim().parse().ok())
+                .unwrap_or(60),
         }
     }
 }

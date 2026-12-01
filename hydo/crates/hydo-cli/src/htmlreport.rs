@@ -2328,6 +2328,7 @@ fn class_words(c: &str, schedule: &str) -> Option<&'static str> {
         "unsafe-knob" => "A setting that trades safety for speed (a setting of the project's manifest, such as R=everysec) met a power cut or lost writes.",
         "durable-defaults" => "The system failed with its safe settings and a working disk, in a run with a power cut: the most serious class.",
         "refused" => "The engine cannot run this schedule, so it is not a failure of the system.",
+        "not-run" => "The host ran out of memory for this schedule's VM, so the run did not finish; it is not a failure of the system.",
         "no-fault" => "The system failed with its safe settings and a working disk, in a run without a fault.",
         // Milestone 328: the fault families of a run without a power cut (process, network,
         // clock, protocol, timing, buggify, joined by +)

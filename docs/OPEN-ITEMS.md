@@ -364,6 +364,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `ERROR restart after the faults (<service>)`. Among them are GreptimeDB's
       `G=datanode0@11+1` row and the restart failures of the Directus, Ghost, NATS JetStream,
       Pulsar, RabbitMQ, Restate, Redpanda, and ClickHouse explorations.
+    - M420 (tentative number): no value of `hydo/onboard/recorded.json` moves; no recorded image
+      has a group whose member's restart fails. Values that the examples' RESULTS.md files give
+      can move where a run ended `ERROR <member> restart failed` or `ERROR restart after the
+      faults (<member>)` while other members of its group (without `restart: together`) were
+      down. Kafka's first round (seeds 5 and 6) is such a run. A run that ended `ERROR harness
+      recovery vm` or `ERROR harness boot vm` after an engine line with `(os error 12)` now has
+      the verdict `ERROR host out of memory (...)`.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2452,22 +2459,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A restart that the policy takes over after a fault does not count toward `on-failure:<max>`;
       the supervisor counts only its own restarts.
 215. What the examples `kafka` and `mattermost` left (M414, tentative number):
-    - A group's members that one fault killed come back one by one unless the group has `restart:
-      together` (Milestone 374). No `hydo guide` topic names that key. `hydo build --check` gives
-      no hint for a group whose members are ready only with a quorum. Kafka's three KRaft nodes
-      killed together never came back without it (`ERROR n1 restart failed`).
-    - A restart of a service during a fault of its database gives up before the fault heals.
-      Mattermost exits when its database does not answer at its start. After `L=mm` during a loss
-      on the link to the database, hydo started it once more and ended the run with `ERROR mm
-      restart failed`. The same happened while the database was killed. Docker's
-      `unless-stopped` starts it until the database answers.
-    - Two explorations of Kafka with 2 workers ended with exit status 141, a broken pipe. Each
-      ended soon after a run that ended `ERROR harness recovery vm`. The bare-metal machine had 2
-      to 5 GiB of free memory then. One such run's engine log has `HVX_SET_DISK: Out of memory
-      (os error 12)`, and the diagnosis names no cause. One Mattermost schedule with a power cut ended once with that
-      error and once with the exploration's violation.
-    - A run keeps the output of the commands that failed only. Mattermost's client writes an
-      event per answer instead, so that the answers of the header changes are visible.
+    - Closed by M420 (tentative number). These were the group's members, the restart during a
+      fault of the database, the host out of memory with the exit status 141, and the output of
+      every command. Milestone 413 had fixed the restart; the campaign's build predated it. Open
+      item 221 has what M420 left.
     - Not run on Kafka: `clock: own` per node, the dynamic controller quorum, membership changes
       (`J=`), consumer groups of KIP-848, and a consumer that reads and writes in one transaction.
     - Not run on Mattermost: its plugins, several servers (Enterprise), the read states of
@@ -2553,3 +2548,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Only `symbols-check.txt` differs, in its line with the sha256 of the debug build's
       `bzImage`. Remove that line from the recipe, or compare only the two shipped files, so that
       the check passes. The shipped files would keep their bytes.
+221. What the four fixes of the Kafka and Mattermost gaps left (M420, tentative number):
+    - Peers that wait for each other start late. The first member uses up its readiness limit
+      alone first, and `hydo build --check` gives no hint for such a group. The fallback ran on
+      the scripted agent only, not on Kafka's image without `restart: together`.
+    - A service can stay alive but not ready while its database is cut off. Its restart after a
+      fault still ends the run with `ERROR <service> restart failed`, also while the fault is in
+      force. Mattermost exits, so its
+      runs take the restart policy's path.
+    - The host's lack of memory is known only from the hvx engine's `(os error 12)` lines; the Mac
+      and KVM engines give no such verdict. No real run showed the new verdict, because the
+      shared machine's memory was not exhausted on purpose.
+    - The command outputs are kept for composed commands only, not for a plain `workload.run` or
+      for checks that pass.

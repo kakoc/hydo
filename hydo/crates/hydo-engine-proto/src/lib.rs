@@ -686,6 +686,29 @@ pub fn verdict_kind(v: &str) -> &'static str {
     }
 }
 
+/// Milestone 420: the start of the verdict of a run that the host's lack of memory ended (the
+/// engine could not make or restore a VM: `HVX_SET_DISK: Out of memory (os error 12)`). It is the
+/// host's state, not the system's verdict: the explorer runs such a schedule again or counts it as
+/// not run, and `hydo run` names the cause.
+pub const HOST_OOM: &str = "ERROR host out of memory";
+
+/// Whether an engine's diagnostic line says that the host had no memory (`ENOMEM`, os error 12).
+pub fn host_out_of_memory(line: &str) -> bool {
+    line.contains("(os error 12)")
+}
+
+/// The verdict of a run that the harness could not carry out (`harness`, such as `ERROR harness
+/// recovery vm`) because the host had no memory (`why`, the engine's line).
+pub fn host_oom_verdict(why: &str, harness: &str) -> String {
+    let what = harness.strip_prefix("ERROR ").unwrap_or(harness);
+    format!("{HOST_OOM} ({why}) in {what}")
+}
+
+/// Whether a verdict is [`HOST_OOM`]'s: the host's lack of memory ended the run.
+pub fn is_host_error(verdict: &str) -> bool {
+    verdict.starts_with(HOST_OOM)
+}
+
 /// `<word> <rest>` with exactly one space between (the engines print single spaces).
 fn split_word(s: &str) -> Option<(&str, &str)> {
     let i = s.find(' ')?;
@@ -847,6 +870,25 @@ impl EngineMsg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 420: a harness error that the host's lack of memory caused is the host's
+    /// verdict, an error and never a violation, and the line that says so is the engine's.
+    #[test]
+    fn a_host_without_memory_gives_the_hosts_verdict() {
+        let why = "HVX_SET_DISK: Out of memory (os error 12)";
+        assert!(host_out_of_memory(why));
+        assert!(!host_out_of_memory(
+            "HVX_SET_DISK: Invalid argument (os error 22)"
+        ));
+        let v = host_oom_verdict(why, "ERROR harness recovery vm");
+        assert_eq!(
+            v,
+            "ERROR host out of memory (HVX_SET_DISK: Out of memory (os error 12)) in harness recovery vm"
+        );
+        assert!(is_host_error(&v));
+        assert_eq!(verdict_kind(&v), "error");
+        assert!(!is_host_error("ERROR harness recovery vm"));
+    }
 
     #[test]
     fn escaping_round_trips() {

@@ -1094,6 +1094,21 @@ The details are in `docs/HISTORY.md` Milestone 407.
 The reference is MANIFEST.md, sections "Services from a Docker/OCI image" and "Restart
 policies"; the details are in `docs/HISTORY.md` Milestone 413.
 
+**Four gaps of the Kafka and Mattermost onboardings (M420, tentative number).**
+- A group's member whose restart fails alone, while other members of its group are down, is
+  stopped, and the members that are down start together. This holds before a step and in the
+  heal's restart pass. `hydo guide faults` names `restart: together`, which starts them so at
+  once.
+- An hvx engine line with `(os error 12)` turns the next harness error into the verdict `ERROR
+  host out of memory (...)`. The explorer runs such a schedule twice more (`HYDO_HOST_RETRY_S`,
+  default 60 s) and then counts it as not run (class `not-run`). The diagnosis names the cause.
+- A thread that writes to an engine blocks SIGPIPE, so an engine that ended no longer ends an
+  exploration with exit status 141.
+- Every run keeps each composed command's output in `commands/<entry>-<command>.log`, the last
+  16 KiB of each, from the reads the host made anyway.
+
+The details are in `docs/HISTORY.md` Milestone 420.
+
 **What the Lago onboarding lacked (M225).** Six additions, each a format-1 or results addition
 that changes nothing for a manifest without it:
 

@@ -357,6 +357,14 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
         // Milestone 348: the hvx engine's verdict names the cause and what to change
         d.failure = "vm".into();
         d.summary = core.clone();
+    } else if hydo_engine::is_host_error(&core) {
+        // Milestone 420: the host had no memory for the run's VM: no verdict of the system
+        d.failure = "host".into();
+        d.summary = format!(
+            "{core}: the host ran out of memory, so the run did not finish; this is not a result \
+             of the system. Free memory on the host (fewer workers, fewer other VMs) and run the \
+             schedule again"
+        );
     } else if core.starts_with("ERROR vm") || core.starts_with("ERROR harness") {
         d.failure = "vm".into();
         d.summary = format!("{core}: the guest or the engine stopped (see engine.log)");

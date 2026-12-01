@@ -609,7 +609,9 @@ services:
 The recovery boot after a power cut starts the services the same way. The heal's restart pass
 (after the faults) restarts dead services one at a time, each with its readiness check, and so
 does the end of a `K=` that killed several services. A group with `restart: together` starts
-its killed members at once (see "Groups of services and partitions"). `hydo
+its killed members at once (see "Groups of services and partitions"). Without the key, a member
+may not come back alone while other members of its group are down. hydo then stops it and starts
+the members that are down together (Milestone 420). `hydo
 compose` writes `start_after: started` as Compose means `depends_on`: for its short form (a list
 of names, which Compose reads as `condition: service_started`) and for its long form with
 `condition: service_started` for every dependency (Milestone 204; before it the short form kept

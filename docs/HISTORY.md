@@ -30664,3 +30664,108 @@ came after the workload's last step, Redis's data directory with `lost+found`, t
 state across a power cut, and engines that the host's OOM killer ended on the shared machine.
 
 **What is left.** Open item 218.
+
+## Milestone 420 (tentative number): four gaps of the Kafka and Mattermost onboardings
+
+Status: done on 2026-12-01, on hvx on the bare-metal machine, with hydo built from `main` at
+`8abc8cec` and this milestone's changes.
+
+Bug campaign D (Milestone 414) named four gaps in hydo. Each part below says what the campaign
+saw, what changed, and the run that shows it.
+
+**A group whose members wait for each other.** Kafka's three KRaft nodes, killed together by
+`K=nodes.all@63+2`, came back one by one: hydo started `n1` and waited for its readiness before
+it started `n2` and `n3`. A KRaft node is ready only with a quorum, so the run ended `ERROR n1
+restart failed`. The key `restart: together` (Milestone 374) avoids it, but no guide topic named
+the key. Restarting every group together by default changes the commands of every recorded run
+whose schedule kills several members of a group, so it is no default. Now a member whose
+restart fails alone, while other members of its group are down, is stopped, and the members that
+are down start together (`group_retry` in `hydo-control`). This holds for a restart before a
+step (`K=`) and for the heal's restart pass. A run whose restarts come back one by one never
+reaches it, so its commands stay the same. The run's log says `n1 did not come back alone while
+n2 n3 of its group nodes are down; starting them together`. The guide topic `hydo guide faults`
+has a section "Members that start only with their peers", and MANIFEST.md says the same. The
+test `a_group_killed_together_comes_back_together_when_one_member_cannot_alone`
+(`hydo-control`, `start_after`) runs three nodes whose readiness check needs all three
+(`HYDO_FAKE_PEERS`) on the scripted agent. Before: `ERROR n1 restart failed`. After: OK, with
+the services' commands `spawn n1, probe n1, spawn n1, spawn n2, spawn n3, probe n1, probe n2,
+probe n3`. A kill of one member sends the same commands as before.
+
+**A restart during a fault of its database.** The campaign's runs ended `ERROR mm restart
+failed` when Mattermost exited at its restart while its database was unreachable. The
+campaign's `hydo` program was built before Milestone 413 reached `main`: it has none of
+Milestone 413's lines (`while it restarted`). Milestone 413 already leaves a process that exits
+during its restart's readiness check to the service's restart policy and Docker's delays while
+the steps go on, and the heal's restart pass then checks it within its readiness limit. The
+second round's schedule `disk=none | run N=db-mm@40-60:loss,90% L=mm@39+3 W=3cab7453,p1,q2,r500`
+on the example's image without header changes now passes with the build before this milestone
+and with this milestone's, both `fp=e8b4c89aa82ae025` `ctl=486387aa93b1983d`. Its log says `mm
+exited (status 1) while it restarted; its restart policy starts it again`, then `network healed
+before step 60` and `mm ready after 11 polls`. Seed 72 of the third round, `disk=none dseed=0
+| run P=mm@2+15 T=26:-2592000 O=db-mm@52-57:resp:loss,57% W=6d4d3721,p3,q2,r500 L=mm@56+1`, ended `ERROR mm
+restart failed (after its power loss)` in the campaign. It now passes (`fp=e2179c46900f538e`):
+Mattermost exits at its restart before step 57, the policy starts it again after 100 ms, the
+one-way fault heals before step 57, and Mattermost is ready after 2 polls. This milestone
+changes no code for it.
+
+**The host out of memory.** Two explorations of Kafka with 2 workers ended with exit status 141,
+a broken pipe, after runs that ended `ERROR harness recovery vm`; a worker's engine log has
+`HVX_CREATE_VM: Out of memory (os error 12)`, and a Mattermost run's has `HVX_SET_DISK: Out of
+memory (os error 12)`. One Mattermost schedule gave that error once and a violation once. Three
+changes:
+
+- The hvx engine remembers the first line since the last result that says `(os error 12)`, and
+  a harness error after it gets the verdict `ERROR host out of memory (<the line>) in harness
+  recovery vm` (`hydo_engine::is_host_error`). The verdict is an error, never a violation.
+- The explorer runs such a schedule twice more, after `HYDO_HOST_RETRY_S` seconds (default 60)
+  and then twice that. A run that still ends so counts as not run, with the class `not-run`, as
+  a refused schedule does (Milestone 208): it is no failure, no problem, and no shrink. `hydo
+  run`'s diagnosis says that the host ran out of memory and that the run is not a result of the
+  system.
+- The exit status 141 was SIGPIPE: `hydo` restores the signal's default action, so a write to
+  an engine program that had ended killed the whole exploration. A thread that writes to an
+  engine now blocks SIGPIPE, so the write fails with `EPIPE` and the worker restarts its engine,
+  as it does when the engine exits. The test `a_send_to_an_ended_engine_fails_without_sigpipe`
+  (`hydo-engine`) writes to a closed pipe with the default action in force.
+
+The memory of the shared machine could not be exhausted on purpose, so no real run shows the new
+verdict; the unit tests show its text and class.
+
+**Every command's output.** A run kept the output of the failed commands only, from the
+diagnosis's replay (Milestone 348). The host controller already reads each composed command's
+output after the command ends, for its assertion records. The runner now keeps what those reads
+answered, outside the transcript, and the run's directory gets `commands/<entry>-<command>.log`,
+the last 16 KiB of each output, at most 1,000 files per boot. A recovery boot's files start with
+`recovery-`. An exploration keeps them as `consoles/<run>.commands/`. No command reaches the
+guest for them, and the transcript is the same, so no fingerprint and no `ctl=` moves. The
+Mattermost run above has 88 files in `commands/`, one for each command it started (`HYDO-CMD start`
+lines 0 to 87), 356 KiB on the disk; a post's file holds its answers, such as `p0: ack
+jjwz5hsegtynuprbzc6pft57ec HTTP 201 {...}`. Its fingerprint and `ctl=` are the build before's.
+
+**Fingerprints.** The pinned reproducers ran with the build before this milestone and with this
+milestone's, `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`. Both builds gave the same
+fingerprints and the same `ctl=`:
+
+| image | fp | ctl |
+|---|---|---|
+| `m204` old | `a76d7fe857fdb37c` (VIOLATION, order 11) | `84a3f0619a00b9e2` |
+| `m204` fix | `efbde7b57264be0f` (OK) | `087df49b7b36b10a` |
+| `rel080` old | `db33d71069816103` (VIOLATION, order 11) | `774dbc79de8ff21e` |
+| `rel080` fix | `c421af1ccb714225` (OK) | `c6f8396f04784be8` |
+
+These runs have no composed commands, so they keep no `commands/`. The Mattermost run above gave
+`e8b4c89aa82ae025` and `ctl=486387aa93b1983d` with both builds. Nothing recorded moved (open item
+105 names the values that can move).
+
+**Tests.** `hydo-control` (the group test and `outputs`' two tests), `hydo-engine-proto` (the
+verdict), `hydo-engine` (SIGPIPE), the inventory of `hydo-config` (`HYDO_HOST_RETRY_S`), and the
+CLI's golden answers for `hydo guide manifest`, which MANIFEST.md's new lines change. On the
+bare-metal machine `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings`
+are clean, and these pass: `hydo-config`, `hydo --test it` (80), `hydo --bin hydo` (276),
+`hydo-control` (51 unit tests and 130 of `it`, the corpora apart), `hydo-engine`,
+`hydo-engine-proto`, `hydo-hvx`, `hydo-explore` (`it` 84, `fake_engine` 38, the library 68),
+`hydo-manifest`, `hydo-build`, `hydo-agents --test it`, `hydo-release --test it` (21) and
+`hydo-results`. The two corpora of `hydo-control` (release build) give their recorded transcripts,
+so no transcript of the corpus changed.
+
+**What stays open** is open item 221.

@@ -1968,6 +1968,60 @@ fn restart_together(ctx: &Ctx, svcs: &[String]) -> bool {
             .any(|g| g.together && svcs.iter().all(|s| g.services.contains(s)))
 }
 
+/// Milestone 420: a member of a group without `restart: together` that did not come back alone
+/// while other members of its group are down too. Kafka's three KRaft nodes, killed together,
+/// came back one by one: `n1` waited for a quorum of the others, which were not started yet, and
+/// the run ended `ERROR n1 restart failed`. Now the members that are down (`failed` first, then the
+/// others in the group's order) start again together, as `restart: together` would have started
+/// them from the beginning; `failed` is stopped first when it still runs. None (nothing done) when
+/// no other member of its groups is down: the restart failed as before. A run whose restarts came
+/// back one by one never gets here, so its commands stay the same.
+fn group_retry(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    failed: &str,
+    when: &str,
+) -> Step<Option<Vec<(String, bool)>>> {
+    let mut found: Option<(String, Vec<String>)> = None;
+    for g in ctx
+        .plan
+        .groups
+        .iter()
+        .filter(|g| !g.together && g.services.iter().any(|s| s == failed))
+    {
+        let mut others = Vec::new();
+        for m in g.services.iter().filter(|m| *m != failed) {
+            let down = fx.effect_bool(|h, f| !h.starting.contains(m) && !running(h, f, m));
+            if down {
+                others.push(m.clone());
+            }
+        }
+        if !others.is_empty() {
+            found = Some((g.name.clone(), others));
+            break;
+        }
+    }
+    let Some((group, others)) = found else {
+        return Ok(None);
+    };
+    log(
+        fx,
+        format!(
+            "{failed} did not come back alone while {} of its group {group} {} down; starting them \
+             together (the group's key `restart: together` does so at once)",
+            others.join(" "),
+            if others.len() == 1 { "is" } else { "are" }
+        ),
+    );
+    if fx.effect_bool(|h, f| running(h, f, failed)) {
+        svc_sig(fx, failed, Sig::Kill)?;
+        fx.until(|h, f| !running(h, f, failed))?;
+    }
+    let mut all = vec![failed.to_string()];
+    all.extend(others);
+    Ok(Some(start_together(fx, ctx, &all, when)?))
+}
+
 /// [`restart_together`]'s restart: every service's setup and process first, then each one's
 /// readiness check in the same order, so that a member whose readiness needs a quorum sees its
 /// peers started. Each service with whether it came up, in `svcs`' order.
@@ -2413,7 +2467,14 @@ fn restart_dead(fx: &mut F<'_>, ctx: &Ctx, verdict: &str, may_fail: bool) -> Ste
                 log(fx, format!("{} is down; restarting it", s.name));
                 // Milestone 413: with the restart policy in force, as at the boot
                 let m = faultlog::mark(fx)?;
-                let up = start_svc_with(fx, ctx, &s.name, Policy::InPlace)?;
+                let mut up = start_svc_with(fx, ctx, &s.name, Policy::InPlace)?;
+                // Milestone 420: a group's member that waits for its peers, which are down too
+                if !up {
+                    if let Some(st) = group_retry(fx, ctx, &s.name, "after the faults")? {
+                        up = st.iter().any(|(n, u)| *n == s.name && *u);
+                        ups.extend(st);
+                    }
+                }
                 if up {
                     let at = faultlog::place("at the end");
                     faultlog::record(fx, m, "restart", &s.name, &at)?;
@@ -3681,13 +3742,23 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             };
             for ksvc in down {
                 let m = if together { kmark } else { faultlog::mark(fx)? };
-                let up = if together {
-                    let i = ups.iter().position(|(s, _)| *s == ksvc).expect("started");
+                // started already: together (M374), or by a group's retry below (M420)
+                let mut up = if let Some(i) = ups.iter().position(|(s, _)| *s == ksvc) {
                     ups.remove(i).1
                 } else {
                     log(fx, format!("restarting {ksvc} before step {p}"));
                     start_svc_with(fx, ctx, &ksvc, Policy::AfterFault)?
                 };
+                // Milestone 420: a group's member that waits for its peers, which the same
+                // fault killed, comes back with them
+                if !up && !together {
+                    let when = format!("before step {p}");
+                    if let Some(mut st) = group_retry(fx, ctx, &ksvc, &when)? {
+                        let i = st.iter().position(|(s, _)| *s == ksvc).expect("started");
+                        up = st.remove(i).1;
+                        ups.extend(st);
+                    }
+                }
                 if up {
                     faultlog::record(fx, m, "restart", &ksvc, &faultlog::step(p))?;
                 }

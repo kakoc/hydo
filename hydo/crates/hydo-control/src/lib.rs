@@ -32,6 +32,7 @@ pub mod drive;
 mod flow;
 pub mod lockstep_link;
 pub mod names;
+pub mod outputs;
 pub mod plan;
 pub mod prefix;
 pub mod replay;

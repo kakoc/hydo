@@ -1822,7 +1822,7 @@ fn steer_search(cx: &Cx, pool: &Pool, seeds: &[i64]) -> SteerOut {
                     .unwrap_or_else(|| "ERROR no result".into());
                 let merged = merged_text(&cx.out, tag, &r);
                 let (value, named) = steer::value_of(&src, goal, &[&merged, &v]);
-                let failed = verdict_kind(&v) != "ok" && !hydo_engine::is_refused(&v);
+                let failed = verdict_kind(&v) != "ok" && !hydo_engine::not_run(&v);
                 eprintln!(
                     "steered search: {tag:<10} {:<9} value={}",
                     verdict_kind(&v),
@@ -2072,8 +2072,7 @@ fn state_search(cx: &Cx, pool: &Pool, seeds: &[i64]) -> StateOut {
                         .collect()
                 })
                 .unwrap_or_default();
-            let failed =
-                verdict_kind(&v) != "ok" && !hydo_engine::is_refused(&v) && invalid.is_none();
+            let failed = verdict_kind(&v) != "ok" && !hydo_engine::not_run(&v) && invalid.is_none();
             let o = Outcome {
                 failed,
                 verdict: v.clone(),
@@ -3042,10 +3041,18 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                     .as_ref()
                     .and_then(|s| s.runs.get(&format!("seed-{sd}")).cloned());
                 let v = py_str(&rec["verdict"]);
-                // a schedule the engine refused tested nothing: not a failure (M208)
-                let refused = hydo_engine::is_refused(&v);
+                // a schedule the engine refused tested nothing: not a failure (M208); nor did a
+                // run that the host's lack of memory ended (Milestone 420: not run)
+                let refused = hydo_engine::not_run(&v);
                 if refused {
-                    run.class = Some("refused".into());
+                    run.class = Some(
+                        if hydo_engine::is_host_error(&v) {
+                            "not-run"
+                        } else {
+                            "refused"
+                        }
+                        .into(),
+                    );
                     nrefused += 1;
                 }
                 cx.ev.write(&run);
@@ -3548,8 +3555,9 @@ impl Cx {
             summary.refused = Some(nrefused);
             if d.warn {
                 eprintln!(
-                    "hydo: warning: the engine refused {nrefused} schedules before running them \
-                     (their run records in events.jsonl have the class refused); they are not failures"
+                    "hydo: warning: {nrefused} schedules did not run: the engine refused them, or \
+                     the host had no memory for their VM (their run records in events.jsonl have \
+                     the class refused or not-run); they are not failures"
                 );
             }
         }
@@ -3736,7 +3744,7 @@ impl Cx {
                         .unwrap_or_default();
                     crate::stats::First {
                         seed: *sd,
-                        refused: hydo_engine::is_refused(&verdict),
+                        refused: hydo_engine::not_run(&verdict),
                         fp: r.get("fp").map(py_str).unwrap_or_default(),
                         verdict,
                         cached,
