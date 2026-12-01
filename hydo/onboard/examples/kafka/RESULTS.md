@@ -135,6 +135,8 @@ records after the power cut, as documented, but leaves no transaction open
 outcome is worse than a lost record: the partition stays blocked for `read_committed` consumers
 until an operator aborts the transaction. Related: KAFKA-20716 "LSO stuck after unclean leader
 election" (patch available) and KAFKA-13272 "KStream offset stuck after brokers outage" (open).
+The schedule, not shrunk, is saved as
+`hydo/regressions/transaction-open-after-power-cut-and-damaged-index.schedule`.
 
 ### Not a bug: a damaged checkpoint file of one partition keeps the node from starting
 
