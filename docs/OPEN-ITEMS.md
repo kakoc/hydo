@@ -2561,3 +2561,21 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       shared machine's memory was not exhausted on purpose.
     - The command outputs are kept for composed commands only, not for a plain `workload.run` or
       for checks that pass.
+224. What the examples `immich` and `paperless` left (M423, tentative number):
+    - Paperless-ngx's image starts s6-overlay's `/init`, which must be process 1. Such an image
+      cannot run as one service. The example runs the container's programs as three
+      services of one image. Their commands are copied from the image's s6 scripts, and a later
+      image can change them without a sign.
+    - `K=<service>@<step>+<n>:term` sends SIGTERM to every process of the service, also to a
+      Celery worker's pool child. `docker stop` signals the container's process 1 only. A
+      graceful stop of a program that waits for its children is therefore not tested as Docker
+      stops it.
+    - A top-level `env:` reaches the commands but not the image services, and `hydo build
+      --check` does not say so. An entrypoint that writes to the read-only root (Immich's
+      database image writes `/etc/postgresql`) and a storage smaller than the database's
+      `max_wal_size` are found only at the run. A storage of 32 MiB fails the build late.
+    - The console of the setup commands (`first_`) and the final command's own output are not
+      kept in the run directory. The examples write what they need to a file or to the console.
+    - Not run: KVM, the Mac engine, Immich with its machine-learning service, and Paperless with
+      OCR of scanned PDFs and with its folder consumer. On Immich the reaction's power cut right
+      after a permanent delete came after the workload's last step.

@@ -848,6 +848,14 @@ the compiled manifest in the root, and so does `hydo build --full`. The key is o
 the section about `client:` in `hydo guide manifest`; the timings and the proofs are in
 `docs/HISTORY.md` Milestone 409.
 
+**An image whose supervisor must be process 1 (M423, tentative number).** The Paperless-ngx
+example (`hydo/onboard/examples/paperless`) runs an image whose `/init` (s6-overlay) must be
+process 1. Its three long-running programs run as three services of the one image
+(`root.share_images: true`), each with the command of the image's s6 script, sharing the
+volumes as directories of the data disk. Each service needs its own `env:` and a `/dev/shm`.
+The Immich example (`hydo/onboard/examples/immich`) runs the server without its
+machine-learning service. Open item 224 has what is left.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
