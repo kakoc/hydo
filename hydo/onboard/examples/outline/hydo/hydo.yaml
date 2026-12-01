@@ -22,6 +22,12 @@ hydo_version: "0.9"
 
 params:
   arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+  restore: "yes"  # yes | no: parallel_driver_restore restores deleted documents (no: it does nothing, for
+                  #   explorations past RESULTS.md finding 1, an edit that a delete and a restore leave
+                  #   without a revision)
+
+env:
+  OLC_RESTORE: "{{restore}}"
 
 network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
 
@@ -34,9 +40,12 @@ data:
   size_mib: 128   # the data disk: the client's API key and the run's own files (the services' own file systems come on top)
   dirs: [vol/postgres, vol/redis, vol/outline, olc]
 
-root:
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
   files:
     - {src: "../bin/olc-{{arch}}", dst: /bin/olc, mode: "0755"}
+
+root:
   text:
     /etc/hosts: |   # Compose service names -> each service's addr:
       127.0.0.1 localhost
@@ -73,6 +82,7 @@ services:
     cmd: [redis-server]
     port: 6379
     addr: 10.89.0.12
+    setup: "chown 999:999 /data/vol/redis"   # the image's user redis (999): its entrypoint leaves a /data with lost+found to root
     ready: "timeout 5 hydo-oci redis /bin/sh -c 'redis-cli ping | grep -q PONG'"
     ready_timeout: 120
     storage: {dir: vol/redis, size_mib: 64}   # /data: the image's volume, Redis's snapshots

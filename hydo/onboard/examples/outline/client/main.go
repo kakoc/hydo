@@ -46,6 +46,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -132,7 +133,8 @@ func hrec(hist string, proc any, typ string, args ...string) {
 }
 
 // event writes an SDK assertion record to the console, the event of a reaction
-// (A=ol.write_acked+<ms>:powerloss-outline, hydo explore --reactive-at ol.write_acked@20).
+// (A=ol.write_acked+<ms>:powerloss-outline, hydo explore --reactive-at ol.write_acked@20); an
+// acknowledged upload also writes ol.upload_acked.
 func event(id string) {
 	f, err := os.OpenFile("/dev/console", os.O_WRONLY, 0)
 	if err != nil {
@@ -328,6 +330,9 @@ func finish(o op, oc, why string, before keyState, hadBefore bool, docID string)
 	hrec("w", cmdID(), t, "send", "w", o.id())
 	if oc == "ack" {
 		event("ol.write_acked")
+		if o.kind == "a" {
+			event("ol.upload_acked")
+		}
 	} else {
 		fmt.Fprintf(os.Stderr, "olc: %s: %s: %s\n", o.id(), oc, why)
 	}
@@ -400,6 +405,9 @@ func runOp(kind string) int {
 		oc, why := outcome(a)
 		finish(o, oc, why, st, true, st.id)
 	case "restore":
+		if envDef("OLC_RESTORE", "yes") == "no" {
+			return 0
+		}
 		k, st := pickKey(r, "dead")
 		if k == "" {
 			return 0
@@ -507,13 +515,16 @@ func read() int {
 	return 0
 }
 
+// tagOf is a text's tag: its first word w<digits> (a revision's text starts with the title as a
+// heading, a document's with the tag).
 func tagOf(text string) string {
-	t := strings.TrimSpace(text)
-	if i := strings.IndexAny(t, " \n\\"); i >= 0 {
-		t = t[:i]
+	if m := tagRe.FindString(text); m != "" {
+		return m
 	}
-	return t
+	return "none"
 }
+
+var tagRe = regexp.MustCompile(`\bw[0-9]+\b`)
 
 // ---- the read-back ----
 
@@ -763,8 +774,13 @@ func checkRevisions() int {
 		rs, _ := a.json()["data"].([]any)
 		latest := "none"
 		if len(rs) > 0 {
+			// a list leaves the content out: read the newest revision itself
 			rv, _ := rs[0].(map[string]any)
-			latest = tagOf(str(rv, "text"))
+			b := api("revisions.info", map[string]any{"id": str(rv, "id")}, 20*time.Second)
+			if b.err != nil || b.status != 200 {
+				return 2
+			}
+			latest = tagOf(str(data(b), "text"))
 		}
 		if latest != tagOf(d.text) {
 			bad = append(bad, fmt.Sprintf("%s holds %s, its newest revision %s", t, tagOf(d.text), latest))

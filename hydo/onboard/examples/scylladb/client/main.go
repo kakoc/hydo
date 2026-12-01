@@ -214,7 +214,7 @@ func session(node string, timeout time.Duration) (*gocql.Session, error) {
 	c.NumConns = 1
 	c.DisableInitialHostLookup = true
 	c.HostFilter = gocql.WhiteListHostFilter(a)
-	c.ReconnectionPolicy = &gocql.ConstantReconnectionPolicy{MaxRetries: 0, Interval: time.Second}
+	c.ReconnectionPolicy = &gocql.ConstantReconnectionPolicy{MaxRetries: 1, Interval: time.Second} // one try: the pool makes MaxRetries tries
 	c.RetryPolicy = nil
 	c.Events.DisableNodeStatusEvents = true
 	c.Events.DisableTopologyEvents = true
@@ -659,15 +659,8 @@ func opsByKey() (map[string][]op, map[string]string) {
 // up is true when each node answers CQL and sees the two others as up.
 func up() (bool, string) {
 	for _, n := range nodes {
-		s, err := session(n, 8*time.Second)
-		if err != nil {
-			return false, n + ": " + err.Error()
-		}
-		var boot string
-		err = s.Query("SELECT bootstrapped FROM system.local").Consistency(gocql.One).Scan(&boot)
-		s.Close()
-		if err != nil || boot != "COMPLETED" {
-			return false, fmt.Sprintf("%s: bootstrapped=%s %v", n, boot, err)
+		if ok, why := nodeReady(n, 8*time.Second); !ok {
+			return false, n + ": " + why
 		}
 		st, body, err := rest(n, "GET", "/gossiper/endpoint/live/", 8*time.Second)
 		if err != nil || st != 200 || strings.Count(body, "10.89.0.") < 3 {
@@ -1012,17 +1005,26 @@ func checkServes() int {
 
 // ---- readiness and setup ----
 
+// cmdReady asks the node's REST API, not CQL: gocql panics when a node accepts the connection
+// and is not ready yet (a nil connection in its pool).
 func cmdReady(addr string) int {
-	s, err := session(addr, 4*time.Second)
-	if err != nil {
-		return 1
+	if ok, _ := nodeReady(addr, 4*time.Second); ok {
+		return 0
 	}
-	defer s.Close()
-	var boot string
-	if err := s.Query("SELECT bootstrapped FROM system.local").Consistency(gocql.One).Scan(&boot); err != nil || boot != "COMPLETED" {
-		return 1
+	return 1
+}
+
+// nodeReady: the node's operation mode is NORMAL and it serves CQL.
+func nodeReady(node string, timeout time.Duration) (bool, string) {
+	st, body, err := rest(node, "GET", "/storage_service/operation_mode", timeout)
+	if err != nil || st != 200 || !strings.Contains(body, "NORMAL") {
+		return false, fmt.Sprintf("operation mode %d %s %v", st, trunc(body), err)
 	}
-	return 0
+	st, body, err = rest(node, "GET", "/storage_service/native_transport", timeout)
+	if err != nil || st != 200 || !strings.Contains(body, "true") {
+		return false, fmt.Sprintf("native transport %d %s %v", st, trunc(body), err)
+	}
+	return true, ""
 }
 
 func execAll(s *gocql.Session, stmts []string) error {
