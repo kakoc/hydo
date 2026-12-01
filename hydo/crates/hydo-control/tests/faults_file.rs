@@ -155,7 +155,10 @@ fn a_power_cut_carries_the_lines_into_the_recovery_boot() {
     assert_eq!((&inputs.faults, &inputs.cut), (&from_t.faults, &from_t.cut));
     assert_eq!(inputs.faults, first);
     let half = inputs.cut.clone().expect("the cut's first half");
-    assert!(half.starts_with("cut guest boot=1 step=3 wall_before_ms="), "{half}");
+    assert!(
+        half.starts_with("cut guest boot=1 step=3 wall_before_ms="),
+        "{half}"
+    );
     // the recovery boot's file: the first boot's lines, then the cut, completed there
     let rec = a.recovery.as_ref().expect("a recovery boot");
     let lines = file_lines(rec);

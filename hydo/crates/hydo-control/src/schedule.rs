@@ -1178,12 +1178,7 @@ fn body(fx: &mut F<'_>, part: &Part) -> Step<()> {
             Conversation::Solo => main_solo(fx, &ctx),
         },
         Part::Every(i, exports) => periodic_loop(fx, &ctx, *i, exports),
-        Part::PauseTimer {
-            svcs,
-            at,
-            off,
-            dur,
-        } => pause_timer(fx, &ctx, svcs, *at, *off, *dur),
+        Part::PauseTimer { svcs, at, off, dur } => pause_timer(fx, &ctx, svcs, *at, *off, *dur),
         Part::ThreadPauseTimer { sel, off, dur } => {
             threads::pause_threads(fx, &ctx, sel, *off, *dur)
         }

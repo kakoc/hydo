@@ -160,7 +160,12 @@ pub(super) fn start(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         return Ok(());
     }
     post(fx, write_cmd(&file(ctx), "", false))?;
-    let text: String = ctx.carried.faults.iter().map(|l| format!("{l}\n")).collect();
+    let text: String = ctx
+        .carried
+        .faults
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
     for c in chunks(&text) {
         post(fx, write_cmd(&file(ctx), &c, true))?;
     }
@@ -179,7 +184,11 @@ pub(super) fn cut(fx: &mut F<'_>, fields: &[(&str, String)]) -> Step<Option<Stri
         return Ok(None);
     }
     let before = mark(fx)?;
-    let half = format!("{} {}", head(&ctx, "cut", "guest", fields), times(before, "before"));
+    let half = format!(
+        "{} {}",
+        head(&ctx, "cut", "guest", fields),
+        times(before, "before")
+    );
     fx.report(format!("{CUT_PREFIX} {half}"));
     Ok(Some(half))
 }
@@ -228,17 +237,26 @@ mod tests {
         assert_eq!(place("before step 12"), vec![("step", "12".to_string())]);
         assert_eq!(
             place("at the reaction A=prom.write_acked+100:kill-prometheus"),
-            vec![("reaction", "prom.write_acked+100:kill-prometheus".to_string())]
+            vec![(
+                "reaction",
+                "prom.write_acked+100:kill-prometheus".to_string()
+            )]
         );
         assert_eq!(place("at the end"), vec![("at", "end".to_string())]);
-        assert_eq!(place("after the heal"), vec![("at", "after the heal".to_string())]);
+        assert_eq!(
+            place("after the heal"),
+            vec![("at", "after the heal".to_string())]
+        );
         assert_eq!(word("a b\tc"), "a_b_c");
         assert_eq!(word(""), "-");
     }
 
     #[test]
     fn unread_clocks_are_dashes() {
-        assert_eq!(times(Mark(None), "before"), "wall_before_ms=- up_before_ms=-");
+        assert_eq!(
+            times(Mark(None), "before"),
+            "wall_before_ms=- up_before_ms=-"
+        );
         assert_eq!(
             times(Mark(Some((1767225712345, 81234))), "after"),
             "wall_after_ms=1767225712345 up_after_ms=81234"
