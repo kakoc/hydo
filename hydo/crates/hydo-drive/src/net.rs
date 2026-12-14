@@ -186,6 +186,14 @@ impl Answer {
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).to_string()
     }
+    /// Every value of a header that may come more than once (`Set-Cookie`).
+    pub fn all(&self, name: &str) -> Vec<&str> {
+        self.headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+            .collect()
+    }
 }
 
 /// Parses an HTTP/1.1 answer; `None` while it is not whole. The body is read by
@@ -256,25 +264,37 @@ pub fn http(
     headers: &[(String, String)],
     body: &str,
 ) -> Net<Answer> {
+    http_bytes(addr, method, path, headers, body.as_bytes())
+}
+
+/// One HTTP request with a body of bytes.
+pub fn http_bytes(
+    addr: &str,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Net<Answer> {
     let mut s = match connect(addr) {
         Ok(s) => s,
         Err(e) => return Net::Fail(e),
     };
-    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
+    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
     let mut typed = false;
     for (k, v) in headers {
         typed |= k.eq_ignore_ascii_case("content-type");
-        req.push_str(&format!("{k}: {v}\r\n"));
+        head.push_str(&format!("{k}: {v}\r\n"));
     }
     if !body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH") {
         if !typed {
-            req.push_str("Content-Type: application/json\r\n");
+            head.push_str("Content-Type: application/json\r\n");
         }
-        req.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
     }
-    req.push_str("\r\n");
-    req.push_str(body);
-    if let Err(e) = s.write_all(req.as_bytes()) {
+    head.push_str("\r\n");
+    let mut req = head.into_bytes();
+    req.extend_from_slice(body);
+    if let Err(e) = s.write_all(&req) {
         return Net::Unknown(format!("{addr}: {e}"));
     }
     let mut buf = Vec::new();
@@ -336,4 +356,25 @@ pub fn json_field(text: &str, field: &str) -> Option<String> {
         from = at;
     }
     None
+}
+
+/// The value at a dotted path of a JSON text: each name is found after the one before it
+/// (`data.access_token`, `results.0.id`; a number takes the first element, so it is skipped),
+/// and `.` alone is the whole text, a JSON string without its quotes.
+pub fn json_path(text: &str, path: &str) -> Option<String> {
+    if path == "." {
+        let t = text.trim();
+        return Some(t.trim_matches('"').to_string()).filter(|s| !s.is_empty());
+    }
+    let names: Vec<&str> = path
+        .split('.')
+        .filter(|p| !p.is_empty() && !p.bytes().all(|c| c.is_ascii_digit()))
+        .collect();
+    let (last, before) = names.split_last()?;
+    let mut from = 0;
+    for n in before {
+        let key = format!("\"{n}\"");
+        from += text[from..].find(&key)? + key.len();
+    }
+    json_field(&text[from..], last)
 }

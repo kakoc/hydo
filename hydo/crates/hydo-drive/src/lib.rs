@@ -17,13 +17,22 @@
 //! - `hydo-drive serves`: an `eventually_` check, every resource takes a write and shows it.
 //! - `hydo-drive init`: a `first_` command, the plan's setup requests, then one trial write and
 //!   read per resource; a plan that the system refuses stops here with one plain line.
-//! - `hydo-drive ready redis|http <host:port>`: a readiness check.
+//! - `hydo-drive ready redis|http|nats|kafka|s3 <host:port>`: a readiness check.
+//!
+//! The drivers: a Redis-compatible store (RESP), an HTTP API (with a sign-in, multipart uploads
+//! and chained reads), NATS JetStream, an S3-compatible store and Kafka (src/plan.rs has the
+//! plan's lines). A SQL database is driven by hydo-sql, which `hydo onboard --auto` configures
+//! beside this plan.
 
+pub mod bits;
+pub mod kafka;
+pub mod nats;
 pub mod net;
 pub mod plan;
+pub mod s3;
 
-use net::{Net, Resp};
-use plan::{Ack, Kind, Plan, Resource, Sid};
+use net::{Answer, Net, Resp};
+use plan::{Ack, Kind, Plan, Resource, Sid, Token};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -34,7 +43,8 @@ pub const USAGE: &str = "hydo-drive: the ready-made client of `hydo onboard --au
   hydo-drive replicas                    every replica holds what its primary holds (eventually_)
   hydo-drive serves                      every resource takes a write and shows it (eventually_)
   hydo-drive init [--wait S]             the plan's setup, then a trial write and read per resource
-  hydo-drive ready redis|http <host:port> [/path]   the server answers (a path: with 2xx)
+  hydo-drive ready redis|http|nats|kafka|s3 <host:port> [/path]
+                                         the server answers (an HTTP path: with 2xx)
   hydo-drive config                      the plan as read
 the plan: /hydo/workload/helper_drive.conf ($HYDO_DRIVE_CONF)
 ";
@@ -180,43 +190,251 @@ pub fn write_item(r: &Resource, item: &str) -> Outcome {
                 Net::Answer(a) => Outcome::Unknown(format!("SET answered {a:?}")),
             }
         }
-        Kind::Http => {
-            let w = r.write.as_ref().expect("checked by the parser");
-            let path = plan::fill(&w.path, item, "");
-            let body = plan::fill(&w.body, item, "");
-            match net::http(&r.addr, &w.method, &path, &r.headers, &body) {
+        Kind::Http => http_write(r, item),
+        Kind::Nats => {
+            let (stream, _) = stream_of(r);
+            match nats::request(&r.addr, &nats::subject(&stream, item), v.as_bytes()) {
                 Net::Fail(e) => Outcome::Fail(e),
                 Net::Unknown(e) => Outcome::Unknown(e),
-                Net::Answer(a) if a.status / 100 == 2 => match &r.sid {
-                    Sid::Client => Outcome::Ack(item.into()),
-                    Sid::Json(f) => match net::json_field(&a.text(), f) {
-                        Some(s) => Outcome::Ack(s),
-                        None => Outcome::Unknown(format!(
-                            "{} {path} answered {} without the field {f}",
-                            w.method, a.status
-                        )),
-                    },
-                    Sid::Location => match a.header("location") {
-                        Some(l) => Outcome::Ack(
-                            l.trim_end_matches('/')
-                                .rsplit('/')
-                                .next()
-                                .unwrap_or(l)
-                                .to_string(),
-                        ),
-                        None => Outcome::Unknown(format!(
-                            "{} {path} answered {} without a Location header",
-                            w.method, a.status
-                        )),
-                    },
-                },
-                // the server refused the request before it took effect
-                Net::Answer(a) if a.status / 100 == 4 => {
-                    Outcome::Fail(format!("{} {path}: {}", w.method, a.status))
+                Net::Answer(m) => {
+                    let t = String::from_utf8_lossy(&m.data).to_string();
+                    match nats::api_error(&t) {
+                        None if net::json_field(&t, "seq").is_some() => Outcome::Ack(item.into()),
+                        None => Outcome::Unknown(format!("the publish answered {t}")),
+                        Some(code) if code.starts_with('4') => {
+                            Outcome::Fail(format!("the publish answered {t}"))
+                        }
+                        Some(_) => Outcome::Unknown(format!("the publish answered {t}")),
+                    }
                 }
-                Net::Answer(a) => Outcome::Unknown(format!("{} {path}: {}", w.method, a.status)),
             }
         }
+        Kind::S3 => {
+            let (bucket, keys) = s3_of(r);
+            let body = bits::file_bytes(item, "x.txt");
+            match s3::request(
+                &r.addr,
+                "PUT",
+                &s3::key_path(&bucket, item),
+                &body,
+                &keys,
+                &r.region,
+            ) {
+                Net::Fail(e) => Outcome::Fail(e),
+                Net::Unknown(e) => Outcome::Unknown(e),
+                Net::Answer(a) if a.status / 100 == 2 => Outcome::Ack(item.into()),
+                Net::Answer(a) if a.status / 100 == 4 => Outcome::Fail(format!(
+                    "PUT {}: {} {}",
+                    s3::key_path(&bucket, item),
+                    a.status,
+                    a.text().chars().take(120).collect::<String>()
+                )),
+                Net::Answer(a) => Outcome::Unknown(format!("PUT: {}", a.status)),
+            }
+        }
+        Kind::Kafka => {
+            let (topic, _) = stream_of(r);
+            match kafka::produce(&r.addr, &topic, item.as_bytes(), v.as_bytes()) {
+                Net::Answer(off) => Outcome::Ack(off.to_string()),
+                Net::Fail(e) => Outcome::Fail(e),
+                Net::Unknown(e) => Outcome::Unknown(e),
+            }
+        }
+    }
+}
+
+/// NATS's stream or Kafka's topic: the plan's, else `hydo` with one replica.
+fn stream_of(r: &Resource) -> (String, u32) {
+    r.stream.clone().unwrap_or(("hydo".into(), 1))
+}
+
+fn s3_of(r: &Resource) -> (String, (String, String)) {
+    (
+        r.bucket.clone().unwrap_or_else(|| "hydo".into()),
+        r.keys.clone().unwrap_or_default(),
+    )
+}
+
+// ---------------------------------------------------------------- HTTP sessions and bodies
+
+fn state_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(
+        std::env::var("HYDO_DRIVE_STATE").unwrap_or_else(|_| "/tmp/hydo-drive".into()),
+    )
+}
+
+/// Signs in with the plan's `login` request: the session's header.
+pub fn login(r: &Resource) -> Result<(String, String), String> {
+    let (Some(q), Some(tok)) = (&r.login, &r.token) else {
+        return Err("no login".into());
+    };
+    let a = match net::http(&r.addr, &q.method, &q.path, &r.headers, &q.body) {
+        Net::Answer(a) if a.status / 100 == 2 => a,
+        Net::Answer(a) => {
+            return Err(format!(
+                "login {} {} answered {}: {}",
+                q.method,
+                q.path,
+                a.status,
+                a.text().chars().take(160).collect::<String>()
+            ))
+        }
+        Net::Fail(e) | Net::Unknown(e) => return Err(format!("login: {e}")),
+    };
+    let bearer = |t: String| ("Authorization".to_string(), format!("Bearer {t}"));
+    match tok {
+        Token::Json(p) => net::json_path(&a.text(), p)
+            .map(bearer)
+            .ok_or(format!("login answered without the field {p}")),
+        Token::Header(h) => a
+            .header(h)
+            .map(|t| bearer(t.trim().to_string()))
+            .ok_or(format!("login answered without the header {h}")),
+        Token::Cookie(c) => a
+            .all("set-cookie")
+            .iter()
+            .find_map(|v| {
+                let first = v.split(';').next()?.trim();
+                first
+                    .strip_prefix(&format!("{c}="))
+                    .map(|_| ("Cookie".to_string(), first.to_string()))
+            })
+            .ok_or(format!("login answered without the cookie {c}")),
+    }
+}
+
+/// The headers of a request: the plan's, and the session when the plan signs in (kept in the
+/// state folder; `fresh` signs in again).
+fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
+    let mut h = r.headers.clone();
+    if r.login.is_none() {
+        return Ok(h);
+    }
+    let path = state_dir().join(format!("{}.session", r.id));
+    if !fresh {
+        if let Ok(t) = std::fs::read_to_string(&path) {
+            if let Some((k, v)) = t.trim_end().split_once('\t') {
+                h.push((k.to_string(), v.to_string()));
+                return Ok(h);
+            }
+        }
+    }
+    let (k, v) = login(r)?;
+    let _ = std::fs::create_dir_all(state_dir());
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    if std::fs::write(&tmp, format!("{k}\t{v}\n")).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+    h.push((k, v));
+    Ok(h)
+}
+
+/// A request with the session; a 401 signs in again and sends it once more (a 401 had no
+/// effect). A failed sign-in is a request that never left.
+fn send(
+    r: &Resource,
+    method: &str,
+    path: &str,
+    extra: &[(String, String)],
+    body: &[u8],
+) -> Net<Answer> {
+    for fresh in [false, true] {
+        let mut h = match session(r, fresh) {
+            Ok(h) => h,
+            Err(e) => return Net::Fail(e),
+        };
+        h.extend(extra.iter().cloned());
+        match net::http_bytes(&r.addr, method, path, &h, body) {
+            Net::Answer(a) if a.status == 401 && r.login.is_some() && !fresh => continue,
+            other => return other,
+        }
+    }
+    unreachable!()
+}
+
+/// A write's body and its extra headers: a multipart form, or the plan's text.
+fn body_of(r: &Resource, item: &str) -> (Vec<u8>, Vec<(String, String)>) {
+    let w = r.write.as_ref().expect("checked by the parser");
+    let Some(parts) = plan::multipart_parts(&w.body) else {
+        return (plan::fill(&w.body, item, "").into_bytes(), Vec::new());
+    };
+    let b = format!("hydodrive{:016x}", bits::seed_of(item));
+    let mut o = Vec::new();
+    for (k, v, file) in parts {
+        let v = plan::fill(&v, item, "");
+        if file {
+            o.extend_from_slice(
+                format!(
+                    "--{b}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{v}\"\r\nContent-Type: {}\r\n\r\n",
+                    bits::content_type(&v)
+                )
+                .as_bytes(),
+            );
+            o.extend_from_slice(&bits::file_bytes(item, &v));
+            o.extend_from_slice(b"\r\n");
+        } else {
+            o.extend_from_slice(
+                format!("--{b}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n")
+                    .as_bytes(),
+            );
+        }
+    }
+    o.extend_from_slice(format!("--{b}--\r\n").as_bytes());
+    (
+        o,
+        vec![(
+            "Content-Type".into(),
+            format!("multipart/form-data; boundary={b}"),
+        )],
+    )
+}
+
+/// The bytes of the item's uploaded file (the write's first `name=@file` part), for
+/// `expect file`.
+pub fn file_of(r: &Resource, item: &str) -> Option<Vec<u8>> {
+    let w = r.write.as_ref()?;
+    let (_, name, _) = plan::multipart_parts(&w.body)?.into_iter().find(|p| p.2)?;
+    Some(bits::file_bytes(item, &plan::fill(&name, item, "")))
+}
+
+fn http_write(r: &Resource, item: &str) -> Outcome {
+    let w = r.write.as_ref().expect("checked by the parser");
+    let path = plan::fill(&w.path, item, "");
+    let (body, extra) = body_of(r, item);
+    match send(r, &w.method, &path, &extra, &body) {
+        Net::Fail(e) => Outcome::Fail(e),
+        Net::Unknown(e) => Outcome::Unknown(e),
+        Net::Answer(a) if a.status / 100 == 2 => match &r.sid {
+            Sid::Client => Outcome::Ack(item.into()),
+            Sid::Json(f) => match net::json_path(&a.text(), f) {
+                Some(s) => Outcome::Ack(s),
+                None => Outcome::Unknown(format!(
+                    "{} {path} answered {} without the field {f}",
+                    w.method, a.status
+                )),
+            },
+            Sid::Location => match a.header("location") {
+                Some(l) => Outcome::Ack(
+                    l.trim_end_matches('/')
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(l)
+                        .to_string(),
+                ),
+                None => Outcome::Unknown(format!(
+                    "{} {path} answered {} without a Location header",
+                    w.method, a.status
+                )),
+            },
+        },
+        // the server refused the request before it took effect
+        Net::Answer(a) if a.status / 100 == 4 => Outcome::Fail(format!(
+            "{} {path}: {} {}",
+            w.method,
+            a.status,
+            a.text().chars().take(120).collect::<String>()
+        )),
+        Net::Answer(a) => Outcome::Unknown(format!("{} {path}: {}", w.method, a.status)),
     }
 }
 
@@ -264,22 +482,165 @@ pub fn read_item(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
             Net::Answer(a) => Found::NoAnswer(format!("GET answered {a:?}")),
             Net::Fail(e) | Net::Unknown(e) => Found::NoAnswer(e),
         },
-        Kind::Http => {
-            let path = plan::fill(r.read.as_deref().unwrap_or("/"), item, sid);
-            let want = plan::fill(&r.expect, item, sid);
-            match net::http(addr, "GET", &path, &r.headers, "") {
-                Net::Answer(a) if a.status / 100 == 2 && a.text().contains(&want) => Found::Yes,
+        Kind::Http => http_read(r, addr, item, sid),
+        Kind::Nats => {
+            let (stream, _) = stream_of(r);
+            let q = format!("{{\"last_by_subj\":\"{}\"}}", nats::subject(&stream, item));
+            match nats::request(
+                addr,
+                &format!("$JS.API.STREAM.MSG.GET.{stream}"),
+                q.as_bytes(),
+            ) {
+                Net::Answer(m) => {
+                    let t = String::from_utf8_lossy(&m.data).to_string();
+                    if nats::api_error(&t).is_some() {
+                        if net::json_path(&t, "error.code").as_deref() == Some("404") {
+                            Found::No(format!("no message: {t}"))
+                        } else {
+                            Found::NoAnswer(t)
+                        }
+                    } else {
+                        match nats::message_data(&t) {
+                            Some(d) if d == v.as_bytes() => Found::Yes,
+                            Some(d) => Found::No(format!(
+                                "another value: {}",
+                                String::from_utf8_lossy(&d)
+                                    .chars()
+                                    .take(40)
+                                    .collect::<String>()
+                            )),
+                            None => Found::NoAnswer(format!("an answer without data: {t}")),
+                        }
+                    }
+                }
+                Net::Fail(e) | Net::Unknown(e) => Found::NoAnswer(e),
+            }
+        }
+        Kind::S3 => {
+            let (bucket, keys) = s3_of(r);
+            let path = s3::key_path(&bucket, item);
+            match s3::request(addr, "GET", &path, b"", &keys, &r.region) {
                 Net::Answer(a) if a.status / 100 == 2 => {
-                    Found::No(format!("GET {path} answered {} without {want}", a.status))
+                    if a.body == bits::file_bytes(item, "x.txt") {
+                        Found::Yes
+                    } else {
+                        Found::No(format!("GET {path}: other bytes ({} bytes)", a.body.len()))
+                    }
                 }
-                Net::Answer(a) if a.status == 404 || a.status == 410 => {
-                    Found::No(format!("GET {path}: {}", a.status))
-                }
+                Net::Answer(a) if a.status == 404 => Found::No(format!("GET {path}: 404")),
                 Net::Answer(a) => Found::NoAnswer(format!("GET {path}: {}", a.status)),
                 Net::Fail(e) | Net::Unknown(e) => Found::NoAnswer(e),
             }
         }
+        Kind::Kafka => kafka_read(r, addr, item, sid),
     }
+}
+
+fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
+    let mut taken = String::new();
+    let n = r.reads.len();
+    for (k, st) in r.reads.iter().enumerate() {
+        let path = plan::fill(&st.path, item, sid).replace("{ref}", &taken);
+        let h = match session(r, false) {
+            Ok(h) => h,
+            Err(e) => return Found::NoAnswer(e),
+        };
+        let mut a = net::http(addr, "GET", &path, &h, "");
+        if matches!(&a, Net::Answer(x) if x.status == 401) && r.login.is_some() {
+            match session(r, true) {
+                Ok(h) => a = net::http(addr, "GET", &path, &h, ""),
+                Err(e) => return Found::NoAnswer(e),
+            }
+        }
+        match a {
+            Net::Answer(a) if a.status / 100 == 2 => {
+                if k + 1 < n {
+                    if let Some(f) = &st.take {
+                        match net::json_path(&a.text(), f) {
+                            Some(v) => taken = v,
+                            None => {
+                                return Found::No(format!(
+                                    "GET {path} answered {} without {f}",
+                                    a.status
+                                ))
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if r.expect == "file" {
+                    let want = file_of(r, item).unwrap_or_default();
+                    return if a.body == want {
+                        Found::Yes
+                    } else {
+                        Found::No(format!(
+                            "GET {path}: other bytes ({} of {} bytes)",
+                            a.body.len(),
+                            want.len()
+                        ))
+                    };
+                }
+                let want = plan::fill(&r.expect, item, sid);
+                return if a.text().contains(&want) {
+                    Found::Yes
+                } else {
+                    Found::No(format!("GET {path} answered {} without {want}", a.status))
+                };
+            }
+            Net::Answer(a) if a.status == 404 || a.status == 410 => {
+                return Found::No(format!("GET {path}: {}", a.status))
+            }
+            Net::Answer(a) => return Found::NoAnswer(format!("GET {path}: {}", a.status)),
+            Net::Fail(e) | Net::Unknown(e) => return Found::NoAnswer(e),
+        }
+    }
+    Found::NoAnswer("the plan has no read".into())
+}
+
+/// A Kafka item: the record at its offset, or (without an acknowledged offset) anywhere in the
+/// partition.
+fn kafka_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
+    let (topic, _) = stream_of(r);
+    let v = plan::value_of(item);
+    let judge = |rec: &kafka::Rec| {
+        if rec.2 == v.as_bytes() {
+            Found::Yes
+        } else {
+            Found::No(format!("the record of {item} holds another value"))
+        }
+    };
+    if let Ok(off) = sid.parse::<i64>() {
+        return match kafka::fetch(addr, &topic, off) {
+            Net::Answer((recs, hw)) => match recs.iter().find(|x| x.0 == off) {
+                Some(rec) if rec.1 == item.as_bytes() => judge(rec),
+                Some(rec) => Found::No(format!(
+                    "offset {off} holds another record ({})",
+                    String::from_utf8_lossy(&rec.1)
+                )),
+                None if hw <= off => {
+                    Found::No(format!("the partition ends at offset {hw}, before {off}"))
+                }
+                None => Found::No(format!("no record at offset {off} (high watermark {hw})")),
+            },
+            Net::Fail(e) | Net::Unknown(e) => Found::NoAnswer(e),
+        };
+    }
+    let mut at = 0i64;
+    for _ in 0..100_000 {
+        match kafka::fetch(addr, &topic, at) {
+            Net::Answer((recs, hw)) => {
+                if let Some(rec) = recs.iter().find(|x| x.1 == item.as_bytes()) {
+                    return judge(rec);
+                }
+                match recs.last() {
+                    Some(last) if last.0 + 1 < hw => at = last.0 + 1,
+                    _ => return Found::No(format!("not in the partition (high watermark {hw})")),
+                }
+            }
+            Net::Fail(e) | Net::Unknown(e) => return Found::NoAnswer(e),
+        }
+    }
+    Found::NoAnswer("the partition is too long to scan".into())
 }
 
 /// The last outcome of every item, and the system ids, from `$HYDO_OUTCOMES`'s lines
@@ -593,10 +954,24 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
         .unwrap_or(60);
     let deadline = Instant::now() + Duration::from_secs(wait);
     for r in &p.resources {
+        if let Err(e) = create(r, deadline) {
+            let line = format!("plan: resource {} ({}): {e}", r.id, r.addr);
+            say(&line);
+            let _ = writeln!(out, "hydo-drive: {line}");
+            return 3;
+        }
         for s in &r.setup {
             loop {
                 let path = plan::fill(&s.path, "setup", "");
-                match net::http(&r.addr, &s.method, &path, &r.headers, &s.body) {
+                let answer = if s.signed {
+                    match session(r, false) {
+                        Ok(h) => net::http(&r.addr, &s.method, &path, &h, &s.body),
+                        Err(e) => Net::Fail(e),
+                    }
+                } else {
+                    net::http(&r.addr, &s.method, &path, &r.headers, &s.body)
+                };
+                match answer {
                     Net::Answer(a) if a.status / 100 == 2 || a.status == 409 => break,
                     Net::Answer(a) if a.status / 100 == 4 => {
                         let line = format!(
@@ -649,6 +1024,58 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
     0
 }
 
+/// The stream, topic or bucket of a NATS, Kafka or S3 resource, made by `init` (an existing one
+/// is fine), tried again until the deadline while the server does not answer.
+fn create(r: &Resource, deadline: Instant) -> Result<(), String> {
+    loop {
+        let res = match r.kind {
+            Kind::Redis | Kind::Http => return Ok(()),
+            Kind::Nats => {
+                let (name, copies) = stream_of(r);
+                match nats::request(
+                    &r.addr,
+                    &format!("$JS.API.STREAM.CREATE.{name}"),
+                    nats::create_body(&name, copies).as_bytes(),
+                ) {
+                    Net::Answer(m) => {
+                        let t = String::from_utf8_lossy(&m.data).to_string();
+                        match nats::api_error(&t) {
+                            // 10058: the stream exists
+                            None => Ok(()),
+                            Some(c) if c == "10058" => Ok(()),
+                            Some(_) => Err(format!("the stream's creation answered {t}")),
+                        }
+                    }
+                    Net::Fail(e) | Net::Unknown(e) => Err(e),
+                }
+            }
+            Kind::Kafka => {
+                let (name, copies) = stream_of(r);
+                kafka::create_topic(&r.addr, &name, copies)
+            }
+            Kind::S3 => {
+                let (bucket, keys) = s3_of(r);
+                match s3::request(&r.addr, "PUT", &format!("/{bucket}"), b"", &keys, &r.region) {
+                    Net::Answer(a) if a.status / 100 == 2 || a.status == 409 => Ok(()),
+                    Net::Answer(a) if a.status == 403 => {
+                        return Err(format!(
+                            "PUT /{bucket} answered 403: {}; fix the `keys` line of hydo/workload/helper_drive.conf",
+                            a.text().chars().take(160).collect::<String>()
+                        ))
+                    }
+                    Net::Answer(a) => Err(format!("PUT /{bucket}: {}", a.status)),
+                    Net::Fail(e) | Net::Unknown(e) => Err(e),
+                }
+            }
+        };
+        match res {
+            Ok(()) => return Ok(()),
+            Err(e) if Instant::now() >= deadline => return Err(e),
+            Err(_) => std::thread::sleep(Duration::from_millis(1000)),
+        }
+    }
+}
+
 fn cmd_ready(args: &[String]) -> i32 {
     let (Some(kind), Some(addr)) = (args.first(), args.get(1)) else {
         return 2;
@@ -658,8 +1085,13 @@ fn cmd_ready(args: &[String]) -> i32 {
             Net::Answer(Resp::Simple(s)) if s == "PONG" => 0,
             _ => 1,
         },
+        "nats" => i32::from(!nats::ping(addr)),
+        "kafka" => match kafka::metadata(addr, "") {
+            Net::Answer(_) => 0,
+            _ => 1,
+        },
         // with a path, a 2xx answer of it; without, any answer of `/`
-        "http" => match args.get(2) {
+        "http" | "s3" => match args.get(2) {
             Some(path) => match net::http(addr, "GET", path, &[], "") {
                 Net::Answer(a) if a.status / 100 == 2 => 0,
                 _ => 1,
