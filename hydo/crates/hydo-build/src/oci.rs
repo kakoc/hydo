@@ -3667,6 +3667,7 @@ mod tests {
         assert!(mounts_of(None, "s").unwrap().is_empty());
         let w = "s: mounts[0]";
         let rule = "(letters, digits and ._@+=,:/- only)";
+        let home = ", or \"~\" (the user's home) for a tmpfs";
         let not = "an absolute path other than / /proc /sys /dev /tmp /data";
         let cases = [
             (
@@ -3679,15 +3680,19 @@ mod tests {
             ),
             (
                 json!([{"src": "/a", "dst": "/"}]),
-                format!("{w}: dst '/': {not} {rule}"),
+                format!("{w}: dst '/': {not} {rule}{home}"),
+            ),
+            (
+                json!([{"src": "/a", "dst": "~"}]),
+                format!("{w}: dst '~': {not} {rule}{home}"),
             ),
             (
                 json!([{"src": "/a", "dst": "/data"}]),
-                format!("{w}: dst '/data': {not} {rule}"),
+                format!("{w}: dst '/data': {not} {rule}{home}"),
             ),
             (
                 json!([{"src": "/a", "dst": "rel"}]),
-                format!("{w}: dst 'rel': {not} {rule}"),
+                format!("{w}: dst 'rel': {not} {rule}{home}"),
             ),
             (
                 json!([{"src": "/a b", "dst": "/x"}]),
@@ -3731,15 +3736,15 @@ mod tests {
             ),
             (
                 json!([{"src": "/data", "dst": "/data"}]),
-                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only)"),
+                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
             (
                 json!([{"src": "/data/../etc", "dst": "/data"}]),
-                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only)"),
+                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
             (
                 json!([{"tmpfs": true, "dst": "/data"}]),
-                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only)"),
+                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
         ];
         for (v, want) in refused {
