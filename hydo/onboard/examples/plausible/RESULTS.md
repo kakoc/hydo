@@ -121,8 +121,8 @@ keeps answering 202, logs no lost events, and never retries.
   began.
 - A pause of Plausible itself for 7 rounds (about 36 s), `disk=none | run P=plausible@6+7`:
   VIOLATION, `lost 3 of 74 acknowledged events`, `fp=fd8dc3a9115d5ae7` twice: the events that
-  Plausible answered right after the pause. The first flush after the pause fails, probably on
-  connections that ClickHouse closed during it.
+  Plausible answered right after the pause. The first flush after the pause fails. Why it
+  fails was not read in a log; ClickHouse closes idle connections after its keep-alive timeout.
 - Contrasts that pass: no faults (`fp=8ddcc8fcd302e945`); a stall of ClickHouse of 5 s, under the
   query timeout of 15 s (`P=events@10~0:5000`, `fp=1b129834401f67ee`); pauses of Plausible of 5 s
   and 15 s (`fp=69cfd50182714e7e`, `fp=535e1ded676b6c3b`); and, with an earlier client, a

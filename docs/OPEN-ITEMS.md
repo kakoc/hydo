@@ -2622,7 +2622,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - authentik's entrypoint `ak` is a Rust program with AWS-LC in FIPS mode. It stops in the
       guest when its CPU jitter entropy test fails, as Go programs in FIPS mode do. `hydo guide
       hazards` names only Go. The example runs the Python programs that `ak` starts, without
-      `ak`'s proxy, its static files and its embedded outpost. The Mac and KVM engines were not
+      `ak`'s proxy, its static files, and its embedded outpost. The Mac and KVM engines were not
       tried.
     - gunicorn and authentik's worker process send their parent a signal when they are ready.
       A service's parent is hydo's runner, so the signal fails with `EPERM`, and gunicorn
@@ -2634,7 +2634,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Compose's `ulimits` (ClickHouse's `nofile`) are not modelled.
     - Plausible's finding 1: a kill of ClickHouse for 5 rounds passed once, when the flush
       waited in the connection pool's queue until ClickHouse was back. Which downtimes lose
-      events depends on where the flush tick falls; the regressions use a graceful stop of 10
-      rounds and a stall of 25 s.
+      events depends on where the flush tick falls. The regressions use a graceful stop of 10
+      rounds, a stall of 25 s, and a pause of Plausible of 7 rounds.
     - Not run: the Mac engine, KVM, Plausible's session counts (visits, bounce rate), and
-      authentik's flows, sessions, outposts and LDAP or SCIM syncs.
+      authentik's flows, sessions, outposts, and LDAP or SCIM syncs.
