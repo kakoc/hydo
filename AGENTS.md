@@ -223,23 +223,23 @@ The user decided this policy (updated 2026-10-30).
 This section gives the current values that every agent needs. `docs/CURRENT-STATE.md` gives the
 current values of every feature, one section per area (the list at the end of this section).
 
-**Releases.** hydo 0.10.0 was published on 2026-12-01 from the release commit `8fb42cf0` (the
-branch `release-0.10.0`, merged into `main`). The GitHub release `v0.10.0` holds both tarballs,
-their sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
-`hydo-linux-0.10.0.tar.gz` `dc866395…`, `hydo-mac-0.10.0.tar.gz` (signed and notarized)
-`47180207…` and `hydo-skill-0.10.0.tar.gz` `b3394d8d…`. Each platform was built twice to the same
-bytes, and a KVM runner rebuilt the Linux tarball byte for byte. The tag's workflow (run
-46601148838) published the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and
-npm, and the Go tag `sdk/go/v0.10.0`. The Homebrew tap names 0.10.0. 0.10.0 holds Milestones 399
-to 405 at the fingerprint epoch 7, and both releases ship `guest/hydo-drive`. The re-pin of
-`hydo-world`, `hydo-world-tls` and `hydo-grpc` moved 9 hvx and 9 Mac images and no KVM image
-(docs/REBASELINE.md section 37). The final files reproduce every recorded value on the Mac, on hvx
-and on KVM (AMD hosts). The record is the section "The 0.10.0 release" of `docs/HISTORY.md`.
+**Releases.** hydo 0.11.0 is prepared for publication from the release commit `4a50766d` (the
+branch `release-0.11.0`). Its six files and `SHA256SUMS` are in `hydo/dist/out/0.11.0/` of the main
+checkout: `hydo-linux-0.11.0.tar.gz` `782b776c…`, `hydo-mac-0.11.0.tar.gz` (signed and notarized)
+`50d34e2d…` and `hydo-skill-0.11.0.tar.gz` `d89e1bfa…`. Each platform was built twice to the same
+bytes, and a KVM runner rebuilt the Linux tarball byte for byte. 0.11.0 holds Milestones 406 to 409
+and 412 to 422 and the follow-up of Milestone 403 at the fingerprint epoch 7. Both releases ship
+the guest kernels' symbol files. The re-pin of `hydo-world`, `hydo-world-tls` and `hydo-grpc` moved
+9 hvx and 9 Mac images and no KVM image (docs/REBASELINE.md section 38). The final files reproduce
+every recorded value on hvx and on KVM (AMD hosts). On the Mac they reproduce every value but three
+schedules of the voting example, which did not run for lack of free disk. The record is the section
+"The 0.11.0 release" of `docs/HISTORY.md`.
 
 Each older release was published from its release commit. The files, the sha256 values, and the
 registries of each are in the section "Releases and publishing" of `docs/CURRENT-STATE.md` and in
 the release's section of `docs/HISTORY.md`:
 
+- 0.10.0, 2026-12-01, `8fb42cf0`, with Milestones 399 to 405, at the epoch 7.
 - 0.9.0, 2026-11-29, `77ed1b96`, with Milestones 389, 390, 392 to 394 and 396 to 398, at the
   epoch 7.
 - 0.8.0, 2026-11-28, `21710089`, with Milestones 368 to 388, 391 and 395, at the epoch 7.

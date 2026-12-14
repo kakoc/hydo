@@ -1568,3 +1568,12 @@ build machine, before 2026-10-13.
   ScyllaDB's PCLMULQDQ. A service's own file system has an empty root without `lost+found`, so
   Redis 8 writes to it without a `setup:`. The workflow guide says how to replay a finding of an
   older client. Nothing recorded moved
+- The 0.11.0 release (no milestone number): prepared for publication from `4a50766d`. It raises
+  the version in the skill too and re-pins `hydo-world`, `hydo-world-tls` and `hydo-grpc`. Both
+  releases ship the guest kernels' symbol files of Milestone 419. The re-pins moved 9 hvx and 9 Mac
+  images (docs/REBASELINE.md section 38), and no KVM image. Release step 6a fixed the upgrade line
+  of docs/INSTALL.md and both quickstarts. It also fixed five guide topics and the manual. The full
+  CI tier found two tests that failed on GitHub's runners. The KVM engine's SPIN test had a timing
+  bound, and a SIGPIPE test cannot pass on macOS (open item 224). Both releases were built twice
+  to the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac
+  and KVM, where a runner rebuilt the Linux tarball byte for byte

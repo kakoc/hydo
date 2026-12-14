@@ -4321,15 +4321,15 @@ on a Mac, with the quick 0.11.0 candidates as `--release` (docs/HISTORY.md "The 
 as in section 37. The values are in `hydo/onboard/recorded.json`, and this section records only
 the decisions.
 
-**The fingerprint epoch stays 7.** Milestones 406 to 422 and the follow-up of Milestone 403
-moved no recorded value (docs/OPEN-ITEMS.md open item 105 has no line for `recorded.json`). The
-version moves the same programs as at 0.6.0 to 0.10.0: `guest/hydo-world`, `guest/hydo-world-tls`
-and `guest/hydo-grpc` have new pins (docs/BUILD-PINS.md), and the SDK versions are in rust-kv's
-program, node-kv's `package.json` and python-kv's `__init__.py`. Both releases ship the guest
-kernels' symbol files since 0.11.0 (Milestone 419). They are read on the host only, so they move
-no value. Milestone 422's empty root of a service's own file system moves no recorded image,
-because none has one, and its reaction cut moves no recorded schedule, because none is a
-composed schedule with a reaction `:cut`.
+**The fingerprint epoch stays 7.** Milestones 406 to 409 and 412 to 422 and the follow-up of
+Milestone 403 moved no recorded value (docs/OPEN-ITEMS.md open item 105 has no line for
+`recorded.json`). The version moves the same programs as at 0.6.0 to 0.10.0: `guest/hydo-world`,
+`guest/hydo-world-tls` and `guest/hydo-grpc` have new pins (docs/BUILD-PINS.md), and the SDK
+versions are in rust-kv's program, node-kv's `package.json` and python-kv's `__init__.py`. Both
+releases ship the guest kernels' symbol files since 0.11.0 (Milestone 419). They are read on the
+host only, so they move no value. Milestone 422's empty root of a service's own file system moves
+no recorded image, because none has one, and its reaction cut moves no recorded schedule, because
+none is a composed schedule with a reaction `:cut`.
 
 **What moved.** hvx (the bare-metal machine, the Linux candidate `6d73cfa7…` unpacked under umask
 022, the module `91D86B693F4D4035C368F9B`, in a git checkout, 4,005 s): 9 of 43 images have new
