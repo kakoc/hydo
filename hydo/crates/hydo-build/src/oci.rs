@@ -1418,12 +1418,15 @@ fn resolve_home(mounts: &mut Vec<Mount>, home: &str, big: bool) {
         return;
     }
     let h = py::normpath(home);
-    let under = |p: &str, d: &str| p == d || p.starts_with(&format!("{}/", d.trim_end_matches('/')));
+    let under =
+        |p: &str, d: &str| p == d || p.starts_with(&format!("{}/", d.trim_end_matches('/')));
     let bad = !mount_path_ok(&h)
         || format!("{h}/").contains("/../")
-        || ["/", "/proc", "/sys", "/dev", "/tmp", "/data", "/.hydo", "/etc"]
-            .iter()
-            .any(|d| under(&h, d) && (*d != "/" || h == "/"))
+        || [
+            "/", "/proc", "/sys", "/dev", "/tmp", "/data", "/.hydo", "/etc",
+        ]
+        .iter()
+        .any(|d| under(&h, d) && (*d != "/" || h == "/"))
         || under_binds(&h)
         || mounts.iter().any(|m| under(&h, &m.dst));
     if bad {

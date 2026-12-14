@@ -113,11 +113,18 @@ fn sql_of(s: &Svc) -> Option<(&'static str, String, String)> {
             format!("PostgreSQL: hydo-sql's set and bank workloads in the database {db} as {user}"),
         ));
     }
-    if ["mysql", "mariadb", "percona"].iter().any(|k| img.contains(k)) && !img.contains("exporter") {
+    if ["mysql", "mariadb", "percona"]
+        .iter()
+        .any(|k| img.contains(k))
+        && !img.contains("exporter")
+    {
         let root_pw = env_of(s, &["MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD"]);
         let empty_ok = env_of(
             s,
-            &["MYSQL_ALLOW_EMPTY_PASSWORD", "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD"],
+            &[
+                "MYSQL_ALLOW_EMPTY_PASSWORD",
+                "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD",
+            ],
         )
         .is_some();
         let user = env_of(s, &["MYSQL_USER", "MARIADB_USER"]);
@@ -136,7 +143,9 @@ fn sql_of(s: &Svc) -> Option<(&'static str, String, String)> {
         return Some((
             "mysql",
             format!("{u}:{pw}@tcp({host}:{port})/{db}"),
-            format!("MySQL protocol: hydo-sql's set and bank workloads in the database {db} as {u}"),
+            format!(
+                "MySQL protocol: hydo-sql's set and bank workloads in the database {db} as {u}"
+            ),
         ));
     }
     None
@@ -165,10 +174,7 @@ fn broker_of(s: &Svc, svcs: &[Svc], top: &Path) -> Option<(Vec<String>, String, 
             return None;
         }
         let port = s.port.unwrap_or(4222);
-        let n = svcs
-            .iter()
-            .filter(|x| image_name(&x.image) == img)
-            .count();
+        let n = svcs.iter().filter(|x| image_name(&x.image) == img).count();
         let copies = if n >= 3 { 3 } else { 1 };
         return Some((
             vec![format!("  stream hydo {copies}")],
@@ -186,8 +192,11 @@ fn broker_of(s: &Svc, svcs: &[Svc], top: &Path) -> Option<(Vec<String>, String, 
             "S3 (MinIO): a PUT with its body's SHA-256, read back byte for byte".into(),
         ));
     }
-    if (img.contains("kafka") && !img.contains("ui") && !img.contains("connect")
-        && !img.contains("rest") && !img.contains("exporter"))
+    if (img.contains("kafka")
+        && !img.contains("ui")
+        && !img.contains("connect")
+        && !img.contains("rest")
+        && !img.contains("exporter"))
         || img == "redpanda"
     {
         // Milestone 427: a node that reads a properties file of the repository (the Kafka
@@ -201,11 +210,17 @@ fn broker_of(s: &Svc, svcs: &[Svc], top: &Path) -> Option<(Vec<String>, String, 
                 .unwrap_or_default()
         };
         let adv = setting(
-            &["KAFKA_ADVERTISED_LISTENERS", "KAFKA_CFG_ADVERTISED_LISTENERS"],
+            &[
+                "KAFKA_ADVERTISED_LISTENERS",
+                "KAFKA_CFG_ADVERTISED_LISTENERS",
+            ],
             "advertised.listeners",
         );
         let controllers = setting(
-            &["KAFKA_CONTROLLER_LISTENER_NAMES", "KAFKA_CFG_CONTROLLER_LISTENER_NAMES"],
+            &[
+                "KAFKA_CONTROLLER_LISTENER_NAMES",
+                "KAFKA_CFG_CONTROLLER_LISTENER_NAMES",
+            ],
             "controller.listener.names",
         );
         let listeners = |text: &str| -> Vec<(String, String, u16)> {
@@ -229,9 +244,12 @@ fn broker_of(s: &Svc, svcs: &[Svc], top: &Path) -> Option<(Vec<String>, String, 
             .or(ports.first())
             .map(|x| x.2)
             .or_else(|| {
-                listeners(&setting(&["KAFKA_LISTENERS", "KAFKA_CFG_LISTENERS"], "listeners"))
-                    .first()
-                    .map(|x| x.2)
+                listeners(&setting(
+                    &["KAFKA_LISTENERS", "KAFKA_CFG_LISTENERS"],
+                    "listeners",
+                ))
+                .first()
+                .map(|x| x.2)
             })
             .or(s.port)
             .unwrap_or(9092);
@@ -269,8 +287,11 @@ fn kafka_props(top: &Path) -> Vec<String> {
 /// The value of `key=` in the first properties text that has it.
 fn prop_of(texts: &[String], key: &str) -> Option<String> {
     texts.iter().find_map(|t| {
-        t.lines()
-            .find_map(|l| l.trim().strip_prefix(&format!("{key}=")).map(|v| v.trim().to_string()))
+        t.lines().find_map(|l| {
+            l.trim()
+                .strip_prefix(&format!("{key}="))
+                .map(|v| v.trim().to_string())
+        })
     })
 }
 
@@ -869,7 +890,8 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         ready.push((s.name.clone(), probe));
         let img = image_name(&s.image);
         if seen_img.contains(&img) {
-            g.said.push(format!("{}: a member of the cluster above", s.name));
+            g.said
+                .push(format!("{}: a member of the cluster above", s.name));
             // Milestone 427: Kafka's controllers form their quorum together, so a member
             // starts without waiting for the readiness of the one before it (the Kafka
             // example's `start_after: started`); n1 alone gave up its registration
@@ -1475,7 +1497,8 @@ pub fn run_auto(
             let y = hydo.join("hydo.yaml");
             if let (Ok(text), Some(r)) = (
                 std::fs::read_to_string(&y),
-                said.lines().find(|l| l.contains("that the hvx engine maps")),
+                said.lines()
+                    .find(|l| l.contains("that the hvx engine maps")),
             ) {
                 if let Some((t, what)) = fit_disk(&text, r) {
                     if std::fs::write(&y, t).is_ok() {
@@ -1594,7 +1617,10 @@ mod tests {
         let y = "name: n8n\ndata:\n  size_mib: 1536   # the data disk: every volume lives here (the fault target)\n  dirs: [vol/a]\n\nroot:\n  text: x\n";
         let r = "hydo-build: the disk would be about 4353 MiB (1 MiB of partition table, the root partition of 2816 MiB (1.3 times its content of about 2132 MiB: postgres: 465 MiB; n8n: 1585 MiB, and hydo's own files of 83 MiB) and data.size_mib 1536), more than the 4096 MiB that the hvx engine maps: it refuses";
         let (t, said) = fit_disk(y, r).unwrap();
-        assert!(t.contains("data:\n  size_mib: 1024   # the data disk"), "{t}");
+        assert!(
+            t.contains("data:\n  size_mib: 1024   # the data disk"),
+            "{t}"
+        );
         assert!(t.contains("\n  dirs: [vol/a]\n\nroot:\n  text: x\n"), "{t}");
         assert!(said.contains("data.size_mib 1536 -> 1024"), "{said}");
         // a root of 1.3 times 3300 MiB passes on its own: the data disk goes to 256 MiB, the
@@ -1603,7 +1629,10 @@ mod tests {
         let y2 = y.replace("1536", "512");
         let (t, said) = fit_disk(&y2, r2).unwrap();
         assert!(t.contains("size_mib: 256   #"), "{t}");
-        assert!(t.contains("root:\n  size_mib: 3808   # at least 1.08"), "{t}");
+        assert!(
+            t.contains("root:\n  size_mib: 3808   # at least 1.08"),
+            "{t}"
+        );
         assert!(said.contains("root.size_mib 3808"), "{said}");
         // too big for any fit, and another refusal
         assert!(fit_disk(&y2, &r2.replace("3300", "3700")).is_none());
@@ -1704,7 +1733,9 @@ mod tests {
             .unwrap()
             .1;
         assert!(
-            conf.contains("dialect mysql\nendpoint db app:p@ss@tcp(127.0.0.1:3306)/appdb primary\n"),
+            conf.contains(
+                "dialect mysql\nendpoint db app:p@ss@tcp(127.0.0.1:3306)/appdb primary\n"
+            ),
             "{conf}"
         );
         let p = &g.plan;
@@ -1719,7 +1750,8 @@ mod tests {
             assert!(p.contains(want), "{want}\n{p}");
         }
         assert!(
-            g.manifest.contains("ready: \"hydo-drive ready http 10.89.0.5:8055 /server/ping\""),
+            g.manifest
+                .contains("ready: \"hydo-drive ready http 10.89.0.5:8055 /server/ping\""),
             "{}",
             g.manifest
         );
@@ -1727,9 +1759,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hydo-autogen-{}", std::process::id()));
         write(&g, &dir).unwrap();
         use std::os::unix::fs::PermissionsExt;
-        let mode = |p: &str| {
-            std::fs::metadata(dir.join(p)).unwrap().permissions().mode() & 0o111
-        };
+        let mode = |p: &str| std::fs::metadata(dir.join(p)).unwrap().permissions().mode() & 0o111;
         assert_eq!(mode("workload/helper_sql.conf"), 0);
         assert_ne!(mode("workload/parallel_driver_sql_set_add"), 0);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1740,9 +1770,16 @@ mod tests {
         let t = "format: 1\nname: x\nservices:\n  - name: db\n    image_ref: postgres:16\n    port: 5432\n    env:\n      POSTGRES_PASSWORD: \"a b\"\n";
         let g = generate(t, Path::new("/nonexistent")).unwrap();
         assert!(g.needs.is_none());
-        assert!(!g.manifest.contains("hydo-drive readback"), "{}", g.manifest);
+        assert!(
+            !g.manifest.contains("hydo-drive readback"),
+            "{}",
+            g.manifest
+        );
         assert!(!g.files.iter().any(|(p, _)| p.contains("_drive_")));
-        assert!(g.files.iter().any(|(_, t)| t.contains("postgres://postgres:a%20b@127.0.0.1:5432/postgres")));
+        assert!(g
+            .files
+            .iter()
+            .any(|(_, t)| t.contains("postgres://postgres:a%20b@127.0.0.1:5432/postgres")));
     }
 
     #[test]
