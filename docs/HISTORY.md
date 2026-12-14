@@ -31155,3 +31155,20 @@ accidental bytes of `bin/hydo`'s arm64 machine code (an instruction in `__text`)
 archive: the owner in the public names. The signatures asset: nothing in its files. Both sources
 archives' own files: the owner in RELEASING.md's tap name and a GitHub Actions run link of
 BUILD-PINS.md.
+
+**Published** on 2026-12-14 (docs/RELEASING.md steps 7 to 10). The release workflow's dry run on
+the release commit passed first (run 46689544871, from the one-off branch `tmp-rel0110-ci`). The
+release waited from 2026-12-01 to 2026-12-14, because the two agents that prepared it stopped at
+a usage limit; the files did not change in between. `gh release create v0.11.0` on the release
+commit uploaded the six files and `SHA256SUMS` with the release notes, and created the tag. The
+tag's workflow (run 49280496106) passed every job, and each publishing job's log was read: the 20
+crates of `cargo install hydo` at 0.11.0 (`hydo-agent-proto` keeps 0.1.0) and `hydo-assert`
+0.11.0 on crates.io, `hydo-assert` 0.11.0 on PyPI (with attestations) and on npm (with
+provenance), and the tag `sdk/go/v0.11.0`, which the Go module proxy serves on the release
+commit. Each registry was checked from outside. The Homebrew tap's formula names
+`hydo-mac-0.11.0.tar.gz` (tap commit `8b696ef`, with the project's identity; `brew style`
+passed). `hydo/dist/releases.txt` on `main` has the release's archive lines and its 20
+guest-file lines, which equal 0.10.0's guest files. This Mac's own hydo was updated to 0.11.0
+with `hydo update --yes`, and `hydo doctor` passed. The Homebrew install check of step 8 (`brew
+install`, `brew test`, `brew audit`) did not run here, because the tap is not installed on this
+Mac, as at the earlier releases.
