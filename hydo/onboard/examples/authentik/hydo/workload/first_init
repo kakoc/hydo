@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=700
+# wait for the bootstrap token (the worker applies the bootstrap blueprint); API tokens last 2 minutes
+exec /bin/akc init

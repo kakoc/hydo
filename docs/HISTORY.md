@@ -31478,3 +31478,62 @@ because MANIFEST.md changed. `sh ci/vale.sh` has no findings. The pinned reprodu
 `c421af1ccb714225` (OK), as recorded.
 
 **What is left.** Open item 229, with the gaps that this measurement named.
+
+## Milestone 426 (tentative number): Plausible Analytics and authentik, events lost when ClickHouse restarts or Plausible stalls
+
+Status: done on 2026-12-14, on hvx on the bare-metal machine, with hydo built from `main` at
+`09a4aae9` (0.11.0 and the milestones after it). One candidate, not posted; nothing recorded
+moved.
+
+Bug campaign H onboarded two self-hosted applications that hydo had not onboarded: Plausible
+Analytics Community Edition 3.2.2 became the example `hydo/onboard/examples/plausible` and
+authentik 2026.11.0 the example `hydo/onboard/examples/authentik` (each with RESULTS.md). Both
+repositories are active and not archived.
+
+**Plausible.** The server, PostgreSQL 16 and ClickHouse 24.12 as the community edition's
+`compose.yml` (tag `v3.2.2`) runs them, in one guest of 3,072 MiB. The client `pac` (Go) sends
+pageviews through `POST /api/event`, each on its own page, and creates and deletes goals through
+the Plugins API. The check `eventually_counted` asks the Stats API for each page's count, and
+exempts the events that a kill of Plausible or a power cut may lose by design (from
+`$HYDO_FAULTS`).
+
+- Finding 1, new: events that `/api/event` accepted (202) are lost when a flush of the in-memory
+  buffer to ClickHouse fails. `IngestRepo.query!` raises, `terminate/2` tries once more, and the
+  buffer process exits with its events (`lib/plausible/ingestion/write_buffer.ex:63-67, 79-82,
+  85-101`). A graceful restart of ClickHouse, `disk=none | run K=events@10+10:term`, lost 15 of 85
+  events, `fp=3a5e8f90b9f787af` twice; a stall of ClickHouse of 25 s, `P=events@10~0:25000`,
+  lost 41 of 85, `fp=d371599b4910c100` twice; a stall of 5 s passed (`fp=1b129834401f67ee`). A
+  pause of Plausible itself loses events too, because the first flush after it fails:
+  `P=plausible@6+7` lost 3 of 74, `fp=fd8dc3a9115d5ae7` twice; pauses of 5 s and 15 s passed.
+  The run without faults passed with `fp=8ddcc8fcd302e945`.
+- Held: every acknowledged goal change; no event was counted twice, also after a ClickHouse
+  stall past the query timeout, when `terminate/2` sends the same insert again.
+- The exploration of seeds 1 to 20 (`--strategy process --no-shrink --workers 2`) failed 6
+  schedules, each reproduced with its fingerprint, all with finding 1: kills and a graceful stop
+  of ClickHouse (seeds 1 and 10) and pauses of Plausible of 15 s to 190 s (seeds 5, 7, 18 and
+  19).
+- The first exploration, with the Stats API's `date_range: all` on a new site, failed the
+  schedules with clock steps back of a day or more: `all` ends at the server's today, and
+  Plausible counts no event older than the site's `native_stats_start_at`. The check now reads a
+  fixed range, and `first_init` gives the site a history since 2026-01-01.
+
+**authentik.** The server, the worker and PostgreSQL 16 as `lifecycle/container/compose.yml`
+runs them (the release needs no Redis), in one guest of 2,560 MiB. The image's entrypoint `ak`, a
+Rust program with AWS-LC in FIPS mode, stops in the guest when its CPU jitter entropy test
+fails. So the services run the Python programs that `ak` starts: the migrations, then gunicorn
+on port 9000, and one worker process. A shell script stays the parent of each, because both
+send their parent a signal when they are ready. The client `akc` (Go) creates and deletes users,
+deactivates them, creates groups and memberships, creates API tokens of 2 minutes and deletes
+them. It probes the tokens and judges each answer by the token's state.
+
+- No candidate. Without faults `fp=2377179ccbe667a0`; clock steps past the tokens' expiry,
+  `T=20:150` (`fp=39205711d0a9cdec`) and `T=25:-150` (`fp=5c1e340508f797d9`), held.
+- Two rounds of exploration (`--strategy process --no-shrink --workers 2`): seeds 1 to 20 and
+  21 to 50, found no failure. The first try of round 1 ran out of host memory (`HVX_SET_DISK: Out of memory`)
+  while other sessions held the machine's memory; the guest's RAM went from 4,096 to 2,560 MiB.
+
+**What hydo lacked** is in each RESULTS.md: AWS-LC in FIPS mode cannot start in the guest (as Go's
+FIPS mode); programs that signal their parent need a shell script as parent; a violation keeps no
+service log, and `hydo inspect logs --lines N` cuts the end of a long log at its byte limit.
+
+**What is left.** Open item 228.

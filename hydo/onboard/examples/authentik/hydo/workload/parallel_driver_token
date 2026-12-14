@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# an API token of an acknowledged user
+exec /bin/akc op token

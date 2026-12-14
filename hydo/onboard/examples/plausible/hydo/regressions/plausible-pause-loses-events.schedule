@@ -1,0 +1,7 @@
+# The same candidate (RESULTS.md, finding 1), from the other side: Plausible itself stops for
+# 7 rounds (SIGSTOP, about 36 s of guest time). The first flush after the pause fails (its
+# error was not read in a log); the buffer process crashes and drops the
+# events that Plausible answered right after the pause.
+# counted: "lost 3 of 74 acknowledged events, ...".
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run P=plausible@6+7

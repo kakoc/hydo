@@ -1598,3 +1598,9 @@ build machine, before 2026-10-13.
   `--auto` fits the disk to hvx, and Kafka's members start together. On hvx, Directus, n8n,
   Mattermost and Kafka reached a clean run 3 to 5 minutes after the start, from the Compose file
   alone; Paperless-ngx stopped at its supervisor. `hydo-drive` is re-pinned (open item 105)
+  names a regression saved after the build. The runs with a graceful stop can move
+- M426 (tentative number): campaign H, with the examples `plausible` and `authentik`. One
+  candidate, not posted. Plausible answers 202 for an event and keeps it in memory. It loses the
+  event when the flush to ClickHouse fails: a restart or a stall of ClickHouse, or a pause of
+  Plausible itself. authentik held every check in two rounds; its
+  entrypoint `ak` (AWS-LC in FIPS mode) cannot start in the guest, so its Python programs run.

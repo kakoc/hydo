@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a new custom-event goal through the Plugins API
+exec /bin/pac op goal

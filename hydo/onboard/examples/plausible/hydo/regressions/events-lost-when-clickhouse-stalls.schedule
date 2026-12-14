@@ -1,0 +1,6 @@
+# The same candidate (RESULTS.md, finding 1): ClickHouse stops for 25 s before round 10 (SIGSTOP,
+# then SIGCONT). The flush waits for the query timeout of 15 s, raises, and the flush in terminate
+# fails too; every event accepted in the 17 s after the stall began is lost.
+# counted: "lost 41 of 85 acknowledged events, 0 counted more than once, ...".
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run P=events@10~0:25000

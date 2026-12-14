@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a new group
+exec /bin/akc op group

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# an acknowledged user added to an acknowledged group
+exec /bin/akc op member
