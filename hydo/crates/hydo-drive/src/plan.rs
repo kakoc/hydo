@@ -45,6 +45,44 @@
 //! resource r5 kafka kafka:9092    Kafka: produce with acks=all, one record per item
 //!   topic hydo 1                  the topic's name and replication factor (init creates
 //!                                 it with one partition)
+//!   documented cut Kafka does not call fsync by default
+//!                                 a loss that the system documents: acknowledged items
+//!                                 missing after these faults (`cut`: a power cut of the whole
+//!                                 guest; `power-loss`: of the resource's service) are reported
+//!                                 as the known finding `drive.<id>.documented_loss`, with the
+//!                                 reason, instead of a lost write (needs `guest.faults_file`)
+//! ```
+//!
+//! Milestone 429 (tentative number) added the operations of real findings to an HTTP resource:
+//!
+//! ```text
+//! resource r2 http mm:8065
+//!   setup POST /api/v4/teams {"name":"hydo","display_name":"hydo","type":"O"}
+//!   keep team id                  the setup's answer's field becomes {team} in later lines
+//!   setup POST /api/v4/channels {"team_id":"{team}","name":"hydo","display_name":"h","type":"O"}
+//!   keep channel id
+//!   write POST /api/v4/posts {"channel_id":"{channel}","message":"{v}"}
+//!   list /api/v4/channels/{channel}/posts?per_page=200
+//!                                 the collection's list: every acknowledged item shows in it
+//!                                 within `settle` at the end (`hydo-drive list` reads it in
+//!                                 the workload too, as a client does)
+//!   count meta.total_count        the list's count: at least the acknowledged items
+//!   patch PUT /api/v4/channels/{channel}/patch {"header":"{v}"}
+//!                                 a partial update that `hydo-drive patch` sends while
+//!                                 other commands write
+//!   aggregate /api/v4/channels/{channel} total_msg_count
+//!   children /api/v4/channels/{channel}/posts?per_page=200 order
+//!                                 the aggregate moves with the children: at the end, the
+//!                                 field minus the children's number is what it was at init
+//! resource r3 http n8n:5678
+//!   job POST /webhook/hydo-drive {"item":"{id}"}
+//!                                 work that the API answers before it is done
+//!   jid json executionId          the job's id in the answer
+//!   status /rest/executions/{jid} where the job's state is read
+//!   done data.status success error crashed canceled
+//!                                 the state's field and the values that end a job
+//!   ends 240                      every acknowledged job ends within this many seconds
+//!                                 after the heal (`hydo-drive jobs`, an eventually_ check)
 //! ```
 //!
 //! An indented line belongs to the resource above it. `{id}` is the item's id (`r1-17`), `{v}`
@@ -80,6 +118,42 @@ pub struct Req {
     pub body: String,
     /// A setup request after the plan's `login` line: it carries the session.
     pub signed: bool,
+    /// `keep <name> <path>` lines after a setup line: the answer's fields that later lines
+    /// name as `{name}`.
+    pub keep: Vec<(String, String)>,
+}
+
+/// A collection's list (`list`, `count`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct List {
+    pub path: String,
+    pub count: Option<String>,
+}
+
+/// An aggregate field and the children it counts (`aggregate`, `children`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Aggregate {
+    pub path: String,
+    pub field: String,
+    pub children: Option<(String, String)>,
+}
+
+/// Work that the API acknowledges before it is done (`job`, `jid`, `status`, `done`, `ends`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Job {
+    pub req: Req,
+    pub jid: Option<String>,
+    pub status: Option<String>,
+    pub field: String,
+    pub done: Vec<String>,
+    pub ends_s: u64,
+}
+
+/// A loss that the system documents (`documented <faults> <reason>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Documented {
+    pub faults: Vec<String>,
+    pub reason: String,
 }
 
 /// Where a session's token comes from.
@@ -120,6 +194,11 @@ pub struct Resource {
     pub bucket: Option<String>,
     pub keys: Option<(String, String)>,
     pub region: String,
+    pub list: Option<List>,
+    pub patch: Option<Req>,
+    pub aggregate: Option<Aggregate>,
+    pub job: Option<Job>,
+    pub documented: Option<Documented>,
 }
 
 impl Resource {
@@ -150,6 +229,7 @@ fn req(rest: &str, line: usize) -> Result<Req, String> {
         path,
         body,
         signed: false,
+        keep: Vec::new(),
     })
 }
 
@@ -167,7 +247,10 @@ impl Plan {
                     if !raw.trim_start().starts_with("write ")
                         && !raw.trim_start().starts_with("setup ")
                         && !raw.trim_start().starts_with("login ")
-                        && !raw.trim_start().starts_with("header ") =>
+                        && !raw.trim_start().starts_with("header ")
+                        && !raw.trim_start().starts_with("patch ")
+                        && !raw.trim_start().starts_with("job ")
+                        && !raw.trim_start().starts_with("documented ") =>
                 {
                     &raw[..k]
                 }
@@ -230,6 +313,11 @@ impl Plan {
                             bucket: None,
                             keys: None,
                             region: "us-east-1".into(),
+                            list: None,
+                            patch: None,
+                            aggregate: None,
+                            job: None,
+                            documented: None,
                         });
                     }
                     _ => return Err(format!("line {n}: unknown line `{l}`")),
@@ -315,6 +403,105 @@ impl Plan {
                 },
                 "expect" => r.expect = rest.into(),
                 "guess" => r.guess = true,
+                "keep" => {
+                    let mut f = rest.split_whitespace();
+                    let (Some(name), Some(path), None) = (f.next(), f.next(), f.next()) else {
+                        return Err(format!("line {n}: keep <name> <json path>"));
+                    };
+                    if !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                        || matches!(name, "id" | "v" | "sid" | "ref" | "jid")
+                    {
+                        return Err(format!(
+                            "line {n}: a kept name is letters and digits, and not id, v, sid, ref or jid"
+                        ));
+                    }
+                    match r.setup.last_mut() {
+                        Some(q) => q.keep.push((name.into(), path.into())),
+                        None => return Err(format!("line {n}: `keep` follows a `setup` line")),
+                    }
+                }
+                "list" => {
+                    r.list = Some(List {
+                        path: rest.into(),
+                        count: None,
+                    })
+                }
+                "count" => match r.list.as_mut() {
+                    Some(li) => li.count = Some(rest.into()),
+                    None => return Err(format!("line {n}: `count` follows a `list` line")),
+                },
+                "patch" => r.patch = Some(req(rest, n)?),
+                "aggregate" => match rest.rsplit_once(' ') {
+                    Some((p, f)) if p.starts_with('/') => {
+                        r.aggregate = Some(Aggregate {
+                            path: p.trim().into(),
+                            field: f.into(),
+                            children: None,
+                        })
+                    }
+                    _ => return Err(format!("line {n}: aggregate /<path> <json path>")),
+                },
+                "children" => match (rest.rsplit_once(' '), r.aggregate.as_mut()) {
+                    (Some((p, f)), Some(a)) if p.starts_with('/') => {
+                        a.children = Some((p.trim().into(), f.into()))
+                    }
+                    (_, None) => {
+                        return Err(format!("line {n}: `children` follows an `aggregate` line"))
+                    }
+                    _ => return Err(format!("line {n}: children /<path> <json path of a list>")),
+                },
+                "job" => {
+                    r.job = Some(Job {
+                        req: req(rest, n)?,
+                        jid: None,
+                        status: None,
+                        field: String::new(),
+                        done: Vec::new(),
+                        ends_s: 300,
+                    })
+                }
+                "jid" | "status" | "done" | "ends" => {
+                    let Some(j) = r.job.as_mut() else {
+                        return Err(format!("line {n}: `{key}` follows a `job` line"));
+                    };
+                    match key {
+                        "jid" => match rest.split_once(' ') {
+                            Some(("json", f)) => j.jid = Some(f.trim().into()),
+                            _ => return Err(format!("line {n}: jid json <path>")),
+                        },
+                        "status" => j.status = Some(rest.into()),
+                        "done" => {
+                            let mut f = rest.split_whitespace();
+                            j.field = f.next().unwrap_or("").into();
+                            j.done = f.map(str::to_string).collect();
+                            if j.done.is_empty() {
+                                return Err(format!(
+                                    "line {n}: done <json path> <value that ends a job> ..."
+                                ));
+                            }
+                        }
+                        _ => {
+                            j.ends_s = rest
+                                .parse()
+                                .map_err(|_| format!("line {n}: ends takes seconds"))?
+                        }
+                    }
+                }
+                "documented" => {
+                    let (f, why) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let faults: Vec<String> = f.split(',').map(str::to_string).collect();
+                    if why.trim().is_empty()
+                        || faults.iter().any(|k| k != "cut" && k != "power-loss")
+                    {
+                        return Err(format!(
+                            "line {n}: documented cut|power-loss[,...] <the documentation's reason>"
+                        ));
+                    }
+                    r.documented = Some(Documented {
+                        faults,
+                        reason: why.trim().into(),
+                    });
+                }
                 _ => return Err(format!("line {n}: unknown line `{l}`")),
             }
         }
@@ -328,6 +515,31 @@ impl Plan {
             if r.login.is_some() != r.token.is_some() {
                 return Err(format!(
                     "resource {}: `login` and `token` come together",
+                    r.id
+                ));
+            }
+            if r.aggregate.as_ref().is_some_and(|a| a.children.is_none()) {
+                return Err(format!(
+                    "resource {}: an `aggregate` needs its `children` line",
+                    r.id
+                ));
+            }
+            if let Some(j) = &r.job {
+                if j.jid.is_none() || j.status.is_none() || j.done.is_empty() {
+                    return Err(format!(
+                        "resource {}: a `job` needs its `jid`, `status` and `done` lines",
+                        r.id
+                    ));
+                }
+            }
+            if r.kind != Kind::Http
+                && (r.list.is_some()
+                    || r.patch.is_some()
+                    || r.aggregate.is_some()
+                    || r.job.is_some())
+            {
+                return Err(format!(
+                    "resource {}: `list`, `patch`, `aggregate` and `job` are lines of an HTTP resource",
                     r.id
                 ));
             }
@@ -369,6 +581,15 @@ pub fn fill(t: &str, id: &str, sid: &str) -> String {
     t.replace("{id}", id)
         .replace("{v}", &value_of(id))
         .replace("{sid}", sid)
+}
+
+/// A template with the kept names put in (`{team}`), after [`fill`]: each `{name}` of `vars`.
+pub fn fill_vars(t: &str, vars: &std::collections::BTreeMap<String, String>) -> String {
+    let mut o = t.to_string();
+    for (k, v) in vars {
+        o = o.replace(&format!("{{{k}}}"), v);
+    }
+    o
 }
 
 /// A multipart body's parts: (name, value, file name). A `name=@file` part is a file whose

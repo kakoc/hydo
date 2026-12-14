@@ -25,9 +25,11 @@
 //! beside this plan.
 
 pub mod bits;
+pub mod json;
 pub mod kafka;
 pub mod nats;
 pub mod net;
+pub mod ops;
 pub mod plan;
 pub mod s3;
 
@@ -43,6 +45,10 @@ pub const USAGE: &str = "hydo-drive: the ready-made client of `hydo onboard --au
   hydo-drive replicas                    every replica holds what its primary holds (eventually_)
   hydo-drive serves                      every resource takes a write and shows it (eventually_)
   hydo-drive init [--wait S]             the plan's setup, then a trial write and read per resource
+  hydo-drive list                        one read of a collection's list, as a client makes it
+  hydo-drive patch                       one partial update of the plan's `patch` line
+  hydo-drive job                         one job that the API acknowledges before it is done
+  hydo-drive jobs                        every acknowledged job has ended (eventually_)
   hydo-drive ready redis|http|nats|kafka|s3 <host:port> [/path]
                                          the server answers (an HTTP path: with 2xx)
   hydo-drive config                      the plan as read
@@ -352,16 +358,21 @@ fn send(
     unreachable!()
 }
 
+/// A template with the item, its system id and the kept names put in.
+pub fn tpl(t: &str, item: &str, sid: &str) -> String {
+    plan::fill_vars(&plan::fill(t, item, sid), &ops::vars())
+}
+
 /// A write's body and its extra headers: a multipart form, or the plan's text.
 fn body_of(r: &Resource, item: &str) -> (Vec<u8>, Vec<(String, String)>) {
     let w = r.write.as_ref().expect("checked by the parser");
     let Some(parts) = plan::multipart_parts(&w.body) else {
-        return (plan::fill(&w.body, item, "").into_bytes(), Vec::new());
+        return (tpl(&w.body, item, "").into_bytes(), Vec::new());
     };
     let b = format!("hydodrive{:016x}", bits::seed_of(item));
     let mut o = Vec::new();
     for (k, v, file) in parts {
-        let v = plan::fill(&v, item, "");
+        let v = tpl(&v, item, "");
         if file {
             o.extend_from_slice(
                 format!(
@@ -399,7 +410,7 @@ pub fn file_of(r: &Resource, item: &str) -> Option<Vec<u8>> {
 
 fn http_write(r: &Resource, item: &str) -> Outcome {
     let w = r.write.as_ref().expect("checked by the parser");
-    let path = plan::fill(&w.path, item, "");
+    let path = tpl(&w.path, item, "");
     let (body, extra) = body_of(r, item);
     match send(r, &w.method, &path, &extra, &body) {
         Net::Fail(e) => Outcome::Fail(e),
@@ -540,7 +551,7 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
     let mut taken = String::new();
     let n = r.reads.len();
     for (k, st) in r.reads.iter().enumerate() {
-        let path = plan::fill(&st.path, item, sid).replace("{ref}", &taken);
+        let path = tpl(&st.path, item, sid).replace("{ref}", &taken);
         let h = match session(r, false) {
             Ok(h) => h,
             Err(e) => return Found::NoAnswer(e),
@@ -580,7 +591,7 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
                         ))
                     };
                 }
-                let want = plan::fill(&r.expect, item, sid);
+                let want = tpl(&r.expect, item, sid);
                 return if a.text().contains(&want) {
                     Found::Yes
                 } else {
@@ -653,6 +664,10 @@ pub fn outcomes(text: &str) -> (BTreeMap<String, String>, BTreeMap<String, Strin
         let (Some(id), Some(out)) = (f.next(), f.next()) else {
             continue;
         };
+        // Milestone 429: kept names (`@<name>~<value> var`) and jobs (`^<item>~<job id> job`)
+        if id.starts_with('@') || id.starts_with('^') {
+            continue;
+        }
         match id.split_once('~') {
             Some((item, sid)) => {
                 sids.insert(item.to_string(), pct_decode(sid));
@@ -738,6 +753,11 @@ fn cmd_write(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
             append("HYDO_OUTCOMES", &format!("{item} ack"));
             append("HYDO_ACKED", &item);
             let _ = writeln!(out, "hydo-drive: {item} acknowledged");
+            // Milestone 429: a client shows the list again after a save, so a cache of the
+            // list holds the newest one (not judged here: the read-back judges the list)
+            if r.list.is_some() {
+                ops::list_after_write(r, out);
+            }
             0
         }
         Outcome::Fail(e) => {
@@ -784,6 +804,8 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
     let deadline = Instant::now() + Duration::from_secs(p.settle_s);
     let (mut judged, mut lost, mut unread) = (0usize, 0usize, 0usize);
     let mut proc_n = 900_000u64;
+    // the acknowledged items that the read-back found, for the lists and aggregates
+    let mut present: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for (rid, list) in &by {
         let r = p.find(rid).expect("filtered");
         // every item is read until it is found or the deadline passes
@@ -798,6 +820,27 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
                 break;
             }
             std::thread::sleep(Duration::from_millis(1000));
+        }
+        // Milestone 429: a loss that the system documents for a fault that this run made is
+        // not judged as a lost write: its status is `s=ok` without `f=` (the acknowledgement
+        // stands, the effect is not judged), and it is the known finding
+        // drive.<id>.documented_loss
+        let fault = ops::documented_fault(r);
+        let mut excused: Vec<String> = Vec::new();
+        if fault.is_some() {
+            for (k, (item, acked, _)) in list.iter().enumerate() {
+                if *acked && matches!(state[k], Found::No(_)) {
+                    excused.push(item.clone());
+                }
+            }
+        }
+        for (k, (item, acked, sid)) in list.iter().enumerate() {
+            if *acked && state[k] == Found::Yes {
+                present
+                    .entry(rid.clone())
+                    .or_default()
+                    .push((item.clone(), sid.clone()));
+            }
         }
         let chan = item_enc(rid);
         for chunk in list.iter().zip(state.iter()).collect::<Vec<_>>().chunks(25) {
@@ -820,6 +863,7 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
                     judged += 1;
                     let t = match s {
                         Found::Yes => "s=ok;f=1".to_string(),
+                        Found::No(_) if excused.contains(item) => "s=ok".to_string(),
                         Found::No(why) => {
                             if *acked {
                                 lost += 1;
@@ -850,12 +894,20 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
                 }
             }
         }
+        if let (Some((what, why)), false) = (&fault, excused.is_empty()) {
+            ops::documented_loss(r, what, why, &excused, out);
+        }
     }
     let total: usize = by.values().map(Vec::len).sum();
     let _ = writeln!(
         out,
         "hydo-drive: read back {judged} of {total} items: {lost} acknowledged items missing, {unread} without an answer"
     );
+    // Milestone 429: the lists, their counts and the aggregates, at the end
+    for r in &p.resources {
+        let empty = Vec::new();
+        ops::judge_end(p, r, present.get(&r.id).unwrap_or(&empty), out);
+    }
     0
 }
 
@@ -962,17 +1014,31 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
         }
         for s in &r.setup {
             loop {
-                let path = plan::fill(&s.path, "setup", "");
+                let path = tpl(&s.path, "setup", "");
+                let body = tpl(&s.body, "setup", "");
                 let answer = if s.signed {
                     match session(r, false) {
-                        Ok(h) => net::http(&r.addr, &s.method, &path, &h, &s.body),
+                        Ok(h) => net::http(&r.addr, &s.method, &path, &h, &body),
                         Err(e) => Net::Fail(e),
                     }
                 } else {
-                    net::http(&r.addr, &s.method, &path, &r.headers, &s.body)
+                    net::http(&r.addr, &s.method, &path, &r.headers, &body)
                 };
                 match answer {
-                    Net::Answer(a) if a.status / 100 == 2 || a.status == 409 => break,
+                    Net::Answer(a)
+                        if a.status / 100 == 2 || (a.status == 409 && s.keep.is_empty()) =>
+                    {
+                        if let Err(e) = ops::keep(r, s, &a.text()) {
+                            let line = format!(
+                                "plan: resource {}: setup {} {path}: {e}; fix its `keep` line in hydo/workload/helper_drive.conf",
+                                r.id, s.method
+                            );
+                            say(&line);
+                            let _ = writeln!(out, "hydo-drive: {line}");
+                            return 3;
+                        }
+                        break;
+                    }
                     Net::Answer(a) if a.status / 100 == 4 => {
                         let line = format!(
                             "plan: resource {}: setup {} {path} answered {}: {}; fix its `setup` line in hydo/workload/helper_drive.conf",
@@ -1018,6 +1084,12 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
                     std::thread::sleep(Duration::from_millis(1000));
                 }
             }
+        }
+        if let Err(e) = ops::init_ops(r, deadline) {
+            let line = format!("plan: resource {} ({}): {e}", r.id, r.addr);
+            say(&line);
+            let _ = writeln!(out, "hydo-drive: {line}");
+            return 3;
         }
         let _ = writeln!(out, "hydo-drive: {} takes a write and shows it", r.id);
     }
@@ -1128,6 +1200,10 @@ pub fn main_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i
         "replicas" => cmd_replicas(&p, out),
         "serves" => cmd_serves(&p, out),
         "init" => cmd_init(&p, &args[1..], out),
+        "list" => ops::cmd_list(&p, out),
+        "patch" => ops::cmd_patch(&p, out),
+        "job" => ops::cmd_job(&p, out),
+        "jobs" => ops::cmd_jobs(&p, out),
         "config" => {
             let _ = writeln!(out, "{p:#?}");
             0
