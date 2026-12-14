@@ -109,7 +109,10 @@ answer, all 17 pairs were answered 201 and 409 and the run passed (`fp=c387ed8f0
 workers, `disk=none | run P=plane_db@11+15` (PostgreSQL stops for 15 s) fails
 `writes.acked-outcome` with `fp=04a176793bafc9b0` three times: the client sends a create
 again after its 10 s timeout, and when PostgreSQL goes on, every queued try makes a work item.
-In the database at the end, 20 work items share 7 external ids. PDB1
+In the database at the end, 20 work items share 7 external ids. With the default one worker,
+the same pause (`--set twin=after`, so that only the retries count) fails `final_unique`: 9
+external ids hold 2 or 3 work items, and one comment's external id holds 3 comments
+(`fp=b2a47d833a132af2`).
 
 **The cause.** `apps/api/plane/api/views/issue.py:549-574`, `IssueListCreateAPIEndpoint.post`,
 looks for a work item with the pair, answers 409 when there is one, and otherwise calls

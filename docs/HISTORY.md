@@ -31018,7 +31018,8 @@ new work item.
   `fp=3ac19a7eed366cd1` twice: all 17 pairs of the twin command were answered 201 and 201.
   One after the other (`--set twin=after`) they were answered 201 and 409, and the run passed. With two API workers, a pause of PostgreSQL of 15 s makes every queued retry a
   work item (`fp=04a176793bafc9b0` three times; 20 work items on 7 external ids in the
-  database). PDB1
+  database). With one worker the same pause leaves 9 external ids with 2 or 3 work items and a
+  comment's external id with 3 comments (`fp=b2a47d833a132af2`).
 - Held: kills of the worker and of RabbitMQ, pauses of PostgreSQL and of the API, and a power cut
   lost no acknowledged write and no activity. PEXP
 
