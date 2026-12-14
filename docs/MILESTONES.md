@@ -1590,7 +1590,8 @@ build machine, before 2026-10-13.
   `/dev/shm`, a folder written outside the mounts, and a PostgreSQL storage smaller than its
   WAL. It refuses a storage under 40 MiB. A run keeps the output of the
   `eventually_` commands, the checks and a failing `first_` command. `hydo repro --regressions`
-  names a regression saved after the build. The runs with a graceful stop can move
+  names a regression saved after the build. The recorded runs with a graceful stop can move
+  (open item 105)
 - M427 (tentative number): drivers for `hydo onboard --auto`. `hydo-drive` speaks NATS JetStream,
   S3, Kafka and HTTP with a sign-in, and SQL databases get `hydo sql-gen`'s workloads. The
   import gives every image service a writable `/var/tmp` and a non-root user a writable home,
