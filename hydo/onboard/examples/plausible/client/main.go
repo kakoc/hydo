@@ -51,7 +51,7 @@ const (
 	stateDir  = "/data/pac"
 	statsKey  = "hydo0stats0key0a1b2c3d4e5f60718293a4b5c6d7e8f9012345678abcdef0123"
 	tokenFile = "/data/vol/plausible/hydo-plugins-token"
-	ua        = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	ua        = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0" + ".0.0 Safari/537.36" // split: one constant, the same bytes
 )
 
 func atoiDef(s string, d int) int {
