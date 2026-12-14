@@ -1570,13 +1570,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "c3e53a8348cd3ee829cf4ce956c16acbb1cbd4ed654d06504aa477646610ed04",
+    "ee12746a1fac0c709bcd1fbfca0943a269a8ae0a0e64a27ca7fc46f067457f4a",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "f9233a7542bcce0eb73a559571cee34a9023376c7d67b554ff8e4674558d9aa0",
+  "stderr_sha256": "6e22b5453016dc302dd1e41a466565444927a615276d074eb0f7f805895d2fc2",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1587,13 +1587,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "7b6be7455d0e3b78782fa43fa683b61f3dff7dd1ed43ad513c0727f7065138a4",
+    "fa47618e808f5ad39b569e9442d67ef7c6c15269360b3a70d0f6aac8b8b5589a",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "f9233a7542bcce0eb73a559571cee34a9023376c7d67b554ff8e4674558d9aa0",
+  "stderr_sha256": "6e22b5453016dc302dd1e41a466565444927a615276d074eb0f7f805895d2fc2",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1604,13 +1604,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "134e643938c7972f93c416899ac0ee0cec99540bdbe37ae2eb096cda91b073ef",
+    "e37c698cef83d998a9f9f088847890eceaa5a2932737b837c3bce7bd855899c5",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "5aa2669712dac4eeebcf3e883548c6f90f8435af2250efa159e2ee33af9e4313",
+  "stderr_sha256": "dccaf167884e5c1e9b3a218c5ab2d338ffaa7742538dff31d4f3ea6c08b4c944",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1621,13 +1621,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "8f57f13b7d13ad2bd46b6c9f2d4d2eda1f6d191ddcb93ff9b504ad71d69ed6c5",
+    "b36a39943613ae971a9823db0cb0aa6de87e40af88e7abdaade657e951cf135a",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "c3b72d4f5cf01c9add8cbd755dc99dda581701464d2f8d644422762455f0f225",
+  "stderr_sha256": "54a5e33de9c8845779f336de6cc1d531af96ec225dd676564ee10072d95d7887",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1638,13 +1638,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "35ab34bb051c95c6d631ac76a452a8dc6abfce6f3c92517cf24e35b0b41b2b15",
+    "773f7675393742cb20a0541bcc8177f0cef75913b17a7ad8ecbe23d2be62bc35",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "614c5ad570e365b4f0141af90ac14ce7cb665e1a91262f419b2aa939180ba438",
+  "stderr_sha256": "5170d77e8059ffdf294c989f9c2607665a9df7121404ce5c277f597fcf8c2a43",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1655,13 +1655,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "4dd48bebf4a6bcab6f0803fc5dfa62ff2e8690744dc657761fd8c75c6d9f329d",
+    "733360b8834a6e11fd160db9f6a869beee99f49d62e7d670e440a1b12986931a",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "5aa2669712dac4eeebcf3e883548c6f90f8435af2250efa159e2ee33af9e4313",
+  "stderr_sha256": "dccaf167884e5c1e9b3a218c5ab2d338ffaa7742538dff31d4f3ea6c08b4c944",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1672,13 +1672,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "47aeed73f9496e31bb832cf3fbf05cd0df96fde716c746c838f7594289fc648d",
+    "bbcf1358ae7be2c989b7fe8a5b72f65abd2229188b587e35451bb49bcc5ce1dd",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "c3b72d4f5cf01c9add8cbd755dc99dda581701464d2f8d644422762455f0f225",
+  "stderr_sha256": "54a5e33de9c8845779f336de6cc1d531af96ec225dd676564ee10072d95d7887",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1689,13 +1689,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "4f530b5230a2157c0c35280ce9219a017f6673b1e383f8b2168f959ff0617aee",
+    "ce1b94a3830e80a587d5cc554e64fe252ffbe11b0439b623614b39905b6098d2",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "614c5ad570e365b4f0141af90ac14ce7cb665e1a91262f419b2aa939180ba438",
+  "stderr_sha256": "5170d77e8059ffdf294c989f9c2607665a9df7121404ce5c277f597fcf8c2a43",
   "stdlib_same": false,
   "stdout": ""
  },

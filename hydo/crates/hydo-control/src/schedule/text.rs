@@ -9,6 +9,41 @@ use hydo_agent_proto::msg::{ClockGet, Command, ErrCode, Read, Reply};
 /// The largest chunk read as hex (its reply line stays near the text reads' 3,000 bytes).
 const HEX_CHUNK: u32 = 1500;
 
+/// The last `keep` bytes of a file, read as hex in chunks of [`HEX_CHUNK`] bytes after a read
+/// of nothing that learns its size (Milestone 428: a service's log after a failed verdict). The
+/// runner keeps what the reads answered ([`crate::outputs`]); a missing file reads as nothing.
+pub(super) fn read_tail(fx: &mut F<'_>, path: &str, keep: u64) -> Step<()> {
+    let probe = fx.send(Command::Read(Read {
+        path: path.into(),
+        offset: None,
+        max: 0,
+        hex: Some(true),
+    }))?;
+    let size = match fx.reply(probe)? {
+        Ok(Reply::Read(r)) => r.size,
+        _ => return Ok(()),
+    };
+    let mut at = size.saturating_sub(keep);
+    while at < size {
+        let r = fx.send(Command::Read(Read {
+            path: path.into(),
+            offset: Some(at),
+            max: HEX_CHUNK,
+            hex: Some(true),
+        }))?;
+        match fx.reply(r)? {
+            Ok(Reply::Read(r)) if !r.data.is_empty() => {
+                at += (r.data.len() / 2) as u64;
+                if r.eof {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    Ok(())
+}
+
 /// A whole file as bytes, as `cat file 2>/dev/null` gives it: chunks of text, and a chunk the
 /// agent cannot send as UTF-8 (a log with other bytes, or a chunk that cuts a character) again as
 /// hex. A missing or unreadable file reads as empty, or as what was read before the refusal.

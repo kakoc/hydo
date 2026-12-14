@@ -149,6 +149,8 @@ guest:
   outcomes_after_cut: false    # optional: after a power cut the recovery boot's $HYDO_OUTCOMES holds the first boot's last outcomes
                                #   (default true since fingerprint epoch 6); see "Outcomes after a power cut"
   faults_file: true            # optional: every command gets $HYDO_FAULTS, the faults of the run so far; see "The run's faults"
+  violation_logs: true         # optional: a run that fails keeps the end of each service's log in logs/
+                               #   (default true from fingerprint epoch 8); see "Service logs of a failed run"
   reboot: true                 # optional: a guest program may ask for a reboot (console line HYDO-REBOOT); see "Reboots"
   disks:                       # optional (the Mac and KVM engines): disks beside the main one; see "Added disks"
     - {name: emmc, size_mib: 64, cache: volatile}
@@ -261,6 +263,8 @@ services:                      # may be empty ([] or left out): a project that i
                                           #   a service and upgrades")
     compare: redis-cli --scan             # prints the state it stored, for hydo compare-versions
                                           #   (see "State for comparisons")
+    ulimits: {nofile: 262144}             # resource limits its process starts with, as Compose's
+                                          #   ulimits: (see "Resource limits")
 
   - name: cache                # a service whose files come from a Docker/OCI image (see below)
     image: images/redis.tar    # a `docker save` tar or an OCI layout directory, relative to
@@ -275,6 +279,9 @@ services:                      # may be empty ([] or left out): a project that i
     user: "999:999"            # optional: default the image's User ("" = root)
     writable: true             # optional: a container's writable root, a layer on the data disk
                                #   (default false: read-only; "A writable root for image services")
+    own_parent: true           # optional: the program starts under a parent of its own, as in a
+                               #   container (default true from fingerprint epoch 8; see "The
+                               #   parent of an image service's program")
     ready: hydo-oci cache redis-cli ping | grep -q PONG
 
 provision: /bin/myapp-admin create-schema   # once, after all services are ready, before S1
@@ -448,7 +455,52 @@ What the build does:
   built before epoch 6 gives the commands no `PATH` unless its manifest says `true`
   (Milestone 348).
 - A killed, paused or frozen image service is the same process tree as any other service (the
-  launcher `exec`s down to the program), so every fault applies unchanged.
+  launcher `exec`s down to the program, or to its own parent with `own_parent:`), so every fault
+  applies unchanged.
+
+### The parent of an image service's program (`services[].own_parent`)
+
+In a container, the program's parent is the container's process 1, which runs as the program's
+user. Some programs send their parent a signal when they are ready: gunicorn's `when_ready` hook
+in authentik sends SIGUSR1, and authentik's worker sends SIGUSR2. Without the key, the parent of
+an image service's program is hydo's agent, which runs as root. A program that runs as another
+user may not signal it: gunicorn then stops with `PermissionError: [Errno 1] Operation not
+permitted`.
+
+With `own_parent: true` the launcher starts the program under a parent process of its own. The
+parent is busybox's `hush`, as the service's user, with the program's command line as its
+arguments (Milestone 428). It works as a container's process 1:
+
+- It ignores SIGHUP, SIGUSR1, SIGUSR2, SIGALRM, SIGPIPE, SIGWINCH, SIGTSTP, SIGTTIN and SIGTTOU.
+- It passes SIGTERM, SIGINT, and SIGQUIT on to the program. A graceful stop (`K=...:term`) signals
+  the service's main process alone, as `docker stop` does.
+- It ends when the program ends, with the program's exit status, or by the same signal.
+
+The parent is one more process in the guest, and the launcher is in the image, so the key moves
+the image's fingerprints. It is on by default for an image built at the fingerprint epoch 8 or
+later, and `own_parent: false` turns it off. An image built before epoch 8 starts the program as
+before unless its manifest says `true`. The key is for image services only. A service of the
+guest's own root starts as its `cmd:` says, and a shell there can stay the program's parent.
+
+### Resource limits (`services[].ulimits`)
+
+`ulimits:` gives the service's process the resource limits that Compose's `ulimits:` gives a
+container (Milestone 428). ClickHouse's compose file in Plausible asks for 262,144 open files:
+
+```yaml
+    ulimits:
+      nofile: 262144                       # the soft and the hard limit
+      memlock: {soft: 1048576, hard: -1}   # each limit on its own; -1 is no limit
+```
+
+The limits are `as`, `core`, `cpu`, `data`, `fsize`, `locks`, `memlock`, `msgqueue`, `nice`,
+`nofile`, `nproc`, `rss`, `rtprio`, `sigpending` and `stack`. The values are those of
+`setrlimit`, as Docker passes them: sizes are in bytes. The host controller sets them with
+busybox's `ulimit` before the service's process starts. Every process that the service starts
+inherits them. A limit that cannot be set stops the start with exit status 125, as a container
+does not start without its limits. `hydo compose` writes the key from a Compose file's
+`ulimits:`, and leaves out a limit that hydo does not set (`rttime`) with a warning. A service
+without the key starts as before, so no recorded value moves.
 - **Reproducible:** owners, groups and modes (including setuid) come from the layer tars and
   are written into the ext4 root with the pinned `debugfs` (x86_64) or into the cpio headers
   (arm64); timestamps are normalised like every other file (fixed mtime, zeroed
@@ -1463,6 +1515,20 @@ a reboot that the guest asked for, the new boot's file starts empty.
 The key is off by default. With it on, the controller reads the guest's clocks around each fault
 and writes the file, so every fingerprint and control transcript of the image changes. An image
 without the key runs as before.
+
+### Service logs of a failed run (`guest.violation_logs`)
+
+With `guest.violation_logs: true`, a run whose verdict is not OK keeps the end of each service's
+log in its directory: `logs/<service>.log`, the last 16 KiB, with a first line that says how many
+bytes were left out (Milestone 428). The crash behind a violation can then be read without a
+replay. A recovery boot's logs are `logs/recovery-<service>.log`. The host controller reads the
+logs after the verdict, so the reads change the fingerprint and the control transcript of every
+run that fails. A run that passes sends no more commands.
+
+The key is on by default for an image built at the fingerprint epoch 8 or later, and
+`guest.violation_logs: false` turns it off. With `errors:` the error-log scan already reads each
+covered service's whole log before the verdict, and the run keeps the end of those logs in
+`logs/` too, with or without the key.
 
 ### Reboots (`guest.reboot`)
 

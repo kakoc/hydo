@@ -1339,8 +1339,72 @@ fn environment_cause(tail: &[String]) -> Option<String> {
         .map(|l| l.chars().take(200).collect())
 }
 
+/// Milestone 428: words of a service's log that name a known limit of the guest (`hydo guide
+/// hazards`): every word of an entry in the log, and what the entry says. A program that stops
+/// at its start for one of them gives the same verdict as any other start that fails, so the
+/// diagnosis names the cause.
+const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
+    (
+        &["CPU Jitter entropy RNG initialization failed"],
+        "its crypto library runs in FIPS mode (AWS-LC, as Rust's aws-lc-rs with its fips \
+         feature builds it), whose CPU jitter entropy source cannot start in the guest: each \
+         read of the clock moves the guest's clock by the same step, so the source's health \
+         test finds no jitter (`hydo guide hazards`, \"Programs in FIPS mode\"); run a build \
+         without FIPS mode, or the program the entrypoint starts",
+    ),
+    (
+        &["fips140/drbg: failed to obtain initial entropy"],
+        "Go's FIPS mode (GODEBUG=fips140=on) cannot gather its first entropy in the guest \
+         (`hydo guide hazards`, \"Programs in FIPS mode\"); turn the mode off",
+    ),
+    (
+        &["getppid()", "Operation not permitted"],
+        "the program sends its parent a signal (gunicorn's when_ready sends SIGUSR1), and its \
+         parent is hydo's agent, which a program that runs as another user may not signal; \
+         give the image service `own_parent: true` (MANIFEST.md, \"The parent of an image \
+         service's program\"), the default for images built at the fingerprint epoch 8",
+    ),
+];
+
+/// What [`KNOWN_HAZARDS`] says about a log's text, the first entry whose words are all in it.
+fn known_hazard(text: &str) -> Option<&'static str> {
+    KNOWN_HAZARDS
+        .iter()
+        .find(|(words, _)| words.iter().all(|w| text.contains(w)))
+        .map(|(_, why)| *why)
+}
+
+/// Milestone 428: put the known hazard of each service log in `logs` ((service, text)) first
+/// among the likely causes, and into the summary, once each.
+fn add_hazards<'a>(d: &mut Diagnosis, logs: impl Iterator<Item = (&'a str, &'a str)>) {
+    let mut found = Vec::new();
+    for (svc, text) in logs {
+        if let Some(h) = known_hazard(text) {
+            let why = format!("{svc}: {h}");
+            if !d.likely.contains(&why) && !found.contains(&why) {
+                found.push(why);
+            }
+        }
+    }
+    for why in found.into_iter().rev() {
+        d.summary.push_str(&format!("; {why}"));
+        d.likely.insert(0, why);
+    }
+}
+
 /// Sharpen the summary with what the evidence showed.
 fn refine(d: &mut Diagnosis) {
+    let logs: Vec<(String, String)> = d
+        .evidence
+        .iter()
+        .filter_map(|e| {
+            Some((
+                e.what.strip_prefix("the log of ")?.to_string(),
+                e.text.clone(),
+            ))
+        })
+        .collect();
+    add_hazards(d, logs.iter().map(|(s, t)| (s.as_str(), t.as_str())));
     if let Some(l) = d.kernel.iter().find(|l| l.contains("Killed process")) {
         let l = l.clone();
         d.likely
@@ -1711,6 +1775,10 @@ fn diagnose_rec(
 pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
     let rec = Recorded::load(dir).ok()?;
     let mut d = host(&rec)?;
+    // Milestone 428: the services' logs that the run kept (`guest.violation_logs`, the error-log
+    // scan's reads), without a replay
+    let kept = kept_logs(dir);
+    add_hazards(&mut d, kept.iter().map(|(s, t)| (s.as_str(), t.as_str())));
     // a violation in the recovery boot whose consoles carry no agent lines (hvx): only the
     // replay can tell a service that did not come back from lost data (Milestone 192)
     let blind_recovery = rec.doc.verdict.kind == "violation"
@@ -1745,6 +1813,23 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
         }
     }
     Some(d)
+}
+
+/// The services' logs a run kept in `logs/` ((service, text)), by name; none for a run without.
+fn kept_logs(dir: &Path) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = std::fs::read_dir(dir.join(LOGS_DIR))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let svc = name.strip_suffix(".log")?.to_string();
+            let text = std::fs::read(e.path()).ok()?;
+            Some((svc, String::from_utf8_lossy(&text).into_owned()))
+        })
+        .collect();
+    v.sort();
+    v
 }
 
 /// `hydo explain --why` (Milestone 412): the services' logs (`logs/`) of any run, a passing one
@@ -2175,6 +2260,38 @@ mod tests {
         let q = last_lines("a\nb\n\nc\nd\ne\nf\ng\n");
         assert_eq!(q, ["c", "d", "e", "f", "g"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 428: a log that names a known limit of the guest puts it first among the likely
+    /// causes, once, and a log without one changes nothing.
+    #[test]
+    fn known_hazards_in_a_log_are_named() {
+        let fips = "starting\nAWS-LC FIPS failure caused by:\nCPU Jitter entropy RNG initialization failed\n";
+        let parent = "  File \"/lifecycle/gunicorn.conf.py\", line 61, in when_ready\n    os.kill(os.getppid(), SIGUSR1)\nPermissionError: [Errno 1] Operation not permitted\n";
+        assert!(known_hazard(fips).unwrap().contains("FIPS mode"));
+        assert!(
+            known_hazard("panic: fips140/drbg: failed to obtain initial entropy")
+                .unwrap()
+                .contains("GODEBUG")
+        );
+        assert!(known_hazard(parent).unwrap().contains("own_parent: true"));
+        assert_eq!(known_hazard("Operation not permitted"), None);
+        let mut d = Diagnosis {
+            summary: "server exited".into(),
+            likely: vec!["something else".into()],
+            ..Default::default()
+        };
+        let logs = [("server", fips), ("worker", parent), ("db", "ready\n")];
+        add_hazards(&mut d, logs.iter().copied());
+        add_hazards(&mut d, logs.iter().copied());
+        assert_eq!(d.likely.len(), 3, "{:?}", d.likely);
+        assert!(d.likely[0].starts_with("server: its crypto library runs in FIPS mode"));
+        assert!(d.likely[1].starts_with("worker: the program sends its parent a signal"));
+        assert!(
+            d.summary.contains("; server: its crypto library"),
+            "{}",
+            d.summary
+        );
     }
 
     #[test]

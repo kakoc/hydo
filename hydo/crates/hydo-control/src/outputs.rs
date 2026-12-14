@@ -19,6 +19,11 @@
 //! only when the command fails, so only a failing one is kept), and a check's (`checks/`, run
 //! with its output in the answer) is `check-<check>.log`, its last evaluation. A check's output
 //! is at most the 3,000 bytes the host asks for.
+//!
+//! Milestone 428: the services' logs that the host reads are kept too, the last [`KEEP`] bytes of
+//! each, as `<prefix>logs/<service>.log` (a recovery boot's `recovery-<service>.log`): those the
+//! error-log scan reads before every verdict (`errors:`, no command more), and those
+//! `guest.violation_logs` reads after a verdict that is not OK.
 
 use hydo_agent_proto::msg::{Command, Event, Reply};
 use std::collections::BTreeMap;
@@ -60,12 +65,53 @@ pub(crate) struct Collector {
     reads: BTreeMap<u64, (String, bool, bool)>,
     /// output file -> the bytes read so far
     data: BTreeMap<String, Vec<u8>>,
+    /// Milestone 428: a service's log file -> the service, from the services' spawns
+    svc_logs: BTreeMap<String, String>,
+    /// read command id -> (log file, hex, offset)
+    log_reads: BTreeMap<u64, (String, bool, u64)>,
+    /// log file -> (the offset of the first byte kept, the bytes read from there on)
+    logs: BTreeMap<String, (u64, Vec<u8>)>,
 }
 
 impl Collector {
+    /// Milestone 428: the services' logs (log file -> service) that the controller names
+    /// ([`crate::control::Controller::service_logs`]). A service started in an earlier
+    /// conversation (the boot before S1) has no spawn in this one, so its log is known only so.
+    pub(crate) fn services(&mut self, logs: Vec<(String, String)>) {
+        self.svc_logs.extend(logs);
+    }
+
     /// A command the controller sent (before it is typed).
     pub(crate) fn sent(&mut self, id: u64, cmd: &Command) {
         match cmd {
+            // Milestone 428: a service's process: its handle is its name, and its output goes to
+            // the log its environment names (HYDO_SVC, HYDO_LOG)
+            Command::Spawn(s)
+                if s.env
+                    .iter()
+                    .flatten()
+                    .any(|v| v.strip_prefix("HYDO_SVC=") == Some(&s.h))
+                    && s.stdout.as_ref().is_some_and(|o| {
+                        s.env
+                            .iter()
+                            .flatten()
+                            .any(|v| v.strip_prefix("HYDO_LOG=") == Some(o.as_str()))
+                    }) =>
+            {
+                if let Some(o) = &s.stdout {
+                    self.svc_logs.insert(o.clone(), s.h.clone());
+                }
+            }
+            Command::Read(r) if self.svc_logs.contains_key(&r.path) => {
+                self.log_reads.insert(
+                    id,
+                    (
+                        r.path.clone(),
+                        r.hex.unwrap_or(false),
+                        r.offset.unwrap_or(0),
+                    ),
+                );
+            }
             Command::Spawn(s) => {
                 let Some((kind, entry)) = [("cmd:", ""), ("first:", "first-"), ("end:", "end-")]
                     .iter()
@@ -114,6 +160,20 @@ impl Collector {
     /// The agent's reply to command `id`.
     pub(crate) fn replied(&mut self, id: u64, body: &Reply) {
         let Reply::Read(r) = body else { return };
+        if let Some((path, hex, offset)) = self.log_reads.remove(&id) {
+            let bytes = if hex {
+                unhex(&r.data)
+            } else {
+                r.data.as_bytes().to_vec()
+            };
+            let e = self.logs.entry(path).or_insert((offset, Vec::new()));
+            // a read that goes on where the last one ended adds to it; any other starts anew
+            if e.0 + e.1.len() as u64 != offset {
+                *e = (offset, Vec::new());
+            }
+            e.1.extend_from_slice(&bytes);
+            return;
+        }
         let Some((path, hex, start)) = self.reads.remove(&id) else {
             return;
         };
@@ -178,6 +238,25 @@ impl Collector {
         v.extend(checks);
         let extra = v.len().saturating_sub(MAX_FILES);
         v.drain(..extra);
+        // Milestone 428: the services' logs, by service
+        let mut logs: Vec<CmdOutput> = self
+            .logs
+            .iter()
+            .filter(|(_, (_, d))| !d.is_empty())
+            .filter_map(|(path, (base, d))| {
+                let svc = self.svc_logs.get(path)?;
+                let cut = d.len().saturating_sub(KEEP);
+                Some(CmdOutput {
+                    entry: 0,
+                    id: svc.clone(),
+                    kind: "log-",
+                    data: d[cut..].to_vec(),
+                    omitted: base + cut as u64,
+                })
+            })
+            .collect();
+        logs.sort_by(|a, b| a.id.cmp(&b.id));
+        v.extend(logs);
         v
     }
 }
@@ -202,14 +281,16 @@ fn unhex(s: &str) -> Vec<u8> {
 /// Write `outs` into `dir` (`<prefix>commands/`), each file named with `pre` before it (`""`,
 /// or `recovery-`).
 pub fn write(dir: &Path, prefix: &str, pre: &str, outs: &[CmdOutput]) {
-    if outs.is_empty() {
+    write_logs(dir, prefix, pre, outs);
+    let cmds: Vec<&CmdOutput> = outs.iter().filter(|o| o.kind != "log-").collect();
+    if cmds.is_empty() {
         return;
     }
     let d = dir.join(format!("{prefix}commands"));
     if std::fs::create_dir_all(&d).is_err() {
         return;
     }
-    for o in outs {
+    for o in cmds {
         let name: String =
             o.id.chars()
                 .map(|c| {
@@ -237,6 +318,32 @@ pub fn write(dir: &Path, prefix: &str, pre: &str, outs: &[CmdOutput]) {
             format!("{pre}{}{}-{name}.log", o.kind, o.entry)
         };
         let _ = std::fs::write(d.join(file), body);
+    }
+}
+
+/// Milestone 428: the services' logs of `outs` into `<prefix>logs/<pre><service>.log`.
+fn write_logs(dir: &Path, prefix: &str, pre: &str, outs: &[CmdOutput]) {
+    let logs: Vec<&CmdOutput> = outs.iter().filter(|o| o.kind == "log-").collect();
+    if logs.is_empty() {
+        return;
+    }
+    let d = dir.join(format!("{prefix}logs"));
+    if std::fs::create_dir_all(&d).is_err() {
+        return;
+    }
+    for o in logs {
+        let mut body = Vec::new();
+        if o.omitted > 0 {
+            body.extend_from_slice(
+                format!(
+                    "[hydo: the first {} bytes of the log left out]\n",
+                    o.omitted
+                )
+                .as_bytes(),
+            );
+        }
+        body.extend_from_slice(&o.data);
+        let _ = std::fs::write(d.join(format!("{pre}{}.log", o.id)), body);
     }
 }
 
@@ -317,6 +424,93 @@ mod tests {
         let got = std::fs::read_to_string(dir.join("commands/7-parallel_driver_post.log")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(got, "abcdef\n");
+    }
+
+    /// Milestone 428: the reads of a service's log (the spawn whose handle is the service named
+    /// by its HYDO_SVC and whose output is its HYDO_LOG) are kept as `logs/<service>.log`: the
+    /// last [`KEEP`] bytes of a read that starts in the middle, with what was left out; a
+    /// workload spawn that carries the last service's variables is not a service.
+    #[test]
+    fn the_reads_of_a_services_log_are_kept() {
+        let svc = |h: &str, log: &str| {
+            Command::Spawn(Spawn {
+                h: h.into(),
+                argv: vec!["sh".into()],
+                env: Some(vec![format!("HYDO_LOG={log}"), "HYDO_SVC=web".into()]),
+                cwd: None,
+                uid: None,
+                gid: None,
+                netns: None,
+                stdout: Some(log.into()),
+                stderr: Some(log.into()),
+                append: None,
+                kill_after_ms: None,
+            })
+        };
+        let mut c = Collector::default();
+        c.sent(1, &svc("web", "/tmp/hydo/web.log"));
+        c.sent(2, &svc("workload", "/tmp/hydo/workload.log"));
+        // the size probe, then two hex chunks from byte 100 on
+        c.sent(3, &read("/tmp/hydo/web.log", None));
+        c.replied(3, &ok("", false));
+        c.sent(4, &read("/tmp/hydo/web.log", Some(100)));
+        c.replied(4, &ok("cr", false));
+        c.sent(5, &read("/tmp/hydo/workload.log", None));
+        c.replied(5, &ok("not a service", true));
+        let mut hex = Collector::default();
+        hex.sent(1, &svc("web", "/tmp/hydo/web.log"));
+        let r = |off: u64| {
+            Command::Read(Read {
+                path: "/tmp/hydo/web.log".into(),
+                offset: Some(off),
+                max: 1500,
+                hex: Some(true),
+            })
+        };
+        hex.sent(2, &r(100));
+        hex.replied(2, &ok("6372", false));
+        hex.sent(3, &r(102));
+        hex.replied(3, &ok("6173680a", true));
+        let outs = hex.finish();
+        assert_eq!(
+            outs,
+            [CmdOutput {
+                entry: 0,
+                id: "web".into(),
+                kind: "log-",
+                data: b"crash\n".to_vec(),
+                omitted: 100
+            }]
+        );
+        let o = c.finish();
+        assert_eq!(o.len(), 1, "the workload's log is not a service's: {o:?}");
+        assert_eq!((o[0].data.as_slice(), o[0].omitted), (&b"cr"[..], 100));
+        let dir = std::env::temp_dir().join(format!("hydo-outputs-logs-{}", std::process::id()));
+        write(&dir, "", "recovery-", &outs);
+        let got = std::fs::read_to_string(dir.join("logs/recovery-web.log")).unwrap();
+        let cmds = dir.join("commands").exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            got,
+            "[hydo: the first 100 bytes of the log left out]\ncrash\n"
+        );
+        assert!(!cmds, "no commands folder without commands");
+        // a whole log read from its start (the error-log scan's reads) is kept whole
+        let mut whole = Collector::default();
+        whole.sent(1, &svc("web", "/tmp/hydo/web.log"));
+        whole.sent(2, &read("/tmp/hydo/web.log", None));
+        whole.replied(2, &ok("abc", false));
+        whole.sent(3, &read("/tmp/hydo/web.log", Some(3)));
+        whole.replied(3, &ok("def", true));
+        let o = whole.finish();
+        assert_eq!((o[0].data.as_slice(), o[0].omitted), (&b"abcdef"[..], 0));
+        // a service started in an earlier conversation: the controller names its log
+        let mut named = Collector::default();
+        named.services(vec![("/tmp/hydo/db.log".into(), "db".into())]);
+        named.sent(1, &read("/tmp/hydo/db.log", Some(7)));
+        named.replied(1, &ok("crash", true));
+        let o = named.finish();
+        assert_eq!((o[0].id.as_str(), o[0].omitted), ("db", 7));
     }
 
     /// An output longer than [`KEEP`] keeps its end and says how much it left out.

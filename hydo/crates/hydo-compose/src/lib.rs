@@ -95,6 +95,7 @@ const HANDLED: &[&str] = &[
     "mem_reservation",
     "secrets",
     "platform",
+    "ulimits",
 ];
 const IGNORED: &[&str] = &[
     "labels",
@@ -133,7 +134,6 @@ const UNSUPPORTED: &[(&str, &str)] = &[
     ("cgroup", "cgroups are not modelled"),
     ("cgroup_parent", "cgroups are not modelled"),
     ("sysctls", "set them in a service's setup: (sysctl -w ...) if the program needs them"),
-    ("ulimits", "set them in a service's setup: (ulimit) if the program needs them"),
     ("dns", "there is no DNS in the guest; names resolve through /etc/hosts"),
     ("dns_search", "there is no DNS in the guest"),
     ("dns_opt", "there is no DNS in the guest"),
@@ -876,6 +876,8 @@ struct Svc {
     /// `--upgrade-to <service>=<image>` (Milestone 392): the other versions of the service, each
     /// an image pinned in the lock file as the service's own.
     versions: Vec<SvcVersion>,
+    /// Compose's `ulimits:` (Milestone 428): (limit, soft, hard), as `ulimits:` of hydo.yaml.
+    ulimits: Vec<hydo_manifest::ulimits::Limit>,
 }
 
 /// One other version of an imported service (`--upgrade-to`, Milestone 392).
@@ -2316,6 +2318,7 @@ impl<'a> Importer<'a> {
             keeps_data: false,
             port_expose: false,
             versions: Vec::new(),
+            ulimits: Vec::new(),
         };
         // Milestone 392: the images of the service's other versions
         for (target, vref) in self.o.upgrade_to.clone() {
@@ -2384,6 +2387,39 @@ impl<'a> Importer<'a> {
         svc.env = env;
         if let Some(wd) = s.get("working_dir").filter(|x| x.truthy()) {
             svc.workdir = Some(pstr(wd));
+        }
+        // Milestone 428: Compose's ulimits, each limit as hydo.yaml's ulimits: takes it
+        if let Some(u) = s.get("ulimits").filter(|x| x.is_map()) {
+            for (k, v) in u.map_items() {
+                let k = pstr(k);
+                let one = |x: &Y| -> Option<serde_json::Value> {
+                    match x {
+                        Y::Int(n) => Some(serde_json::json!(*n as i64)),
+                        Y::Str(t) => t.trim().parse::<i64>().ok().map(|n| serde_json::json!(n)),
+                        _ => None,
+                    }
+                };
+                let val = if v.is_map() {
+                    let mut m = serde_json::Map::new();
+                    for (pk, pv) in v.map_items() {
+                        m.insert(pstr(pk), one(pv).unwrap_or(serde_json::Value::Null));
+                    }
+                    serde_json::Value::Object(m)
+                } else {
+                    one(v).unwrap_or(serde_json::Value::Null)
+                };
+                let mut m = serde_json::Map::new();
+                m.insert(k.clone(), val);
+                match hydo_manifest::ulimits::parse(&serde_json::Value::Object(m)) {
+                    Ok(l) => svc.ulimits.extend(l),
+                    Err(e) => self.w.warn("ulimits", format!("{wh}: {e}; left out")),
+                }
+            }
+        } else if s.get("ulimits").is_some_and(|x| !x.is_none()) {
+            self.w.warn(
+                "ulimits",
+                format!("{wh}: ulimits: a mapping of limits, each a number or soft: and hard:; left out"),
+            );
         }
         if let Some(u) = s.get("user").filter(|x| !x.is_none()) {
             let u = pstr(u);
@@ -3797,6 +3833,23 @@ impl<'a> Importer<'a> {
             }
             if let Some(r) = &s.restart {
                 l.push_str(&format!("    restart: {}\n", dumps_str(r)));
+            }
+            if !s.ulimits.is_empty() {
+                let words: Vec<String> = s
+                    .ulimits
+                    .iter()
+                    .map(|u| {
+                        if u.soft == u.hard {
+                            format!("{}: {}", u.name, u.hard)
+                        } else {
+                            format!("{}: {{soft: {}, hard: {}}}", u.name, u.soft, u.hard)
+                        }
+                    })
+                    .collect();
+                l.push_str(&format!(
+                    "    ulimits: {{{}}}   # Compose's ulimits, set before the service starts\n",
+                    words.join(", ")
+                ));
             }
             if s.job.is_some() {
                 l.push_str("    job: true   # a one-shot job: never a fault target (MANIFEST.md \"One-shot jobs\")\n");

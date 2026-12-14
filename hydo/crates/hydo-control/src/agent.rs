@@ -225,6 +225,10 @@ pub fn plan_of_image(image: &Path) -> Result<Plan, Unsupported> {
                 .outcomes_after_cut,
         );
     }
+    // Milestone 428: without `guest.violation_logs` the image's epoch decides (from epoch 8)
+    if plan.violation_logs.is_none() {
+        plan.violation_logs = Some(hydo_engine::image::image_defaults(image).1.violation_logs);
+    }
     // Milestone 338: from epoch 5 a timed pause of threads finds the workload as a reaction does
     plan.pause_largest_session = hydo_engine::image::image_defaults(image)
         .1

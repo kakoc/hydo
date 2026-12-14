@@ -78,13 +78,28 @@ Check each item and report what you found.
   check compares times from before and after a power cut, set `guest.clock_after_cut`. Set it
   too when the system stores times and checks them when it starts (hybrid clocks, leases).
   Without it the recovery boot's clock starts at `clock_start` again (`hydo guide faults`).
-- **Go programs in FIPS mode.** A Go program with `GODEBUG=fips140=on` (Go 1.24 and later)
-  cannot start in the guest. It stops with `panic: fips140/drbg: failed to obtain initial
-  entropy`. Go's FIPS entropy source times memory accesses with the clock and keeps the low byte
-  of each difference. On hvx a clock read moves the guest's clock by the same 2 µs every time, so
-  the low bytes repeat and the source's repetition test fails. The Mac and KVM engines were not
-  tried. Turn the mode off. When an image's entrypoint sets the variable itself, run the program
-  directly with `entrypoint:` (the SeaweedFS example).
+- **Programs in FIPS mode.** A program whose crypto library runs in FIPS mode cannot start in
+  the guest. Such a library tests its entropy source when it starts, and the source times short
+  pieces of work with the clock. On hvx each read of the clock moves the guest's clock by the same
+  2 µs, so the times repeat and the test fails. The Mac and KVM engines were not tried. Two cases
+  are known:
+  - Go with `GODEBUG=fips140=on` (Go 1.24 and later) stops with `panic: fips140/drbg: failed to
+    obtain initial entropy`. Turn the mode off. When an image's entrypoint sets the variable
+    itself, run the program directly with `entrypoint:` (the SeaweedFS example).
+  - AWS-LC in FIPS mode, as Rust's `aws-lc-rs` builds it with its `fips` feature, stops with
+    `AWS-LC FIPS failure caused by: CPU Jitter entropy RNG initialization failed` (exit status
+    134). The mode is compiled in, so no setting turns it off. Run a build without FIPS mode, or
+    the programs that the entrypoint starts (the authentik example runs authentik's Python
+    programs instead of its Rust entrypoint `ak`).
+
+  `hydo inspect diagnose` and `hydo run` name the cause when a service's log has either message.
+- **Programs that signal their parent.** Some programs send their parent a signal when they are
+  ready: gunicorn's `when_ready` hook in authentik sends SIGUSR1, and authentik's worker sends
+  SIGUSR2. In a container the parent is the container's process 1, which takes the signal. In the
+  guest the parent of an image service's program is hydo's agent. A program that runs as another
+  user may not signal it, and gunicorn stops with `PermissionError: [Errno 1] Operation not
+  permitted`. Give the service `own_parent: true` (MANIFEST.md, "The parent of an image service's
+  program"). An image built at the fingerprint epoch 8 or later has it by default.
 - **Background timers.** Periodic timers of 100 ms or less (a server `hz` of 10 or more) cost
   guest time; lower them where the project allows (`hz 1` for Redis).
 - **Services that refuse to run as root** (PostgreSQL and others). Everything in the guest runs
