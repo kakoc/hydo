@@ -246,7 +246,7 @@ fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
                 "  sid json data.id".into(),
                 "  read /items/hydo_items/{sid}".into(),
             ],
-            format!("hydo-drive ready http {host}:{port} /server/health"),
+            format!("hydo-drive ready http {host}:{port} /server/ping"),
             "Directus: items of a collection of its own, signed in as the image's admin".into(),
         ));
     }
@@ -304,7 +304,9 @@ fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
                 "  sid json data.id".into(),
                 "  read /rest/workflows/{sid}".into(),
             ],
-            format!("hydo-drive ready http {host}:{port} /healthz"),
+            // /healthz answers before n8n registers its routes (POST /rest/login was a 404);
+            // /healthz/readiness waits for the database, the migrations and the routes
+            format!("hydo-drive ready http {host}:{port} /healthz/readiness"),
             "n8n: workflows written by an owner that init creates".into(),
         ));
     }
@@ -1017,9 +1019,11 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         "workload/parallel_driver_drive_write".into(),
         "#!/bin/sh\n# hydo: timeout=30\n# One write of a new item, recorded in the messages history drive (hydo-drive).\nexec hydo-drive write\n".into(),
     ));
+    // Milestone 427: within 180 s, because a web app such as Directus needs about 60 s after a
+    // power cut's restart before it signs in again, and its readiness may take 120 s
     g.files.push((
         "checks/eventually_drive_serves".into(),
-        "#!/bin/sh\n# hydo: within=60 after=heal poll=2\n# hydo-msg: every resource takes a write and shows it after the faults end\nexec hydo-drive serves\n".into(),
+        "#!/bin/sh\n# hydo: within=180 after=heal poll=2\n# hydo-msg: every resource takes a write and shows it after the faults end\nexec hydo-drive serves\n".into(),
     ));
     if replicas_at_all {
         g.files.push((
@@ -1248,6 +1252,70 @@ fn json_at(p: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
 }
 
+/// The number that follows `after` in `text`.
+fn num_after(text: &str, after: &str) -> Option<u64> {
+    let i = text.find(after)? + after.len();
+    let d: String = text[i..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    d.parse().ok()
+}
+
+/// Milestone 427: a disk that `hydo build --check` refuses as larger than the engine maps (n8n's
+/// image of 1.6 GiB beside the importer's data disk of 1536 MiB) gets a smaller data disk, down to
+/// 256 MiB, and then a root partition of at least 1.08 times its content (the Paperless-ngx
+/// example's measure) instead of the build's 1.3 times. Some((the new hydo.yaml, what changed)),
+/// or None when the refusal is another one or no such fit is enough.
+pub fn fit_disk(text: &str, refusal: &str) -> Option<(String, String)> {
+    let total = num_after(refusal, "the disk would be about ")?;
+    let max = num_after(refusal, "more than the ")?;
+    let data = num_after(refusal, "data.size_mib ")?;
+    if total <= max {
+        return None;
+    }
+    // the sizes are estimates: 32 MiB more than the excess
+    let need = total - max + 32;
+    let new_data = data.saturating_sub(need.div_ceil(256) * 256).max(256);
+    let rest = need.saturating_sub(data - new_data);
+    let mut root = None;
+    if rest > 0 {
+        let rmib = num_after(refusal, "the root partition of ")?;
+        let content = num_after(refusal, "times its content of about ")?;
+        let new_root = (rmib.checked_sub(rest)? / 16) * 16;
+        if new_root * 100 < content * 108 {
+            return None;
+        }
+        root = Some(new_root);
+    }
+    let di = text.find("\ndata:\n")? + "\ndata:\n".len();
+    let line = format!("  size_mib: {data}");
+    if !text[di..].starts_with(&line) {
+        return None;
+    }
+    let end = di + text[di..].find('\n')?;
+    let mut out = format!(
+        "{}  size_mib: {new_data}   # the data disk: every volume lives here (the fault target); smaller than the import's {data}, for the disk that hvx maps{}",
+        &text[..di],
+        &text[end..]
+    );
+    let mut said = format!("data.size_mib {data} -> {new_data}");
+    if let Some(r) = root {
+        let l = format!(
+            "  size_mib: {r}   # at least 1.08 times the content: the build's 1.3 times would pass the disk that hvx maps\n"
+        );
+        match out.find("\nroot:\n") {
+            Some(i) => out.insert_str(i + "\nroot:\n".len(), &l),
+            None => out.push_str(&format!("\nroot:\n{l}")),
+        }
+        said.push_str(&format!(", root.size_mib {r}"));
+    }
+    Some((
+        out,
+        format!("the disk would be about {total} MiB, more than the {max} MiB that hvx maps: {said} in hydo/hydo.yaml"),
+    ))
+}
+
 /// `hydo onboard --auto` after the import: generate, fetch, build, one clean run, explore.
 pub fn run_auto(
     dir: &Path,
@@ -1311,7 +1379,32 @@ pub fn run_auto(
             return 1;
         }
     }
-    // 3. the image
+    // 3. the image, on a disk that the engine maps
+    if !had_hydo {
+        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hydo"));
+        if let Ok(o) = std::process::Command::new(exe)
+            .args(["build", "hydo/hydo.yaml", "--check"])
+            .current_dir(dir)
+            .output()
+        {
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            );
+            let y = hydo.join("hydo.yaml");
+            if let (Ok(text), Some(r)) = (
+                std::fs::read_to_string(&y),
+                said.lines().find(|l| l.contains("that the hvx engine maps")),
+            ) {
+                if let Some((t, what)) = fit_disk(&text, r) {
+                    if std::fs::write(&y, t).is_ok() {
+                        println!("hydo: auto: {what}");
+                    }
+                }
+            }
+        }
+    }
     let (ok, _) = step(
         3,
         of,
@@ -1414,6 +1507,29 @@ mod tests {
 
     const IMPORTED: &str = "format: 1\nname: df\ndescription: \"imported from docker-compose.yaml (3 services); TODO: what is tested\"\nnetwork: bridge\nguest:\n  ram_mib: 1024\nservices:\n  - name: df1\n    image_ref: \"ghcr.io/dragonflydb/dragonfly:v2.1.0\"\n    cmd: [dragonfly, \"--dir=/data\"]\n    addr: 10.89.0.11\n    ready: \"true\"\n    restart: \"always\"\n  - name: df2\n    image_ref: \"ghcr.io/dragonflydb/dragonfly:v2.1.0\"\n    cmd: [dragonfly, \"--replicaof=df1:6379\"]\n    addr: 10.89.0.12\n    ready: \"true\"\n  - name: db\n    image_ref: \"postgres:16\"\n    port: 5432\n    ready: \"pg_isready\"\nworkload:\n  steps: 20\n  run: |\n    echo TODO\n    exit 1\n  timeout: 300\ninvariants:\n  - id: todo\n    cmd: |\n      exit 2\nfaults: [kill, cut]\n";
 
+    /// Milestone 427: the build's refusal of a disk larger than hvx maps shrinks the data disk,
+    /// then the root partition down to 1.08 times its content.
+    #[test]
+    fn a_disk_larger_than_hvx_maps_is_fitted() {
+        let y = "name: n8n\ndata:\n  size_mib: 1536   # the data disk: every volume lives here (the fault target)\n  dirs: [vol/a]\n\nroot:\n  text: x\n";
+        let r = "hydo-build: the disk would be about 4353 MiB (1 MiB of partition table, the root partition of 2816 MiB (1.3 times its content of about 2132 MiB: postgres: 465 MiB; n8n: 1585 MiB, and hydo's own files of 83 MiB) and data.size_mib 1536), more than the 4096 MiB that the hvx engine maps: it refuses";
+        let (t, said) = fit_disk(y, r).unwrap();
+        assert!(t.contains("data:\n  size_mib: 1024   # the data disk"), "{t}");
+        assert!(t.contains("\n  dirs: [vol/a]\n\nroot:\n  text: x\n"), "{t}");
+        assert!(said.contains("data.size_mib 1536 -> 1024"), "{said}");
+        // a root of 1.3 times 3300 MiB passes on its own: the data disk goes to 256 MiB, the
+        // root to what is left, and that is at least 1.08 times the content
+        let r2 = "the disk would be about 4800 MiB (1 MiB of partition table, the root partition of 4290 MiB (1.3 times its content of about 3300 MiB: a; and hydo's own files of 83 MiB) and data.size_mib 512), more than the 4096 MiB that the hvx engine maps";
+        let y2 = y.replace("1536", "512");
+        let (t, said) = fit_disk(&y2, r2).unwrap();
+        assert!(t.contains("size_mib: 256   #"), "{t}");
+        assert!(t.contains("root:\n  size_mib: 3808   # at least 1.08"), "{t}");
+        assert!(said.contains("root.size_mib 3808"), "{said}");
+        // too big for any fit, and another refusal
+        assert!(fit_disk(&y2, &r2.replace("3300", "3700")).is_none());
+        assert!(fit_disk(y, "hydo-build: something else").is_none());
+    }
+
     #[test]
     fn a_store_with_a_replica() {
         let g = generate(IMPORTED, Path::new("/nonexistent")).unwrap();
@@ -1484,7 +1600,7 @@ mod tests {
             assert!(p.contains(want), "{want}\n{p}");
         }
         assert!(
-            g.manifest.contains("ready: \"hydo-drive ready http 10.89.0.5:8055 /server/health\""),
+            g.manifest.contains("ready: \"hydo-drive ready http 10.89.0.5:8055 /server/ping\""),
             "{}",
             g.manifest
         );
