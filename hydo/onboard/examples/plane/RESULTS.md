@@ -153,6 +153,31 @@ or that sends a create again after its own timeout while Plane still answers the
 makes a second work item on a default installation. Once two work items hold one pair, a
 lookup by the pair answers 500 (#10389).
 
+### 2. New: a create during a RabbitMQ outage answers 500, but the work item exists, without its activity
+
+**What breaks.** While RabbitMQ is down or restarting, a create saves the work item, fails to
+send the task that writes its activity, and answers 500. The work item stays, with no "created"
+activity, and the notifications and webhooks that the task drives do not happen. A client that
+believes the 500 and sends the create again gets a second work item, or a 409 for a create that
+it was told had failed.
+
+**The evidence.** Exploration p-exp1, seed 2 (`L=plane_mq@2+3`, a power loss of RabbitMQ's
+service for 3 rounds, among other faults) fails `eventually_activity`: `d6: 0 created
+activities`. The twin command's two creates of d6, one after the other, were answered 500 and
+409. The directed `disk=none | run L=plane_mq@2+3` fails the same way for d6 and d9 (`fp=8d224a3b3575eaa0`):
+d9's first try was answered `HTTP 500 {"error":"Something went wrong please try again later"}`,
+and the second one 409. Seed 1 of the same exploration lost the activity of a work item created right
+before a power cut of the whole guest, because Celery publishes without publisher confirms.
+
+**The cause.** `apps/api/plane/api/views/issue.py:574-587` commits the work item
+(`serializer.save()`, in Django's autocommit) and then publishes `issue_activity.delay(...)`.
+When RabbitMQ does not answer, the publish raises and the view answers 500 with the work item
+committed. The state change, the comment and the delete send their tasks in the same order
+(`issue.py:875`, `:1589`, `:934`). The code is the same on `preview`.
+
+**How realistic.** A restart of RabbitMQ (an upgrade, a crash of its container) while people or
+integrations create work items. Every create in the window answers 500 but is saved.
+
 ## The duplicate searches
 
 Plane's issues and pull requests, on 2026-12-14: "external_id", "external_id race", "external id
@@ -162,6 +187,19 @@ unique constraint", "duplicate issues created retry", "same external_id two work
 (a PATCH can give a work item another one's pair), #10195 (the comment check is per project),
 #8192 (closed: duplicate numbers under concurrent creates, fixed with an advisory lock), and the
 pull requests #10417, #10395, #10411 and #10208, none of which makes the create's check atomic.
+
+## The explorations
+
+| exploration | seeds | options | failed | causes |
+|---|---|---|---|---|
+| p-exp1 | 1 to 6 | `--set twin=after`, `--strategy process --storage-faults --no-shrink --workers 1` | 4 (seeds 1, 2, 3, 6) | seeds 1 and 2: finding 2; seed 3: finding 1 (a pause of the API of 5 s); seed 6: SEED6 |
+
+A first try with two workers ended its first schedule with `the engine exited`, when the host's
+memory, shared with other sessions, ran out; the exploration ran again with one worker.
+
+The directed runs before it: kills of the worker (`K=worker@11+1`) and of RabbitMQ
+(`K=plane_mq@11+2`), pauses of PostgreSQL and of the API of 15 s, and a power cut (`disk=cut |
+run C=20`) lost no acknowledged write and no activity, with the client before `final_unique`.
 
 ## What hydo lacked
 
