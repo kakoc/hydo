@@ -84,13 +84,17 @@ impl Collector {
                     .insert(out.clone(), (kind, entry, name.to_string()));
             }
             Command::Run(r) => {
+                // a composed plan's check names itself in HYDO_CHECK; a check of the folder's
+                // checks/ runs as `exec '/hydo/checks/<name>'`
                 let check = r
                     .env
                     .iter()
                     .flatten()
-                    .find_map(|v| v.strip_prefix("HYDO_CHECK="));
+                    .find_map(|v| v.strip_prefix("HYDO_CHECK="))
+                    .map(str::to_string)
+                    .or_else(|| r.argv.iter().find_map(|a| check_in(a)));
                 if let Some(c) = check {
-                    self.checks.insert(id, c.to_string());
+                    self.checks.insert(id, c);
                 }
             }
             Command::Read(r) if self.spawns.contains_key(&r.path) => {
@@ -176,6 +180,16 @@ impl Collector {
         v.drain(..extra);
         v
     }
+}
+
+/// The check that a shell text runs from the folder's `checks/` (`exec '/hydo/checks/<name>'`).
+fn check_in(a: &str) -> Option<String> {
+    let rest = a.split("/hydo/checks/").nth(1)?;
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+        .collect();
+    (!name.is_empty()).then_some(name)
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -367,6 +381,18 @@ mod tests {
         // a run that is no check
         c.sent(8, &run(None));
         c.event(&done(8, "not kept"));
+        // a check of the folder's checks/ (Paperless's eventually_serves)
+        let mut folder = run(None);
+        if let Command::Run(r) = &mut folder {
+            r.argv = vec![
+                "/bin/busybox".into(),
+                "sh".into(),
+                "-c".into(),
+                ". /etc/hydo/prelude.sh; exec '/hydo/checks/eventually_serves'".into(),
+            ];
+        }
+        c.sent(9, &folder);
+        c.event(&done(9, "serves\n"));
         let outs = c.finish();
         let names: Vec<(&str, u64, &str)> = outs
             .iter()
@@ -377,7 +403,8 @@ mod tests {
             [
                 ("first-", 0, "first_init"),
                 ("end-", 2, "eventually_probe"),
-                ("check-", 2, "serves")
+                ("check-", 2, "serves"),
+                ("check-", 3, "eventually_serves")
             ]
         );
         let dir = std::env::temp_dir().join(format!("hydo-outputs-m424-{}", std::process::id()));

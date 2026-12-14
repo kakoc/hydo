@@ -1574,3 +1574,10 @@ build machine, before 2026-10-13.
   Paperless-ngx a document that the API accepted is lost when the worker stops during its
   consumption. The originals of the last 30 s before a power cut download as empty files.
   Immich held every acknowledged upload across power cuts. Nothing recorded moved
+- M424 (tentative number): the gaps of campaign F. A graceful stop (`K=...:term`, `term-<svc>`)
+  sends SIGTERM to the service's main process only, as `docker stop` does. `hydo build --check`
+  warns about four traps of image services: a top-level `env:` that they do not see, no
+  `/dev/shm`, a folder written outside the mounts, and a PostgreSQL storage smaller than its
+  WAL. It refuses a storage under 40 MiB. A run keeps the output of the
+  `eventually_` commands, the checks and a failing `first_` command. `hydo repro --regressions`
+  names a regression saved after the build. The runs with a graceful stop can move

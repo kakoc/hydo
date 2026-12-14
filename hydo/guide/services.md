@@ -67,6 +67,31 @@ rules that matter most:
   writable layer is kept on the data disk: it survives a kill, and a power cut as far as it was
   flushed (`hydo guide manifest`, section `A writable root for image services`). Prefer it to a list of tmpfs mounts found by
   trial.
+- What an image service does not get from the rest of `hydo.yaml`. `hydo build --check` warns
+  about each of these:
+  - The top-level `env:` reaches the commands and the services of the guest's own root, not an
+    image service. Give the service its own `env:`, as Compose's `environment:`.
+  - An image service has no `/dev/shm` of its own. Add
+    `- {tmpfs: true, dst: /dev/shm, size: 64m}` to its `mounts:` (Docker's default; `hydo
+    compose` adds it). Celery's pool stopped with `PermissionError` at its first lock without
+    it.
+  - A folder that the image declares as a volume, or that its build makes writable for every
+    user, needs a mount. Immich's database image writes `/etc/postgresql` at every start.
+  - A PostgreSQL storage smaller than `max_wal_size` (1 GiB by default) fills up. Immich's
+    database stopped with `PANIC: could not write to file "pg_wal/xlogtemp..."` on 384 MiB.
+- An image whose supervisor must be process 1, for example s6-overlay's `/init` (Paperless-ngx),
+  does not run as one service. hydo starts a service as a process of the guest, not as process
+  1 of a PID namespace of its own. Only the guest kernels for containers have PID namespaces
+  (open item 18), and `/init` refuses to start. Run each program
+  that the supervisor would start as a service of its own, with the same `image:`, and with the
+  `entrypoint:` and `env:` from the image's s6 scripts
+  (`/etc/s6-overlay/s6-rc.d/<name>/run`). Put the setup steps of those scripts into the first
+  service's `entrypoint:` or `setup:`. The Paperless-ngx example has three such services:
+  `webserver`, `worker` and `scheduler`. A later image can change its scripts without a sign, so
+  compare them again after an update of the image.
+- `K=<service>@<step>+<n>:term` stops a service as `docker stop` does. Its main process alone
+  gets SIGTERM, and SIGKILL after 10 s of guest time. When the main process ends, its other
+  processes are killed, as in a container.
 
 Guest settings:
 

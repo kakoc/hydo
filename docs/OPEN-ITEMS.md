@@ -371,6 +371,14 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       down. Kafka's first round (seeds 5 and 6) is such a run. A run that ended `ERROR harness
       recovery vm` or `ERROR harness boot vm` after an engine line with `(os error 12)` now has
       the verdict `ERROR host out of memory (...)`.
+    - M424 (tentative number): no value of `hydo/onboard/recorded.json` moves; none has a
+      graceful stop. A run with `K=...:term` or `term-<svc>` sends other commands. It stops the
+      main process, a busybox script gives that process the stop signal, and after its end a
+      script kills the rest of its session. Its fingerprint and `ctl=` can move. Such values are in
+      the RESULTS.md files of Directus, Kafka, Mattermost, NSQ, Paperless-ngx and rqlite;
+      rqlite's regression `queued-writes-lost-at-a-graceful-stop` expects a verdict only. A run
+      whose `first_` command fails now reads that command's output, so its `ctl=` and
+      fingerprint can move; such runs end with an error.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2565,20 +2573,39 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Paperless-ngx's image starts s6-overlay's `/init`, which must be process 1. Such an image
       cannot run as one service. The example runs the container's programs as three
       services of one image. Their commands are copied from the image's s6 scripts, and a later
-      image can change them without a sign.
-    - `K=<service>@<step>+<n>:term` sends SIGTERM to every process of the service, also to a
-      Celery worker's pool child. `docker stop` signals the container's process 1 only. A
-      graceful stop of a program that waits for its children is therefore not tested as Docker
-      stops it.
-    - A top-level `env:` reaches the commands but not the image services, and `hydo build
-      --check` does not say so. An entrypoint that writes to the read-only root (Immich's
-      database image writes `/etc/postgresql`) and a storage smaller than the database's
-      `max_wal_size` are found only at the run. A storage of 32 MiB fails the build late.
-    - The console of the setup commands (`first_`) and the final command's own output are not
-      kept in the run directory. The examples write what they need to a file or to the console.
+      image can change them without a sign. M424 (tentative number) documents the split in
+      `hydo guide services` and says why; item 226 keeps the process 1.
+    - Closed by M424 (tentative number): `K=<service>@<step>+<n>:term` and `term-<svc>` send
+      SIGTERM to the service's main process only, as `docker stop` does. Before, every process
+      of the service got it, also a Celery worker's pool child.
+    - Closed by M424: `hydo build --check` warns about image services. It names the keys of a
+      top-level `env:` that a service lacks. It names a folder that the image declares as a
+      volume or makes writable for all, outside the mounts (Immich's `/etc/postgresql`). It
+      names a PostgreSQL storage smaller than `max_wal_size`. A storage needs at least 40 MiB, which the check refuses
+      before the build. Item 226 has what the warnings do not see.
+    - Partly closed by M424: the run directory keeps the output of the `eventually_` and
+      `finally_` commands, of each check, and of a failing `first_` command. The output of a
+      `first_` command that succeeds and of a check's `final:` read-back stay in the guest
+      (item 226).
     - Paperless's finding 1: the permanent loss of the task that runs at the worker's kill rests
       on runs with an earlier client. Three kills with a clock step of 3,700 s hit no running
       consumption. A kill during a long consumption, then a clock step, would confirm it.
     - Not run: KVM, the Mac engine, Immich with its machine-learning service, and Paperless with
       OCR of scanned PDFs and with its folder consumer. On Immich the reaction's power cut right
       after a permanent delete came after the workload's last step.
+226. What M424 (tentative number) left of item 225:
+    - Docker's `/dev/shm` comes from a mount only, until the next fingerprint epoch.
+    - The launcher's own `/dev/shm` moves the bytes of every image with an image service. Until
+      then, the check names the services without one.
+    - An image whose supervisor must be process 1 (s6-overlay's `/init`) needs a PID namespace
+      of its own. Only the guest kernels for containers have PID namespaces. hvx's guest kernel
+      was not checked. Such an image still runs as one service per program.
+    - The output of a `first_` command that succeeds is not kept. Nor is the output of a check's
+      `final:` read-back. The host does not read them. A read would change every fingerprint of
+      a plan with them. An opt-in key could read them.
+    - The read-only root warning sees the image's `VOLUME` and its build's `chmod` and
+      `install -m` only, not what an entrypoint script writes. The WAL warning takes
+      PostgreSQL's default of 1 GiB when the command sets none. Immich's image sets 5 GB.
+    - An upgrade's stop (`U=`) still sends SIGTERM to the service's whole tree.
+    - `ready:` for a service without a port (Paperless's worker asks Celery's `inspect ping`,
+      and its scheduler's is `true`) has no helper.

@@ -1266,6 +1266,25 @@ campaign E (M417). No recorded value moves, and the epoch stays 7:
 
 The details are in `docs/HISTORY.md` Milestone 422; open item 223 has what is left.
 
+**Gaps of the Immich and Paperless-ngx onboardings (M424, tentative number).** Seven gaps of
+campaign F (M423, open item 225). The epoch stays 7:
+- A graceful stop (`K=<svc>@<at>+<down>:term`, `term-<svc>`) sends SIGTERM to the service's main
+  process only, as `docker stop` does, and kills the rest of its session when it has ended.
+  Runs with a graceful stop send other commands, so their values can move (open item 105).
+- `hydo build --check` warns about four traps of image services. It names the keys of a
+  top-level `env:` that a service lacks, and a service without `/dev/shm`. It names a folder
+  that an image declares as a volume or makes writable for all, outside the mounts. It names a
+  PostgreSQL storage smaller than `max_wal_size`. It refuses a storage under 40 MiB, which mke2fs refused late in the build.
+- An image service's own `/dev/shm` of 64 MiB comes from its `mounts:`. The launcher gives one
+  by default from the fingerprint epoch 8 (`oci_dev_shm`).
+- A run's `commands/` folder also keeps the output of the `eventually_` and `finally_`
+  commands, each check's last output, and a failing `first_` command's output.
+- `hydo repro --regressions` names each `regressions/*.schedule` that the image's saved
+  regressions lack.
+- `hydo guide services` says how to split an image whose supervisor must be process 1.
+
+The details are in `docs/HISTORY.md` Milestone 424; open item 226 has what is left.
+
 ## Rules and audits
 
 **Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from

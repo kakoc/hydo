@@ -175,7 +175,7 @@ mod tests {
         let m = json!({"services": [
             {"name": "a", "storage": {"dir": "a", "size_mib": 64}},
             {"name": "b", "storage": "b"},
-            {"name": "c", "storage": {"dir": "c", "size_mib": 32}},
+            {"name": "c", "storage": {"dir": "c", "size_mib": 48}},
             {"name": "d"},
         ]});
         let v: Vec<(String, u32)> = volumes(&m).into_iter().map(|(n, _, p)| (n, p)).collect();
