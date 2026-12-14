@@ -207,6 +207,24 @@ pub struct EpochDefaults {
     /// next fingerprint epoch: from epoch 8. Before it, `hydo build --check` warns about every
     /// image service without its own `/dev/shm`. It decides the bytes of a new image only.
     pub oci_dev_shm: bool,
+    /// What an absent `own_parent:` of an image service means: hydo-build writes the service's
+    /// launcher so that its program starts under a parent process of its own (busybox's `hush`,
+    /// as the service's user), as a container's process 1 is the parent of what it starts. The
+    /// parent ignores the signals a program sends its parent to say it is ready, passes SIGTERM,
+    /// SIGINT and SIGQUIT on, and ends as the program ends. Before, the program's parent was
+    /// hydo's agent, and gunicorn, which sends SIGUSR1 to its parent when it is ready, stopped
+    /// with `PermissionError` when it ran as another user (Milestone 428, the authentik
+    /// onboarding). The launcher is in the image and the parent is one more process, so the
+    /// default waits for the next fingerprint epoch: from epoch 8. Before it, `own_parent: true`
+    /// turns it on. It decides the bytes of a new image only.
+    pub oci_own_parent: bool,
+    /// What an absent `guest.violation_logs` means: after a verdict that is not OK, the host
+    /// controller reads the end of each service's log (its last 16 KiB) into the run's
+    /// directory (`logs/<service>.log`), so the crash behind a violation can be read without a
+    /// replay (Milestone 428, the Plausible onboarding). The reads are commands in the guest
+    /// after the verdict, so they move the fingerprint of every run that fails: from epoch 8.
+    /// Before it, `guest.violation_logs: true` turns it on.
+    pub violation_logs: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -234,6 +252,8 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         outcomes_after_cut: epoch >= 6,
         proc_io: epoch >= 7,
         oci_dev_shm: epoch >= 8,
+        oci_own_parent: epoch >= 8,
+        violation_logs: epoch >= 8,
     }
 }
 
@@ -734,16 +754,21 @@ mod tests {
         );
         assert!(defaults(7, "arm64").proc_io);
         assert_eq!(defaults(EPOCH, "x86_64"), seven);
-        // Milestone 424: the image services' own /dev/shm waits for the next epoch
+        // Milestone 424: the image services' own /dev/shm waits for the next epoch, and so do
+        // (Milestone 428) their own parent process and the service logs after a failed verdict
         for e in 1..=7 {
             for arch in ["x86_64", "arm64"] {
-                assert!(!defaults(e, arch).oci_dev_shm, "epoch {e} {arch}");
+                let d = defaults(e, arch);
+                assert!(!d.oci_dev_shm, "epoch {e} {arch}");
+                assert!(!d.oci_own_parent && !d.violation_logs, "epoch {e} {arch}");
             }
         }
         assert_eq!(
             defaults(8, "x86_64"),
             EpochDefaults {
                 oci_dev_shm: true,
+                oci_own_parent: true,
+                violation_logs: true,
                 ..seven
             }
         );

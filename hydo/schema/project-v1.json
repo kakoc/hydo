@@ -523,6 +523,13 @@
           ],
           "default": false
         },
+        "violation_logs": {
+          "description": "After a verdict that is not OK, the host controller reads the end of each service's log\n(its last 16 KiB) into the run's directory, `logs/<service>.log`, so the crash behind a\nviolation can be read without a replay (Milestone 428). The reads come after the verdict,\nso they change the fingerprint of every run that fails. The default for images built at\nthe fingerprint epoch 8 and later; an image built earlier keeps the runs it had.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "proc_io": {
           "description": "The Mac and KVM engines boot the guest with a kernel that has per-process I/O\naccounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in\nTypesense stops without it). The default for images built at fingerprint epoch 7 and\nlater; an image built earlier keeps the kernels it was built for. false: the guest\nkernels of epoch 6, without the file, and their timing. hvx's guest kernel always has the\nfile (Milestone 376).",
           "type": [
@@ -1175,6 +1182,23 @@
             "null"
           ]
         },
+        "own_parent": {
+          "description": "true: the image service's program starts under a parent process of its own, which runs\nas the service's user, as a container's process 1 is the parent of the programs it\nstarts (Milestone 428). A program that tells its parent with a signal that it is ready\n(gunicorn's `when_ready` sends SIGUSR1 to its parent) then runs unchanged: the parent\nignores such a signal, passes SIGTERM, SIGINT and SIGQUIT on to the program, and ends\nas the program ends. Without it the program's parent is hydo's agent, which a program\nthat runs as another user may not signal. The default for images built at the\nfingerprint epoch 8 and later (MANIFEST.md \"The parent of an image service's program\").",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "ulimits": {
+          "description": "The resource limits the service's process starts with, as Compose's `ulimits:` (Milestone\n428): each limit (`nofile`, `nproc`, `memlock`, `stack`, `core`, ...) one number for the\nsoft and the hard limit, or `soft:` and `hard:`; -1 is no limit. Sizes are in bytes, as\nDocker passes them (MANIFEST.md \"Resource limits\").",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Ulimit"
+          }
+        },
         "storage": {
           "description": "Where the service keeps its data, for the faults that hit one service's storage\n(MANIFEST.md \"Storage faults of one service\"): a directory under /data (G= corrupts files\nthere), or {dir:, size_mib:} to make that directory the service's own file system on the\ndata disk (L=, a power loss of this service alone).",
           "anyOf": [
@@ -1485,6 +1509,38 @@
       "additionalProperties": false,
       "required": [
         "dst"
+      ]
+    },
+    "Ulimit": {
+      "description": "One limit of a service's `ulimits:` (Milestone 428).",
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "$ref": "#/$defs/UlimitPair"
+        }
+      ]
+    },
+    "UlimitPair": {
+      "type": "object",
+      "properties": {
+        "soft": {
+          "description": "The limit a process can raise up to the hard one (-1: no limit).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "hard": {
+          "description": "The highest the soft limit may go (-1: no limit).",
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "soft",
+        "hard"
       ]
     },
     "Storage": {

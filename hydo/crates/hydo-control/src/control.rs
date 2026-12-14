@@ -382,4 +382,11 @@ pub trait Controller {
     fn ranges_started(&self) -> u64 {
         0
     }
+
+    /// Milestone 428: each service's output log with the service's name, so that the runner
+    /// keeps the reads of a service's log (`logs/<service>.log`) also when the service was
+    /// started in an earlier conversation. A controller without services names none.
+    fn service_logs(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }

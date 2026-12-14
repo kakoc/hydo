@@ -48,6 +48,7 @@ hydo-compose::private_registry           fast
 hydo-compose::pycheck                    fast
 hydo-compose::registry                   fast
 hydo-compose::start_and_clock            fast
+hydo-compose::ulimits                    fast
 hydo-compose::upgrade_to                 fast
 hydo-composer                            fast
 hydo-composer::compositions              fast
@@ -72,6 +73,7 @@ hydo-control::image_guest                fast
 hydo-control::features                   full
 hydo-control::lago_gaps                  fast
 hydo-control::m123                       full
+hydo-control::m428                       fast
 hydo-control::perf                       fast
 hydo-control::react                      fast
 hydo-control::regressions_beside         fast

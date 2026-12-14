@@ -100,6 +100,8 @@ pub const KNOWN_SVC: &[&str] = &[
     "versions",
     "compare",
     "clock",
+    "own_parent",
+    "ulimits",
 ];
 /// The keys of a `services[].versions` entry (Milestone 238).
 pub const KNOWN_VERSION: &[&str] = &["name", "cmd", "setup", "ready", "description"];
@@ -163,6 +165,7 @@ pub(crate) const KNOWN_GUEST: &[&str] = &[
     "path",
     "proc_io",
     "faults_file",
+    "violation_logs",
     "description",
 ];
 pub const KNOWN_KNOB: &[&str] = &[
@@ -763,6 +766,22 @@ pub fn validate(m: &mut Value) -> R<()> {
                 return Err(err(format!("{wh}: writable: must be true or false")));
             }
         }
+        // Milestone 428: an image service's own parent process, and the limits of a process
+        if let Some(b) = obj_get(s, "own_parent") {
+            if !b.is_boolean() {
+                return Err(err(format!("{wh}: own_parent: must be true or false")));
+            }
+            if obj_get(s, "image").is_none() {
+                return Err(err(format!(
+                    "{wh}: own_parent: is for an image service (image:); a service of the \
+                     guest's root starts as its cmd: says, which can keep a shell as the \
+                     program's parent"
+                )));
+            }
+        }
+        if let Some(u) = obj_get(s, "ulimits") {
+            crate::ulimits::parse(u).map_err(|e| err(format!("{wh}: {e}")))?;
+        }
         if let Some(f) = obj_get(s, "env_file") {
             if f.as_str().is_none_or(|p| p.trim().is_empty()) {
                 return Err(err(format!(
@@ -986,6 +1005,16 @@ pub fn validate(m: &mut Value) -> R<()> {
         if !int_in(c, 1, 10 * 365 * 86400) {
             return Err(err(format!(
                 "guest.clock_after_cut: whole seconds in [1, 315360000] (got {})",
+                repr(c)
+            )));
+        }
+    }
+    // Milestone 428: the ends of the services' logs after a failed verdict
+    if has(&guest, "violation_logs")? {
+        let c = index(&guest, "violation_logs")?;
+        if !c.is_boolean() {
+            return Err(err(format!(
+                "guest.violation_logs: true (the end of each service's log is kept in the run's directory after a verdict that is not OK) or false (got {})",
                 repr(c)
             )));
         }

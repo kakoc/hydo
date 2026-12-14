@@ -1047,6 +1047,14 @@ impl Controller for ScheduleController {
         self.flow.shared.ranges
     }
 
+    fn service_logs(&self) -> Vec<(String, String)> {
+        let plan = &self.flow.shared.ctx.plan;
+        plan.services
+            .iter()
+            .map(|s| (plan.layout.log_of(&s.name), s.name.clone()))
+            .collect()
+    }
+
     fn step(&mut self, stop: &StopInfo, seen: &[Seen], out: &mut Out) {
         if self.flow.ended() {
             return;
@@ -1661,8 +1669,28 @@ fn die_oracle<T>(fx: &mut F<'_>, line: String) -> Step<T> {
     freeze::kill(fx)?;
     stop_periodic(fx);
     fx.report(line.clone());
+    violation_logs(fx, &ctx, &line)?;
     fx.settle()?;
     fx.end(Ending::Verdict(line))
+}
+
+/// Milestone 428 (`guest.violation_logs`, from the fingerprint epoch 8): after a verdict that is
+/// not OK, the end of each service's log ([`crate::outputs::KEEP`] bytes), which the runner
+/// keeps in the run's directory (`logs/<service>.log`), so the crash behind a violation can be
+/// read without a replay. The reads come after the verdict and the counters; a run that passes,
+/// or a plan without the key, sends nothing more.
+fn violation_logs(fx: &mut F<'_>, ctx: &Ctx, verdict: &str) -> Step<()> {
+    let ok = verdict
+        .trim_start_matches("HYDO-ORACLE: ")
+        .starts_with("OK");
+    if ok || ctx.plan.violation_logs != Some(true) {
+        return Ok(());
+    }
+    for s in &ctx.plan.services {
+        let path = ctx.plan.layout.log_of(&s.name);
+        text::read_tail(fx, &path, crate::outputs::KEEP as u64)?;
+    }
+    Ok(())
 }
 
 /// The start of every boot: `mkdir -p $H`, the empty acked/outcomes/failed files, `lo` up, the
@@ -2115,7 +2143,8 @@ fn launch_svc(fx: &mut F<'_>, ctx: &Ctx, s: &str) -> Step<Option<Vec<String>>> {
     // process has not exited, so the controller waits for the exit of a killed service first.
     fx.until(|h, f| !running(h, f, s))?;
     let e = env(fx, ctx, &vars);
-    let mut argv = sh(ctx, format!(". {}; exec {}", l.prelude, cmd));
+    // Milestone 428: `ulimits:` sets the process's limits before its `exec` ("" without the key)
+    let mut argv = sh(ctx, format!(". {}; {}exec {}", l.prelude, sv.ulimits, cmd));
     // Milestone 372: `clock: own` starts the service under hydo-clock, which gives its processes
     // the guest's wall clock plus the offset in their clock file (features/clock.rs)
     if sv.own_clock {
@@ -2874,6 +2903,8 @@ fn finish(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     cost::probe(fx, ctx, "final", false)?;
     // compare: (Milestone 298): each service's stored state, after the verdict and the counters
     dump::collect(fx, ctx)?;
+    // Milestone 428: the ends of the services' logs after a verdict that is not OK
+    violation_logs(fx, ctx, &v)?;
     // browser.explore.film: full (Milestone 399): in the recovery boot of a failed run, the app's
     // pages after the restart, as frames, before they are copied
     if matches!(ctx.conv, Conversation::Recovery { .. }) {
@@ -4351,6 +4382,7 @@ fn stopped_without_faults(fx: &mut F<'_>, ctx: &Ctx, svc: &str) -> Step<()> {
     let v = format!("{STOPPED_WITHOUT_FAULTS} ({svc})");
     fx.report(v.clone());
     cost::probe(fx, ctx, "final", false)?;
+    violation_logs(fx, ctx, &v)?;
     screens::collect(fx, ctx, screens::At::Verdict(&v))?;
     fx.settle()?;
     fx.end(Ending::Verdict(v))

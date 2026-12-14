@@ -862,6 +862,13 @@ pub struct Guest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = false))]
     pub faults_file: Option<bool>,
+    /// After a verdict that is not OK, the host controller reads the end of each service's log
+    /// (its last 16 KiB) into the run's directory, `logs/<service>.log`, so the crash behind a
+    /// violation can be read without a replay (Milestone 428). The reads come after the verdict,
+    /// so they change the fingerprint of every run that fails. The default for images built at
+    /// the fingerprint epoch 8 and later; an image built earlier keeps the runs it had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub violation_logs: Option<bool>,
     /// The Mac and KVM engines boot the guest with a kernel that has per-process I/O
     /// accounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in
     /// Typesense stops without it). The default for images built at fingerprint epoch 7 and
@@ -1095,6 +1102,22 @@ pub struct Service {
     /// cut as far as it was flushed (MANIFEST.md "A writable root for image services").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writable: Option<bool>,
+    /// true: the image service's program starts under a parent process of its own, which runs
+    /// as the service's user, as a container's process 1 is the parent of the programs it
+    /// starts (Milestone 428). A program that tells its parent with a signal that it is ready
+    /// (gunicorn's `when_ready` sends SIGUSR1 to its parent) then runs unchanged: the parent
+    /// ignores such a signal, passes SIGTERM, SIGINT and SIGQUIT on to the program, and ends
+    /// as the program ends. Without it the program's parent is hydo's agent, which a program
+    /// that runs as another user may not signal. The default for images built at the
+    /// fingerprint epoch 8 and later (MANIFEST.md "The parent of an image service's program").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_parent: Option<bool>,
+    /// The resource limits the service's process starts with, as Compose's `ulimits:` (Milestone
+    /// 428): each limit (`nofile`, `nproc`, `memlock`, `stack`, `core`, ...) one number for the
+    /// soft and the hard limit, or `soft:` and `hard:`; -1 is no limit. Sizes are in bytes, as
+    /// Docker passes them (MANIFEST.md "Resource limits").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ulimits: Option<IndexMap<String, Ulimit>>,
     /// Where the service keeps its data, for the faults that hit one service's storage
     /// (MANIFEST.md "Storage faults of one service"): a directory under /data (G= corrupts files
     /// there), or {dir:, size_mib:} to make that directory the service's own file system on the
@@ -1145,6 +1168,26 @@ pub struct ServiceVersion {
     /// Added to or overriding the service's env: for this version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<IndexMap<String, Option<Scalar>>>,
+}
+
+/// One limit of a service's `ulimits:` (Milestone 428).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    untagged,
+    expecting = "a whole number (-1: no limit), or a mapping with soft: and hard:"
+)]
+pub enum Ulimit {
+    Both(i64),
+    Pair(UlimitPair),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, expecting = "a mapping with soft: and hard:")]
+pub struct UlimitPair {
+    /// The limit a process can raise up to the hard one (-1: no limit).
+    pub soft: i64,
+    /// The highest the soft limit may go (-1: no limit).
+    pub hard: i64,
 }
 
 /// A service's storage: the directory under /data, or the directory with its own file system.

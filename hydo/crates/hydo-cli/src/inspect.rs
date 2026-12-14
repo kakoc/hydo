@@ -638,7 +638,9 @@ pub fn work_for(req: &Req, plan: &Plan) -> Result<Work, Problem> {
                 script.push_str("; ");
                 script.push_str(&log_files_script(&sv.logs, *lines));
             }
-            ex(script, None, TIMEOUT_MS, *max_bytes)
+            // Milestone 428: the last --max-bytes of the output, so that a long log keeps its end
+            // (before, the first bytes: `--lines 400` showed 259 lines and cut the crash at the end)
+            ex(script, None, TIMEOUT_MS, *max_bytes).stdout_from_end()
         }
         Req::Ps { .. } => ex(PS.into(), None, TIMEOUT_MS, 512 * 1024),
         Req::Sockets { service, .. } => {
@@ -775,6 +777,20 @@ pub fn answer(
             if stdout.is_empty() {
                 a.notes.push(format!(
                     "the log of {service} is empty or not there at this stop (it has not started yet?)"
+                ));
+            }
+            // Milestone 428: an output over --max-bytes was read from its end; its first line
+            // starts in the middle, so it is left out
+            if let Some(g) = w.got.first().filter(|g| g.offset > 0) {
+                if let Some(t) = a.exec.as_mut().and_then(|x| x.stdout.text.as_mut()) {
+                    if let Some((_, rest)) = t.split_once('\n') {
+                        *t = rest.to_string();
+                    }
+                }
+                a.notes.push(format!(
+                    "the output is longer than --max-bytes: its first {} of {} bytes are left out, \
+                     so the end of the log is shown (a larger --max-bytes shows more of it)",
+                    g.offset, g.size
                 ));
             }
         }
@@ -1118,7 +1134,7 @@ second to a few seconds each):
   hydo inspect exec    <id> [--service S [--guest-root]] --sh '<shell command line>'
   hydo inspect read    <id> <path> [--offset N | --tail N] [--max-bytes N]
   hydo inspect ls      <id> [<path>] [--limit N]
-  hydo inspect logs    <id> <service> [--lines N]
+  hydo inspect logs    <id> <service> [--lines N] [--max-bytes N]
   hydo inspect ps      <id> [--all] [--limit N]
   hydo inspect sockets <id> [--service S]
   hydo inspect advance <id> [--ms N]            let the guest run N ms further; later calls start there

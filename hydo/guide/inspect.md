@@ -156,6 +156,10 @@ hydo inspect stop    i-3f2a9c1e
 `logs` shows the service's output and then the last lines of every file its `logs:` key names
 (`hydo guide services`). Without the key, a database's own log under its data directory is read
 with `read` or `exec`.
+An output longer than `--max-bytes` keeps its end, where the newest lines are, and a note says
+how many bytes were left out. A run that failed keeps the end of each service's
+log in `logs/` of its directory without a replay, from the fingerprint epoch 8 or with
+`guest.violation_logs: true` (`hydo guide manifest`).
 
 `start` costs one replay up to the stop (about as long as the run took to get there). Each later
 call costs a restore and a few engine stops (`cost` in every answer). In a `snapshot` session

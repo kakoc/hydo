@@ -30,6 +30,7 @@ const OCI_KEYS: &[&str] = &[
     "env_file",
     "mounts",
     "writable",
+    "own_parent",
 ];
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const BINDS: &[&str] = &["proc", "sys", "dev", "tmp", "data"];
@@ -1259,7 +1260,24 @@ pub struct OciService {
     /// `writable: true`: the service's root is a writable copy of the image (its layer) on the
     /// data disk, bound over `/oci/<service>` at the first start of every boot.
     pub writable: bool,
+    /// `own_parent:` (Milestone 428): the program starts under a parent process of its own
+    /// ([`PARENT`]); None: the image's fingerprint epoch decides
+    /// ([`hydo_image::EpochDefaults::oci_own_parent`]).
+    pub own_parent: Option<bool>,
 }
+
+/// The parent process of an image service's program (Milestone 428), a busybox `hush` script
+/// that runs as the service's user with the program's command line as its arguments: a
+/// container's process 1. It ignores the signals a program sends its parent (gunicorn's
+/// SIGUSR1 when it is ready, a worker's SIGUSR2), passes SIGTERM, SIGINT and SIGQUIT on to the
+/// program (a graceful stop signals the service's main process alone), waits for it, and ends
+/// as it ended: with its status, or by its signal. `hush`, not `sh`: busybox `sh` starts a job
+/// with `&` with SIGINT and SIGQUIT ignored, and the program would inherit that.
+pub const PARENT: &str =
+    "trap 'kill -TERM $p 2>/dev/null' TERM; trap 'kill -INT $p 2>/dev/null' INT; \
+trap 'kill -QUIT $p 2>/dev/null' QUIT; trap : HUP USR1 USR2 ALRM PIPE WINCH TSTP TTIN TTOU; \
+\"$@\" & p=$!; while kill -0 $p 2>/dev/null; do wait $p; done; wait $p; c=$?; \
+if [ $c -gt 128 ] && [ $c -lt 193 ]; then trap - $((c - 128)); kill -$((c - 128)) $$; fi; exit $c";
 
 /// Where the writable layer of an image service lives on the data disk (the guest path; on the
 /// data partition `.hydo/layers/<service>`), and the file that says the copy is whole.
@@ -1663,6 +1681,7 @@ const VERSION_INHERITS: &[&str] = &[
     "workdir",
     "user",
     "mounts",
+    "own_parent",
 ];
 
 /// The tree key of a version of an image service (Milestone 392): its root is `/oci/<key>` and
@@ -1801,6 +1820,11 @@ fn one(
         user
     };
     let mounts = mounts_of(s.shift_remove("mounts"), wh)?;
+    let own_parent = match s.shift_remove("own_parent") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(b),
+        Some(_) => return Err(Fail::Manifest(format!("{wh}: own_parent: true or false"))),
+    };
     let writable = match s.shift_remove("writable") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => false,
         Some(Value::Bool(true)) => true,
@@ -1840,6 +1864,7 @@ fn one(
         user,
         mounts,
         writable,
+        own_parent,
     })
 }
 
@@ -2104,10 +2129,16 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
     } else {
         format!("/.hydo/busybox chpst -u {} ", shq(&o.user))
     };
+    // Milestone 428: the program's own parent process, as the service's user
+    let parent = if o.own_parent.unwrap_or(defaults.oci_own_parent) {
+        format!("/.hydo/busybox hush -c {} hydo-parent ", shq(PARENT))
+    } else {
+        String::new()
+    };
     let run_tail = format!(
         "{chroot} {}\n",
         shq(&format!(
-            "cd {} || exit 127; exec {user}{}",
+            "cd {} || exit 127; exec {user}{parent}{}",
             shq(&o.workdir),
             o.final_cmd
         ))
@@ -2183,6 +2214,7 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
         user: String::new(),
         mounts: mounts_of(Some(mounts), svc).unwrap_or_else(|e| panic!("refused: {}", e.message())),
         writable,
+        own_parent: None,
     }
 }
 
@@ -3799,6 +3831,54 @@ mod tests {
             user: String::new(),
             mounts,
             writable: false,
+            own_parent: None,
+        }
+    }
+
+    /// Milestone 428: from the fingerprint epoch 8 (or with `own_parent: true`) the program
+    /// starts under its own parent process, as the service's user, with the program's words as
+    /// the parent's arguments; `own_parent: false` keeps the program the launcher's last `exec`.
+    #[test]
+    fn the_program_gets_its_own_parent_from_epoch_8_or_by_its_key() {
+        let mut o = postgres_like();
+        o.user = "authentik".into();
+        o.final_cmd = "'gunicorn' '-c' 'conf.py'".into();
+        let tail = |exec: &str| {
+            shq(&format!(
+                "cd '/' || exit 127; exec /.hydo/busybox chpst -u 'authentik' {exec}'gunicorn' '-c' 'conf.py'"
+            ))
+        };
+        let parent = tail(&format!(
+            "/.hydo/busybox hush -c {} hydo-parent ",
+            shq(PARENT)
+        ));
+        let plain = tail("");
+        for (epoch, key, want) in [
+            (7, None, false),
+            (8, None, true),
+            (7, Some(true), true),
+            (8, Some(false), false),
+        ] {
+            o.own_parent = key;
+            let (run, ex) = scripts(&o, "/root", None, epoch);
+            let what = format!("epoch {epoch}, own_parent {key:?}:\n{run}");
+            assert_eq!(run.contains(&parent), want, "{what}");
+            assert_eq!(run.contains(&plain), !want, "{what}");
+            assert!(
+                !ex.contains("hush"),
+                "a helper runs its command as before: {ex}"
+            );
+        }
+        // the parent ignores the ready signals, passes the stop signals on, and ends as the
+        // program ends
+        for part in [
+            "trap 'kill -TERM $p 2>/dev/null' TERM",
+            "trap : HUP USR1 USR2",
+            "\"$@\" & p=$!",
+            "kill -$((c - 128)) $$",
+            "exit $c",
+        ] {
+            assert!(PARENT.contains(part), "{part}");
         }
     }
 

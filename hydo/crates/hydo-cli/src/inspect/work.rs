@@ -110,6 +110,17 @@ impl Work {
         Work::new(None, files)
     }
 
+    /// The command's stdout read from its end: its last `max` bytes instead of its first
+    /// (Milestone 428, for `hydo inspect logs`, whose output ends with the newest lines). The
+    /// read learns the file's size first, as `hydo inspect read --tail` does.
+    pub fn stdout_from_end(mut self) -> Work {
+        if let Some(f) = self.files.first_mut() {
+            f.offset = 0;
+            f.tail = true;
+        }
+        self
+    }
+
     /// `argv` run to its end, its stdout and stderr in `<DIR>/out` and `<DIR>/err`, both read up
     /// to `max` bytes. `script` is the shell text that runs the command (see [`shell`]). The
     /// names are the same for every call (before Milestone 202 they carried the call's number,
@@ -469,6 +480,83 @@ mod tests {
         assert!(w.got[0].truncated());
         assert!(w.got[1].error.is_some());
         assert_eq!(w.ended.as_ref().unwrap().status, 0);
+    }
+
+    /// Milestone 428: `hydo inspect logs` reads its output's last bytes, so a long log keeps
+    /// its end (the crash) instead of its first lines.
+    #[test]
+    fn stdout_from_end_reads_the_last_bytes_of_the_output() {
+        let mut w = Work::exec(
+            "/bin/busybox",
+            "tail -n 400 /tmp/hydo/a.log".into(),
+            Vec::new(),
+            None,
+            5000,
+            1000,
+        )
+        .stdout_from_end();
+        let mut out = Out::new(10);
+        w.step(&[], &mut out);
+        let mut out = Out::new(11);
+        w.step(
+            &[
+                Seen::Reply {
+                    id: 10,
+                    body: Reply::Run(RunOk {}),
+                },
+                Seen::Event(Event::Done(Done {
+                    id: 10,
+                    status: 0,
+                    sig: None,
+                    timed_out: None,
+                    out: String::new(),
+                    out_len: 0,
+                })),
+            ],
+            &mut out,
+        );
+        let s = sent(out);
+        let Command::Read(r) = &s[0].1 else { panic!() };
+        assert_eq!(
+            (r.path.as_str(), r.offset, r.max),
+            ("/tmp/hydo-inspect/out", Some(0), 1)
+        );
+        let mut out = Out::new(12);
+        w.step(
+            &[Seen::Reply {
+                id: 11,
+                body: Reply::Read(ReadOk {
+                    data: "x".into(),
+                    size: 5000,
+                    eof: false,
+                }),
+            }],
+            &mut out,
+        );
+        let s = sent(out);
+        let Command::Read(r) = &s[0].1 else { panic!() };
+        assert_eq!((r.offset, r.max), (Some(4000), 1000), "the last 1000 bytes");
+        let mut out = Out::new(13);
+        w.step(
+            &[Seen::Reply {
+                id: 12,
+                body: Reply::Read(ReadOk {
+                    data: "e".repeat(1000),
+                    size: 5000,
+                    eof: true,
+                }),
+            }],
+            &mut out,
+        );
+        // stderr from its start, as before
+        let s = sent(out);
+        let Command::Read(r) = &s[0].1 else { panic!() };
+        assert_eq!(
+            (r.path.as_str(), r.offset),
+            ("/tmp/hydo-inspect/err", Some(0))
+        );
+        assert_eq!((w.got[0].offset, w.got[0].data.len()), (4000, 1000));
+        assert!(w.got[0].truncated());
     }
 
     #[test]

@@ -136,6 +136,9 @@ pub struct PlanService {
     /// `clock: own` (Milestone 372): the service runs under `/bin/hydo-clock`, so that
     /// `T=<svc>@<at>:<change>` moves its wall clock alone (`docs/design/service-clocks.md`).
     pub own_clock: bool,
+    /// `ulimits:` (Milestone 428): the shell text that sets the service's resource limits
+    /// before its process's `exec` (`hydo_manifest::ulimits::shell`); "" = none.
+    pub ulimits: String,
 }
 
 /// Another version of a service (`services[].versions`, Milestone 238), its commands resolved.
@@ -241,6 +244,11 @@ pub struct Plan {
     /// absent key means at the image's fingerprint epoch (on from epoch 6, Milestone 353,
     /// `hydo_image::EpochDefaults::outcomes_after_cut`). None or false: an empty file.
     pub outcomes_after_cut: Option<bool>,
+    /// `guest.violation_logs` (Milestone 428): after a verdict that is not OK, the end of each
+    /// service's log is read into the run's directory (`schedule.rs` `violation_logs`). None
+    /// (the key is absent): the image's fingerprint epoch decides
+    /// (`hydo_image::EpochDefaults::violation_logs`).
+    pub violation_logs: Option<bool>,
     /// `guest.reboot: true` (Milestone 263, docs/design/devices.md): a guest program may ask for
     /// a reboot with the console line `HYDO-REBOOT`.
     pub reboot: bool,
@@ -633,6 +641,13 @@ impl Plan {
                 version: get(s, "version").map(py::str_of).unwrap_or_default(),
                 compare: truthy_str(s, "compare"),
                 own_clock: get(s, "clock").map(py::str_of).as_deref() == Some("own"),
+                ulimits: match get(s, "ulimits") {
+                    Some(u) => hydo_manifest::ulimits::shell(
+                        &hydo_manifest::ulimits::parse(u)
+                            .map_err(|m| Unsupported::other(format!("services: {n}: {m}")))?,
+                    ),
+                    None => String::new(),
+                },
                 versions: get(s, "versions")
                     .and_then(Value::as_array)
                     .into_iter()
@@ -797,6 +812,7 @@ impl Plan {
                 Some(c) => Some(int(c, "guest.clock_after_cut")?),
             },
             outcomes_after_cut: get(guest, "outcomes_after_cut").and_then(Value::as_bool),
+            violation_logs: get(guest, "violation_logs").and_then(Value::as_bool),
             reboot: get(guest, "reboot").is_some_and(py::truthy),
             cgroup2: get(guest, "cgroup2").and_then(Value::as_bool),
             path: get(guest, "path").and_then(Value::as_bool),

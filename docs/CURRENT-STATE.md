@@ -1308,6 +1308,24 @@ campaign F (M423, open item 225). The epoch stays 7:
 
 The details are in `docs/HISTORY.md` Milestone 424; open item 226 has what is left.
 
+**Gaps of the Plausible and authentik onboardings (M428, tentative number).** Four gaps of
+campaign H (open item 228). The epoch stays 7:
+- `own_parent: true` starts an image service's program under a parent process of its own, as
+  the service's user. The parent ignores the signals a program sends its parent and passes
+  SIGTERM, SIGINT, and SIGQUIT on. gunicorn in authentik then runs unchanged. It is the default
+  from the fingerprint epoch 8 (`oci_own_parent`).
+- `ulimits:` sets a service's resource limits before its process starts, and `hydo compose`
+  writes it from Compose's `ulimits:`. Plausible's ClickHouse gets its 262,144 open files.
+- `guest.violation_logs: true` keeps the last 16 KiB of each service's log in `logs/` after a
+  verdict that is not OK, also of a service that started before the run's snapshot. It is the
+  default from the fingerprint epoch 8 (`violation_logs`). A run also keeps the logs that the
+  error-log scan reads.
+- `hydo inspect logs` keeps the end of an output longer than `--max-bytes`.
+- `hydo guide hazards` names AWS-LC's FIPS mode beside Go's, and the diagnosis names both FIPS
+  messages and a program that may not signal its parent.
+
+The details are in `docs/HISTORY.md` Milestone 428; open item 230 has what is left.
+
 ## Rules and audits
 
 **Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from

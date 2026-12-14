@@ -1604,3 +1604,10 @@ build machine, before 2026-10-13.
   event when the flush to ClickHouse fails: a restart or a stall of ClickHouse, or a pause of
   Plausible itself. authentik held every check in two rounds; its
   entrypoint `ak` (AWS-LC in FIPS mode) cannot start in the guest, so its Python programs run.
+- M428 (tentative number): the gaps of the Plausible and authentik onboardings. `own_parent:`
+  gives an image service's program a parent of its own that takes the signals a program sends
+  its parent, so authentik's gunicorn runs unchanged. `ulimits:` sets a service's resource
+  limits, and `hydo compose` writes them. `guest.violation_logs` keeps the end of each service's
+  log after a failed verdict, and `hydo inspect logs` keeps the end of a long log. The hazards
+  and the diagnosis name AWS-LC's FIPS mode. The two keys are defaults of the fingerprint epoch
+  8; no recorded value moves (open item 105)

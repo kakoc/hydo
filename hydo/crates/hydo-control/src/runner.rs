@@ -291,6 +291,7 @@ pub fn run_with(
     let mut console: Vec<(u64, String)> = Vec::new();
     let mut dark = false;
     let mut outs = crate::outputs::Collector::default();
+    outs.services(ctl.service_logs());
     loop {
         let next = match here.take() {
             Some(stop) => LinkNext::Stop {
