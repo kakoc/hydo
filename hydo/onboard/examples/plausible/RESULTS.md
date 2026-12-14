@@ -54,9 +54,9 @@ The guest has 3,072 MiB; the three services' peaks add up to 1,245 MiB.
 
 ## The workload
 
-The test client `pac` (`../client`, Go). `first_init` creates the admin, the site
-`site1.hydo.test`, a Stats API key and a Plugins API token with one `rpc` into the running
-release, then waits until Plausible takes an event for the site. The commands:
+The test client `pac` (`../client`, Go). `first_init` creates the administrator, the site
+`site1.hydo.test` (with stats since 2026-01-01), a Stats API key and a Plugins API token with one
+`rpc` into the running release. Then it waits until Plausible takes an event for the site. The commands:
 
 - `parallel_driver_event`, `event2` and `event3`: 1 to 3 pageviews through `POST /api/event`,
   each on its own page `/e/<cmd>x<i>`, with a browser's User-Agent and an address from the seed.
@@ -70,8 +70,12 @@ fails; every other answer, a timeout and no answer leave the outcome unknown.
 ## The checks
 
 - `eventually_counted`: within 120 s of the heal, the Stats API (`POST /api/v2/query`,
-  breakdown by `event:page`, `date_range: all`) counts every acknowledged event once, no refused
-  event, and no page that the client never sent. It exempts the events that a fault may lose by
+  breakdown by `event:page` over the fixed range 2025-01-01 to 2027-12-31) counts every
+  acknowledged event once, no refused event, and no page that the client never sent. The range is
+  fixed because `all` ends at the server's today, which a clock step moves. Plausible counts no
+  event older than the site's `native_stats_start_at`, so `first_init` gives the site the history
+  of a site that has run since 2026-01-01; a new site would lose every event of a clock step
+  back. It exempts the events that a fault may lose by
   design: those acknowledged in the 7 s before a kill or a power loss of Plausible (its buffer
   lives in memory), and those of the 40 s before a power cut or a power loss of ClickHouse
   (ClickHouse does not sync its parts by default). It learns the faults from `$HYDO_FAULTS`

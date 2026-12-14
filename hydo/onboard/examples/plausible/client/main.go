@@ -193,9 +193,13 @@ func plugins(method, path string, body any, timeout time.Duration) answer {
 	return do(req, timeout)
 }
 
-// pageCounts asks the Stats API for the pageviews of every page.
+// pageCounts asks the Stats API for the pageviews of every page. The range is fixed: "all" ends
+// at today on the server's clock, which a clock step moves. init gives the site a history that
+// starts on 2026-01-01, as a site that has run for a year has: Plausible counts no event older
+// than the site's native_stats_start_at, and a clock step back would put the events of a new
+// site before it.
 func pageCounts() (map[string]int, error) {
-	q := map[string]any{"site_id": domain, "metrics": []string{"pageviews"}, "date_range": "all",
+	q := map[string]any{"site_id": domain, "metrics": []string{"pageviews"}, "date_range": []string{"2025-01-01", "2027-12-31"},
 		"dimensions": []string{"event:page"}, "pagination": map[string]int{"limit": 10000, "offset": 0}}
 	b, _ := json.Marshal(q)
 	req, _ := http.NewRequest("POST", base+"/api/v2/query", bytes.NewReader(b))
@@ -253,7 +257,8 @@ func cmdReady() int {
 const initExpr = `
 pw = "Hydo-plausible-pass-7q!"
 {:ok, u} = Plausible.Repo.insert(Plausible.Auth.User.new(%{email: "admin@hydo.test", name: "Admin", password: pw, password_confirmation: pw}))
-{:ok, %{site: s}} = Plausible.Sites.create(u, %{"domain" => "site1.hydo.test", "timezone" => "Etc/UTC"})
+{:ok, %{site: s0}} = Plausible.Sites.create(u, %{"domain" => "site1.hydo.test", "timezone" => "Etc/UTC"})
+s = Plausible.Repo.update!(Ecto.Changeset.change(s0, native_stats_start_at: ~N[2026-01-01 00:00:00], stats_start_date: ~D[2026-01-01]))
 {:ok, t} = Plausible.Teams.get_or_create(u)
 {:ok, _} = Plausible.Auth.create_stats_api_key(u, t, "hydo", "KEY")
 {:ok, _, raw} = Plausible.Plugins.API.Tokens.create(s, "hydo")
