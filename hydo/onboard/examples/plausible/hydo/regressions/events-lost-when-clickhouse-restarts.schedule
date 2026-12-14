@@ -1,7 +1,8 @@
 # A new candidate in Plausible CE 3.2.2 (RESULTS.md, finding 1). ClickHouse gets a graceful stop
-# before round 10 and starts again before round 15. A flush of Plausible's event buffer fails while
+# before round 10 and starts again before round 20. A flush of Plausible's event buffer fails while
 # it is down: IngestRepo.query! raises, the buffer process crashes and its events are dropped
 # (lib/plausible/ingestion/write_buffer.ex:63-67, 79-82, 85-101), though /api/event answered 202.
-# counted: "lost 9 of 85 acknowledged events, 0 counted more than once, ...".
+# counted: "lost 15 of 85 acknowledged events, 0 counted more than once, ...": the events
+# accepted while ClickHouse was down.
 # expect: violation      (change to ok when the bug is fixed)
-disk=none | run K=events@10+5:term
+disk=none | run K=events@10+10:term

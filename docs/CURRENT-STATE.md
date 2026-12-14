@@ -873,6 +873,14 @@ volumes as directories of the data disk. Each service needs its own `env:` and a
 The Immich example (`hydo/onboard/examples/immich`) runs the server without its
 machine-learning service. Open item 225 has what is left.
 
+**A Rust program in FIPS mode and programs that signal their parent (M426, tentative number).**
+The authentik example (`hydo/onboard/examples/authentik`) cannot run the image's entrypoint
+`ak`: its AWS-LC library in FIPS mode fails its CPU jitter entropy test in the guest, as Go
+programs in FIPS mode do. The server and the worker run the Python programs that `ak` starts.
+gunicorn and the worker process signal their parent when they are ready, so a shell script stays
+their parent. The Plausible example (`hydo/onboard/examples/plausible`) runs the Community
+Edition's `compose.yml` with ClickHouse. Open item 228 has what is left.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

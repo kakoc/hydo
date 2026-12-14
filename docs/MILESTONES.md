@@ -1591,3 +1591,7 @@ build machine, before 2026-10-13.
   WAL. It refuses a storage under 40 MiB. A run keeps the output of the
   `eventually_` commands, the checks and a failing `first_` command. `hydo repro --regressions`
   names a regression saved after the build. The runs with a graceful stop can move
+- M426 (tentative number): campaign H, the Plausible Analytics and authentik examples. One
+  candidate, not posted. Plausible answers 202 for an event and loses it when the flush of its
+  in-memory buffer to ClickHouse fails: a restart or a stall of ClickHouse, or a pause of
+  Plausible itself. authentik FILL-AK
