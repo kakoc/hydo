@@ -2582,3 +2582,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Not run: KVM, the Mac engine, Immich with its machine-learning service, and Paperless with
       OCR of scanned PDFs and with its folder consumer. On Immich the reaction's power cut right
       after a permanent delete came after the workload's last step.
+227. What the examples `plane` and `nocodb` left (M425, tentative number):
+    - The guest has no DNS server. A lookup of a name that `/etc/hosts` lacks waits for the
+      resolver's timeout (5 s with musl), where Docker's embedded DNS server answers at once.
+      Plane's RabbitMQ took 5 s for every AMQP handshake until its Erlang looked names up in
+      `/etc/hosts` only, and the diagnosis named only the client's `timed out`. Another image may
+      need the same, and nothing says so.
+    - `hydo-oci` runs a readiness probe as root. RabbitMQ's first probe made the Erlang cookie
+      as root before the server did, and the server stopped with `eacces`. The probe of the
+      example runs through `su-exec`.
+    - The `acked_outcome` claim judges only acknowledged writes. A create whose answer was not
+      certain may have made its record or not, but never two; Plane needed its own final check
+      (`final_unique`) to judge it. A claim "at most one effect per key" would cover it.
+    - The output of the setup and of the final command is still not kept (item 225).
+    - Not run: KVM, the Mac engine, Plane with its web app, live server and MinIO (file
+      uploads), and NocoDB with S3 storage or another data source than its PostgreSQL.

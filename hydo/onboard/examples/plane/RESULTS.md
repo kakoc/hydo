@@ -70,6 +70,9 @@ the default states. The commands:
 - `parallel_driver_comment`: `POST .../issues/<id>/comments/` with an `external_id`, sent again
   like a create.
 - `parallel_driver_delete`: `DELETE .../issues/<id>/`.
+- `parallel_driver_twin`: one create sent twice at once with one `external_id`, as an
+  integration that receives one event twice. One 201 and one 409 must make one work item. With
+  the build parameter `twin=after` the second create goes after the first one's answer.
 
 A 2xx acknowledges a write, and a 4xx fails it. Every other answer, a timeout and no answer
 leave its outcome unknown. Each request waits 10 s for its answer.
@@ -84,6 +87,51 @@ leave its outcome unknown. Each request waits 10 s for its answer.
 - `eventually_serves`: within 420 s of the heal, Plane takes a new work item.
 - `eventually_activity`: within 420 s of the heal, every acknowledged new work item that exists
   has exactly one "created" activity.
+- `final_unique`: at the end, no two work items of the project, and no two comments of a work
+  item, hold one external id. It also judges the creates whose answer was not certain, which the
+  `acked_outcome` claim does not judge: such a create may have made its work item or not, but
+  never two.
+
+## What was found
+
+### 1. New: a create sent again with the same external_id makes a second work item
+
+**What breaks.** Plane's API documents `external_id` and `external_source` on a create as its
+duplicate check: a second create with the same pair answers 409 with the existing work item's
+id. Two creates with one pair that Plane answers at the same time both answer 201, and the
+project then has two work items for one external item, with two numbers.
+
+**The evidence.** Without faults and with the Compose file's one API worker, `disk=none | run`
+fails `final_unique` with `fp=3ac19a7eed366cd1` twice: every one of the 17 pairs of
+`parallel_driver_twin` was answered 201 and 201, and 9 external ids end with two work items
+(the other pairs lost one of their work items to a later delete). With `--set twin=after`, where the second create goes after the first one's
+answer, all 17 pairs were answered 201 and 409 and the run passed (`fp=c387ed8f0367e19c`). With two API
+workers, `disk=none | run P=plane_db@11+15` (PostgreSQL stops for 15 s) fails
+`writes.acked-outcome` with `fp=04a176793bafc9b0` three times: the client sends a create
+again after its 10 s timeout, and when PostgreSQL goes on, every queued try makes a work item.
+In the database at the end, 20 work items share 7 external ids. PDB1
+
+**The cause.** `apps/api/plane/api/views/issue.py:549-574`, `IssueListCreateAPIEndpoint.post`,
+looks for a work item with the pair, answers 409 when there is one, and otherwise calls
+`serializer.save()`. The look and the insert are not atomic, and the `Issue` model has no unique
+constraint on the project, the source and the id (`apps/api/plane/db/models/issue.py:162-178`).
+The comment create has the same look before its insert (`issue.py:1559-1586`). The code is the
+same on `preview`.
+
+**How realistic.** An integration that receives one event twice (a webhook delivered again),
+or that sends a create again after its own timeout while Plane still answers the first one,
+makes a second work item on a default installation. Once two work items hold one pair, a
+lookup by the pair answers 500 (#10389).
+
+## The duplicate searches
+
+Plane's issues and pull requests, on 2026-12-14: "external_id", "external_id race", "external id
+unique constraint", "duplicate issues created retry", "same external_id two work items",
+"idempotent create work item", "race condition", "concurrent external_id", "activity missing",
+"acks_late", "celery task lost", "rabbitmq restart". Nothing names finding 1. Related: #10389
+(a PATCH can give a work item another one's pair), #10195 (the comment check is per project),
+#8192 (closed: duplicate numbers under concurrent creates, fixed with an advisory lock), and the
+pull requests #10417, #10395, #10411 and #10208, none of which makes the create's check atomic.
 
 ## What hydo lacked
 

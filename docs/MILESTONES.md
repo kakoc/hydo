@@ -1574,3 +1574,8 @@ build machine, before 2026-10-13.
   Paperless-ngx a document that the API accepted is lost when the worker stops during its
   consumption. The originals of the last 30 s before a power cut download as empty files.
   Immich held every acknowledged upload across power cuts. Nothing recorded moved
+- M425 (tentative number): campaign G with the Plane and NocoDB examples. Two candidates, not
+  posted. On Plane two creates with one `external_id` that arrive together both make a work
+  item, without faults, so the API's duplicate check does not hold for a create sent again. On
+  NocoDB an attachment of the last 30 s before a power cut downloads as an empty file. Rows,
+  bulk inserts, states, comments, and activities held. Nothing recorded moved
