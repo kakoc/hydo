@@ -199,6 +199,14 @@ pub struct EpochDefaults {
     /// boots the kernels of epoch 6 ([`ImageRecord::proc_io`]). hvx's guest kernel has always
     /// had the file.
     pub proc_io: bool,
+    /// hydo-build writes each image service's launcher so that a service without a mount on
+    /// `/dev/shm` gets a tmpfs of 64 MiB there (mode 1777), as Docker gives every container.
+    /// Before, such a service saw the guest's `/dev/shm`, which its user could not write, and
+    /// Celery's pool stopped with `PermissionError` at its first lock (Milestone 424, the
+    /// Paperless-ngx onboarding). The launcher is in the image, so the default waits for the
+    /// next fingerprint epoch: from epoch 8. Before it, `hydo build --check` warns about every
+    /// image service without its own `/dev/shm`. It decides the bytes of a new image only.
+    pub oci_dev_shm: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -225,6 +233,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         command_path: epoch >= 6,
         outcomes_after_cut: epoch >= 6,
         proc_io: epoch >= 7,
+        oci_dev_shm: epoch >= 8,
     }
 }
 
@@ -725,6 +734,19 @@ mod tests {
         );
         assert!(defaults(7, "arm64").proc_io);
         assert_eq!(defaults(EPOCH, "x86_64"), seven);
+        // Milestone 424: the image services' own /dev/shm waits for the next epoch
+        for e in 1..=7 {
+            for arch in ["x86_64", "arm64"] {
+                assert!(!defaults(e, arch).oci_dev_shm, "epoch {e} {arch}");
+            }
+        }
+        assert_eq!(
+            defaults(8, "x86_64"),
+            EpochDefaults {
+                oci_dev_shm: true,
+                ..seven
+            }
+        );
     }
 
     #[test]

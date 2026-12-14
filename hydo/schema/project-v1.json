@@ -1506,7 +1506,7 @@
           "type": "string"
         },
         "size_mib": {
-          "description": "The size of the service's own file system (a partition of the data disk, ext4 with a\njournal, mounted on the directory), 16 to 3072 MiB. Without it the directory stays on the\nshared data file system.",
+          "description": "The size of the service's own file system (a partition of the data disk, ext4 with a\njournal, mounted on the directory), 40 to 3072 MiB. Without it the directory stays on the\nshared data file system.",
           "type": [
             "integer",
             "null"

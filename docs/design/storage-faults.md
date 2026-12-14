@@ -138,7 +138,7 @@ engines and the hvx module (open items).
 
 ### The disk layout
 
-`services[].storage: {dir: <dir under /data>, size_mib: <16..3072>}` makes the directory the
+`services[].storage: {dir: <dir under /data>, size_mib: <40..3072>}` makes the directory the
 service's own file system. hydo-build (`image::assemble_disk_volumes`) keeps the root partition
 (p1) and the data file system at the start of p2 as they are and adds an extended partition p3
 after the data file system that holds one logical partition per own file system, in the

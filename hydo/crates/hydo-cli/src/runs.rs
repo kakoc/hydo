@@ -1699,6 +1699,40 @@ fn image_regressions(image: &Path) -> hydo_control::agent::ImageRegressions {
     hydo_control::agent::regressions_of_image(image).unwrap_or_else(|e| die(&format!("hydo: {e}")))
 }
 
+/// The project's `regressions/*.schedule` files that the image's saved regressions (`names`) do
+/// not have (Milestone 424). The folder is beside the manifest that the image's record names
+/// (`<image>.json`, its `manifest.path` relative to the folder above `.hydo/`), else beside
+/// `.hydo/`. Sorted; empty when there is no such folder.
+pub fn unsaved_regressions(image: &Path, names: &[String]) -> Vec<String> {
+    let Some(top) = image.parent().and_then(Path::parent) else {
+        return Vec::new();
+    };
+    let sidecar = image.with_file_name(format!(
+        "{}.json",
+        image.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    let mdir = std::fs::read_to_string(&sidecar)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["manifest"]["path"].as_str().map(|p| top.join(p)))
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| top.to_path_buf());
+    let dir = mdir.join("regressions");
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = rd
+        .flatten()
+        .filter_map(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let stem = n.strip_suffix(".schedule")?.to_string();
+            (!names.contains(&stem)).then(|| dir.join(&n).display().to_string())
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 /// One regression's pre-run check (M98). Returns why it must not run.
 fn regression_precheck(r: &Value, meta: &Value) -> Option<String> {
     let name = py_str(&r["name"]);
@@ -1860,6 +1894,22 @@ pub fn truthy(v: &Value) -> bool {
 fn cmd_regressions(ctx: &Ctx, mut args: Vec<String>) -> i32 {
     let image = find_image(ctx, &mut args);
     let found = image_regressions(&image);
+    // Milestone 424: a regression saved after the image's build is not replayed; say so
+    if found.file.is_some() {
+        let names: Vec<String> = found
+            .regressions
+            .iter()
+            .map(|r| py_str(&r["name"]))
+            .collect();
+        for f in unsaved_regressions(&image, &names) {
+            println!(
+                "hydo: {f} is not in the saved regressions of {}: it was saved after the image's \
+                 build, and this replay leaves it out. `hydo build` adds it (with \
+                 client.partition it writes only the client partition again)",
+                image.display()
+            );
+        }
+    }
     let regs = found.regressions;
     if regs.is_empty() {
         match &found.file {
@@ -2231,6 +2281,35 @@ pub fn cmd_save(ctx: &Ctx, argv: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::final_verdict_line;
+
+    /// Milestone 424: a regression saved after the image's build is named, from the folder
+    /// beside the manifest that the image's record names.
+    #[test]
+    fn a_regression_saved_after_the_build_is_named() {
+        use super::unsaved_regressions;
+        let top = std::env::temp_dir().join(format!("hydo-unsaved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("hydo/regressions")).unwrap();
+        std::fs::create_dir_all(top.join(".hydo")).unwrap();
+        for f in ["lost.schedule", "kept.schedule", "README.md"] {
+            std::fs::write(top.join("hydo/regressions").join(f), "disk=none | run\n").unwrap();
+        }
+        let image = top.join(".hydo/explore-ob-x-disk.img");
+        std::fs::write(
+            top.join(".hydo/explore-ob-x-disk.img.json"),
+            r#"{"manifest": {"path": "hydo/hydo.yaml"}}"#,
+        )
+        .unwrap();
+        let got = unsaved_regressions(&image, &["kept".to_string()]);
+        assert_eq!(
+            got,
+            [top.join("hydo/regressions/lost.schedule")
+                .display()
+                .to_string()]
+        );
+        assert!(unsaved_regressions(&image, &["kept".into(), "lost".into()]).is_empty());
+        let _ = std::fs::remove_dir_all(&top);
+    }
 
     /// Milestone 355: a regression that names build parameters runs only on an image built with
     /// them, and the reason names the build that makes its image.

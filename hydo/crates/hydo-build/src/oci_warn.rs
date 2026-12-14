@@ -1,0 +1,497 @@
+//! Warnings that `hydo build --check` gives about image services before anything is unpacked
+//! (Milestone 424). Each names a trap that the Immich and Paperless-ngx onboardings (Milestone
+//! 423) met only at a run: a top-level `env:` that the image services do not see, no `/dev/shm`
+//! of their own, an image that writes to its read-only root, and a PostgreSQL storage smaller
+//! than its write-ahead log may grow. They read only the manifest and each image's
+//! configuration, so they change nothing that a build writes.
+
+use crate::oci::{has_dev_shm, OciService, DEV_SHM_SIZE};
+use serde_json::Value;
+
+/// The folders that every image service's root binds from the guest (writable there).
+const GUEST_BINDS: &[&str] = &["/proc", "/sys", "/dev", "/tmp", "/data"];
+
+/// Every warning of this module, in a fixed order.
+pub fn warnings(oci: &[OciService], m: &Value, epoch: u64) -> Vec<String> {
+    let mut out = env_warnings(oci, m);
+    out.extend(dev_shm_warnings(oci, epoch));
+    out.extend(read_only_root_warnings(oci));
+    out.extend(wal_warnings(oci, m));
+    out
+}
+
+/// The manifest's top-level `env:` reaches the workload, the checks and the services of the
+/// guest's own root, not the image services (MANIFEST.md, "Services from a Docker/OCI image"): a
+/// container sees only its own `environment:`. One warning that names the keys that some image
+/// service lacks, and those services.
+pub fn env_warnings(oci: &[OciService], m: &Value) -> Vec<String> {
+    let Some(top) = m.get("env").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut keys: Vec<&str> = Vec::new();
+    let mut svcs: Vec<&str> = Vec::new();
+    for k in top.keys().filter(|k| !k.starts_with("HYDO_")) {
+        let lacking: Vec<&str> = oci
+            .iter()
+            .filter(|o| o.version.is_none() && !o.env.iter().any(|(n, _)| n == k))
+            .map(|o| o.svc.as_str())
+            .collect();
+        if lacking.is_empty() {
+            continue;
+        }
+        keys.push(k);
+        for s in lacking {
+            if !svcs.contains(&s) {
+                svcs.push(s);
+            }
+        }
+    }
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    vec![format!(
+        "env: {} reach{} the workload, the checks and the services of the guest's own root, but \
+         not the image service{} {}: an image service sees only its own env: and its image's \
+         Env, as a container does. If one of them needs a value, add it to that service's env:",
+        keys.join(", "),
+        if keys.len() == 1 { "es" } else { "" },
+        if svcs.len() == 1 { "" } else { "s" },
+        svcs.join(", ")
+    )]
+}
+
+/// Image services without a mount on `/dev/shm`, while the launcher does not give one
+/// ([`hydo_image::EpochDefaults::oci_dev_shm`]): one warning for all of them.
+pub fn dev_shm_warnings(oci: &[OciService], epoch: u64) -> Vec<String> {
+    if hydo_image::defaults(epoch, "x86_64").oci_dev_shm {
+        return Vec::new();
+    }
+    let svcs: Vec<&str> = oci
+        .iter()
+        .filter(|o| o.version.is_none() && !has_dev_shm(&o.mounts))
+        .map(|o| o.svc.as_str())
+        .collect();
+    if svcs.is_empty() {
+        return Vec::new();
+    }
+    vec![format!(
+        "services: {} {} no /dev/shm of {} own, which Docker gives every container (a tmpfs of \
+         64 MiB): a program that takes a lock or shared memory there (Celery's and Python's \
+         multiprocessing, PostgreSQL) fails with a permission error. Add \
+         `- {{tmpfs: true, dst: /dev/shm, size: {DEV_SHM_SIZE}}}` to the mounts: of each \
+         service that needs one",
+        svcs.join(", "),
+        if svcs.len() == 1 { "has" } else { "have" },
+        if svcs.len() == 1 { "its" } else { "their" },
+    )]
+}
+
+/// Whether `path` is writable in the service's root: under a folder bound from the guest, under
+/// one of its mounts, or anywhere with `writable: true`.
+fn covered(o: &OciService, path: &str) -> bool {
+    let under = |p: &str, d: &str| {
+        let d = d.trim_end_matches('/');
+        p == d || p.starts_with(&format!("{d}/"))
+    };
+    o.writable
+        || GUEST_BINDS.iter().any(|d| under(path, d))
+        || o.mounts.iter().any(|m| under(path, &m.dst))
+}
+
+/// The usual symbolic links of a Debian or Alpine root, so that a path names the folder that a
+/// mount covers (`/var/run/postgresql` is under a mount on `/run`).
+fn canonical(p: &str) -> String {
+    for (from, to) in [("/var/run", "/run"), ("/var/lock", "/run/lock")] {
+        if p == from || p.starts_with(&format!("{from}/")) {
+            return format!("{to}{}", &p[from.len()..]);
+        }
+    }
+    p.to_string()
+}
+
+/// `$NAME` and `${NAME}` in `w` from the image's `Env`; None when a name is not there.
+fn expand(w: &str, env: &[(String, String)]) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = w;
+    while let Some(i) = rest.find('$') {
+        out.push_str(&rest[..i]);
+        let r = &rest[i + 1..];
+        let (name, after) = if let Some(b) = r.strip_prefix('{') {
+            let e = b.find('}')?;
+            (&b[..e], &b[e + 1..])
+        } else {
+            let e = r
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(r.len());
+            (&r[..e], &r[e..])
+        };
+        let v = env.iter().find(|(k, _)| k == name)?;
+        out.push_str(&v.1);
+        rest = after;
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+/// Whether a `chmod` or `install -m` mode lets every user write: an octal mode whose last digit
+/// has the write bit, or a symbolic mode that adds `w` for `o` or `a`.
+fn world_writable(mode: &str) -> bool {
+    if !mode.is_empty() && mode.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+        return mode.bytes().last().is_some_and(|d| (d - b'0') & 2 != 0);
+    }
+    mode.split(',').any(|c| {
+        c.split_once(['+', '=']).is_some_and(|(who, what)| {
+            (who.contains('o') || who.contains('a')) && what.contains('w')
+        })
+    })
+}
+
+/// The absolute paths that a build step's shell text makes writable for every user: `chmod MODE
+/// PATH...` and `install ... -m MODE ... PATH...` (`--mode MODE`, `--mode=MODE`).
+fn world_writable_paths(step: &str, env: &[(String, String)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for cmd in step.split(['&', ';', '|', '\n']) {
+        let w: Vec<String> = cmd
+            .split_whitespace()
+            .map(|x| x.trim_matches(['"', '\'']).to_string())
+            .collect();
+        let Some(at) = w.iter().position(|x| x == "chmod" || x == "install") else {
+            continue;
+        };
+        let args = &w[at + 1..];
+        let (mode, paths): (Option<String>, Vec<&String>) = if w[at] == "chmod" {
+            let mut it = args.iter().filter(|a| !a.starts_with('-'));
+            (it.next().cloned(), it.collect())
+        } else {
+            let mut mode = None;
+            let mut paths = Vec::new();
+            let mut i = 0;
+            while i < args.len() {
+                let a = &args[i];
+                if a == "-m" || a == "--mode" {
+                    mode = args.get(i + 1).cloned();
+                    i += 2;
+                    continue;
+                }
+                if let Some(v) = a.strip_prefix("--mode=") {
+                    mode = Some(v.to_string());
+                } else if !a.starts_with('-') {
+                    paths.push(a);
+                } else if a.starts_with("-o") || a.starts_with("-g") {
+                    // -o USER, -g GROUP take the next word
+                    if a.len() == 2 {
+                        i += 1;
+                    }
+                }
+                i += 1;
+            }
+            (mode, paths)
+        };
+        if !mode.as_deref().is_some_and(world_writable) {
+            continue;
+        }
+        for p in paths {
+            let Some(p) = expand(p, env) else { continue };
+            let p = p.trim_end_matches('/');
+            if p.starts_with('/') && p.len() > 1 && !p.contains(['*', '?', '$']) {
+                out.push(canonical(p));
+            }
+        }
+    }
+    out
+}
+
+/// An image whose programs will write to the service's read-only root: a volume that the image
+/// declares (`VOLUME`, which Docker makes writable) and a folder that its build made writable
+/// for every user (`chmod 1777 /etc/postgresql` in Immich's database image), each outside the
+/// service's mounts. One warning per service.
+pub fn read_only_root_warnings(oci: &[OciService]) -> Vec<String> {
+    let mut out = Vec::new();
+    for o in oci.iter().filter(|o| !o.writable) {
+        let cfg = o.img.config.get("config");
+        let mut env: Vec<(String, String)> = Vec::new();
+        for e in cfg
+            .and_then(|c| c.get("Env"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if let Some((k, v)) = e.split_once('=') {
+                env.push((k.to_string(), v.to_string()));
+            }
+        }
+        let mut found: Vec<(String, String)> = Vec::new();
+        let mut add = |p: String, why: String| {
+            if !covered(o, &p) && !found.iter().any(|(x, _)| *x == p) {
+                found.push((p, why));
+            }
+        };
+        if let Some(v) = cfg
+            .and_then(|c| c.get("Volumes"))
+            .and_then(Value::as_object)
+        {
+            for p in v.keys() {
+                let p = canonical(p.trim_end_matches('/'));
+                add(p.clone(), format!("its image declares the volume {p}"));
+            }
+        }
+        for h in o
+            .img
+            .config
+            .get("history")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let step = h.get("created_by").and_then(Value::as_str).unwrap_or("");
+            for p in world_writable_paths(step, &env) {
+                add(
+                    p.clone(),
+                    format!("its image's build makes {p} writable for every user"),
+                );
+            }
+        }
+        if found.is_empty() {
+            continue;
+        }
+        let whys: Vec<String> = found.iter().map(|(_, w)| w.clone()).collect();
+        let ex = &found[0].0;
+        out.push(format!(
+            "services: {}: {}, so its programs likely write there, but an image service's root \
+             is read-only and no mount of the service covers {}: the service would fail at its \
+             first write. Give it a mount there, for example `- {{tmpfs: true, dst: {ex}, \
+             copy_up: true}}` (or a storage directory for data that must last), or \
+             `writable: true`",
+            o.svc,
+            whys.join("; "),
+            if found.len() == 1 { "it" } else { "them" },
+        ));
+    }
+    out
+}
+
+/// The default `max_wal_size` of PostgreSQL, in MiB.
+const PG_MAX_WAL_MIB: u64 = 1024;
+
+/// `max_wal_size=<value>` in a command line, in MiB (PostgreSQL's units; a bare number is MB).
+fn max_wal_mib(cmd: &str) -> Option<u64> {
+    let i = cmd
+        .find("max_wal_size=")
+        .or_else(|| cmd.find("max-wal-size="))?;
+    let v: String = cmd[i + "max_wal_size=".len()..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let digits: String = v.chars().take_while(char::is_ascii_digit).collect();
+    let n: u64 = digits.parse().ok()?;
+    let unit = v[digits.len()..].to_ascii_lowercase();
+    Some(match unit.as_str() {
+        "kb" => n.div_ceil(1024),
+        "" | "mb" => n,
+        "gb" => n * 1024,
+        "tb" => n * 1024 * 1024,
+        _ => return None,
+    })
+}
+
+/// A PostgreSQL service whose own file system (`storage: {size_mib:}`) is smaller than the
+/// write-ahead log that PostgreSQL keeps before a checkpoint (`max_wal_size`, 1 GiB by default):
+/// Immich's database filled a storage of 384 MiB in a run of a few minutes (`PANIC: could not
+/// write to file "pg_wal/xlogtemp..."`).
+pub fn wal_warnings(oci: &[OciService], m: &Value) -> Vec<String> {
+    let st = hydo_manifest::storage::of_manifest(m);
+    let mut out = Vec::new();
+    for o in oci.iter().filter(|o| o.version.is_none()) {
+        let cfg = o.img.config.get("config");
+        let pg_env = cfg
+            .and_then(|c| c.get("Env"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|e| e.starts_with("PG_MAJOR=") || e.starts_with("PG_VERSION="));
+        let pg_cmd = o
+            .final_cmd
+            .split(|c: char| c.is_whitespace() || c == '\'' || c == '"')
+            .any(|w| w.rsplit('/').next() == Some("postgres"));
+        if !pg_env && !pg_cmd {
+            continue;
+        }
+        let Some(size) = st
+            .iter()
+            .find(|(n, _)| *n == o.service)
+            .and_then(|(_, s)| s.size_mib)
+        else {
+            continue;
+        };
+        let (wal, from) = match max_wal_mib(&o.final_cmd) {
+            Some(w) => (w, "its command's max_wal_size"),
+            None => (
+                PG_MAX_WAL_MIB,
+                "PostgreSQL's default max_wal_size; the image's configuration file may set more",
+            ),
+        };
+        if size > wal {
+            continue;
+        }
+        out.push(format!(
+            "services: {}: PostgreSQL keeps up to {wal} MiB of write-ahead log in pg_wal before a \
+             checkpoint ({from}), and its storage has {size} MiB: a run that writes much fills \
+             it, and PostgreSQL stops with `PANIC: could not write to file \"pg_wal/...\"`. Make \
+             storage.size_mib larger, or pass a smaller limit in cmd: (`-c \
+             max_wal_size={}MB`)",
+            o.svc,
+            (size / 2).max(32)
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oci::test_service;
+    use serde_json::json;
+
+    #[test]
+    fn modes_that_let_everyone_write() {
+        for m in [
+            "777", "1777", "0777", "3777", "2777", "666", "o+w", "a+rwx", "ugo+w", "go+w",
+        ] {
+            assert!(world_writable(m), "{m}");
+        }
+        for m in ["755", "0755", "1755", "u+w", "g+w", "+x", "644", ""] {
+            assert!(!world_writable(m), "{m}");
+        }
+    }
+
+    #[test]
+    fn paths_of_build_steps() {
+        let env = vec![("PGDATA".to_string(), "/var/lib/postgresql/data".to_string())];
+        // Immich's database image
+        assert_eq!(
+            world_writable_paths(
+                "RUN |4 PG_MAJOR=14 /bin/sh -c chmod 1777 /etc/postgresql # buildkit",
+                &env
+            ),
+            ["/etc/postgresql"]
+        );
+        // the official PostgreSQL image
+        assert_eq!(
+            world_writable_paths(
+                "/bin/sh -c mkdir -p \"$PGDATA\" && chown -R postgres:postgres \"$PGDATA\" && chmod 1777 \"$PGDATA\"",
+                &env
+            ),
+            ["/var/lib/postgresql/data"]
+        );
+        assert_eq!(
+            world_writable_paths(
+                "RUN install --verbose --directory --owner postgres --group postgres --mode 3777 /var/run/postgresql",
+                &env
+            ),
+            ["/run/postgresql"]
+        );
+        assert!(
+            world_writable_paths("chmod 755 /usr/local/bin/x && chmod -R 777 /tmp/x", &env)
+                .iter()
+                .all(|p| p == "/tmp/x")
+        );
+        // a variable the image does not set is left out
+        assert!(world_writable_paths("chmod 777 $HOME", &env).is_empty());
+    }
+
+    #[test]
+    fn a_folder_the_image_writes_outside_the_mounts_warns() {
+        let cfg = json!({
+            "config": {"Env": ["PGDATA=/var/lib/postgresql/data"], "Volumes": {"/var/lib/postgresql/data": {}}},
+            "history": [
+                {"created_by": "RUN /bin/sh -c chmod 1777 /etc/postgresql # buildkit"},
+                {"created_by": "RUN /bin/sh -c mkdir -p /var/run/postgresql && chmod 3777 /var/run/postgresql"}
+            ]
+        });
+        let bare = test_service("database", cfg.clone(), json!([]), false);
+        let w = read_only_root_warnings(&[bare]);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].starts_with("services: database: its image declares the volume /var/lib/postgresql/data; its image's build makes /etc/postgresql writable"), "{}", w[0]);
+        assert!(w[0].contains("/run/postgresql"), "{}", w[0]);
+        // Immich's example after its fix: each place under a mount
+        let fixed = test_service(
+            "database",
+            cfg.clone(),
+            json!([
+                {"tmpfs": true, "dst": "/run", "copy_up": true},
+                {"src": "/data/vol/database", "dst": "/var/lib/postgresql", "copy_up": true},
+                {"tmpfs": true, "dst": "/etc/postgresql", "copy_up": true}
+            ]),
+            false,
+        );
+        assert!(read_only_root_warnings(&[fixed]).is_empty());
+        let writable = test_service("database", cfg, json!([]), true);
+        assert!(read_only_root_warnings(&[writable]).is_empty());
+    }
+
+    #[test]
+    fn top_level_env_that_image_services_lack_warns() {
+        let mut a = test_service("web", json!({}), json!([]), false);
+        a.env.push(("PAPERLESS_SECRET_KEY".into(), "x".into()));
+        let b = test_service("worker", json!({}), json!([]), false);
+        let m = json!({"env": {"PAPERLESS_SECRET_KEY": "x", "HYDO_X": "1"}});
+        let w = env_warnings(&[a, b], &m);
+        assert_eq!(w.len(), 1);
+        assert!(
+            w[0].starts_with("env: PAPERLESS_SECRET_KEY reaches the workload, the checks and the services of the guest's own root, but not the image service worker:"),
+            "{}",
+            w[0]
+        );
+        assert!(env_warnings(&[], &m).is_empty());
+        assert!(env_warnings(
+            &[test_service("w", json!({}), json!([]), false)],
+            &json!({})
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn image_services_without_dev_shm_warn_until_the_launcher_gives_one() {
+        let with = test_service(
+            "db",
+            json!({}),
+            json!([{"tmpfs": true, "dst": "/dev/shm", "size": "128m"}]),
+            false,
+        );
+        let without = test_service("worker", json!({}), json!([]), false);
+        let w = dev_shm_warnings(&[with, without], 7);
+        assert_eq!(w.len(), 1);
+        assert!(
+            w[0].starts_with("services: worker has no /dev/shm of its own"),
+            "{}",
+            w[0]
+        );
+        let without = test_service("worker", json!({}), json!([]), false);
+        assert!(dev_shm_warnings(&[without], 8).is_empty());
+    }
+
+    #[test]
+    fn a_postgres_storage_smaller_than_its_wal_warns() {
+        let pg = json!({"config": {"Env": ["PG_MAJOR=14"]}});
+        let m = |size: u64| json!({"services": [{"name": "database", "storage": {"dir": "vol/database", "size_mib": size}}]});
+        let s = test_service("database", pg.clone(), json!([]), false);
+        let w = wal_warnings(&[s], &m(384));
+        assert_eq!(w.len(), 1);
+        assert!(w[0].contains("1024 MiB of write-ahead log"), "{}", w[0]);
+        assert!(w[0].contains("its storage has 384 MiB"), "{}", w[0]);
+        assert!(w[0].contains("max_wal_size=192MB"), "{}", w[0]);
+        let s = test_service("database", pg.clone(), json!([]), false);
+        assert!(wal_warnings(&[s], &m(2048)).is_empty());
+        let mut s = test_service("database", pg, json!([]), false);
+        s.final_cmd = "postgres -c max_wal_size=128MB".into();
+        assert!(wal_warnings(&[s], &m(384)).is_empty());
+        // not PostgreSQL
+        let s = test_service("database", json!({}), json!([]), false);
+        assert!(wal_warnings(&[s], &m(64)).is_empty());
+        assert_eq!(max_wal_mib("postgres -c max_wal_size=5GB"), Some(5120));
+        assert_eq!(max_wal_mib("postgres -c max_wal_size=512"), Some(512));
+        assert_eq!(max_wal_mib("postgres"), None);
+    }
+}

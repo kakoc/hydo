@@ -6457,7 +6457,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant155.12.json --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant155.13.json --arch x86_64 --check	run	1	""	"hydo-build: services[2]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant155.13.json --arch x86_64 --check	run	1	""	"hydo-build: services[2]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant155.14.json --arch x86_64 --check	run	1	""	"hydo-build: hydo_version: \"0.1\", \"0.1.0\" or \">=0.1\" (got 'kill')\n"
@@ -7759,7 +7759,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant199.14.json --arch x86_64 --check	run	1	""	"hydo-build: services[3]: storage: dir: required, a directory under /data\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant199.15.json --arch x86_64 --check	run	1	""	"hydo-build: services[5]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant199.15.json --arch x86_64 --check	run	1	""	"hydo-build: services[5]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant202.0.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -8050,7 +8050,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant221.15.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant225.0.json --arch arm64 --check	run	1	""	"hydo-build: services[0]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant225.0.json --arch arm64 --check	run	1	""	"hydo-build: services[0]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant225.1.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -9022,7 +9022,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant268.3.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant268.4.json --arch arm64 --check	run	1	""	"hydo-build: services[1]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant268.4.json --arch arm64 --check	run	1	""	"hydo-build: services[1]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant268.5.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -9055,7 +9055,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant268.14.json --arch x86_64 --check	run	1	""	"hydo-build: services[1].setup: {{p}} is not a declared parameter\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant268.15.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant268.15.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant271.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
@@ -9466,7 +9466,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant286.7.json --arch x86_64 --check	run	1	""	"hydo-build: test.per_round: a whole number in [1, 8] (got {'a': 1})\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant286.8.json --arch arm64 --check	run	1	""	"hydo-build: services[1]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant286.8.json --arch arm64 --check	run	1	""	"hydo-build: services[1]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant286.9.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[0].src: {{arch}} is not a declared parameter\n"
@@ -9724,7 +9724,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant298.13.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: port must be a number\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant298.14.json --arch x86_64 --check	run	1	""	"hydo-build: services[2]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant298.14.json --arch x86_64 --check	run	1	""	"hydo-build: services[2]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant298.15.json --arch x86_64 --check	run	1	""	"hydo-build: network: loopback or bridge (got 'v3')\n"
@@ -11122,7 +11122,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant347.15.json --arch x86_64 --check	run	1	""	"hydo-build: configs.allack.values[0]: {{p}} is not a declared parameter\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant349.0.json --arch arm64 --check	run	1	""	"hydo-build: services[1]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant349.0.json --arch arm64 --check	run	1	""	"hydo-build: services[1]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant349.1.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -12301,7 +12301,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant392.8.json --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant392.9.json --arch x86_64 --check	run	1	""	"hydo-build: services[3]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant392.9.json --arch x86_64 --check	run	1	""	"hydo-build: services[3]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant392.10.json --arch x86_64 --check	run	1	""	"hydo-build: services[0]: field 'cmd' must be a str\n"
@@ -12730,10 +12730,10 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant433.7.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant433.8.json --arch arm64 --check	run	1	""	"hydo-build: services[2]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant433.8.json --arch arm64 --check	run	1	""	"hydo-build: services[2]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant433.9.json --arch x86_64 --check	run	1	""	"hydo-build: services[3]: storage: size_mib: a number from 16 to 3072\n"
+R	^	<tmp>/mutant433.9.json --arch x86_64 --check	run	1	""	"hydo-build: services[3]: storage: size_mib: a number from 40 to 3072\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant433.10.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"

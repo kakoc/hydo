@@ -32,6 +32,7 @@ pub mod elfdeps;
 pub mod fsx;
 pub mod image;
 pub mod oci;
+pub mod oci_warn;
 pub mod pyc;
 pub mod pyjson;
 pub mod pyv;
@@ -494,7 +495,9 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
         oci::root_fit_warnings(&p.oci, m, &a.arch)
     };
     // an image service's own file system that its user cannot write (Milestone 374)
-    let owners = oci::storage_owner_warnings(&p.oci, m);
+    let mut owners = oci::storage_owner_warnings(&p.oci, m);
+    // Milestone 424: the traps of the Immich and Paperless-ngx onboardings (oci_warn.rs)
+    owners.extend(oci_warn::warnings(&p.oci, m, hydo_image::EPOCH));
     // the disk that its assembly would refuse, before anything is unpacked (Milestone 367)
     if let Some(r) = image::disk_refusal(m) {
         errln(io, &r);
