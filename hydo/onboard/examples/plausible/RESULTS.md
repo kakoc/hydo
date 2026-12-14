@@ -99,7 +99,42 @@ fails; every other answer, a timeout and no answer leave the outcome unknown.
 
 ### 1. New: events that `/api/event` accepted are lost when ClickHouse restarts or stalls
 
-FILL
+**What breaks.** Plausible answers `202 ok` to `POST /api/event` before it writes anything. The
+event goes into an in-memory buffer, which a timer writes to ClickHouse every 5 s. When
+ClickHouse does not take that insert, the buffer process crashes, and its events are gone. Plausible
+keeps answering 202, logs no lost events, and never retries.
+
+**The runs.**
+
+- A graceful restart of ClickHouse, `disk=none | run K=events@10+5:term`: VIOLATION, `lost 9 of
+  85 acknowledged events`. The lost events are those that Plausible accepted while ClickHouse
+  was down; ClickHouse has no row of them. Plausible's log
+  (`hydo inspect logs <run> plausible --lines 45`) has a `gen_server` crash with
+  `Last message: :tick`.
+- A stall of ClickHouse of 25 s, `disk=none | run P=events@10~0:25000`: VIOLATION, `lost 41 of
+  85 acknowledged events`, every event of the 17 s after the stall began.
+- Contrast: a stall of 5 s, under the query timeout of 15 s, passes; so does the run without
+  faults, and a graceful stop of Plausible itself (`K=plausible@10+3:term`), whose `terminate/2`
+  flushes the buffer to a ClickHouse that is up.
+- The exploration found the same loss three more ways: a kill of ClickHouse for 8 rounds (seed
+  1, the events of the whole downtime), and a pause of Plausible itself for 60 s and for 190 s
+  (seeds 7 and 5, the events of the last 2 s before the pause and the first after it). After a
+  long pause, the first flush fails on the connections that ClickHouse closed meanwhile.
+- A kill of ClickHouse for 5 rounds (`K=events@10+5`) passed once: there, the flush waited in the
+  connection pool's queue until ClickHouse was back.
+
+**The cause** (read at `v3.2.2` and on `master`):
+`lib/plausible/ingestion/write_buffer.ex`. `insert/2` (lines 12-14) is a `GenServer.cast`.
+`handle_info(:tick, ...)` (63-67) calls `do_flush/1`, which runs `IngestRepo.query!` (85-101); it
+raises on a refused connection, a closed socket or the timeout of 15 s. `terminate/2` (79-82)
+tries the same insert once more at once, fails again, and the process exits with its buffer;
+events cast to it while it was blocked go with its mailbox. The supervisor starts an empty
+buffer. The 202 comes before any write
+(`lib/plausible_web/controllers/api/external_controller.ex:13-21`).
+
+**Why it matters.** Restarting ClickHouse (`docker compose restart plausible_events_db`, an
+upgrade, a restart after an out-of-memory kill) or pausing the Plausible container loses the
+traffic of that time without a trace, although the tracker was told 202.
 
 ## The duplicate searches
 
