@@ -8,7 +8,10 @@ on the bare-metal machine, and looks for bugs that nobody reported.
 
 ## The short answers
 
-- **What was found?** Three candidates, none posted.
+- **What was found?** Three candidates. Two are posted:
+  [outline/outline#15009](https://github.com/outline/outline/issues/15009) (an attachment lost after a
+  power cut) and [outline/outline#15010](https://github.com/outline/outline/issues/15010) (an edit
+  without a revision after a delete and a restore).
   1. **New: an edit that a delete and a restore follow within 5 minutes never gets a
      revision.** The debounce of revisions drops the edit's delayed event because the restore
      moved the document's `updatedAt`, and a restore queues no update. No fault is needed
@@ -222,7 +225,7 @@ documentation with local file storage. A Go client creates the workspace with
 `installation.create`, then creates, edits, deletes and restores documents and uploads
 attachments through the API. A messages check with `acked_outcome` judges every write and every
 upload's bytes, and two `eventually_` checks judge the revisions and the search after the heal.
-Three candidates, not posted:
+Three candidates; outline/outline#15009 and #15010 are posted:
 
 - New: an edit that a delete and a restore follow within 5 minutes never gets a revision, without
   faults (`disk=none | run`).

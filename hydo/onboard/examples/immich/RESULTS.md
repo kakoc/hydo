@@ -9,7 +9,8 @@ nobody reported.
 
 ## The short answers
 
-- **What was found?** One candidate, not posted.
+- **What was found?** One candidate, posted as
+  [immich-app/immich#34076](https://github.com/immich-app/immich/issues/34076).
   1. **New: a photo uploaded again soon after a permanent delete is answered "duplicate" and
      is gone.** The upload's duplicate check finds the deleted asset, which waits for its
      deletion job; the job then removes it. No fault is needed
@@ -203,7 +204,7 @@ PostgreSQL 14 image (VectorChord 0.4.3) and Valkey 9 in one hvx guest of 4,096 M
 the machine-learning service. A Go client uploads PNG photos with their sha1, moves them to the
 trash and back, deletes them for good, uploads them again, and changes an album. A messages check
 with `acked_outcome` finds every photo by its bytes and reads its original back. One candidate,
-not posted:
+posted as immich-app/immich#34076:
 
 - New: a photo uploaded again within seconds of a permanent delete is answered "duplicate" with
   the deleted asset, which the deletion job then removes, without faults

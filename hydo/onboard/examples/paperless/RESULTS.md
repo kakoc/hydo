@@ -9,7 +9,9 @@ nobody reported.
 
 ## The short answers
 
-- **What was found?** Two candidates, none posted.
+- **What was found?** Two candidates. The empty original after a power cut is posted as
+  [paperless-ngx/paperless-ngx#15052](https://github.com/paperless-ngx/paperless-ngx/issues/15052);
+  the worker kill is held.
   1. **New: a document that the API accepted is lost when the worker stops during its
      consumption.** Celery acknowledges the task when it starts it, so a killed worker drops it
      for good; the file stays in the scratch directory
@@ -222,7 +224,7 @@ with PostgreSQL 18.7 and Valkey 9 from the official images in one hvx guest of 3
 web server, Celery worker and Celery beat run as three services of one image. A Go client uploads
 text files through `post_document`, changes tags, adds notes, and moves documents to the trash
 and back. A messages check with `acked_outcome` waits for the consumptions and judges every
-write and every original's bytes. Two candidates, not posted:
+write and every original's bytes. Two candidates; the empty original is posted as paperless-ngx/paperless-ngx#15052, the worker kill is held:
 
 - New: a document that the API accepted is lost when the worker stops during its consumption,
   because Celery acknowledges the task when it starts it (`disk=none | run K=worker@11+1`).
