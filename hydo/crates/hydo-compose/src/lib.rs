@@ -62,6 +62,9 @@ const FAMILIES: &[(&str, i128, i128, Option<&str>)] = &[
     ),
     (r"^(rabbitmq)", 384, 512, None),
     (r"^(memcached|nginx|haproxy|traefik|caddy)", 64, 128, None),
+    // Milestone 427: Mattermost's server is about 440 MiB resident, and its prepackaged plugins
+    // run as processes of their own; with the default 256 MiB it exited during their start
+    (r"^mattermost", 1536, 512, None),
     (r"^restate$", 512, 1024, Some("v3")), // restatedev/restate: built with target-cpu=broadwell (M68)
 ];
 
@@ -3141,8 +3144,21 @@ impl<'a> Importer<'a> {
                 ..Default::default()
             },
             Mount::tmpfs("/dev/shm", Some("64m".into())),
+            // Milestone 427: Mattermost removes its old socket in /var/tmp at every start, and
+            // stopped with "read-only file system"; a container's /var/tmp is writable
+            Mount {
+                tmpfs: true,
+                dst: "/var/tmp".into(),
+                copy_up: true,
+                ..Default::default()
+            },
         ];
-        let mut seen: Vec<String> = vec!["/etc/hosts".into(), "/run".into(), "/dev/shm".into()];
+        let mut seen: Vec<String> = vec![
+            "/etc/hosts".into(),
+            "/run".into(),
+            "/dev/shm".into(),
+            "/var/tmp".into(),
+        ];
         svc.keeps_data = keeps_data(s, cfg);
         for v in as_list(s.get("volumes")) {
             self.volume(&v, &mut mts, &mut seen, n, wh)?;
@@ -3223,6 +3239,31 @@ impl<'a> Importer<'a> {
             }
             svc.comments.push(format!(
                 "the image declares VOLUME {vv}: an anonymous volume on the data disk"
+            ));
+        }
+        // Milestone 427: a user other than root writes to its home (pm2 keeps ~/.pm2 there),
+        // which Docker's writable container layer allows and the read-only root does not. The
+        // build puts a tmpfs with the image's files on the home that /etc/passwd names.
+        let user = match svc.user.clone().filter(|u| !u.is_empty()) {
+            Some(u) => u,
+            None if cfg.getn("User").truthy() => pstr(cfg.getn("User")),
+            None => String::new(),
+        };
+        let name = user.split(':').next().unwrap_or("").trim().to_string();
+        if !name.is_empty() && name != "root" && name != "0" {
+            mts.insert(
+                4,
+                Mount {
+                    tmpfs: true,
+                    dst: "~".into(),
+                    copy_up: true,
+                    ..Default::default()
+                },
+            );
+            svc.comments.push(format!(
+                "the service runs as the user {name}: a writable tmpfs on its home (dst \"~\": \
+                 the home that the image's /etc/passwd names), as Docker's writable container \
+                 layer gives"
             ));
         }
         svc.mounts = mts;

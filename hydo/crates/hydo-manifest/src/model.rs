@@ -1198,7 +1198,7 @@ pub struct Mount {
     /// A guest path (bind or volume); or give tmpfs: true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub src: Option<Text>,
-    /// The path in the image.
+    /// The path in the image, or "~" for a tmpfs on the home of the service's user.
     pub dst: Text,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tmpfs: Option<bool>,
