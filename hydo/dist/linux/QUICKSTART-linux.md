@@ -69,13 +69,13 @@ Download the tarball and check it as [docs/INSTALL.md](https://github.com/kakoc/
 shows (`curl` and `sha256sum -c`), then:
 
 ```sh
-tar xzf hydo-linux-0.10.0.tar.gz
-./hydo-linux-0.10.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
+tar xzf hydo-linux-0.11.0.tar.gz
+./hydo-linux-0.11.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
 The installer copies the release into `~/.hydo` (with `--prefix DIR`, read `DIR` wherever this
-page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.10.0`)
+page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.11.0`)
 and runs the steps below; you do not run them yourself after it. They are
 the `hydo` program's own commands, so you can run them again:
 
@@ -99,7 +99,7 @@ The run engine needs no compiling: it runs inside `hydo` itself when you can ope
 startup file (only with `--add-to-path`), the udev rule (only with `--udev`), and the module lock
 `~/.hvx-module.lock` ("The module lock" below). Without `--no-module` it also builds and loads the
 kernel module. If the module is already
-loaded (a machine where someone else manages it), `./hydo-linux-0.10.0/install.sh --no-module`
+loaded (a machine where someone else manages it), `./hydo-linux-0.11.0/install.sh --no-module`
 skips `hydo module install`; `hydo doctor` then warns that `hvx.ko` was not built by this
 release. In that case run `hydo module build`, not `hydo module install`: it builds this
 release's module without loading it, and `hydo module status` then says whether the loaded module
@@ -395,7 +395,7 @@ and AMD CPUs. Its fingerprints differ between Intel and AMD CPUs; its
 verdicts do not.
 
 ```sh
-./hydo-linux-0.10.0/install.sh --no-module     # nothing to build or load
+./hydo-linux-0.11.0/install.sh --no-module     # nothing to build or load
 export PATH="$HOME/.hydo/bin:$PATH"
 hydo doctor --backend kvm
 cp -R ~/.hydo/examples/redis ~/hydo-redis && cd ~/hydo-redis
@@ -406,10 +406,9 @@ hydo explore --backend kvm --image hydo-out/explore-ob-redis-disk.img --seeds 1-
 hydo repro hydo-out/explore
 ```
 
-If you did sections 2 to 4 already, skip the `cp` line (it would copy the example into
-`~/hydo-redis/redis`) and run `cd ~/hydo-redis` instead. `--image` names the image, because
-section 4 left a second one in `hydo-out`. Without the kernel module (no `/dev/hvx`), hydo uses
-the KVM engine by itself, so `--backend kvm` is needed only on a machine that has both engines.
+If you did sections 1 to 4 already, skip the `install.sh` line and the `cp` line (it would copy
+the example into `~/hydo-redis/redis`) and run `cd ~/hydo-redis` instead. `--image` names the
+image, because section 4 left a second one in `hydo-out`.
 
 `HYDO_BACKEND=kvm` selects it for every command instead of `--backend kvm`. The engine runs inside
 `hydo` (or as `bin/hydo-kvm` with `HYDO_KVM=process`) and boots its own build of the guest kernel,
@@ -479,7 +478,7 @@ this third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-linux-0.10.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-linux-0.11.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and

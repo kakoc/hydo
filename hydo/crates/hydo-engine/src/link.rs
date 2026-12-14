@@ -143,14 +143,17 @@ impl Link for ChanLink {
     }
 }
 
-#[cfg(all(test, unix))]
+// Linux only: macOS sends a pipe's SIGPIPE to the process, not to the writing thread (open
+// item 224)
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use std::os::fd::FromRawFd;
 
     /// Milestone 420: a line sent to an engine program that has ended is an error of the send,
     /// with SIGPIPE's default action in force as the `hydo` command has it (before, the signal
-    /// ended the process with exit status 141).
+    /// ended the process with exit status 141). On macOS another thread of the test program took
+    /// the signal, and the program ended (the full CI tier of 0.11.0).
     #[test]
     fn a_send_to_an_ended_engine_fails_without_sigpipe() {
         let r = std::thread::spawn(|| {

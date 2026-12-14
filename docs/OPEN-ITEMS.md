@@ -354,8 +354,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     `skill-v1.0.0` to `skill-v2.4.0` wait for deletion after 0.5.0 is published.
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
-    milestone and the values it moves; the pass removes the lines. Since the 0.10.0 pass
-    (docs/REBASELINE.md section 37) these lines are open:
+    milestone and the values it moves; the pass removes the lines. Since the 0.11.0 pass
+    (docs/REBASELINE.md section 38) these lines are open:
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -2561,6 +2561,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       does not read the instruction at the faulting address.
     - Item 218 keeps ScyllaDB's finding 1, its segmentation faults at start, and the memory of the
       shared host. Its reaction cut and the SIGILL wording are closed by M422.
+224. SIGPIPE on macOS (M420, found by the full CI tier of the 0.11.0 release). macOS sends the
+    SIGPIPE of a write to a pipe whose reader has ended to the process, not to the thread that
+    wrote. So the thread mask of `quiet_sigpipe` (`hydo/crates/hydo-engine/src/link.rs`) stops
+    the signal on Linux only. On a Mac, a write to an engine program that has ended can still end
+    `hydo` with exit status 141, as before M420; no Mac run showed it yet. The test
+    `link::tests::a_send_to_an_ended_engine_fails_without_sigpipe` sets the signal's default
+    action. On GitHub's macOS runner another thread of the test program took the signal, and the
+    program ended. Since 0.11.0 the test runs on Linux only. A fix for the Mac is
+    `fcntl(F_SETNOSIGPIPE)` on the engine program's stdin.
 225. What the examples `immich` and `paperless` left (M423, tentative number):
     - Paperless-ngx's image starts s6-overlay's `/init`, which must be process 1. Such an image
       cannot run as one service. The example runs the container's programs as three

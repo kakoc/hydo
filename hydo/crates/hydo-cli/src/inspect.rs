@@ -1127,7 +1127,7 @@ second to a few seconds each):
                                                  every guest thread's user and kernel stack, the
                                                  goroutines of Go programs, the locks they wait on
                                                  and the cycles of waits, read by the engine
-                                                 without a change of the run (hvx and KVM)
+                                                 without a change of the run (every engine)
   hydo inspect stacks  <id> --follow [--steps N] [--ms MS]
                                                  the stacks, then advance, N times (default 5)
   hydo inspect stacks  <run dir> --check-run [--every N]

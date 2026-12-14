@@ -270,7 +270,8 @@ the build that makes that regression's image. `hydo repro --regressions` replays
 only on an image built with those values, and on another image prints `SKIP` with the build
 command.
 
-On the Mac a schedule without host tokens is `disk=none | run`. If the first run without faults
+A schedule without faults is `disk=none | run`; `disk=none` is the default, so `"| run"` is the
+same schedule. If the first run without faults
 fails, the cause is the folder or a real bug. Read the `hydo: diagnosis:` lines, and the
 `diagnosis` in the run directory's `result.json`: which process ended how, its log, and the
 kernel's messages. Then look inside the run with `hydo inspect` (`hydo guide inspect`) before you

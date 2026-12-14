@@ -4313,3 +4313,36 @@ stack-errors-old's `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`. T
 repetition of each gave the recorded value, and both schedules, run twice again with the release's
 `hydo` on the check's images, gave `5f25938f5879079e` and `addc4a1d9e532019` both times. Every
 other run gave one value twice from fresh boots.
+
+## 38. hydo 0.11.0 (2026-12-01)
+
+Made with `hydo-bench rebaseline --write --thorough --changed-only` on the bare-metal machine and
+on a Mac, with the quick 0.11.0 candidates as `--release` (docs/HISTORY.md "The 0.11.0 release"),
+as in section 37. The values are in `hydo/onboard/recorded.json`, and this section records only
+the decisions.
+
+**The fingerprint epoch stays 7.** Milestones 406 to 409 and 412 to 422 and the follow-up of
+Milestone 403 moved no recorded value (docs/OPEN-ITEMS.md open item 105 has no line for
+`recorded.json`). The version moves the same programs as at 0.6.0 to 0.10.0: `guest/hydo-world`,
+`guest/hydo-world-tls` and `guest/hydo-grpc` have new pins (docs/BUILD-PINS.md), and the SDK
+versions are in rust-kv's program, node-kv's `package.json` and python-kv's `__init__.py`. Both
+releases ship the guest kernels' symbol files since 0.11.0 (Milestone 419). They are read on the
+host only, so they move no value. Milestone 422's empty root of a service's own file system moves
+no recorded image, because none has one, and its reaction cut moves no recorded schedule, because
+none is a composed schedule with a reaction `:cut`.
+
+**What moved.** hvx (the bare-metal machine, the Linux candidate `6d73cfa7…` unpacked under umask
+022, the module `91D86B693F4D4035C368F9B`, in a git checkout, 4,005 s): 9 of 43 images have new
+bytes and 30 of 141 runs new values (redis-proxy, redis-bridge, rust-kv, the shop's two images,
+the three gRPC stack images and the generated-driver stack). The Mac (the unsigned Mac candidate
+`fb912d1f…`, one VM at a time, `HVM_RAM_SHARE=0`, 884 s): 9 of 21 images and 36 of 76 runs
+(redis-bridge, node-kv, python-kv, python-kv-hist, rust-kv, the shop's two images, the gRPC
+demo's two images). These are the images and runs that moved at 0.6.0 to 0.10.0. Every verdict
+is unchanged, every image built twice with the same bytes, and every moved run gave the same
+values twice from fresh boots. The other 34 hvx and 12 Mac images built with their recorded
+bytes, so their runs keep their values. The pass ran in a git checkout from the start, so the
+stack images that need one and the Qdrant images staged at once.
+
+**KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
+workflow `tmp-rel0110-kvm` checks it with the final Linux tarball (docs/HISTORY.md "The 0.11.0
+release").

@@ -147,67 +147,67 @@
     {
       "id": "hvm/redis-bridge",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "mac-redis",
         "dir": "hydo/onboard/examples-mac/redis-bridge",
         "manifest": "hydo.yaml",
         "args": []
       },
-      "sha256": "1e37c20562425b9852c54d2ab66acc8f65445f307379f1d469b6eceaa21ff6a2",
+      "sha256": "97ec78e75ee33e218d97b14eca7c5881873f81d56a9202cbdebd15163483b48d",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "d521b340549e9a99",
+          "fp": "0480692279b96cfd",
           "ctl": "f250b70149119db3"
         },
         {
           "schedule": "disk=none | run N=primary-replica@5-10:loss,100%",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "a35858809e6beff9",
+          "fp": "c302efa2c00b4f4b",
           "ctl": "8e968244e81fa705"
         },
         {
           "schedule": "disk=none | run O=primary-replica@5-10:req:loss,100%",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "494b1318974fcffc",
+          "fp": "f0dca9273cc70540",
           "ctl": "c7f5bbb7f58b1f98"
         },
         {
           "schedule": "disk=none | run O=primary@5-8:resp:delay,300ms",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "04336d163deffdc1",
+          "fp": "4574b90e1a5b78f2",
           "ctl": "9e3e961f1ccf000c"
         },
         {
           "schedule": "disk=none | run K=replica@5+3",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "0a72e4c8fa45aa04",
+          "fp": "dce864823903c042",
           "ctl": "5a22f423850abf1e"
         },
         {
           "schedule": "disk=cut | run C=8",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=8 all on the primary)",
-          "fp": "8c4e4ef2d1b5cb60",
+          "fp": "ee8eee06919b2ae9",
           "ctl": "b045dca3d452d69c"
         },
         {
           "schedule": "disk=none | run F=replica<primary@5#3:2000",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "40f8d910ac84d5ad",
+          "fp": "cbc8dd1387db51db",
           "ctl": "de26dbfe52c82f94"
         },
         {
           "schedule": "disk=none | run F=primary<workload@5#2:1000",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "55aa17e77d36f40c",
+          "fp": "a3b4a669e4149f81",
           "ctl": "e12bdfdab0f8f47b"
         },
         {
           "schedule": "disk=none | run H=redisp@3-6:drop",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=13 all on the primary)",
-          "fp": "743603bcfa0350b9",
+          "fp": "e969403c50cca1af",
           "ctl": "34a95ec9e717293b"
         }
       ]
@@ -331,37 +331,37 @@
     {
       "id": "hvm/node-kv",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "mac-node-kv",
         "dir": "hydo/onboard/examples/node-kv",
         "manifest": "hydo-mac.yaml",
         "args": []
       },
-      "sha256": "9c80e9c94282fc006249265129267a475963da4a6e6cd827c74c4505a8e0a05c",
+      "sha256": "ad532d6ef05ae13a236f15da6711f92274af6a1129c27ef122b9c0f66f66485c",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (nkv.oracle: acked=20 all present)",
-          "fp": "c6ddfde37ea5e925",
+          "fp": "6aeda4a3af61e311",
           "ctl": "13ca97bada245754"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "VIOLATION [nkv.oracle] key k:0 lost (got null)",
-          "fp": "3f2660a489929dc2",
+          "fp": "52eb1a9e5697fc9f",
           "ctl": "9e166cdfef347494"
         },
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "OK invariants=1 held (nkv.oracle: acked=12 all present)",
-          "fp": "57f9be0d49076331",
+          "fp": "a4ea2d610c720e2e",
           "ctl": "9ac32500b211887f"
         },
         {
           "schedule": "disk=none | run K=nkv@8+2 B=1234",
           "verdict": "OK invariants=1 held (nkv.oracle: acked=18 all present)",
-          "fp": "7423bfec819a3054",
+          "fp": "02fa9e2484580f18",
           "ctl": "713c3c3369f207b7"
         }
       ]
@@ -369,37 +369,37 @@
     {
       "id": "hvm/python-kv",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "mac-python-kv",
         "dir": "hydo/onboard/examples/python-kv",
         "manifest": "hydo-mac.yaml",
         "args": []
       },
-      "sha256": "30b39d293d9a72ecc8489dd771f7cdcb717c268a8bf49699020fc91122f56c66",
+      "sha256": "415c1fedebba912237e1f236e9b4a92113049358c9abfa37c4a3a19c12df784e",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (pykv.oracle: acked=20 all present)",
-          "fp": "7f7e20ccb3ad156d",
+          "fp": "2241cd749edb2e62",
           "ctl": "1607a0a538c5c11a"
         },
         {
           "schedule": "disk=none | run K=pykv@8+2",
           "verdict": "OK invariants=1 held (pykv.oracle: acked=18 all present)",
-          "fp": "80ac721526de7d1b",
+          "fp": "03d25b2be7b3af74",
           "ctl": "62d1840fb9e0463d"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "VIOLATION [pykv.oracle] key k:0 lost (got 'NONE')",
-          "fp": "fd7dcb359f97f59c",
+          "fp": "c97e3426c9e28766",
           "ctl": "36d9a4b9805506ad"
         },
         {
           "schedule": "disk=none | run B=1234",
           "verdict": "OK invariants=1 held (pykv.oracle: acked=18 all present)",
-          "fp": "9b9f4f70c62da333",
+          "fp": "bf8c2793a3b55f73",
           "ctl": "cf68e3cde632d325"
         }
       ]
@@ -407,25 +407,25 @@
     {
       "id": "hvm/python-kv-hist",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "mac-python-kv",
         "dir": "hydo/onboard/examples/python-kv",
         "manifest": "hydo-mac-hist.yaml",
         "args": []
       },
-      "sha256": "05efc9fda5e371d6a6833eeeb652c1fae9b103af65658f7d105f3070929a3d7f",
+      "sha256": "d2a0b0ee97b02814c5dfcbb076ddfc6f9c268a8c19c912d9df86ab5a26b077fc",
       "runs": [
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "OK invariants=0 held (); history OK checks=1 held (kv.linearizable: 32 operations on 20 keys linearizable)",
-          "fp": "a27b8559562d552a",
+          "fp": "8c5903cd03abd362",
           "ctl": "9f91053925825a3d"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "OK invariants=0 held (); history VIOLATION [kv.linearizable] key k:0: an acknowledged write is lost or a read is stale: a read that began after the write of v0 completed returned nil: p0 write k:0=v0 (ok, t=0.06-0.06s); p9 read k:0 -> nil (ok, t=0.05-0.05s (recovery boot)) (12 keys not linearizable)",
-          "fp": "100925c76807d874",
+          "fp": "976d57e004adec2d",
           "ctl": "c35ec6b9135adde7"
         }
       ]
@@ -433,61 +433,61 @@
     {
       "id": "hvm/rust-kv",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "mac-rust-kv",
         "dir": "hydo/onboard/examples/rust-kv",
         "manifest": "hydo.yaml",
         "args": []
       },
-      "sha256": "e05506f59c83c349562d6db9ac8a8e2f87471c0f8a70dd6e48f2b6853cc1ee76",
+      "sha256": "833c993ca0df54efb78acba47f42c3a3a39f381ad00592391081a6be88569958",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=20 all present)",
-          "fp": "2c45a332f4079630",
+          "fp": "cf4f502b7f5261fd",
           "ctl": "3afd029eb4ae45e0"
         },
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=12 all present)",
-          "fp": "3bb026d93d6258fa",
+          "fp": "793a30a82346a04b",
           "ctl": "c106d659c470e7d1"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "VIOLATION [rkv.oracle] rkv check: acked=12 lost=12",
-          "fp": "632b21d2b1d8f57e",
+          "fp": "751b3b903c86542e",
           "ctl": "8cd59e5a36f2d52f"
         },
         {
           "schedule": "disk=none | run K=rkv@8+2",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=18 all present)",
-          "fp": "47b57ba1eeb200d2",
+          "fp": "132c39cb09042c7e",
           "ctl": "5455d0c07da18d37"
         },
         {
           "schedule": "disk=none | run B=5abc,1000,500",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=2 all present)",
-          "fp": "861595ee75eba288",
+          "fp": "1a956cfe0cc5ab1d",
           "ctl": "374e697ae9ad2424"
         },
         {
           "schedule": "disk=none | run B=1234",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=20 all present)",
-          "fp": "4fc407cb9ad5b848",
+          "fp": "83e2c74325c4cc24",
           "ctl": "844a0a1a4fbd4eea"
         },
         {
           "schedule": "disk=none | run K=rkv@8+2 B=1234",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=18 all present)",
-          "fp": "0cd39d71d07fb327",
+          "fp": "17433b30ba284974",
           "ctl": "7e853ee1cd1de007"
         },
         {
           "schedule": "disk=none | run P=rkv@5+3",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=17 all present)",
-          "fp": "7bfe37365b17e684",
+          "fp": "1235b50eb67af3e7",
           "ctl": "784dae1cdab364a1"
         }
       ]
@@ -495,7 +495,7 @@
     {
       "id": "hvm/shop-buggy",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "mac-shop",
         "dir": "hydo/onboard/examples/shop",
@@ -505,30 +505,30 @@
           "variant=buggy"
         ]
       },
-      "sha256": "a34053cdaf6c342337c44462e871c658dc6ea494d8fd6e1676dc48a17989e849",
+      "sha256": "061aac73d74f51b76d2cb33b21236df1923b3518ee644fc8c257ee6859f0c3b4",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "2e96551744ed6e80",
+          "fp": "04b8bb52c63d4898",
           "ctl": "d824aa81d495d8b8"
         },
         {
           "schedule": "disk=none dseed=efb4cfbc49052179 | run H=payments.charge@0-1:drop",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o0 took effect 3 times (records 1,2,3)",
-          "fp": "2b300493ebfe0de8",
+          "fp": "36141576922535cc",
           "ctl": "3652505ae100d189"
         },
         {
           "schedule": "disk=cut dseed=1 | run H=payments.charge@0-1:drop C=6",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o0 took effect 3 times (records 1,2,3)",
-          "fp": "c0fc83c70d3f6f9b",
+          "fp": "ee046bb6efcbd7f6",
           "ctl": "98b58ea03c40daa0"
         },
         {
           "schedule": "disk=none | run H=payments.charge@6-9:reset,p=50",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o7 took effect 2 times (records 23,26)",
-          "fp": "86ee578fea20ca97",
+          "fp": "d009607933649d2d",
           "ctl": "fdc0af0fa7874daa"
         }
       ]
@@ -536,7 +536,7 @@
     {
       "id": "hvm/shop-fixed",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "mac-shop",
         "dir": "hydo/onboard/examples/shop",
@@ -546,24 +546,24 @@
           "variant=fixed"
         ]
       },
-      "sha256": "cef49744de695cad63744f74b4c7dc450435f83c91f81c76763950d6c88fa37b",
+      "sha256": "e3efddc24e674c4cf2e2c224d8ac79102433eef117b5f36107077211c203e8d3",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "483507f4b2ca9bf4",
+          "fp": "47f83ff5d6a2d945",
           "ctl": "33739f09c80c67e6"
         },
         {
           "schedule": "disk=none dseed=efb4cfbc49052179 | run H=payments.charge@0-1:drop",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "271a814396b8ee54",
+          "fp": "2f9f052855d49d36",
           "ctl": "59cf52e6bff77c22"
         },
         {
           "schedule": "disk=cut dseed=1 | run H=payments.charge@0-1:drop C=6",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 6 effects, every ref at most once)",
-          "fp": "942435e5c6eede44",
+          "fp": "33563e85b1cf0d01",
           "ctl": "51d7545fee934aae"
         }
       ]
@@ -571,7 +571,7 @@
     {
       "id": "hvm/grpc-buggy",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "mac-grpc",
         "dir": "hydo/grpcgen/demo",
@@ -581,12 +581,12 @@
           "mode=buggy"
         ]
       },
-      "sha256": "0f1807f9b32150c14f1fa4237da637715c8020078e015ffd77a5fc22fca29485",
+      "sha256": "a2a37d2ac6dce0c14d5caffc2a17c49a2c57a318d63f104dfa7b9fb568093f37",
       "runs": [
         {
           "schedule": "disk=none dseed=d7071eb1f9d436b9 | run P=redis@16+11 W=5764a73c,p1,q2,r200,n3,x0.2.6.13.26-27.34.46-47,o0.2-3",
           "verdict": "VIOLATION [orders.consistent] VIOLATION request_id r1 created 5 orders: o1 o2 o3 o4 o11",
-          "fp": "bcb470a88f14d238",
+          "fp": "4ad3019d3a7085e9",
           "ctl": "7a6444c4d32ab279"
         }
       ]
@@ -594,7 +594,7 @@
     {
       "id": "hvm/grpc-fixed",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "mac-grpc",
         "dir": "hydo/grpcgen/demo",
@@ -604,12 +604,12 @@
           "mode=fixed"
         ]
       },
-      "sha256": "a9d0679b6bc3eb365ff1892c720aaddf6bd63784f4e7eae520714e65d6a1510c",
+      "sha256": "a2354cfd25aaf76df282f840d15bb40fa043a40ae756fea0a616c5ef81a7826e",
       "runs": [
         {
           "schedule": "disk=none dseed=d7071eb1f9d436b9 | run P=redis@16+11 W=5764a73c,p1,q2,r200,n3,x0.2.6.13.26-27.34.46-47,o0.2-3",
           "verdict": "OK invariants=2 held (compose.commands: started=2 ok=1 failed=1 timeout=0 violation=0 killed=0 skipped=0)",
-          "fp": "b970213bb9b3ddcf",
+          "fp": "a86d6db9c9262cc6",
           "ctl": "18a5bcc72d71091f"
         }
       ]
@@ -865,32 +865,32 @@
     {
       "id": "hvx/redis-proxy",
       "platform": "hvx",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "redis",
         "dir": "hydo/onboard/examples/redis",
         "manifest": "hydo-proxy.yaml",
         "args": []
       },
-      "sha256": "4a6d0b482a64f5e7e691fc4b1c4d6a7a4da5242ffd2e894756f9aa9b66d6f114",
+      "sha256": "6d4ab41e4f9bd9e6c20a0bc57f0240e081e919b1f20a6938e47ac857e347e4e7",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)",
-          "fp": "59c5cedbc420de57",
-          "ctl": "2be071fe316a726f"
+          "fp": "b1f395d4511c96ee",
+          "ctl": "b95aed2ef16341db"
         },
         {
           "schedule": "disk=none | run H=redisp@2-5:drop",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=17 all present)",
-          "fp": "1662118ece55a5b6",
-          "ctl": "f5ff8f58ff5a5d4c"
+          "fp": "9178515bd2872965",
+          "ctl": "cd7c9bea99bd32a0"
         },
         {
           "schedule": "disk=none | run H=redisp@1-3:reset K=redis@4+2",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=16 all present)",
-          "fp": "22ae5bf90f4fd963",
-          "ctl": "1fd49a60fa331e9e"
+          "fp": "a0e2afe87b473296",
+          "ctl": "9026c406b52598f8"
         }
       ]
     },
@@ -1027,57 +1027,57 @@
     {
       "id": "hvx/redis-bridge",
       "platform": "hvx",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "redis",
         "dir": "hydo/onboard/examples/redis-bridge",
         "manifest": "hydo.yaml",
         "args": []
       },
-      "sha256": "b9f5025b460ad74be1f23331a6568741dfdfb50f1e4073e2e350944b365f00a1",
+      "sha256": "3958300f0e67dfafa76d3c26e288f6bd408e23c99756a2b1ae5790fdf29f00e1",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "0344b7b96ae1572c",
-          "ctl": "7a78a730c9902441"
+          "fp": "010ef80c3f51aba6",
+          "ctl": "65aec272e46e613f"
         },
         {
           "schedule": "disk=none | run N=primary-replica@5-10:loss,100%",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "7d9a496057aef4a5",
-          "ctl": "fec4b9750103600f"
+          "fp": "2bcdc14609eace10",
+          "ctl": "a8fb5ca1abcbdd9c"
         },
         {
           "schedule": "disk=none | run K=replica@5+3",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "df05f279f964ca22",
-          "ctl": "11a8243a8a172191"
+          "fp": "56d17455b164e01a",
+          "ctl": "10e75f05dffc1880"
         },
         {
           "schedule": "disk=cut dseed=1 | run C=8",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=8 all on the primary)",
-          "fp": "4f3d29b257249dc7",
-          "ctl": "0be6d1c960f9d177"
+          "fp": "817673c6673c6a29",
+          "ctl": "98e749c4eae712b5"
         },
         {
           "schedule": "disk=none | run F=replica<primary@5#3:2000",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "9b3822140c6ba800",
-          "ctl": "6adb315612636a6f"
+          "fp": "a290cfe802c42834",
+          "ctl": "441fb7e5b1ae8ef8"
         },
         {
           "schedule": "disk=none | run H=redisp@3-6:drop",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=13 all on the primary)",
-          "fp": "0d6e578dd895a343",
-          "ctl": "ac385f1e3ef81777"
+          "fp": "164e7eed55fde401",
+          "ctl": "df6a4f7a8fd3ab3f"
         }
       ]
     },
     {
       "id": "hvx/rust-kv",
       "platform": "hvx",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "rust-kv",
         "dir": "hydo/onboard/examples/rust-kv",
@@ -1085,30 +1085,30 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "8f173808e4ea935dfd7267c44cc856d894d0a53482c9027c3a76cb0ccebea752",
+      "sha256": "ef00ad9ff8fbfcd84d95a22afb77b9efb32334bcad32ac08c5f168c1af344d6c",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=20 all present)",
-          "fp": "ce233bad9467f64d",
+          "fp": "7aee6e8521a71c81",
           "ctl": "05d4b352af458739"
         },
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=12 all present)",
-          "fp": "bca3076cda0c1a96",
+          "fp": "43564a380fe6dc68",
           "ctl": "755e63d59f4649a5"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "VIOLATION [rkv.oracle] rkv check: acked=12 lost=12",
-          "fp": "d81ec667ec720808",
+          "fp": "5fb826aa044a4bd1",
           "ctl": "386d2dc8877be2a9"
         },
         {
           "schedule": "disk=none | run K=rkv@8+2 B=1234",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=18 all present)",
-          "fp": "02401ce6b33a63da",
+          "fp": "d65969a24f534f59",
           "ctl": "4487c898b3c61740"
         }
       ]
@@ -1321,7 +1321,7 @@
     {
       "id": "hvx/shop-buggy",
       "platform": "hvx",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "note": "the image carries the folder of its program (--set bin=, in /etc/hydo/params): these values were recorded with the inputs folder ~/hydo-m164-work/w/in on the bare-metal machine (0.2.0's re-baseline); another inputs folder gives other bytes and fingerprints",
       "build": {
         "stage": "shop",
@@ -1335,38 +1335,38 @@
         ],
         "owners": "keep"
       },
-      "sha256": "0f22408b672324548b188ba6b31f54430a630b4c5942d3745fdbb19b59edfa40",
+      "sha256": "7944c5cd13e3336136368436aa765a67d17a08ae10b5116b4286f7e273de2395",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "f3d698e046b3e4f6",
-          "ctl": "6ad463c272e66acf"
+          "fp": "53284da83bded2a4",
+          "ctl": "a48ad73bc757514d"
         },
         {
           "schedule": "disk=none dseed=efb4cfbc49052179 | run H=payments.charge@0-1:drop",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o0 took effect 3 times (records 1,2,3)",
-          "fp": "75e9b1df9edbe2fa",
-          "ctl": "e9c071f934976e61"
+          "fp": "a37dea7b1bae66b1",
+          "ctl": "7d6be4d8cbcf4c5f"
         },
         {
           "schedule": "disk=none dseed=fbb60485ae17b0ba | run H=payments.charge@6-9:reset,p=50",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o7 took effect 2 times (records 22,26)",
-          "fp": "78c3807e8bb7f969",
-          "ctl": "6ff8bca2331aef86"
+          "fp": "0b7c90b0864a8a1b",
+          "ctl": "ca439c85a5b099ab"
         },
         {
           "schedule": "disk=cut dseed=1 | run H=payments.charge@0-1:drop C=6",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o0 took effect 3 times (records 1,2,3)",
-          "fp": "c1fcae43051326a9",
-          "ctl": "03cdc55a4423566f"
+          "fp": "353fbeb12216a861",
+          "ctl": "2bce2f5d24c09135"
         }
       ]
     },
     {
       "id": "hvx/shop-fixed",
       "platform": "hvx",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "note": "the image carries the folder of its program (--set bin=, in /etc/hydo/params): these values were recorded with the inputs folder ~/hydo-m164-work/w/in on the bare-metal machine (0.2.0's re-baseline); another inputs folder gives other bytes and fingerprints",
       "build": {
         "stage": "shop",
@@ -1380,31 +1380,31 @@
         ],
         "owners": "keep"
       },
-      "sha256": "75657000f8d6806f10d5ef234d0dcd99a614aee7879494338b1d11c389fd99a9",
+      "sha256": "d6e6f8796f630889bb0e0076a381898700f50205ff9e050621b6bd09de4a5977",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "aad4f4a64e48baaa",
-          "ctl": "63a4c99825e6cab4"
+          "fp": "00850efc71f9b157",
+          "ctl": "e6089044dd0a314d"
         },
         {
           "schedule": "disk=none dseed=efb4cfbc49052179 | run H=payments.charge@0-1:drop",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "94f65de2340ba5a6",
-          "ctl": "f65e0afe387f13ad"
+          "fp": "2038b1bb314b52a5",
+          "ctl": "cb4359bfca079e61"
         },
         {
           "schedule": "disk=none dseed=fbb60485ae17b0ba | run H=payments.charge@6-9:reset,p=50",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "081122be06026c50",
-          "ctl": "4bfee96b7cb7cb04"
+          "fp": "7eba4197cf46df5c",
+          "ctl": "04bda943ff4a9ec2"
         },
         {
           "schedule": "disk=cut dseed=1 | run H=payments.charge@0-1:drop C=6",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 6 effects, every ref at most once)",
-          "fp": "d098422efa7e1fa1",
-          "ctl": "a6a75b4b57199fb1"
+          "fp": "179dfbc7c03b4fd7",
+          "ctl": "39241c9a0d978344"
         }
       ]
     },
@@ -2023,7 +2023,7 @@
     {
       "id": "hvx/stack-grpc-cur",
       "platform": "hvx",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "stack-grpc-cur",
         "dir": "hydo/onboard/examples/stack-grpc",
@@ -2031,19 +2031,19 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "e823f8f8b87219a94345d7e9cbbd894fc17574bda85b3cc309560998ec0620e3",
+      "sha256": "4e7149b29b92f82e3147295495cc6c32a3a243b58926a9821323e6a23392e242",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "7c852febeebdf2a8",
-          "ctl": "956c701f79104906"
+          "fp": "344a84e508d63fc1",
+          "ctl": "daa2ec26bd684a3b"
         },
         {
           "schedule": "disk=none dseed=1 | run H=orders.place@10-13:drop",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "b16aeab0ec3f5f88",
-          "ctl": "fbeb4e1b2dbb04c8"
+          "fp": "85af4ba67d16c765",
+          "ctl": "6e38915f495f87a1"
         }
       ],
       "big": true
@@ -2051,7 +2051,7 @@
     {
       "id": "hvx/stack-grpc-old",
       "platform": "hvx",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "stack-grpc-old",
         "dir": "hydo/onboard/examples/stack-grpc",
@@ -2059,19 +2059,19 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "ca61b11f4d713710ed4fb1cbe66e79ce7af9ecefb11a2a905fd378774c050519",
+      "sha256": "74a471e2179b241a8a5f5e4dfbc415756d2243538e8a1cf2c0a3c6a16e869d45",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "c89db3e129c6249a",
-          "ctl": "aa04a03182802281"
+          "fp": "ba39761eda8d99df",
+          "ctl": "a4fa1725a0ef2d54"
         },
         {
           "schedule": "disk=none dseed=1 | run H=orders.place@10-13:drop",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "581fc803f67bf741",
-          "ctl": "9d25e4d0431ca079"
+          "fp": "4bd98d6d58282ee7",
+          "ctl": "a6680927c5916230"
         }
       ],
       "big": true
@@ -2079,7 +2079,7 @@
     {
       "id": "hvx/stack-grpc-planted",
       "platform": "hvx",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "stack-grpc-planted",
         "dir": "hydo/onboard/examples/stack-grpc",
@@ -2087,19 +2087,19 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "86902839b43f2c744fd2edb3e72f166a11df327b94b0e2cabd9f61450c6cfdfe",
+      "sha256": "21a7d7b59154c8162085cdab7e3caced1db4c7ec31052750c5ee40320b5f7f65",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "1ffa35993e26183a",
-          "ctl": "95db00e8b6341a9a"
+          "fp": "27d63731cacca438",
+          "ctl": "daa2ec26bd684a3b"
         },
         {
           "schedule": "disk=none dseed=1 | run H=orders.place@10-13:drop",
           "verdict": "VIOLATION [stack.exactly_once] kafka order=10 present 2 times (must be exactly once)",
-          "fp": "66ed706401057d41",
-          "ctl": "463a3fd685e13809"
+          "fp": "5786a5edc3b1371d",
+          "ctl": "b01f2cd111580b62"
         }
       ],
       "big": true
@@ -2107,7 +2107,7 @@
     {
       "id": "hvx/stackgen",
       "platform": "hvx",
-      "recorded": "hydo-bench rebaseline --write, 2026-11-30",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-01",
       "build": {
         "stage": "stackgen",
         "dir": "hydo/onboard/examples/stackgen",
@@ -2115,25 +2115,25 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "8251c258078d98ad641ecc3ca17a52df2bbcf21b1975e3f7e410aae6dbd97a63",
+      "sha256": "35f8120331f60d7b920f9be7ce3f5ab16378b0b30818cb9566967c454007a147",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=3 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "667fae78be42ca47",
-          "ctl": "9e81135d17344fd8"
+          "fp": "ae2d025a516d2525",
+          "ctl": "b0ad5968ca350671"
         },
         {
           "schedule": "disk=none | run K=front@10+2",
           "verdict": "OK invariants=3 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "af5cc542f7867437",
-          "ctl": "3b2601c75a4f9d53"
+          "fp": "afb4933b83c7abfb",
+          "ctl": "775c71478351f835"
         },
         {
           "schedule": "disk=cut | run C=15",
           "verdict": "OK invariants=3 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "546fab9eb29e3328",
-          "ctl": "21756c31dbe385a6"
+          "fp": "c93527b482f139fe",
+          "ctl": "eabedc5d4bb1fded"
         }
       ],
       "big": true

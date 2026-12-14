@@ -7,7 +7,7 @@ hydo runs a guest on one of three engines. Check this table before using a featu
 - A run refuses a schedule token its engine cannot apply (`UNSUPPORTED on kvm: host token cf=20
   needs hvx`), and a token that names a service, link, fake, or knob the image does not have.
 
-State of hydo 0.10.0 (2026-11-30).
+State of hydo 0.11.0 (2026-12-01).
 
 - **hvx** (the Linux release, `hydo-linux-<version>`): x86_64 guests on an Intel VT-x machine,
   through hydo's kernel module (`hydo module install`). The reference engine: every feature.
@@ -82,8 +82,8 @@ is Rust programs only and needs no Python.
 | pauses of threads of the workload (`P=workload/<thread>@<at>~<off>:<dur>`, `--pause-thread`) | yes | yes for an image built at fingerprint epoch 3 or later (the guest kernel `bzImage-kvm-cg`, from epoch 7 `bzImage-kvm-io`); an older image is refused before any VM | yes for an image built at fingerprint epoch 3 or later (`Image-explore-cg`, from epoch 7 `Image-explore-io`); an older image is refused before any VM |
 | code coverage (Intel Processor Trace) | yes | no | no |
 | error paths and the live map of the code (`error_paths: true`, `all_functions: true`, `--live`, `--showcase`) | no (a run says that nothing was watched) | no (a run says so) | yes |
-| every guest thread's stack at a stop (`hydo inspect stacks`) | yes | yes (with the kernel's `.btf` file, `hydo guide inspect`) | no (refused) |
-| each service's resources at its exit and at the verdict (`resources` in `result.json`) | yes (with the kernel's `System.map`) | yes in the code (with the kernel's `.btf` file), not run yet | no |
+| every guest thread's stack at a stop (`hydo inspect stacks`) | yes | yes (with the kernel's `.btf` file, `hydo guide inspect`) | yes (with the kernel's `System.map` and `.btf` files, `hydo guide inspect`) |
+| each service's resources at its exit and at the verdict (`resources` in `result.json`) | yes (with the kernel's `System.map`) | yes in the code (with the kernel's `.btf` file), not run yet | yes (with the kernel's `System.map` and `.btf` files) |
 | a counter loop with no VM exits (`while (flag) n++`) | interrupted by the PMU clock | resolved in the rewind mode (`spin=rewind`, automatic) | resolved in the rewind mode (automatic) |
 
 Where a feature is missing, say so in the report and offer the closest substitute:

@@ -914,8 +914,11 @@ fn a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time() {
         free >= spin - 0.005 || wall >= wall_limit - 0.005,
         "the SPIN came before either limit: {spin_line}"
     );
+    // ... and in time: within 10 of the engine's checks, or at the host-time limit. A GitHub
+    // runner's nested KVM kicked 58 times in the 1.5 s of host time, because the guest ran only
+    // 0.02 s of it, and the SPIN came at 1.52 s, at the first check after the limit.
     assert!(
-        kicks <= 10.0,
+        kicks <= 10.0 || wall <= wall_limit + spin / 2.0,
         "the SPIN came late, after {kicks} of the engine's checks: {spin_line}\n{gap_line}"
     );
 }

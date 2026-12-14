@@ -36,7 +36,7 @@ directory, each with `model.json`, the model it reads into; `INDEX` lists them).
 - **A version in every document.** `format: 1`. A document without `format:` is read as format
   1 (every file written before it existed). A hydo that sees a newer format refuses the file
   before it reads any other key, and names the format it needs: `format: this file is written in
-  project format 2, and this hydo (0.10.0) reads project format 1 only; install a newer hydo, one
+  project format 2, and this hydo (0.11.0) reads project format 1 only; install a newer hydo, one
   that reads format 2`. `hydo_version:` is a different, optional pin: the hydo release the
   project was made for (what runs in the guest), checked against `hydo/VERSION`. A plan that
   says `"0.3"` builds on hydo 0.3 and on every newer release of the same major, such as 0.4 or
@@ -1795,7 +1795,9 @@ readiness check in the order of `services:`. A check that fails ends the run wit
 ERROR <service> restart failed`, as before. It acts at the end of a `K=` whose services are all
 members of the group, and in the heal's restart pass after the faults, for the members that are
 down then (kills of `X=` and of reactions among them). The restarts of `G=` and `L=` stay one by
-one. Without the key nothing changes, so a run without it keeps its fingerprint.
+one. Without the key the members restart one by one; a member that does not come back alone
+while other members of its group are down is stopped, and the members that are down start
+again together (section "Starting services together").
 
 `links:` says which links between the members the explorer cuts with `network: bridge`. With
 `depends_on`, the default, it draws a link fault only between two services where one names the

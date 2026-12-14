@@ -6,9 +6,10 @@ an image with a debug command has other timing, and the failure can disappear. h
 recorded run exactly, so it can bring the run back to any of its stops and look there; the
 recorded run is never changed.
 
-Every `hydo inspect` call prints one JSON document; `--text` prints a view for people. A call that
-fails prints `"type": "inspect-error"` with `message` and `try` (commands that would work) and exits
-with status 2.
+Every `hydo inspect` call prints one JSON document. `--text` prints a view for people of a
+diagnosis, the stacks, the values, a file and a command's output, and the same JSON indented for
+the other calls. A call that fails prints `"type": "inspect-error"` with `message` and `try`
+(commands that would work) and exits with status 2.
 
 ## 1. Read the diagnosis first (free)
 
@@ -52,7 +53,7 @@ service with far more threads than the others of its program. The reading needs 
 kernel's `System.map` beside the kernel, as section 5 says. `HYDO_RESOURCES=0` turns it off.
 
 A session of `hydo inspect start` keeps the guest's memory (`guest.ram_mib`) until
-`hydo inspect stop <id>`, or until it is idle for 15 minutes. `hydo inspect list` shows the
+`hydo inspect stop <id>`, or until it is idle for 5 minutes. `hydo inspect list` shows the
 sessions. When `hydo run` refuses for lack of memory, it names the sessions that are running.
 
 ```sh
@@ -294,7 +295,7 @@ that stays the same for longest. `why.txt` in the output folder has the report, 
    not have there. A run with `// hydo: record` lines also gets the first values that differ.
 
 Each run that has no logs kept is replayed once to its end, and each run once more to the stop of
-part 2. The recorded runs do not change. The stacks need hvx or KVM, as in section 5.
+part 2. The recorded runs do not change. The stacks need the kernel's files of section 5.
 
 ## A worked example
 

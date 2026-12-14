@@ -26,6 +26,8 @@ Words this page uses:
 - Verdict: the run's outcome: `OK`, `VIOLATION` (an invariant, a property that must always hold,
   failed), or `ERROR` (the run could not finish its workload). A run can also end at a busy-wait
   loop (`SPIN`); the section "A program that busy-waits" says what hydo does then.
+- Recovery: after a power cut, hydo boots the guest again on what the disk kept and runs the
+  invariants there.
 - VM exit: a moment when the guest stops and the engine (`hydo-hvm`) handles something for it.
   hydo's guest time on a Mac counts VM exits. A tick period is the time between two timer
   interrupts of the guest.
@@ -46,25 +48,26 @@ Homebrew, `~/.hydo` in the rest of this guide is that `libexec` directory:
 `brew uninstall hydo` removes it again.
 
 With `cargo install hydo` (the README), `hydo setup` puts the release into
-`~/.hydo/versions/0.10.0`, and `~/.hydo` in the rest of this guide is that folder:
-`cp -R ~/.hydo/versions/0.10.0/examples/redis ~/hydo-redis` copies the first example.
+`~/.hydo/versions/0.11.0`, and `~/.hydo` in the rest of this guide is that folder:
+`cp -R ~/.hydo/versions/0.11.0/examples/redis ~/hydo-redis` copies the first example.
 
 Without Homebrew, download the release and its checksums, check the tarball, unpack it, and run
 its installer. The installer copies hydo into `~/.hydo` and runs `hydo setup` there, then
 `hydo doctor`.
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.10.0/hydo-mac-0.10.0.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.10.0/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.11.0/hydo-mac-0.11.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.11.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
-tar xzf hydo-mac-0.10.0.tar.gz
-./hydo-mac-0.10.0/install.sh
+tar xzf hydo-mac-0.11.0.tar.gz
+./hydo-mac-0.11.0/install.sh
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
 With `--prefix DIR`, the installer copies hydo into `DIR`: read `DIR` wherever this guide says
-`~/.hydo`. `rm -rf ~/.hydo` removes hydo again (and the PATH line in your shell startup file, if
-`--add-to-path` wrote one), and `rm -rf hydo-out .hydo` removes a project's outputs.
+`~/.hydo`. `rm -rf ~/.hydo` removes hydo again. If `--add-to-path` wrote a PATH line into your
+shell startup file (`~/.zshrc` or `~/.bash_profile`), delete that line by hand. `rm -rf hydo-out
+.hydo` removes a project's outputs.
 
 `hydo setup` does four things:
 
@@ -137,7 +140,9 @@ and `HYDO-ORACLE:` marks the verdict of the invariants. `fp=` is the fingerprint
 fields are hydo's own counters and hashes. The first ends `verdict=HYDO-ORACLE: OK invariants=1
 held (redis.acked_writes_survive: acked=20 all present)` (fingerprint `690ba17b113132a5`). The second prints a violation: an acknowledged key is gone after the power
 cut (`key k:0 lost`, fingerprint `620ef75eee122006`; the check stops at the first lost key).
-That is Redis's documented `everysec` window, and the run reproduces it every time. Run either command again and the fingerprint
+That is the window of `appendfsync everysec` that Redis documents
+(https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/), and the run
+reproduces it every time. Run either command again and the fingerprint
 (`fp=`) is the same. With the default `appendfsync always`, the same cut loses nothing:
 `hydo run "disk=cut | run C=12"` ends `OK` with `acked=12 all present` (fingerprint
 `7ba8e0d68df64e1d`).
@@ -199,7 +204,7 @@ can compute. hydo switches to it on its own. The second pauses the example's web
 `front`, for two requests (`P=front@10+2`: a pause before step 10 that lasts two steps). The
 client's retry stores entry 10 twice, and the invariant catches it
 (`entry 10 stored 2 times`). This example's server is deliberately not idempotent. Each command
-gives the same fingerprint every time. A busy-wait run takes several times as long as a run
+gives the same fingerprint every time: `eb1097f702974e96` and `7d8a8c884920df19`. A busy-wait run takes several times as long as a run
 without counter loops: about eight seconds instead of two on an idle M2 Pro. A failing run takes
 longer again, because `hydo run` replays it once more for its diagnosis.
 
@@ -323,7 +328,8 @@ the skill for the AI coding tools it finds and prints the next steps in order, f
 and a hydo section to `AGENTS.md`, which it creates when it is missing. The folder uses the test
 composer: each client operation is one command in `hydo/workload/`, and each check is one
 program in `hydo/checks/` (`hydo guide composer`). The Redis example is older: its `hydo.yaml`
-holds a numbered-steps workload and its invariants (`hydo guide numbered-steps`).
+holds a numbered-steps workload, one shell loop whose iterations are the steps, and its
+invariants (`hydo guide numbered-steps`).
 `hydo guide workflow` says what goes into each file of the folder, if you write it yourself.
 
 `hydo skill install --agent claude|codex|cursor|copilot|gemini|all` also copies the skill into the
@@ -385,7 +391,7 @@ third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-mac-0.10.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-mac-0.11.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and
