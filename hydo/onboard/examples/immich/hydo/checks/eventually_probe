@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=120 after=heal poll=10
+# hydo-msg: every re-upload of the probe (build parameter probe) that Immich acknowledged is an asset of the library
+exec /bin/imc check probe

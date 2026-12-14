@@ -30931,3 +30931,61 @@ tests of `hydo-control` (181), `hydo-build` (62), `hydo` (357), `hydo-config`, `
 --test it` and `hydo-agents --test it` passed. The CLI golden took the new length of `hydo guide
 manifest` (`HYDO_BLESS=1`), and the skill's hash in `agents.jsonl` moved with it. No new test
 program, so `ci/test-tiers.txt` is unchanged.
+
+## Milestone 423 (tentative number): Immich and Paperless-ngx, a re-upload after a permanent delete that is gone, and documents lost by a stopped worker and by a power cut
+
+Status: done on 2026-12-01, on hvx on the bare-metal machine, with hydo built from this branch
+(0.10.0 and the milestones after it). Three candidates, not posted; nothing recorded moved.
+
+Bug campaign F onboarded two self-hosted applications that hydo had not onboarded: Immich 3.4.2
+became the example `hydo/onboard/examples/immich` and Paperless-ngx 3.5.1 the example
+`hydo/onboard/examples/paperless` (each with RESULTS.md). Both repositories are active and not
+archived.
+
+**Immich.** The server, its PostgreSQL 14 image with VectorChord and Valkey 9 from the release's
+Compose file, in one guest of 4,096 MiB, without the machine-learning service. The client `imc`
+(Go) uploads PNG photos with their sha1, sends an uncertain upload again with the same bytes,
+moves photos to the trash and back, deletes them for good, uploads a deleted photo again, and
+changes an album. A messages check with `acked_outcome` finds every photo by its bytes and reads
+its original back. The build parameter `probe` measures a re-upload after a permanent delete on
+the quiet system, and `eventually_probe` judges it.
+
+- Finding 1, new: a photo uploaded again within 10 s of a permanent delete is answered 200
+  "duplicate" with the deleted asset's id, and the deletion job then removes it. The duplicate
+  check `getUploadAssetIdByChecksum` ignores the asset's status
+  (`server/src/repositories/asset.repository.ts:682-693`). With the probe, `disk=none | run`
+  fails `eventually_probe`, `fp=b93b205c3a5a626a` twice; a re-upload 30 s after the delete is
+  stored.
+- Held: every acknowledged upload read back with its bytes after power cuts
+  (`disk=cut | run C=10`, `fp=501030be3d075dfb` twice), because the upload stream syncs the file
+  (`flush: true`), and no two assets held one photo's bytes. Two rounds of exploration, seeds 1
+  to 50 on the build `reupload=no`, found no failure.
+
+**Paperless-ngx.** The image's web server, Celery worker and Celery beat as three services of one
+image, because its s6 supervisor must be process 1, with PostgreSQL 18.7 and Valkey 9 from the
+PostgreSQL Compose file, in one guest of 3,072 MiB. The client `plc` (Go) uploads text files
+(no OCR), changes tags, adds notes, and moves documents to the trash and back. A messages check
+with `acked_outcome` waits for the consumptions and reads every original back.
+
+- Finding 1, new: a document that `post_document` accepted is lost when the worker stops during
+  its consumption, because Celery acknowledges the task when it starts it
+  (`src/paperless/settings/__init__.py:705-740` sets no `task_acks_late`).
+  `disk=none | run K=worker@11+1` gave `fp=0e0ca4257b8ad728` twice on the final client
+  (`51583dcf18d5f29b` twice on an earlier one); the same kill of the web server passed. A task
+  that the worker had received but not started comes back only after Kombu's visibility timeout
+  of 3,600 s: three kills followed by a clock step of 3,700 s lost nothing. The permanent loss
+  of the running task rests on the earlier client's runs and on Celery's early acknowledgement. A kill of Valkey loses a queued task the same way (exploration seed 3).
+- Finding 2, new: a consumed document's original downloads as an empty file after a power cut
+  within about 30 s, because the consumer writes it without an fsync and commits the row
+  (`src/documents/consumer.py:1013-1018`). `disk=cut | run C=10` gave `fp=5ce2fe261e7d87eb`
+  twice on the final client; with the cut at step 40 every document consumed more than 32 s before the cut held.
+- The exploration of seeds 1 to 8 failed 5 schedules, each reproduced: 4 with finding 2 and 1
+  with finding 1.
+
+**What hydo lacked** is in each RESULTS.md: an image whose supervisor must be process 1, a
+top-level `env:` that does not reach image services, Docker's `/dev/shm`, a graceful stop that
+signals every process of a service, no warning for an entrypoint that writes to the read-only
+root or for a database storage smaller than its WAL, and no kept output of the setup and the
+final commands.
+
+**What is left.** Open item 225.

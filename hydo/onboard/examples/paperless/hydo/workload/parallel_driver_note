@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a note added to a document
+exec /bin/plc op note

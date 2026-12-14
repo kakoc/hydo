@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a photo of the album out of it
+exec /bin/imc op remove

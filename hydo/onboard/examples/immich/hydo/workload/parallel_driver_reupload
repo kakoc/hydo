@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=140
+# the bytes of a photo deleted for good, uploaded again
+exec /bin/imc op reupload

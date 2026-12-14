@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a document into the trash
+exec /bin/plc op trash

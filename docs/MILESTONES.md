@@ -1568,3 +1568,9 @@ build machine, before 2026-10-13.
   ScyllaDB's PCLMULQDQ. A service's own file system has an empty root without `lost+found`, so
   Redis 8 writes to it without a `setup:`. The workflow guide says how to replay a finding of an
   older client. Nothing recorded moved
+- M423 (tentative number): campaign F, the Immich and Paperless-ngx examples. Three candidates,
+  not posted. On Immich a photo uploaded again within seconds of a permanent delete is answered
+  "duplicate" with the deleted asset. The deletion job then removes it, without faults. On
+  Paperless-ngx a document that the API accepted is lost when the worker stops during its
+  consumption. The originals of the last 30 s before a power cut download as empty files.
+  Immich held every acknowledged upload across power cuts. Nothing recorded moved

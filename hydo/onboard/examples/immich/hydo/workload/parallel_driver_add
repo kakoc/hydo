@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a photo of the library into the album
+exec /bin/imc op add

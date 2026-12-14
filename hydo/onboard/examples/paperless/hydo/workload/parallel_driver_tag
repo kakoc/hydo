@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a document's tags set to another of the four sets of two tags
+exec /bin/plc op tag

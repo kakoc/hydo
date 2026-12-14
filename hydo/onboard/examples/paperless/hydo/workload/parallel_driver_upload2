@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=150
+# a second command of uploads, so that a third of the writes are uploads
+exec /bin/plc op upload

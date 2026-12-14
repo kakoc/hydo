@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a photo of the library into the trash
+exec /bin/imc op trash

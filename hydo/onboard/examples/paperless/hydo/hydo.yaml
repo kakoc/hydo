@@ -1,0 +1,220 @@
+# Paperless-ngx 3.5.1 (the newest release, 2026-11-18), the document archive, with PostgreSQL 18
+# and Valkey 9 as its docker/compose/docker-compose.postgres.yml runs them. RESULTS.md has the
+# promises under test and what was found.
+#
+#   sh ../build.sh            # bin/plc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Written by hand from the Compose file, with these changes:
+# - the image's s6 supervisor (/init) wants to be process 1, which no service of a hydo guest is.
+#   Its long-running processes become services of their own from the same image, with the
+#   commands of its s6 scripts (docker/rootfs/etc/s6-overlay/s6-rc.d): webserver (granian, after
+#   the init scripts' migrations and superuser), worker (the Celery worker that consumes the
+#   uploads) and scheduler (Celery beat). The folder consumer (svc-consumer) is left out: the
+#   client uploads through the API. As in the one container, the services share the volumes
+#   data and media and the scratch directory /tmp/paperless, where an upload waits for its
+#   consumption: here they are directories of the data disk.
+# - the test client plc is in the image (../build.sh).
+format: 1
+name: paperless
+description: "Paperless-ngx 3.5.1 with PostgreSQL 18 and Valkey 9: every document that Paperless accepted through the API becomes one document whose original reads back with its bytes, every acknowledged tag change, note, trash and restore ends as acknowledged, and Paperless consumes a new document after the heal, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.10"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1796119200   # 2026-12-01 10:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+
+data:
+  size_mib: 160   # the data disk: Paperless's data, media and scratch directories and the client's files
+  dirs: [vol/db, vol/broker, pl/data, pl/media, pl/consume, pl/scratch, plc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/plc-{{arch}}", dst: /bin/plc, mode: "0755"}
+
+root:
+  size_mib: 3456       # about 1.08 times the content: the default 1.3 times would pass the 4096 MiB that hvx maps
+  share_images: true   # webserver, worker and scheduler run one image
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 db
+      10.89.0.12 broker
+      10.89.0.13 webserver
+      10.89.0.14 worker
+      10.89.0.15 scheduler
+    /etc/paperless-webserver.sh: |   # the s6 scripts init-folders, init-migrations, init-superuser, init-search-index, svc-webserver
+      mkdir -p /usr/src/paperless/data/index /usr/src/paperless/media/documents/originals \
+        /usr/src/paperless/media/documents/thumbnails /tmp/paperless || exit 1
+      python3 manage.py migrate --skip-checks --no-input || exit 1
+      python3 manage.py manage_superuser || exit 1
+      python3 manage.py document_index reindex --if-needed --no-progress-bar || exit 1
+      exec granian --interface asginl --ws --loop uvloop paperless.asgi:application
+
+services:
+  # image postgres:18 (18.7) = docker.io/library/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+  #   linux/amd64: sha256:32f5fdbf4d27ebe0d4552313126a593400f40b21bff207e43617b2305838bce3
+  - name: db
+    image: {x86_64: images/postgres-18.7-amd64.docker.tar}
+    image_ref: "postgres:18.7"
+    env:
+      POSTGRES_DB: "paperless"
+      POSTGRES_USER: "paperless"
+      POSTGRES_PASSWORD: "paperless"
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -h localhost -U paperless -d paperless'"
+    ready_timeout: 120
+    storage: {dir: vol/db, size_mib: 256}   # /var/lib/postgresql: the volume pgdata
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/db, dst: /var/lib/postgresql, copy_up: true}
+  # image valkey/valkey:9-alpine = docker.io/valkey/valkey@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+  #   linux/amd64: sha256:ca8d8948b0cba1138480c813db24b6bdcad15d6e72a506c09905028d200a1ad0
+  - name: broker
+    image: {x86_64: images/valkey-9-alpine-amd64.docker.tar}
+    image_ref: "valkey/valkey:9-alpine"
+    cmd: [valkey-server]
+    port: 6379
+    addr: 10.89.0.12
+    setup: "chown 999:1000 /data/vol/broker"   # the image's user valkey: its entrypoint leaves a /data with lost+found to root
+    ready: "timeout 5 hydo-oci broker /bin/sh -c 'valkey-cli ping | grep -q PONG'"
+    ready_timeout: 120
+    storage: {dir: vol/broker, size_mib: 64}   # /data: the volume redisdata, Valkey's snapshots
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {src: /data/vol/broker, dst: /data}
+  # image ghcr.io/paperless-ngx/paperless-ngx:3.5.1
+  #   = ghcr.io/paperless-ngx/paperless-ngx@sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9
+  #   linux/amd64: sha256:f477d12a1ff8740d9a32bccc50814cd7740bf00d5e2694c294ae0334bb956539
+  # webserver: the s6 scripts init-folders, init-migrations and init-superuser, then svc-webserver
+  - name: webserver
+    image: {x86_64: images/paperless-ngx-3.5.1-amd64.docker.tar}
+    image_ref: "ghcr.io/paperless-ngx/paperless-ngx:3.5.1"
+    user: "1000:1000"   # the image's user paperless, as the s6 scripts run every program
+    workdir: /usr/src/paperless/src
+    env:
+      HOME: "/usr/src/paperless"
+      PAPERLESS_REDIS: "redis://broker:6379"   # the Compose file's environment and docker-compose.env
+      PAPERLESS_DBHOST: "db"
+      PAPERLESS_DBENGINE: "postgresql"
+      PAPERLESS_SECRET_KEY: "6c1f0a9e3b7d4f2a8c5e1b9d7f3a6c2e4b8d0f1a3c5e7b9d"
+      PAPERLESS_ADMIN_USER: "admin"
+      PAPERLESS_ADMIN_PASSWORD: "hydo-admin-1"
+      GRANIAN_HOST: "0.0.0.0"
+      GRANIAN_PORT: "8000"
+      GRANIAN_WORKERS: "1"
+    entrypoint: [/bin/bash, /etc/paperless-webserver.sh]
+    port: 8000
+    addr: 10.89.0.13
+    depends_on: [db, broker]
+    setup: "chown -R 1000:1000 /data/pl"
+    ready: "timeout 5 /bin/plc ready"
+    ready_timeout: 600
+    mounts:   # the same in webserver, worker and scheduler
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /etc/paperless-webserver.sh, dst: /etc/paperless-webserver.sh}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}   # Docker's /dev/shm: Celery's pool takes its locks there
+      - {src: /data/pl/data, dst: /usr/src/paperless/data}
+      - {src: /data/pl/media, dst: /usr/src/paperless/media}
+      - {src: /data/pl/consume, dst: /usr/src/paperless/consume}
+      - {src: /data/pl/scratch, dst: /tmp/paperless}
+  # worker: svc-worker, the Celery worker that consumes the uploads
+  - name: worker
+    image: {x86_64: images/paperless-ngx-3.5.1-amd64.docker.tar}
+    image_ref: "ghcr.io/paperless-ngx/paperless-ngx:3.5.1"
+    user: "1000:1000"
+    workdir: /usr/src/paperless/src
+    env:
+      HOME: "/usr/src/paperless"
+      PAPERLESS_REDIS: "redis://broker:6379"   # the Compose file's environment and docker-compose.env
+      PAPERLESS_DBHOST: "db"
+      PAPERLESS_DBENGINE: "postgresql"
+      PAPERLESS_SECRET_KEY: "6c1f0a9e3b7d4f2a8c5e1b9d7f3a6c2e4b8d0f1a3c5e7b9d"
+      PAPERLESS_ADMIN_USER: "admin"
+      PAPERLESS_ADMIN_PASSWORD: "hydo-admin-1"
+    entrypoint: [/usr/local/bin/celery, --skip-checks, --app, paperless, worker, --loglevel, INFO, --without-mingle, --without-gossip]
+    addr: 10.89.0.14
+    depends_on: [webserver]
+    ready: "timeout 40 hydo-oci worker /usr/local/bin/celery --skip-checks --app paperless inspect ping --timeout 10 >/dev/null"
+    ready_timeout: 300
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}   # Docker's /dev/shm: Celery's pool takes its locks there
+      - {src: /data/pl/data, dst: /usr/src/paperless/data}
+      - {src: /data/pl/media, dst: /usr/src/paperless/media}
+      - {src: /data/pl/consume, dst: /usr/src/paperless/consume}
+      - {src: /data/pl/scratch, dst: /tmp/paperless}
+  # scheduler: svc-scheduler, Celery beat
+  - name: scheduler
+    image: {x86_64: images/paperless-ngx-3.5.1-amd64.docker.tar}
+    image_ref: "ghcr.io/paperless-ngx/paperless-ngx:3.5.1"
+    user: "1000:1000"
+    workdir: /usr/src/paperless/src
+    env:
+      HOME: "/usr/src/paperless"
+      PAPERLESS_REDIS: "redis://broker:6379"   # the Compose file's environment and docker-compose.env
+      PAPERLESS_DBHOST: "db"
+      PAPERLESS_DBENGINE: "postgresql"
+      PAPERLESS_SECRET_KEY: "6c1f0a9e3b7d4f2a8c5e1b9d7f3a6c2e4b8d0f1a3c5e7b9d"
+      PAPERLESS_ADMIN_USER: "admin"
+      PAPERLESS_ADMIN_PASSWORD: "hydo-admin-1"
+    entrypoint: [/usr/local/bin/celery, --skip-checks, --app, paperless, beat, --loglevel, INFO]
+    addr: 10.89.0.15
+    depends_on: [webserver]
+    ready: "true"   # Celery beat answers nothing: it only sends the periodic tasks
+    ready_timeout: 60
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}   # Docker's /dev/shm: Celery's pool takes its locks there
+      - {src: /data/pl/data, dst: /usr/src/paperless/data}
+      - {src: /data/pl/media, dst: /usr/src/paperless/media}
+      - {src: /data/pl/consume, dst: /usr/src/paperless/consume}
+      - {src: /data/pl/scratch, dst: /tmp/paperless}
+
+# 40 rounds of 1 s with up to 3 commands each: about 80 writes, a third of them uploads.
+workload:
+  steps: 40
+  timeout: 1200   # also the read-back's limit (it waits up to 420 s for the consumptions)
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 60
+  drain_timeout: 150
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Paperless acknowledged is there at the end, unless a later write of the same document replaced
+  # it, and no write that Paperless refused took effect. `plc readback` waits for the
+  # consumptions, finds every document by its title (live and in the trash), reads its original
+  # back, and reads its tags and notes.
+  - id: writes
+    type: messages
+    history: w
+    msg: every write that Paperless acknowledged ends as Paperless acknowledged it
+    final: /bin/plc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Paperless refused the request
+        effect: recorded
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

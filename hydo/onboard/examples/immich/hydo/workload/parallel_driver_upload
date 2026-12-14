@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=140
+# a new photo: POST /api/assets with its checksum, sent again while the answer is not certain
+exec /bin/imc op upload

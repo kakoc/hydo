@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a photo of the trash back into the library
+exec /bin/imc op restore
