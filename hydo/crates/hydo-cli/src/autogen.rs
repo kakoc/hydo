@@ -190,25 +190,49 @@ fn broker_of(s: &Svc, svcs: &[Svc], top: &Path) -> Option<(Vec<String>, String, 
         && !img.contains("rest") && !img.contains("exporter"))
         || img == "redpanda"
     {
-        let adv = env_of(
-            s,
+        // Milestone 427: a node that reads a properties file of the repository (the Kafka
+        // example's conf/server.properties) has its listeners there; the controller's listener
+        // (9093 in KRaft) refuses a client's Metadata request
+        let props = kafka_props(top);
+        let setting = |envs: &[&str], key: &str| -> String {
+            env_of(s, envs)
+                .map(str::to_string)
+                .or_else(|| prop_of(&props, key))
+                .unwrap_or_default()
+        };
+        let adv = setting(
             &["KAFKA_ADVERTISED_LISTENERS", "KAFKA_CFG_ADVERTISED_LISTENERS"],
-        )
-        .unwrap_or("");
-        // the listener that names the service, else the first
-        let ports: Vec<(String, u16)> = adv
-            .split(',')
-            .filter_map(|l| {
-                let hp = l.split("://").nth(1)?;
-                let (h, p) = hp.rsplit_once(':')?;
-                Some((h.to_string(), p.parse().ok()?))
-            })
-            .collect();
+            "advertised.listeners",
+        );
+        let controllers = setting(
+            &["KAFKA_CONTROLLER_LISTENER_NAMES", "KAFKA_CFG_CONTROLLER_LISTENER_NAMES"],
+            "controller.listener.names",
+        );
+        let listeners = |text: &str| -> Vec<(String, String, u16)> {
+            text.split(',')
+                .filter_map(|l| {
+                    let (name, hp) = l.trim().split_once("://")?;
+                    let (h, p) = hp.rsplit_once(':')?;
+                    if controllers.split(',').any(|c| c.trim() == name) {
+                        return None;
+                    }
+                    Some((name.to_string(), h.to_string(), p.parse().ok()?))
+                })
+                .collect()
+        };
+        // the advertised listener that names the service, else the first; else the first
+        // listener that is not the controller's
+        let ports = listeners(&adv);
         let port = ports
             .iter()
-            .find(|(h, _)| *h == s.name)
+            .find(|(_, h, _)| *h == s.name)
             .or(ports.first())
-            .map(|x| x.1)
+            .map(|x| x.2)
+            .or_else(|| {
+                listeners(&setting(&["KAFKA_LISTENERS", "KAFKA_CFG_LISTENERS"], "listeners"))
+                    .first()
+                    .map(|x| x.2)
+            })
             .or(s.port)
             .unwrap_or(9092);
         let n = svcs
@@ -226,6 +250,28 @@ fn broker_of(s: &Svc, svcs: &[Svc], top: &Path) -> Option<(Vec<String>, String, 
         ));
     }
     None
+}
+
+/// The text of the repository's Kafka properties files (`*.properties` with a `listeners=`
+/// line, at most three folders deep).
+fn kafka_props(top: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    files_under(top, 3, &mut files);
+    files.sort();
+    files
+        .into_iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "properties"))
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .filter(|t| t.lines().any(|l| l.trim_start().starts_with("listeners=")))
+        .collect()
+}
+
+/// The value of `key=` in the first properties text that has it.
+fn prop_of(texts: &[String], key: &str) -> Option<String> {
+    texts.iter().find_map(|t| {
+        t.lines()
+            .find_map(|l| l.trim().strip_prefix(&format!("{key}=")).map(|v| v.trim().to_string()))
+    })
 }
 
 /// A known web app's API with its sign-in: the plan's lines, the readiness probe, and why.
@@ -815,6 +861,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     // NATS JetStream, S3 and Kafka: the first service of each image (a cluster's others hold
     // the stream's replicas)
     let mut seen_img: Vec<String> = Vec::new();
+    let mut together: Vec<String> = Vec::new();
     for s in &svcs {
         let Some((lines, probe, why)) = broker_of(s, &svcs, top) else {
             continue;
@@ -823,6 +870,12 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         let img = image_name(&s.image);
         if seen_img.contains(&img) {
             g.said.push(format!("{}: a member of the cluster above", s.name));
+            // Milestone 427: Kafka's controllers form their quorum together, so a member
+            // starts without waiting for the readiness of the one before it (the Kafka
+            // example's `start_after: started`); n1 alone gave up its registration
+            if why.starts_with("Kafka") {
+                together.push(s.name.clone());
+            }
             continue;
         }
         seen_img.push(img);
@@ -1008,7 +1061,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     g.plan = plan;
     let drive = res > 0 || !sql;
     if !drive {
-        g.manifest = rewrite(manifest_text, &ready, settle, false);
+        g.manifest = rewrite(manifest_text, &ready, &together, settle, false);
         return Ok(g);
     }
     g.files.push((
@@ -1031,12 +1084,18 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             "#!/bin/sh\n# hydo: within=60 after=heal poll=2\n# hydo-msg: every replica holds what its primary holds after the faults end\nexec hydo-drive replicas\n".into(),
         ));
     }
-    g.manifest = rewrite(manifest_text, &ready, settle, true);
+    g.manifest = rewrite(manifest_text, &ready, &together, settle, true);
     Ok(g)
 }
 
 /// The import's manifest with the TODO placeholders replaced.
-pub fn rewrite(text: &str, ready: &[(String, String)], settle: u64, drive: bool) -> String {
+pub fn rewrite(
+    text: &str,
+    ready: &[(String, String)],
+    together: &[String],
+    settle: u64,
+    drive: bool,
+) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut top = String::new();
     let mut svc = String::new();
@@ -1118,6 +1177,27 @@ pub fn rewrite(text: &str, ready: &[(String, String)], settle: u64, drive: bool)
                     ));
                     if !text.contains("ready_timeout:") {
                         out.push(format!("{pad}ready_timeout: 120"));
+                    }
+                    // the service's own lines: from its `- name:` to the next one or the
+                    // next top-level key
+                    let from = lines[..i]
+                        .iter()
+                        .rposition(|x| x.trim_start().starts_with("- name: "))
+                        .unwrap_or(i);
+                    let to = lines[i + 1..]
+                        .iter()
+                        .position(|x| {
+                            x.trim_start().starts_with("- name: ")
+                                || (!x.is_empty() && !x.starts_with(' ') && !x.starts_with('#'))
+                        })
+                        .map_or(lines.len(), |k| i + 1 + k);
+                    let has_start_after = lines[from..to]
+                        .iter()
+                        .any(|x| x.trim_start().starts_with("start_after:"));
+                    if together.contains(&svc) && !has_start_after {
+                        out.push(format!(
+                            "{pad}start_after: started   # the controllers form their quorum together: no wait for the readiness of the one before"
+                        ));
                     }
                     continue;
                 }
@@ -1528,6 +1608,45 @@ mod tests {
         // too big for any fit, and another refusal
         assert!(fit_disk(&y2, &r2.replace("3300", "3700")).is_none());
         assert!(fit_disk(y, "hydo-build: something else").is_none());
+    }
+
+    /// Milestone 427: a Kafka node configured by a properties file of the repository is driven
+    /// on its client listener, not on the controller's.
+    #[test]
+    fn kafka_listeners_from_a_properties_file() {
+        let top = std::env::temp_dir().join(format!("hydo-kprops-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("conf")).unwrap();
+        std::fs::write(
+            top.join("conf/server.properties"),
+            "process.roles=broker,controller\nlisteners=CONTROLLER://:9093,PLAINTEXT://:9092\ncontroller.listener.names=CONTROLLER\n",
+        )
+        .unwrap();
+        let s = Svc {
+            name: "n1".into(),
+            image: "apache/kafka:4.4.0".into(),
+            port: Some(9093),
+            addr: Some("10.89.0.11".into()),
+            ..Default::default()
+        };
+        let (_, ready, _) = broker_of(&s, std::slice::from_ref(&s), &top).unwrap();
+        assert_eq!(ready, "hydo-drive ready kafka 10.89.0.11:9092");
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// Milestone 427: the other members of a Kafka cluster start without waiting for the
+    /// readiness of the one before them, once, and not where the service has its own.
+    #[test]
+    fn kafka_members_start_together() {
+        let m = "services:\n  - name: n1\n    ready: \"true\"\n  - name: n2\n    ready: \"true\"\n  - name: n3\n    start_after: ready\n    ready: \"true\"\nworkload:\n  steps: 20\n";
+        let ready: Vec<(String, String)> = ["n1", "n2", "n3"]
+            .iter()
+            .map(|n| (n.to_string(), format!("hydo-drive ready kafka {n}:9092")))
+            .collect();
+        let out = rewrite(m, &ready, &["n2".into(), "n3".into()], 60, true);
+        assert_eq!(out.matches("start_after: started").count(), 1, "{out}");
+        assert!(out.contains("ready kafka n2:9092\"   # hydo-drive's probe of its protocol\n    ready_timeout: 120\n    start_after: started"), "{out}");
+        assert_eq!(out.matches("start_after:").count(), 2, "{out}");
     }
 
     #[test]
