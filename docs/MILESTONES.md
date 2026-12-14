@@ -1594,4 +1594,5 @@ build machine, before 2026-10-13.
 - M426 (tentative number): campaign H, with the examples `plausible` and `authentik`. One
   candidate, not posted. Plausible answers 202 for an event and keeps it in memory. It loses the
   event when the flush to ClickHouse fails: a restart or a stall of ClickHouse, or a pause of
-  Plausible itself. authentik FILL-AK
+  Plausible itself. authentik held every check in two rounds; its
+  entrypoint `ak` (AWS-LC in FIPS mode) cannot start in the guest, so its Python programs run.

@@ -8,8 +8,11 @@ runs it, in one guest of hvx on the bare-metal machine, and looks for bugs that 
 
 ## The short answers
 
-- **What was found?** FILL
-- **What held?** FILL
+- **What was found?** No candidate in two rounds of exploration (section "The explorations").
+- **What held?** Every acknowledged user, group, membership, deactivation and deletion. No
+  token authenticated after its revocation, after its user's deletion or deactivation, or after
+  its expiry, and every live token authenticated. This held under kills, graceful stops,
+  pauses, network faults, power cuts, and clock steps of up to 30 days.
 - **What did hydo lack?** The image's entrypoint `ak` cannot start in the guest: its AWS-LC
   library in FIPS mode fails its CPU jitter entropy test. Two Python programs tell their parent
   with a signal that they are ready, and the parent of a service is hydo's (section "What hydo
@@ -83,12 +86,14 @@ tokens expire within a run. The commands:
 
 ## Without faults
 
-`disk=none | run` passed with `fp=11ab685c9cca0c67`: 32 acknowledged changes held, and every
+`disk=none | run` passed with `fp=2377179ccbe667a0`: 32 acknowledged changes held, and every
 probe of 10 tokens answered as the token's state says.
 
 ## What was found
 
-FILL
+No candidate. The checks held in every schedule of both rounds and in the directed runs with a
+clock step forward past the tokens' expiry (`disk=none | run T=20:150`, `fp=39205711d0a9cdec`)
+and back (`T=25:-150`, `fp=5c1e340508f797d9`).
 
 ## The explorations
 
@@ -96,8 +101,24 @@ FILL
 
 ## What hydo lacked
 
-FILL
+- **AWS-LC in FIPS mode.** The image's entrypoint `ak` stops in the guest at once: `AWS-LC FIPS
+  failure caused by: CPU Jitter entropy RNG initialization failed` (exit status 134). It is the
+  cause that `hydo guide hazards` names for Go programs in FIPS mode, but the hazard names Go
+  only, and a compiled Rust program has no switch to turn the mode off. The example runs the
+  Python programs instead, without `ak`'s proxy, its static files, and its embedded outpost.
+- **Programs that signal their parent.** gunicorn's `when_ready` in
+  `lifecycle/gunicorn.conf.py` sends SIGUSR1 to its parent, and `lifecycle/worker_process.py`
+  sends SIGUSR2. A service's parent is hydo's runner: the first run failed with
+  `PermissionError: [Errno 1] Operation not permitted`, and gunicorn exited. A shell script now
+  stays the parent of each. `hydo build --check` did not warn.
+- **The worker's readiness.** The worker answers on no port, so its `ready:` is `true` and
+  `first_init` waits for the bootstrap token that the worker's blueprint makes.
 
 ## Summary (moved from AGENTS.md)
 
-FILL
+**authentik with PostgreSQL (M426, tentative number).** authentik 2026.11.0 runs with PostgreSQL
+16 from the official images in one hvx guest of 2,560 MiB, in `hydo/onboard/examples/authentik`
+(RESULTS.md), in the shape of `lifecycle/container/compose.yml`. The image's entrypoint `ak`
+stops in the guest (AWS-LC in FIPS mode), so the server and the worker run the Python programs
+that `ak` starts. A Go client changes users, groups and API tokens and probes each token, judged
+by the token's state. No candidate in AE_TOTAL schedules. Open item 228 has what is left.
