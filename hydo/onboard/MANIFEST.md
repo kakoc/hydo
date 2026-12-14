@@ -422,7 +422,19 @@ What the build does:
   `/etc/passwd`; `PATH` defaults to Docker's), `WorkingDir` (`workdir:`), `User` (`user:`,
   name or uid[:gid], switched with busybox `chpst`). The manifest's top-level `env:` and
   `shell:` are NOT exported into the image (they belong to the hydo side); the `HYDO_*`
-  variables are.
+  variables are. `hydo build --check` names the keys of the top-level `env:` that an image
+  service lacks (Milestone 424).
+- **`/dev/shm`:** Docker gives every container a tmpfs of 64 MiB on `/dev/shm`. An image service
+  gets one when its `mounts:` has it (`- {tmpfs: true, dst: /dev/shm, size: 64m}`; `hydo compose`
+  writes it). Without it, the service sees the guest's `/dev/shm`, which its user may not write:
+  Celery's pool stopped with `PermissionError`. `hydo build --check` names the image services
+  without one. From the next fingerprint epoch (8), the launcher mounts Docker's tmpfs for every
+  image service without its own (Milestone 424).
+- **Warnings before the build (Milestone 424):** `hydo build --check` also names a folder that an
+  image declares as a volume, or that its build makes writable for every user (`chmod 1777
+  /etc/postgresql` in Immich's database image), when no mount of the service covers it: the root
+  is read-only, so the service fails at its first write there. It names a PostgreSQL service whose
+  `storage:` has fewer MiB than `max_wal_size` (from the command, else PostgreSQL's 1 GiB).
 - **Running commands inside the image:** `hydo-oci <service> <command> [args]` runs a command
   in the service's root with its env and working directory, as root. Use it in `ready:`, the
   workload, knobs and invariants (`hydo-oci cache redis-cli GET k`). A static busybox is put at
@@ -805,7 +817,7 @@ verdict rules are in `hydo/HISTORIES.md`.
 | token | effect |
 |---|---|
 | `K=<svc>@<at>+<down>` | SIGKILL the service before step `at`; restart it (setup + cmd + ready) before step `at+down` |
-| `K=<svc>@<at>+<down>:term` | a graceful stop (Milestone 401): SIGTERM to the service before step `at`, as `docker stop` or a rolling restart sends it, and SIGKILL when it has not ended 10 s of guest time later; it starts again before step `at+down`. The explorer draws it only with `term` in `faults:`; `hydo run` takes it in any schedule; see "Graceful stops" |
+| `K=<svc>@<at>+<down>:term` | a graceful stop (Milestone 401): SIGTERM to the service's main process (Milestone 424) before step `at`, as `docker stop` or a rolling restart sends it, and SIGKILL when it has not ended 10 s of guest time later; it starts again before step `at+down`. The explorer draws it only with `term` in `faults:`; `hydo run` takes it in any schedule; see "Graceful stops" |
 | `J=<target>@<at>[+<back>]` | a change of a cluster's members (Milestone 401): the group's `remove:` command removes each member of the target from the cluster before step `at`, also while the member is down; with `+<back>` the group's `add:` adds it again before step `at+back`. The target is a member, a list or a group's selector, as for `K=`; see "Groups of services and partitions" |
 | `K=<a>,<b>@...`, `K=<group>.<selector>@...` | the same for every service of the list, or for the members of a group that the selector picks (`one`, `minority`, `majority`, `all`, `primary`); also for `P=` and `X=`; see "Groups of services and partitions" |
 | `P=<svc>@<at>+<n>` | SIGSTOP before step `at`, SIGCONT before step `at+n` |
@@ -873,8 +885,13 @@ faults: [kill, pause, network, cut, clock, term]
 ```
 
 `K=<target>@<at>+<down>:term` sends SIGTERM to each service of the target before step `at` and
-waits until it ends. A service that still runs 10 s of guest time later (Docker's stop timeout)
-gets SIGKILL. hydo starts it again before step `at+down`, as after `K=`, and a restart policy
+waits until it ends. Since Milestone 424 SIGTERM goes to the service's main process only, the
+process that hydo started (a container's process 1), as `docker stop` sends it: a program that
+waits for its children at a stop, such as a Celery worker with its pool, gets the stop that it
+gets under Docker. Before, every process of the service got SIGTERM at once. When the main
+process has ended, hydo kills the processes of the service that are left, as the end of a
+container's process 1 ends the rest. A service that still runs 10 s of guest time later (Docker's
+stop timeout) gets SIGKILL. hydo starts it again before step `at+down`, as after `K=`, and a restart policy
 does not start it earlier, as after any of hydo's kills. The guest's log shows `STOPPING <svc>
 gracefully before step <at> (SIGTERM)` and `STOPPED <svc> gracefully before step <at>`, and the
 record `fault.stopped_gracefully`. The reaction `term-<svc>` makes the same stop right after an
@@ -900,7 +917,7 @@ services:
   - name: n1
     storage: vol/n1-data                    # the directory under /data where n1 keeps its files
   - name: n2
-    storage: {dir: vol/n2-data, size_mib: 256}   # ... on a file system of its own (16-3072 MiB)
+    storage: {dir: vol/n2-data, size_mib: 256}   # ... on a file system of its own (40-3072 MiB)
 faults: [kill, cut, corrupt, powerloss]
 ```
 
@@ -1163,7 +1180,7 @@ allows `powerloss` (not with `cf=`). A project without such a service draws the 
 drew before.
 
 `term-<svc>` (Milestone 401) is a graceful stop of one service at the reaction point, as
-`K=<svc>@<step>+<down>:term` makes it before a step: SIGTERM to the service's process tree, and
+`K=<svc>@<step>+<down>:term` makes it before a step: SIGTERM to the service's main process, and
 SIGKILL when it still runs 10 s of guest time later. The service stays down until the heal, as
 after `kill-<svc>`. A graceful stop right after an acknowledgement meets the work that the
 service has answered and not yet finished, such as writes it holds in a queue. The manifest's

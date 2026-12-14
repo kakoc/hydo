@@ -12,8 +12,15 @@
 //! command's start, `i=` of its `HYDO-CMD start` line), each the last [`KEEP`] bytes of the
 //! output, at most [`MAX_FILES`] per conversation (the last ones). A recovery boot's commands
 //! are `recovery-<entry>-<command>.log`.
+//!
+//! Milestone 424: the outputs that the host reads anyway are kept too. An `eventually_` or
+//! `finally_` command's is `end-<n>-<command>.log` (`<n>` is its number in the plan's table,
+//! `i=e<n>`), a `first_` command's is `first-<n>-<command>.log` (`i=f<n>`; the host reads it
+//! only when the command fails, so only a failing one is kept), and a check's (`checks/`, run
+//! with its output in the answer) is `check-<check>.log`, its last evaluation. A check's output
+//! is at most the 3,000 bytes the host asks for.
 
-use hydo_agent_proto::msg::{Command, Reply};
+use hydo_agent_proto::msg::{Command, Event, Reply};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -27,8 +34,11 @@ pub const MAX_FILES: usize = 1000;
 pub struct CmdOutput {
     /// The number of the command's start in the run (`HYDO_CMD_ID`).
     pub entry: u64,
-    /// The command's name (`HYDO_CMD`).
+    /// The command's name (`HYDO_CMD`), or the check's (`HYDO_CHECK`).
     pub id: String,
+    /// What ran (Milestone 424): `""` for a composed workload command, `first-`, `end-` (an
+    /// `eventually_` or `finally_` command) or `check-`. It starts the file's name.
+    pub kind: &'static str,
     /// The output's last [`KEEP`] bytes.
     pub data: Vec<u8>,
     /// How many bytes before them were left out.
@@ -38,8 +48,14 @@ pub struct CmdOutput {
 /// What the runner saw of the commands' outputs while the conversation ran.
 #[derive(Default)]
 pub(crate) struct Collector {
-    /// output file -> (entry, command), from the spawns of the composer's commands
-    spawns: BTreeMap<String, (u64, String)>,
+    /// output file -> (kind, entry, command), from the spawns of the composer's commands
+    spawns: BTreeMap<String, (&'static str, u64, String)>,
+    /// run command id -> the check it evaluates (Milestone 424)
+    checks: BTreeMap<u64, String>,
+    /// check -> (the number of its last evaluation, its output)
+    check_out: BTreeMap<String, (u64, String)>,
+    /// evaluations of checks so far
+    evals: u64,
     /// read command id -> (output file, hex, from the start)
     reads: BTreeMap<u64, (String, bool, bool)>,
     /// output file -> the bytes read so far
@@ -51,7 +67,10 @@ impl Collector {
     pub(crate) fn sent(&mut self, id: u64, cmd: &Command) {
         match cmd {
             Command::Spawn(s) => {
-                let Some(entry) = s.h.strip_prefix("cmd:").and_then(|e| e.parse().ok()) else {
+                let Some((kind, entry)) = [("cmd:", ""), ("first:", "first-"), ("end:", "end-")]
+                    .iter()
+                    .find_map(|(h, k)| Some((*k, s.h.strip_prefix(h)?.parse::<u64>().ok()?)))
+                else {
                     return;
                 };
                 let (Some(out), Some(env)) = (&s.stdout, &s.env) else {
@@ -61,7 +80,22 @@ impl Collector {
                     return;
                 };
                 self.data.remove(out);
-                self.spawns.insert(out.clone(), (entry, name.to_string()));
+                self.spawns
+                    .insert(out.clone(), (kind, entry, name.to_string()));
+            }
+            Command::Run(r) => {
+                // a composed plan's check names itself in HYDO_CHECK; a check of the folder's
+                // checks/ runs as `exec '/hydo/checks/<name>'`
+                let check = r
+                    .env
+                    .iter()
+                    .flatten()
+                    .find_map(|v| v.strip_prefix("HYDO_CHECK="))
+                    .map(str::to_string)
+                    .or_else(|| r.argv.iter().find_map(|a| check_in(a)));
+                if let Some(c) = check {
+                    self.checks.insert(id, c);
+                }
             }
             Command::Read(r) if self.spawns.contains_key(&r.path) => {
                 self.reads.insert(
@@ -95,27 +129,67 @@ impl Collector {
         buf.extend_from_slice(&bytes);
     }
 
+    /// An event of the agent: the end of a check's run, with its output (Milestone 424).
+    pub(crate) fn event(&mut self, ev: &Event) {
+        let Event::Done(d) = ev else { return };
+        let Some(c) = self.checks.remove(&d.id) else {
+            return;
+        };
+        self.evals += 1;
+        self.check_out.insert(c, (self.evals, d.out.clone()));
+    }
+
     /// The outputs read, in the order of their commands' starts.
     pub(crate) fn finish(self) -> Vec<CmdOutput> {
         let mut v: Vec<CmdOutput> = self
             .spawns
             .into_iter()
-            .filter_map(|(path, (entry, id))| {
+            .filter_map(|(path, (kind, entry, id))| {
                 let d = self.data.get(&path)?;
                 let cut = d.len().saturating_sub(KEEP);
                 Some(CmdOutput {
                     entry,
                     id,
+                    kind,
                     data: d[cut..].to_vec(),
                     omitted: cut as u64,
                 })
             })
             .collect();
-        v.sort_by_key(|o| o.entry);
+        let rank = |k: &str| match k {
+            "first-" => 0,
+            "" => 1,
+            "end-" => 2,
+            _ => 3,
+        };
+        v.sort_by_key(|o| (rank(o.kind), o.entry));
+        let mut checks: Vec<CmdOutput> = self
+            .check_out
+            .into_iter()
+            .map(|(id, (n, out))| CmdOutput {
+                entry: n,
+                id,
+                kind: "check-",
+                data: out.into_bytes(),
+                omitted: 0,
+            })
+            .collect();
+        checks.sort_by_key(|o| o.entry);
+        v.extend(checks);
         let extra = v.len().saturating_sub(MAX_FILES);
         v.drain(..extra);
         v
     }
+}
+
+/// The check that a shell text runs from the folder's `checks/` (`exec '/hydo/checks/<name>'`).
+fn check_in(a: &str) -> Option<String> {
+    let rest = a.split("/hydo/checks/").nth(1)?;
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+        .collect();
+    (!name.is_empty()).then_some(name)
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -157,7 +231,12 @@ pub fn write(dir: &Path, prefix: &str, pre: &str, outs: &[CmdOutput]) {
             );
         }
         body.extend_from_slice(&o.data);
-        let _ = std::fs::write(d.join(format!("{pre}{}-{name}.log", o.entry)), body);
+        let file = if o.kind == "check-" {
+            format!("{pre}check-{name}.log")
+        } else {
+            format!("{pre}{}{}-{name}.log", o.kind, o.entry)
+        };
+        let _ = std::fs::write(d.join(file), body);
     }
 }
 
@@ -228,6 +307,7 @@ mod tests {
             [CmdOutput {
                 entry: 7,
                 id: "parallel_driver_post".into(),
+                kind: "",
                 data: b"abcdef\n".to_vec(),
                 omitted: 0
             }]
@@ -251,5 +331,91 @@ mod tests {
         assert_eq!(outs[0].omitted, 7);
         assert!(outs[0].data.ends_with(b"the end"));
         assert_eq!(outs[0].data.len(), KEEP);
+    }
+
+    /// Milestone 424: a failing `first_` command's output (read for its error), the output of an
+    /// `eventually_` command, and a check's last output are kept beside the workload's.
+    #[test]
+    fn setup_end_and_check_outputs_are_kept() {
+        use hydo_agent_proto::msg::{Done, Run};
+        let mut c = Collector::default();
+        let mut first = spawn(0, "first_init", "/c/log.f0");
+        let mut end = spawn(0, "eventually_probe", "/c/log.e2");
+        if let (Command::Spawn(f), Command::Spawn(e)) = (&mut first, &mut end) {
+            f.h = "first:0".into();
+            e.h = "end:2".into();
+        }
+        c.sent(1, &first);
+        c.sent(2, &read("/c/log.f0", None));
+        c.replied(2, &ok("probe 1 s: duplicate\n", true));
+        c.sent(3, &spawn(5, "parallel_driver_upload", "/c/log.5"));
+        c.sent(4, &end);
+        c.sent(5, &read("/c/log.e2", None));
+        c.replied(5, &ok("gone\n", true));
+        let run = |env: Option<Vec<String>>| {
+            Command::Run(Run {
+                argv: vec!["sh".into()],
+                env,
+                cwd: None,
+                uid: None,
+                gid: None,
+                netns: None,
+                capture: None,
+                kill_after_ms: None,
+            })
+        };
+        let done = |id: u64, out: &str| {
+            Event::Done(Done {
+                id,
+                status: 0,
+                sig: None,
+                timed_out: None,
+                out: out.into(),
+                out_len: out.len() as u64,
+            })
+        };
+        for (id, out) in [(6, "first\n"), (7, "last\n")] {
+            c.sent(id, &run(Some(vec!["HYDO_CHECK=serves".into()])));
+            c.event(&done(id, out));
+        }
+        // a run that is no check
+        c.sent(8, &run(None));
+        c.event(&done(8, "not kept"));
+        // a check of the folder's checks/ (Paperless's eventually_serves)
+        let mut folder = run(None);
+        if let Command::Run(r) = &mut folder {
+            r.argv = vec![
+                "/bin/busybox".into(),
+                "sh".into(),
+                "-c".into(),
+                ". /etc/hydo/prelude.sh; exec '/hydo/checks/eventually_serves'".into(),
+            ];
+        }
+        c.sent(9, &folder);
+        c.event(&done(9, "serves\n"));
+        let outs = c.finish();
+        let names: Vec<(&str, u64, &str)> = outs
+            .iter()
+            .map(|o| (o.kind, o.entry, o.id.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("first-", 0, "first_init"),
+                ("end-", 2, "eventually_probe"),
+                ("check-", 2, "serves"),
+                ("check-", 3, "eventually_serves")
+            ]
+        );
+        let dir = std::env::temp_dir().join(format!("hydo-outputs-m424-{}", std::process::id()));
+        write(&dir, "", "recovery-", &outs);
+        let read_back = |f: &str| std::fs::read_to_string(dir.join("commands").join(f)).unwrap();
+        assert_eq!(
+            read_back("recovery-first-0-first_init.log"),
+            "probe 1 s: duplicate\n"
+        );
+        assert_eq!(read_back("recovery-end-2-eventually_probe.log"), "gone\n");
+        assert_eq!(read_back("recovery-check-serves.log"), "last\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

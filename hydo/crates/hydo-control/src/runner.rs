@@ -358,6 +358,9 @@ pub fn run_with(
             if let Seen::Reply { id, body } = &item {
                 outs.replied(*id, body);
             }
+            if let Seen::Event(ev) = &item {
+                outs.event(ev);
+            }
             if let Seen::Console(t) = &item {
                 console.push((stop.n, t.trim_end_matches(['\r', '\n']).to_string()));
             }

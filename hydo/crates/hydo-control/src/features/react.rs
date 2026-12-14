@@ -586,7 +586,7 @@ pub(super) fn watch(fx: &mut F<'_>, ctx: &Ctx, i: usize) -> Step<()> {
             if ctx.plan.service(s).is_some_and(|x| x.restart.restarts()) {
                 fx.until(|h, _| !h.starting.contains(s))?;
             }
-            term::stop(fx, s, &format!("at the reaction A={r}"))?;
+            term::stop(fx, ctx, s, &format!("at the reaction A={r}"))?;
         }
         ReactAction::KillNow(_) => unreachable!("watch_relay acts for it"),
     }

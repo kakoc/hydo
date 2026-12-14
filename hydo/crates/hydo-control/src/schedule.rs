@@ -3822,7 +3822,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                     fx.until(|h, _| !h.starting.contains(&ksvc))?;
                     if kterm {
                         // Milestone 401: a graceful stop (SIGTERM, SIGKILL after the grace)
-                        term::stop(fx, &ksvc, &format!("before step {p}"))?;
+                        term::stop(fx, ctx, &ksvc, &format!("before step {p}"))?;
                     } else {
                         let m = faultlog::mark(fx)?;
                         svc_sig(fx, &ksvc, Sig::Kill)?;

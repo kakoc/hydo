@@ -37,6 +37,14 @@ Every run, a passing one too, keeps the output of each composed command in
 anyway, so these files need no replay and change no fingerprint. An exploration keeps them in
 `consoles/<run>.commands/`.
 
+The same folder keeps the other outputs that hydo reads. An `eventually_` or
+`finally_` command's output is in `end-<n>-<command>.log`, and a check's last output in
+`check-<check>.log`. A `first_` command's output is in `first-<n>-<command>.log` only when the
+command fails, and its last lines are in the run's log. hydo does not read the output of a
+`first_` command that succeeds, or of a check's `final:` read-back, because the extra reads would
+change every fingerprint. To see such output, write it to a file in the command, and print the
+file from an `eventually_` command.
+
 A composed command's output stays in the guest. A run without a replay still shows why a
 command failed. The first time in a boot that a command ends with an exit status other than 0
 and 100, the run's console log (`one.log`) gets one `HYDO-CMD-OUT` line. The line has the

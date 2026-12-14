@@ -1584,3 +1584,10 @@ build machine, before 2026-10-13.
   the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and
   KVM, where a runner rebuilt the Linux tarball byte for byte. The tag's workflow published the
   crates, `hydo-assert` and the Go tag, and the Homebrew tap names 0.11.0
+- M424 (tentative number): the gaps of campaign F. A graceful stop (`K=...:term`, `term-<svc>`)
+  sends SIGTERM to the service's main process only, as `docker stop` does. `hydo build --check`
+  warns about four traps of image services: a top-level `env:` that they do not see, no
+  `/dev/shm`, a folder written outside the mounts, and a PostgreSQL storage smaller than its
+  WAL. It refuses a storage under 40 MiB. A run keeps the output of the
+  `eventually_` commands, the checks and a failing `first_` command. `hydo repro --regressions`
+  names a regression saved after the build. The runs with a graceful stop can move

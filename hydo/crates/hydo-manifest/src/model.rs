@@ -1164,7 +1164,7 @@ pub struct StorageSpec {
     /// The directory, relative to /data (or starting with /data/).
     pub dir: String,
     /// The size of the service's own file system (a partition of the data disk, ext4 with a
-    /// journal, mounted on the directory), 16 to 3072 MiB. Without it the directory stays on the
+    /// journal, mounted on the directory), 40 to 3072 MiB. Without it the directory stays on the
     /// shared data file system.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_mib: Option<i64>,

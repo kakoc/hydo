@@ -109,7 +109,12 @@ fn graceful_stops_and_removals_act_and_replay() {
                 assert!(!ns.iter().any(|l| l.contains("gracefully")), "{text}");
             }
             "disk=none | run K=n2@2+3:term" => {
-                assert_eq!(signals(items, "n2")[0], Sig::Term, "{text}");
+                // Milestone 424: the main process alone is stopped, then gets SIGTERM from the
+                // script that finds it (as `docker stop` signals process 1), not the whole tree
+                assert_eq!(signals(items, "n2")[0], Sig::Stop, "{text}");
+                assert!(!signals(items, "n2").contains(&Sig::Term), "{text}");
+                assert_eq!(runs_with(items, "echo several").len(), 1, "{text}");
+                assert_eq!(runs_with(items, "kill -KILL $p").len(), 1, "{text}");
                 assert!(
                     ns.iter()
                         .any(|l| l.contains("STOPPED n2 gracefully before step 2")),
@@ -119,7 +124,8 @@ fn graceful_stops_and_removals_act_and_replay() {
             }
             "disk=none | run A=server.place_acked:term-n3" => {
                 assert!(ns.iter().any(|l| l.contains("REACT A=")), "{text}: {ns:#?}");
-                assert_eq!(signals(items, "n3")[0], Sig::Term, "{text}");
+                assert_eq!(signals(items, "n3")[0], Sig::Stop, "{text}");
+                assert!(!signals(items, "n3").contains(&Sig::Term), "{text}");
                 assert!(ns
                     .iter()
                     .any(|l| l.contains("STOPPED n3 gracefully at the reaction")));

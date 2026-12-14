@@ -31230,3 +31230,143 @@ guest-file lines, which equal 0.10.0's guest files. This Mac's own hydo was upda
 with `hydo update --yes`, and `hydo doctor` passed. The Homebrew install check of step 8 (`brew
 install`, `brew test`, `brew audit`) did not run here, because the tap is not installed on this
 Mac, as at the earlier releases.
+
+## Milestone 424 (tentative number): the gaps of the Immich and Paperless-ngx onboardings
+
+Status: done on 2026-12-14, on hvx on the bare-metal machine, with hydo built from `main` at
+`f093ad05` and this milestone's changes.
+
+Bug campaign F (Milestone 423) named seven gaps in hydo (open item 225). Each part below says
+what the campaign saw, what changed, and what shows it.
+
+**A graceful stop of the main process.** `K=worker@11+1:term` sent SIGTERM to every process of
+Paperless's Celery worker, also to its pool's child (`Process 'ForkPoolWorker-9' exited with
+'signal 15 (SIGTERM)'`). `docker stop` signals the container's process 1 only, and Celery's warm
+shutdown then waits for the running task. Now `K=...:term` and `term-<svc>` send SIGTERM to the
+service's main process only, the process that hydo started. The agent signals a process by its
+handle and names no pid, and a change of the agent would change every image. So the host
+controller stops the main process alone (SIGSTOP), and a busybox script finds the one stopped
+child of the agent that leads its session. The script sends that process SIGTERM and SIGCONT,
+and prints its pid, which is also its session's id. When the main process has ended, by itself
+or by the SIGKILL after the grace period of 10 s, a second script kills every process left in
+that session, as the end of a container's process 1 ends the rest. When the first script finds
+no such process or several, the service gets SIGCONT and the SIGTERM to its tree, as before. An
+upgrade's stop (`U=`) is unchanged. A run without a graceful stop sends the same commands as
+before.
+
+Campaign F's Paperless image with this milestone's build, `disk=none | run K=worker@11+1:term`:
+the transcript has `signal worker STOP tree=false`, then the script, which found the worker's
+Celery main process alone and printed its pid 1761, then the script that killed the rest of
+session 1761 once the worker had ended. The run's log says `STOPPING worker gracefully before
+step 11 (SIGTERM)` and `STOPPED worker gracefully before step 11`, with no line of the fallback.
+The verdict is OK, `fp=fd07982f1142fbd7` `ctl=9d1e5a21c24a47cf`: every one of the 79
+acknowledged writes ended as acknowledged, so a stop as Docker makes it lost no document, while
+finding 1's kill (`K=worker@11+1`) loses one. The tests: `graceful_stops_and_removals_act_and_replay`
+(`hydo-control`, `new_faults`) now expects SIGSTOP first and no SIGTERM to the tree, on the
+scripted agent, which plays both scripts; `the_main_process_alone_gets_sigterm_then_the_rest_is_killed`
+(`hydo-control`, Linux) runs both scripts on real processes: a shell that leads its session and
+waits for its child gets SIGTERM, its child does not, and the second script ends the child.
+
+**Warnings before the build.** `hydo build --check` said nothing about four traps that the
+campaign met only at a run (`hydo-build`'s new `oci_warn.rs`). It reads only the manifest and
+each image's configuration, so no image's bytes change:
+
+- A top-level `env:` reaches the commands and the services of the guest's own root, not an image
+  service: Paperless's first run failed with `PAPERLESS_SECRET_KEY is not set`. MANIFEST.md says
+  that the top-level `env:` belongs to hydo's side, so the value stays out of the images, and
+  the check names the keys that an image service lacks.
+- An image service without a mount on `/dev/shm`: the check names them.
+- A folder that the image declares as a volume (`VOLUME`), or that its build makes writable for
+  every user (`chmod 1777 /etc/postgresql` in Immich's database image, `chmod`, `install -m`
+  with the image's `Env` expanded), when no mount of the service covers it and the service is
+  not `writable: true`. Immich's first run ended `ERROR service start (database)`.
+- A PostgreSQL service (the image's `PG_MAJOR` or `PG_VERSION`, or `postgres` in its command)
+  whose `storage:` has no more MiB than `max_wal_size`: the command's value, else PostgreSQL's
+  1 GiB. Immich's database filled 384 MiB in a few minutes.
+
+`hydo build --check` with this milestone's build on campaign F's manifests: Immich's (with
+its fix) names `IMC_PROBE, IMC_REUPLOAD` of the top-level `env:`, the services `redis` and
+`immich` without `/dev/shm`, and the database's storage of 512 MiB against 1024 MiB of WAL.
+The same manifest without the tmpfs on `/etc/postgresql` also gives `services: database: its
+image's build makes /etc/postgresql writable for every user ... Give it a mount there, for
+example `- {tmpfs: true, dst: /etc/postgresql, copy_up: true}``. Paperless's manifest names the
+broker without `/dev/shm`, the database's storage of 256 MiB, and, for the three services of
+Paperless's image, its volume `/usr/src/paperless/export` and `/var/cache/fontconfig`, which
+its build makes writable for every user. With a storage of 32 MiB, `--check` now ends at once
+with `services[1]: storage: size_mib: a number from 40 to 3072`.
+
+**A storage that the build refuses.** A storage of 32 MiB passed `--check`, and mke2fs refused
+it 20 minutes into the build (`Total journal size too big for filesystem`): its journal has 16
+MiB. mke2fs 1.47.0 with hydo's options refused 32, 33 and 34 MiB and took 35. The smallest
+`size_mib` is now 40 (`hydo_manifest::storage::MIB_MIN`, the schema's description,
+MANIFEST.md and `docs/design/storage-faults.md`), so the check refuses a smaller one at once.
+No example has a storage under 40 MiB.
+
+**Docker's `/dev/shm`.** Celery's pool failed with `PermissionError` at its first lock until each
+of Paperless's services got a tmpfs on `/dev/shm`. `hydo compose` writes that mount, a
+hand-written service lacked it. The launcher's own tmpfs of 64 MiB for every image service
+without one (`hydo_image::EpochDefaults::oci_dev_shm`) changes the bytes of every image with an
+image service, so it waits for the fingerprint epoch 8: the default is off at every epoch up to
+7. Until then the warning above names the services. The test
+`dev_shm_of_its_own_from_epoch_8` shows the launcher's mount at epoch 8 and its absence at
+epoch 7.
+
+**The output of the setup and the checks.** A run kept the output of the composed workload
+commands only (Milestone 420). It now also keeps what the host reads anyway: an `eventually_`
+or `finally_` command's output (`commands/end-<n>-<command>.log`), each check's last output
+(`commands/check-<check>.log`, from the agent's answer), and a failing `first_` command's
+output (`commands/first-<n>-<command>.log`), which the host now reads, and whose last lines go
+into the run's log. A `first_` command that succeeds and a check's `final:` read-back write
+their output into guest files that the host does not read. Reading them would change every
+fingerprint of a plan with them, so they stay there (open item 226), and `hydo guide inspect`
+says how to see such output.
+
+The Paperless run above, again with the final build: it gave the same `fp=fd07982f1142fbd7` and
+`ctl=9d1e5a21c24a47cf`, so the kept files change no fingerprint, and its `commands/` has
+`check-eventually_serves.log` beside the workload commands' files (empty: the check prints
+nothing when it holds). The test
+`setup_end_and_check_outputs_are_kept` (`hydo-control`, `outputs`) gives the collector a failing
+`first_` command's read, an `eventually_` command's read, two evaluations of a composed check
+and one of a folder's check, and reads back the files.
+
+**The regressions of a build that changes only the client.** The campaign's `hydo repro
+--regressions` on Paperless said that the image had no saved regressions. Its tree on the
+bare-metal machine had no `regressions/*.schedule` then: the files were written on the Mac
+after the runs. A build with `client.partition` that rewrites only the client writes
+`<image>.regressions.json` as a full build does (`x86::quick`, `arm64`'s quick path). The trap
+was that a regression saved after the build is not replayed, without a word. `hydo repro
+--regressions` now names each `regressions/*.schedule` beside the image's manifest that the
+saved file does not have, and says that `hydo build` adds it. The test
+`a_regression_saved_after_the_build_is_named` (`hydo`) shows it.
+
+**An image whose supervisor must be process 1.** Paperless-ngx's `/init` (s6-overlay) refuses to
+run as any other process. Running it as one service needs a PID namespace of its own, which only
+the guest kernels for containers have. `hydo guide services` now says how to split such an
+image into one service per program and why, with Paperless's three services as the example.
+
+**Fingerprints.** The pinned reproducers ran with this milestone's build through
+`~/bin/hvx-run`, `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`. They gave the
+recorded fingerprints and the `ctl=` values of Milestone 420:
+
+| image | fp | ctl |
+|---|---|---|
+| `m204` old | `a76d7fe857fdb37c` (VIOLATION, order 11) | `84a3f0619a00b9e2` |
+| `m204` fix | `efbde7b57264be0f` (OK) | `087df49b7b36b10a` |
+| `rel080` old | `db33d71069816103` (VIOLATION, order 11) | `774dbc79de8ff21e` |
+| `rel080` fix | `c421af1ccb714225` (OK) | `c6f8396f04784be8` |
+
+No value of `hydo/onboard/recorded.json` has a graceful stop, so none moves. The runs with a
+graceful stop that the examples' RESULTS.md files give can move (open item 105).
+
+**Tests.** On the bare-metal machine: `hydo-image`, `hydo-manifest`, `hydo-build`
+(the lib and `it`; `tests/golden/answers.txt` now has the range 40 to 3072 in its 11 refusals),
+`hydo-control` (lib and `it`; the identity corpus's golden re-recorded with `HYDO_BLESS=1`:
+the chunks of the three corpus manifests whose `faults:` has `term`
+(Outline, Immich and Paperless-ngx) changed, because their graceful stops send the new commands;
+every other manifest's chunks are the same), `hydo` (unit tests and `it`; the CLI golden re-recorded for MANIFEST.md, `guide
+manifest`), `hydo-config`, `hydo-release --test it`, `hydo-agents`, `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo fmt --all --check`. `sh ci/vale.sh` has no findings.
+No new test program, so `ci/test-tiers.txt` is unchanged; no new variable or key, so
+`registry/INVENTORY.md` is unchanged.
+
+**What is left.** Open item 226.

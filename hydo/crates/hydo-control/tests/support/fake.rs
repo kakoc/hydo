@@ -653,6 +653,32 @@ impl Fake {
                     x
                 } else if a1 == "timeout" {
                     self.live_attempt(&r.argv)
+                } else if script.contains("echo several") {
+                    // Milestone 424: a graceful stop's SIGTERM to the stopped main process; it
+                    // ends at SIGTERM as at the tree's, and its pid is its session's id
+                    let stopped: Vec<String> = self
+                        .world
+                        .procs
+                        .iter()
+                        .filter(|(_, p)| p.running && p.stopped)
+                        .map(|(h, _)| h.clone())
+                        .collect();
+                    match stopped.as_slice() {
+                        [h1] => {
+                            let p = self.world.procs.get_mut(h1).unwrap();
+                            p.stopped = false;
+                            let (spawn, ignore) = (p.spawn, p.ignore_term);
+                            if !ignore {
+                                self.finish(h1, spawn, t + 5, 143, Some(15));
+                            }
+                            (2, 0, format!("{}\n", 300 + self.h(&["pid", h1]) % 700))
+                        }
+                        [] => (2, 1, "none\n".to_string()),
+                        _ => (2, 1, "several\n".to_string()),
+                    }
+                } else if script.contains("kill -KILL $p") {
+                    // Milestone 424: the rest of a stopped service's session
+                    (2, 0, String::new())
                 } else if a1 == "ifconfig" || a1 == "ip" || script.contains(".log.old") {
                     (2, 0, String::new())
                 } else if script.contains("trigger_fs_error")

@@ -876,6 +876,14 @@ pub(super) fn provision(fx: &mut F<'_>, ctx: &Ctx) -> Step<Option<u32>> {
             // AMBIGUOUS: the shell also writes "<id> exited rc=<rc>:" and the log's last 5 lines
             // into provision.log; nothing reads that file.
             rc = 1;
+            // Milestone 424: a failing setup command's output, for the run's log and its
+            // directory (`commands/first-<n>-<command>.log`, outputs.rs); a run whose setup
+            // succeeds reads nothing more, so its transcript is the one it had
+            let out = read_bytes(fx, &format!("{}/log.f{ci}", cdir(ctx)))?;
+            let text = String::from_utf8_lossy(&out);
+            let ls: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+            let tail = ls[ls.len().saturating_sub(5)..].join(" | ");
+            log(fx, format!("{} exited rc={st}: {}", c.id, cut(&tail, 600)));
         }
     }
     Ok(Some(rc))

@@ -5,8 +5,12 @@
 
 use serde_json::Value;
 
-/// The smallest and largest own file system (`size_mib`).
-pub const MIB_MIN: u64 = 16;
+/// The smallest and largest own file system (`size_mib`). The file system has a journal of 16
+/// MiB, and mke2fs refuses one smaller than 35 MiB with `Total journal size too big for
+/// filesystem` (Milestone 424: the minimum was 16, so a storage of 32 MiB passed `hydo build
+/// --check` and failed the build late). 40 leaves room for the inode tables of another mke2fs
+/// configuration.
+pub const MIB_MIN: u64 = 40;
 pub const MIB_MAX: u64 = 3072;
 
 /// The first logical partition of the data disk: the own file systems are /dev/vda5, /dev/vda6,
@@ -155,6 +159,8 @@ mod tests {
             json!("a/../b"),
             json!("a b"),
             json!({"dir": "x", "size_mib": 8}),
+            // Milestone 424: mke2fs refused 32 MiB with its 16 MiB journal
+            json!({"dir": "x", "size_mib": 32}),
             json!({"dir": "x", "size_mib": 4000}),
             json!({"size_mib": 64}),
             json!({"dir": "x", "size": 64}),
@@ -169,7 +175,7 @@ mod tests {
         let m = json!({"services": [
             {"name": "a", "storage": {"dir": "a", "size_mib": 64}},
             {"name": "b", "storage": "b"},
-            {"name": "c", "storage": {"dir": "c", "size_mib": 32}},
+            {"name": "c", "storage": {"dir": "c", "size_mib": 48}},
             {"name": "d"},
         ]});
         let v: Vec<(String, u32)> = volumes(&m).into_iter().map(|(n, _, p)| (n, p)).collect();
