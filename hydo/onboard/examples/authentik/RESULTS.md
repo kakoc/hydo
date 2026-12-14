@@ -97,7 +97,19 @@ and back (`T=25:-150`, `fp=5c1e340508f797d9`).
 
 ## The explorations
 
-FILL
+On hvx, `--strategy process --no-shrink --workers 2`:
+
+| round | seeds | failures | what the schedules held |
+|---|---|---|---|
+| 1 | 1-20 | 0 | kills and graceful stops of the server, the worker and PostgreSQL, pauses, network loss and delay, power cuts at the end of the workload, clock steps of up to 30 days |
+| 2 | 21-50 | 0 | the same kinds: 20 kills, 23 pauses, 19 network faults, 7 power cuts and 22 clock steps in 30 schedules |
+
+Round 1 took 22 minutes and round 2 took 32 minutes. The first try of round 1, with a guest
+of 4,096 MiB, failed every schedule at the start with `HVX_SET_DISK: Out of memory`, because
+other sessions held the machine's memory. The guest then went down to 2,560 MiB. The second
+round added more seeds, and the directed runs added clock steps past the tokens' expiry. Round 2
+stayed at about 8 probes and 10 tokens per run, which leaves few chances for a probe to fall
+right after a revocation.
 
 ## What hydo lacked
 
@@ -121,4 +133,4 @@ FILL
 (RESULTS.md), in the shape of `lifecycle/container/compose.yml`. The image's entrypoint `ak`
 stops in the guest (AWS-LC in FIPS mode), so the server and the worker run the Python programs
 that `ak` starts. A Go client changes users, groups and API tokens and probes each token, judged
-by the token's state. No candidate in AE_TOTAL schedules. Open item 228 has what is left.
+by the token's state. No candidate in 50 explored schedules. Open item 228 has what is left.
