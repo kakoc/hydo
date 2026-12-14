@@ -1,0 +1,9 @@
+# A new candidate in Plane 1.5.1 (RESULTS.md, finding 1), without faults and with the Compose
+# file's one API worker. parallel_driver_twin sends one create twice at once with one external_id,
+# as an integration that receives one event twice. Both requests check that no work item has the
+# pair (apps/api/plane/api/views/issue.py:549-574), both answer 201, and the project has two work
+# items with one external id. final_unique: "external id d0: 2 work items (numbers 3 1)".
+# With the build parameter twin=after (the second create after the first one's answer) the run
+# passes: the second create answers 409.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run

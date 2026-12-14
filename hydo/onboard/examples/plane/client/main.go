@@ -26,7 +26,8 @@
 //	comment  c  POST .../issues/<id>/comments/ with the external id (sent again like a create)
 //	delete   x  DELETE .../issues/<id>/
 //	twin     i  the same create sent twice at once (an integration that receives one event twice):
-//	            one 201 and one 409 make one work item
+//	            one 201 and one 409 make one work item. With PNC_TWIN=after (the build parameter
+//	            twin=after) the second one goes after the first one's answer
 //
 // Outcomes ($HYDO_ACKED, $HYDO_OUTCOMES "<id> ack|failed|unknown"): a 2xx acknowledges; a 4xx
 // fails; every other answer, a timeout and no answer are unknown. A key whose write ended unknown
@@ -498,11 +499,18 @@ func runOp(kind string) int {
 		begin(o)
 		body := map[string]any{"name": k, "state": states[l], "external_id": k, "external_source": "hydo",
 			"description_html": fmt.Sprintf("<p>work item %s</p>", k)}
-		as := make(chan answer, 2)
-		for i := 0; i < 2; i++ {
-			go func() { as <- api("POST", issuesPath(), body, 10*time.Second) }()
+		var a1, a2 answer
+		if envDef("PNC_TWIN", "both") == "after" {
+			// the contrast: the second one after the first one's answer
+			a1 = api("POST", issuesPath(), body, 10*time.Second)
+			a2 = api("POST", issuesPath(), body, 10*time.Second)
+		} else {
+			as := make(chan answer, 2)
+			for i := 0; i < 2; i++ {
+				go func() { as <- api("POST", issuesPath(), body, 10*time.Second) }()
+			}
+			a1, a2 = <-as, <-as
 		}
-		a1, a2 := <-as, <-as
 		oc, why, a := "unknown", "", a1
 		for _, x := range []answer{a1, a2} {
 			if x.status == 201 || (x.status == 409 && str(x.obj(), "id") != "") {

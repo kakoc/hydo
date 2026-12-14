@@ -35,6 +35,10 @@ hydo_version: "0.10"
 params:
   arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
   gunicorn: 1     # GUNICORN_WORKERS, the Compose file's default
+  twin: both      # parallel_driver_twin sends its two creates at once (both) or one after the other (after)
+
+env:
+  PNC_TWIN: "{{twin}}"
 
 network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
 
