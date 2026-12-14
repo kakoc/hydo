@@ -20,10 +20,12 @@
 #   before the image's own entrypoint script, which waits for the migrations.
 # - API_KEY_RATE_LIMIT is 100000/minute instead of 60/minute: the workload sends about 3 requests a
 #   second with one API key, and a 429 would only refuse them.
+# - RabbitMQ's Erlang looks names up in /etc/hosts only (ERL_INETRC). The guest has no DNS server,
+#   where Docker has its embedded one: a name that is not in /etc/hosts then waits 5 s for the
+#   resolver's timeout, and every AMQP handshake took 5 s, more than Celery's 4 s.
 # - the api service opens one AMQP connection with a timeout of 60 s before the image's entrypoint
-#   script (/etc/plane-amqp-wait.py). The first AMQP connection to a fresh RabbitMQ node took more
-#   than Celery's 4 s in the guest, and the script's configure_instance, which sends a task,
-#   failed and stopped the API. Later connections take 0.2 s.
+#   script (/etc/plane-amqp-wait.py), so that the script's configure_instance, which sends a
+#   task, finds RabbitMQ answering.
 # - the test client pnc is in the image (../build.sh).
 format: 1
 name: plane
@@ -81,6 +83,9 @@ root:
           t = APIToken.objects.create(user=u, workspace=ws, label="hydo",
                                       token="plane_api_hydo0123456789abcdef0123456789abcdef")
       print("HYDO-TOKEN", t.token)
+    /etc/plane-mq-inetrc: |
+      {lookup, [file]}.
+      {hosts_file, "/etc/hosts"}.
     # one AMQP connection with a long timeout, retried for 300 s (see the top of this file)
     /etc/plane-amqp-wait.py: |
       import os, time, amqp
@@ -149,6 +154,7 @@ services:
       RABBITMQ_DEFAULT_PASS: "plane"
       RABBITMQ_DEFAULT_VHOST: "plane"
       RABBITMQ_NODENAME: "rabbit@plane-mq"   # the node's name, which Docker takes from the container's host name
+      ERL_INETRC: "/etc/plane-mq-inetrc"     # names from /etc/hosts only (see the top of this file)
     port: 5672
     addr: 10.89.0.13
     setup: "chown 100:101 /data/vol/mq"   # the image's user rabbitmq
@@ -160,6 +166,7 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /etc/rabbitmq, copy_up: true}   # the entrypoint writes its configuration there
+      - {src: /etc/plane-mq-inetrc, dst: /etc/plane-mq-inetrc}
       - {src: /data/vol/mq, dst: /var/lib/rabbitmq}
   # image makeplane/plane-backend:v1.5.1 = docker.io/makeplane/plane-backend@sha256:d7b76302e6e3f9b79cde7fc55deb2731cab7f9d1bb699df85ac5710ab2c75ae0
   #   linux/amd64: sha256:ebea4a8517f64d5a4531ba205d5565bd25838eb1996fa7d88195f7c6b981258b
