@@ -115,6 +115,7 @@ services:
       AUTHENTIK_BOOTSTRAP_PASSWORD: "hydo-admin-pass-1"
       AUTHENTIK_BOOTSTRAP_TOKEN: "hydo-bootstrap-token-5f1c9a7e2b4d6f80a1c3e5b7d9f1a3c5"
       AUTHENTIK_BOOTSTRAP_EMAIL: "admin@hydo.test"
+      AUTHENTIK_WEB__BASE_URL: "http://10.89.0.12:9000"   # the bootstrap refuses to start without it
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
       AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
