@@ -31015,11 +31015,11 @@ new work item.
   the pair and then inserts, and no unique constraint guards it
   (`apps/api/plane/api/views/issue.py:549-574`, `apps/api/plane/db/models/issue.py:162-178`).
   Without faults and with one API worker, `disk=none | run` fails `final_unique` with
-  `fp=3ac19a7eed366cd1` twice: all 17 pairs of the twin command were answered 201 and 201.
+  `fp=95b477e9baa57a09` twice on the final client: all 17 pairs of the twin command were answered 201 and 201.
   One after the other (`--set twin=after`) they were answered 201 and 409, and the run passed. With two API workers, a pause of PostgreSQL of 15 s makes every queued retry a
   work item (`fp=04a176793bafc9b0` three times; 20 work items on 7 external ids in the
   database). With one worker the same pause leaves 9 external ids with 2 or 3 work items and a
-  comment's external id with 3 comments (`fp=b2a47d833a132af2`).
+  comment's external id with 3 comments (`fp=b2a47d833a132af2` twice).
 - Held: kills of the worker and of RabbitMQ, pauses of PostgreSQL and of the API, and a power cut
   lost no acknowledged write and no activity. PEXP
 

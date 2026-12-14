@@ -143,3 +143,19 @@ disappeared with Backblaze B2, another storage.
 - **A mount on `/tmp`.** Compose gives each container its own `/tmp`. `hydo build --check`
   refuses a mount whose target is `/tmp`, so the services share the guest's `/tmp`, where
   NocoDB's uploads wait for the storage. Nothing failed from it.
+
+## Summary (moved from AGENTS.md)
+
+**NocoDB with PostgreSQL and Redis (M425, tentative number).** NocoDB 2026.11.0 runs with
+PostgreSQL 17.10 and Redis 7 from the official images in one hvx guest of 3,072 MiB, in
+`hydo/onboard/examples/nocodb` (RESULTS.md), in the shape of
+`docker-compose/1_Auto_Upstall/docker-compose.yml`: the server and the worker of one image
+share the data directory. A Go client inserts rows one at a time and in bulk, updates and
+deletes them, and uploads attachments into them. A messages check with `acked_outcome` judges
+every write, every bulk insert's atomicity and every attachment's bytes. One candidate, not
+posted:
+
+- New: an attachment that the API accepted downloads as an empty file after a power cut within
+  about 30 s, because the local storage writes it without an fsync (`disk=cut | run C=20`).
+
+Open item 227 has what is left.

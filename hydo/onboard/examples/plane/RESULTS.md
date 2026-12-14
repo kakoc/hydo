@@ -112,10 +112,12 @@ default `twin=both` the same run fails `final_unique` (finding 1).
 
 | regression | finding | verdict | fingerprint |
 |---|---|---|---|
-| `two-work-items-from-one-create-sent-twice-at-once.schedule` | 1 | VIOLATION `[unique]` | REGTWIN |
-| `second-work-item-from-a-create-sent-again.schedule` (`twin=after`) | 1 | VIOLATION `[unique]` | REGPDB |
+| `two-work-items-from-one-create-sent-twice-at-once.schedule` | 1 | VIOLATION `[unique]` | `95b477e9baa57a09`, twice |
+| `second-work-item-from-a-create-sent-again.schedule` (`twin=after`) | 1 | VIOLATION `[unique]` | `b2a47d833a132af2`, twice |
 
-The fingerprints are those of `hydo repro --regressions` on the final client.
+The fingerprints are those of the final client: `hydo repro --regressions` for the first, and
+`hydo run` of the schedule on a build with `--set twin=after` for the second (`hydo repro`
+leaves out a regression that needs other build parameters).
 
 ## What was found
 
@@ -127,7 +129,7 @@ id. Two creates with one pair that Plane answers at the same time both answer 20
 project then has two work items for one external item, with two numbers.
 
 **The evidence.** Without faults and with the Compose file's one API worker, `disk=none | run`
-fails `final_unique` with `fp=3ac19a7eed366cd1` twice: every one of the 17 pairs of
+fails `final_unique` with `fp=95b477e9baa57a09` twice on the final client: every one of the 17 pairs of
 `parallel_driver_twin` was answered 201 and 201, and 9 external ids end with two work items
 (the other pairs lost one of their work items to a later delete). With `--set twin=after`, where the second create goes after the first one's
 answer, all 17 pairs were answered 201 and 409 and the run passed (`fp=c387ed8f0367e19c`). With two API
@@ -137,7 +139,7 @@ again after its 10 s timeout, and when PostgreSQL goes on, every queued try make
 In the database at the end, 20 work items share 7 external ids. With the default one worker,
 the same pause (`--set twin=after`, so that only the retries count) fails `final_unique`: 9
 external ids hold 2 or 3 work items, and one comment's external id holds 3 comments
-(`fp=b2a47d833a132af2`).
+(`fp=b2a47d833a132af2` twice).
 
 **The cause.** `apps/api/plane/api/views/issue.py:549-574`, `IssueListCreateAPIEndpoint.post`,
 looks for a work item with the pair, answers 409 when there is one, and otherwise calls
@@ -179,3 +181,22 @@ pull requests #10417, #10395, #10411 and #10208, none of which makes the create'
   a service name is a shell identifier in hydo; `/etc/hosts` keeps the Compose names.
 - **The output of the setup and of the final command** (open item 225): `first_init`'s and the
   read-back's are not kept in the run directory.
+
+## Summary (moved from AGENTS.md)
+
+**Plane with PostgreSQL, Valkey and RabbitMQ (M425, tentative number).** Plane 1.5.1 runs with
+PostgreSQL 15.7, Valkey 7.2.11 and RabbitMQ 3.13.6 from the official images in one hvx guest of
+3,072 MiB, in `hydo/onboard/examples/plane` (RESULTS.md), in the shape of
+`deployments/cli/community/docker-compose.yml` without the web app's servers, the proxy and
+MinIO: the API, the Celery worker and Celery beat run from the backend image. A Go client
+creates work items and comments with an `external_id`, sends an uncertain create again with the
+same one, changes states, deletes work items, and sends one create twice at once. A messages
+check with `acked_outcome`, `final_unique` and `eventually_activity` judge them. One candidate,
+not posted:
+
+- New: two creates with one `external_id` that Plane answers at the same time both make a work
+  item, so the API's duplicate check does not hold; without faults when one event arrives twice
+  (`disk=none | run`), and for every retry behind a slow PostgreSQL
+  (`disk=none | run P=plane_db@11+15`).
+
+Open item 227 has what is left.
