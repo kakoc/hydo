@@ -31370,3 +31370,111 @@ No new test program, so `ci/test-tiers.txt` is unchanged; no new variable or key
 `registry/INVENTORY.md` is unchanged.
 
 **What is left.** Open item 226.
+
+## Milestone 427 (tentative number): drivers for `hydo onboard --auto`
+
+Status: done on 2026-12-14, on hvx on the bare-metal machine, with `hydo`, `hydo-build` and
+`hydo-drive` built from the branch `auto-drivers` (from `main` at `09a4aae9`) over the 0.11.0
+Linux release.
+
+**Why.** Open item 205 named what Milestone 402's `hydo onboard --auto` lacked: its client
+`hydo-drive` had drivers for HTTP and the Redis protocol only, and the plan did not use `hydo
+sql-gen` for a SQL database. Most onboarded systems speak another protocol, or have a web API
+behind a sign-in. This milestone adds those drivers and measures, on five systems that were
+onboarded by hand before, how long `--auto` takes to the first finding.
+
+**What was built.** Each part is its own commit:
+
+- `hydo-drive` (still without dependencies outside the standard library) speaks NATS with
+  JetStream (a file-stored stream, one subject per item, the stream's answer as the
+  acknowledgement, `MSG.GET` as the read), S3 with signature version 4 (a `PUT` with its body's
+  SHA-256, a read that compares the bytes), and Kafka's protocol (Metadata v1, CreateTopics v2,
+  Produce v3 with `acks=all`, Fetch v4; a topic of one partition, the offset as the item's id).
+  Its HTTP driver signs in (`login`, `token json|header|cookie`, kept in a state folder and
+  renewed after a 401), runs setup lines before and after the sign-in, uploads multipart forms
+  whose files come from the item's id, follows dotted JSON paths, reads in a chain (`ref`), and
+  compares a downloaded file (`expect file`). The tests are `hydo/crates/hydo-drive/tests/drivers.rs`.
+- The generator gives a PostgreSQL, MySQL or MariaDB service `hydo sql-gen`'s workloads `set`
+  and `bank` through `hydo-sql`, NATS JetStream, MinIO and Kafka their drivers, and Directus,
+  Paperless-ngx, Immich, n8n and Mattermost their API with its sign-in, known by their images.
+- The importer gives an image's `VOLUME /data` (or a bind on `/data`) a folder of its own when
+  the data disk holds other volumes. Redis's entrypoint changes the owner of everything under
+  its `/data`, so in Directus's Compose file it took PostgreSQL's folder away, and PostgreSQL
+  stopped 15 s after its start.
+- The measurement below named five more gaps, each fixed here and tried again from an empty
+  folder:
+  - A service whose user is not root gets `{tmpfs: true, dst: "~", copy_up: true}`: a writable
+    copy of its home, which the build reads from the image's `/etc/passwd`. Directus's process
+    manager pm2 writes `~/.pm2` and did not start on the read-only root. The build leaves the
+    mount out when the home holds more than 32 MiB, because Mattermost's user has the program's
+    own folder `/mattermost` as its home: the first try copied it into RAM, the copy was cut
+    short, and the server stopped with `Exec format error`.
+  - Every image service gets a writable `/var/tmp` (a tmpfs with a copy of the image's
+    `/var/tmp`), as a container has. Mattermost removes its old socket there at every start and
+    stopped with `read-only file system`. The importer also knows Mattermost's image with
+    1536 MiB of RAM, because its server is about 440 MiB resident against the default guess of
+    256 MiB.
+  - `--auto` runs `hydo build --check` before the build. When the disk would be larger than the
+    4096 MiB that hvx maps, it shrinks the data disk down to 256 MiB, then the root partition
+    down to 1.08 times its content, and says so in one line. The import of n8n gave a disk of
+    about 4353 MiB, and the build refused it.
+  - Directus's probe is `/server/ping`, because Directus 12 answers `/server/health` with 403
+    to a client that has not signed in. n8n's probe is `/healthz/readiness`, because `/healthz`
+    answers before n8n registers its routes: the sign-in got 404.
+  - The check `eventually_drive_serves` waits 180 s after the heal instead of 60 s. After a
+    power cut Directus signed in again about 60 s after the heal, so 7 of its first 20 schedules
+    failed by that deadline alone. With 180 s the same seeds pass.
+  - The other members of a Kafka cluster get `start_after: started`, because the controllers
+    form their quorum together. hydo waited for the readiness of `n1` before it started `n2` and
+    `n3`, and `n1` alone gave up its registration. The Kafka example's nodes read
+    `conf/server.properties`, so the generator now reads `advertised.listeners` and `listeners`
+    from the repository's `*.properties` files and skips the controller's listener: the first
+    try probed port 9093, which refuses a client's Metadata request.
+
+**The measurement.** hvx on the bare-metal machine, beside two other campaigns, every VM through
+`hvx-run` under umask 022, with `--workers 2`. Each folder held only the example's Compose file
+(and, for Kafka, its `conf/` folder), so each row is `hydo onboard --auto` from an empty `hydo/`
+folder: the import, the plan, the images, the build, one run without faults, and 20 seeds of the
+process strategy without shrinks. The minutes count from the start of `--auto`. The tries before
+the last one each stopped at one of the gaps above, and each fix was tried again from an empty
+folder.
+
+| system | tries | the clean run | the exploration | the first failure | the example's known finding |
+|---|---|---|---|---|---|
+| Directus 12.7.0 with PostgreSQL and Redis | 5 | passed, 4 min after the start | 0 of 20 failed, 9 min in all | none. The fourth try failed 7 of 20 schedules, the first about 8 min after the start, all by the old deadline of 60 s of `eventually_drive_serves` after a power cut. The same seeds pass with 180 s | not reached: the plan reads each item by its id, and the finding is in the lists and counts that the cache serves after Redis restarts. The example's blind explorations did not reach it either |
+| n8n 2.49.9 with PostgreSQL | 3 | passed, 5 min after the start | 0 of 20 failed, 15 min in all | none; 10 kinds of error line (a lookup of `api.n8n.io` from a guest without a network among them) | not reached: the plan writes workflows through the REST API, and the finding needs a webhook's execution while PostgreSQL restarts |
+| Mattermost 12.1.0 with PostgreSQL | 4 | passed, 3 min after the start | 0 of 20 failed, 15 min in all | none; 13 kinds of error line | not reached: the plan creates teams, and the findings need posts in a channel while its header changes |
+| Paperless-ngx 3.5.1 with PostgreSQL and Valkey | 1 | stopped, 7 min after the start: the image's supervisor s6-overlay `/init` must be process 1 | not run | none | not reached. The example replaced the supervisor with start scripts of its own for three services, which is no one-line fix |
+| Kafka 4.4.0, three KRaft nodes | 3 | passed, 4 min after the start | 7 of 20 failed, 23 min in all | about 7 min after the start: seed 1 lost 16 of 21 acknowledged records | the documented loss, not the example's open finding. All 7 failures have a power cut of the whole guest, and the Kafka example's RESULTS.md names that loss as documented (Kafka does not call `fsync` by default). The example's own result, a transaction that stayed open, needs transactions, which the driver does not use |
+
+One run without faults each tried the other two drivers (`--no-explore`). NATS 2.10.22, three
+JetStream nodes from the NATS example's Compose file: the first try built in 18 s and passed in
+28 s, with 33 publishes to a stream of 3 replicas acknowledged and read back. MinIO: the image
+`minio/minio` is no longer served without a login (Docker Hub and quay.io answered 401 for every
+tag), so the Compose file names Bitnami's legacy image `bitnamilegacy/minio:2025.7.23-debian-12-r5`.
+That image runs as uid 1001 without a passwd entry, which Docker puts in the group 0 that owns
+its folders. hydo's launcher does not, so the first try stopped with `Permission denied` on its
+data folder. With `user: "1001:0"` by hand the run passed in 91 s, with 33 `PUT`s acknowledged
+and read back byte for byte.
+
+The plans write plain items and read each back by its id, so they reach findings of loss after
+an acknowledgement and of a service that does not come back. None of the four findings that the
+hand-written clients of these examples found was reached: each needs an operation that the plan
+does not make (a webhook's execution, posts in a channel, a list served from the cache, a
+transaction). What the measurement showed is the time to the first exploration: 3 to 5 minutes
+from the start to a clean run on each system that ran, and 9 to 23 minutes to the end of 20
+seeds, where a hand-written client took a median of 23 to 68 minutes to its first clean run
+(Milestone 385).
+
+**Checks.** On the bare-metal machine, in this milestone's own tree: `cargo fmt --all
+--check`, `cargo clippy --workspace --all-targets -- -D warnings`, and the tests of
+`hydo-config`, `hydo-release --test it` (with the test tiers), `hydo --test it`, `hydo-compose`,
+`hydo-agents --test it`, `hydo-build` and the generator pass. The tests of `hydo-drive` are its own
+workspace's (`tests/drivers.rs`), so `ci/test-tiers.txt` needs no line. The importer's goldens
+moved for the new mounts (`HYDO_BLESS=1`). The CLI golden moved only for `hydo guide manifest`,
+because MANIFEST.md changed. `sh ci/vale.sh` has no findings. The pinned reproducers through
+`hvx-run` with this tree's `hydo`: `~/hydo/build/m204` gives `a76d7fe857fdb37c` (VIOLATION) and
+`efbde7b57264be0f` (OK), and `~/hydo/build/rel080` gives `db33d71069816103` (VIOLATION) and
+`c421af1ccb714225` (OK), as recorded.
+
+**What is left.** Open item 229, with the gaps that this measurement named.
