@@ -1454,7 +1454,7 @@
           ]
         },
         "dst": {
-          "description": "The path in the image.",
+          "description": "The path in the image, or \"~\" for a tmpfs on the home of the service's user.",
           "$ref": "#/$defs/Text"
         },
         "tmpfs": {
