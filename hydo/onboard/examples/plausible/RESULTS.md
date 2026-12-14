@@ -14,8 +14,12 @@ one guest of hvx on the bare-metal machine, and looks for bugs that nobody repor
      dropped, although Plausible answered 202 for each
      (`regressions/events-lost-when-clickhouse-restarts.schedule`,
      `regressions/events-lost-when-clickhouse-stalls.schedule`).
-- **What held?** FILL
-- **What did hydo lack?** FILL
+- **What held?** Every acknowledged goal and goal deletion, under kills, graceful stops,
+  pauses, network faults, power cuts and clock steps of up to 30 days. No event was counted twice,
+  also when `terminate/2` sent an insert again after a timeout. Every event that a crash of
+  Plausible or a power cut does not take by design was counted.
+- **What did hydo lack?** A violation keeps no service log, and `hydo inspect logs --lines 400`
+  cut the end of a long log; Compose's `ulimits` are not modelled (section "What hydo lacked").
 
 ## The version
 
@@ -87,13 +91,14 @@ fails; every other answer, a timeout and no answer leave the outcome unknown.
 
 ## Without faults, and the regressions
 
-`disk=none | run` passed with `fp=ec76e265bf765529`: 85 acknowledged events counted once each,
-15 acknowledged goal changes held.
+`disk=none | run` passed with `fp=8ddcc8fcd302e945` on the final client: every acknowledged event was
+counted once, and every acknowledged goal change held.
 
 | regression | finding | verdict | fingerprint |
 |---|---|---|---|
-| `events-lost-when-clickhouse-restarts.schedule` | 1 | VIOLATION `[counted]` | `04569e9b54895ec6`, FILL |
-| `events-lost-when-clickhouse-stalls.schedule` | 1 | VIOLATION `[counted]` | `72de7423830b3cb6`, FILL |
+| `events-lost-when-clickhouse-restarts.schedule` | 1 | VIOLATION `[counted]` | `3a5e8f90b9f787af`, twice |
+| `events-lost-when-clickhouse-stalls.schedule` | 1 | VIOLATION `[counted]` | `d371599b4910c100`, twice |
+| `plausible-pause-loses-events.schedule` | 1 | VIOLATION `[counted]` | `fd8dc3a9115d5ae7`, twice |
 
 ## What was found
 
@@ -104,24 +109,32 @@ event goes into an in-memory buffer, which a timer writes to ClickHouse every 5 
 ClickHouse does not take that insert, the buffer process crashes, and its events are gone. Plausible
 keeps answering 202, logs no lost events, and never retries.
 
-**The runs.**
+**The runs** (the final client; the fingerprints are those of `hydo run`):
 
-- A graceful restart of ClickHouse, `disk=none | run K=events@10+5:term`: VIOLATION, `lost 9 of
-  85 acknowledged events`. The lost events are those that Plausible accepted while ClickHouse
-  was down; ClickHouse has no row of them. Plausible's log
-  (`hydo inspect logs <run> plausible --lines 45`) has a `gen_server` crash with
-  `Last message: :tick`.
+- A graceful restart of ClickHouse for 10 rounds, `disk=none | run K=events@10+10:term`:
+  VIOLATION, `lost 15 of 85 acknowledged events`, `fp=3a5e8f90b9f787af` twice. The lost events
+  are those that Plausible accepted while ClickHouse was down; ClickHouse has no row of them. In
+  the same run with an earlier client, Plausible's log (`hydo inspect logs <run> plausible
+  --lines 45`) has a `gen_server` crash with `Last message: :tick`.
 - A stall of ClickHouse of 25 s, `disk=none | run P=events@10~0:25000`: VIOLATION, `lost 41 of
-  85 acknowledged events`, every event of the 17 s after the stall began.
-- Contrast: a stall of 5 s, under the query timeout of 15 s, passes; so does the run without
-  faults, and a graceful stop of Plausible itself (`K=plausible@10+3:term`), whose `terminate/2`
-  flushes the buffer to a ClickHouse that is up.
-- The exploration found the same loss three more ways: a kill of ClickHouse for 8 rounds (seed
-  1, the events of the whole downtime), and a pause of Plausible itself for 60 s and for 190 s
-  (seeds 7 and 5, the events of the last 2 s before the pause and the first after it). After a
-  long pause, the first flush fails on the connections that ClickHouse closed meanwhile.
-- A kill of ClickHouse for 5 rounds (`K=events@10+5`) passed once: there, the flush waited in the
-  connection pool's queue until ClickHouse was back.
+  85 acknowledged events`, `fp=d371599b4910c100` twice: every event of the 17 s after the stall
+  began.
+- A pause of Plausible itself for 7 rounds (about 36 s), `disk=none | run P=plausible@6+7`:
+  VIOLATION, `lost 3 of 74 acknowledged events`, `fp=fd8dc3a9115d5ae7` twice: the events that
+  Plausible answered right after the pause. The first flush after the pause fails, probably on
+  connections that ClickHouse closed during it.
+- Contrasts that pass: no faults (`fp=8ddcc8fcd302e945`); a stall of ClickHouse of 5 s, under the
+  query timeout of 15 s (`P=events@10~0:5000`, `fp=1b129834401f67ee`); pauses of Plausible of 5 s
+  and 15 s (`fp=69cfd50182714e7e`, `fp=535e1ded676b6c3b`); and, with an earlier client, a
+  graceful stop of Plausible itself (`K=plausible@10+3:term`), whose `terminate/2` flushes the
+  buffer to a ClickHouse that is up.
+- A downtime of ClickHouse loses events only when a flush tick fails during it. A graceful
+  restart of 5 rounds (`K=events@10+5:term`) lost 9 events with an earlier client and none with
+  the final one (`fp=5f39e26ef053d1cd`), and a kill of 5 rounds lost none once: there the flush
+  waited in the connection pool's queue until ClickHouse was back.
+- The exploration found the same loss with a kill of ClickHouse for 8 rounds (seed 1), a
+  graceful stop of ClickHouse (seed 10), and pauses of Plausible of 15 s to 190 s (seeds 5, 7, 18
+  and 19).
 
 **The cause** (read at `v3.2.2` and on `master`):
 `lib/plausible/ingestion/write_buffer.ex`. `insert/2` (lines 12-14) is a `GenServer.cast`.
@@ -138,16 +151,55 @@ traffic of that time without a trace, although the tracker was told 202.
 
 ## The duplicate searches
 
-FILL
+`gh search issues`, `gh search prs` and the discussions' search (GraphQL) in plausible/analytics
+and plausible/community-edition on 2026-12-14: "WriteBuffer", "write buffer", "flush",
+"ConnectionError", "clickhouse down", "clickhouse restart", "clickhouse timeout", "events lost",
+"lost pageviews", "missing events", "data loss", "buffer". Nothing reports events lost when a
+flush fails. Related, not the same: #6382 (closed 2026-07-15: a `FunctionClauseError` on
+`{:EXIT, port, :normal}` crashes the buffer; fixed on `master` by #6454, not in v3.2.2), #6812
+(closed 2026-12-10: timers that accumulate), #6680 ("Clickhouse keeps restarting", a ClickHouse
+crash loop), and #3613 (2023, a dump of the buffer on an invalid insert).
 
 ## The explorations
 
-FILL
+On hvx, `--strategy process --no-shrink --workers 2`:
+
+| seeds | failures | judged |
+|---|---|---|
+| 1-20 | 6, each reproduced with its fingerprint | 6 finding 1: kills or a graceful stop of ClickHouse (seeds 1 and 10), pauses of Plausible of 15 s to 190 s (seeds 5, 7, 18 and 19) |
+
+The 14 other schedules held every check, with kills and pauses of PostgreSQL, network loss and
+delay on every link, graceful stops of Plausible, power cuts at the end of the workload, and
+clock steps of up to 30 days back. 20 schedules took 20 minutes. A first exploration with the
+Stats API's `date_range: all` on a site created in the run also failed every schedule with a
+clock step back of a day or more: `all` ends at the server's today, and Plausible counts no
+event older than the site's `native_stats_start_at`. That is the check's mistake, not a bug of
+a site that has run for a while; the check now reads a fixed range of a site with a history.
+No second round ran, because the first round found the candidate in 6 of 20 schedules.
 
 ## What hydo lacked
 
-FILL
+- **The service logs of a violation.** A run whose check fails keeps no service log. Reading
+  Plausible's log needed a replay with `hydo inspect logs <run> plausible`, which takes as long
+  as the run. `--lines 400` printed the first 259 of those lines and then stopped at its byte
+  limit, so the end of the log, with the crash, was missing; `--lines 45` showed it.
+- **Compose's `ulimits`.** ClickHouse's `nofile` of 262,144 is not modelled; the folder cannot
+  set it either.
+- **A failing directed run takes two replays.** `hydo run` replays a failing run once more for
+  its diagnosis's evidence. The directed runs of this example used `--no-diagnose` after the
+  first ones.
 
 ## Summary (moved from AGENTS.md)
 
-FILL
+**Plausible Analytics CE with PostgreSQL and ClickHouse (M426, tentative number).** Plausible
+CE 3.2.2 runs with PostgreSQL 16 and ClickHouse 24.12 from the official images in one hvx guest
+of 3,072 MiB, in `hydo/onboard/examples/plausible` (RESULTS.md), in the shape of the community
+edition's `compose.yml`. A Go client sends pageviews, each on its own page, and creates and
+deletes goals through the Plugins API; the check asks the Stats API for each page's count. One
+candidate, not posted:
+
+- New: events that `/api/event` accepted are lost when a flush of Plausible's in-memory buffer
+  to ClickHouse fails, because the buffer process crashes with its events
+  (`disk=none | run K=events@10+10:term`, `P=events@10~0:25000`, `P=plausible@6+7`).
+
+Open item 228 has what is left.
