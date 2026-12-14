@@ -55,7 +55,7 @@ listed at the top of `hydo/hydo.yaml`:
   `AUTHENTIK_BOOTSTRAP_TOKEN`, authentik's automated install, which also needs
   `AUTHENTIK_WEB__BASE_URL`.
 
-The guest has 4,096 MiB.
+The guest has 2,560 MiB; the services' peaks add up to about 900 MiB.
 
 ## The workload
 

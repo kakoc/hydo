@@ -36,7 +36,7 @@ params:
 network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
 
 guest:
-  ram_mib: 4096
+  ram_mib: 2560   # the services' peaks add up to about 900 MiB (hydo run --memory)
   clock_start: 1797242400   # 2026-12-14 10:00 UTC, the day of the onboarding
   clock_after_cut: 60       # a real machine's clock runs on across a power cut
   faults_file: true
