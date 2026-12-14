@@ -3974,6 +3974,70 @@ Rules that the first measurement of these drivers added (Milestone 427):
   4096 MiB that hvx maps, it makes `data.size_mib` smaller, down to 256 MiB, and then sets
   `root.size_mib` down to 1.08 times the root's content. One line says what changed.
 
+### Lists, partial updates, jobs, and documented losses (Milestone 429)
+
+Since Milestone 429 (tentative number), an HTTP resource of the plan can name four more
+operations. Each is the general form of a finding that a hand-written client found and a plan of
+reads by id did not reach:
+
+```text
+resource r2 http 10.89.0.5:8065
+  setup POST /api/v4/teams {"name":"hydo","display_name":"hydo","type":"O"}
+  keep team id                      # the setup's answer's field `id` becomes {team} in later lines
+  setup POST /api/v4/channels {"team_id":"{team}","name":"hydo","display_name":"hydo","type":"O"}
+  keep channel id
+  write POST /api/v4/posts {"channel_id":"{channel}","message":"{v}"}
+  sid json id
+  read /api/v4/posts/{sid}
+  list /api/v4/channels/{channel}/posts?per_page=200   # the collection's list
+  patch PUT /api/v4/channels/{channel}/patch {"header":"{v}"}   # one field of the parent
+  aggregate /api/v4/channels/{channel} total_msg_count          # a count that the API keeps
+  children /api/v4/channels/{channel}/posts?per_page=200 order  # the list of what it counts
+  job POST /webhook/hydo-drive {"item":"{id}"}   # work answered before it is done
+  jid json executionId              # the job's id in the answer
+  status /rest/executions/{jid}     # where the job's state is read
+  done data.status success error crashed canceled   # the states that end a job
+  ends 240                          # every job ends within this many seconds after the heal
+resource r3 kafka 10.89.0.8:9092
+  topic hydo 3
+  documented cut Kafka does not call fsync by default   # a loss that the system documents
+```
+
+What each line adds:
+
+| line | the command or check | what fails |
+|---|---|---|
+| `keep <name> <path>` after a `setup` line | `hydo-drive init` keeps the field as `{name}`, in `$HYDO_OUTCOMES` as `@<name>~<value> var`. The manifest gets `test.first_records: true`, so the run and the recovery boot after a power cut have it | an answer without the field stops `init` with a line that names the `keep` line |
+| `list <path>`, `count <path>` | `workload/parallel_driver_drive_list` reads the list as a client does. At the end the read-back reads it until every acknowledged item that its own read finds is in it, or `settle` passes | the assertion `drive.<id>.list_shows_acked` (and `drive.<id>.count_counts_acked` when the count is smaller than the number of those items) |
+| `patch <METHOD> <path> <body>` | `workload/parallel_driver_drive_patch` sends it with the command's own `{v}`, while other commands write | the trial patch of `init`, when the server refuses it |
+| `aggregate <path> <field>`, `children <path> <list>` | `init` keeps the field minus the number of children. At the end the read-back reads both until the difference is the same, or `settle` passes | the assertion `drive.<id>.aggregate_matches_children` |
+| `job`, `jid`, `status`, `done`, `ends` | `workload/parallel_driver_drive_job` starts one job and keeps its id as `^<item>~<job id> job`; `checks/eventually_drive_jobs` (`within=<ends> after=heal`) reads every kept job's state | the check, when a job has not ended by then; a job whose record is gone (404) has not ended |
+| `documented <faults> <reason>` | the read-back reads `$HYDO_FAULTS` (the manifest gets `guest.faults_file: true`). After one of the faults (`cut`: a power cut of the whole guest; `power-loss`: a power loss of the resource's service) an acknowledged item that is gone is not a lost write: its status record is `s=ok` without `f=`, so the messages check does not judge its effect | the assertion `drive.<id>.documented_loss`, with the reason. `hydo onboard --auto` writes its finding key into `hydo/known-findings.yaml` and passes `--known-findings` to its exploration, so the exploration reports it as known and neither runs it again nor shrinks it |
+
+The assertions are `HYDO-ASSERT` records of the type `always_or_unreachable`
+(hydo/ASSERTIONS.md). An exploration names a run whose only failure is one of them
+`VIOLATION assertion <id>`. A list or children's list with `per_page=`, `limit=` or `page_size=`
+that comes back full is not judged, because a page cut there shows no more items.
+
+The plan writer gives these lines from the images and from the repository's OpenAPI description:
+
+- Directus: `list` and `count` of its collection, which its data cache serves.
+- Mattermost: posts in a channel that `init` creates, `patch` of the channel's header, and the
+  channel's `total_msg_count` against its posts.
+- n8n: `list` of the workflows, and a workflow that `init` creates and publishes, whose webhook
+  answers with its execution's id and then waits 2 s. Its executions are the jobs, with 240 s to
+  end after the heal.
+- Kafka (not Redpanda, which syncs by default): `documented cut`, unless
+  `log.flush.interval.messages` is 1.
+- Redis with the append-only file and its default `appendfsync everysec`: `ack reply` and
+  `documented cut,power-loss`. Without the append-only file the acknowledgement stays the answer
+  of `SAVE`.
+- An OpenAPI description: `list` when the collection has a `GET`, with `count` when its answer
+  has an integer field such as `total` or `count`. A parent `<col>/{x}` whose answer has such a
+  count and whose children `<col>/{x}/<sub>` have a `POST` and a `GET` gives the parent made by
+  `init` (`keep parent`), its children as the items, a `PATCH` of the parent, and the count
+  against the children.
+
 ## gRPC services: generated drivers (`hydo-grpc-gen`)
 
 A system whose inputs are gRPC endpoints needs no hand-written workload client.

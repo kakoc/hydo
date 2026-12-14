@@ -31478,3 +31478,126 @@ because MANIFEST.md changed. `sh ci/vale.sh` has no findings. The pinned reprodu
 `c421af1ccb714225` (OK), as recorded.
 
 **What is left.** Open item 229, with the gaps that this measurement named.
+
+## Milestone 429 (tentative number): the operations of real findings for `hydo onboard --auto`
+
+Status: done on 2026-12-15, on hvx on the bare-metal machine, with `hydo`, `hydo-build` and
+`hydo-drive` built from the branch `auto-ops` (from `main` at `e32e692b`) over the 0.11.0 Linux
+release.
+
+**Why.** Milestone 427 measured `hydo onboard --auto` on Directus, n8n, Mattermost and Kafka, and
+its plans reached none of the findings of the hand-written clients of those examples (open item
+229). Each finding needed an operation that a plan of writes and reads by id does not make:
+
+- Directus: a list that its data cache serves stale after Redis starts again from its snapshot.
+- n8n: webhook executions left `running` for good after PostgreSQL restarted.
+- Mattermost: a channel's header change that wrote back an old message count while posts came in.
+- Kafka: its documented loss after a power cut of every replica counted as a failure, and its
+  example's result needs transactions.
+
+This milestone adds the general form of each operation to the plan, and measures again.
+
+**What was built.** Each part is its own commit:
+
+- `hydo-drive` (still without dependencies outside the standard library) reads JSON with a
+  small parser of its own (`src/json.rs`) and has new plan lines (`src/ops.rs`):
+  - `keep <name> <path>` after a `setup` line: the answer's field becomes `{name}` in later
+    lines. It is kept in `$HYDO_OUTCOMES`, which a power cut carries to the recovery boot.
+  - `list` and `count`: `hydo-drive list` reads the collection's list during the workload, and a
+    write reads it again after its acknowledgement, as a client's page does after a save. At the
+    end the read-back reads the list until every acknowledged item that its own read finds is
+    in it, or `settle` passes. A failure is the assertion `drive.<id>.list_shows_acked`.
+  - `patch`, `aggregate` and `children`: `hydo-drive patch` sends two partial updates and two
+    children at the same moment. `init` keeps the aggregate minus the number of children, and at
+    the end the read-back compares them again (`drive.<id>.aggregate_matches_children`).
+  - `job`, `jid`, `status`, `done` and `ends`: `hydo-drive job` starts one job and keeps its id;
+    the check `eventually_drive_jobs` passes when every kept job is in a state of `done`.
+  - `documented <faults> <reason>`: after a power cut of the whole guest (`cut`) or of the
+    resource's service (`power-loss`), read from `$HYDO_FAULTS`, a lost acknowledged item is the
+    assertion `drive.<id>.documented_loss` with the reason, not a lost write.
+- The generator gives Directus `list` and `count`, Mattermost posts in a channel that `init`
+  creates with header changes and the channel's `total_msg_count` against its posts, and n8n a
+  workflow that `init` creates and publishes, whose webhook answers with its execution's id. Kafka
+  gets `documented cut`, and Redis with the append-only file and its default sync once a second
+  gets `ack reply` with `documented cut,power-loss`. From an OpenAPI description it gives a
+  collection's list and count, and a parent with a count of children its parent-and-children
+  lines.
+- With a `documented` line the manifest gets `guest.faults_file: true`, and `--auto` writes
+  `hydo/known-findings.yaml` with the assertion's finding key and passes `--known-findings` to its
+  exploration.
+- The first measurement named three more gaps, each fixed here and measured again from an empty
+  folder:
+  - Directus's database got `hydo-sql`'s workloads beside the app, and their commands took most
+    of the run: 1 to 4 Directus items in a run, and 0 of 20 schedules failed in 9 minutes. A
+    database that a known web app names in its environment (`DB_HOST: database`, a
+    `postgres://…@db:5432` data source) now gets no workload of its own.
+  - Mattermost's channel id is a kept name, which `init` writes in provisioning. A run's
+    `$HYDO_OUTCOMES` starts empty unless `test.first_records` is true, so in the recovery boot
+    after a power cut the posts went to `{channel}` and Mattermost answered 403 (6 of 20
+    schedules). The manifest now gets `test.first_records: true` when the plan keeps names.
+  - When a power cut lost every acknowledged Kafka record, the read-back wrote no status, and the
+    messages check ended in an ERROR (4 of 20 schedules). A documented loss now writes `s=ok`
+    without `f=`: the acknowledgement stands, and the effect is not judged.
+
+**The measurement.** The method of Milestone 427: hvx on the bare-metal machine, beside another
+campaign, every VM through `hvx-run` under umask 022, with `--workers 2`. Each folder held only the
+example's Compose file (and, for Kafka, its `conf/` folder), so each row is `hydo onboard --auto`
+from an empty `hydo/` folder: the import, the plan, the images, the build, one run without faults,
+and 20 seeds of the process strategy without shrinks. The minutes count from the start of
+`--auto`, and the first failure's time is when its console was written. `hydo-drive` was
+`b3be2efb…` for Mattermost and Kafka. Directus and n8n ran before the last two fixes above, with
+`d6df4505…`: neither plan has a documented loss, and n8n's kept names serve only its setup.
+
+| system | Milestone 427 | the clean run | the exploration | the first failure | the example's known finding |
+|---|---|---|---|---|---|
+| Directus 12.7.0 with PostgreSQL and Redis | clean run at 4 min; 0 of 20 failed, 9 min | passed, 5.5 min after the start | 0 of 20 failed, 11 min in all | none | not reached (below) |
+| n8n 2.49.9 with PostgreSQL | clean run at 5 min; 0 of 20 failed, 15 min | passed, 4.7 min after the start | 2 of 20 failed, 15 min in all | about 10 min after the start: seed 9 | reached: seeds 9 and 14 (`K=postgres@7+1` and `K=postgres@3+1`) left webhook executions `running` 240 s after the heal, the example's finding |
+| Mattermost 12.1.0 with PostgreSQL | clean run at 3 min; 0 of 20 failed, 15 min | passed, 5 min after the start | 20 of 20 failed, 20 min in all | about 6.7 min after the start: seed 2 | reached: in every schedule the channel's `total_msg_count` ended lower than its posts with the header changes, and in none of three schedules without them |
+| Kafka 4.4.0, three KRaft nodes | clean run at 4 min; 7 of 20 failed, 23 min | passed, 2.7 min after the start | 7 of 20 failed, all 7 known, 12 min in all | none that is not known | the documented loss is known: all 7 failures have a power cut of the whole guest and are `drive.r0.documented_loss`, reported as known and neither run again nor shrunk. The example's held result, a transaction left open, is not reached: the plan has no transactions, and the import's `faults:` has no corruption, which that result needs |
+
+**n8n.** Both failures are the check `drive_jobs`: `hydo-drive: 1 of the 5 acknowledged jobs have
+not ended (0 unread): r0-j3 (job 3) is running`, 241.5 s after the heal. The workflow answers
+with its execution's id and then waits 2 s, and a kill of PostgreSQL during the wait leaves the
+execution `running`, as the example's regression `executions-left-running-after-a-database-restart`
+shows with its own client.
+
+**Mattermost.** Every schedule failed with `drive.r0.aggregate_matches_children`, for example
+`the aggregate total_msg_count of r0 is 46 with 73 children, and it was -1 more than the children
+at init` (seed 1). The run without faults of `--auto` passed. The same composition as seed 2
+without any fault (`disk=none | run W=5764a73c,p1,q2,r300`) failed too, 76 against 94 (`57c9a9ec2634ba1e`), as the
+example found with 8 clients at once. On a copy of the image without the command
+`parallel_driver_drive_patch`, so without header changes, three schedules passed:
+
+| schedule | without header changes | fingerprint |
+|---|---|---|
+| `disk=none \| run W=5764a73c,p1,q2,r300` | 36 against 37 children: held | `21e493e054de7e16` |
+| `disk=none \| run K=mm@4+3 P=db@12+1 W=5764a73c,p1,q2,r300` (seed 2) | 32 against 33: held | `76eedfe6648f7704` |
+| `disk=none \| run K=db@15+5 P=db@3+2 T=7:-2592000 W=ddb740e7,p1,q1,r150` (seed 4) | 18 against 19: held | `e8bb37748576bf12` |
+
+So the lost counts come from header changes at the same time as posts: the example's first
+finding, a header change that writes back the channel's old `TotalMsgCount`. Its second finding
+(a post whose counter update fails after the commit) is not told apart here.
+
+**Directus.** No schedule failed, and the lists showed every acknowledged item in every run. The
+example's regressions failed when Redis started again from a snapshot older than Directus's last
+write. Four directed runs on the generated image (`K=cache@18+2`, `K=cache@11+9`, `C=12` and `C=20`)
+passed. In `K=cache@11+9` Directus acknowledged `r1-20` while Redis was down and the last `SAVE`
+was older, and the list after the restart still showed it with a count of 11. So the generated
+client's reads do not meet the stale answers, and the cause is not known (open item 231).
+
+The tries before the three fixes ran from empty folders too: Mattermost gave 20 of 20 in 19
+minutes, 6 of them the 403 after a power cut, and Kafka 7 of 20 in 23 minutes, 3 of them known
+and 4 the ERROR of a read-back without a status.
+
+**Checks.** On the bare-metal machine, in this milestone's own tree: `cargo fmt --all --check`,
+`cargo clippy --workspace --all-targets -- -D warnings`, and the tests of `hydo-config`,
+`hydo-release --test it`, `hydo --test it`, `hydo-compose`, `hydo-agents --test it` and `hydo`'s
+own unit tests (with the generator's) pass. `hydo-drive`'s workspace passes its tests
+(`tests/ops.rs` is new) and `cargo clippy --all-targets -- -D warnings`. The test
+`skillupdate::tests::each_agent_gets_its_folder` needs a git checkout, so it ran once in the tree
+with `git init`. The CLI golden moved for `hydo guide manifest` and `hydo guide workflow`
+(`HYDO_BLESS=1`). `sh ci/vale.sh` has no findings. The pinned reproducers through `hvx-run` with this tree's `hydo`: `~/hydo/build/m204` gives
+`a76d7fe857fdb37c` (VIOLATION) and `efbde7b57264be0f` (OK), and `~/hydo/build/rel080` gives
+`db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK), as recorded.
+
+**What is left.** Open item 231, and the update of open item 229.

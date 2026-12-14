@@ -1598,3 +1598,11 @@ build machine, before 2026-10-13.
   `--auto` fits the disk to hvx, and Kafka's members start together. On hvx, Directus, n8n,
   Mattermost and Kafka reached a clean run 3 to 5 minutes after the start, from the Compose file
   alone; Paperless-ngx stopped at its supervisor. `hydo-drive` is re-pinned (open item 105)
+- M429 (tentative number): the operations of real findings for `hydo onboard --auto`. The plan
+  of `hydo-drive` reads lists and their counts. It changes a parent while children are written
+  and compares the parent's count with them, follows acknowledged jobs to their end, and keeps
+  the ids that setup requests make. A loss that a system documents (Kafka without `fsync`,
+  Redis's `appendfsync everysec`) is a known finding. On hvx, from the Compose file alone, n8n
+  reached the example's executions left running in 10 minutes. Mattermost reached the channel
+  count that loses posts in 7 minutes, and Kafka's 7 power-cut losses were known. Directus
+  reached nothing. `hydo-drive` is re-pinned (open items 105, 229 and 231)
