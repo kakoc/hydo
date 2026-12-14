@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the deactivation of an acknowledged user
+exec /bin/akc op disable

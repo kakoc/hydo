@@ -1,0 +1,138 @@
+# authentik 2026.11.0 (the newest release, 2026-12-03), the identity provider, with PostgreSQL 16
+# as its lifecycle/container/compose.yml runs them (server, worker and postgresql; the release
+# has no Redis). RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/akc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Written by hand from compose.yml, with these changes:
+# - the services are named db, server and worker; /etc/hosts gives db Compose's name postgresql.
+# - the worker has no Docker socket: the guest runs no Docker, so the worker makes no Docker
+#   integration (the compose file mounts /var/run/docker.sock for outposts that Docker runs).
+# - the bootstrap admin and its API token come from AUTHENTIK_BOOTSTRAP_PASSWORD and
+#   AUTHENTIK_BOOTSTRAP_TOKEN, authentik's automated install; the guest has no network, so the
+#   update check and the analytics are off.
+# - the test client akc is in the image (../build.sh).
+format: 1
+name: authentik
+description: "authentik 2026.11.0 with PostgreSQL 16: every acknowledged user, group and membership change holds, a revoked API token, a deleted or disabled user's token and an expired token never authenticate, and a live token always does, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 4096
+  clock_start: 1797242400   # 2026-12-14 10:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: PostgreSQL's volume, authentik's /data and the client's files
+  dirs: [vol/db, ak/data, ak/templates, ak/certs, akc]
+
+client:
+  partition: true
+  files:
+    - {src: "../bin/akc-{{arch}}", dst: /bin/akc, mode: "0755"}
+
+root:
+  share_images: true   # server and worker run one image
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 db postgresql
+      10.89.0.12 server
+      10.89.0.13 worker
+
+services:
+  # image postgres:16-alpine = docker.io/library/postgres@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+  #   linux/amd64: sha256:5d522d0586817f1c679d9ae2c1952fc2989fefe65d48738982b48501c558f6ee
+  - name: db
+    image: {x86_64: images/postgres-16-alpine-amd64.docker.tar}
+    image_ref: "postgres:16-alpine"
+    env:
+      POSTGRES_DB: "authentik"
+      POSTGRES_PASSWORD: "hydo-pg-pass-1"
+      POSTGRES_USER: "authentik"
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -h localhost -d authentik -U authentik'"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/lib/postgresql, copy_up: true}   # the image's build makes it writable
+      - {src: /data/vol/db, dst: /var/lib/postgresql/data, copy_up: true}   # the volume database
+  # image ghcr.io/goauthentik/server:2026.11.0 = ghcr.io/goauthentik/server@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
+  #   linux/amd64: sha256:8c0a4d243e1edd6ecb31b3147e9b799a3a85ce8c4d675d1ef1a2de450dec14b1
+  - name: server
+    image: {x86_64: images/authentik-2026.11.0-amd64.docker.tar}
+    image_ref: "ghcr.io/goauthentik/server:2026.11.0"
+    cmd: [server]
+    env: &akenv
+      AUTHENTIK_POSTGRESQL__HOST: "postgresql"
+      AUTHENTIK_POSTGRESQL__NAME: "authentik"
+      AUTHENTIK_POSTGRESQL__PASSWORD: "hydo-pg-pass-1"
+      AUTHENTIK_POSTGRESQL__USER: "authentik"
+      AUTHENTIK_SECRET_KEY: "Zm9vYmFyLWh5ZG8tYXV0aGVudGlrLXNlY3JldC1rZXktMDEyMzQ1Njc4OWFiY2RlZg"
+      AUTHENTIK_BOOTSTRAP_PASSWORD: "hydo-admin-pass-1"
+      AUTHENTIK_BOOTSTRAP_TOKEN: "hydo-bootstrap-token-5f1c9a7e2b4d6f80a1c3e5b7d9f1a3c5"
+      AUTHENTIK_BOOTSTRAP_EMAIL: "admin@hydo.test"
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+    port: 9000
+    addr: 10.89.0.12
+    depends_on: [db]
+    setup: "chown -R 1000:1000 /data/ak"
+    ready: "timeout 5 /bin/akc ready"
+    ready_timeout: 900
+    restart: "unless-stopped"
+    mounts:   # the same in server and worker
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 512m}   # compose.yml's shm_size; TMPDIR is /dev/shm
+      - {src: /data/ak/data, dst: /data}
+      - {src: /data/ak/templates, dst: /templates}
+  - name: worker
+    image: {x86_64: images/authentik-2026.11.0-amd64.docker.tar}
+    image_ref: "ghcr.io/goauthentik/server:2026.11.0"
+    cmd: [worker]
+    user: "0:0"   # compose.yml: user root
+    env: *akenv
+    addr: 10.89.0.13
+    depends_on: [db]
+    start_after: started
+    ready: "true"   # the worker answers on no port; akc init waits for the bootstrap blueprint it applies
+    ready_timeout: 60
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 512m}
+      - {src: /data/ak/data, dst: /data}
+      - {src: /data/ak/certs, dst: /certs}
+      - {src: /data/ak/templates, dst: /templates}
+
+# 40 rounds of 1 s with up to 3 commands each.
+workload:
+  steps: 40
+  timeout: 1200
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 60
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

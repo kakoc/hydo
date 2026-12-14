@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# the admin, the site site1.hydo.test, a Stats API key and a Plugins API token (an rpc into the release)
+exec /bin/pac init

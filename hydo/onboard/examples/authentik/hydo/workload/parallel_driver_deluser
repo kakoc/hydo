@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the deletion of an acknowledged user
+exec /bin/akc op deluser

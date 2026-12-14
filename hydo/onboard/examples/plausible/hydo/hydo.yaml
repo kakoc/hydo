@@ -1,0 +1,141 @@
+# Plausible Analytics Community Edition 3.2.2 (the newest release, 2026-11-23), the web analytics
+# server, with PostgreSQL 16 and ClickHouse 24.12 as the community edition's compose.yml (the
+# repository plausible/community-edition, tag v3.2.2) runs them. RESULTS.md has the promises
+# under test and what was found.
+#
+#   sh ../build.sh            # bin/pac-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Written by hand from compose.yml, with these changes:
+# - the services are named db, events and plausible; /etc/hosts gives them Compose's names
+#   plausible_db and plausible_events_db too, which Plausible's default URLs use.
+# - ClickHouse starts clickhouse-server directly, as root: the image's entrypoint.sh changes owners
+#   in the read-only root. The four configuration files of compose.yml are mounted as there.
+# - compose.yml's ulimits (nofile) are not modelled.
+# - the test client pac is in the image (../build.sh).
+format: 1
+name: plausible
+description: "Plausible Analytics CE 3.2.2 with PostgreSQL 16 and ClickHouse 24.12: every event that /api/event accepted is counted once in the Stats API, and every acknowledged goal change holds, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  cpu: v3   # the official ClickHouse binaries stop with SIGILL on the x86-64-v2 guest (the ClickHouse example)
+  clock_start: 1797242400   # 2026-12-14 10:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  faults_file: true         # the check exempts the events that a crash may lose ($HYDO_FAULTS)
+
+data:
+  size_mib: 768   # the data disk: the three volumes and the client's files
+  dirs: [vol/db, vol/events, vol/events-logs, vol/plausible, pac]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/pac-{{arch}}", dst: /bin/pac, mode: "0755"}
+
+root:
+  files:                 # compose.yml's bind mounts, copied into the read-only root
+    - {src: ../conf/logs.xml, dst: /etc/hydo/compose/bind/logs.xml}
+    - {src: ../conf/ipv4-only.xml, dst: /etc/hydo/compose/bind/ipv4-only.xml}
+    - {src: ../conf/low-resources.xml, dst: /etc/hydo/compose/bind/low-resources.xml}
+    - {src: ../conf/default-profile-low-resources-overrides.xml, dst: /etc/hydo/compose/bind/default-profile-low-resources-overrides.xml}
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 db plausible_db
+      10.89.0.12 events plausible_events_db
+      10.89.0.13 plausible
+
+services:
+  # image postgres:16-alpine = docker.io/library/postgres@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+  #   linux/amd64: sha256:5d522d0586817f1c679d9ae2c1952fc2989fefe65d48738982b48501c558f6ee
+  - name: db
+    image: {x86_64: images/postgres-16-alpine-amd64.docker.tar}
+    image_ref: "postgres:16-alpine"
+    env:
+      POSTGRES_PASSWORD: "postgres"
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -h localhost -U postgres'"
+    ready_timeout: 120
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/lib/postgresql, copy_up: true}   # the image's build makes it writable
+      - {src: /data/vol/db, dst: /var/lib/postgresql/data, copy_up: true}   # the volume db-data
+  # image clickhouse/clickhouse-server:24.12-alpine = docker.io/clickhouse/clickhouse-server@sha256:cd450891db46cc6ffe313ca2b0fb7dbfb897a6873ca74a724cbe050a2cf62621
+  #   linux/amd64: sha256:58a8168a0a17a5694172cbe89b8d3f1f6c9a91182260c98e299e87da1b0d0d0b
+  - name: events
+    image: {x86_64: images/clickhouse-24.12-alpine-amd64.docker.tar}
+    image_ref: "clickhouse/clickhouse-server:24.12-alpine"
+    user: ""
+    entrypoint: [/usr/bin/clickhouse-server]   # the image's entrypoint.sh changes owners in its read-only root
+    cmd: ["--config-file=/etc/clickhouse-server/config.xml"]
+    env:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+      CLICKHOUSE_WATCHDOG_ENABLE: "0"
+    port: 8123
+    addr: 10.89.0.12
+    ready: "timeout 5 hydo-oci events /bin/sh -c 'wget --no-verbose --tries=1 -O - http://127.0.0.1:8123/ping'"
+    ready_timeout: 180
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/events, dst: /var/lib/clickhouse}   # the volume event-data
+      - {src: /data/vol/events-logs, dst: /var/log/clickhouse-server}   # the volume event-logs
+      - {src: /etc/hydo/compose/bind/logs.xml, dst: /etc/clickhouse-server/config.d/logs.xml}
+      - {src: /etc/hydo/compose/bind/ipv4-only.xml, dst: /etc/clickhouse-server/config.d/ipv4-only.xml}
+      - {src: /etc/hydo/compose/bind/low-resources.xml, dst: /etc/clickhouse-server/config.d/low-resources.xml}
+      - {src: /etc/hydo/compose/bind/default-profile-low-resources-overrides.xml, dst: /etc/clickhouse-server/users.d/default-profile-low-resources-overrides.xml}
+  # image ghcr.io/plausible/community-edition:v3.2.2 = ghcr.io/plausible/community-edition@sha256:f92a0d7f608187ae6163fb9a033281d0a0c1d4fcb895205676432eff82c9aec4
+  #   linux/amd64: sha256:f1c2fd0dc9793364f10c135c0ac47e3c821e36469cc84dc480cb2e740ced0de7,
+  #   built from plausible/analytics 8ace1f34f6ebc1d6257ffdc6f9e5a16b6728045c
+  - name: plausible
+    image: {x86_64: images/plausible-ce-3.2.2-amd64.docker.tar}
+    image_ref: "ghcr.io/plausible/community-edition:v3.2.2"
+    entrypoint: [sh, -c, "/entrypoint.sh db createdb && /entrypoint.sh db migrate && /entrypoint.sh run"]   # compose.yml's command
+    env:
+      TMPDIR: "/var/lib/plausible/tmp"
+      BASE_URL: "http://10.89.0.13:8000"
+      SECRET_KEY_BASE: "q0Hk3mJ9sX2vB7nW4cR8tY1uI6oP5aZ3dF0gH9jK2lQ7wE4rT8yU1iO6pA3sD5fG"
+      HTTP_PORT: "8000"
+    port: 8000
+    addr: 10.89.0.13
+    depends_on: [db, events]
+    setup: "mkdir -p /data/vol/plausible/tmp && chown -R 999:999 /data/vol/plausible"
+    ready: "timeout 5 /bin/pac ready"
+    ready_timeout: 600
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/plausible, dst: /var/lib/plausible}   # the volume plausible-data
+
+# 40 rounds of 1 s with up to 3 commands each: about 120 commands, most of them 1 to 3 events.
+workload:
+  steps: 40
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 60
+  drain_timeout: 120
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

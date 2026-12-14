@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# one token's authentication, judged by the token's state
+exec /bin/akc op probe

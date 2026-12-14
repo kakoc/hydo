@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the deletion of an acknowledged token
+exec /bin/akc op revoke

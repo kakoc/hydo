@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the deletion of an acknowledged goal through the Plugins API
+exec /bin/pac op ungoal

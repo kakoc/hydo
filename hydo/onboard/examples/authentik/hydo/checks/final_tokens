@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: no token authenticated after its revocation, its user's deletion or deactivation, or its expiry, and every live token authenticated
+exec /bin/akc check tokens

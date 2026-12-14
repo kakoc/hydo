@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every acknowledged goal and goal deletion holds
+exec /bin/pac check goals

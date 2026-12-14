@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=120 after=heal poll=5
+# hydo-msg: every event that /api/event accepted is counted once in the Stats API
+exec /bin/pac check counted

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# 1 to 3 pageviews through POST /api/event, each on its own page
+exec /bin/pac op event
