@@ -30811,7 +30811,8 @@ with `acked_outcome` waits for the consumptions and reads every original back.
   `disk=none | run K=worker@11+1` gave `fp=0e0ca4257b8ad728` twice on the final client
   (`51583dcf18d5f29b` twice on an earlier one); the same kill of the web server passed. A task
   that the worker had received but not started comes back only after Kombu's visibility timeout
-  of 3,600 s. A kill of Valkey loses a queued task the same way (exploration seed 3).
+  of 3,600 s: three kills followed by a clock step of 3,700 s lost nothing. The permanent loss
+  of the running task rests on the earlier client's runs and on Celery's early acknowledgement. A kill of Valkey loses a queued task the same way (exploration seed 3).
 - Finding 2, new: a consumed document's original downloads as an empty file after a power cut
   within about 30 s, because the consumer writes it without an fsync and commits the row
   (`src/documents/consumer.py:1013-1018`). `disk=cut | run C=10` gave `fp=5ce2fe261e7d87eb`
@@ -30825,4 +30826,4 @@ signals every process of a service, no warning for an entrypoint that writes to 
 root or for a database storage smaller than its WAL, and no kept output of the setup and the
 final commands.
 
-**What is left.** Open item 224.
+**What is left.** Open item 225.

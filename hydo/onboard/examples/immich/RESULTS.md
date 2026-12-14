@@ -210,4 +210,4 @@ not posted:
   (`--set probe=1,3,10,30`, `disk=none | run`).
 
 Every acknowledged upload held across power cuts, and 50 explored schedules found no other
-failure. Open item 224 has what is left.
+failure. Open item 225 has what is left.

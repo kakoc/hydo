@@ -2561,7 +2561,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       shared machine's memory was not exhausted on purpose.
     - The command outputs are kept for composed commands only, not for a plain `workload.run` or
       for checks that pass.
-224. What the examples `immich` and `paperless` left (M423, tentative number):
+225. What the examples `immich` and `paperless` left (M423, tentative number):
     - Paperless-ngx's image starts s6-overlay's `/init`, which must be process 1. Such an image
       cannot run as one service. The example runs the container's programs as three
       services of one image. Their commands are copied from the image's s6 scripts, and a later
@@ -2576,6 +2576,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `max_wal_size` are found only at the run. A storage of 32 MiB fails the build late.
     - The console of the setup commands (`first_`) and the final command's own output are not
       kept in the run directory. The examples write what they need to a file or to the console.
+    - Paperless's finding 1: the permanent loss of the task that runs at the worker's kill rests
+      on runs with an earlier client. Three kills with a clock step of 3,700 s hit no running
+      consumption. A kill during a long consumption, then a clock step, would confirm it.
     - Not run: KVM, the Mac engine, Immich with its machine-learning service, and Paperless with
       OCR of scanned PDFs and with its folder consumer. On Immich the reaction's power cut right
       after a permanent delete came after the workload's last step.

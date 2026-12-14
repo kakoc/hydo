@@ -126,6 +126,13 @@ received but not started stays unacknowledged in Valkey; Kombu's Redis transport
 only after its `visibility_timeout` of 3,600 s (`kombu/transport/redis.py:644` in the image's
 Kombu 5.6.2), because Paperless sets no other value.
 
+A clock step forward of 3,700 s after the kill brings those back: `K=worker@11+1 T=20:3700`
+(`fp=f89f29b05347e9e2`), `K=worker@10+1 T=20:3700` (`fp=7ba593ff9cd62bda`) and
+`K=worker@13+1 T=20:3700` (`fp=2a4f81de6b32dd8e`) passed with all 79 acknowledged operations.
+So a task that was received and not started waits an hour; the task that runs at the kill, as d17
+did on the earlier client, is acknowledged already and does not come back. None of the three
+kills with the clock step hit a running consumption.
+
 Contrast: `K=webserver@11+1`, the web server killed at the same moment instead, passed
 (`fp=e3412be9c4aa39cd`). A realistic trigger is `docker compose restart` during a long OCR:
 Docker kills the container 10 s after its SIGTERM.
@@ -222,4 +229,4 @@ write and every original's bytes. Two candidates, not posted:
 - New: a consumed document's original downloads as an empty file after a power cut within
   about 30 s, because the consumer writes it without an fsync (`disk=cut | run C=10`).
 
-Open item 224 has what is left.
+Open item 225 has what is left.
