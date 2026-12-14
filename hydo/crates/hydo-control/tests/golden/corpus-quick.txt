@@ -67,6 +67,7 @@ input	hydo/onboard/examples/web-shop/hydo-video.yaml	e726d259daafbce66f91037fb72
 input	hydo/onboard/examples/web-shop/hydo-walk.yaml	f39ff9797a66369092f370d4135cb9ffe84fca54f4c922a73d6868af7db07581
 input	hydo/onboard/examples/web-shop/hydo-zones.yaml	1eed75aad4a8b903519d0771bebc8d316aee00cd762c58dcb2f1519fb84f1e44
 input	hydo/onboard/examples/web-shop/hydo.yaml	15a3d43c3de0e43da32d581a5bb199ed139ccde4349e777dbd868170183fc52f
+input	hydo/onboard/examples/authentik/hydo/hydo.yaml	2a4705835e1cf3d916bf5691f0ccc96048d3b765569266335023398afe369977
 input	hydo/onboard/examples/blnk/hydo/hydo.yaml	7e97e5e2f1ff496ca70bf59e69bf32a213acbfe5b793f72d56bb293771353a9c
 input	hydo/onboard/examples/clickhouse/hydo/hydo.yaml	8345a545d5208fa175d21ddc0c1c728cede18b5923a6f9705c46f6f0e6a52658
 input	hydo/onboard/examples/cockroachdb/hydo/hydo.yaml	451b82dacb638de8d17e81912bcecd384393a426da7c05a4c74c4eb3cd17baa1
@@ -96,6 +97,7 @@ input	hydo/onboard/examples/nats-jetstream/hydo/hydo.yaml	a7e19bf3c01be56d464b7a
 input	hydo/onboard/examples/nsq/hydo/hydo.yaml	c7078646766a45d9bbff8dc9573908500b6e200d02b8128fdb093df0e5da1047
 input	hydo/onboard/examples/outline/hydo/hydo.yaml	a120a899e9b369926d4c285857795159c5977936ce7063d44d0351ca8314a5c4
 input	hydo/onboard/examples/paperless/hydo/hydo.yaml	1798d212819c43c61f5f64517f4a43133e309ede5d2a2bdab7e656241666bfba
+input	hydo/onboard/examples/plausible/hydo/hydo.yaml	7ac167cc0996beccc883cf15879f66fab7983ebc82b7e4182bf85b2bd704bc76
 input	hydo/onboard/examples/postgres-sql/hydo/hydo.yaml	f6ceeb30a54343c50cd46e85a57e34d3bc1b576857d163ef11561c7a5025733c
 input	hydo/onboard/examples/prometheus/hydo/hydo.yaml	c10d2b321393ddd3ef14b5e0334d98ae4105111a6790d9642eda573893ce1e7f
 input	hydo/onboard/examples/pulsar/hydo/hydo.yaml	fad1d4f1dec8f06da36c521994e4ba1e1c2856ade1dd5acee35a7b6313f0e5b7
@@ -3921,6 +3923,7 @@ chunk	hydo/onboard/examples/web-shop/hydo.yaml	30	500	374c673ccd8de56b9ae3637f6e
 chunk	hydo/onboard/examples/web-shop/hydo.yaml	31	500	489c442ea48cebbad89bf6bfe86bfe2af7b2373f8865fec0f3c7b051fd599c02
 chunk	hydo/onboard/examples/web-shop/hydo.yaml	32	500	559bcf3927c9fb0028d381223c0698a23fdc5c4782765d5f101dcb65d0683bd5
 chunk	hydo/onboard/examples/web-shop/hydo.yaml	33	350	f6a3a74985910c5f9bdca431699d055670414abc4eaafb6a8350f28900583f98
+manifest	hydo/onboard/examples/authentik/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/blnk/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/clickhouse/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/cockroachdb/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
@@ -8087,6 +8090,7 @@ chunk	hydo/onboard/examples/paperless/hydo/hydo.yaml	1044	500	70460a0ddb5d029eab
 chunk	hydo/onboard/examples/paperless/hydo/hydo.yaml	1045	500	0d44e9d563a8cbf027f7cd59bab24b4e17eae9618bbed5e33bd9e867a39bc0e3
 chunk	hydo/onboard/examples/paperless/hydo/hydo.yaml	1046	500	8d158db7754dbc8f21f163fbfb8814aa70100cc17a35e6e8c2ea50cee8ed3425
 chunk	hydo/onboard/examples/paperless/hydo/hydo.yaml	1047	298	ca419a9ffd42899e75d09678ccc8d99ff3a0df719f35c6ce59d1b6f3e06f8f1d
+manifest	hydo/onboard/examples/plausible/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/postgres-sql/hydo/hydo.yaml	core
 boot	hydo/onboard/examples/postgres-sql/hydo/hydo.yaml	hydo/onboard/examples/postgres-sql/hydo/hydo.yaml#0	snapshot	4966f8ee175ae441
 counts	hydo/onboard/examples/postgres-sql/hydo/hydo.yaml	identity=371 recovery:error=18 recovery:ok=16 recovery:violation=58 refused=1 run:cut=92 run:error=34 run:violation=258 token:C=97 token:K=190 token:N=133 token:O=35 token:P=185 token:Q=1 token:S=61 token:T=166 token:W=205 token:X=4 token:Z=1 written=13
