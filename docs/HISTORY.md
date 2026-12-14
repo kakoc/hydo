@@ -30993,7 +30993,7 @@ final commands.
 ## Milestone 425 (tentative number): Plane and NocoDB, a second work item from a create sent again, and an attachment that is empty after a power cut
 
 Status: done on 2026-12-14, on hvx on the bare-metal machine, with hydo built from this branch
-(0.10.0 and the milestones after it). Two candidates, not posted; nothing recorded moved.
+(0.10.0 and the milestones after it). Three candidates, not posted; nothing recorded moved.
 
 Bug campaign G onboarded two self-hosted applications that hydo had not onboarded: Plane 1.5.1
 became the example `hydo/onboard/examples/plane` and NocoDB 2026.11.0 the example
@@ -31020,8 +31020,13 @@ new work item.
   work item (`fp=04a176793bafc9b0` three times; 20 work items on 7 external ids in the
   database). With one worker the same pause leaves 9 external ids with 2 or 3 work items and a
   comment's external id with 3 comments (`fp=b2a47d833a132af2` twice).
-- Held: kills of the worker and of RabbitMQ, pauses of PostgreSQL and of the API, and a power cut
-  lost no acknowledged write and no activity. PEXP
+- Finding 2, new: during a RabbitMQ outage a create commits its work item, fails to publish the
+  activity task, and answers 500 (`issue.py:574-587`); the work item stays without its
+  activity. `disk=none | run L=plane_mq@2+3` fails `eventually_activity` for two work items
+  (`fp=8d224a3b3575eaa0` twice).
+- The exploration of seeds 1 to 6 (`--set twin=after`, one worker) failed 4: seeds 1 and 2 with
+  finding 2, seed 3 with finding 1 after a pause of the API, and seed 6 SEED6H. A power cut lost
+  no acknowledged write.
 
 **NocoDB.** The server and the worker of the NocoDB image, with PostgreSQL 17.10 and Redis 7 from
 the quickstart Compose file, in one guest of 3,072 MiB. The client `ncc` (Go) inserts rows one

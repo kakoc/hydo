@@ -10,7 +10,7 @@ nobody reported.
 
 ## The short answers
 
-- **What was found?** One candidate, not posted.
+- **What was found?** Two candidates, not posted.
   1. **New: a create sent again with the same `external_id` makes a second work item.** The
      API's duplicate check looks for the pair and then inserts, with no unique constraint, so
      two creates with one pair that Plane answers at the same time both answer 201. It happens
@@ -18,9 +18,13 @@ nobody reported.
      (`regressions/two-work-items-from-one-create-sent-twice-at-once.schedule`), and for every
      retry that waits behind a slow PostgreSQL
      (`regressions/second-work-item-from-a-create-sent-again.schedule`).
+  2. **New: a create during a RabbitMQ outage answers 500, but the work item exists.** The
+     create commits the work item and then fails to publish its activity task, so the work
+     item stays without its activity and a client that believes the 500 sends it again
+     (`regressions/create-answered-500-during-a-rabbitmq-outage-is-saved.schedule`).
 - **What held?** Every acknowledged create, state change, comment and delete, the work items'
-  numbers, and each new work item's one "created" activity, under kills of the worker and of
-  RabbitMQ, pauses of PostgreSQL and of the API, and a power cut. EXPHELD
+  numbers, and each new work item's one "created" activity when RabbitMQ was up, under kills of
+  the worker and of RabbitMQ, pauses of PostgreSQL and of the API, and power cuts.
 - **What did hydo lack?** A DNS server in the guest (every AMQP handshake of RabbitMQ waited 5 s
   for the resolver), a readiness probe that runs as the image's user, and service names with a
   hyphen (section "What hydo lacked").
@@ -114,9 +118,10 @@ default `twin=both` the same run fails `final_unique` (finding 1).
 |---|---|---|---|
 | `two-work-items-from-one-create-sent-twice-at-once.schedule` | 1 | VIOLATION `[unique]` | `95b477e9baa57a09`, twice |
 | `second-work-item-from-a-create-sent-again.schedule` (`twin=after`) | 1 | VIOLATION `[unique]` | `b2a47d833a132af2`, twice |
+| `create-answered-500-during-a-rabbitmq-outage-is-saved.schedule` (`twin=after`) | 2 | VIOLATION `[activity]` | `8d224a3b3575eaa0`, twice |
 
 The fingerprints are those of the final client: `hydo repro --regressions` for the first, and
-`hydo run` of the schedule on a build with `--set twin=after` for the second (`hydo repro`
+`hydo run` of the schedule on a build with `--set twin=after` for the others (`hydo repro`
 leaves out a regression that needs other build parameters).
 
 ## What was found
@@ -164,7 +169,7 @@ it was told had failed.
 **The evidence.** Exploration p-exp1, seed 2 (`L=plane_mq@2+3`, a power loss of RabbitMQ's
 service for 3 rounds, among other faults) fails `eventually_activity`: `d6: 0 created
 activities`. The twin command's two creates of d6, one after the other, were answered 500 and
-409. The directed `disk=none | run L=plane_mq@2+3` fails the same way for d6 and d9 (`fp=8d224a3b3575eaa0`):
+409. The directed `disk=none | run L=plane_mq@2+3` fails the same way for d6 and d9 (`fp=8d224a3b3575eaa0` twice):
 d9's first try was answered `HTTP 500 {"error":"Something went wrong please try again later"}`,
 and the second one 409. Seed 1 of the same exploration lost the activity of a work item created right
 before a power cut of the whole guest, because Celery publishes without publisher confirms.
@@ -229,12 +234,15 @@ PostgreSQL 15.7, Valkey 7.2.11 and RabbitMQ 3.13.6 from the official images in o
 MinIO: the API, the Celery worker and Celery beat run from the backend image. A Go client
 creates work items and comments with an `external_id`, sends an uncertain create again with the
 same one, changes states, deletes work items, and sends one create twice at once. A messages
-check with `acked_outcome`, `final_unique` and `eventually_activity` judge them. One candidate,
-not posted:
+check with `acked_outcome`, `final_unique` and `eventually_activity` judge them. Two
+candidates, not posted:
 
 - New: two creates with one `external_id` that Plane answers at the same time both make a work
   item, so the API's duplicate check does not hold; without faults when one event arrives twice
   (`disk=none | run`), and for every retry behind a slow PostgreSQL
   (`disk=none | run P=plane_db@11+15`).
+- New: a create during a RabbitMQ outage answers 500 but saves the work item, without its
+  activity, because the API commits before it publishes the task (`disk=none | run
+  L=plane_mq@2+3`).
 
 Open item 227 has what is left.
