@@ -9,9 +9,17 @@ looks for bugs that nobody reported.
 
 ## The short answers
 
-- **What was found?** FINDINGS
-- **What held?** HELD
-- **What did hydo lack?** LACKED
+- **What was found?** One candidate, not posted.
+  1. **New: an acknowledged attachment downloads as an empty file after a power cut.** The
+     local storage writes each uploaded file without an fsync, and the row that holds the
+     attachment commits; every attachment of the last 25 s before the cut is empty or missing
+     (`regressions/empty-attachment-after-a-power-cut.schedule`).
+- **What held?** Every acknowledged row insert, bulk insert (whole or not at all), update and
+  delete, and every attachment older than about 30 s at a cut, under kills, graceful stops,
+  pauses, network faults, one service's power loss, power cuts and clock steps of 30 days.
+  NEXPHELD
+- **What did hydo lack?** Nothing that stopped the example: the output of the setup and of the
+  final command is still not kept, and `/tmp` cannot be a mount (section "What hydo lacked").
 
 ## The version
 
@@ -83,7 +91,9 @@ acknowledged.
 
 | regression | finding | verdict | fingerprint |
 |---|---|---|---|
-| `empty-attachment-after-a-power-cut.schedule` | 1 | VIOLATION `[writes.acked-outcome]` | REGFP |
+| `empty-attachment-after-a-power-cut.schedule` | 1 | VIOLATION `[writes.acked-outcome]` | `c00164ff9ebabf00`, twice |
+
+The fingerprints are those of `hydo repro --regressions` on the final client.
 
 ## What was found
 

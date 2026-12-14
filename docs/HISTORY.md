@@ -31032,7 +31032,7 @@ part, and downloads every attachment.
 - Finding 1, new: an attachment that the API accepted downloads as an empty file, or not at all,
   after a power cut within about 30 s, because the local storage writes it without an fsync
   (`packages/nocodb/src/plugins/storage/Local.ts:22-33`) and the row that holds it commits.
-  `disk=cut | run C=20` gave `fp=c00164ff9ebabf00` (run n-cut1) REGFP. Of the attachments that
+  `disk=cut | run C=20` gave `fp=c00164ff9ebabf00` three times. Of the attachments that
   the read-backs judged, the 18 acknowledged up to 24.6 s before a cut were empty or missing,
   and the 7 acknowledged 47.6 s or more before it held.
 - Held: every row insert, bulk insert (whole or not at all), update and delete, under kills,

@@ -10,9 +10,20 @@ nobody reported.
 
 ## The short answers
 
-- **What was found?** FINDINGS
-- **What held?** HELD
-- **What did hydo lack?** LACKED
+- **What was found?** One candidate, not posted.
+  1. **New: a create sent again with the same `external_id` makes a second work item.** The
+     API's duplicate check looks for the pair and then inserts, with no unique constraint, so
+     two creates with one pair that Plane answers at the same time both answer 201. It happens
+     without faults when one event arrives twice at once
+     (`regressions/two-work-items-from-one-create-sent-twice-at-once.schedule`), and for every
+     retry that waits behind a slow PostgreSQL
+     (`regressions/second-work-item-from-a-create-sent-again.schedule`).
+- **What held?** Every acknowledged create, state change, comment and delete, the work items'
+  numbers, and each new work item's one "created" activity, under kills of the worker and of
+  RabbitMQ, pauses of PostgreSQL and of the API, and a power cut. EXPHELD
+- **What did hydo lack?** A DNS server in the guest (every AMQP handshake of RabbitMQ waited 5 s
+  for the resolver), a readiness probe that runs as the image's user, and service names with a
+  hyphen (section "What hydo lacked").
 
 ## The version
 
@@ -91,6 +102,20 @@ leave its outcome unknown. Each request waits 10 s for its answer.
   item, hold one external id. It also judges the creates whose answer was not certain, which the
   `acked_outcome` claim does not judge: such a create may have made its work item or not, but
   never two.
+
+## Without faults, and the regressions
+
+`disk=none | run` with `--set twin=after` passed twice with `fp=c387ed8f0367e19c`: every
+acknowledged create, state change, comment and delete ended as acknowledged, `eventually_activity`
+and `eventually_serves` held, and each of the 17 twin pairs was answered 201 and 409. With the
+default `twin=both` the same run fails `final_unique` (finding 1).
+
+| regression | finding | verdict | fingerprint |
+|---|---|---|---|
+| `two-work-items-from-one-create-sent-twice-at-once.schedule` | 1 | VIOLATION `[unique]` | REGTWIN |
+| `second-work-item-from-a-create-sent-again.schedule` (`twin=after`) | 1 | VIOLATION `[unique]` | REGPDB |
+
+The fingerprints are those of `hydo repro --regressions` on the final client.
 
 ## What was found
 
