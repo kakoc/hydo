@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=420 after=heal poll=15
+# hydo-msg: every acknowledged new work item that exists has exactly one created activity within 420 s of the heal
+exec /bin/pnc check activity

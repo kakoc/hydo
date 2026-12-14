@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a new state of a work item: PATCH .../issues/<id>/
+exec /bin/pnc op state

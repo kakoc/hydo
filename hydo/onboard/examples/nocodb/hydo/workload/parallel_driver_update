@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# a new value of a row: PATCH /api/v2/tables/<t>/records
+exec /bin/ncc op update
