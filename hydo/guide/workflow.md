@@ -64,7 +64,11 @@ NATS with JetStream, MinIO, and Kafka. So are the web apps Directus, Paperless-n
 and Mattermost, with their sign-in. The project's own API comes from its OpenAPI description, or from
 the routes that `hydo rules scan --kind writes` lists. `--auto` also writes the commands that call the client, the
 checks, and a messages check whose read-back judges every acknowledged write (`acked_outcome`).
-Then it fetches the images, builds, runs once without faults, and explores 20 seeds of the
+Where the API has them, the plan also reads the collection's list. It changes one field of a
+parent while children are written, and compares the parent's count with its children. It follows
+work that the API answers before it is done until the work ends. A loss that the system documents for its
+settings, such as Kafka's after a power cut, goes into `hydo/known-findings.yaml`, and the
+exploration reports it as known. Then it fetches the images, builds, runs once without faults, and explores 20 seeds of the
 process strategy without shrinks, as "The first hour of exploring" below says. It prints each step
 with its time. A step that needs a person stops with one line that names what to add, for
 example a `resource` of the plan for an API that it cannot read. Run `hydo onboard --auto` again

@@ -1611,3 +1611,11 @@ build machine, before 2026-10-13.
   log after a failed verdict, and `hydo inspect logs` keeps the end of a long log. The hazards
   and the diagnosis name AWS-LC's FIPS mode. The two keys are defaults of the fingerprint epoch
   8; no recorded value moves (open item 105)
+- M429 (tentative number): the operations of real findings for `hydo onboard --auto`. The plan
+  of `hydo-drive` reads lists and their counts. It changes a parent while children are written
+  and compares the parent's count with them, follows acknowledged jobs to their end, and keeps
+  the ids that setup requests make. A loss that a system documents (Kafka without `fsync`,
+  Redis's `appendfsync everysec`) is a known finding. On hvx, from the Compose file alone, n8n
+  reached the example's executions left running in 10 minutes. Mattermost reached the channel
+  count that loses posts in 7 minutes, and Kafka's 7 power-cut losses were known. Directus
+  reached nothing. `hydo-drive` is re-pinned (open items 105, 229 and 231)

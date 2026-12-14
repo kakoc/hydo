@@ -261,8 +261,22 @@ fn broker_of(s: &Svc, svcs: &[Svc], top: &Path) -> Option<(Vec<String>, String, 
             })
             .count();
         let copies = if n >= 3 { 3 } else { 1 };
+        let mut lines = vec![format!("  topic hydo {copies}")];
+        // Milestone 429: Kafka does not call fsync by default, so a power cut of every replica
+        // at once loses acknowledged records, as its documentation says; with a flush after each
+        // message it does not (Redpanda syncs by default)
+        let flush = setting(
+            &[
+                "KAFKA_LOG_FLUSH_INTERVAL_MESSAGES",
+                "KAFKA_CFG_LOG_FLUSH_INTERVAL_MESSAGES",
+            ],
+            "log.flush.interval.messages",
+        );
+        if img != "redpanda" && flush != "1" {
+            lines.push(format!("  documented cut {KAFKA_NO_FSYNC}"));
+        }
         return Some((
-            vec![format!("  topic hydo {copies}")],
+            lines,
             format!("hydo-drive ready kafka {host}:{port}"),
             format!("Kafka: a topic of one partition with replication factor {copies}; a record is acknowledged by a produce with acks=all"),
         ));
@@ -295,6 +309,15 @@ fn prop_of(texts: &[String], key: &str) -> Option<String> {
     })
 }
 
+/// Whether a service's environment names another service as a host: a word of a value
+/// (`DB_HOST: database`, `postgres://u:p@db:5432/x`).
+fn names_service(s: &Svc, name: &str) -> bool {
+    s.env.iter().any(|(_, v)| {
+        v.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.'))
+            .any(|w| w == name)
+    })
+}
+
 /// A known web app's API with its sign-in: the plan's lines, the readiness probe, and why.
 fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
     let img = image_name(&s.image);
@@ -312,9 +335,13 @@ fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
                 "  write POST /items/hydo_items {\"v\":\"{v}\"}".into(),
                 "  sid json data.id".into(),
                 "  read /items/hydo_items/{sid}".into(),
+                // Milestone 429: the list and its count, which Directus's data cache serves (the
+                // example's finding: stale lists after Redis starts again from its snapshot)
+                "  list /items/hydo_items?limit=-1&fields=id,v&meta=total_count".into(),
+                "  count meta.total_count".into(),
             ],
             format!("hydo-drive ready http {host}:{port} /server/ping"),
-            "Directus: items of a collection of its own, signed in as the image's admin".into(),
+            "Directus: items of a collection of its own, signed in as the image's admin, read by id and in the collection's list with its count".into(),
         ));
     }
     if img.contains("paperless") {
@@ -370,11 +397,24 @@ fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
                 "  write POST /rest/workflows {\"name\":\"{v}\",\"nodes\":[],\"connections\":{},\"active\":false,\"settings\":{}}".into(),
                 "  sid json data.id".into(),
                 "  read /rest/workflows/{sid}".into(),
+                "  list /rest/workflows".into(),
+                // Milestone 429: a webhook's execution, which n8n answers before it ends (the
+                // example's finding: executions left running for good after PostgreSQL
+                // restarted): a workflow that answers with its execution's id, then waits 2 s
+                format!("  setup POST /rest/workflows {N8N_JOB_WORKFLOW}"),
+                "  keep wf data.id".into(),
+                "  keep wfv data.versionId".into(),
+                "  setup POST /rest/workflows/{wf}/activate {\"versionId\":\"{wfv}\"}".into(),
+                "  job POST /webhook/hydo-drive {\"item\":\"{id}\"}".into(),
+                "  jid json executionId".into(),
+                "  status /rest/executions/{jid}".into(),
+                "  done data.status success error crashed canceled".into(),
+                "  ends 240".into(),
             ],
             // /healthz answers before n8n registers its routes (POST /rest/login was a 404);
             // /healthz/readiness waits for the database, the migrations and the routes
             format!("hydo-drive ready http {host}:{port} /healthz/readiness"),
-            "n8n: workflows written by an owner that init creates".into(),
+            "n8n: workflows written by an owner that init creates, and a webhook's executions followed until they end".into(),
         ));
     }
     if img.starts_with("mattermost") {
@@ -385,12 +425,22 @@ fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
                 "  setup POST /api/v4/users {\"email\":\"hydo@example.com\",\"username\":\"hydo\",\"password\":\"Hydo-drive-1!\"}".into(),
                 "  login POST /api/v4/users/login {\"login_id\":\"hydo\",\"password\":\"Hydo-drive-1!\"}".into(),
                 "  token header Token".into(),
-                "  write POST /api/v4/teams {\"name\":\"{id}\",\"display_name\":\"{v}\",\"type\":\"O\"}".into(),
+                // Milestone 429: posts in one channel while its header changes, and the channel's
+                // message count against its posts (the example's finding: a header change
+                // wrote back an old TotalMsgCount)
+                "  setup POST /api/v4/teams {\"name\":\"hydo\",\"display_name\":\"hydo\",\"type\":\"O\"}".into(),
+                "  keep team id".into(),
+                "  setup POST /api/v4/channels {\"team_id\":\"{team}\",\"name\":\"hydo\",\"display_name\":\"hydo\",\"type\":\"O\"}".into(),
+                "  keep channel id".into(),
+                "  write POST /api/v4/posts {\"channel_id\":\"{channel}\",\"message\":\"{v}\"}".into(),
                 "  sid json id".into(),
-                "  read /api/v4/teams/{sid}".into(),
+                "  read /api/v4/posts/{sid}".into(),
+                "  patch PUT /api/v4/channels/{channel}/patch {\"header\":\"{v}\"}".into(),
+                "  aggregate /api/v4/channels/{channel} total_msg_count".into(),
+                "  children /api/v4/channels/{channel}/posts?per_page=200 order".into(),
             ],
             format!("hydo-drive ready http {host}:{port} /api/v4/system/ping"),
-            "Mattermost: teams created by the first user, whom init creates".into(),
+            "Mattermost: posts in a channel of the first user, whom init creates, while the channel's header changes; the channel's message count is compared with its posts".into(),
         ));
     }
     None
@@ -474,9 +524,18 @@ fn host_of(s: &Svc) -> String {
     s.addr.clone().unwrap_or_else(|| "127.0.0.1".to_string())
 }
 
+/// n8n's workflow for the jobs of Milestone 429: a webhook answered by a Respond to Webhook node
+/// with the execution's id, then a Wait of 2 s, which n8n saves as a waiting execution.
+const N8N_JOB_WORKFLOW: &str = r#"{"name":"hydo-drive jobs","active":false,"settings":{"executionOrder":"v1"},"nodes":[{"parameters":{"httpMethod":"POST","path":"hydo-drive","responseMode":"responseNode","options":{}},"id":"00000000-0000-4000-8000-00000000d001","name":"Webhook","type":"n8n-nodes-base.webhook","typeVersion":2.1,"position":[0,0],"webhookId":"00000000-0000-4000-8000-00000000d0a1"},{"parameters":{"respondWith":"json","responseBody":"={\"executionId\":\"{{ $execution.id }}\"}","options":{}},"id":"00000000-0000-4000-8000-00000000d002","name":"Respond","type":"n8n-nodes-base.respondToWebhook","typeVersion":1.1,"position":[200,0]},{"parameters":{"resume":"timeInterval","amount":2,"unit":"seconds"},"id":"00000000-0000-4000-8000-00000000d003","name":"Wait","type":"n8n-nodes-base.wait","typeVersion":1.1,"position":[400,0],"webhookId":"00000000-0000-4000-8000-00000000d0a3"},{"parameters":{},"id":"00000000-0000-4000-8000-00000000d004","name":"Done","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[600,0]}],"connections":{"Webhook":{"main":[[{"node":"Respond","type":"main","index":0}]]},"Respond":{"main":[[{"node":"Wait","type":"main","index":0}]]},"Wait":{"main":[[{"node":"Done","type":"main","index":0}]]}}}"#;
+
 /// A Redis-compatible store's driver: its port, `reply` or `save`, the service it is a replica
-/// of, and why.
-type RedisOf = (u16, &'static str, Option<String>, String);
+/// of, why, and the loss its settings document (Milestone 429).
+type RedisOf = (u16, &'static str, Option<String>, String, Option<String>);
+
+/// The documented losses that `hydo onboard --auto` knows by default (Milestone 429): the
+/// `documented` lines of the plan, and the reasons of `hydo/known-findings.yaml`.
+pub const KAFKA_NO_FSYNC: &str = "Kafka does not call fsync by default and relies on replication (docs/operations/hardware-and-os.md: \"We recommend using the default flush settings which disable application fsync entirely\"), so a power cut of every replica at once loses acknowledged records";
+pub const REDIS_EVERYSEC: &str = "appendfsync everysec: Redis documents the loss of up to one second of writes when the machine loses its power";
 
 /// A Redis-compatible store's driver, or None.
 fn redis_of(s: &Svc) -> Option<RedisOf> {
@@ -490,10 +549,26 @@ fn redis_of(s: &Svc) -> Option<RedisOf> {
     let fsync_always = opt(&s.cmd, &["--appendfsync", "appendfsync"]).as_deref() == Some("always")
         && opt(&s.cmd, &["--appendonly", "appendonly"]).as_deref() == Some("yes");
     let commit_wait = line.contains("--aof-commit-wait");
+    // Milestone 429: the append-only file with its default sync once a second, the setting
+    // that Redis's documentation recommends: a client takes the write's answer, and the loss of
+    // the last second at a power loss is documented
+    let aof = opt(&s.cmd, &["--appendonly", "appendonly"]).as_deref() == Some("yes");
+    let everysec = aof
+        && matches!(
+            opt(&s.cmd, &["--appendfsync", "appendfsync"]).as_deref(),
+            None | Some("everysec")
+        );
+    let mut documented = None;
     let (ack, why) = if fsync_always || commit_wait {
         (
             "reply",
             "its command line syncs every write, so the write's answer is the acknowledgement",
+        )
+    } else if everysec && !commit_wait {
+        documented = Some(REDIS_EVERYSEC.to_string());
+        (
+            "reply",
+            "its append-only file syncs once a second, so the write's answer is the acknowledgement, and a power loss may lose the last second, as documented",
         )
     } else {
         ("save", "its command line does not sync every write, so the answer of SAVE after the write is the acknowledgement")
@@ -509,6 +584,7 @@ fn redis_of(s: &Svc) -> Option<RedisOf> {
         ack,
         replica,
         format!("{kind} (Redis protocol): {why}"),
+        documented,
     ))
 }
 
@@ -713,6 +789,166 @@ fn answer_id(spec: &Value, op: &Value) -> Option<String> {
     None
 }
 
+/// The schema of an operation's first 2xx JSON answer.
+fn answer_schema<'a>(spec: &'a Value, op: &'a Value) -> Option<&'a Value> {
+    let rs = op.get("responses")?.as_object()?;
+    let mut codes: Vec<&String> = rs.keys().filter(|c| c.starts_with('2')).collect();
+    codes.sort();
+    codes.into_iter().find_map(|c| {
+        let r = resolve(spec, &rs[c]);
+        let content = r.get("content")?.as_object()?;
+        let m = content
+            .iter()
+            .find(|(k, _)| k.contains("json"))
+            .map(|(_, v)| v)?;
+        Some(resolve(spec, m.get("schema")?))
+    })
+}
+
+/// A schema's properties, resolved.
+fn props_of<'a>(spec: &'a Value, schema: &'a Value) -> Vec<(&'a String, &'a Value)> {
+    let mut o: Vec<(&String, &Value)> = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .map(|p| p.iter().map(|(k, v)| (k, resolve(spec, v))).collect())
+        .unwrap_or_default();
+    o.sort_by(|a, b| a.0.cmp(b.0));
+    o
+}
+
+/// A count's name: an integer property such as `total`, `count`, `total_count` or `postCount`.
+fn count_prop(spec: &Value, schema: &Value) -> Option<String> {
+    props_of(spec, schema).into_iter().find_map(|(k, v)| {
+        let n = k.to_ascii_lowercase().replace(['_', '-'], "");
+        let int = matches!(
+            v.get("type").and_then(Value::as_str),
+            Some("integer" | "number")
+        );
+        (int && (n.contains("count") || n.starts_with("total") || n.starts_with("num")))
+            .then(|| k.clone())
+    })
+}
+
+/// Where a list's answer holds its elements: `.` for an array, else its first array property.
+fn array_path(spec: &Value, schema: &Value) -> Option<String> {
+    if schema.get("type").and_then(Value::as_str) == Some("array") {
+        return Some(".".into());
+    }
+    props_of(spec, schema)
+        .into_iter()
+        .find(|(_, v)| v.get("type").and_then(Value::as_str) == Some("array"))
+        .map(|(k, _)| k.clone())
+}
+
+/// Milestone 429: the lines that an OpenAPI description gives beside the write and the read of a
+/// collection `col`: the collection's list, with its count when its answer has one.
+fn openapi_ops(spec: &Value, base: &str, paths: &Map<String, Value>, col: &str) -> Vec<String> {
+    let mut o = Vec::new();
+    if let Some(get) = paths.get(col).and_then(|x| x.get("get")) {
+        o.push(format!("  list {base}{col}"));
+        if let Some(c) = answer_schema(spec, get).and_then(|s| count_prop(spec, s)) {
+            o.push(format!("  count {c}"));
+        }
+    }
+    o
+}
+
+/// The parent with counted children of an OpenAPI description: (parent's collection, the
+/// parent's path `<col>/{x}`, the children's path `<col>/{x}/<sub>`, the count's name).
+fn counted_children(
+    spec: &Value,
+    paths: &Map<String, Value>,
+) -> Option<(String, String, String, String)> {
+    let mut names: Vec<&String> = paths.keys().collect();
+    names.sort();
+    for p in names {
+        let Some((parent, sub)) = p.rsplit_once('/') else {
+            continue;
+        };
+        let Some((col, last)) = parent.rsplit_once('/') else {
+            continue;
+        };
+        if sub.contains('{') || !last.starts_with('{') || col.contains('{') || col.is_empty() {
+            continue;
+        }
+        let kids = &paths[p];
+        let (Some(_), Some(_)) = (kids.get("post"), kids.get("get")) else {
+            continue;
+        };
+        let Some(pget) = paths.get(parent).and_then(|x| x.get("get")) else {
+            continue;
+        };
+        let Some(c) = answer_schema(spec, pget).and_then(|s| count_prop(spec, s)) else {
+            continue;
+        };
+        if paths.get(col).and_then(|x| x.get("post")).is_none() {
+            continue;
+        }
+        return Some((col.to_string(), parent.to_string(), p.clone(), c));
+    }
+    None
+}
+
+/// The resource of a parent with counted children (Milestone 429), from an OpenAPI description:
+/// the parent made by `init`, the children as the items, the parent's PATCH, and its count.
+fn openapi_counted(
+    spec: &Value,
+    base: &str,
+    paths: &Map<String, Value>,
+) -> Option<(Vec<String>, String)> {
+    let (col, parent, kids, count) = counted_children(spec, paths)?;
+    let pparam = parent.rsplit_once('/')?.1;
+    let ppath = |t: &str| t.replace(pparam, "{parent}");
+    let cpost = paths[&col].get("post")?;
+    let pbody = json_body(spec, cpost).unwrap_or(Value::Object(Map::new()));
+    let pid = answer_id(spec, cpost).unwrap_or_else(|| "id".into());
+    let kpost = paths[&kids].get("post")?;
+    let kbody = json_body(spec, kpost).unwrap_or(Value::Object(Map::new()));
+    let kid = answer_id(spec, kpost).unwrap_or_else(|| "id".into());
+    let mut o = vec![
+        format!("  setup POST {base}{col} {pbody}"),
+        format!("  keep parent {pid}"),
+        format!("  write POST {base}{} {kbody}", ppath(&kids)),
+        format!("  sid json {kid}"),
+    ];
+    // the read of a child by its id, else of the parent's list of children
+    let kid_path = paths.keys().find(|k| {
+        k.starts_with(&format!("{kids}/{{"))
+            && k.matches('{').count() == 2
+            && paths[*k].get("get").is_some()
+    });
+    let karray = answer_schema(spec, paths[&kids].get("get")?).and_then(|s| array_path(spec, s));
+    match kid_path {
+        Some(k) => {
+            let (_, last) = k.rsplit_once('/')?;
+            o.push(format!("  read {base}{}", ppath(k).replace(last, "{sid}")));
+        }
+        None => o.push(format!("  read {base}{}", ppath(&kids))),
+    }
+    o.push(format!("  list {base}{}", ppath(&kids)));
+    if let Some(pp) = paths[&parent].get("patch") {
+        // one string field of the PATCH's body takes the command's value
+        let body = json_body(spec, pp).and_then(|b| {
+            let (k, _) = b
+                .as_object()?
+                .iter()
+                .find(|(_, v)| v.as_str() == Some("{v}"))?;
+            Some(format!("{{\"{k}\":\"{{v}}\"}}"))
+        });
+        if let Some(b) = body {
+            o.push(format!("  patch PATCH {base}{} {b}", ppath(&parent)));
+        }
+    }
+    if let Some(a) = karray {
+        o.push(format!("  aggregate {base}{} {count}", ppath(&parent)));
+        o.push(format!("  children {base}{} {a}", ppath(&kids)));
+    }
+    Some((
+        o,
+        format!("the OpenAPI description's {parent} with its count {count} of {kids}, written while the parent changes"),
+    ))
+}
+
 /// One HTTP resource read from an OpenAPI description: the lines under `resource ... http`.
 pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
     let paths = spec.get("paths")?.as_object()?;
@@ -732,6 +968,11 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
             p.trim_end_matches('/').to_string()
         })
         .unwrap_or_default();
+    // Milestone 429: a parent whose count of children the API exposes comes first, because
+    // its writes and patches can break the count (Mattermost's finding in its generic form)
+    if let Some(found) = openapi_counted(spec, &base, paths) {
+        return Some(found);
+    }
     let mut names: Vec<&String> = paths.keys().collect();
     names.sort();
     // a path ending in one parameter, with a GET: the read by id
@@ -751,11 +992,12 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
         let ops = &paths[*p];
         if let (Some(put), Some(_)) = (ops.get("put"), ops.get("get")) {
             let body = json_body(spec, put).unwrap_or(Value::Object(Map::new()));
-            let lines = vec![
+            let mut lines = vec![
                 format!("  write PUT {base}{col}/{{id}} {body}"),
                 "  sid client".into(),
                 format!("  read {base}{col}/{{id}}"),
             ];
+            lines.extend(openapi_ops(spec, &base, paths, &col));
             return Some((
                 lines,
                 format!("the OpenAPI description's PUT {p} and GET {p} ({param})"),
@@ -773,11 +1015,12 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
         };
         let body = json_body(spec, post).unwrap_or(Value::Object(Map::new()));
         let id = answer_id(spec, post).unwrap_or_else(|| "id".into());
-        let lines = vec![
+        let mut lines = vec![
             format!("  write POST {base}{col} {body}"),
             format!("  sid json {id}"),
             format!("  read {base}{col}/{{sid}}"),
         ];
+        lines.extend(openapi_ops(spec, &base, paths, &col));
         return Some((
             lines,
             format!("the OpenAPI description's POST {col} and GET {p}"),
@@ -852,7 +1095,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         .iter()
         .filter_map(|s| redis_of(s).map(|r| (s.clone(), r)))
         .collect();
-    for (s, (port, ack, replica_of, why)) in &redis {
+    for (s, (port, ack, replica_of, why, documented)) in &redis {
         ready.push((
             s.name.clone(),
             format!("hydo-drive ready redis {}:{port}", host_of(s)),
@@ -871,7 +1114,10 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             host_of(s),
             s.name
         ));
-        for (r, (rport, _, rof, _)) in &redis {
+        if let Some(d) = documented {
+            body.push_str(&format!("  documented cut,power-loss {d}\n"));
+        }
+        for (r, (rport, _, rof, _, _)) in &redis {
             if rof.as_deref() == Some(s.name.as_str()) {
                 body.push_str(&format!("  replica {}:{rport}\n", host_of(r)));
                 replicas_at_all = true;
@@ -936,6 +1182,19 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         let Some((dialect, dsn, why)) = sql_of(s) else {
             continue;
         };
+        // Milestone 429: a known web app that names this database in its environment is driven
+        // through its API, which writes to the database; hydo-sql's commands beside it took
+        // most of the workload's commands (Directus had 1 to 4 items in a run)
+        if let Some(app) = svcs
+            .iter()
+            .find(|a| webapp_of(a).is_some() && names_service(a, &s.name))
+        {
+            g.said.push(format!(
+                "{}: no workload of its own: {} writes to it through the API that hydo-drive drives",
+                s.name, app.name
+            ));
+            continue;
+        }
         if sql {
             g.said.push(format!(
                 "{}: no resource (hydo-sql drives one database, the one above)",
@@ -1082,8 +1341,17 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     plan.push_str(&body);
     g.plan = plan;
     let drive = res > 0 || !sql;
+    let ops = PlanOps::of(&g.plan);
     if !drive {
-        g.manifest = rewrite(manifest_text, &ready, &together, settle, false);
+        g.manifest = rewrite(
+            manifest_text,
+            &ready,
+            &together,
+            settle,
+            false,
+            false,
+            false,
+        );
         return Ok(g);
     }
     g.files.push((
@@ -1100,14 +1368,144 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         "checks/eventually_drive_serves".into(),
         "#!/bin/sh\n# hydo: within=180 after=heal poll=2\n# hydo-msg: every resource takes a write and shows it after the faults end\nexec hydo-drive serves\n".into(),
     ));
+    // Milestone 429: the operations of the plan's new lines
+    if ops.list {
+        g.files.push((
+            "workload/parallel_driver_drive_list".into(),
+            "#!/bin/sh\n# hydo: timeout=30\n# One read of a collection's list, as a client makes it (hydo-drive); the read-back judges\n# the lists at the end.\nexec hydo-drive list\n".into(),
+        ));
+    }
+    if ops.patch {
+        g.files.push((
+            "workload/parallel_driver_drive_patch".into(),
+            "#!/bin/sh\n# hydo: timeout=30\n# One partial update of the plan's `patch` line while other commands write (hydo-drive).\nexec hydo-drive patch\n".into(),
+        ));
+    }
+    if let Some(ends) = ops.job_ends {
+        g.files.push((
+            "workload/parallel_driver_drive_job".into(),
+            "#!/bin/sh\n# hydo: timeout=30\n# One job that the API acknowledges before it is done (hydo-drive).\nexec hydo-drive job\n".into(),
+        ));
+        g.files.push((
+            "checks/eventually_drive_jobs".into(),
+            format!("#!/bin/sh\n# hydo: within={ends} after=heal poll=5\n# hydo-msg: every job that the system acknowledged ends (in a state of the plan's `done` line) after the faults end\nexec hydo-drive jobs\n"),
+        ));
+    }
+    if !ops.documented.is_empty() {
+        g.files.push((
+            "known-findings.yaml".into(),
+            known_findings(&ops.documented),
+        ));
+    }
     if replicas_at_all {
         g.files.push((
             "checks/eventually_drive_replicas".into(),
             "#!/bin/sh\n# hydo: within=60 after=heal poll=2\n# hydo-msg: every replica holds what its primary holds after the faults end\nexec hydo-drive replicas\n".into(),
         ));
     }
-    g.manifest = rewrite(manifest_text, &ready, &together, settle, true);
+    g.manifest = rewrite(
+        manifest_text,
+        &ready,
+        &together,
+        settle,
+        true,
+        !ops.documented.is_empty(),
+        ops.keeps,
+    );
     Ok(g)
+}
+
+/// What the plan's lines of Milestone 429 ask of the commands and the manifest.
+#[derive(Debug, Default)]
+pub struct PlanOps {
+    pub list: bool,
+    pub patch: bool,
+    /// The plan keeps names from `init` (`keep`, or an `aggregate`'s value), which the run's
+    /// records must carry (`test.first_records`).
+    pub keeps: bool,
+    /// The longest `ends` of a `job` (300 s without one).
+    pub job_ends: Option<u64>,
+    /// The resources with a `documented` line, with its reason.
+    pub documented: Vec<(String, String)>,
+}
+
+impl PlanOps {
+    pub fn of(plan: &str) -> PlanOps {
+        let mut o = PlanOps::default();
+        let mut rid = String::new();
+        for l in plan.lines() {
+            if let Some(r) = l.strip_prefix("resource ") {
+                rid = r.split_whitespace().next().unwrap_or("").to_string();
+                continue;
+            }
+            let t = l.trim_start();
+            let (k, rest) = t.split_once(' ').unwrap_or((t, ""));
+            match k {
+                "list" => o.list = true,
+                "patch" => o.patch = true,
+                "keep" | "aggregate" => o.keeps = true,
+                "job" => o.job_ends = Some(o.job_ends.unwrap_or(0).max(300)),
+                "ends" => {
+                    if let Ok(n) = rest.trim().parse::<u64>() {
+                        o.job_ends = Some(n);
+                    }
+                }
+                "documented" => o.documented.push((
+                    rid.clone(),
+                    rest.split_once(' ').map(|x| x.1).unwrap_or("").to_string(),
+                )),
+                _ => {}
+            }
+        }
+        o
+    }
+}
+
+/// The finding key of a resource's documented loss: hydo-drive's assertion
+/// `drive.<id>.documented_loss` (hydo-drive's src/ops.rs), as the explorer keys a run whose only
+/// failure is that assertion (its verdict `VIOLATION assertion <id>`; numbers become `#`, so
+/// every resource's documented loss has one key).
+pub fn documented_key(rid: &str) -> String {
+    let f = hydo_results::Finding {
+        kind: hydo_results::kind::ASSERTION.into(),
+        status: hydo_results::status::VIOLATION.into(),
+        ..Default::default()
+    };
+    hydo_explore::findkey::of_verdict(
+        &format!("VIOLATION assertion drive.{rid}.documented_loss"),
+        &[f],
+    )
+    .map(|x| x.2)
+    .unwrap_or_default()
+}
+
+/// `hydo/known-findings.yaml` with the plan's documented losses (Milestone 429): `hydo onboard
+/// --auto` passes it to its exploration (`--known-findings`), so such a loss is reported as
+/// known, by the system's settings, and neither re-run nor shrunk.
+pub fn known_findings(documented: &[(String, String)]) -> String {
+    let mut o = String::from(
+        "# The findings that this project accepts (hydo ci accept; docs/design/ci.md). `hydo onboard --auto`\n\
+         # wrote the losses that the systems document for their settings (hydo-drive's `documented`\n\
+         # lines): an exploration with --known-findings reports them as known, not as failures.\n\
+         format: 1\naccepted:\n",
+    );
+    // one entry per key, with the reasons of every resource that has it
+    let mut by: Vec<(String, String, Vec<String>)> = Vec::new();
+    for (rid, why) in documented {
+        let k = documented_key(rid);
+        let line = format!("{rid}: {why}");
+        match by.iter_mut().find(|x| x.0 == k) {
+            Some(x) => x.2.push(line),
+            None => by.push((k, rid.clone(), vec![line])),
+        }
+    }
+    for (k, rid, why) in by {
+        o.push_str(&format!(
+            "  - key: {k}\n    title: \"VIOLATION assertion drive.{rid}.documented_loss\"\n    reason: \"{}\"\n",
+            why.join("; ").replace('\\', "\\\\").replace('"', "\\\"")
+        ));
+    }
+    o
 }
 
 /// The import's manifest with the TODO placeholders replaced.
@@ -1117,6 +1515,8 @@ pub fn rewrite(
     together: &[String],
     settle: u64,
     drive: bool,
+    faults_file: bool,
+    first_records: bool,
 ) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut top = String::new();
@@ -1172,12 +1572,19 @@ pub fn rewrite(
             out.push(l.replace("TODO: what is tested", "every acknowledged write of hydo-drive is read back after kills, pauses, network faults, power cuts, clock steps and disk faults"));
             continue;
         }
-        if l.starts_with("guest:") && !text.contains("clock_after_cut") {
+        if l.starts_with("guest:")
+            && (!text.contains("clock_after_cut") || (faults_file && !text.contains("faults_file")))
+        {
             out.push(l.to_string());
-            out.push(
-                "  clock_after_cut: 60   # a real machine's clock runs on across a power cut"
-                    .into(),
-            );
+            if !text.contains("clock_after_cut") {
+                out.push(
+                    "  clock_after_cut: 60   # a real machine's clock runs on across a power cut"
+                        .into(),
+                );
+            }
+            if faults_file && !text.contains("faults_file") {
+                out.push("  faults_file: true     # hydo-drive tells a documented loss by the run's faults ($HYDO_FAULTS)".into());
+            }
             continue;
         }
         if top == "services" {
@@ -1233,11 +1640,20 @@ pub fn rewrite(
     }
     let mut s = out.join("\n");
     s.push('\n');
+    if faults_file && !has("guest") {
+        s.push_str("guest:\n  faults_file: true     # hydo-drive tells a documented loss by the run's faults ($HYDO_FAULTS)\n");
+    }
     if !has("test") {
         s.push_str(&format!(
             "test:   # the commands of workload/ (hydo-drive, hydo-sql): two writers a round\n  parallel: 2\n  per_round: 2\n  round_ms: 300\n  command_timeout: {}\n",
             settle + 60
         ));
+        // Milestone 429: the names that `hydo-drive init` keeps (a channel's id, an aggregate's
+        // value) are lines of $HYDO_OUTCOMES; without this the run's file starts empty, and a
+        // recovery boot after a power cut had none of them
+        if first_records {
+            s.push_str("  first_records: true   # hydo-drive init's kept names ($HYDO_OUTCOMES) stay for the run and its recovery boot\n");
+        }
     }
     if !has("errors") {
         s.push_str("errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)\n");
@@ -1587,6 +2003,13 @@ pub fn run_auto(
     if let Some(w) = workers {
         args.extend(["--workers".to_string(), w.to_string()]);
     }
+    // Milestone 429: the losses that the systems document are known findings, not failures
+    if hydo.join("known-findings.yaml").is_file() {
+        args.extend([
+            "--known-findings".to_string(),
+            "hydo/known-findings.yaml".to_string(),
+        ]);
+    }
     step(5, of, "the first exploration", dir, "hydo", &args);
     let e = json_at(&exp.join("exploration.json"));
     let n = e
@@ -1597,8 +2020,18 @@ pub fn run_auto(
         .as_ref()
         .and_then(|e| e["summary"]["failures"].as_u64())
         .unwrap_or(0);
+    let known = e
+        .as_ref()
+        .and_then(|e| e["failures"].as_array())
+        .map(|a| a.iter().filter(|x| !x["known"].is_null()).count())
+        .unwrap_or(0);
+    let known_s = if known > 0 {
+        format!(" ({known} of them a loss that the system documents for its settings, known by hydo/known-findings.yaml)")
+    } else {
+        String::new()
+    };
     println!(
-        "hydo: auto: {f} of {n} schedules failed, {:.0} minutes from the start of --auto; `hydo report hydo-out/auto/explore` lists the problems, and each one's command replays it",
+        "hydo: auto: {f} of {n} schedules failed{known_s}, {:.0} minutes from the start of --auto; `hydo report hydo-out/auto/explore` lists the problems, and each one's command replays it",
         t0.elapsed().as_secs_f64() / 60.0
     );
     0
@@ -1672,7 +2105,15 @@ mod tests {
             .iter()
             .map(|n| (n.to_string(), format!("hydo-drive ready kafka {n}:9092")))
             .collect();
-        let out = rewrite(m, &ready, &["n2".into(), "n3".into()], 60, true);
+        let out = rewrite(
+            m,
+            &ready,
+            &["n2".into(), "n3".into()],
+            60,
+            true,
+            false,
+            false,
+        );
         assert_eq!(out.matches("start_after: started").count(), 1, "{out}");
         assert!(out.contains("ready kafka n2:9092\"   # hydo-drive's probe of its protocol\n    ready_timeout: 120\n    start_after: started"), "{out}");
         assert_eq!(out.matches("start_after:").count(), 2, "{out}");
@@ -1763,6 +2204,164 @@ mod tests {
         assert_eq!(mode("workload/helper_sql.conf"), 0);
         assert_ne!(mode("workload/parallel_driver_sql_set_add"), 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_operations_of_real_findings() {
+        // Milestone 429: Directus's list and count, Kafka's documented loss, Mattermost's posts
+        // with header changes and the channel's count, n8n's jobs
+        let t = format!("{APPS}  - name: mm\n    image_ref: \"mattermost/mattermost-team-edition:12.1.0\"\n    port: 8065\n  - name: n8n\n    image_ref: \"n8nio/n8n:2.49.9\"\n    port: 5678\n");
+        let g = generate(&t, Path::new("/nonexistent")).unwrap();
+        let p = &g.plan;
+        for want in [
+            "  topic hydo 1\n  documented cut Kafka does not call fsync by default",
+            "  read /items/hydo_items/{sid}\n  list /items/hydo_items?limit=-1&fields=id,v&meta=total_count\n  count meta.total_count\n",
+            "  keep channel id\n  write POST /api/v4/posts {\"channel_id\":\"{channel}\",\"message\":\"{v}\"}\n",
+            "  patch PUT /api/v4/channels/{channel}/patch {\"header\":\"{v}\"}\n  aggregate /api/v4/channels/{channel} total_msg_count\n  children /api/v4/channels/{channel}/posts?per_page=200 order\n",
+            "  keep wf data.id\n  keep wfv data.versionId\n  setup POST /rest/workflows/{wf}/activate {\"versionId\":\"{wfv}\"}\n  job POST /webhook/hydo-drive {\"item\":\"{id}\"}\n  jid json executionId\n  status /rest/executions/{jid}\n  done data.status success error crashed canceled\n  ends 240\n",
+        ] {
+            assert!(p.contains(want), "{want}\n{p}");
+        }
+        // hydo-drive's parser takes the plan
+        let dir = std::env::temp_dir().join(format!("hydo-autogen-ops-{}", std::process::id()));
+        write(&g, &dir).unwrap();
+        let names: Vec<&str> = g.files.iter().map(|(p, _)| p.as_str()).collect();
+        for f in [
+            "workload/parallel_driver_drive_list",
+            "workload/parallel_driver_drive_patch",
+            "workload/parallel_driver_drive_job",
+            "checks/eventually_drive_jobs",
+            "known-findings.yaml",
+        ] {
+            assert!(names.contains(&f), "{f}: {names:?}");
+        }
+        let jobs = std::fs::read_to_string(dir.join("checks/eventually_drive_jobs")).unwrap();
+        assert!(
+            jobs.contains("# hydo: within=240 after=heal poll=5\n"),
+            "{jobs}"
+        );
+        let kf = std::fs::read_to_string(dir.join("known-findings.yaml")).unwrap();
+        let parsed = hydo_manifest::known_findings::parse(&kf, "known-findings.yaml").unwrap();
+        assert_eq!(parsed.accepted.len(), 1);
+        assert_eq!(parsed.accepted[0].key, documented_key("r2"));
+        assert!(
+            parsed.accepted[0]
+                .reason
+                .contains("hardware-and-os.md: \"We recommend"),
+            "{kf}"
+        );
+        // the key that the explorer gives the assertion's violation
+        assert_eq!(
+            documented_key("r2"),
+            hydo_explore::findkey::of_verdict(
+                "VIOLATION assertion drive.r7.documented_loss",
+                &[hydo_results::Finding {
+                    kind: hydo_results::kind::ASSERTION.into(),
+                    status: hydo_results::status::VIOLATION.into(),
+                    ..Default::default()
+                }]
+            )
+            .unwrap()
+            .2
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let y = &g.manifest;
+        assert!(y.contains("  faults_file: true"), "{y}");
+        assert!(y.contains("\n  first_records: true "), "{y}");
+        // a manifest without documented losses keeps its guest section
+        let g = generate(
+            "format: 1\nname: x\nguest:\n  ram_mib: 512\nservices:\n  - name: c\n    image_ref: redis:7\n    port: 6379\n",
+            Path::new("/nonexistent"),
+        )
+        .unwrap();
+        assert!(
+            !g.manifest.contains("faults_file")
+                && !g.files.iter().any(|(p, _)| p == "known-findings.yaml")
+        );
+    }
+
+    #[test]
+    fn a_web_apps_database_is_driven_through_the_app() {
+        let t = "format: 1\nname: x\nservices:\n  - name: postgres\n    image_ref: postgres:16\n    port: 5432\n    env:\n      POSTGRES_PASSWORD: pw\n  - name: n8n\n    image_ref: n8nio/n8n:2.49.9\n    port: 5678\n    env:\n      DB_POSTGRESDB_HOST: postgres\n";
+        let g = generate(t, Path::new("/nonexistent")).unwrap();
+        assert!(
+            !g.files.iter().any(|(p, _)| p.contains("sql")),
+            "{:?}",
+            g.said
+        );
+        assert!(
+            g.said
+                .iter()
+                .any(|l| l.starts_with("postgres: no workload of its own: n8n writes to it")),
+            "{:?}",
+            g.said
+        );
+        let m = "format: 1\nname: x\nservices:\n  - name: db\n    image_ref: postgres:16\n    port: 5432\n    env:\n      POSTGRES_PASSWORD: pw\n  - name: mm\n    image_ref: mattermost/mattermost-team-edition:12.1.0\n    port: 8065\n    env:\n      MM_SQLSETTINGS_DATASOURCE: \"postgres://u:p@db:5432/mm?sslmode=disable\"\n";
+        let g = generate(m, Path::new("/nonexistent")).unwrap();
+        assert!(
+            !g.files.iter().any(|(p, _)| p.contains("sql")),
+            "{:?}",
+            g.said
+        );
+    }
+
+    #[test]
+    fn redis_with_its_default_aof_sync() {
+        let s = Svc {
+            name: "r".into(),
+            image: "redis:7.4".into(),
+            cmd: ["redis-server", "--appendonly", "yes"]
+                .iter()
+                .map(|x| x.to_string())
+                .collect(),
+            ..Default::default()
+        };
+        let r = redis_of(&s).unwrap();
+        assert_eq!((r.1, r.4.as_deref()), ("reply", Some(REDIS_EVERYSEC)));
+        let s = Svc {
+            cmd: vec!["redis-server".into()],
+            ..s
+        };
+        assert_eq!(redis_of(&s).unwrap().4, None);
+    }
+
+    #[test]
+    fn openapi_counts_and_children() {
+        let spec: Value = serde_json::from_str(r##"{"openapi":"3.0.0",
+          "paths":{"/boards":{"post":{"requestBody":{"content":{"application/json":{"schema":{"properties":{"name":{"type":"string"}}}}}},
+                      "responses":{"201":{"content":{"application/json":{"schema":{"properties":{"id":{"type":"string"}}}}}}}},
+                     "get":{"responses":{"200":{"content":{"application/json":{"schema":{"properties":{"total":{"type":"integer"},"items":{"type":"array"}}}}}}}}},
+                   "/boards/{boardId}":{"get":{"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Board"}}}}}},
+                     "patch":{"requestBody":{"content":{"application/json":{"schema":{"properties":{"name":{"type":"string"},"n":{"type":"integer"}}}}}}}},
+                   "/boards/{boardId}/cards":{"post":{"requestBody":{"content":{"application/json":{"schema":{"properties":{"title":{"type":"string"}}}}}},
+                      "responses":{"201":{"content":{"application/json":{"schema":{"properties":{"id":{"type":"string"}}}}}}}},
+                     "get":{"responses":{"200":{"content":{"application/json":{"schema":{"type":"array","items":{}}}}}}}},
+                   "/boards/{boardId}/cards/{cardId}":{"get":{}}},
+          "components":{"schemas":{"Board":{"type":"object","properties":{"id":{"type":"string"},"card_count":{"type":"integer"}}}}}}"##).unwrap();
+        let (l, why) = from_openapi(&spec).unwrap();
+        assert_eq!(
+            l,
+            vec![
+                "  setup POST /boards {\"name\":\"{v}\"}",
+                "  keep parent id",
+                "  write POST /boards/{parent}/cards {\"title\":\"{v}\"}",
+                "  sid json id",
+                "  read /boards/{parent}/cards/{sid}",
+                "  list /boards/{parent}/cards",
+                "  patch PATCH /boards/{parent} {\"name\":\"{v}\"}",
+                "  aggregate /boards/{parent} card_count",
+                "  children /boards/{parent}/cards .",
+            ],
+            "{why}"
+        );
+        // without a count of children: the collection with its list and the list's count
+        let mut plain = spec.clone();
+        plain["components"]["schemas"]["Board"]["properties"]
+            .as_object_mut()
+            .unwrap()
+            .remove("card_count");
+        let (l, _) = from_openapi(&plain).unwrap();
+        assert_eq!(&l[3..], ["  list /boards", "  count total"]);
     }
 
     #[test]

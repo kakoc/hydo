@@ -2365,8 +2365,25 @@ Compose file alone reached a clean run 3 to 5 minutes after the start on Directu
 Mattermost, and Kafka. It finished 20 seeds in 9 to 23 minutes. Only Kafka's exploration failed,
 with the loss of acknowledged records after a power cut that Kafka documents. Paperless-ngx
 stopped at its supervisor, which must be process 1. None of the findings of the hand-written
-clients was reached (open item 229). `hydo-drive` is `3ae771fd…` (x86_64) and `5caafbb8…`
-(arm64).
+clients was reached (open item 229). `hydo-drive` was `3ae771fd…` (x86_64) and `5caafbb8…`
+(arm64) then.
+
+**The operations of real findings for `--auto` (M429, tentative number).** An HTTP resource of
+the plan can read the collection's list and its count (`list`, `count`). It can change one field
+of a parent while children are written, and compare the parent's count with its children
+(`patch`, `aggregate`, `children`). It can follow work that the API answers before it is done
+until the work ends (`job`, `status`, `done`, `ends`). A `keep` line gives a later line the id that a setup request
+made, and the manifest then gets `test.first_records: true`. A `documented` line names a loss
+that the system documents; after that fault such a loss is the assertion
+`drive.<id>.documented_loss`, which `--auto` lists in `hydo/known-findings.yaml` and passes to
+its exploration. The generator gives these lines to Directus, Mattermost, n8n, Kafka, and Redis
+with `appendfsync everysec`, and from an OpenAPI description. A database that a known web app
+names in its environment gets no `hydo-sql` workload. On hvx, from the Compose file alone, n8n
+reached the example's finding (executions left `running` after PostgreSQL restarted) about 10
+minutes after the start. Mattermost reached its channel count that loses posts in all 20
+schedules, the first after about 7 minutes. Kafka's 7 failures were all its documented loss,
+reported as known. Directus reached nothing (open item 231). `hydo-drive` is `b3be2efb…` (x86_64)
+and `e31373ee…` (arm64).
 
 **Documentation.** `docs/STYLE.md` is the writing standard. `sh ci/vale.sh` checks 70 documents
 (`sh ci/vale.sh --list`), and `cargo test -p hydo --test it docs::` checks their links and the

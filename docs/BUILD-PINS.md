@@ -519,6 +519,16 @@ was built on this Mac and on the bare-metal machine, with the same bytes on both
 | x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 720,000 | `3ae771fd06b30690e6dded00b7f8197ed1dbc816fa60f3c56ccc604723d8c76e` |
 | aarch64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 615,936 | `5caafbb8e4b0fa905f59456535531062721350706a0c0c31aa2695b2607a81dc` |
 
+Milestone 429 (tentative number) added the lists, the partial updates with their aggregates,
+the jobs and the documented losses (`src/json.rs`, `src/ops.rs`), which changed both programs
+again. `guest-programs.sha256` of both releases pins the new values. Each was built on this Mac
+and on the bare-metal machine, with the same bytes on both:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 908,624 | `b3be2efbca97de84bcaee6fb8d334f55048e8a1d9bbd2232d697624dfc25ef85` |
+| aarch64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 764,296 | `e31373ee15f828a7ea169056d4322fd60e35aef6d4cc26b8486da6940585dfd8` |
+
 The images whose commands call `hydo-drive` get other fingerprints from these bytes on. Open item
 105 lists them for the next re-recording pass.
 

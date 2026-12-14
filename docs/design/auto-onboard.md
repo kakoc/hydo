@@ -52,6 +52,17 @@ acknowledges with the answer of `SAVE`.
   HTTP driver signs in, uploads multipart forms, and reads in a chain. A SQL database gets
   `hydo sql-gen`'s workloads `set` and `bank` for `hydo-sql`. The generator knows Directus,
   Paperless-ngx, Immich, n8n and Mattermost by their images, with their sign-in.
+- Milestone 429 (tentative number) added the operations that four findings of hand-written
+  clients needed, each in a general form:
+  - the read of a collection's list and its count (Directus's stale lists);
+  - partial updates of a parent while children are written, and the parent's count against its
+    children (Mattermost's message counts);
+  - jobs that the API answers before they end, followed to their end (n8n's executions);
+  - the losses that a system documents for its settings, reported as known findings (Kafka's
+    power cut).
+
+  A `keep` line gives a later line the id that a setup request made. MANIFEST.md, "Lists,
+  partial updates, jobs, and documented losses", has the lines.
 - `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
   without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
   step prints its time, and a step that needs a person stops with one line.
@@ -127,6 +138,14 @@ journal mode, so the cache runs in SQLite's rollback mode with `NORMAL`. The lik
 the last commit is not on the disk when ntfy answers. This was read from the code, not traced in
 a run, and nothing was posted.
 
+**Milestone 429 (tentative number).** With the new operations, `--auto` from the Compose file
+alone reached n8n's finding (webhook executions left `running` after a kill of PostgreSQL) about
+10 minutes after the start, in 2 of 20 schedules. It reached Mattermost's lost channel counts in
+all 20, the first after about 7 minutes; a copy without the header changes held the count in the
+same schedules. Kafka's 7 failures were all its documented loss after a power cut, reported as
+known. Directus's stale lists were not reached. `docs/HISTORY.md`, Milestone 429, has the
+measurement.
+
 ## What it did not reach, and why
 
 - Garnet: its Compose file starts the nodes with a script, and the client forms the cluster.
@@ -139,6 +158,8 @@ a run, and nothing was posted.
   page need the project's own workload.
 - Protocols without a driver: AMQP, NSQ and etcd. NATS, Kafka, S3 and SQL have drivers since
   Milestone 427 (open item 229 has what they lack).
+- Directus's stale lists after Redis starts again from its snapshot, and Kafka's transaction
+  left open (open item 231).
 
 ## Sources
 

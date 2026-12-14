@@ -26,7 +26,7 @@ this tree: `guest/hydo-agent` (`hydo/crates/hydo-agent/build.sh`, checked agains
 `hydo-build`), `guest/hydo-world`, `guest/hydo-world-tls` (since 0.3.0), `guest/hydo-read`
 (`hydo/crates/hydo-read/build.sh`; its bytes depend on the kind of host that builds it,
 docs/BUILD-PINS.md), `guest/hydo-sql` (since 0.3.0; the same holds for it), `guest/hydo-drive`
-(since 0.10.0, `hydo/crates/hydo-drive/build.sh`, `3ae771fd…` since Milestone 427) and `guest/hydo-grpc`
+(since 0.10.0, `hydo/crates/hydo-drive/build.sh`, `b3be2efb…` since Milestone 429) and `guest/hydo-grpc`
 (`hydo/grpcgen/build-client.sh`, pinned `2eb5503b…` since 0.11.0). Since Milestone 107 the release contains no Python and
 needs none; the Python CLI (`hydo/dist/linux/hydo`) and every Python module behind it are
 deleted (commit `2a58c4b` has them). The Mac release's `hydo` is the same program and behaves
