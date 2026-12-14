@@ -1,0 +1,11 @@
+# A new candidate in Plane 1.5.1 (RESULTS.md, finding 1), with two API workers
+# (GUNICORN_WORKERS=2). PostgreSQL stops for 15 s before round 11. A create that timed out is
+# sent again with the same external_id while the first one still runs on the other worker; both
+# check that no work item has the pair (apps/api/plane/api/views/issue.py:549-574), both insert,
+# and nothing in the database forbids it. The client deletes the work item it got an answer for,
+# and the other one stays.
+# writes.acked-outcome: "x.d41.2.x was acknowledged and ended succeeded, but its effect is not
+# there" (the work item is num19: a work item with the external id d41 and another number).
+# params: gunicorn=2
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run P=plane_db@11+15

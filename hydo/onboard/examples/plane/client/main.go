@@ -8,6 +8,7 @@
 //	pnc readback          the final: of the messages check: each write's effect, read back
 //	pnc check serves      Plane takes a new work item
 //	pnc check activity    every acknowledged new work item has exactly one "created" activity
+//	pnc check unique      no two work items (or comments of one) hold one external id
 //	pnc api <METHOD> <path> [<json>]   one request (for a look by hand)
 //
 // Plane's API listens on 10.89.0.14:8000; the client signs in with the header X-API-Key.
@@ -24,6 +25,8 @@
 //	state    s  PATCH .../issues/<id>/ with a new state (sent again while not certain)
 //	comment  c  POST .../issues/<id>/comments/ with the external id (sent again like a create)
 //	delete   x  DELETE .../issues/<id>/
+//	twin     i  the same create sent twice at once (an integration that receives one event twice):
+//	            one 201 and one 409 make one work item
 //
 // Outcomes ($HYDO_ACKED, $HYDO_OUTCOMES "<id> ack|failed|unknown"): a 2xx acknowledges; a 4xx
 // fails; every other answer, a timeout and no answer are unknown. A key whose write ended unknown
@@ -484,6 +487,50 @@ func runOp(kind string) int {
 			}
 		}
 		finish(o, oc, why, k, after, keyState{})
+	case "twin":
+		// the same create twice at once, as an integration that receives one event twice: one
+		// 201 and one 409 make one work item
+		k := fmt.Sprintf("d%d", c)
+		lock(k)
+		defer unlock(k)
+		l := letters[r.IntN(len(letters))]
+		o := op{"i", k, 1, l}
+		begin(o)
+		body := map[string]any{"name": k, "state": states[l], "external_id": k, "external_source": "hydo",
+			"description_html": fmt.Sprintf("<p>work item %s</p>", k)}
+		as := make(chan answer, 2)
+		for i := 0; i < 2; i++ {
+			go func() { as <- api("POST", issuesPath(), body, 10*time.Second) }()
+		}
+		a1, a2 := <-as, <-as
+		oc, why, a := "unknown", "", a1
+		for _, x := range []answer{a1, a2} {
+			if x.status == 201 || (x.status == 409 && str(x.obj(), "id") != "") {
+				oc, why, a = "ack", "", x
+				break
+			}
+		}
+		if oc != "ack" {
+			oc, why = outcome(a1)
+			if o2, w2 := outcome(a2); o2 == "unknown" {
+				oc, why = o2, w2
+			}
+		}
+		fmt.Fprintf(os.Stderr, "pnc: %s: twin answers %d and %d\n", k, a1.status, a2.status)
+		after := keyState{1, l, "-", "-"}
+		if oc == "ack" {
+			m := a.obj()
+			after.id = str(m, "id")
+			if a.status == 409 {
+				m = api("GET", issuesPath()+after.id+"/", nil, 10*time.Second).obj()
+			}
+			after.sn = num(m, "sequence_id")
+			if after.sn == "" {
+				after.sn = "-"
+			}
+			appendSynced(filepath.Join(keyDir, "created"), fmt.Sprintf("%s %s %s %d", k, after.id, after.sn, a.status))
+		}
+		finish(o, oc, why, k, after, keyState{})
 	case "state":
 		k, st := pickKey(r, live)
 		if k == "" {
@@ -801,6 +848,58 @@ func checkServes() int {
 	return 1
 }
 
+// checkUnique: no two work items of the project hold one external id, and no two comments of a
+// work item. A create whose answer was not certain may have made its work item or not, but never
+// two: the external id is the API's duplicate check.
+func checkUnique() int {
+	items, ok := listItems()
+	if !ok {
+		return 2
+	}
+	byExt := map[string][]item{}
+	for _, it := range items {
+		if it.ext != "" {
+			byExt[it.ext] = append(byExt[it.ext], it)
+		}
+	}
+	var exts []string
+	for e := range byExt {
+		exts = append(exts, e)
+	}
+	sort.Strings(exts)
+	bad := 0
+	for _, e := range exts {
+		its := byExt[e]
+		if len(its) > 1 {
+			var sns []string
+			for _, it := range its {
+				sns = append(sns, it.sn)
+			}
+			bad++
+			if bad <= 10 {
+				fmt.Printf("external id %s: %d work items (numbers %s)\n", e, len(its), strings.Join(sns, " "))
+			}
+		}
+		cs, ok := commentsOf(its[0].id)
+		if !ok {
+			continue
+		}
+		for ce, n := range cs {
+			if ce != "" && n > 1 {
+				bad++
+				if bad <= 10 {
+					fmt.Printf("comment external id %s: %d comments on %s\n", ce, n, e)
+				}
+			}
+		}
+	}
+	if bad > 0 {
+		fmt.Printf("%d external ids held twice\n", bad)
+		return 1
+	}
+	return 0
+}
+
 // checkActivity: every acknowledged new work item that still exists has exactly one "created"
 // activity (Plane writes it in the background, from the Celery task issue_activity).
 func checkActivity() int {
@@ -945,6 +1044,8 @@ func main() {
 			rc = checkServes()
 		case "activity":
 			rc = checkActivity()
+		case "unique":
+			rc = checkUnique()
 		default:
 			rc = 2
 		}

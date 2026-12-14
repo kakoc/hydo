@@ -74,3 +74,62 @@ leave its outcome unknown.
   acknowledged write must end as acknowledged, unless a later write of the same row replaced
   it.
 - `eventually_serves`: within 420 s of the heal, NocoDB takes a new row.
+
+## Without faults, and the regressions
+
+`disk=none | run` passed twice with `fp=0af56232924e9b91`: 27 single inserts, 10 bulk inserts,
+14 updates, 14 deletes and 13 attachments were acknowledged, and every one ended as
+acknowledged.
+
+| regression | finding | verdict | fingerprint |
+|---|---|---|---|
+| `empty-attachment-after-a-power-cut.schedule` | 1 | VIOLATION `[writes.acked-outcome]` | REGFP |
+
+## What was found
+
+### 1. New: an acknowledged attachment downloads as an empty file after a power cut
+
+**What breaks.** A client uploads a file with `POST /api/v2/storage/upload` and stores the
+answer in a row's attachment field. Both answer 200, and the row commits in PostgreSQL. A power
+cut within about the next 30 s leaves the row with its attachment, but the file downloads as 0
+bytes, or is not there at all.
+
+**The evidence.** `disk=cut | run C=20` (a power cut before round 20 with a volatile disk
+cache) fails `writes.acked-outcome`: `a.f17.1`, `a.f20.1` and `a.f26.1` end with `the row is
+empty`. The three were acknowledged 3 to 6 s before the cut. Every insert, bulk insert, update
+and delete of a row held. Of every attachment that a read-back judged in the cut runs and the
+exploration, the 18 acknowledged 0 to 24.6 s before the cut were empty or had no file, and the 7
+acknowledged 47.6 s or more before it read back with their bytes.
+
+**The cause.** `packages/nocodb/src/plugins/storage/Local.ts:22-33`, `Local.fileCreate`, reads
+the upload's temporary file, writes it to `nc/uploads/...` with `fs.writeFile` and unlinks the
+temporary file, with no `fsync` of the file or of its directory.
+`packages/nocodb/src/services/attachments.service.ts:174-200` answers with the attachment right
+after it. With ext4's delayed allocation, the file's data reaches the disk at the next
+writeback, about 30 s later by Linux's defaults. The code is the same on `develop`.
+
+**How realistic.** Local storage is NocoDB's default. A self-hosted NocoDB without a UPS that
+loses power within half a minute of an upload shows the attachment with an empty file.
+
+## The duplicate searches
+
+NocoDB's issues, on 2026-12-14: "attachment fsync", "attachment empty file after restart",
+"attachment lost power", "attachment 0 bytes", "attachment missing after crash", "attachment
+corrupt", "attachment lost", "attachments disappeared", "file missing uploads", "zero byte",
+"crash attachment", "fsync". Nothing names finding 1. #11995 (closed) is about attachments that
+disappeared with Backblaze B2, another storage.
+
+## The explorations
+
+| exploration | seeds | options | failed | causes |
+|---|---|---|---|---|
+| n-exp1 | 1 to 20 | `--strategy process --storage-faults --no-shrink` | 4 (seeds 5, 6, 12, 20) | each finding 1, with `C=40` on `disk=cut` |
+
+## What hydo lacked
+
+- **The output of the setup and of the final command.** As in open item 225, the run directory
+  keeps each composed command's output, but not `first_init`'s and not the read-back's. The
+  read-back's notes about a lost attachment are therefore only in the history records.
+- **A mount on `/tmp`.** Compose gives each container its own `/tmp`. `hydo build --check`
+  refuses a mount whose target is `/tmp`, so the services share the guest's `/tmp`, where
+  NocoDB's uploads wait for the storage. Nothing failed from it.

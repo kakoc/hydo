@@ -84,3 +84,22 @@ leave its outcome unknown. Each request waits 10 s for its answer.
 - `eventually_serves`: within 420 s of the heal, Plane takes a new work item.
 - `eventually_activity`: within 420 s of the heal, every acknowledged new work item that exists
   has exactly one "created" activity.
+
+## What hydo lacked
+
+- **A DNS server in the guest.** Docker gives each container an embedded DNS server that answers
+  at once for a name it does not know. The guest has none, so musl's resolver waits its full
+  timeout of 5 s for such a name. RabbitMQ's Erlang looked a name up during every AMQP
+  handshake, each handshake took 5.0 s (`accepting AMQP connection` at 10:03:53.52, `user
+  'plane' authenticated` at 10:03:58.53), and Celery's broker timeout of 4 s failed. The API's
+  start script then stopped at `configure_instance`, and the diagnosis named only `kombu`'s
+  `timed out`. The example makes Erlang look names up in `/etc/hosts` only (`ERL_INETRC`), and
+  with that change the API started and the runs passed.
+- **A readiness probe as the image's user.** `hydo-oci` runs the probe as root. The first probe,
+  `rabbitmq-diagnostics`, made RabbitMQ's Erlang cookie as root before the server did, and the
+  server, which runs as the user `rabbitmq`, stopped with `eacces` on the cookie. The probe now
+  runs through `su-exec rabbitmq`.
+- **Service names with a hyphen.** Compose's `plane-db` and `beat-worker` must be renamed, because
+  a service name is a shell identifier in hydo; `/etc/hosts` keeps the Compose names.
+- **The output of the setup and of the final command** (open item 225): `first_init`'s and the
+  read-back's are not kept in the run directory.

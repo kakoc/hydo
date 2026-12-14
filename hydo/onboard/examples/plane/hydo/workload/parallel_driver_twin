@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the same new work item sent twice at once with one external id, as an integration that receives one event twice: one 201 and one 409 must make one work item
+exec /bin/pnc op twin

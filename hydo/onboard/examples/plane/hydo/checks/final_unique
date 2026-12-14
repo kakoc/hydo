@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: no two work items of the project, and no two comments of a work item, hold one external id (also for a create whose answer was not certain)
+exec /bin/pnc check unique
