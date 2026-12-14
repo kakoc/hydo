@@ -510,6 +510,18 @@ x86_64 one on the bare-metal machine, with the same bytes):
 | x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 593,344 | `26134562fe7e776062316c4ca71aed250e4aaeb6d55e4cbb4ba84f203a1c45be` |
 | aarch64 | aarch64-apple-darwin (the Mac) | 517,632 | `5c7f049e15ef15dfd73fbd0d67df365c8424a7517373ff6806adbdb9d7ac6b54` |
 
+Milestone 427 (tentative number) added the drivers for NATS, S3, Kafka and signed-in web apps,
+which changed both programs. `guest-programs.sha256` of both releases pins the new values. Each
+was built on this Mac and on the bare-metal machine, with the same bytes on both:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 720,000 | `3ae771fd06b30690e6dded00b7f8197ed1dbc816fa60f3c56ccc604723d8c76e` |
+| aarch64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 615,936 | `5caafbb8e4b0fa905f59456535531062721350706a0c0c31aa2695b2607a81dc` |
+
+The images whose commands call `hydo-drive` get other fingerprints from these bytes on. Open item
+105 lists them for the next re-recording pass.
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is
