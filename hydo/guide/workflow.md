@@ -58,9 +58,11 @@ hydo onboard --auto
 
 `--auto` gives a repository with a Compose file its first exploration without a hand-written
 client. After the import it writes the plan of hydo's ready-made client, `hydo-drive`, into
-`hydo/workload/helper_drive.conf`. A Redis-compatible store and Meilisearch are known by their
-images. The project's own API comes from its OpenAPI description, or from the routes that `hydo
-rules scan --kind writes` lists. `--auto` also writes the commands that call the client, the
+`hydo/workload/helper_drive.conf`. These services are known by their images: a
+Redis-compatible store, Meilisearch, PostgreSQL and MySQL (through `hydo sql-gen`'s workloads),
+NATS with JetStream, MinIO, Kafka, and the web apps Directus, Paperless-ngx, Immich, n8n and
+Mattermost, with their sign-in. The project's own API comes from its OpenAPI description, or from
+the routes that `hydo rules scan --kind writes` lists. `--auto` also writes the commands that call the client, the
 checks, and a messages check whose read-back judges every acknowledged write (`acked_outcome`).
 Then it fetches the images, builds, runs once without faults, and explores 20 seeds of the
 process strategy without shrinks, as "The first hour of exploring" below says. It prints each step

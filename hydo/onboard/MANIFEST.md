@@ -3901,6 +3901,55 @@ a `5xx` answer, leaves the outcome unknown.
 Edit the plan when the trial write says so, and run `hydo onboard --auto` again: a `hydo/` folder
 with a plan is kept, and the run goes on from the images.
 
+### More drivers: databases, brokers, object stores, and web apps (Milestone 427)
+
+Since Milestone 427 (tentative number), the plan writer also knows these services by their
+images:
+
+| service | what the client does | the acknowledgement |
+|---|---|---|
+| PostgreSQL, MySQL, MariaDB, Percona | `hydo sql-gen`'s files for `hydo-sql` with the workloads `set` and `bank`, with the user, password and database of the image's environment (`POSTGRES_*`, `MYSQL_*`, `MARIADB_*`). A MySQL root without a password in the environment gets nothing. Only the first database is driven. | the answer of the `INSERT`; `checks/final_sql_set` reads every acknowledged row back |
+| NATS started with JetStream (`-js`) | a stream `hydo` on file storage, with 3 replicas when the Compose file has three or more NATS servers; one subject per item | JetStream's answer with the stream's sequence |
+| MinIO | a bucket `hydo` with the keys of `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`; a `PUT` carries its body's SHA-256, which the store checks | the `2xx` answer of the `PUT`; the read-back compares the bytes |
+| Kafka (`apache/kafka`, `bitnami/kafka`, `cp-kafka`) and Redpanda | a topic `hydo` of one partition, replication factor 3 with three or more brokers; one record per item, produced with `acks=all` | the offset of the produce's answer; the read-back fetches that offset |
+| Directus | items of its own collection, signed in as the image's `ADMIN_EMAIL` | the `2xx` answer with the item's id |
+| Paperless-ngx | text documents uploaded as `PAPERLESS_ADMIN_USER`, found by title and read back as the original's bytes | the `2xx` answer of the upload (consumption comes later, so `settle` is 120 s) |
+| Immich | PNG photos uploaded by an admin that `init` creates, read back as the original's bytes | the `2xx` answer with the asset's id |
+| n8n | workflows written by an owner that `init` creates | the `2xx` answer with the workflow's id |
+| Mattermost | teams created by a first user that `init` creates | the `2xx` answer with the team's id |
+
+The plan's lines for these drivers:
+
+```text
+resource r2 http 10.89.0.5:8055
+  setup POST /users {...}           # before `login`: without the session (an admin to create)
+  login POST /auth/login {"email":"admin@example.com","password":"pw"}
+  token json data.access_token      # json <path> or header <Name>: Authorization: Bearer;
+                                    # cookie <name>: sent as a cookie
+  setup POST /collections {...}     # after `login`: with the session
+  write POST /files multipart title={v} file=@{id}.png   # name=value fields, name=@file files
+  sid json data.id                  # a dotted path; `.` is the whole answer
+  read /files?title={v}             # the reads run in order
+  ref results.0.id                  # this read's field becomes {ref} in the next read
+  read /files/{ref}/download
+  expect file                       # the answer is the uploaded file's bytes
+resource r3 nats 10.89.0.6:4222
+  stream hydo 1                     # the stream and its replicas; init creates it
+resource r4 s3 10.89.0.7:9000
+  bucket hydo
+  keys minioadmin minioadmin        # the access key and the secret key
+  region us-east-1
+resource r5 kafka 10.89.0.8:9092
+  topic hydo 1                      # the topic and its replication factor; init creates it
+```
+
+`hydo-drive` keeps a session in `/tmp/hydo-drive` (the variable `HYDO_DRIVE_STATE` names another
+folder), so each write does not sign in again. An answer `401` signs in once more and sends the
+request again, because a `401` had no effect. A file's bytes come from the item's id: a `.png`
+is a small image whose pixels differ for each item, and any other name is a text of 20 to 120
+words that starts with the item's value. So two items never share their bytes, which matters
+for a system that refuses duplicates.
+
 ## gRPC services: generated drivers (`hydo-grpc-gen`)
 
 A system whose inputs are gRPC endpoints needs no hand-written workload client.

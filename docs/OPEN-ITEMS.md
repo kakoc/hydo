@@ -2618,3 +2618,24 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - An upgrade's stop (`U=`) still sends SIGTERM to the service's whole tree.
     - `ready:` for a service without a port (Paperless's worker asks Celery's `inspect ping`,
       and its scheduler's is `true`) has no helper.
+229. What the drivers of `hydo onboard --auto` left (M427, tentative number):
+    - Only hvx ran the new drivers. The Mac engine and KVM did not, and the arm64 `hydo-drive`
+      was built but not run.
+    - The Kafka driver reads back with Fetch at the acknowledged offset. It joins no consumer
+      group, commits no offset, and uses no idempotent or transactional producer. Its topic has
+      one partition. A compressed record batch, which a topic's own `compression.type` can make,
+      is a read without an answer.
+    - The NATS driver has no sign-in (user, token or credentials file), and its read is
+      `MSG.GET` of the item's subject, not a consumer with acknowledgements. A NATS server
+      without JetStream gets nothing.
+    - The S3 driver signs path-style requests without TLS and only for MinIO's image. Garage,
+      SeaweedFS and other stores need their keys written into the plan by hand. Objects are
+      at most a few KiB, so multipart uploads are not tried.
+    - The SQL driver configures one database, with the workloads `set` and `bank`. A password
+      given as a file (`POSTGRES_PASSWORD_FILE`, Docker secrets) is not read, and a MySQL root
+      without a password in the environment gets nothing.
+    - The web apps are known by their images only: Directus, Paperless-ngx, Immich, n8n and
+      Mattermost. Outline needs an outside sign-in provider or its installation call, and has
+      no plan. Another app's sign-in must be written into the plan by hand (`login`, `token`).
+    - The plan has no variables: a write cannot name an id that a setup request made (a
+      Mattermost post needs its channel's id), so the Mattermost plan creates teams.
