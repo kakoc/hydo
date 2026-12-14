@@ -379,6 +379,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       rqlite's regression `queued-writes-lost-at-a-graceful-stop` expects a verdict only. A run
       whose `first_` command fails now reads that command's output, so its `ctl=` and
       fingerprint can move; such runs end with an error.
+    - M427 (tentative number): the re-pin of `hydo-drive` (x86_64 `3ae771fd…`, arm64
+      `5caafbb8…`; docs/BUILD-PINS.md). No value of `hydo/onboard/recorded.json` moves, because
+      no example's commands call `hydo-drive`. The fingerprints of the proofs of Milestone 402
+      (Dragonfly, Valkey, Meilisearch and ntfy, in its section of docs/HISTORY.md) move. Those
+      folders are not kept in the repository, so nothing is re-recorded. An image whose imported
+      service runs as a user other than root gets the mount `dst: "~"` only when it is imported
+      again, so no recorded image moves for that.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2281,8 +2288,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 205. Onboarding without a hand-written client (M402, tentative number). What is left:
     - Only hvx ran it. The Mac engine and KVM did not. Both releases ship `guest/hydo-drive` since
       0.10.0.
-    - Drivers for HTTP and the Redis protocol only. NATS, AMQP, NSQ, Kafka, S3, and etcd
-      have none, and the plan does not use `hydo sql-gen` for a SQL database.
+    - AMQP, NSQ and etcd have no driver. Since M427 HTTP with a sign-in, the Redis protocol,
+      NATS JetStream, S3, Kafka and SQL (through `hydo sql-gen`) have one; open item 229 has
+      what those lack.
     - The client writes plain items. It has no administration commands but `SAVE` (no
       `BGSAVE`, no `EVAL`, no index swaps), no operator's actions (failovers, slot moves), and no
       cluster formation, so Garnet's findings were not tried.
@@ -2618,3 +2626,45 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - An upgrade's stop (`U=`) still sends SIGTERM to the service's whole tree.
     - `ready:` for a service without a port (Paperless's worker asks Celery's `inspect ping`,
       and its scheduler's is `true`) has no helper.
+229. What the drivers of `hydo onboard --auto` left (M427, tentative number):
+    - Only hvx ran the new drivers. The Mac engine and KVM did not, and the arm64 `hydo-drive`
+      was built but not run.
+    - The Kafka driver reads back with Fetch at the acknowledged offset. It joins no consumer
+      group, commits no offset, and uses no idempotent or transactional producer. Its topic has
+      one partition. A compressed record batch, which a topic's own `compression.type` can make,
+      is a read without an answer.
+    - The NATS driver has no sign-in (user, token or credentials file), and its read is
+      `MSG.GET` of the item's subject, not a consumer with acknowledgements. A NATS server
+      without JetStream gets nothing.
+    - The S3 driver signs path-style requests without TLS and only for MinIO's image. Garage,
+      SeaweedFS and other stores need their keys written into the plan by hand. Objects are
+      at most a few KiB, so multipart uploads are not tried.
+    - The SQL driver configures one database, with the workloads `set` and `bank`. A password
+      given as a file (`POSTGRES_PASSWORD_FILE`, Docker secrets) is not read, and a MySQL root
+      without a password in the environment gets nothing.
+    - The web apps known by their images are Directus, Paperless-ngx, Immich, n8n, and
+      Mattermost. Outline needs an outside sign-in provider or its installation call, and has
+      no plan. Another app's sign-in must be written into the plan by hand (`login`, `token`).
+    - The plan has no variables: a write cannot name an id that a setup request made (a
+      Mattermost post needs its channel's id), so the Mattermost plan creates teams.
+    - The measurement on hvx (Directus, n8n, Mattermost, Paperless-ngx, Kafka) reached none of
+      the findings of the hand-written clients. Each needs an operation that the plan does not
+      make, because a plan reads each item by its id only. Directus's finding is in the lists
+      and counts that its cache serves. The finding of n8n needs a webhook's execution. Those
+      of Mattermost need posts in a channel while its header changes. The result of Kafka
+      needs transactions.
+    - Paperless-ngx does not start: its supervisor, s6-overlay's `/init`, must be process 1.
+      The example replaced it with start scripts of its own, and `--auto` has no such step.
+    - Kafka's plan acknowledges a record with `acks=all`, and Kafka does not call `fsync` by
+      default. So every schedule with a power cut of the whole guest fails with a loss that
+      Kafka documents (7 of 20 in the measurement). The plan does not know a system's
+      documented promise about power cuts.
+    - `minio/minio` is no longer served without a login (Docker Hub and quay.io answered 401
+      for every tag on 2026-12-14). Bitnami's legacy image runs as uid 1001 without a passwd
+      entry, which Docker puts in the group 0, while hydo's launcher does not; the run needed
+      `user: "1001:0"` by hand. Such a fix in the launcher moves fingerprints, so it waits for
+      an epoch.
+    - The home mount `dst: "~"` and `/var/tmp` are written by the import only; a hand-written
+      manifest without them keeps the read-only root there.
+    - `hydo report` printed "-0%" for the share of busy time spent on failures in an
+      exploration without failures.

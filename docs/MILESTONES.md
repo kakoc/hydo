@@ -1591,3 +1591,9 @@ build machine, before 2026-10-13.
   WAL. It refuses a storage under 40 MiB. A run keeps the output of the
   `eventually_` commands, the checks and a failing `first_` command. `hydo repro --regressions`
   names a regression saved after the build. The runs with a graceful stop can move
+- M427 (tentative number): drivers for `hydo onboard --auto`. `hydo-drive` speaks NATS JetStream,
+  S3, Kafka and HTTP with a sign-in, and SQL databases get `hydo sql-gen`'s workloads. The
+  import gives every image service a writable `/var/tmp` and a non-root user a writable home,
+  `--auto` fits the disk to hvx, and Kafka's members start together. On hvx, Directus, n8n,
+  Mattermost and Kafka reached a clean run 3 to 5 minutes after the start, from the Compose file
+  alone; Paperless-ngx stopped at its supervisor. `hydo-drive` is re-pinned (open item 105)

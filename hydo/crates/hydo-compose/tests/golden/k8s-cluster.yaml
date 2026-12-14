@@ -91,6 +91,7 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
       - {src: /data/vol/data-kv-0, dst: /var/lib/kv}
   # Kubernetes StatefulSet kv, pod kv-0 (replica 1 of 3), container kv
   # from kv/templates/statefulset.yaml
@@ -102,6 +103,7 @@ services:
   # setup: the volumes become group 1001's (securityContext.fsGroup), as Kubernetes does; an empty claim or emptyDir is mode 0777 at first
   # ready: from the readinessProbe's exec command, run inside the image
   # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  # the service runs as the user 1001: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
   - name: kv_0
     image: {x86_64: images/registry.example.com-kv-server-2.1-amd64.docker.tar, arm64: images/registry.example.com-kv-server-2.1-arm64-oci}
     image_ref: "registry.example.com/kv/server:2.1"
@@ -125,6 +127,8 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
       - {src: /data/vol/data-kv-0, dst: /var/lib/kv}
       - {src: /etc/hydo/compose/bind/0-kv-scripts-9ad8008c, dst: /scripts}
   # Kubernetes StatefulSet kv, pod kv-1 (replica 2 of 3), init container volume-permissions
@@ -149,6 +153,7 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
       - {src: /data/vol/data-kv-1, dst: /var/lib/kv}
   # Kubernetes StatefulSet kv, pod kv-1 (replica 2 of 3), container kv
   # from kv/templates/statefulset.yaml
@@ -160,6 +165,7 @@ services:
   # setup: the volumes become group 1001's (securityContext.fsGroup), as Kubernetes does; an empty claim or emptyDir is mode 0777 at first
   # ready: from the readinessProbe's exec command, run inside the image
   # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  # the service runs as the user 1001: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
   - name: kv_1
     image: {x86_64: images/registry.example.com-kv-server-2.1-amd64.docker.tar, arm64: images/registry.example.com-kv-server-2.1-arm64-oci}
     image_ref: "registry.example.com/kv/server:2.1"
@@ -183,6 +189,8 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
       - {src: /data/vol/data-kv-1, dst: /var/lib/kv}
       - {src: /etc/hydo/compose/bind/0-kv-scripts-9ad8008c, dst: /scripts}
   # Kubernetes StatefulSet kv, pod kv-2 (replica 3 of 3), init container volume-permissions
@@ -207,6 +215,7 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
       - {src: /data/vol/data-kv-2, dst: /var/lib/kv}
   # Kubernetes StatefulSet kv, pod kv-2 (replica 3 of 3), container kv
   # from kv/templates/statefulset.yaml
@@ -218,6 +227,7 @@ services:
   # setup: the volumes become group 1001's (securityContext.fsGroup), as Kubernetes does; an empty claim or emptyDir is mode 0777 at first
   # ready: from the readinessProbe's exec command, run inside the image
   # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  # the service runs as the user 1001: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
   - name: kv_2
     image: {x86_64: images/registry.example.com-kv-server-2.1-amd64.docker.tar, arm64: images/registry.example.com-kv-server-2.1-arm64-oci}
     image_ref: "registry.example.com/kv/server:2.1"
@@ -241,6 +251,8 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
       - {src: /data/vol/data-kv-2, dst: /var/lib/kv}
       - {src: /etc/hydo/compose/bind/0-kv-scripts-9ad8008c, dst: /scripts}
   # Kubernetes Deployment api, container api
@@ -270,6 +282,7 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
 
 # Groups of services for the fault tokens: K=<group>.majority@5+2, P=<group>.one@3+1,
 # N=<group>@halves... (MANIFEST.md "Groups of services and partitions")

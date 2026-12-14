@@ -144,7 +144,9 @@ fn the_plan_reads() {
     assert_eq!(r.sid, Sid::Json("taskUid".into()));
     assert!(r.guess);
     for bad in [
-        "resource r0 kafka a:1\n",
+        "resource r0 amqp a:1\n",
+        "resource r0 s3 a:1\n",
+        "resource r0 http a:1\n  login POST /l {}\n  write POST /x\n  read /x\n",
         "resource r0 http a:1\n  write POST /x\n",
         "  ack save\n",
         "resource r0 redis a:1\n  ack sometimes\n",

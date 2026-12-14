@@ -3625,7 +3625,7 @@ validator before it is written. Example: `examples/compose-voting/` (Docker's ex
 | `command:`, `entrypoint:` | `cmd:`, `entrypoint:` as lists. A string is split into words as Compose does (no shell); `$$` is `$`. `entrypoint:` drops the image's CMD, as in Docker. |
 | `environment:`, `env_file:` | `env:`. env files first (KEY=VALUE, `export`, quotes, comments; `required: false`), then `environment:`. A variable without a value (taken from the shell by Compose) is left out with a warning. |
 | `${VAR}` interpolation | done with `.env` next to the Compose file (or `--env-file`): `${VAR:-d}`, `${VAR-d}`, `${VAR:?e}`, `${VAR:+r}`. The shell environment is NOT used (the manifest must not depend on who imports it); a variable found only there is reported. `--use-env` follows Compose. |
-| `working_dir:`, `user:` | `workdir:`, `user:`. A `user:` that a person must fill in is left out with a warning and a comment, and the service runs as its image's user: `UID:GID` (ntfy's file), a part in capitals that names a user or a group id (`PUID`, `MY_GID`), or an empty part from an unset `${UID}` (Docker Compose takes it from the shell of whoever runs it). |
+| `working_dir:`, `user:` | `workdir:`, `user:`. A `user:` that a person must fill in is left out with a warning and a comment, and the service runs as its image's user: `UID:GID` (ntfy's file), a part in capitals that names a user or a group id (`PUID`, `MY_GID`), or an empty part from an unset `${UID}` (Docker Compose takes it from the shell of whoever runs it). A service whose user (its own or its image's) is not root gets a writable tmpfs on its home, `{tmpfs: true, dst: "~", copy_up: true}` (Milestone 427). |
 | `ports:`, `expose:` | `port:` = the first CONTAINER port (`"8080:80"` -> 80). Without them, the port that the project names, in this order: the port that a service of the same image and command publishes first, when this service's words name it too; the port other services reach it on (`<name>:<port>` in their command, environment or mounted files); a port of the image's `EXPOSE` that its own command, environment or mounted files name; the port its healthcheck asks. Only then the image's first `EXPOSE`. A comment says where the port came from. Network faults (`N=`/`O=`) act on that port. |
 | (each service) | `network: bridge` and its own network namespace with `addr:` 10.89.0.11, .12, ... (see "Service networks"), and `/etc/hosts` (`root.text`, mounted into every image root) maps the Compose service names, `container_name`, `hostname`, network `aliases`, `links` aliases and `extra_hosts` to them (`host-gateway` -> 10.89.0.1). `--network loopback`: the Milestone 84 layout, one shared loopback network with `addr:` 127.0.0.11, .12, ... (link faults then act on nothing, see "Link faults"). `--no-addr`: one shared loopback network, every name -> 127.0.0.1, for a guest kernel without network namespaces. `hydo compose` passes it on no machine: on a Mac too it writes `network: bridge` and the addresses, and the build boots the Mac's second guest kernel, which has network namespaces ("On the Mac: the second guest kernel"). |
 | `depends_on:` (list or map) | `depends_on:`. By default hydo starts a service only after the services before it passed their `ready:`, so `service_healthy` and `service_started` both hold. When every dependency in the long form says `condition: service_started`, the service also gets `start_after: started`: it starts once they have started, as in Compose (section "Starting services together"). |
@@ -3635,7 +3635,7 @@ validator before it is written. Example: `examples/compose-voting/` (Docker's ex
 | `volumes:` bind mount of an existing file or directory | copied into the read-only root (`root.files`, `/etc/hydo/compose/bind/<n>-<name>`) and mounted on the target; read-only in effect (a warning for a directory not marked `:ro`: if the program writes there, make it a named volume). A source that does not exist becomes an empty data-disk directory (Docker creates it). Host paths `/etc/localtime`, `/etc/timezone`, `/var/run/docker.sock`, `/proc`, `/sys`, `/dev`, ... are skipped with a warning. |
 | `tmpfs:`, `type: tmpfs` | a tmpfs mount (mode 1777, `size=` kept) |
 | `secrets:` with `file:` | the file, copied into the root, mounted on `/run/secrets/<name>` (or `target:`) |
-| (every image service) | `mounts:` also gives it a writable `/run` (a tmpfs with a copy of the image's `/run`) and a 64 MiB `/dev/shm`: a container has a writable layer and its own `/dev/shm`, the hydo image root is read-only. |
+| (every image service) | `mounts:` also gives it a writable `/run` (a tmpfs with a copy of the image's `/run`), a 64 MiB `/dev/shm`, and since Milestone 427 a writable `/var/tmp` (a tmpfs with a copy of the image's `/var/tmp`; Mattermost removes its old socket there at every start): a container has a writable layer and its own `/dev/shm`, the hydo image root is read-only. |
 | `restart:`, `deploy.restart_policy` | `restart:` with the same words (see "Restart policies"; `deploy.restart_policy.condition` `none` -> `no`, `any` -> `always`, `on-failure` with `max_attempts` -> `on-failure:<max>`, and it wins over `restart:` as in Compose; its `delay` and `window` are ignored with a warning, hydo waits Docker's own delays); a value that is not a policy is left out with a warning. `restart: "no"` also gives `recovery: false` (not started again after a power cut, as Docker does not restart it after a reboot); every other policy -> started in crash recovery. hydo's kill faults keep their own restart points whatever the policy. |
 | `profiles:` | services in a profile are left out unless `--profile <p>` (as `docker compose up`) |
 | `mem_limit:`, `deploy.resources.limits.memory` | counted in the `guest.ram_mib` guess |
@@ -3673,6 +3673,8 @@ service's launcher before every start and every `hydo-oci` call (once per boot, 
       - {src: /data/vol/pgdata, dst: /var/lib/postgresql/data, copy_up: true}   # a volume
       - {tmpfs: true, dst: /run, copy_up: true}                          # a writable copy of /run
       - {tmpfs: true, dst: /dev/shm, size: 64m}                          # an empty tmpfs, mode 1777
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}                      # a writable copy of /var/tmp
+      - {tmpfs: true, dst: "~", copy_up: true}                           # a writable copy of the user's home
 ```
 
 `src:` is a path of the guest (the hydo root, or under `/data`); `copy_up: true` on a `src:` fills
@@ -3687,6 +3689,16 @@ such as its readiness check, never binds one of them again over an entry such as
 tmpfs. An image built before keeps the launcher it was built with. `dst: /data` is allowed only for a `src:` below `/data` and without `copy_up` (Milestone
 141): that data-disk directory becomes the service's `/data`, so the nodes of a cluster, each with
 its own volume on `/data`, do not share one directory (`{src: /data/vol/n1-data, dst: /data}`).
+
+`dst: "~"` (in quotes, because a bare `~` is YAML's null) is the home of the service's user, which
+the build reads from the image's `/etc/passwd` (Milestone 427). It is allowed only on a tmpfs. The
+build puts that mount before the mounts below the home. It leaves the mount out when the home is
+`/`, a path no mount may take, a path on or below another mount, or a folder that holds more than
+32 MiB in the image: Mattermost's user has the program's own folder `/mattermost` as its home,
+and a copy of it into RAM at every start does not fit. The importer writes it for every
+service whose user is not root, because such programs write to their home and Docker's writable
+container layer lets them: Directus's process manager pm2 keeps `~/.pm2` there and does not start
+on a read-only root.
 
 ### What a Compose stack does not get
 
@@ -3882,7 +3894,7 @@ The commands and checks:
 |---|---|
 | `workload/first_drive_init` | the plan's setup requests, then one trial write and read per resource. A write that the server refuses with `4xx`, or a read that does not show the write, stops the run with a line `hydo-drive: plan: ...` that names the line to fix. |
 | `workload/parallel_driver_drive_write` | one write of a new item to the resource that `HYDO_SEED` chooses, recorded as a `send` of the messages history `drive`, with its outcome in `$HYDO_OUTCOMES` |
-| `checks/eventually_drive_serves` | every resource takes a write and shows it within 60 s after the heal |
+| `checks/eventually_drive_serves` | every resource takes a write and shows it within 180 s after the heal (a web app needs about 60 s after a power cut before it signs in again; Milestone 427) |
 | `checks/eventually_drive_replicas` | every replica holds every item that its primary holds within 60 s after the heal |
 
 The manifest gets a messages check `writes` with `history: drive`, `final: hydo-drive
@@ -3900,6 +3912,67 @@ a `5xx` answer, leaves the outcome unknown.
 
 Edit the plan when the trial write says so, and run `hydo onboard --auto` again: a `hydo/` folder
 with a plan is kept, and the run goes on from the images.
+
+### More drivers: databases, brokers, object stores, and web apps (Milestone 427)
+
+Since Milestone 427 (tentative number), the plan writer also knows these services by their
+images:
+
+| service | what the client does | the acknowledgement |
+|---|---|---|
+| PostgreSQL, MySQL, MariaDB, Percona | `hydo sql-gen`'s files for `hydo-sql` with the workloads `set` and `bank`, with the user, password and database of the image's environment (`POSTGRES_*`, `MYSQL_*`, `MARIADB_*`). A MySQL root without a password in the environment gets nothing. Only the first database is driven. | the answer of the `INSERT`; `checks/final_sql_set` reads every acknowledged row back |
+| NATS started with JetStream (`-js`) | a stream `hydo` on file storage, with 3 replicas when the Compose file has three or more NATS servers; one subject per item | JetStream's answer with the stream's sequence |
+| MinIO | a bucket `hydo` with the keys of `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`; a `PUT` carries its body's SHA-256, which the store checks | the `2xx` answer of the `PUT`; the read-back compares the bytes |
+| Kafka (`apache/kafka`, `bitnami/kafka`, `cp-kafka`) and Redpanda | a topic `hydo` of one partition, replication factor 3 with three or more brokers; one record per item, produced with `acks=all` | the offset of the produce's answer; the read-back fetches that offset |
+| Directus | items of its own collection, signed in as the image's `ADMIN_EMAIL` | the `2xx` answer with the item's id |
+| Paperless-ngx | text documents uploaded as `PAPERLESS_ADMIN_USER`, found by title and read back as the original's bytes | the `2xx` answer of the upload (consumption comes later, so `settle` is 120 s) |
+| Immich | PNG photos uploaded by an admin that `init` creates, read back as the original's bytes | the `2xx` answer with the asset's id |
+| n8n | workflows written by an owner that `init` creates | the `2xx` answer with the workflow's id |
+| Mattermost | teams created by a first user that `init` creates | the `2xx` answer with the team's id |
+
+The plan's lines for these drivers:
+
+```text
+resource r2 http 10.89.0.5:8055
+  setup POST /users {...}           # before `login`: without the session (an admin to create)
+  login POST /auth/login {"email":"admin@example.com","password":"pw"}
+  token json data.access_token      # json <path> or header <Name>: Authorization: Bearer;
+                                    # cookie <name>: sent as a cookie
+  setup POST /collections {...}     # after `login`: with the session
+  write POST /files multipart title={v} file=@{id}.png   # name=value fields, name=@file files
+  sid json data.id                  # a dotted path; `.` is the whole answer
+  read /files?title={v}             # the reads run in order
+  ref results.0.id                  # this read's field becomes {ref} in the next read
+  read /files/{ref}/download
+  expect file                       # the answer is the uploaded file's bytes
+resource r3 nats 10.89.0.6:4222
+  stream hydo 1                     # the stream and its replicas; init creates it
+resource r4 s3 10.89.0.7:9000
+  bucket hydo
+  keys minioadmin minioadmin        # the access key and the secret key
+  region us-east-1
+resource r5 kafka 10.89.0.8:9092
+  topic hydo 1                      # the topic and its replication factor; init creates it
+```
+
+`hydo-drive` keeps a session in `/tmp/hydo-drive` (the variable `HYDO_DRIVE_STATE` names another
+folder), so each write does not sign in again. An answer `401` signs in once more and sends the
+request again, because a `401` had no effect. A file's bytes come from the item's id: a `.png`
+is a small image whose pixels differ for each item, and any other name is a text of 20 to 120
+words that starts with the item's value. So two items never share their bytes, which matters
+for a system that refuses duplicates.
+
+Rules that the first measurement of these drivers added (Milestone 427):
+
+- A Kafka node that reads a properties file of the repository has its listeners there. The plan
+  writer reads `advertised.listeners` and `listeners` from the repository's `*.properties` files
+  when the environment has none, and skips the listeners that `controller.listener.names`
+  names: KRaft's controller listener refuses a client's requests. The other members of a Kafka
+  cluster get `start_after: started`, because the controllers form their quorum together.
+- The probes wait for the app: Directus's is `/server/ping` and n8n's is `/healthz/readiness`.
+- Before the build, `--auto` runs `hydo build --check`. When the disk would be larger than the
+  4096 MiB that hvx maps, it makes `data.size_mib` smaller, down to 256 MiB, and then sets
+  `root.size_mib` down to 1.08 times the root's content. One line says what changed.
 
 ## gRPC services: generated drivers (`hydo-grpc-gen`)
 

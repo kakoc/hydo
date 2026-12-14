@@ -1609,7 +1609,7 @@ fn versions_html(doc: &hydo_results::VersionsDoc) -> String {
 const MAX_SCREENS: usize = 12;
 const MAX_SCREEN_BYTES: u64 = 2 * 1024 * 1024;
 
-fn base64(b: &[u8]) -> String {
+pub(crate) fn base64(b: &[u8]) -> String {
     const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
     for c in b.chunks(3) {

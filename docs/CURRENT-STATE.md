@@ -2326,6 +2326,22 @@ warning and a comment say so, and the service runs as its image's user. The refe
 client without code" of MANIFEST.md, the how-to `hydo guide workflow`, and the design
 `docs/design/auto-onboard.md` (open item 205).
 
+**More drivers for `--auto` (M427, tentative number).** `hydo-drive` also speaks NATS with
+JetStream, S3 with signature version 4, and Kafka's protocol, and its HTTP driver signs in,
+uploads multipart forms, and reads in a chain. A PostgreSQL, MySQL or MariaDB service gets `hydo
+sql-gen`'s workloads `set` and `bank`. Directus, Paperless-ngx, Immich, n8n, and Mattermost are
+known by their images, with their sign-in. A Kafka node's listeners come from the repository's
+properties files, and the members of a Kafka cluster start together. `--auto` shrinks the data
+disk, then the root partition, when the disk would pass the 4096 MiB that hvx maps. The import
+gives every image service a writable `/var/tmp`, and a service whose user is not root a writable
+copy of its home (`dst: "~"`, unless the home holds more than 32 MiB). On hvx, `--auto` from the
+Compose file alone reached a clean run 3 to 5 minutes after the start on Directus, n8n,
+Mattermost, and Kafka. It finished 20 seeds in 9 to 23 minutes. Only Kafka's exploration failed,
+with the loss of acknowledged records after a power cut that Kafka documents. Paperless-ngx
+stopped at its supervisor, which must be process 1. None of the findings of the hand-written
+clients was reached (open item 229). `hydo-drive` is `3ae771fd…` (x86_64) and `5caafbb8…`
+(arm64).
+
 **Documentation.** `docs/STYLE.md` is the writing standard. `sh ci/vale.sh` checks 70 documents
 (`sh ci/vale.sh --list`), and `cargo test -p hydo --test it docs::` checks their links and the
 facts and commands of `README.md` and the quickstarts. Release step 6a is a docs review by a

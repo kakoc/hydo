@@ -15,6 +15,15 @@
 //!    `<path>/{id}` and a body guessed from common field names (`guess`, so the trial write of
 //!    `hydo-drive init` says plainly when the guess is wrong).
 //!
+//! Beside those, since Milestone 427 (tentative number):
+//! - a SQL database (PostgreSQL, MySQL, MariaDB, Percona) gets hydo-sql's `set` and `bank`
+//!   workloads through `hydo sql-gen`'s files, with the credentials of the image's environment;
+//! - NATS with JetStream, an S3-compatible store (MinIO) and Kafka (or Redpanda) get a resource
+//!   of their own driver;
+//! - the web apps that the campaigns onboarded most (Directus, Paperless-ngx, Immich, n8n,
+//!   Mattermost) get their API with its sign-in: the admin of the image's environment or one
+//!   that `init` creates, a session token, and uploads read back byte for byte.
+//!
 //! A service of none of them gets no resource, and the generator names it.
 
 use serde_json::{Map, Value};
@@ -48,11 +57,343 @@ pub struct Generated {
 }
 
 /// The line of `--auto` when the plan names no resource.
-pub const NEEDS_RESOURCE: &str = "no service has an API that hydo-drive can write to by itself (no Redis-compatible store, no known HTTP API, no OpenAPI description and no write route that the scan reads). Add a `resource` with its `write` and `read` lines to hydo/workload/helper_drive.conf (the commented example there; hydo/onboard/MANIFEST.md, \"A client without code\"), then run `hydo onboard --auto` again";
+pub const NEEDS_RESOURCE: &str = "no service has an API that hydo-drive can write to by itself (no Redis-compatible store, no SQL database, no NATS, S3 or Kafka, no known web app, no OpenAPI description and no write route that the scan reads). Add a `resource` with its `write` and `read` lines to hydo/workload/helper_drive.conf (the commented example there; hydo/onboard/MANIFEST.md, \"A client without code\"), then run `hydo onboard --auto` again";
 
 /// A plan names a resource.
 pub fn plan_has_resource(plan: &str) -> bool {
     plan.lines().any(|l| l.starts_with("resource "))
+}
+
+/// A hydo/ folder has something to drive: a resource of hydo-drive's plan, or hydo-sql's
+/// workloads.
+pub fn folder_has_resource(hydo: &Path) -> bool {
+    let plan = std::fs::read_to_string(hydo.join("workload/helper_drive.conf")).unwrap_or_default();
+    plan_has_resource(&plan) || hydo.join("workload/helper_sql.conf").is_file()
+}
+
+fn env_of<'a>(s: &'a Svc, names: &[&str]) -> Option<&'a str> {
+    names.iter().find_map(|n| {
+        s.env
+            .iter()
+            .find(|(k, _)| k == n)
+            .map(|(_, v)| v.as_str())
+            .filter(|v| !v.is_empty())
+    })
+}
+
+/// A SQL database's dialect and its DSN as the guest reaches it, from the image and its
+/// environment (the official images' variables), and why.
+fn sql_of(s: &Svc) -> Option<(&'static str, String, String)> {
+    let img = image_name(&s.image);
+    let host = host_of(s);
+    let pct = |v: &str| -> String {
+        v.bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                    (b as char).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect()
+    };
+    if img.contains("postgres") && !img.contains("exporter") {
+        let user = env_of(s, &["POSTGRES_USER"]).unwrap_or("postgres");
+        let pw = env_of(s, &["POSTGRES_PASSWORD"]).unwrap_or("");
+        let db = env_of(s, &["POSTGRES_DB"]).unwrap_or(user);
+        let port = s.port.unwrap_or(5432);
+        let auth = if pw.is_empty() {
+            pct(user)
+        } else {
+            format!("{}:{}", pct(user), pct(pw))
+        };
+        return Some((
+            "postgres",
+            format!("postgres://{auth}@{host}:{port}/{db}?sslmode=disable"),
+            format!("PostgreSQL: hydo-sql's set and bank workloads in the database {db} as {user}"),
+        ));
+    }
+    if ["mysql", "mariadb", "percona"]
+        .iter()
+        .any(|k| img.contains(k))
+        && !img.contains("exporter")
+    {
+        let root_pw = env_of(s, &["MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD"]);
+        let empty_ok = env_of(
+            s,
+            &[
+                "MYSQL_ALLOW_EMPTY_PASSWORD",
+                "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD",
+            ],
+        )
+        .is_some();
+        let user = env_of(s, &["MYSQL_USER", "MARIADB_USER"]);
+        let upw = env_of(s, &["MYSQL_PASSWORD", "MARIADB_PASSWORD"]);
+        let db = env_of(s, &["MYSQL_DATABASE", "MARIADB_DATABASE"]);
+        let (u, pw) = match (user, upw, db) {
+            // the image grants its user every right on its database only
+            (Some(u), Some(p), Some(_)) => (u, p),
+            _ => ("root", root_pw.unwrap_or("")),
+        };
+        if pw.is_empty() && !empty_ok && u == "root" {
+            return None;
+        }
+        let db = db.unwrap_or("mysql");
+        let port = s.port.unwrap_or(3306);
+        return Some((
+            "mysql",
+            format!("{u}:{pw}@tcp({host}:{port})/{db}"),
+            format!(
+                "MySQL protocol: hydo-sql's set and bank workloads in the database {db} as {u}"
+            ),
+        ));
+    }
+    None
+}
+
+/// Which of the other drivers a service gets: the plan's lines, its readiness probe, and why.
+fn broker_of(s: &Svc, svcs: &[Svc], top: &Path) -> Option<(Vec<String>, String, String)> {
+    let img = image_name(&s.image);
+    let host = host_of(s);
+    let line = s.cmd.join(" ");
+    if img == "nats" || img.starts_with("nats-") {
+        // JetStream on the command line, or in the configuration file it names (found in the
+        // repository by its name)
+        let conf_js = opt(&s.cmd, &["--config", "-c"])
+            .and_then(|c| {
+                let name = Path::new(&c).file_name()?.to_os_string();
+                let mut files = Vec::new();
+                files_under(top, 3, &mut files);
+                files
+                    .into_iter()
+                    .find(|f| f.file_name() == Some(name.as_os_str()))
+            })
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .is_some_and(|t| t.contains("jetstream"));
+        if !(conf_js || line.contains("-js") || line.contains("--jetstream")) {
+            return None;
+        }
+        let port = s.port.unwrap_or(4222);
+        let n = svcs.iter().filter(|x| image_name(&x.image) == img).count();
+        let copies = if n >= 3 { 3 } else { 1 };
+        return Some((
+            vec![format!("  stream hydo {copies}")],
+            format!("hydo-drive ready nats {host}:{port}"),
+            format!("NATS JetStream: a file-stored stream with {copies} replica(s); a publish is acknowledged by the stream's answer"),
+        ));
+    }
+    if img.contains("minio") && !img.ends_with("mc") {
+        let ak = env_of(s, &["MINIO_ROOT_USER", "MINIO_ACCESS_KEY"]).unwrap_or("minioadmin");
+        let sk = env_of(s, &["MINIO_ROOT_PASSWORD", "MINIO_SECRET_KEY"]).unwrap_or("minioadmin");
+        let port = s.port.unwrap_or(9000);
+        return Some((
+            vec!["  bucket hydo".into(), format!("  keys {ak} {sk}")],
+            format!("hydo-drive ready http {host}:{port} /minio/health/live"),
+            "S3 (MinIO): a PUT with its body's SHA-256, read back byte for byte".into(),
+        ));
+    }
+    if (img.contains("kafka")
+        && !img.contains("ui")
+        && !img.contains("connect")
+        && !img.contains("rest")
+        && !img.contains("exporter"))
+        || img == "redpanda"
+    {
+        // Milestone 427: a node that reads a properties file of the repository (the Kafka
+        // example's conf/server.properties) has its listeners there; the controller's listener
+        // (9093 in KRaft) refuses a client's Metadata request
+        let props = kafka_props(top);
+        let setting = |envs: &[&str], key: &str| -> String {
+            env_of(s, envs)
+                .map(str::to_string)
+                .or_else(|| prop_of(&props, key))
+                .unwrap_or_default()
+        };
+        let adv = setting(
+            &[
+                "KAFKA_ADVERTISED_LISTENERS",
+                "KAFKA_CFG_ADVERTISED_LISTENERS",
+            ],
+            "advertised.listeners",
+        );
+        let controllers = setting(
+            &[
+                "KAFKA_CONTROLLER_LISTENER_NAMES",
+                "KAFKA_CFG_CONTROLLER_LISTENER_NAMES",
+            ],
+            "controller.listener.names",
+        );
+        let listeners = |text: &str| -> Vec<(String, String, u16)> {
+            text.split(',')
+                .filter_map(|l| {
+                    let (name, hp) = l.trim().split_once("://")?;
+                    let (h, p) = hp.rsplit_once(':')?;
+                    if controllers.split(',').any(|c| c.trim() == name) {
+                        return None;
+                    }
+                    Some((name.to_string(), h.to_string(), p.parse().ok()?))
+                })
+                .collect()
+        };
+        // the advertised listener that names the service, else the first; else the first
+        // listener that is not the controller's
+        let ports = listeners(&adv);
+        let port = ports
+            .iter()
+            .find(|(_, h, _)| *h == s.name)
+            .or(ports.first())
+            .map(|x| x.2)
+            .or_else(|| {
+                listeners(&setting(
+                    &["KAFKA_LISTENERS", "KAFKA_CFG_LISTENERS"],
+                    "listeners",
+                ))
+                .first()
+                .map(|x| x.2)
+            })
+            .or(s.port)
+            .unwrap_or(9092);
+        let n = svcs
+            .iter()
+            .filter(|x| {
+                let i = image_name(&x.image);
+                i == img
+            })
+            .count();
+        let copies = if n >= 3 { 3 } else { 1 };
+        return Some((
+            vec![format!("  topic hydo {copies}")],
+            format!("hydo-drive ready kafka {host}:{port}"),
+            format!("Kafka: a topic of one partition with replication factor {copies}; a record is acknowledged by a produce with acks=all"),
+        ));
+    }
+    None
+}
+
+/// The text of the repository's Kafka properties files (`*.properties` with a `listeners=`
+/// line, at most three folders deep).
+fn kafka_props(top: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    files_under(top, 3, &mut files);
+    files.sort();
+    files
+        .into_iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "properties"))
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .filter(|t| t.lines().any(|l| l.trim_start().starts_with("listeners=")))
+        .collect()
+}
+
+/// The value of `key=` in the first properties text that has it.
+fn prop_of(texts: &[String], key: &str) -> Option<String> {
+    texts.iter().find_map(|t| {
+        t.lines().find_map(|l| {
+            l.trim()
+                .strip_prefix(&format!("{key}="))
+                .map(|v| v.trim().to_string())
+        })
+    })
+}
+
+/// A known web app's API with its sign-in: the plan's lines, the readiness probe, and why.
+fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
+    let img = image_name(&s.image);
+    let host = host_of(s);
+    if img == "directus" {
+        let port = s.port.unwrap_or(8055);
+        let email = env_of(s, &["ADMIN_EMAIL"]).unwrap_or("admin@example.com");
+        let pw = env_of(s, &["ADMIN_PASSWORD"]).unwrap_or("d1r3ctu5");
+        return Some((
+            port,
+            vec![
+                format!("  login POST /auth/login {{\"email\":\"{email}\",\"password\":\"{pw}\"}}"),
+                "  token json data.access_token".into(),
+                "  setup POST /collections {\"collection\":\"hydo_items\",\"schema\":{},\"meta\":{},\"fields\":[{\"field\":\"id\",\"type\":\"integer\",\"meta\":{\"hidden\":true},\"schema\":{\"is_primary_key\":true,\"has_auto_increment\":true}},{\"field\":\"v\",\"type\":\"string\",\"schema\":{}}]}".into(),
+                "  write POST /items/hydo_items {\"v\":\"{v}\"}".into(),
+                "  sid json data.id".into(),
+                "  read /items/hydo_items/{sid}".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /server/ping"),
+            "Directus: items of a collection of its own, signed in as the image's admin".into(),
+        ));
+    }
+    if img.contains("paperless") {
+        let port = s.port.unwrap_or(8000);
+        let (Some(u), Some(p)) = (
+            env_of(s, &["PAPERLESS_ADMIN_USER"]),
+            env_of(s, &["PAPERLESS_ADMIN_PASSWORD"]),
+        ) else {
+            return None;
+        };
+        let basic = crate::htmlreport::base64(format!("{u}:{p}").as_bytes());
+        return Some((
+            port,
+            vec![
+                format!("  header Authorization: Basic {basic}"),
+                "  write POST /api/documents/post_document/ multipart title={v} document=@{id}.txt".into(),
+                "  sid json .".into(),
+                "  read /api/documents/?title__iexact={v}".into(),
+                "  ref results.0.id".into(),
+                "  read /api/documents/{ref}/download/?original=true".into(),
+                "  expect file".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port}"),
+            "Paperless-ngx: text documents uploaded as the image's admin, read back as the original's bytes after the consumption".into(),
+        ));
+    }
+    if img == "immich-server" {
+        let port = s.port.unwrap_or(2283);
+        return Some((
+            port,
+            vec![
+                "  setup POST /api/auth/admin-sign-up {\"email\":\"hydo@example.com\",\"password\":\"hydo-drive-1\",\"name\":\"hydo\"}".into(),
+                "  login POST /api/auth/login {\"email\":\"hydo@example.com\",\"password\":\"hydo-drive-1\"}".into(),
+                "  token json accessToken".into(),
+                "  write POST /api/assets multipart deviceAssetId={id} deviceId=hydo-drive fileCreatedAt=2024-01-01T00:00:00.000Z fileModifiedAt=2024-01-01T00:00:00.000Z assetData=@{id}.png".into(),
+                "  sid json id".into(),
+                "  read /api/assets/{sid}/original".into(),
+                "  expect file".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /api/server/ping"),
+            "Immich: photos uploaded by an admin that init creates, read back as the original's bytes".into(),
+        ));
+    }
+    if img == "n8n" {
+        let port = s.port.unwrap_or(5678);
+        return Some((
+            port,
+            vec![
+                "  header browser-id: hydo-drive".into(),
+                "  setup POST /rest/owner/setup {\"email\":\"hydo@example.com\",\"firstName\":\"hydo\",\"lastName\":\"drive\",\"password\":\"Hydo-drive-1\"}".into(),
+                "  login POST /rest/login {\"emailOrLdapLoginId\":\"hydo@example.com\",\"password\":\"Hydo-drive-1\"}".into(),
+                "  token cookie n8n-auth".into(),
+                "  write POST /rest/workflows {\"name\":\"{v}\",\"nodes\":[],\"connections\":{},\"active\":false,\"settings\":{}}".into(),
+                "  sid json data.id".into(),
+                "  read /rest/workflows/{sid}".into(),
+            ],
+            // /healthz answers before n8n registers its routes (POST /rest/login was a 404);
+            // /healthz/readiness waits for the database, the migrations and the routes
+            format!("hydo-drive ready http {host}:{port} /healthz/readiness"),
+            "n8n: workflows written by an owner that init creates".into(),
+        ));
+    }
+    if img.starts_with("mattermost") {
+        let port = s.port.unwrap_or(8065);
+        return Some((
+            port,
+            vec![
+                "  setup POST /api/v4/users {\"email\":\"hydo@example.com\",\"username\":\"hydo\",\"password\":\"Hydo-drive-1!\"}".into(),
+                "  login POST /api/v4/users/login {\"login_id\":\"hydo\",\"password\":\"Hydo-drive-1!\"}".into(),
+                "  token header Token".into(),
+                "  write POST /api/v4/teams {\"name\":\"{id}\",\"display_name\":\"{v}\",\"type\":\"O\"}".into(),
+                "  sid json id".into(),
+                "  read /api/v4/teams/{sid}".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /api/v4/system/ping"),
+            "Mattermost: teams created by the first user, whom init creates".into(),
+        ));
+    }
+    None
 }
 
 const REDIS_IMAGES: &[&str] = &["redis", "valkey", "keydb", "dragonfly", "garnet", "redict"];
@@ -503,6 +844,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     let mut res = 0;
     let mut async_http = false;
     let mut replicas_at_all = false;
+    let mut sql = false;
     let mut ready: Vec<(String, String)> = Vec::new();
     let mut body = String::new();
     // Redis-compatible primaries, with their replicas
@@ -537,8 +879,107 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         }
         g.said.push(format!("{}: resource {id}, {why}", s.name));
     }
+    // NATS JetStream, S3 and Kafka: the first service of each image (a cluster's others hold
+    // the stream's replicas)
+    let mut seen_img: Vec<String> = Vec::new();
+    let mut together: Vec<String> = Vec::new();
+    for s in &svcs {
+        let Some((lines, probe, why)) = broker_of(s, &svcs, top) else {
+            continue;
+        };
+        ready.push((s.name.clone(), probe));
+        let img = image_name(&s.image);
+        if seen_img.contains(&img) {
+            g.said
+                .push(format!("{}: a member of the cluster above", s.name));
+            // Milestone 427: Kafka's controllers form their quorum together, so a member
+            // starts without waiting for the readiness of the one before it (the Kafka
+            // example's `start_after: started`); n1 alone gave up its registration
+            if why.starts_with("Kafka") {
+                together.push(s.name.clone());
+            }
+            continue;
+        }
+        seen_img.push(img);
+        let kind = if why.starts_with("NATS") {
+            ("nats", 4222)
+        } else if why.starts_with("S3") {
+            ("s3", 9000)
+        } else {
+            ("kafka", 9092)
+        };
+        let port = if kind.0 == "kafka" {
+            ready
+                .last()
+                .and_then(|(_, p)| p.rsplit(':').next())
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(9092)
+        } else {
+            s.port.unwrap_or(kind.1)
+        };
+        let id = format!("r{res}");
+        res += 1;
+        body.push_str(&format!(
+            "resource {id} {} {}:{port}\n  service {}\n",
+            kind.0,
+            host_of(s),
+            s.name
+        ));
+        for l in lines {
+            body.push_str(&l);
+            body.push('\n');
+        }
+        g.said.push(format!("{}: resource {id}, {why}", s.name));
+    }
+    // a SQL database: hydo-sql's workloads (one database; `hydo sql-gen` writes the files)
+    for s in &svcs {
+        let Some((dialect, dsn, why)) = sql_of(s) else {
+            continue;
+        };
+        if sql {
+            g.said.push(format!(
+                "{}: no resource (hydo-sql drives one database, the one above)",
+                s.name
+            ));
+            continue;
+        }
+        let argv: Vec<String> = [
+            "--dialect",
+            dialect,
+            "--endpoint",
+            &format!("{}={dsn}", s.name),
+            "--workloads",
+            "set,bank",
+        ]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+        let (spec, _, _) = crate::sqlgen::parse(&argv)?;
+        for (p, t, _) in spec.files() {
+            g.files.push((p, t));
+        }
+        sql = true;
+        g.said.push(format!("{}: {why}", s.name));
+    }
     // known HTTP APIs
     for s in &svcs {
+        if let Some((port, lines, probe, why)) = webapp_of(s) {
+            let id = format!("r{res}");
+            res += 1;
+            async_http |= why.starts_with("Paperless");
+            body.push_str(&format!(
+                "resource {id} http {}:{port}\n  service {}\n",
+                host_of(s),
+                s.name
+            ));
+            for l in lines {
+                body.push_str(&l);
+                body.push('\n');
+            }
+            ready.push((s.name.clone(), probe));
+            g.said.push(format!("{}: resource {id}, {why}", s.name));
+            continue;
+        }
         if image_name(&s.image).contains("meilisearch") {
             let port = s.port.unwrap_or(7700);
             let id = format!("r{res}");
@@ -621,7 +1062,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             ));
         }
     }
-    if res == 0 {
+    if res == 0 && !sql {
         g.needs = Some(NEEDS_RESOURCE.to_string());
         let (host, port) = svcs
             .iter()
@@ -640,6 +1081,11 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     plan.push_str(&format!("settle {settle}\n"));
     plan.push_str(&body);
     g.plan = plan;
+    let drive = res > 0 || !sql;
+    if !drive {
+        g.manifest = rewrite(manifest_text, &ready, &together, settle, false);
+        return Ok(g);
+    }
     g.files.push((
         "workload/first_drive_init".into(),
         "#!/bin/sh\n# hydo: timeout=150\n# The plan's setup, then one trial write and read per resource: a plan that the system\n# refuses stops the run here with one line that names the line to fix.\nexec hydo-drive init --wait 120\n".into(),
@@ -648,9 +1094,11 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         "workload/parallel_driver_drive_write".into(),
         "#!/bin/sh\n# hydo: timeout=30\n# One write of a new item, recorded in the messages history drive (hydo-drive).\nexec hydo-drive write\n".into(),
     ));
+    // Milestone 427: within 180 s, because a web app such as Directus needs about 60 s after a
+    // power cut's restart before it signs in again, and its readiness may take 120 s
     g.files.push((
         "checks/eventually_drive_serves".into(),
-        "#!/bin/sh\n# hydo: within=60 after=heal poll=2\n# hydo-msg: every resource takes a write and shows it after the faults end\nexec hydo-drive serves\n".into(),
+        "#!/bin/sh\n# hydo: within=180 after=heal poll=2\n# hydo-msg: every resource takes a write and shows it after the faults end\nexec hydo-drive serves\n".into(),
     ));
     if replicas_at_all {
         g.files.push((
@@ -658,12 +1106,18 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             "#!/bin/sh\n# hydo: within=60 after=heal poll=2\n# hydo-msg: every replica holds what its primary holds after the faults end\nexec hydo-drive replicas\n".into(),
         ));
     }
-    g.manifest = rewrite(manifest_text, &ready, settle);
+    g.manifest = rewrite(manifest_text, &ready, &together, settle, true);
     Ok(g)
 }
 
 /// The import's manifest with the TODO placeholders replaced.
-pub fn rewrite(text: &str, ready: &[(String, String)], settle: u64) -> String {
+pub fn rewrite(
+    text: &str,
+    ready: &[(String, String)],
+    together: &[String],
+    settle: u64,
+    drive: bool,
+) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut top = String::new();
     let mut svc = String::new();
@@ -746,6 +1200,27 @@ pub fn rewrite(text: &str, ready: &[(String, String)], settle: u64) -> String {
                     if !text.contains("ready_timeout:") {
                         out.push(format!("{pad}ready_timeout: 120"));
                     }
+                    // the service's own lines: from its `- name:` to the next one or the
+                    // next top-level key
+                    let from = lines[..i]
+                        .iter()
+                        .rposition(|x| x.trim_start().starts_with("- name: "))
+                        .unwrap_or(i);
+                    let to = lines[i + 1..]
+                        .iter()
+                        .position(|x| {
+                            x.trim_start().starts_with("- name: ")
+                                || (!x.is_empty() && !x.starts_with(' ') && !x.starts_with('#'))
+                        })
+                        .map_or(lines.len(), |k| i + 1 + k);
+                    let has_start_after = lines[from..to]
+                        .iter()
+                        .any(|x| x.trim_start().starts_with("start_after:"));
+                    if together.contains(&svc) && !has_start_after {
+                        out.push(format!(
+                            "{pad}start_after: started   # the controllers form their quorum together: no wait for the readiness of the one before"
+                        ));
+                    }
                     continue;
                 }
             }
@@ -760,14 +1235,14 @@ pub fn rewrite(text: &str, ready: &[(String, String)], settle: u64) -> String {
     s.push('\n');
     if !has("test") {
         s.push_str(&format!(
-            "test:   # the commands of workload/ (hydo-drive): two writers a round\n  parallel: 2\n  per_round: 2\n  round_ms: 300\n  command_timeout: {}\n",
+            "test:   # the commands of workload/ (hydo-drive, hydo-sql): two writers a round\n  parallel: 2\n  per_round: 2\n  round_ms: 300\n  command_timeout: {}\n",
             settle + 60
         ));
     }
     if !has("errors") {
         s.push_str("errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)\n");
     }
-    if !has("checks") {
+    if !has("checks") && drive {
         s.push_str(
             "checks:\n  - id: writes\n    type: messages\n    history: drive                 # hydo-drive records every write here\n    msg: every write that the system acknowledged is still there\n    final: hydo-drive readback     # the read-back of every acknowledged write\n    claims:\n      acked_outcome:\n        effect: recorded\n",
         );
@@ -793,7 +1268,7 @@ pub fn write(g: &Generated, hydo_dir: &Path) -> Result<(), String> {
     };
     put("workload/helper_drive.conf", &g.plan, false)?;
     for (p, t) in &g.files {
-        put(p, t, true)?;
+        put(p, t, !(p.ends_with(".conf") || p.ends_with(".sql")))?;
     }
     put("hydo.yaml", &g.manifest, false)
 }
@@ -879,6 +1354,70 @@ fn json_at(p: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
 }
 
+/// The number that follows `after` in `text`.
+fn num_after(text: &str, after: &str) -> Option<u64> {
+    let i = text.find(after)? + after.len();
+    let d: String = text[i..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    d.parse().ok()
+}
+
+/// Milestone 427: a disk that `hydo build --check` refuses as larger than the engine maps (n8n's
+/// image of 1.6 GiB beside the importer's data disk of 1536 MiB) gets a smaller data disk, down to
+/// 256 MiB, and then a root partition of at least 1.08 times its content (the Paperless-ngx
+/// example's measure) instead of the build's 1.3 times. Some((the new hydo.yaml, what changed)),
+/// or None when the refusal is another one or no such fit is enough.
+pub fn fit_disk(text: &str, refusal: &str) -> Option<(String, String)> {
+    let total = num_after(refusal, "the disk would be about ")?;
+    let max = num_after(refusal, "more than the ")?;
+    let data = num_after(refusal, "data.size_mib ")?;
+    if total <= max {
+        return None;
+    }
+    // the sizes are estimates: 32 MiB more than the excess
+    let need = total - max + 32;
+    let new_data = data.saturating_sub(need.div_ceil(256) * 256).max(256);
+    let rest = need.saturating_sub(data - new_data);
+    let mut root = None;
+    if rest > 0 {
+        let rmib = num_after(refusal, "the root partition of ")?;
+        let content = num_after(refusal, "times its content of about ")?;
+        let new_root = (rmib.checked_sub(rest)? / 16) * 16;
+        if new_root * 100 < content * 108 {
+            return None;
+        }
+        root = Some(new_root);
+    }
+    let di = text.find("\ndata:\n")? + "\ndata:\n".len();
+    let line = format!("  size_mib: {data}");
+    if !text[di..].starts_with(&line) {
+        return None;
+    }
+    let end = di + text[di..].find('\n')?;
+    let mut out = format!(
+        "{}  size_mib: {new_data}   # the data disk: every volume lives here (the fault target); smaller than the import's {data}, for the disk that hvx maps{}",
+        &text[..di],
+        &text[end..]
+    );
+    let mut said = format!("data.size_mib {data} -> {new_data}");
+    if let Some(r) = root {
+        let l = format!(
+            "  size_mib: {r}   # at least 1.08 times the content: the build's 1.3 times would pass the disk that hvx maps\n"
+        );
+        match out.find("\nroot:\n") {
+            Some(i) => out.insert_str(i + "\nroot:\n".len(), &l),
+            None => out.push_str(&format!("\nroot:\n{l}")),
+        }
+        said.push_str(&format!(", root.size_mib {r}"));
+    }
+    Some((
+        out,
+        format!("the disk would be about {total} MiB, more than the {max} MiB that hvx maps: {said} in hydo/hydo.yaml"),
+    ))
+}
+
 /// `hydo onboard --auto` after the import: generate, fetch, build, one clean run, explore.
 pub fn run_auto(
     dir: &Path,
@@ -893,9 +1432,7 @@ pub fn run_auto(
     // 1. the client
     if had_hydo {
         println!("hydo: auto: step 1 of {of}, the client: hydo/workload/helper_drive.conf is there, kept as it is");
-        let plan =
-            std::fs::read_to_string(hydo.join("workload/helper_drive.conf")).unwrap_or_default();
-        if !plan_has_resource(&plan) {
+        if !folder_has_resource(&hydo) {
             println!("hydo: auto: {NEEDS_RESOURCE}");
             return 1;
         }
@@ -944,7 +1481,33 @@ pub fn run_auto(
             return 1;
         }
     }
-    // 3. the image
+    // 3. the image, on a disk that the engine maps
+    if !had_hydo {
+        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hydo"));
+        if let Ok(o) = std::process::Command::new(exe)
+            .args(["build", "hydo/hydo.yaml", "--check"])
+            .current_dir(dir)
+            .output()
+        {
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            );
+            let y = hydo.join("hydo.yaml");
+            if let (Ok(text), Some(r)) = (
+                std::fs::read_to_string(&y),
+                said.lines()
+                    .find(|l| l.contains("that the hvx engine maps")),
+            ) {
+                if let Some((t, what)) = fit_disk(&text, r) {
+                    if std::fs::write(&y, t).is_ok() {
+                        println!("hydo: auto: {what}");
+                    }
+                }
+            }
+        }
+    }
     let (ok, _) = step(
         3,
         of,
@@ -1047,6 +1610,74 @@ mod tests {
 
     const IMPORTED: &str = "format: 1\nname: df\ndescription: \"imported from docker-compose.yaml (3 services); TODO: what is tested\"\nnetwork: bridge\nguest:\n  ram_mib: 1024\nservices:\n  - name: df1\n    image_ref: \"ghcr.io/dragonflydb/dragonfly:v2.1.0\"\n    cmd: [dragonfly, \"--dir=/data\"]\n    addr: 10.89.0.11\n    ready: \"true\"\n    restart: \"always\"\n  - name: df2\n    image_ref: \"ghcr.io/dragonflydb/dragonfly:v2.1.0\"\n    cmd: [dragonfly, \"--replicaof=df1:6379\"]\n    addr: 10.89.0.12\n    ready: \"true\"\n  - name: db\n    image_ref: \"postgres:16\"\n    port: 5432\n    ready: \"pg_isready\"\nworkload:\n  steps: 20\n  run: |\n    echo TODO\n    exit 1\n  timeout: 300\ninvariants:\n  - id: todo\n    cmd: |\n      exit 2\nfaults: [kill, cut]\n";
 
+    /// Milestone 427: the build's refusal of a disk larger than hvx maps shrinks the data disk,
+    /// then the root partition down to 1.08 times its content.
+    #[test]
+    fn a_disk_larger_than_hvx_maps_is_fitted() {
+        let y = "name: n8n\ndata:\n  size_mib: 1536   # the data disk: every volume lives here (the fault target)\n  dirs: [vol/a]\n\nroot:\n  text: x\n";
+        let r = "hydo-build: the disk would be about 4353 MiB (1 MiB of partition table, the root partition of 2816 MiB (1.3 times its content of about 2132 MiB: postgres: 465 MiB; n8n: 1585 MiB, and hydo's own files of 83 MiB) and data.size_mib 1536), more than the 4096 MiB that the hvx engine maps: it refuses";
+        let (t, said) = fit_disk(y, r).unwrap();
+        assert!(
+            t.contains("data:\n  size_mib: 1024   # the data disk"),
+            "{t}"
+        );
+        assert!(t.contains("\n  dirs: [vol/a]\n\nroot:\n  text: x\n"), "{t}");
+        assert!(said.contains("data.size_mib 1536 -> 1024"), "{said}");
+        // a root of 1.3 times 3300 MiB passes on its own: the data disk goes to 256 MiB, the
+        // root to what is left, and that is at least 1.08 times the content
+        let r2 = "the disk would be about 4800 MiB (1 MiB of partition table, the root partition of 4290 MiB (1.3 times its content of about 3300 MiB: a; and hydo's own files of 83 MiB) and data.size_mib 512), more than the 4096 MiB that the hvx engine maps";
+        let y2 = y.replace("1536", "512");
+        let (t, said) = fit_disk(&y2, r2).unwrap();
+        assert!(t.contains("size_mib: 256   #"), "{t}");
+        assert!(
+            t.contains("root:\n  size_mib: 3808   # at least 1.08"),
+            "{t}"
+        );
+        assert!(said.contains("root.size_mib 3808"), "{said}");
+        // too big for any fit, and another refusal
+        assert!(fit_disk(&y2, &r2.replace("3300", "3700")).is_none());
+        assert!(fit_disk(y, "hydo-build: something else").is_none());
+    }
+
+    /// Milestone 427: a Kafka node configured by a properties file of the repository is driven
+    /// on its client listener, not on the controller's.
+    #[test]
+    fn kafka_listeners_from_a_properties_file() {
+        let top = std::env::temp_dir().join(format!("hydo-kprops-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("conf")).unwrap();
+        std::fs::write(
+            top.join("conf/server.properties"),
+            "process.roles=broker,controller\nlisteners=CONTROLLER://:9093,PLAINTEXT://:9092\ncontroller.listener.names=CONTROLLER\n",
+        )
+        .unwrap();
+        let s = Svc {
+            name: "n1".into(),
+            image: "apache/kafka:4.4.0".into(),
+            port: Some(9093),
+            addr: Some("10.89.0.11".into()),
+            ..Default::default()
+        };
+        let (_, ready, _) = broker_of(&s, std::slice::from_ref(&s), &top).unwrap();
+        assert_eq!(ready, "hydo-drive ready kafka 10.89.0.11:9092");
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// Milestone 427: the other members of a Kafka cluster start without waiting for the
+    /// readiness of the one before them, once, and not where the service has its own.
+    #[test]
+    fn kafka_members_start_together() {
+        let m = "services:\n  - name: n1\n    ready: \"true\"\n  - name: n2\n    ready: \"true\"\n  - name: n3\n    start_after: ready\n    ready: \"true\"\nworkload:\n  steps: 20\n";
+        let ready: Vec<(String, String)> = ["n1", "n2", "n3"]
+            .iter()
+            .map(|n| (n.to_string(), format!("hydo-drive ready kafka {n}:9092")))
+            .collect();
+        let out = rewrite(m, &ready, &["n2".into(), "n3".into()], 60, true);
+        assert_eq!(out.matches("start_after: started").count(), 1, "{out}");
+        assert!(out.contains("ready kafka n2:9092\"   # hydo-drive's probe of its protocol\n    ready_timeout: 120\n    start_after: started"), "{out}");
+        assert_eq!(out.matches("start_after:").count(), 2, "{out}");
+    }
+
     #[test]
     fn a_store_with_a_replica() {
         let g = generate(IMPORTED, Path::new("/nonexistent")).unwrap();
@@ -1075,7 +1706,80 @@ mod tests {
             "recorded"
         );
         assert_eq!(v["test"]["command_timeout"], 120);
-        assert!(g.said.iter().any(|l| l.starts_with("db: no resource")));
+        assert!(g.said.iter().any(|l| l.starts_with("db: PostgreSQL")));
+        let conf = &g
+            .files
+            .iter()
+            .find(|(p, _)| p == "workload/helper_sql.conf")
+            .unwrap()
+            .1;
+        assert!(
+            conf.contains("dialect postgres\nendpoint db postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable primary\n"),
+            "{conf}"
+        );
+        assert!(g.files.iter().any(|(p, _)| p == "checks/final_sql_set"));
+    }
+
+    const APPS: &str = "format: 1\nname: apps\nservices:\n  - name: db\n    image_ref: \"mariadb:11\"\n    port: 3306\n    env:\n      MARIADB_USER: app\n      MARIADB_PASSWORD: \"p@ss\"\n      MARIADB_DATABASE: appdb\n  - name: directus\n    image_ref: \"directus/directus:12.7.0\"\n    addr: 10.89.0.5\n    port: 8055\n    env:\n      ADMIN_EMAIL: a@b.c\n      ADMIN_PASSWORD: pw\n    ready: \"true\"\n  - name: paperless\n    image_ref: \"ghcr.io/paperless-ngx/paperless-ngx:2.20\"\n    port: 8000\n    env:\n      PAPERLESS_ADMIN_USER: admin\n      PAPERLESS_ADMIN_PASSWORD: secret\n  - name: js\n    image_ref: \"nats:2.12\"\n    cmd: [nats-server, \"-js\", \"-sd\", /data]\n    port: 4222\n  - name: s3\n    image_ref: \"minio/minio:RELEASE.2025\"\n    cmd: [minio, server, /data]\n    port: 9000\n    env:\n      MINIO_ROOT_USER: ak\n      MINIO_ROOT_PASSWORD: sk12345678\n  - name: kafka\n    image_ref: \"apache/kafka:4.1.0\"\n    env:\n      KAFKA_ADVERTISED_LISTENERS: \"PLAINTEXT_HOST://localhost:9092,PLAINTEXT://kafka:29092\"\n";
+
+    #[test]
+    fn sql_brokers_and_web_apps() {
+        let g = generate(APPS, Path::new("/nonexistent")).unwrap();
+        assert!(g.needs.is_none());
+        let conf = &g
+            .files
+            .iter()
+            .find(|(p, _)| p == "workload/helper_sql.conf")
+            .unwrap()
+            .1;
+        assert!(
+            conf.contains(
+                "dialect mysql\nendpoint db app:p@ss@tcp(127.0.0.1:3306)/appdb primary\n"
+            ),
+            "{conf}"
+        );
+        let p = &g.plan;
+        for want in [
+            "resource r0 nats 127.0.0.1:4222\n  service js\n  stream hydo 1\n",
+            "resource r1 s3 127.0.0.1:9000\n  service s3\n  bucket hydo\n  keys ak sk12345678\n",
+            "resource r2 kafka 127.0.0.1:29092\n  service kafka\n  topic hydo 1\n",
+            "resource r3 http 10.89.0.5:8055\n  service directus\n  login POST /auth/login {\"email\":\"a@b.c\",\"password\":\"pw\"}\n  token json data.access_token\n",
+            "  header Authorization: Basic YWRtaW46c2VjcmV0\n  write POST /api/documents/post_document/ multipart title={v} document=@{id}.txt\n",
+            "settle 120\n",
+        ] {
+            assert!(p.contains(want), "{want}\n{p}");
+        }
+        assert!(
+            g.manifest
+                .contains("ready: \"hydo-drive ready http 10.89.0.5:8055 /server/ping\""),
+            "{}",
+            g.manifest
+        );
+        // hydo-drive reads the plan the generator writes
+        let dir = std::env::temp_dir().join(format!("hydo-autogen-{}", std::process::id()));
+        write(&g, &dir).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &str| std::fs::metadata(dir.join(p)).unwrap().permissions().mode() & 0o111;
+        assert_eq!(mode("workload/helper_sql.conf"), 0);
+        assert_ne!(mode("workload/parallel_driver_sql_set_add"), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_database() {
+        let t = "format: 1\nname: x\nservices:\n  - name: db\n    image_ref: postgres:16\n    port: 5432\n    env:\n      POSTGRES_PASSWORD: \"a b\"\n";
+        let g = generate(t, Path::new("/nonexistent")).unwrap();
+        assert!(g.needs.is_none());
+        assert!(
+            !g.manifest.contains("hydo-drive readback"),
+            "{}",
+            g.manifest
+        );
+        assert!(!g.files.iter().any(|(p, _)| p.contains("_drive_")));
+        assert!(g
+            .files
+            .iter()
+            .any(|(_, t)| t.contains("postgres://postgres:a%20b@127.0.0.1:5432/postgres")));
     }
 
     #[test]
@@ -1128,7 +1832,7 @@ mod tests {
 
     #[test]
     fn nothing_to_drive() {
-        let t = "format: 1\nname: x\nservices:\n  - name: db\n    image_ref: postgres:16\n    port: 5432\n";
+        let t = "format: 1\nname: x\nservices:\n  - name: cache\n    image_ref: memcached:1.6\n    port: 5432\n";
         let g = generate(t, Path::new("/nonexistent")).unwrap();
         assert!(g
             .needs

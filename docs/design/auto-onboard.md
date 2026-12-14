@@ -47,6 +47,11 @@ acknowledges with the answer of `SAVE`.
   repository's OpenAPI description, and the routes that `hydo rules scan --kind writes` lists.
   It writes the composer's commands and checks, and replaces the import's placeholders in
   `hydo.yaml`.
+- Milestone 427 (tentative number) added drivers. `hydo-drive` also speaks NATS with
+  JetStream, S3 with signature version 4, and Kafka's protocol (Produce v3 and Fetch v4), and its
+  HTTP driver signs in, uploads multipart forms, and reads in a chain. A SQL database gets
+  `hydo sql-gen`'s workloads `set` and `bank` for `hydo-sql`. The generator knows Directus,
+  Paperless-ngx, Immich, n8n and Mattermost by their images, with their sign-in.
 - `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
   without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
   step prints its time, and a step that needs a person stops with one line.
@@ -132,7 +137,8 @@ a run, and nothing was posted.
 - Finding 3 of Dragonfly and the Lua bugs need `EVAL`. The client sends no script.
 - The 11 rows of a domain sequence and the 10 rows of an operator's action in the time-to-first-bug
   page need the project's own workload.
-- Protocols without a driver: NATS, AMQP, NSQ, Kafka, S3, etcd and SQL (`hydo sql-gen` covers SQL).
+- Protocols without a driver: AMQP, NSQ and etcd. NATS, Kafka, S3 and SQL have drivers since
+  Milestone 427 (open item 229 has what they lack).
 
 ## Sources
 

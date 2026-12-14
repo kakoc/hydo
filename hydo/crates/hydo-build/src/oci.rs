@@ -1375,6 +1375,72 @@ fn image_path(v: &Value, arch: &str, mdir: &str, wh: &str) -> R<String> {
     Ok(p)
 }
 
+/// The largest home that `dst: "~"` copies into RAM (Milestone 427): Mattermost's user has the
+/// program's own folder `/mattermost` as its home, about 500 MiB, which a copy at every start
+/// does not fit.
+const HOME_COPY_MAX: u64 = 32 << 20;
+
+/// Whether the files under `p` (symlinks not followed) hold more than `max` bytes.
+fn bytes_over(p: &Path, max: u64) -> bool {
+    fn walk(p: &Path, n: &mut u64, max: u64) -> bool {
+        let Ok(md) = fs::symlink_metadata(p) else {
+            return false;
+        };
+        if md.is_dir() {
+            let Ok(rd) = fs::read_dir(p) else {
+                return false;
+            };
+            for e in rd.flatten() {
+                if walk(&e.path(), n, max) {
+                    return true;
+                }
+            }
+            false
+        } else {
+            *n += md.len();
+            *n > max
+        }
+    }
+    let mut n = 0;
+    walk(p, &mut n, max)
+}
+
+/// Milestone 427: the mount `dst: "~"` goes on the user's home, before the mounts below it. It
+/// goes away when the home is the root, a path no mount may take, on or below another mount, or
+/// `big` (more than [`HOME_COPY_MAX`] in the image).
+fn resolve_home(mounts: &mut Vec<Mount>, home: &str, big: bool) {
+    let Some(i) = mounts.iter().position(|m| m.dst == "~") else {
+        return;
+    };
+    let mut mt = mounts.remove(i);
+    mounts.retain(|m| m.dst != "~");
+    if big {
+        return;
+    }
+    let h = py::normpath(home);
+    let under =
+        |p: &str, d: &str| p == d || p.starts_with(&format!("{}/", d.trim_end_matches('/')));
+    let bad = !mount_path_ok(&h)
+        || format!("{h}/").contains("/../")
+        || [
+            "/", "/proc", "/sys", "/dev", "/tmp", "/data", "/.hydo", "/etc",
+        ]
+        .iter()
+        .any(|d| under(&h, d) && (*d != "/" || h == "/"))
+        || under_binds(&h)
+        || mounts.iter().any(|m| under(&h, &m.dst));
+    if bad {
+        return;
+    }
+    mt.dst = h.clone();
+    let at = mounts
+        .iter()
+        .position(|m| under(&m.dst, &h))
+        .unwrap_or(mounts.len())
+        .min(i);
+    mounts.insert(at, mt);
+}
+
 fn mount_path_ok(p: &str) -> bool {
     let p = p.strip_suffix('\n').unwrap_or(p);
     p.starts_with('/')
@@ -1418,7 +1484,11 @@ fn mounts_of(v: Option<Value>, wh: &str) -> Result<Vec<Mount>, Fail> {
         // service: the nodes of a cluster each with their own store); nothing else may.
         let data_dir_src = matches!(o.get("src"), Some(Value::String(s))
             if py::normpath(s).starts_with("/data/") && !format!("{s}/").contains("/../"));
+        // Milestone 427: `dst: "~"` (a tmpfs only) is the home of the service's user, from the
+        // image's /etc/passwd
+        let home_dst = matches!(&dst, Value::String(d) if d == "~");
         let dst_ok = match &dst {
+            Value::String(d) if d == "~" => o.get("tmpfs").is_some_and(py::truthy),
             Value::String(d) => {
                 let nd = py::normpath(d);
                 mount_path_ok(d)
@@ -1431,7 +1501,7 @@ fn mounts_of(v: Option<Value>, wh: &str) -> Result<Vec<Mount>, Fail> {
         };
         if !dst_ok {
             return Err(m(format!(
-                "{w}: dst {}: an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only)",
+                "{w}: dst {}: an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs",
                 py::repr(&dst)
             )));
         }
@@ -1471,7 +1541,7 @@ fn mounts_of(v: Option<Value>, wh: &str) -> Result<Vec<Mount>, Fail> {
             )));
         }
         out.push(Mount {
-            dst: py::normpath(&dst),
+            dst: if home_dst { dst } else { py::normpath(&dst) },
             src: src.map(|x| py::str_of(&x)),
             tmpfs: tm,
             copy_up,
@@ -3028,6 +3098,9 @@ pub fn stage_with(
             if let Some(b) = bundle.as_deref() {
                 trust_env(b, &mut o.env);
             }
+            let home = t.home_of(&o.user);
+            let big = bytes_over(&t.abs(home.trim_start_matches('/')), HOME_COPY_MAX);
+            resolve_home(&mut o.mounts, &home, big);
             for mt in o.mounts.iter_mut() {
                 if under_binds(&mt.dst) {
                     continue;
@@ -3426,6 +3499,44 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Milestone 427: `dst: "~"` takes the user's home, before the mounts below it, and goes away
+    /// on the root, on a guest path, or on or below another mount.
+    #[test]
+    fn the_home_mount_takes_the_users_home() {
+        let mk = |d: &str| Mount {
+            dst: d.into(),
+            src: None,
+            tmpfs: true,
+            copy_up: true,
+            size: None,
+        };
+        let dsts = |v: &[Mount]| v.iter().map(|m| m.dst.clone()).collect::<Vec<_>>();
+        let mut v = vec![mk("/run"), mk("~"), mk("/var/lib/pg/data")];
+        resolve_home(&mut v, "/var/lib/pg", false);
+        assert_eq!(dsts(&v), ["/run", "/var/lib/pg", "/var/lib/pg/data"]);
+        let mut v = vec![mk("/run"), mk("/var/lib/pg/data"), mk("~")];
+        resolve_home(&mut v, "/var/lib/pg/", false);
+        assert_eq!(dsts(&v), ["/run", "/var/lib/pg", "/var/lib/pg/data"]);
+        for home in ["/", "/tmp/x", "/data", "/run/u", "/home/node/../.."] {
+            let mut v = vec![mk("/run"), mk("~")];
+            resolve_home(&mut v, home, false);
+            assert_eq!(dsts(&v), ["/run"], "{home}");
+        }
+        let mut v = vec![mk("~"), mk("/home/node")];
+        resolve_home(&mut v, "/home/node", false);
+        assert_eq!(dsts(&v), ["/home/node"]);
+        let mut v = vec![mk("/run"), mk("~"), mk("/mattermost/data")];
+        resolve_home(&mut v, "/mattermost", true);
+        assert_eq!(dsts(&v), ["/run", "/mattermost/data"]);
+        let d = std::env::temp_dir().join(format!("hydo-home-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("a/b")).unwrap();
+        fs::write(d.join("a/b/f"), vec![0u8; 3000]).unwrap();
+        fs::write(d.join("g"), vec![0u8; 3000]).unwrap();
+        assert!(bytes_over(&d, 5000) && !bytes_over(&d, 6000) && !bytes_over(&d.join("x"), 0));
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// A readiness command that runs, through hydo-oci, a program its image lacks is named;
     /// one whose program is there (on the image's PATH, or by its path) is not.
     #[test]
@@ -3556,6 +3667,7 @@ mod tests {
         assert!(mounts_of(None, "s").unwrap().is_empty());
         let w = "s: mounts[0]";
         let rule = "(letters, digits and ._@+=,:/- only)";
+        let home = ", or \"~\" (the user's home) for a tmpfs";
         let not = "an absolute path other than / /proc /sys /dev /tmp /data";
         let cases = [
             (
@@ -3568,15 +3680,19 @@ mod tests {
             ),
             (
                 json!([{"src": "/a", "dst": "/"}]),
-                format!("{w}: dst '/': {not} {rule}"),
+                format!("{w}: dst '/': {not} {rule}{home}"),
+            ),
+            (
+                json!([{"src": "/a", "dst": "~"}]),
+                format!("{w}: dst '~': {not} {rule}{home}"),
             ),
             (
                 json!([{"src": "/a", "dst": "/data"}]),
-                format!("{w}: dst '/data': {not} {rule}"),
+                format!("{w}: dst '/data': {not} {rule}{home}"),
             ),
             (
                 json!([{"src": "/a", "dst": "rel"}]),
-                format!("{w}: dst 'rel': {not} {rule}"),
+                format!("{w}: dst 'rel': {not} {rule}{home}"),
             ),
             (
                 json!([{"src": "/a b", "dst": "/x"}]),
@@ -3620,15 +3736,15 @@ mod tests {
             ),
             (
                 json!([{"src": "/data", "dst": "/data"}]),
-                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only)"),
+                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
             (
                 json!([{"src": "/data/../etc", "dst": "/data"}]),
-                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only)"),
+                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
             (
                 json!([{"tmpfs": true, "dst": "/data"}]),
-                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only)"),
+                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
         ];
         for (v, want) in refused {
