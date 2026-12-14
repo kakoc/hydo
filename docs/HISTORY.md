@@ -31478,3 +31478,102 @@ because MANIFEST.md changed. `sh ci/vale.sh` has no findings. The pinned reprodu
 `c421af1ccb714225` (OK), as recorded.
 
 **What is left.** Open item 229, with the gaps that this measurement named.
+
+
+## Milestone 428 (tentative number): the gaps of the Plausible and authentik onboardings
+
+Status: done on 2026-12-14, on hvx on the bare-metal machine, with `hydo`, `hydo-build` and
+`hydo-hvx` built from the branch `campaign-h-fixes` (from `main` at `e32e692b`) over the 0.11.0
+Linux release.
+
+**Why.** Campaign H (Milestone 426, open item 228) onboarded Plausible CE 3.2.2 and authentik
+2026.11.0 and named four gaps. authentik's gunicorn sends SIGUSR1 to its parent when it is ready,
+and its parent was hydo's agent, so gunicorn stopped with `PermissionError`. authentik's
+entrypoint, a Rust program with AWS-LC in FIPS mode, stopped at its start. A violation kept no
+service log, and `hydo inspect logs --lines 400` printed the first 259 lines and cut the crash at
+the end. Compose's `ulimits:` (ClickHouse's 262,144 open files) had no key.
+
+**What was built.**
+
+- `own_parent:` (an image service's key). The launcher starts the program under busybox's `hush`
+  as the service's user, with the program's command line as its arguments
+  (`hydo_build::oci::PARENT`). The parent ignores SIGHUP, SIGUSR1, SIGUSR2, SIGALRM, SIGPIPE,
+  SIGWINCH, SIGTSTP, SIGTTIN, and SIGTTOU. It passes SIGTERM, SIGINT, and SIGQUIT on, because a
+  graceful stop signals the main process alone (Milestone 424). It ends with the program's
+  status, or by the program's signal. `hush`, not `sh`: busybox `sh` starts a job of `&` with
+  SIGINT and SIGQUIT ignored (`SigIgn: 0000000000000006` in `/proc/<pid>/status` of the child),
+  and the program would inherit that; `hush` leaves them at their defaults (`SigIgn: 0`). The
+  key is on by default from the fingerprint epoch 8 (`EpochDefaults::oci_own_parent`), because
+  the launcher is in the image and the parent is one more process.
+- `ulimits:` (a service's key, both kinds of service). Each limit is a number, or `soft:` and
+  `hard:`, with -1 for no limit and sizes in bytes, as Docker passes them to `setrlimit`
+  (`hydo_manifest::ulimits`). The host controller puts busybox `ulimit` before the service's
+  `exec`, and a limit that cannot be set ends the start with status 125. `hydo compose` writes
+  the key from Compose's `ulimits:`, and leaves out `rttime`, which busybox's `ulimit` lacks,
+  with a warning.
+- `guest.violation_logs`. After a verdict that is not OK, the controller reads the last 16 KiB
+  of each service's output log. The runner writes them to `logs/<service>.log` of the run
+  (`recovery-<service>.log` for a recovery boot). The controller names each service's log to
+  the runner (`Controller::service_logs`), because a service that started before the run's
+  snapshot has no start command in the run's conversation. The runner also keeps the reads of
+  the error-log scan (`errors:`), which happen before every verdict and send no new command. The
+  key is on by default from the fingerprint epoch 8 (`EpochDefaults::violation_logs`).
+- `hydo inspect logs` reads the output's last `--max-bytes` instead of its first, drops the cut
+  first line, and says how many bytes it left out.
+- `hydo guide hazards` has the hazard of programs in FIPS mode, with Go's and AWS-LC's
+  messages, and the hazard of programs that signal their parent. The diagnosis (`hydo run`,
+  `hydo inspect diagnose`) puts the cause first when a service's log has either FIPS message.
+  It does the same for `getppid()` with `Operation not permitted`. It also reads the logs a run
+  kept, without a replay.
+
+**FIPS mode: what the entropy test measures.** AWS-LC's CPU jitter source and Go's FIPS source
+time short pieces of work with the clock and test the differences. A run of equal differences, or
+equal first and second derivatives, counts as a stuck source. On hvx with the PMU branch clock,
+a read of the TSC moves the guest's clock by one step of a microsecond. Its exit moves the clock
+by one more step, as `docs/design/guest-clock.md` describes. The work between two reads crosses
+a tick of the branch clock only once in 1,048,576 branches. So nearly every difference is the
+same two steps, and the test fails.
+
+No setting of the engine changes that, because the step is one value per guest. Two changes
+would pass the test deterministically. One is a seeded step per read. The other is a TSC read
+that adds the retired branches since the last read. Both are changes of `hvx.c` (open item 230).
+
+**What the runs showed.** On hvx, the examples of campaign H ran with the new keys.
+
+- authentik, with `own_parent: true` on its server and its worker. Each starts with `exec` of
+  its program instead of the image's FIPS-mode entrypoint. Its gunicorn starts unchanged. A run
+  without faults gives `OK` (`68e419cb79d929d4`) in 100.7 seconds. A run with graceful stops of
+  both (`K=server@5+2:term K=worker@6+2:term`) gives `OK` (`889b3a8549426acc`). There the parent
+  passed SIGTERM on, and the server exited cleanly (status 0). The worker ended by SIGTERM (143),
+  which the parent raised again. The parent alone was run on the host with the guest's busybox
+  1.37. It ends with the program's status (7) and passes SIGTERM on. It ends by SIGSEGV (139)
+  when the program does.
+- Plausible with `guest.violation_logs: true` and `ulimits: {nofile: 262144}` on ClickHouse:
+  `K=events@10+10:term --no-diagnose` gives campaign H's `VIOLATION` (15 of 85 acknowledged
+  events lost, `d45382b07956cbbe`). Its run directory has `logs/db.log`, `logs/events.log`, and
+  `logs/plausible.log` without a replay. `logs/plausible.log` is the last 16,384 bytes of the
+  log, after the line `[hydo: the first 15815 bytes of the log left out]`. The first run of this
+  milestone kept only `events.log`: the database and Plausible started in the boot before the
+  run's snapshot, so the runner knew no log of theirs. The fix (the controller names the logs)
+  gave the same fingerprint, because it changes only what the host writes.
+- In a session of `hydo inspect start <run> --at end` on that run, `/proc/<pid>/limits` of
+  `clickhouse-server` shows `Max open files 262144 262144`. `hydo inspect logs <session>
+  plausible --lines 400` leaves out the first 15,771 of 32,155 bytes and says so, and its last
+  2,000 bytes are those of `logs/plausible.log`.
+
+**Values that could move.** None of `hydo/onboard/recorded.json`. `ulimits:` changes the commands
+of a service with the key only. `own_parent:` and `guest.violation_logs` change nothing before
+the fingerprint epoch 8 without their keys. The pinned reproducers through `hvx-run` with this
+tree's `hydo`: `~/hydo/build/m204` gives `a76d7fe857fdb37c` (VIOLATION) and
+`efbde7b57264be0f` (OK), and `~/hydo/build/rel080` gives `db33d71069816103` (VIOLATION) and
+`c421af1ccb714225` (OK), as recorded.
+
+**Checks.** On the bare-metal machine, in this milestone's own tree: `cargo fmt --all --check`,
+`cargo clippy --workspace --all-targets -- -D warnings`, and the tests of `hydo-config`,
+`hydo-release --test it` (with the test tiers), `hydo-agents --test it`, `hydo-manifest` (with
+the schema file generated from the model), `hydo-control`, `hydo-compose`, `hydo-build`,
+`hydo-image` and `hydo --test it` pass. The golden of the command line moved only for `hydo guide
+manifest`, because MANIFEST.md changed. `hydo-build`'s golden moved only in the lists of known
+keys that its refusals of unknown keys print (`HYDO_BLESS=1`). `sh ci/vale.sh` has no findings.
+
+**What is left.** Open item 230.

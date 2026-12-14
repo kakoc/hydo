@@ -1598,3 +1598,10 @@ build machine, before 2026-10-13.
   `--auto` fits the disk to hvx, and Kafka's members start together. On hvx, Directus, n8n,
   Mattermost and Kafka reached a clean run 3 to 5 minutes after the start, from the Compose file
   alone; Paperless-ngx stopped at its supervisor. `hydo-drive` is re-pinned (open item 105)
+- M428 (tentative number): the gaps of the Plausible and authentik onboardings. `own_parent:`
+  gives an image service's program a parent of its own that takes the signals a program sends
+  its parent, so authentik's gunicorn runs unchanged. `ulimits:` sets a service's resource
+  limits, and `hydo compose` writes them. `guest.violation_logs` keeps the end of each service's
+  log after a failed verdict, and `hydo inspect logs` keeps the end of a long log. The hazards
+  and the diagnosis name AWS-LC's FIPS mode. The two keys are defaults of the fingerprint epoch
+  8; no recorded value moves (open item 105)

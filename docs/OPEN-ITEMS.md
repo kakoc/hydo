@@ -386,6 +386,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       folders are not kept in the repository, so nothing is re-recorded. An image whose imported
       service runs as a user other than root gets the mount `dst: "~"` only when it is imported
       again, so no recorded image moves for that.
+    - M428 (tentative number): no value of `hydo/onboard/recorded.json` moves. `ulimits:` changes
+      the commands of a service that has the key, and no recorded example has it. The image
+      service's own parent (`own_parent:`) and the logs of a failed run (`guest.violation_logs`)
+      are defaults of the fingerprint epoch 8 only. When the epoch is raised, every image with an
+      image service gets a new launcher and one more process per such service. So all its
+      fingerprints move, and every run that fails moves too.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2668,3 +2674,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       manifest without them keeps the read-only root there.
     - `hydo report` printed "-0%" for the share of busy time spent on failures in an
       exploration without failures.
+230. What the fixes of campaign H's gaps left (M428, tentative number):
+    - AWS-LC's and Go's FIPS modes still cannot start on hvx. Their entropy sources time short
+      pieces of work, and each read of the TSC moves the guest's clock by the same step, so the
+      sources' health tests fail. A deterministic fix needs a module feature: a TSC read that
+      moves by a step drawn from the run's seed, or by the guest's retired branches since the
+      last read. Either changes `hvx.c`, so it needs a side module and the full suite. The Mac
+      and KVM engines were not tried.
+    - `own_parent:` and `guest.violation_logs` are on by default from the fingerprint epoch 8
+      only. Before it, a project sets them in its manifest. `hydo compose` does not write
+      `own_parent: true`.
+    - A program that sends its parent a stop signal (SIGTERM) stops itself with `own_parent:`,
+      because the parent passes the signal on. In a container, process 1 decides that.
+    - A service of the guest's own root (`cmd:`) has no `own_parent:`; its `cmd:` can keep a
+      shell as the program's parent.
+    - With `own_parent:` the resource account (`result.json` `resources`) names busybox as a
+      service's program, because it names the service's main process. authentik's worker read
+      `/oci/server/.hydo/busybox` in the run with graceful stops.
+    - `guest.violation_logs` keeps each service's output (`/tmp/hydo/<service>.log`), not the
+      files of its `logs:` key, and not its log from before its last restart.
