@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=660
+# the first admin, a full-access API token, and the articles h1 and h2
+exec /bin/stc init

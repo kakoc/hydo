@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=360 after=heal poll=20
+# hydo-msg: within 360 s of the heal every follower's home timeline holds every live status of the accounts it follows
+exec /bin/mdc check home

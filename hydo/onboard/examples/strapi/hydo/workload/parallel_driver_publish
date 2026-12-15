@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the draft published, as the admin panel's button: POST /content-manager/.../actions/publish
+exec /bin/stc op publish

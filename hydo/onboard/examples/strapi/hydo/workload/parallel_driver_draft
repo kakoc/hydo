@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a new title in the draft only: PUT /api/articles/<documentId>?status=draft
+exec /bin/stc op draft

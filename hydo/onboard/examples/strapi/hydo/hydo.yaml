@@ -1,0 +1,139 @@
+# Strapi 5.66.0 (the newest release, 2026-12-09), the headless content management system, with
+# PostgreSQL 16, as Strapi's deployment guide runs it in Docker: one Strapi container built from
+# the guide's Dockerfile, and PostgreSQL. RESULTS.md has the promises under test and what was
+# found.
+#
+#   sh ../build.sh            # bin/stc-<arch> (../client) and images/strapi-5.66.0-amd64.docker.tar
+#   sh fetch-images.sh        # the other images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Written by hand, with these choices:
+# - Strapi publishes no image: ../build.sh makes the app with `npx create-strapi` (JavaScript,
+#   PostgreSQL), adds the content type of ../app (an article with draft and publish, a unique
+#   code and a cover), runs `npm run build`, and adds the app to node:22-bookworm-slim as the
+#   guide's Dockerfile does (/opt/app, the user node, NODE_ENV=production, `npm run start`).
+# - The secrets of the app's .env are the service's env:, as a Compose file's environment.
+# - The uploads of the local provider are the volume public/uploads, on the data disk.
+# - The test client stc is in the image (../build.sh).
+format: 1
+name: strapi
+description: "Strapi 5.66.0 with PostgreSQL 16: every article and upload that Strapi acknowledged stays as acknowledged, every acknowledged draft change, publish, unpublish and delete ends as acknowledged, every article keeps one draft and at most one published version, and no two articles share a unique code, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 2560
+  clock_start: 1797328800   # 2026-12-15 10:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+
+data:
+  size_mib: 64    # the client's files
+  dirs: [vol/db, vol/uploads, stc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/stc-{{arch}}", dst: /bin/stc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 db
+      10.89.0.13 strapi
+
+services:
+  # image postgres:16-alpine
+  - name: db
+    image: {x86_64: images/postgres-16-alpine-amd64.docker.tar}
+    image_ref: "postgres:16-alpine"
+    env:
+      POSTGRES_DB: "strapi"
+      POSTGRES_USER: "strapi"
+      POSTGRES_PASSWORD: "strapi"
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -h localhost -U strapi -d strapi'"
+    ready_timeout: 120
+    restart: always
+    storage: {dir: vol/db, size_mib: 256}   # /var/lib/postgresql/data: the volume
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/db, dst: /var/lib/postgresql/data, copy_up: true}
+  # the app of ../build.sh on node:22-bookworm-slim, as the deployment guide's Dockerfile builds it
+  - name: strapi
+    image: {x86_64: images/strapi-5.66.0-amd64.docker.tar}
+    image_ref: "strapi-hydo:5.66.0"
+    user: "1000:1000"
+    workdir: /opt/app
+    writable: true   # Strapi writes into the app's folder at its start
+    env:
+      NODE_ENV: "production"
+      HOST: "0.0.0.0"
+      PORT: "1337"
+      APP_KEYS: "aHlkb2tleTE=,aHlkb2tleTI=,aHlkb2tleTM=,aHlkb2tleTQ="
+      API_TOKEN_SALT: "aHlkby1hcGktdG9rZW4tc2FsdA=="
+      ADMIN_JWT_SECRET: "aHlkby1hZG1pbi1qd3Qtc2VjcmV0"
+      JWT_SECRET: "aHlkby1qd3Qtc2VjcmV0"
+      TRANSFER_TOKEN_SALT: "aHlkby10cmFuc2Zlci1zYWx0"
+      ENCRYPTION_KEY: "aHlkby1lbmNyeXB0aW9uLWtleQ=="
+      DATABASE_CLIENT: "postgres"
+      DATABASE_HOST: "db"
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: "strapi"
+      DATABASE_USERNAME: "strapi"
+      DATABASE_PASSWORD: "strapi"
+      DATABASE_SSL: "false"
+      STRAPI_TELEMETRY_DISABLED: "true"
+    cmd: [npm, run, start]
+    port: 1337
+    addr: 10.89.0.13
+    depends_on: [db]
+    setup: "chown -R 1000:1000 /data/vol/uploads"
+    ready: "timeout 5 /bin/stc ready"
+    ready_timeout: 600
+    restart: always
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /tmp}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/uploads, dst: /opt/app/public/uploads}
+
+# 40 rounds of 1 s with up to 3 commands each: about 90 writes.
+workload:
+  steps: 40
+  timeout: 1200
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 120
+  drain_timeout: 150
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Strapi acknowledged is there at the end, unless a later write of the same key replaced it,
+  # and no write that Strapi refused took effect. `stc readback` lists every draft and every
+  # published version, finds each article by its code, and reads each upload's file back.
+  - id: writes
+    type: messages
+    history: w
+    msg: every write that Strapi acknowledged ends as Strapi acknowledged it
+    final: /bin/stc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Strapi refused the request
+        effect: recorded
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

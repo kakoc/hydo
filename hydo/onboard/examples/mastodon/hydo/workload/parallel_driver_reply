@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# a reply to a live status, the same way
+exec /bin/mdc op reply

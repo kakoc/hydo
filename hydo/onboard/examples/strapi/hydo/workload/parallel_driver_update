@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a new title, published: PUT /api/articles/<documentId>?status=published
+exec /bin/stc op update
