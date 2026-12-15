@@ -10,10 +10,27 @@ bare-metal machine, and looks for bugs that nobody reported.
 
 ## The short answers
 
-- **What was found?** RESULTS_FINDINGS
-- **What held?** RESULTS_HELD
-- **How far did `hydo onboard --auto` get?** RESULTS_AUTO
-- **What did hydo lack?** RESULTS_LACKED
+- **What was found?** Two candidates, not posted.
+  1. **New: a favourite given right after taking it back is undone by the background job.** An
+     unfavourite answers at once and leaves the delete to a Sidekiq job. A favourite sent right
+     after finds the old row and changes nothing, and the late job deletes it: the status is not
+     favourited, although the last answer said it is
+     (`regressions/favourite-undone-by-a-late-unfavourite-job.schedule`).
+  2. **New: favourites that arrive at the same moment lose counts in `favourites_count`.** The
+     count is read in Ruby and written back, so two favourites at once write the same number;
+     the first favourites of a new status can also fail with `422 Duplicate record`
+     (`regressions/favourite-counts-lost-by-concurrent-favourites.schedule`).
+- **What held?** Every acknowledged status, reply and delete, under kills, graceful stops,
+  pauses, network faults, power cuts and clock steps; no status of a request
+  sent again with the same `Idempotency-Key` was found twice; every account's `statuses_count` and every
+  status's `replies_count` matched the rows; and every home timeline got every live status
+  in the runs without a loss that Mastodon's setup documents.
+- **How far did `hydo onboard --auto` get?** To an exploration of Redis and PostgreSQL in 17
+  minutes, after one fix by hand, but not to Mastodon's API: it had no resource for it, and
+  reached neither finding (section "How far `hydo onboard --auto` got").
+- **What did hydo lack?** A write-route scan of Ruby on Rails, a warning about a directory that
+  the image's user writes at its start, and explorations that do not wait a check's whole
+  deadline in every schedule of a known finding (section "What hydo lacked").
 
 ## The version
 
@@ -92,4 +109,157 @@ outcome unknown.
   Sidekiq (the open-source Sidekiq takes a job off the queue when it starts it).
 - `eventually_serves`: within 300 s of the heal Mastodon takes a new status and shows it.
 
-RESULTS_REST
+## Without faults, and the regressions
+
+`disk=none | run` passed with `fp=CLEANFP` on the final folder: every acknowledged write as
+acknowledged, every counter equal to its rows, every home timeline whole. CLEAN_NOTE
+
+| regression | finding | verdict | fingerprint |
+|---|---|---|---|
+| `favourite-undone-by-a-late-unfavourite-job.schedule` | 1 | VIOLATION `writes.acked-outcome` | MF1FP |
+| `favourite-counts-lost-by-concurrent-favourites.schedule` | 2 | VIOLATION `[favourite_counts]` | MC1FP |
+
+## What was found
+
+### 1. New: a favourite given right after taking it back is undone by the background job
+
+The command `parallel_driver_refav` takes a favourite back (`POST
+/api/v1/statuses/:id/unfavourite`, 200 with `favourited: false`) and gives it again at once
+(`POST .../favourite`, 200 with `favourited: true`). After the heal the status reads
+`favourited: false` for that user.
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none dseed=0 \| run K=sidekiq@6+3:term P=sidekiq@27+3 W=5764a73c,p3,q2,r1000` (exploration seed 2, before the command `burst` existed) | VIOLATION: `f.f18.u1.4.1 was acknowledged ... but its effect is not there` | `f70005028af35d74`, twice |
+| `disk=none \| run P=sidekiq@27+3 W=5764a73c,p3,q2,r1000`: only a pause of Sidekiq of 3 s | the same VIOLATION | `fe809630456a8c11` |
+| `disk=none \| run W=5764a73c,p3,q2,r1000` (contrast, no pause) | OK | `87e9846d5a534262` |
+| MF_ROWS |
+
+`Api::V1::Statuses::FavouritesController#destroy` does not delete the favourite: it enqueues
+`UnfavouriteWorker.perform_async(current_account.id, @status.id)` and answers with
+`favourited: false` (`app/controllers/api/v1/statuses/favourites_controller.rb:13-30`, the job at
+`:19`). `#create` calls `FavouriteService#call`, which finds the favourite that still exists
+and returns it (`app/services/favourite_service.rb:14-16`). The job then runs
+`UnfavouriteService#call`, which finds the favourite by account and status and destroys it
+(`app/workers/unfavourite_worker.rb:6-8`, `app/services/unfavourite_service.rb:6-8`). The job runs
+late whenever Sidekiq has a queue, restarts or is stopped for a deploy.
+
+### 2. New: favourites that arrive at the same moment lose counts in `favourites_count`
+
+The command `parallel_driver_burst` posts a status and has the five users favourite it at the
+same moment, as a popular post gets favourites. `final_favourite_counts` compares each live
+status's `favourites_count` with `favourited_by`.
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run W=5764a73c,p3,q2,r1000,o<every command but burst>`: 6 bursts, no fault | VIOLATION `[favourite_counts]`: `favourites_count 3, 5 accounts favourite it` and `favourites_count 2, 4 accounts favourite it` | `ecfc937199858908`, twice (before the seed's sign-in); MC_ROWS |
+| `disk=none \| run W=5764a73c,p1,q1,r1000,o<every command but fav>` (contrast: one favourite at a time) | every count equal to its favourites | MC3 |
+
+Every schedule of the exploration that had bursts lost counts too. `Favourite` increments the
+count after its insert (`app/models/favourite.rb:31, 37-39`), and `Status#increment_count!`
+reads the count in Ruby and writes the sum through `status_stat.update`
+(`app/models/status.rb:324-332, 419-423`). Two favourites in two Puma threads read the same count.
+The same runs show a second effect: 4 of the 30 favourites of the bursts failed with `422
+{"error":"Duplicate record"}`, because `Status#status_stat` builds the missing row
+(`app/models/status.rb:396-398`) in two requests at once, and the unique index refuses one. The
+account's counters do not have the race: they increment in SQL
+(`app/models/concerns/account/counters.rb:44-63`), and `statuses_count` held in every run.
+
+### Losses that Mastodon's setup documents
+
+- A power cut, or a kill or a power loss of Redis, loses the Sidekiq jobs and the home-feed
+  entries written since Redis's last snapshot: the Compose file's Redis keeps its default RDB
+  snapshots. Home timelines then miss statuses for good, and a deleted status's
+  `statuses_count` is not decremented, because its `RemovalWorker` job is lost.
+- A kill of Sidekiq loses the jobs it was running: the open-source Sidekiq takes a job off the
+  queue when it starts it.
+- Mastodon fans a post out only to the followers that signed in within the last 7 days, so a
+  clock step forward of 7 days or more leaves the home timelines without the new posts.
+
+`eventually_home` leaves such runs out. The first exploration counted them: seeds 1, 3 and 4 of
+round 1 failed `home` after a power cut, a kill of Redis and a kill of Sidekiq.
+
+## The duplicate searches
+
+`gh search issues` and `gh search prs` in mastodon/mastodon on 2026-12-15:
+
+- Finding 1: "unfavourite", "unfavorite", "UnfavouriteWorker", "unfavourite worker",
+  "unfavourite async", "favourite removed", "favorite removed", "favourite lost", "favourite
+  again", "favorite reverts", "favourite disappears", "unlike like", and the recent pull requests
+  about favourites. #37999 (open: favourite and unfavourite of a reblog give other counts), #3166
+  (closed: the counts in the answer of unfavourite) and #24365 and #4204 (merged: the answer of
+  unfavourite) are other problems.
+- Finding 2: "favourites_count", "favourite count", "favourites count wrong", "status_stat",
+  "status_stats", "counter race condition", "counter cache race", "race condition count",
+  "Duplicate record", "RecordNotUnique status_stats", "atomic counter", "counters upsert". #3166,
+  #6113 (closed: the web interface showed old numbers), #22199 (counts of remote posts) and #33277
+  (open pull request: a replies count of visible replies) are other problems. `tootctl cache
+  recount statuses` exists to repair the counts.
+
+## The explorations
+
+On hvx, `--strategy process --no-shrink --workers 2`:
+
+| round | seeds | failures | judged |
+|---|---|---|---|
+| 1 (before `burst`, the home check without exemptions) | 1-4 of 20, stopped | 4 | seed 2 finding 1 (`f.f18.u1.4.1`); seeds 1, 3 and 4 `home` after a power cut, a kill of Redis and a kill of Sidekiq (documented, above) |
+| 2 (with `burst`) | 1-4 of 20, stopped | 4 | every schedule finding 2, 1 to 10 statuses; seed 1 also `statuses_count 10, 9 live statuses` after a power cut (a lost `RemovalWorker` job) |
+| ROUND3 |
+
+Rounds 1 and 2 were stopped early: every failing schedule waited the whole 240 s or 360 s of an
+`eventually_` check and was then run again, about 3 minutes each. Round 3 runs on the final
+folder, with `final_favourite_counts` (no wait) and the exemptions of `eventually_home`.
+
+## How far `hydo onboard --auto` got
+
+From a folder with only `docker-compose.yml` and a `.env.production` (with the first start's
+`rails db:prepare` in the web service's command, as the Compose file's setup step runs it by
+hand):
+
+- The plan has no resource for Mastodon itself: `hydo rules scan --kind writes` reads no Ruby on
+  Rails routes, the folder has no OpenAPI description, and Mastodon is not a web app that the
+  plan writer knows. It drives Redis (`SET` with `SAVE`, `ack save`) and PostgreSQL
+  (`hydo-sql`'s `set` and `bank` in the database `postgres`).
+- The first try stopped after 15.5 minutes in the run without faults: Sidekiq writes a marker
+  into `/opt/mastodon/tmp` at its start, and the image root is read-only (`Errno::EROFS`).
+  `hydo build --check` had warned about `/usr/local/bundle` only.
+- With a tmpfs at `/opt/mastodon/tmp` added by hand, `--auto` went on: the image in 222 s, the run
+  without faults passed in 129 s, and 20 schedules in 643 s, 17 minutes in all. One schedule
+  failed: after a clock step back of 30 days and a power cut, the web service's `rails
+  db:prepare` refused the migrations (`ActiveRecord::InvalidMigrationTimestampError`: a
+  migration's timestamp is after the clock), an effect of the folder's own start command, not a
+  Mastodon bug. Every run also reported PostgreSQL's start-up and shutdown lines as error lines.
+- It reached neither finding: both need the Mastodon API and a user's token.
+
+## What hydo lacked
+
+- **A write-route scan of Ruby on Rails.** `hydo rules scan --kind writes` reads the routers of
+  Rust, Go, JavaScript, Python and Java, not `config/routes.rb`. So `--auto` gave Mastodon no
+  resource. Mastodon's API also needs an OAuth token, which only the OAuth flow or a Rails
+  console makes; the example's seed script makes fixed tokens.
+- **A warning about a directory that the image's user writes.** `hydo build --check` warns
+  about a directory that the image's build made writable for every user (`/usr/local/bundle`),
+  not about `/opt/mastodon/tmp`, which the user `mastodon` owns and where Sidekiq writes at its
+  start.
+- **Explorations past a known finding.** A schedule whose `eventually_` check fails waits the
+  whole deadline and is run again. With a finding in every schedule, 20 schedules of Mastodon
+  took about an hour. `--known-findings` skips the second run, not the wait; a `final_` check of
+  its own for the finding avoided it.
+- **A `tmpfs` at `/tmp`** is refused with a message that lists `/tmp` among the paths that are
+  not allowed, without saying what to use instead.
+
+## Summary (moved from AGENTS.md)
+
+**Mastodon 5.0.2 with Sidekiq, PostgreSQL 14 and Redis 7 (M430, tentative number).** Mastodon's
+web, streaming and Sidekiq services run with PostgreSQL 14 and Redis 7 from the official images in
+one hvx guest of 3,584 MiB, in `hydo/onboard/examples/mastodon` (RESULTS.md), in the shape of
+`docker-compose.yml`. A Go client posts, replies, favourites, takes favourites back, deletes, and
+has five users favourite a new status at once; the checks read every write back, compare the
+counters with the rows, and read every home timeline. Two candidates, not posted:
+
+- New: a favourite given right after taking it back is undone by the late `UnfavouriteWorker`
+  job (`disk=none | run P=sidekiq@27+3 ...`, a queue of 3 s).
+- New: favourites at the same moment lose counts in `favourites_count`, a read-modify-write in
+  Ruby, without any fault.
+
+Open item 232 has what is left.

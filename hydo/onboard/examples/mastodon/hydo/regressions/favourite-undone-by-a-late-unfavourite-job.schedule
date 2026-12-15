@@ -1,0 +1,8 @@
+# A new candidate in Mastodon 5.0.2 (RESULTS.md, finding 1). Sidekiq is paused for 3 rounds
+# (a queue of 3 s) while a user takes a favourite back and gives it again at once. The
+# unfavourite only enqueues UnfavouriteWorker (app/controllers/api/v1/statuses/favourites_controller.rb:13-30),
+# the favourite finds the old row and changes nothing (app/services/favourite_service.rb:14-16),
+# and the late job then deletes the favourite. writes.acked-outcome: "f.fh2.u3.5.1 was
+# acknowledged ... but its effect is not there" (the status reads favourited: false).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run P=sidekiq@27+3 W=5764a73c,p3,q2,r1000,oparallel_driver_burst
