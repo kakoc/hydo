@@ -112,6 +112,7 @@ input	hydo/onboard/examples/redis-errors/hydo/hydo.yaml	f27eb816afc247ea09f68cff
 input	hydo/onboard/examples/redpanda/hydo/hydo.yaml	a81d2ad14bf95e1eb2bb7766eb15c0da8ce0fe3697dd47f9bef090ae919b295a
 input	hydo/onboard/examples/restate/hydo/hydo.yaml	57a2fd507cc21b4821451ba79273d33a93b7a62501c7763363ec84f65ca1a1c8
 input	hydo/onboard/examples/river/hydo/hydo.yaml	6df7b0553b4a38f9d9f3ab285c37bb1d659703f5177ffd9ffcbabe6a1826ba0e
+input	hydo/onboard/examples/rocketchat/hydo/hydo.yaml	f09aff95a67c83fa3c0d38891f78f72107fd0c971d535f4ca3562136e3702b5a
 input	hydo/onboard/examples/rocketmq/hydo/hydo.yaml	0aabc8a0cb05a274933a209c34068df0010702e3a104aa138569d51871bedb60
 input	hydo/onboard/examples/rqlite/hydo/hydo.yaml	66725e1846d2ca9f3904618019daa5d5c17ee68186d150a694f2b207863722e6
 input	hydo/onboard/examples/saleor/hydo/hydo.yaml	f05fc0c26134482af2ea78fda7c2e9dee2a8f1f082b583b86830e45f9698be94
@@ -128,6 +129,7 @@ input	hydo/onboard/examples/victoriametrics/hydo/hydo.yaml	f43f0e70557dd1566fa92
 input	hydo/onboard/examples/vikunja/hydo/hydo.yaml	7ae615f4832b7cc40983c3c3b2173bcb77f0c9cfaa5b35cee50a407626658175
 input	hydo/onboard/examples/weaviate/hydo/hydo.yaml	87096ee1f3641ccf4eb0d59c9debe020c7cd19316a3706bd2024fffae1c98c8b
 input	hydo/onboard/examples/yugabyte/hydo/hydo.yaml	49b022282c7f370ee71d4be2a804c2439d3654c18a2061c4645037e460b7747a
+input	hydo/onboard/examples/zulip/hydo/hydo.yaml	2245777ba10d2e97a5bf73b34e3bd43b4bc6b7c2f85e6d2fb32906c36776b687
 input	hydo/onboard/examples-mac/ledger-spin/hydo.yaml	97abb5b0751d76f6e9793ab4076e25b3d10ce4b3ae2e98529192eb234ac12917
 input	hydo/onboard/examples-mac/ledger/hydo.yaml	01cf6c04e2c7c83d49bbca58d5c8ff4efb95539bbb472a7a2d7f649995765184
 input	hydo/onboard/examples-mac/redis-bridge/hydo.yaml	bcc3a34e69784a0133b1d6b3a5faeb4cdfa52c90ab219fd7536332539d797840
@@ -13598,6 +13600,7 @@ chunk	hydo/onboard/examples/redis-errors/hydo/hydo.yaml	492	333	ad1e87c6fecbdf1e
 manifest	hydo/onboard/examples/redpanda/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/restate/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/river/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
+manifest	hydo/onboard/examples/rocketchat/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/rocketmq/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/rqlite/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/saleor/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
@@ -14221,6 +14224,7 @@ manifest	hydo/onboard/examples/victoriametrics/hydo/hydo.yaml	not core: restart 
 manifest	hydo/onboard/examples/vikunja/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/weaviate/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/yugabyte/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
+manifest	hydo/onboard/examples/zulip/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples-mac/ledger-spin/hydo.yaml	core
 boot	hydo/onboard/examples-mac/ledger-spin/hydo.yaml	hydo/onboard/examples-mac/ledger-spin/hydo.yaml#0	snapshot	dd6cf3dfde93c6ec
 counts	hydo/onboard/examples-mac/ledger-spin/hydo.yaml	identity=138 recovery:ok=4 refused=1 run:cut=4 run:error=10 run:ok=17 run:violation=118 token:C=4 token:K=90 token:P=90 token:Q=1 token:T=73 token:X=4 token:Z=1 written=11
