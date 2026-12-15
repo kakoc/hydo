@@ -56,6 +56,19 @@ pub struct Generated {
     pub needs: Option<String>,
 }
 
+/// The access token of the user that `workload/first_drive_0_mastodon` makes (Milestone 432,
+/// tentative number).
+const MASTODON_TOKEN: &str = "hydo-drive-0123456789abcdef";
+
+/// `workload/first_drive_0_mastodon` for the web service `{svc}`: a confirmed user `hydo_drive`
+/// with the plan's token, made once with `rails runner` in the service's image as its user, as
+/// the Mastodon example's seed script does (the guest has no DNS for the e-mail's domain).
+fn mastodon_signup(svc: &str, domain: &str) -> String {
+    format!(
+        "#!/bin/sh\n# hydo: timeout=600\n# Mastodon's API needs an access token, which only the sign-in flow of an app or a Rails console\n# makes: a confirmed user hydo_drive with the plan's token, made once in the image of {svc}\n# (`hydo onboard --auto`, Milestone 432).\nexec hydo-oci {svc} /.hydo/busybox chpst -u mastodon bundle exec rails runner '\nUser.define_singleton_method(:skip_mx_check?) {{ true }}\napp = Doorkeeper::Application.find_or_create_by!(name: \"hydo-drive\") do |a|\n  a.redirect_uri = \"urn:ietf:wg:oauth:2.0:oob\"\n  a.scopes = \"read write follow\"\nend\naccount = Account.find_local(\"hydo_drive\")\nif account.nil?\n  user = User.new(email: \"hydo_drive@{domain}\", password: \"hydo-drive-password-1\", agreement: true,\n                  confirmed_at: Time.now.utc, bypass_registration_checks: true)\n  user.account = Account.new(username: \"hydo_drive\")\n  user.save!\n  user.approve! unless user.approved?\n  account = user.account\nend\nunless Doorkeeper::AccessToken.exists?(token: \"{MASTODON_TOKEN}\")\n  t = Doorkeeper::AccessToken.create!(application: app, resource_owner_id: account.user.id, scopes: \"read write follow\")\n  t.update_column(:token, \"{MASTODON_TOKEN}\")\nend\nputs \"hydo-drive: the user hydo_drive signs in with the plan token\"\n'\n"
+    )
+}
+
 /// The line of `--auto` when the plan names no resource.
 pub const NEEDS_RESOURCE: &str = "no service has an API that hydo-drive can write to by itself (no Redis-compatible store, no SQL database, no NATS, S3 or Kafka, no known web app, no OpenAPI description and no write route that the scan reads). Add a `resource` with its `write` and `read` lines to hydo/workload/helper_drive.conf (the commented example there; hydo/onboard/MANIFEST.md, \"A client without code\"), then run `hydo onboard --auto` again";
 
@@ -415,6 +428,33 @@ fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
             // /healthz/readiness waits for the database, the migrations and the routes
             format!("hydo-drive ready http {host}:{port} /healthz/readiness"),
             "n8n: workflows written by an owner that init creates, and a webhook's executions followed until they end".into(),
+        ));
+    }
+    // Milestone 432 (tentative number): Mastodon's web service (Puma; not Sidekiq, whose command
+    // names it, though the import gives it the image's port).
+    // Its API needs an OAuth access token, which only the sign-in flow of an app or a Rails
+    // console makes: `workload/first_drive_0_mastodon` makes a confirmed user with the plan's
+    // token in the image (MASTODON_SIGNUP). Replies to one thread are the items, and the
+    // thread's `replies_count` is compared with its replies (Status#increment_count!, the code of
+    // the example's lost favourite counts)
+    if img == "mastodon" && s.port.is_some() && !s.cmd.iter().any(|c| c.contains("sidekiq")) {
+        let port = s.port.unwrap_or(3000);
+        return Some((
+            port,
+            vec![
+                format!("  header Authorization: Bearer {MASTODON_TOKEN}"),
+                // production forces TLS: the headers of the proxy in front of it
+                "  header X-Forwarded-Proto: https".into(),
+                "  setup POST /api/v1/statuses {\"status\":\"hydo-drive's thread\"}".into(),
+                "  keep thread id".into(),
+                "  write POST /api/v1/statuses {\"status\":\"{v}\",\"in_reply_to_id\":\"{thread}\"}".into(),
+                "  sid json id".into(),
+                "  read /api/v1/statuses/{sid}".into(),
+                "  aggregate /api/v1/statuses/{thread} replies_count".into(),
+                "  children /api/v1/statuses/{thread}/context descendants".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /health"),
+            "Mastodon: replies to one thread, posted through its API by a user that first_drive_0_mastodon makes with a fixed token; the thread's replies_count is compared with its replies".into(),
         ));
     }
     if img.starts_with("mattermost") {
@@ -1030,16 +1070,246 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
 }
 
 /// A resource guessed from the write routes: a POST route of class `data` without a parameter.
+/// The sign-in of the first Strapi administrator, whom `init` registers (Milestone 432,
+/// tentative number).
+const STRAPI_ADMIN: &str = "{\"email\":\"hydo-drive@example.com\",\"password\":\"Hydo-drive-1\"}";
+
+/// Milestone 432 (tentative number): a Strapi app (`@strapi/strapi` in the repository's
+/// `package.json`) makes its REST routes at its start from its content types
+/// (`src/api/<api>/content-types/<type>/schema.json`), so the route scan finds none. The plan
+/// writes the first collection type through the admin's content manager, signed in as the first
+/// administrator, whom `init` registers, and uploads files through the admin's upload route
+/// (the local provider writes them under `public/uploads`), read back as their bytes. Returns
+/// the resources' lines and why, and the content type's name.
+pub fn from_strapi(top: &Path) -> Option<(Vec<(Vec<String>, String)>, String)> {
+    let pkg = std::fs::read_to_string(top.join("package.json")).ok()?;
+    if !pkg.contains("\"@strapi/strapi\"") {
+        return None;
+    }
+    let mut schemas: Vec<PathBuf> = Vec::new();
+    let apis = top.join("src/api");
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&apis)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    for a in dirs {
+        let mut cts: Vec<PathBuf> = std::fs::read_dir(a.join("content-types"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path().join("schema.json"))
+            .filter(|p| p.is_file())
+            .collect();
+        cts.sort();
+        schemas.extend(cts);
+    }
+    let (uid, fields) = schemas.iter().find_map(|p| {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()?;
+        if v["kind"].as_str() != Some("collectionType") {
+            return None;
+        }
+        let ty = p.parent()?.file_name()?.to_str()?.to_string();
+        let api = p
+            .parent()?
+            .parent()?
+            .parent()?
+            .file_name()?
+            .to_str()?
+            .to_string();
+        let mut fields: Vec<String> = Vec::new();
+        for (k, a) in v["attributes"].as_object()? {
+            let req = a["required"].as_bool() == Some(true);
+            let val = match a["type"].as_str().unwrap_or("") {
+                "string" | "text" | "richtext" | "uid" => "\"{v}\"".to_string(),
+                "email" => "\"{v}@example.com\"".to_string(),
+                "enumeration" => format!("{}", a["enum"].get(0).cloned().unwrap_or(Value::Null)),
+                "integer" | "biginteger" | "decimal" | "float" if req => "1".into(),
+                "boolean" if req => "false".into(),
+                "date" if req => "\"2024-01-01\"".into(),
+                "datetime" if req => "\"2024-01-01T00:00:00.000Z\"".into(),
+                _ => continue,
+            };
+            fields.push(format!("\"{k}\":{val}"));
+        }
+        (!fields.is_empty()).then(|| (format!("api::{api}.{ty}"), fields))
+    })?;
+    let cm = format!("/content-manager/collection-types/{uid}");
+    let register = "  setup POST /admin/register-admin {\"email\":\"hydo-drive@example.com\",\"password\":\"Hydo-drive-1\",\"firstname\":\"hydo\",\"lastname\":\"drive\"}".to_string();
+    let login = format!("  login POST /admin/login {STRAPI_ADMIN}");
+    let content = (
+        vec![
+            register,
+            login.clone(),
+            "  token json data.token".into(),
+            format!("  write POST {cm} {{{}}}", fields.join(",")),
+            "  sid json data.documentId".into(),
+            format!("  read {cm}/{{sid}}"),
+        ],
+        format!("Strapi: entries of its content type {uid}, written through the admin's content manager by the first administrator, whom init registers"),
+    );
+    let uploads = (
+        vec![
+            login,
+            "  token json data.token".into(),
+            "  write POST /upload multipart files=@{id}.txt".into(),
+            "  sid json 0.url".into(),
+            "  read {sid}".into(),
+            "  expect file".into(),
+        ],
+        "Strapi: files uploaded through the admin's upload route, read back from /uploads as their bytes".into(),
+    );
+    Some((vec![content, uploads], uid))
+}
+
+/// Milestone 432 (tentative number): Mastodon allows only the hosts of `LOCAL_DOMAIN`,
+/// `WEB_DOMAIN` and `ALTERNATE_DOMAINS` (`config/initializers/1_hosts.rb`), and hydo-drive names
+/// the service's address in its `Host` header. The web service's `env:` gets its address in
+/// `ALTERNATE_DOMAINS`. None when the service or its `env:` is not there.
+pub fn mastodon_host(text: &str, svc: &str, addr: &str) -> Option<String> {
+    let head = format!("\n  - name: {svc}\n");
+    let start = text.find(&head)? + head.len();
+    let end = text[start..]
+        .find("\n  - name: ")
+        .map(|i| start + i)
+        .unwrap_or(text.len());
+    // the block from the newline of its `- name:` line
+    let start = start - 1;
+    let at = start + text[start..end].find("\n    env:\n")? + "\n    env:\n".len();
+    let line = format!("      ALTERNATE_DOMAINS: \"{addr}\"   # hydo onboard --auto: Mastodon refuses a request whose Host it does not know, and hydo-drive sends the service's address\n");
+    if let Some(i) = text[start..end].find("\n      ALTERNATE_DOMAINS: \"") {
+        let v = start + i + "\n      ALTERNATE_DOMAINS: \"".len();
+        let mut out = text.to_string();
+        out.insert_str(v, &format!("{addr},"));
+        return Some(out);
+    }
+    let mut out = text.to_string();
+    out.insert_str(at, &line);
+    Some(out)
+}
+
+/// Milestone 432 (tentative number): Strapi's uploads folder, which the import copies into the
+/// read-only root as a bind mount of the repository (`./public/uploads`), becomes a volume on the
+/// data disk, as a Docker volume keeps the uploads. None when the service has no such mount.
+pub fn uploads_volume(text: &str, svc: &str) -> Option<String> {
+    let head = format!("\n  - name: {svc}\n");
+    let start = text.find(&head)? + head.len();
+    let end = text[start..]
+        .find("\n  - name: ")
+        .map(|i| start + i)
+        .unwrap_or(text.len());
+    let block = &text[start..end];
+    let (li, line) = block
+        .match_indices("      - {src: /etc/hydo/compose/bind/")
+        .find_map(|(i, _)| {
+            let l = &block[i..i + block[i..].find('\n').unwrap_or(block.len() - i)];
+            l.contains("/public/uploads}").then_some((i, l))
+        })?;
+    let dst = line.split("dst: ").nth(1)?.trim_end_matches('}').trim();
+    let vol = format!("vol/{svc}-uploads");
+    let new_line = format!("      - {{src: /data/{vol}, dst: {dst}, copy_up: true}}   # hydo onboard --auto: the uploads, on the data disk as a volume keeps them");
+    let mut out = format!(
+        "{}{new_line}{}",
+        &text[..start + li],
+        &text[start + li + line.len()..]
+    );
+    let di = out.find("\ndata:\n")?;
+    let dl = di + out[di..].find("\n  dirs: [")? + "\n  dirs: [".len();
+    let close = dl + out[dl..].find(']')?;
+    let list = out[dl..close].trim().to_string();
+    let new_list = if list.is_empty() {
+        vol
+    } else {
+        format!("{list}, {vol}")
+    };
+    out.replace_range(dl..close, &new_list);
+    Some(out)
+}
+
+/// The fields that hold a text, besides a controller's first permitted parameter.
+const TEXT_FIELDS: &[&str] = &[
+    "name",
+    "title",
+    "body",
+    "content",
+    "text",
+    "description",
+    "value",
+    "status",
+    "note",
+    "message",
+    "comment",
+    "label",
+    "summary",
+];
+
+/// Milestone 432 (tentative number): a JSON body from the parameters that a Rails controller
+/// permits: `params.permit(:status, ...)` gives `{"status":"{v}"}`, and
+/// `params.require(:post).permit(:title, :body)` gives `{"post":{"title":"{v}","body":"{v}"}}`.
+/// The first permitted name and the names of [`TEXT_FIELDS`] hold the value; ids, lists and
+/// nested parameters are left out.
+pub fn rails_body(controller: &str) -> Option<String> {
+    let at = controller.find(".permit(")?;
+    let before = &controller[..at];
+    let wrap = before
+        .rsplit("params")
+        .next()
+        .and_then(|x| x.strip_prefix(".require(:"))
+        .map(|x| x.trim_end_matches(')').to_string())
+        .filter(|x| x.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    let args = &controller[at + ".permit(".len()..];
+    let mut names: Vec<String> = Vec::new();
+    let mut depth = 0;
+    for part in args.split(',') {
+        let p = part.trim();
+        if depth == 0 {
+            if let Some(n) = p.strip_prefix(':') {
+                let n: String = n
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                if !n.is_empty() {
+                    names.push(n);
+                }
+            }
+        }
+        depth += p.matches(['[', '{', '(']).count() as i32;
+        depth -= p.matches([']', '}', ')']).count() as i32;
+        if depth < 0 {
+            break;
+        }
+    }
+    let first = names.first()?.clone();
+    let fields: Vec<String> = names
+        .iter()
+        .filter(|n| **n == first || (TEXT_FIELDS.contains(&n.as_str()) && !n.ends_with("_id")))
+        .map(|n| format!("\"{n}\":\"{{v}}\""))
+        .collect();
+    let inner = format!("{{{}}}", fields.join(","));
+    Some(match wrap {
+        Some(w) => format!("{{\"{w}\":{inner}}}"),
+        None => inner,
+    })
+}
+
 fn from_routes(top: &Path) -> Option<(Vec<String>, String)> {
     let w = crate::writescan::scan_writes(top);
     let r = w.routes.iter().find(|r| {
         r.method == "POST" && r.class == "data" && !r.path.contains('{') && r.path.starts_with('/')
     })?;
     let path = r.path.trim_end_matches('/');
+    // Milestone 432 (tentative number): a Rails route's body from the parameters that its
+    // controller permits
+    let body = r
+        .handler_at
+        .as_ref()
+        .filter(|_| r.source == "Rails")
+        .and_then(|(f, _)| std::fs::read_to_string(top.join(f)).ok())
+        .and_then(|t| rails_body(&t))
+        .unwrap_or_else(|| "{\"name\":\"{v}\",\"title\":\"{v}\",\"value\":\"{v}\"}".to_string());
     let lines = vec![
-        format!(
-            "  write POST {path} {{\"name\":\"{{v}}\",\"title\":\"{{v}}\",\"value\":\"{{v}}\"}}"
-        ),
+        format!("  write POST {path} {body}"),
         "  sid json id".into(),
         format!("  read {path}/{{sid}}"),
         "  guess".into(),
@@ -1104,6 +1374,19 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             g.said.push(format!(
                 "{}: a replica of {p}, compared with it after the heal",
                 s.name
+            ));
+            continue;
+        }
+        // Milestone 432 (tentative number): a store that a known web app names in its
+        // environment is the app's (Mastodon's job queue): hydo-drive's SAVE after each write
+        // blocked it for 15 s at a time, and the app's own writes are what the plan checks
+        if let Some(app) = svcs
+            .iter()
+            .find(|a| webapp_of(a).is_some() && names_service(a, &s.name))
+        {
+            g.said.push(format!(
+                "{}: no workload of its own: {} keeps its own data there, and hydo-drive drives {}",
+                s.name, app.name, app.name
             ));
             continue;
         }
@@ -1236,6 +1519,13 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                 body.push('\n');
             }
             ready.push((s.name.clone(), probe));
+            if why.starts_with("Mastodon") {
+                let domain = env_of(s, &["LOCAL_DOMAIN"]).unwrap_or("example.com");
+                g.files.push((
+                    "workload/first_drive_0_mastodon".into(),
+                    mastodon_signup(&s.name, domain),
+                ));
+            }
             g.said.push(format!("{}: resource {id}, {why}", s.name));
             continue;
         }
@@ -1275,7 +1565,30 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         let n = image_name(&s.image);
         !driven.contains(&s.name) && s.port.is_some() && !INFRA.iter().any(|i| n.contains(i))
     });
-    if let Some(s) = app {
+    // Milestone 432 (tentative number): a Strapi app's content types and uploads
+    let strapi = app.and_then(|s| from_strapi(top).map(|x| (s, x)));
+    if let Some((s, (found, _))) = &strapi {
+        let port = s.port.unwrap_or(1337);
+        for (lines, why) in found {
+            let id = format!("r{res}");
+            res += 1;
+            body.push_str(&format!(
+                "resource {id} http {}:{port}\n  service {}\n",
+                host_of(s),
+                s.name
+            ));
+            for l in lines {
+                body.push_str(l);
+                body.push('\n');
+            }
+            g.said.push(format!("{}: resource {id}, {why}", s.name));
+        }
+        ready.push((
+            s.name.clone(),
+            format!("hydo-drive ready http {}:{port} /_health", host_of(s)),
+        ));
+    }
+    if let Some(s) = app.filter(|_| strapi.is_none()) {
         let found = openapi_files(top)
             .into_iter()
             .find_map(|p| {
@@ -1412,6 +1725,33 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         !ops.documented.is_empty(),
         ops.keeps,
     );
+    for s in &svcs {
+        let is_mastodon = webapp_of(s).is_some_and(|w| w.3.starts_with("Mastodon"));
+        if let (true, Some(a)) = (is_mastodon, &s.addr) {
+            if let Some(m) = mastodon_host(&g.manifest, &s.name, a) {
+                g.manifest = m;
+                g.said.push(format!(
+                    "{}: ALTERNATE_DOMAINS gets its address {a}, which hydo-drive names in its Host header",
+                    s.name
+                ));
+            }
+        }
+    }
+    if let Some((s, _)) = &strapi {
+        match uploads_volume(&g.manifest, &s.name) {
+            Some(m) => {
+                g.manifest = m;
+                g.said.push(format!(
+                    "{}: its uploads folder is a volume on the data disk (vol/{}-uploads), not a copy in the read-only root",
+                    s.name, s.name
+                ));
+            }
+            None => g.said.push(format!(
+                "{}: no bind mount of public/uploads to make a volume: the uploads need a writable folder there",
+                s.name
+            )),
+        }
+    }
     Ok(g)
 }
 
@@ -1766,6 +2106,25 @@ fn plan_lines(out: &Path) -> Vec<String> {
     v
 }
 
+/// The text of a run's logs (its console and the services' logs, the first MiB of each).
+fn run_logs(out: &Path) -> String {
+    let mut files = Vec::new();
+    files_under(out, 4, &mut files);
+    files.sort();
+    let mut t = String::new();
+    for f in files {
+        let n = f.to_string_lossy().to_string();
+        if !(n.ends_with(".log") || n.ends_with(".txt")) {
+            continue;
+        }
+        if let Ok(b) = std::fs::read(&f) {
+            t.push_str(&String::from_utf8_lossy(&b[..b.len().min(1 << 20)]));
+            t.push('\n');
+        }
+    }
+    t
+}
+
 fn json_at(p: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
 }
@@ -1832,6 +2191,122 @@ pub fn fit_disk(text: &str, refusal: &str) -> Option<(String, String)> {
         out,
         format!("the disk would be about {total} MiB, more than the {max} MiB that hvx maps: {said} in hydo/hydo.yaml"),
     ))
+}
+
+/// Milestone 432 (tentative number): the folders that `hydo build --check` says an image's build
+/// gives to the user that the service runs as (`services: <svc>: its image's build gives <path>
+/// to the user ...`), each without a mount, get a tmpfs with the image's content in
+/// `hydo/hydo.yaml`, as a person added one for Mastodon's `/opt/mastodon/tmp` (Milestone 430).
+/// Returns the new text and one line per mount; None when there is nothing to add.
+pub fn add_owned_mounts(text: &str, check: &str) -> Option<(String, Vec<String>)> {
+    let mut out = text.to_string();
+    let mut said = Vec::new();
+    for l in check.lines() {
+        let Some(rest) = l.split("services: ").nth(1) else {
+            continue;
+        };
+        let Some((svc, why)) = rest.split_once(": ") else {
+            continue;
+        };
+        let mut paths: Vec<&str> = Vec::new();
+        for part in why.split("its image's build gives ").skip(1) {
+            if let Some((p, _)) = part.split_once(" to the user ") {
+                if p.starts_with('/') && !p.contains(char::is_whitespace) && !paths.contains(&p) {
+                    paths.push(p);
+                }
+            }
+        }
+        if paths.is_empty() {
+            continue;
+        }
+        let head = format!("\n  - name: {svc}\n");
+        let Some(start) = out.find(&head) else {
+            continue;
+        };
+        let body = start + head.len();
+        let end = out[body..]
+            .find("\n  - ")
+            .or_else(|| {
+                out[body..]
+                    .match_indices('\n')
+                    .find(|(i, _)| {
+                        let n = &out[body + i + 1..];
+                        !n.is_empty() && !n.starts_with(' ') && !n.starts_with('\n')
+                    })
+                    .map(|(i, _)| i)
+            })
+            .map(|i| body + i)
+            .unwrap_or(out.len());
+        let lines: String = paths
+            .iter()
+            .map(|p| {
+                format!("      - {{tmpfs: true, dst: {p}, copy_up: true}}   # hydo onboard --auto: the image's build gives it to the service's user, who writes there\n")
+            })
+            .collect();
+        match out[body..end].find("\n    mounts:\n") {
+            Some(i) => {
+                let at = body + i + "\n    mounts:\n".len();
+                out.insert_str(at, &lines);
+            }
+            None => {
+                let at = if end < out.len() { end + 1 } else { end };
+                let mut add = format!("    mounts:\n{lines}");
+                if at == out.len() && !out.ends_with('\n') {
+                    add.insert(0, '\n');
+                }
+                out.insert_str(at, &add);
+            }
+        }
+        for p in paths {
+            said.push(format!("{svc}: a tmpfs at {p}, which the image's build gives to the user that the service runs as (hydo/hydo.yaml)"));
+        }
+    }
+    (!said.is_empty()).then_some((out, said))
+}
+
+/// Milestone 432 (tentative number): the folders that a run's logs say a program could not write
+/// to because the root is read-only (Ruby's `Errno::EROFS`, Node's `EROFS`, Python's `[Errno 30]`,
+/// and C's `: Read-only file system`), each with the mount line to add.
+pub fn read_only_hints(logs: &str) -> Vec<String> {
+    let mut dirs: Vec<String> = Vec::new();
+    for l in logs.lines() {
+        let low = l.to_ascii_lowercase();
+        let Some(at) = low.find("read-only file system") else {
+            continue;
+        };
+        let after = &l[at + "read-only file system".len()..];
+        // the path after the message (Ruby: "@ rb_sysopen - /p", Node: ", open '/p'", Python:
+        // ": '/p'"), or before it (C: "/p: Read-only file system")
+        let cand = after
+            .split([' ', '\'', '"', ','])
+            .find(|w| w.starts_with('/'))
+            .or_else(|| {
+                l[..at]
+                    .trim_end()
+                    .trim_end_matches(':')
+                    .rsplit([' ', '\'', '"', '('])
+                    .next()
+                    .filter(|w| w.starts_with('/'))
+            });
+        let Some(p) = cand else { continue };
+        let p = p.trim_end_matches([')', '.', ':', ';']);
+        // a file's folder: a last part with a dot or a long name is a file the program made
+        let d = match p.rsplit_once('/') {
+            Some((d, last))
+                if !d.is_empty()
+                    && (last.contains('.') || last.len() > 24 || last.contains('_')) =>
+            {
+                d
+            }
+            _ => p,
+        };
+        if d.len() > 1 && !dirs.iter().any(|x| x == d) {
+            dirs.push(d.to_string());
+        }
+    }
+    dirs.iter()
+        .map(|d| format!("a program wrote to {d} on its read-only root: add `- {{tmpfs: true, dst: {d}, copy_up: true}}` to that service's mounts: in hydo/hydo.yaml (or a storage directory for data that must last)"))
+        .collect()
 }
 
 /// `hydo onboard --auto` after the import: generate, fetch, build, one clean run, explore.
@@ -1922,6 +2397,16 @@ pub fn run_auto(
                     }
                 }
             }
+            if let Some((t, lines)) = std::fs::read_to_string(&y)
+                .ok()
+                .and_then(|text| add_owned_mounts(&text, &said))
+            {
+                if std::fs::write(&y, t).is_ok() {
+                    for l in lines {
+                        println!("hydo: auto: {l}");
+                    }
+                }
+            }
         }
     }
     let (ok, _) = step(
@@ -1965,6 +2450,9 @@ pub fn run_auto(
         .to_string();
     if kind != "ok" {
         for l in plan_lines(&clean) {
+            println!("hydo: auto: {l}");
+        }
+        for l in read_only_hints(&run_logs(&clean)) {
             println!("hydo: auto: {l}");
         }
         println!(
@@ -2070,6 +2558,62 @@ mod tests {
         // too big for any fit, and another refusal
         assert!(fit_disk(&y2, &r2.replace("3300", "3700")).is_none());
         assert!(fit_disk(y, "hydo-build: something else").is_none());
+    }
+
+    /// Milestone 432 (tentative number): the build check's folder that the image gives to the
+    /// service's user becomes a tmpfs of that service in hydo.yaml, beside its other mounts or
+    /// as its first; another service and another warning stay as they are.
+    #[test]
+    fn a_folder_of_the_services_user_gets_a_tmpfs() {
+        let y = "services:\n  - name: web\n    image_ref: \"m\"\n    mounts:\n      - {src: /etc/hosts, dst: /etc/hosts}\n  - name: sidekiq\n    image_ref: \"m\"\n  - name: db\n    image_ref: \"p\"\n    mounts:\n      - {tmpfs: true, dst: /run}\nworkload:\n  steps: 20\n";
+        let check = "hydo-build: warning: services: web: its image's build gives /opt/mastodon/public/system to the user mastodon that it runs as; its image's build gives /opt/mastodon/tmp to the user mastodon that it runs as, so its programs likely write there, but ...\nhydo-build: warning: services: sidekiq: its image's build gives /opt/mastodon/tmp to the user mastodon that it runs as, so ...\nhydo-build: warning: services: db: its image declares the volume /var/lib/postgresql/data, so ...\n";
+        let (t, said) = add_owned_mounts(y, check).unwrap();
+        assert!(t.contains("    mounts:\n      - {tmpfs: true, dst: /opt/mastodon/public/system, copy_up: true}   # hydo onboard --auto: the image's build gives it to the service's user, who writes there\n      - {tmpfs: true, dst: /opt/mastodon/tmp, copy_up: true}   # hydo onboard --auto"), "{t}");
+        assert!(t.contains("      - {src: /etc/hosts, dst: /etc/hosts}\n  - name: sidekiq\n    image_ref: \"m\"\n    mounts:\n      - {tmpfs: true, dst: /opt/mastodon/tmp, copy_up: true}   # hydo onboard --auto: the image's build gives it to the service's user, who writes there\n  - name: db\n"), "{t}");
+        assert!(t.contains("  - name: db\n    image_ref: \"p\"\n    mounts:\n      - {tmpfs: true, dst: /run}\nworkload:\n"), "{t}");
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(
+            said[0].starts_with("web: a tmpfs at /opt/mastodon/public/system"),
+            "{said:?}"
+        );
+        // a service that is the last of the file, without mounts
+        let (t, _) =
+            add_owned_mounts("services:\n  - name: web\n    image_ref: \"m\"", check).unwrap();
+        assert!(t.ends_with("    image_ref: \"m\"\n    mounts:\n      - {tmpfs: true, dst: /opt/mastodon/public/system, copy_up: true}   # hydo onboard --auto: the image's build gives it to the service's user, who writes there\n      - {tmpfs: true, dst: /opt/mastodon/tmp, copy_up: true}   # hydo onboard --auto: the image's build gives it to the service's user, who writes there\n"), "{t}");
+        assert!(add_owned_mounts(
+            y,
+            "hydo-build: warning: services: db: its image declares the volume /x, so"
+        )
+        .is_none());
+    }
+
+    /// Milestone 432 (tentative number): a clean run's errors of a read-only root name the folder
+    /// and the mount line to add.
+    #[test]
+    fn read_only_errors_name_the_mount_to_add() {
+        let logs = "sidekiq | Errno::EROFS: Read-only file system @ rb_sysopen - /opt/mastodon/tmp/sidekiq_process_has_started_and_will_begin_processing_jobs\nweb | Error: EROFS: read-only file system, open '/app/public/uploads/a.png'\napp | OSError: [Errno 30] Read-only file system: '/var/cache/app'\nnginx | mkdir() \"/var/cache/nginx/client_temp\" failed (30: Read-only file system)\nx | touch: /srv/data/x.lock: Read-only file system\nsidekiq | Errno::EROFS: Read-only file system @ rb_sysopen - /opt/mastodon/tmp/other.pid\n";
+        let h = read_only_hints(logs);
+        let dirs: Vec<&str> = h
+            .iter()
+            .map(|l| {
+                l.split(" on its")
+                    .next()
+                    .unwrap()
+                    .trim_start_matches("a program wrote to ")
+            })
+            .collect();
+        assert_eq!(
+            dirs,
+            [
+                "/opt/mastodon/tmp",
+                "/app/public/uploads",
+                "/var/cache/app",
+                "/srv/data"
+            ],
+            "{h:?}"
+        );
+        assert!(h[0].contains("add `- {tmpfs: true, dst: /opt/mastodon/tmp, copy_up: true}` to that service's mounts:"), "{}", h[0]);
+        assert!(read_only_hints("all good\n").is_empty());
     }
 
     /// Milestone 427: a Kafka node configured by a properties file of the repository is driven
@@ -2303,6 +2847,142 @@ mod tests {
             "{:?}",
             g.said
         );
+    }
+
+    /// Milestone 432 (tentative number): Mastodon's web service is driven through its API with a
+    /// token that a first command makes in its image; Sidekiq (the image's port, its own command) and the streaming
+    /// service get nothing of their own, and PostgreSQL is driven through Mastodon.
+    #[test]
+    fn mastodon_through_its_api() {
+        let m = "format: 1\nname: m\nservices:\n  - name: db\n    image_ref: \"postgres:14-alpine\"\n    port: 5432\n    addr: 10.89.0.11\n    env:\n      POSTGRES_HOST_AUTH_METHOD: \"trust\"\n  - name: redis\n    image_ref: \"redis:7-alpine\"\n    port: 6379\n    addr: 10.89.0.12\n  - name: web\n    image_ref: \"ghcr.io/mastodon/mastodon:v5.0.2\"\n    port: 3000\n    addr: 10.89.0.13\n    ready: \"nc -z -w 2 10.89.0.13 3000\"\n    env:\n      LOCAL_DOMAIN: \"mastodon.test\"\n      DB_HOST: \"db\"\n      REDIS_HOST: \"redis\"\n  - name: streaming\n    image_ref: \"ghcr.io/mastodon/mastodon-streaming:v5.0.2\"\n    port: 4000\n    env:\n      DB_HOST: \"db\"\n  - name: sidekiq\n    image_ref: \"ghcr.io/mastodon/mastodon:v5.0.2\"\n    cmd: [bundle, exec, sidekiq]\n    port: 3000\n    env:\n      DB_HOST: \"db\"\nworkload:\n  steps: 20\n";
+        let g = generate(m, Path::new("/nonexistent")).unwrap();
+        assert!(g.plan.contains("resource r0 http 10.89.0.13:3000\n  service web\n  header Authorization: Bearer hydo-drive-0123456789abcdef\n  header X-Forwarded-Proto: https\n  setup POST /api/v1/statuses {\"status\":\"hydo-drive's thread\"}\n  keep thread id\n  write POST /api/v1/statuses {\"status\":\"{v}\",\"in_reply_to_id\":\"{thread}\"}\n  sid json id\n  read /api/v1/statuses/{sid}\n  aggregate /api/v1/statuses/{thread} replies_count\n  children /api/v1/statuses/{thread}/context descendants\n"), "{}", g.plan);
+        assert_eq!(g.plan.matches("\nresource ").count(), 1, "{}", g.plan);
+        let signup = &g
+            .files
+            .iter()
+            .find(|(p, _)| p == "workload/first_drive_0_mastodon")
+            .unwrap()
+            .1;
+        assert!(
+            signup.contains(
+                "exec hydo-oci web /.hydo/busybox chpst -u mastodon bundle exec rails runner '\n"
+            ),
+            "{signup}"
+        );
+        assert!(
+            signup.contains("email: \"hydo_drive@mastodon.test\""),
+            "{signup}"
+        );
+        assert!(
+            signup.contains("t.update_column(:token, \"hydo-drive-0123456789abcdef\")"),
+            "{signup}"
+        );
+        // the Ruby holds no single quote, which would end the shell's argument
+        let ruby = signup.split("rails runner '").nth(1).unwrap();
+        assert_eq!(ruby.matches('\'').count(), 1, "{ruby}");
+        assert!(
+            g.said
+                .iter()
+                .any(|l| l
+                    .starts_with("redis: no workload of its own: web keeps its own data there")),
+            "{:?}",
+            g.said
+        );
+        assert!(
+            !g.files.iter().any(|(p, _)| p.contains("sql")),
+            "{:?}",
+            g.said
+        );
+        assert!(
+            g.manifest
+                .contains("hydo-drive ready http 10.89.0.13:3000 /health"),
+            "{}",
+            g.manifest
+        );
+        assert!(g.manifest.contains("    env:\n      ALTERNATE_DOMAINS: \"10.89.0.13\"   # hydo onboard --auto: Mastodon refuses"), "{}", g.manifest);
+        assert_eq!(
+            g.manifest.matches("ALTERNATE_DOMAINS").count(),
+            1,
+            "{}",
+            g.manifest
+        );
+        let two = mastodon_host(
+            "  - name: web\n    env:\n      ALTERNATE_DOMAINS: \"a.test\"\n",
+            "web",
+            "10.0.0.1",
+        );
+        assert!(two.is_none(), "the service's line must follow a newline");
+        let two = mastodon_host(
+            "x\n  - name: web\n    env:\n      ALTERNATE_DOMAINS: \"a.test\"\n",
+            "web",
+            "10.0.0.1",
+        )
+        .unwrap();
+        assert!(
+            two.contains("ALTERNATE_DOMAINS: \"10.0.0.1,a.test\""),
+            "{two}"
+        );
+    }
+
+    /// Milestone 432 (tentative number): a Strapi app's first collection type, through the
+    /// admin's content manager, and its uploads, whose folder becomes a volume.
+    #[test]
+    fn strapi_content_types_and_uploads() {
+        let top = std::env::temp_dir().join(format!("hydo-strapi-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let ct = top.join("src/api/article/content-types/article");
+        std::fs::create_dir_all(&ct).unwrap();
+        std::fs::write(
+            top.join("package.json"),
+            "{\"dependencies\":{\"@strapi/strapi\":\"5.66.0\"}}",
+        )
+        .unwrap();
+        std::fs::write(ct.join("schema.json"), "{\"kind\":\"collectionType\",\"info\":{\"singularName\":\"article\"},\"attributes\":{\"title\":{\"type\":\"string\",\"required\":true},\"code\":{\"type\":\"string\",\"unique\":true},\"rank\":{\"type\":\"integer\"},\"kind\":{\"type\":\"enumeration\",\"enum\":[\"news\",\"blog\"]},\"cover\":{\"type\":\"media\"}}}").unwrap();
+        let m = "format: 1\nname: s\ndata:\n  size_mib: 1280   # the data disk\n  dirs: [vol/strapi-data]\n\nservices:\n  - name: strapi\n    image_ref: \"strapi-hydo:5.66.0\"\n    port: 1337\n    addr: 10.89.0.11\n    ready: \"nc -z -w 2 10.89.0.11 1337\"\n    env:\n      DATABASE_HOST: \"strapiDB\"\n    mounts:\n      - {src: /etc/hosts, dst: /etc/hosts}\n      - {src: /etc/hydo/compose/bind/0-uploads, dst: /opt/app/public/uploads}\n  - name: strapidb\n    image_ref: \"postgres:16-alpine\"\n    port: 5432\n    addr: 10.89.0.12\n    env:\n      POSTGRES_USER: \"strapi\"\n      POSTGRES_PASSWORD: \"strapi\"\n      POSTGRES_DB: \"strapi\"\n    mounts:\n      - {src: /data/vol/strapi-data, dst: /var/lib/postgresql/data, copy_up: true}\nworkload:\n  steps: 20\n";
+        let g = generate(m, &top).unwrap();
+        let _ = std::fs::remove_dir_all(&top);
+        assert!(g.plan.contains("  write POST /content-manager/collection-types/api::article.article {\"title\":\"{v}\",\"code\":\"{v}\",\"kind\":\"news\"}\n  sid json data.documentId\n  read /content-manager/collection-types/api::article.article/{sid}\n"), "{}", g.plan);
+        assert!(
+            g.plan.contains("  setup POST /admin/register-admin "),
+            "{}",
+            g.plan
+        );
+        assert_eq!(g.plan.matches("register-admin").count(), 1, "{}", g.plan);
+        assert!(g.plan.contains("  login POST /admin/login {\"email\":\"hydo-drive@example.com\",\"password\":\"Hydo-drive-1\"}\n  token json data.token\n  write POST /upload multipart files=@{id}.txt\n  sid json 0.url\n  read {sid}\n  expect file\n"), "{}", g.plan);
+        assert!(g.manifest.contains("      - {src: /data/vol/strapi-uploads, dst: /opt/app/public/uploads, copy_up: true}   # hydo onboard --auto"), "{}", g.manifest);
+        assert!(
+            g.manifest
+                .contains("  dirs: [vol/strapi-data, vol/strapi-uploads]"),
+            "{}",
+            g.manifest
+        );
+        assert!(
+            !g.manifest.contains("/etc/hydo/compose/bind/0-uploads, dst"),
+            "{}",
+            g.manifest
+        );
+        assert!(
+            g.manifest
+                .contains("hydo-drive ready http 10.89.0.11:1337 /_health"),
+            "{}",
+            g.manifest
+        );
+    }
+
+    /// Milestone 432 (tentative number): a Rails controller's permitted parameters give the body.
+    #[test]
+    fn a_rails_body_from_permitted_parameters() {
+        assert_eq!(
+            rails_body("def status_params\n    params.permit(\n      :status,\n      :in_reply_to_id,\n      :spoiler_text,\n      media_ids: [],\n      poll: [\n        :multiple,\n        options: [],\n      ]\n    )\n  end").unwrap(),
+            "{\"status\":\"{v}\"}"
+        );
+        assert_eq!(
+            rails_body("params.require(:post).permit(:title, :body, :author_id, tags: [])")
+                .unwrap(),
+            "{\"post\":{\"title\":\"{v}\",\"body\":\"{v}\"}}"
+        );
+        assert!(rails_body("def create; end").is_none());
     }
 
     #[test]

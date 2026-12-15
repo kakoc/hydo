@@ -3015,6 +3015,407 @@ fn django_routes(files: &[Src]) -> Vec<Cand> {
     out
 }
 
+// ---------------------------------------------------------------- Ruby on Rails (Milestone 432)
+
+/// Whether a file is a Rails routes file: `config/routes.rb` or `config/routes/<name>.rb`.
+fn rails_routes_file(rel: &str) -> bool {
+    rel == "config/routes.rb"
+        || rel.ends_with("/config/routes.rb")
+        || rel.rsplit_once("config/routes/").is_some_and(|(a, b)| {
+            (a.is_empty() || a.ends_with('/')) && b.ends_with(".rb") && !b.contains('/')
+        })
+}
+
+/// One block of a routes file: the path prefix and the controller module its routes get, and
+/// for a `resources` block (or its `member`/`collection`) the controller and where a named route
+/// of the block goes.
+#[derive(Clone, Default)]
+struct RailsBlk {
+    path: String,
+    module: String,
+    ctrl: Option<String>,
+    /// a `resources` block's collection path and member path
+    res: Option<(String, String)>,
+    skip: bool,
+}
+
+/// A symbol's or a string's text: `:name`, `'name'`, `"name"`.
+fn ruby_word(w: &str) -> Option<String> {
+    let w = w.trim().trim_end_matches(',');
+    if let Some(s) = w.strip_prefix(':') {
+        return Some(s.to_string());
+    }
+    for q in ['\'', '"'] {
+        if let Some(s) = w.strip_prefix(q).and_then(|s| s.strip_suffix(q)) {
+            return Some(s.to_string());
+        }
+    }
+    None
+}
+
+/// The value of an option `key: value` of a line, up to the next option (a list kept whole).
+fn ruby_opt(line: &str, key: &str) -> Option<String> {
+    let pat = format!("{key}:");
+    let mut at = 0;
+    let i = loop {
+        let i = at + line[at..].find(&pat)?;
+        let before = line[..i].chars().last();
+        if before.is_none_or(|c| c == ' ' || c == ',' || c == '(') {
+            break i;
+        }
+        at = i + pat.len();
+    };
+    let rest = line[i + pat.len()..].trim_start();
+    let end = if rest.starts_with('[') || rest.starts_with("%i[") || rest.starts_with("%w[") {
+        rest.find(']').map(|e| e + 1).unwrap_or(rest.len())
+    } else {
+        rest.find([',', ' ', ')']).unwrap_or(rest.len())
+    };
+    Some(rest[..end].to_string())
+}
+
+/// A list of symbols or strings: `[:a, :b]`, `%i[a b]`, `:a`, `'a'`.
+fn ruby_list(v: &str) -> Vec<String> {
+    let v = v.trim();
+    let inner = v
+        .strip_prefix("%i[")
+        .or_else(|| v.strip_prefix("%w["))
+        .and_then(|s| s.strip_suffix(']'));
+    if let Some(i) = inner {
+        return i.split_whitespace().map(str::to_string).collect();
+    }
+    let v = v.trim_start_matches('[').trim_end_matches(']');
+    v.split(',').filter_map(ruby_word).collect()
+}
+
+/// `statuses` -> `status`, `replies` -> `reply`, `addresses` -> `address`.
+fn singular(w: &str) -> String {
+    if let Some(s) = w.strip_suffix("ies") {
+        format!("{s}y")
+    } else if w.ends_with("sses") || w.ends_with("uses") || w.ends_with("xes") {
+        w[..w.len() - 2].to_string()
+    } else if let Some(s) = w.strip_suffix('s') {
+        s.to_string()
+    } else {
+        w.to_string()
+    }
+}
+
+/// `favourite` -> `favourites`, `reply` -> `replies`.
+fn plural(w: &str) -> String {
+    if w.ends_with('s') {
+        w.to_string()
+    } else if let Some(s) = w
+        .strip_suffix('y')
+        .filter(|s| !s.ends_with(['a', 'e', 'o', 'u']))
+    {
+        format!("{s}ies")
+    } else {
+        format!("{w}s")
+    }
+}
+
+fn join_mod(a: &str, b: &str) -> String {
+    match (a.is_empty(), b.is_empty()) {
+        (true, _) => b.to_string(),
+        (_, true) => a.to_string(),
+        _ => format!("{a}/{b}"),
+    }
+}
+
+/// The write routes of Ruby on Rails's routes files (`config/routes.rb`, and the files it loads
+/// with `draw`): `resources` and `resource` with `only:`/`except:`, nested resources, `member` and
+/// `collection` blocks, `namespace` and `scope` (`path:`, `module:`), and `post`, `put`, `patch`,
+/// `delete` and `match ... via:`. The handler is `<controller>#<action>`.
+fn rails_routes(files: &[Src], texts: &[(usize, String)]) -> Vec<Cand> {
+    let mut out = Vec::new();
+    let Some(&(main, _)) = texts
+        .iter()
+        .find(|(fi, _)| files[*fi].rel.ends_with("config/routes.rb"))
+    else {
+        return out;
+    };
+    let mut drawn: Vec<usize> = Vec::new();
+    rails_file(
+        files,
+        texts,
+        main,
+        &mut vec![RailsBlk::default()],
+        &mut drawn,
+        &mut out,
+    );
+    // a routes file that nothing draws is read at the top level
+    for &(fi, _) in texts {
+        if !drawn.contains(&fi) && fi != main {
+            rails_file(
+                files,
+                texts,
+                fi,
+                &mut vec![RailsBlk::default()],
+                &mut drawn,
+                &mut out,
+            );
+        }
+    }
+    out
+}
+
+fn rails_file(
+    files: &[Src],
+    texts: &[(usize, String)],
+    fi: usize,
+    stack: &mut Vec<RailsBlk>,
+    drawn: &mut Vec<usize>,
+    out: &mut Vec<Cand>,
+) {
+    if drawn.contains(&fi) {
+        return;
+    }
+    drawn.push(fi);
+    let Some((_, text)) = texts.iter().find(|(x, _)| *x == fi) else {
+        return;
+    };
+    let dir = files[fi]
+        .rel
+        .rsplit_once("config/")
+        .map(|(a, _)| format!("{a}config/routes/"))
+        .unwrap_or_default();
+    let ctrl_file = |c: &str| -> Option<String> {
+        let rel = files[fi]
+            .rel
+            .rsplit_once("config/")
+            .map(|(a, _)| a)
+            .unwrap_or("");
+        let want = format!("{rel}app/controllers/{c}_controller.rb");
+        files.iter().find(|f| f.rel == want).map(|f| f.rel.clone())
+    };
+    for (n, raw) in text.lines().enumerate() {
+        // the code before a comment (a `#` outside a string)
+        let mut code = String::new();
+        let mut q: Option<char> = None;
+        for ch in raw.chars() {
+            match q {
+                Some(c) if ch == c => q = None,
+                Some(_) => {}
+                None if ch == '\'' || ch == '"' => q = Some(ch),
+                None if ch == '#' => break,
+                None => {}
+            }
+            code.push(ch);
+        }
+        let line = code.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let top = stack.last().cloned().unwrap_or_default();
+        if line == "end" || line.starts_with("end ") || line.starts_with("end.") {
+            if stack.len() > 1 {
+                stack.pop();
+            }
+            continue;
+        }
+        let opens = line.ends_with(" do") || line.contains(" do |") || line == "do";
+        let (kw, rest) = line
+            .split_once([' ', '('])
+            .map(|(a, b)| (a, b.trim_end_matches(')').trim()))
+            .unwrap_or((line, ""));
+        let first = rest
+            .split([',', ' '])
+            .find(|x| !x.is_empty())
+            .and_then(ruby_word);
+        if !opens {
+            if [
+                "if", "unless", "case", "def", "begin", "while", "until", "class", "module",
+            ]
+            .contains(&kw)
+            {
+                stack.push(top.clone());
+                continue;
+            }
+            if kw == "draw" {
+                if let Some(name) = first {
+                    let want = format!("{dir}{name}.rb");
+                    if let Some(&(f2, _)) = texts.iter().find(|(x, _)| files[*x].rel == want) {
+                        let depth = stack.len();
+                        rails_file(files, texts, f2, stack, drawn, out);
+                        stack.truncate(depth);
+                    }
+                }
+                continue;
+            }
+        }
+        let mut blk = top.clone();
+        let mut emit: Vec<(String, String, String)> = Vec::new(); // method, path, handler
+        match kw {
+            "namespace" => {
+                blk.res = None;
+                if let Some(ns) = &first {
+                    let p = ruby_opt(rest, "path")
+                        .and_then(|v| ruby_word(&v))
+                        .unwrap_or(ns.clone());
+                    blk.path = join_path(&top.path, &p);
+                    blk.module = join_mod(&top.module, ns);
+                    blk.ctrl = None;
+                }
+            }
+            "scope" => {
+                let p = ruby_opt(rest, "path")
+                    .and_then(|v| ruby_word(&v))
+                    .or_else(|| {
+                        first
+                            .clone()
+                            .filter(|_| !rest.trim_start().starts_with("module:"))
+                    });
+                if let Some(p) = p {
+                    blk.path = join_path(&top.path, &p);
+                }
+                if let Some(m) = ruby_opt(rest, "module").and_then(|v| ruby_word(&v)) {
+                    blk.module = join_mod(&top.module, &m);
+                }
+            }
+            "concern" => blk.skip = true,
+            "resources" | "resource" => {
+                if let Some(name) = &first {
+                    let many = kw == "resources";
+                    let seg = ruby_opt(rest, "path")
+                        .and_then(|v| ruby_word(&v))
+                        .unwrap_or(name.clone());
+                    let base = join_path(&top.path, &seg);
+                    let c = ruby_opt(rest, "controller")
+                        .and_then(|v| ruby_word(&v))
+                        .unwrap_or_else(|| if many { name.clone() } else { plural(name) });
+                    let ctrl = join_mod(&top.module, &c);
+                    let only = ruby_opt(rest, "only").map(|v| ruby_list(&v));
+                    let except = ruby_opt(rest, "except")
+                        .map(|v| ruby_list(&v))
+                        .unwrap_or_default();
+                    let has = |a: &str| {
+                        only.as_ref().is_none_or(|o| o.iter().any(|x| x == a))
+                            && !except.iter().any(|x| x == a)
+                    };
+                    let one = if many {
+                        format!("{base}/{{id}}")
+                    } else {
+                        base.clone()
+                    };
+                    if has("create") {
+                        emit.push(("POST".into(), base.clone(), format!("{ctrl}#create")));
+                    }
+                    if has("update") {
+                        emit.push(("PUT".into(), one.clone(), format!("{ctrl}#update")));
+                        emit.push(("PATCH".into(), one.clone(), format!("{ctrl}#update")));
+                    }
+                    if has("destroy") {
+                        emit.push(("DELETE".into(), one, format!("{ctrl}#destroy")));
+                    }
+                    blk.path = if many {
+                        format!("{base}/{{{}_id}}", singular(name))
+                    } else {
+                        base.clone()
+                    };
+                    let item = if many {
+                        format!("{base}/{{id}}")
+                    } else {
+                        base.clone()
+                    };
+                    blk.res = Some((base, item));
+                    blk.ctrl = Some(ctrl);
+                }
+            }
+            "member" | "collection" => {
+                if let Some((base, item)) = &top.res {
+                    blk.path = if kw == "member" { item } else { base }.clone();
+                }
+            }
+            "post" | "put" | "patch" | "delete" | "match" => {
+                let methods: Vec<String> = if kw == "match" {
+                    ruby_opt(rest, "via")
+                        .map(|v| {
+                            ruby_list(&v)
+                                .iter()
+                                .map(|m| m.to_ascii_uppercase())
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                } else {
+                    vec![kw.to_ascii_uppercase()]
+                };
+                let target = rest.split(',').next().unwrap_or("").trim();
+                // `post 'path' => 'c#a'`
+                let (target, arrow) = match target.split_once("=>") {
+                    Some((a, b)) => (a.trim(), ruby_word(b.trim())),
+                    None => (target, None),
+                };
+                if let Some(name) = ruby_word(target) {
+                    let module = top.module.clone();
+                    let to = ruby_opt(rest, "to").and_then(|v| ruby_word(&v)).or(arrow);
+                    let action = ruby_opt(rest, "action")
+                        .and_then(|v| ruby_word(&v))
+                        .unwrap_or_else(|| name.rsplit('/').next().unwrap_or("").to_string());
+                    let handler = match (&to, &top.ctrl) {
+                        (Some(t), _) if t.contains('#') => join_mod(&module, t),
+                        (_, Some(c)) => format!("{c}#{action}"),
+                        _ => match ruby_opt(rest, "controller").and_then(|v| ruby_word(&v)) {
+                            Some(c) => format!("{}#{action}", join_mod(&module, &c)),
+                            None => format!("#{action}"),
+                        },
+                    };
+                    let seg: Vec<String> = name
+                        .split('/')
+                        .map(|x| match x.strip_prefix(':') {
+                            Some(v) => format!("{{{v}}}"),
+                            None => x.to_string(),
+                        })
+                        .collect();
+                    let p = join_path(&top.path, &seg.join("/"));
+                    for m in methods.into_iter().filter(|m| m != "GET") {
+                        emit.push((m, p.clone(), handler.clone()));
+                    }
+                }
+            }
+            _ => {}
+        }
+        if !top.skip {
+            for (m, p, h) in emit {
+                let c = h.split('#').next().unwrap_or("");
+                let also: Vec<String> = ctrl_file(c)
+                    .map(|rel| {
+                        let action = h.split('#').nth(1).unwrap_or("");
+                        let at = files
+                            .iter()
+                            .find(|f| f.rel == rel)
+                            .and_then(|f| {
+                                f.code.iter().position(|l| {
+                                    l.trim() == format!("def {action}")
+                                        || l.trim().starts_with(&format!("def {action}("))
+                                })
+                            })
+                            .map(|l| l + 1)
+                            .unwrap_or(1);
+                        vec![format!("{rel}:{at}")]
+                    })
+                    .unwrap_or_default();
+                out.push(Cand {
+                    method: m,
+                    path: normalize_path(&p),
+                    handler: h,
+                    handler_line: Some(0),
+                    file: fi,
+                    line: n,
+                    source: "Rails",
+                    shape: "Rails's routes",
+                    owner: None,
+                    owner_fn: None,
+                    also,
+                });
+            }
+        }
+        if opens {
+            stack.push(blk);
+        }
+    }
+}
+
 fn jvm_routes(cx: &mut Ctx) {
     let f = cx.f;
     let code = &f.code;
@@ -3871,6 +4272,7 @@ pub fn scan_writes(root: &Path) -> Writes {
     // their handlers
     let mut ctables: Vec<(String, Vec<CmdEntry>)> = Vec::new();
     let mut c_files: Vec<(String, Vec<String>)> = Vec::new();
+    let mut rails_texts: Vec<(usize, String)> = Vec::new();
     for p in paths {
         let rel = p
             .strip_prefix(root)
@@ -3943,6 +4345,10 @@ pub fn scan_writes(root: &Path) -> Writes {
             .to_ascii_lowercase();
         let flat = Flat::new(lang, &o.code);
         let consts = constants(&o.code);
+        // Milestone 432 (tentative number): Rails's routes files, read from their own text
+        if lang == Lang::Ruby && rails_routes_file(&rel) {
+            rails_texts.push((files.len(), text.clone()));
+        }
         files.push(Src {
             rel,
             lang,
@@ -3992,6 +4398,7 @@ pub fn scan_writes(root: &Path) -> Writes {
         }
     }
     cands.extend(django_routes(&files));
+    cands.extend(rails_routes(&files, &rails_texts));
 
     // prefixes: groups of a file, then mounts by name
     // a variable that is neither a group nor mounted is a parameter: the function that holds the
@@ -4169,7 +4576,7 @@ pub fn scan_writes(root: &Path) -> Writes {
             handler_name(&c.handler)
         };
         let handler_at = match c.handler_line {
-            Some(l) if c.source != "Django" => Some((f.rel.clone(), l + 1)),
+            Some(l) if !matches!(c.source, "Django" | "Rails") => Some((f.rel.clone(), l + 1)),
             Some(_) => c.also.first().and_then(|a| {
                 a.rsplit_once(':')
                     .map(|(f, l)| (f.to_string(), l.parse().unwrap_or(0)))
@@ -4246,7 +4653,9 @@ pub fn scan_writes(root: &Path) -> Writes {
             continue;
         }
         // a Django view names its write methods itself (`def post`, a REST framework base class)
-        let read = c.method == "POST" && c.source != "Django" && reads_by_name(&path, &handler);
+        let read = c.method == "POST"
+            && !matches!(c.source, "Django" | "Rails")
+            && reads_by_name(&path, &handler);
         let r = make_route(
             &c.method,
             path,
@@ -5283,6 +5692,69 @@ func createOrder(c *gin.Context) {}
             "{}",
             post.why
         );
+    }
+
+    /// Milestone 432 (tentative number): Rails's routes in the shape of Mastodon's
+    /// `config/routes.rb` and `config/routes/api.rb` (loaded with `draw`): namespaces, nested
+    /// resources with `only:`, a singular resource in a `scope module:`, member and collection
+    /// routes, `match ... via:`, and a concern that is only defined. Reads are left out, and the
+    /// handler is the controller's action, found in its file.
+    #[test]
+    fn rails_routes_by_resources() {
+        let w = scan_texts(&[
+            (
+                "config/routes.rb",
+                "Rails.application.routes.draw do\n  # post '/commented', to: 'x#y'\n  draw(:api)\n  resources :tags, only: [:show]\n  post '/inbox', to: 'activitypub/inboxes#create', as: :inbox\n  concern :x do\n    post :ignored\n  end\n  if ENV['X']\n    delete '/sessions', to: 'auth/sessions#destroy'\n  end\nend\n",
+            ),
+            (
+                "config/routes/api.rb",
+                "namespace :api, format: false do\n  namespace :v1 do\n    resources :statuses, only: [:index, :create, :show, :update, :destroy] do\n      scope module: :statuses do\n        resource :favourite, only: :create\n        post :unfavourite, to: 'favourites#destroy'\n      end\n      member do\n        post :pin\n      end\n    end\n    resources :lists, except: [:new, :edit] do\n      collection do\n        match 'bulk', via: [:get, :post], action: :bulk\n      end\n    end\n  end\nend\n",
+            ),
+            (
+                "app/controllers/api/v1/statuses_controller.rb",
+                "class Api::V1::StatusesController < Api::BaseController\n  def create\n    @status = PostStatusService.new.call(status_params)\n  end\n\n  def status_params\n    params.permit(:status, :in_reply_to_id, media_ids: [])\n  end\nend\n",
+            ),
+        ]);
+        has_route(&w, "POST /api/v1/statuses -> api/v1/statuses#create");
+        has_route(&w, "PUT /api/v1/statuses/{id} -> api/v1/statuses#update");
+        has_route(
+            &w,
+            "DELETE /api/v1/statuses/{id} -> api/v1/statuses#destroy",
+        );
+        has_route(
+            &w,
+            "POST /api/v1/statuses/{status_id}/favourite -> api/v1/statuses/favourites#create",
+        );
+        has_route(
+            &w,
+            "POST /api/v1/statuses/{status_id}/unfavourite -> api/v1/statuses/favourites#destroy",
+        );
+        has_route(&w, "POST /api/v1/statuses/{id}/pin -> api/v1/statuses#pin");
+        has_route(&w, "POST /api/v1/lists -> api/v1/lists#create");
+        has_route(&w, "POST /api/v1/lists/bulk -> api/v1/lists#bulk");
+        has_route(&w, "POST /inbox -> activitypub/inboxes#create");
+        has_route(&w, "DELETE /sessions -> auth/sessions#destroy");
+        let f = found(&w);
+        assert!(
+            !f.iter().any(|x| x.contains("tags")
+                || x.contains("ignored")
+                || x.contains("commented")
+                || x.starts_with("GET")),
+            "{f:#?}"
+        );
+        let c = w
+            .routes
+            .iter()
+            .find(|r| r.path == "/api/v1/statuses" && r.method == "POST")
+            .unwrap();
+        assert_eq!(
+            c.handler_at,
+            Some((
+                "app/controllers/api/v1/statuses_controller.rb".to_string(),
+                2
+            ))
+        );
+        assert_eq!(c.source, "Rails");
     }
 
     #[test]

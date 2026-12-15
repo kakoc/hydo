@@ -807,6 +807,21 @@ ends (for example a timed pause `P=<svc>@<at>~<off>:<dur>` longer than the remai
 workload -- hydo waits for it before restarting anything) makes a `heal` deadline miss
 deterministically.
 
+Two things end the wait before the deadline (Milestone 432, tentative number):
+
+- The check says that its failure is decided. A failed try whose output has a line that starts
+  with `HYDO-DECIDED` (for example `HYDO-DECIDED: the rows are gone, and nothing writes them
+  again`) is the check's last try. The verdict is `VIOLATION [<id>] failed for good <t>s after
+  heal, before its deadline <d>s (the check said so; ...)`. Print the line only for a loss that
+  no later try can repair. A check that cannot judge now, or that waits for a recovery, prints
+  nothing of the kind.
+- The check's violation is a known finding. `hydo explore --known-findings FILE` gives each
+  `eventually` check whose finding key is in the file 60 s after its anchor (or its deadline,
+  when that is shorter). Its first failed try after that ends the wait, and the run is reported
+  as the known finding: `not satisfied <t>s after heal, a known finding: not waited for until
+  its deadline <d>s`. The explorer says which checks it changed. `hydo run` waits the whole
+  deadline, so a replay of such a schedule may take longer and, when the check held late, pass.
+
 The host controller polls `eventually` invariants as monitors (one per invariant) for manifests
 that have them (until M136 `hydo-build` spliced `hydo-liveness.sh` into the shell init for
 them). Example: `examples/redis/hydo-live.yaml`.
@@ -4103,6 +4118,45 @@ The plan writer gives these lines from the images and from the repository's Open
   count and whose children `<col>/{x}/<sub>` have a `POST` and a `GET` gives the parent made by
   `init` (`keep parent`), its children as the items, a `PATCH` of the parent, and the count
   against the children.
+
+### Rails routes, Mastodon, Strapi, and folders the image's user writes (Milestone 432)
+
+Since Milestone 432 (tentative number), the plan writer reaches two kinds of API that the route
+scan did not read, and `--auto` fixes two traps of the read-only root by itself:
+
+- **Ruby on Rails.** `hydo rules scan --kind writes` reads `config/routes.rb` and the files that
+  it loads with `draw` (`config/routes/<name>.rb`): `resources` and `resource` with `only:` and
+  `except:`, nested resources, `member` and `collection` blocks, `namespace`, `scope` (`path:`,
+  `module:`), and `post`, `put`, `patch`, `delete` and `match ... via:`. A route's handler is
+  `<controller>#<action>`, found in `app/controllers/`. The plan's body for such a route holds the
+  parameters that the controller permits (`params.permit(:status, ...)` gives
+  `{"status":"{v}"}`; `params.require(:post).permit(:title, :body)` gives
+  `{"post":{"title":"{v}","body":"{v}"}}`).
+- **Mastodon** (`ghcr.io/mastodon/mastodon`, its web service with a port). Its API needs an
+  access token, which only the sign-in flow of an app or a Rails console makes. So
+  `workload/first_drive_0_mastodon` runs `rails runner` once in the web service's image, as the
+  image's user `mastodon`: it makes a confirmed user `hydo_drive` with the plan's token. The
+  items are replies to one thread that `init` posts, and the thread's `replies_count` is compared
+  with its replies (`/api/v1/statuses/<id>/context`).
+- **Strapi** (`@strapi/strapi` in the repository's `package.json`). Strapi makes its REST routes
+  from its content types when it starts, so the scan finds none. The plan reads the content
+  types (`src/api/<api>/content-types/<type>/schema.json`) and writes entries of the first
+  collection type through the admin's content manager, signed in as the first administrator,
+  whom `init` registers. A second resource uploads text files through the admin's upload route
+  and reads their bytes back from `/uploads`. The import's bind mount of `public/uploads`, a copy
+  in the read-only root, becomes a volume on the data disk (`vol/<service>-uploads`).
+- **A folder that the image gives to its user.** `hydo build --check` warns about a folder that
+  a build step gives to the user that the service runs as (`chown -R mastodon:mastodon
+  /opt/mastodon/tmp`), outside the service's mounts: the program writes there. The warning names
+  a mount line for each folder, and `--auto` adds a tmpfs with the image's content for each one,
+  with one line that names it.
+- **A run without faults that fails on the read-only root.** When the run's logs have errors
+  such as `Errno::EROFS`, `EROFS: read-only file system` or `[Errno 30] Read-only file system`,
+  `--auto` names each folder with the mount line to add.
+- **SQL checks wait for the database.** The final checks that `hydo sql-gen` writes
+  (`final_sql_set`, `final_sql_bank_after`, `final_sql_counter`) ask again while `hydo-sql` says
+  that it cannot read (exit 2), for up to 180 s, so a database that recovers from a kill near the
+  end is no error.
 
 ## gRPC services: generated drivers (`hydo-grpc-gen`)
 
