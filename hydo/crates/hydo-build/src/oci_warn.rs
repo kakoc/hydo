@@ -201,6 +201,40 @@ fn world_writable_paths(step: &str, env: &[(String, String)]) -> Vec<String> {
     out
 }
 
+/// The absolute paths that a build step's shell text gives to one of `users` (the user that the
+/// service runs as): `chown [-R] OWNER[:GROUP] PATH...` (Milestone 432, tentative number: the
+/// Mastodon image's `chown -R mastodon:mastodon /opt/mastodon/tmp`, where Sidekiq writes at its
+/// start). A folder that a build gives to the service's own user is a folder that it writes.
+fn owned_paths(step: &str, users: &[String], env: &[(String, String)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for cmd in step.split(['&', ';', '|', '\n']) {
+        let w: Vec<String> = cmd
+            .split_whitespace()
+            .map(|x| x.trim_matches(['"', '\'']).to_string())
+            .collect();
+        let Some(at) = w.iter().position(|x| x == "chown") else {
+            continue;
+        };
+        let mut args = w[at + 1..].iter().filter(|a| !a.starts_with('-'));
+        let Some(owner) = args.next().and_then(|o| expand(o, env)) else {
+            continue;
+        };
+        let owner = owner.split([':', '.']).next().unwrap_or("");
+        if owner.is_empty() || owner == "root" || owner == "0" || !users.iter().any(|u| u == owner)
+        {
+            continue;
+        }
+        for p in args {
+            let Some(p) = expand(p, env) else { continue };
+            let p = p.trim_end_matches('/');
+            if p.starts_with('/') && p.len() > 1 && !p.contains(['*', '?', '$']) {
+                out.push(canonical(p));
+            }
+        }
+    }
+    out
+}
+
 /// An image whose programs will write to the service's read-only root: a volume that the image
 /// declares (`VOLUME`, which Docker makes writable) and a folder that its build made writable
 /// for every user (`chmod 1777 /etc/postgresql` in Immich's database image), each outside the
@@ -236,6 +270,18 @@ pub fn read_only_root_warnings(oci: &[OciService]) -> Vec<String> {
                 add(p.clone(), format!("its image declares the volume {p}"));
             }
         }
+        // the user that the service runs as: its `user:`, else the image's `User`, by name or
+        // number (the part before a `:`)
+        let users: Vec<String> = [
+            o.user.as_str(),
+            cfg.and_then(|c| c.get("User"))
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+        ]
+        .iter()
+        .map(|u| u.split(':').next().unwrap_or("").to_string())
+        .filter(|u| !u.is_empty() && u != "root" && u != "0")
+        .collect();
         for h in o
             .img
             .config
@@ -251,21 +297,37 @@ pub fn read_only_root_warnings(oci: &[OciService]) -> Vec<String> {
                     format!("its image's build makes {p} writable for every user"),
                 );
             }
+            if !step.contains("COPY ") {
+                for p in owned_paths(step, &users, &env) {
+                    add(
+                        p.clone(),
+                        format!(
+                            "its image's build gives {p} to the user {} that it runs as",
+                            users[0]
+                        ),
+                    );
+                }
+            }
         }
         if found.is_empty() {
             continue;
         }
         let whys: Vec<String> = found.iter().map(|(_, w)| w.clone()).collect();
-        let ex = &found[0].0;
+        // Milestone 432 (tentative number): a line for each folder, which `hydo onboard --auto`
+        // adds for a folder that the build gives to the service's user
+        let ex: Vec<String> = found
+            .iter()
+            .map(|(p, _)| format!("`- {{tmpfs: true, dst: {p}, copy_up: true}}`"))
+            .collect();
         out.push(format!(
             "services: {}: {}, so its programs likely write there, but an image service's root \
              is read-only and no mount of the service covers {}: the service would fail at its \
-             first write. Give it a mount there, for example `- {{tmpfs: true, dst: {ex}, \
-             copy_up: true}}` (or a storage directory for data that must last), or \
-             `writable: true`",
+             first write. Give it a mount there, for example {} (or a storage directory for \
+             data that must last), or `writable: true`",
             o.svc,
             whys.join("; "),
             if found.len() == 1 { "it" } else { "them" },
+            ex.join(" and "),
         ));
     }
     out
@@ -399,6 +461,62 @@ mod tests {
         );
         // a variable the image does not set is left out
         assert!(world_writable_paths("chmod 777 $HOME", &env).is_empty());
+    }
+
+    /// Milestone 432 (tentative number): the Mastodon image gives /opt/mastodon/tmp to its user,
+    /// where Sidekiq writes a marker at its start (`Errno::EROFS` in the `--auto` folder of
+    /// Milestone 430). The folder given to root, or copied with an owner, does not count.
+    #[test]
+    fn a_folder_given_to_the_services_user_warns() {
+        let cfg = json!({
+            "config": {"User": "mastodon", "Env": ["RAILS_ENV=production"]},
+            "history": [
+                {"created_by": "COPY --chown=mastodon:mastodon . /opt/mastodon/ # buildkit"},
+                {"created_by": "RUN |9 UID=991 GID=991 /bin/bash -o pipefail -o errexit -c mkdir -p /opt/mastodon/public/system;   chown mastodon:mastodon /opt/mastodon/public/system;   chown -R mastodon:mastodon /opt/mastodon/tmp; # buildkit"},
+                {"created_by": "RUN /bin/sh -c chown -R root:root /usr/local/bundle"}
+            ]
+        });
+        let web = test_service(
+            "web",
+            cfg.clone(),
+            json!([{"src": "/data/vol/system", "dst": "/opt/mastodon/public/system"}]),
+            false,
+        );
+        let w = read_only_root_warnings(&[web]);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("services: web: its image's build gives /opt/mastodon/tmp to the user mastodon that it runs as, so its programs likely write there"),
+            "{}",
+            w[0]
+        );
+        assert!(
+            w[0].contains("for example `- {tmpfs: true, dst: /opt/mastodon/tmp, copy_up: true}` (or a storage"),
+            "{}",
+            w[0]
+        );
+        assert!(
+            !w[0].contains("/usr/local/bundle") && !w[0].contains("dst: /opt/mastodon,"),
+            "{}",
+            w[0]
+        );
+        // the folder under a mount, and an image that runs as root
+        let fixed = test_service(
+            "web",
+            cfg,
+            json!([
+                {"src": "/data/vol/system", "dst": "/opt/mastodon/public/system"},
+                {"tmpfs": true, "dst": "/opt/mastodon/tmp", "copy_up": true}
+            ]),
+            false,
+        );
+        assert!(read_only_root_warnings(&[fixed]).is_empty());
+        let root = test_service(
+            "web",
+            json!({"config": {}, "history": [{"created_by": "RUN chown -R 0:0 /srv && chown app /opt/x"}]}),
+            json!([]),
+            false,
+        );
+        assert!(read_only_root_warnings(&[root]).is_empty());
     }
 
     #[test]
