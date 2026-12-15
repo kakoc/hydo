@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# the same as parallel_driver_insert: new rows are a third of the writes
+exec /bin/ncc op insert

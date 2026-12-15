@@ -1,0 +1,8 @@
+# A new candidate in Plane 1.5.1 (RESULTS.md, finding 2). RabbitMQ's service loses its power before
+# round 2 for 3 rounds. A create commits the work item and then fails to publish its activity task
+# (apps/api/plane/api/views/issue.py:574-587), so it answers 500; the client's second try finds
+# the work item (409). eventually_activity: "d6 (...): 0 created activities" and "d9 (...): 0
+# created activities". The build parameter twin=after keeps finding 1 out of the run.
+# params: twin=after
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run L=plane_mq@2+3

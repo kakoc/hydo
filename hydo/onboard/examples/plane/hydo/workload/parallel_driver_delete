@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a delete of a work item: DELETE .../issues/<id>/
+exec /bin/pnc op delete

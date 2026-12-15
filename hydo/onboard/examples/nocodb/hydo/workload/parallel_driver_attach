@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# an attachment: POST /api/v2/storage/upload, then PATCH the row's files
+exec /bin/ncc op attach

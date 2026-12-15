@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=900
+# the user, workspace and API key (Django's shell in the api service), then the project through the API
+exec /bin/pnc init

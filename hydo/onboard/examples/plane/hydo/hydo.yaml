@@ -1,0 +1,287 @@
+# Plane 1.5.1 (the newest release, 2026-11-25), the project tracker, with PostgreSQL 15.7, Valkey
+# 7.2.11 and RabbitMQ 3.13.6 as its self-hosting Compose file
+# (deployments/cli/community/docker-compose.yml) runs them. RESULTS.md has the promises under test
+# and what was found.
+#
+#   sh ../build.sh            # bin/pnc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Written by hand from the Compose file, with these changes:
+# - the services plane-db, plane-redis, plane-mq and beat-worker are plane_db, plane_redis,
+#   plane_mq and beat_worker (a service name is a shell identifier); /etc/hosts keeps the
+#   Compose names.
+# - the services that the API path does not need are left out: web, space, admin, live (the web
+#   app's servers), proxy (the client calls the API on its port) and plane-minio (no command
+#   uploads a file; the API's create_bucket only logs that it cannot reach it).
+# - the one-shot migrator runs its command (manage.py migrate) at the start of the api service,
+#   before the image's own entrypoint script, which waits for the migrations.
+# - API_KEY_RATE_LIMIT is 100000/minute instead of 60/minute: the workload sends about 3 requests a
+#   second with one API key, and a 429 would only refuse them.
+# - RabbitMQ's Erlang looks names up in /etc/hosts only (ERL_INETRC). The guest has no DNS server,
+#   where Docker has its embedded one: a name that is not in /etc/hosts then waits 5 s for the
+#   resolver's timeout, and every AMQP handshake took 5 s, more than Celery's 4 s.
+# - the api service opens one AMQP connection with a timeout of 60 s before the image's entrypoint
+#   script (/etc/plane-amqp-wait.py), so that the script's configure_instance, which sends a
+#   task, finds RabbitMQ answering.
+# - the test client pnc is in the image (../build.sh).
+format: 1
+name: plane
+description: "Plane 1.5.1 with PostgreSQL 15.7, Valkey 7.2.11 and RabbitMQ 3.13.6: every work item, state change, comment and delete that Plane's API acknowledged ends as acknowledged, a request sent again with the same external id makes no second work item or comment, the work items' numbers stay unique, each created work item gets its one activity, and Plane takes a new work item after the heal, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.10"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+  gunicorn: 1     # GUNICORN_WORKERS, the Compose file's default
+  twin: both      # parallel_driver_twin sends its two creates at once (both) or one after the other (after)
+
+env:
+  PNC_TWIN: "{{twin}}"
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1797242400   # 2026-12-14 10:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+
+data:
+  size_mib: 128   # the data disk: the client's ids (the services' own file systems come on top)
+  dirs: [vol/db, vol/redis, vol/mq, pnc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/pnc-{{arch}}", dst: /bin/pnc, mode: "0755"}
+
+root:
+  share_images: true   # api, worker and beat-worker run one image
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 plane-db
+      10.89.0.12 plane-redis
+      10.89.0.13 plane-mq
+      10.89.0.14 api
+      10.89.0.15 worker
+      10.89.0.16 beat-worker
+    # the test's user, workspace and API key (the web app's sign-up and its settings page make
+    # them in production); pnc init runs it in the api service and makes the project through the API
+    /etc/plane-init.py: |
+      from plane.db.models import User, Workspace, WorkspaceMember, APIToken
+      u = User.objects.filter(email="hydo@example.com").first()
+      if u is None:
+          u = User(email="hydo@example.com", username="hydo", first_name="hydo", is_active=True,
+                   is_email_verified=True, is_password_autoset=False)
+          u.set_password("hydo-pass-1")
+          u.save()
+      ws = Workspace.objects.filter(slug="hydo").first()
+      if ws is None:
+          ws = Workspace.objects.create(name="hydo", slug="hydo", owner=u)
+      WorkspaceMember.objects.get_or_create(workspace=ws, member=u, defaults={"role": 20})
+      t = APIToken.objects.filter(user=u, workspace=ws).first()
+      if t is None:
+          t = APIToken.objects.create(user=u, workspace=ws, label="hydo",
+                                      token="plane_api_hydo0123456789abcdef0123456789abcdef")
+      print("HYDO-TOKEN", t.token)
+    /etc/plane-mq-inetrc: |
+      {lookup, [file]}.
+      {hosts_file, "/etc/hosts"}.
+    # one AMQP connection with a long timeout, retried for 300 s (see the top of this file)
+    /etc/plane-amqp-wait.py: |
+      import os, time, amqp
+      from urllib.parse import urlparse
+      u = urlparse(os.environ["AMQP_URL"])
+      end = time.time() + 300
+      while True:
+          try:
+              c = amqp.Connection(host="%s:%d" % (u.hostname, u.port or 5672), userid=u.username,
+                                  password=u.password, virtual_host=u.path.lstrip("/") or "/",
+                                  connect_timeout=60)
+              c.connect()
+              c.close()
+              break
+          except Exception as e:
+              if time.time() > end:
+                  raise
+              print("plane-amqp-wait:", repr(e), flush=True)
+              time.sleep(2)
+
+services:
+  # image postgres:15.7-alpine = docker.io/library/postgres@sha256:468d34fefd6338031787c7b8e94078975b3aaf4d66c7ead25c39cd3ba46a15c6
+  #   linux/amd64: sha256:cd323413f3ec037de622fdc2724215170f32045f6ac5a940d80e988862df45ea
+  - name: plane_db
+    image: {x86_64: images/postgres-15.7-alpine-amd64.docker.tar}
+    image_ref: "postgres:15.7-alpine"
+    cmd: [postgres, -c, max_connections=1000]
+    env:
+      POSTGRES_USER: "plane"
+      POSTGRES_PASSWORD: "plane"
+      POSTGRES_DB: "plane"
+      PGDATA: "/var/lib/postgresql/data"
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci plane_db /bin/sh -c 'pg_isready -h localhost -U plane -d plane'"
+    ready_timeout: 120
+    storage: {dir: vol/db, size_mib: 384}   # /var/lib/postgresql: the volume pgdata is its data/
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/db, dst: /var/lib/postgresql, copy_up: true}
+  # image valkey/valkey:7.2.11-alpine = docker.io/valkey/valkey@sha256:10328d00120dc14fbc87b2ed61b7677ddbb0d011e705361b4788329a0ec69a93
+  #   linux/amd64: sha256:4c8d459cc26a2a7f55109fcafea181df38eb63c3ea193c0db21263dd4d6240d9
+  - name: plane_redis
+    image: {x86_64: images/valkey-7.2.11-alpine-amd64.docker.tar}
+    image_ref: "valkey/valkey:7.2.11-alpine"
+    cmd: [valkey-server]
+    port: 6379
+    addr: 10.89.0.12
+    setup: "chown 999:1000 /data/vol/redis"   # the image's user valkey: its entrypoint leaves a /data with lost+found to root
+    ready: "timeout 5 hydo-oci plane_redis /bin/sh -c 'valkey-cli ping | grep -q PONG'"
+    ready_timeout: 120
+    storage: {dir: vol/redis, size_mib: 64}   # /data: the volume redisdata
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {src: /data/vol/redis, dst: /data}
+  # image rabbitmq:3.13.6-management-alpine = docker.io/library/rabbitmq@sha256:611107e29cce05c2acd968325d5dcbde7e2fee404970f1ead75fdb22be2821b3
+  #   linux/amd64: sha256:567378bee7c4b7401bc5165e3ff406c4481ae3cbd9daed4ad3c2821bd97ae3f4
+  - name: plane_mq
+    image: {x86_64: images/rabbitmq-3.13.6-management-alpine-amd64.docker.tar}
+    image_ref: "rabbitmq:3.13.6-management-alpine"
+    env:
+      RABBITMQ_DEFAULT_USER: "plane"
+      RABBITMQ_DEFAULT_PASS: "plane"
+      RABBITMQ_DEFAULT_VHOST: "plane"
+      RABBITMQ_NODENAME: "rabbit@plane-mq"   # the node's name, which Docker takes from the container's host name
+      ERL_INETRC: "/etc/plane-mq-inetrc"     # names from /etc/hosts only (see the top of this file)
+    port: 5672
+    addr: 10.89.0.13
+    setup: "chown 100:101 /data/vol/mq"   # the image's user rabbitmq
+    # as the user rabbitmq: run as root, the first probe makes the Erlang cookie before the server does, and the server cannot read it
+    ready: "timeout 20 hydo-oci plane_mq su-exec rabbitmq rabbitmq-diagnostics -q check_port_connectivity"
+    ready_timeout: 180
+    storage: {dir: vol/mq, size_mib: 128}   # /var/lib/rabbitmq: the volume rabbitmq_data
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /etc/rabbitmq, copy_up: true}   # the entrypoint writes its configuration there
+      - {src: /etc/plane-mq-inetrc, dst: /etc/plane-mq-inetrc}
+      - {src: /data/vol/mq, dst: /var/lib/rabbitmq}
+  # image makeplane/plane-backend:v1.5.1 = docker.io/makeplane/plane-backend@sha256:d7b76302e6e3f9b79cde7fc55deb2731cab7f9d1bb699df85ac5710ab2c75ae0
+  #   linux/amd64: sha256:ebea4a8517f64d5a4531ba205d5565bd25838eb1996fa7d88195f7c6b981258b
+  # api: the migrator's manage.py migrate, one AMQP connection, then the image's bin/docker-entrypoint-api.sh
+  - name: api
+    image: {x86_64: images/plane-backend-1.5.1-amd64.docker.tar}
+    image_ref: "makeplane/plane-backend:v1.5.1"
+    workdir: /code
+    writable: true   # the entrypoint's collectstatic and the logs write into /code
+    env: &app-env    # the Compose file's x-app-env, x-db-env, x-redis-env, x-aws-s3-env and x-proxy-env
+      WEB_URL: "http://localhost"
+      DEBUG: "0"
+      CORS_ALLOWED_ORIGINS: "http://localhost"
+      GUNICORN_WORKERS: "{{gunicorn}}"
+      USE_MINIO: "1"
+      DATABASE_URL: "postgresql://plane:plane@plane-db:5432/plane"
+      SECRET_KEY: "hydo-7d0b8e5c3a9f4e21b6c8d4a2f0e9b7c5a3d1f8e6"
+      AMQP_URL: "amqp://plane:plane@plane-mq:5672/plane"
+      API_KEY_RATE_LIMIT: "100000/minute"
+      AUTHENTICATION_RATE_LIMIT: "10/minute"
+      MINIO_ENDPOINT_SSL: "0"
+      LIVE_SERVER_SECRET_KEY: "hydo-live-4c2e8a6b0d9f"
+      PGHOST: "plane-db"
+      PGDATABASE: "plane"
+      POSTGRES_USER: "plane"
+      POSTGRES_PASSWORD: "plane"
+      POSTGRES_DB: "plane"
+      POSTGRES_PORT: "5432"
+      REDIS_HOST: "plane-redis"
+      REDIS_PORT: "6379"
+      REDIS_URL: "redis://plane-redis:6379/"
+      REDIS_SSL_CERT_REQS: "required"
+      AWS_ACCESS_KEY_ID: "access-key"
+      AWS_SECRET_ACCESS_KEY: "secret-key"
+      AWS_S3_ENDPOINT_URL: "http://plane-minio:9000"
+      AWS_S3_BUCKET_NAME: "uploads"
+      MINIO_ROOT_USER: "access-key"
+      MINIO_ROOT_PASSWORD: "secret-key"
+      APP_DOMAIN: "localhost"
+      FILE_SIZE_LIMIT: "5242880"
+    entrypoint: [/bin/bash, -c, "python manage.py wait_for_db && python manage.py migrate && python /etc/plane-amqp-wait.py && exec ./bin/docker-entrypoint-api.sh"]
+    port: 8000
+    addr: 10.89.0.14
+    depends_on: [plane_db, plane_redis, plane_mq]
+    ready: "timeout 5 /bin/pnc ready"
+    ready_timeout: 900
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /etc/plane-init.py, dst: /etc/plane-init.py}
+      - {src: /etc/plane-amqp-wait.py, dst: /etc/plane-amqp-wait.py}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+  # worker: bin/docker-entrypoint-worker.sh, with the Celery worker as the main process
+  - name: worker
+    image: {x86_64: images/plane-backend-1.5.1-amd64.docker.tar}
+    image_ref: "makeplane/plane-backend:v1.5.1"
+    workdir: /code
+    writable: true
+    env: *app-env
+    entrypoint: [/bin/bash, -c, "python manage.py wait_for_db && python manage.py wait_for_migrations && exec celery -A plane worker -l info"]
+    addr: 10.89.0.15
+    depends_on: [api]
+    ready: "timeout 40 hydo-oci worker /bin/sh -c 'cd /code && celery -A plane inspect ping --timeout 10 >/dev/null'"
+    ready_timeout: 300
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}   # Docker's /dev/shm: Celery's pool takes its locks there
+  # beat-worker: bin/docker-entrypoint-beat.sh, with Celery beat as the main process
+  - name: beat_worker
+    image: {x86_64: images/plane-backend-1.5.1-amd64.docker.tar}
+    image_ref: "makeplane/plane-backend:v1.5.1"
+    workdir: /code
+    writable: true
+    env: *app-env
+    entrypoint: [/bin/bash, -c, "python manage.py wait_for_db && python manage.py wait_for_migrations && exec celery -A plane beat -l info"]
+    addr: 10.89.0.16
+    depends_on: [api]
+    ready: "true"   # Celery beat answers nothing: it only sends the periodic tasks
+    ready_timeout: 60
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+
+# 40 rounds of 1 s with up to 3 commands each: about 80 writes, a third of them new work items.
+workload:
+  steps: 40
+  timeout: 1200
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 90
+  drain_timeout: 150
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Plane acknowledged is there at the end, unless a later write of the same work item replaced
+  # it, and no write that Plane refused took effect. `pnc readback` lists every work item of the
+  # project, finds each by its external id, reads its state and its comments, and marks a work
+  # item or a comment that two records hold, and a number that two work items share.
+  - id: writes
+    type: messages
+    history: w
+    msg: every write that Plane acknowledged ends as Plane acknowledged it
+    final: /bin/pnc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Plane refused the request
+        effect: recorded
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

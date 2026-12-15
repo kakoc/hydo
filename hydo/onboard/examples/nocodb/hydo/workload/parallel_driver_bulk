@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# 2 to 8 new rows in one request: POST /api/v2/tables/<t>/records with a list
+exec /bin/ncc op bulk

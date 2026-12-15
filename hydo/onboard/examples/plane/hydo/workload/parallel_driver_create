@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a new work item: POST .../issues/ with an external id, sent again with the same external id while the answer is not certain
+exec /bin/pnc op create

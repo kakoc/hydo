@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a comment with an external id: POST .../issues/<id>/comments/, sent again while the answer is not certain
+exec /bin/pnc op comment

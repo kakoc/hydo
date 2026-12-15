@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the same as parallel_driver_create: new work items are a third of the writes
+exec /bin/pnc op create

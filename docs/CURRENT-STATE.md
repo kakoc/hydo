@@ -881,6 +881,14 @@ gunicorn and the worker process signal their parent when they are ready, so a sh
 their parent. The Plausible example (`hydo/onboard/examples/plausible`) runs the Community
 Edition's `compose.yml` with ClickHouse. Open item 228 has what is left.
 
+**A guest without a DNS server (M425, tentative number).** The Plane example
+(`hydo/onboard/examples/plane`) runs RabbitMQ, whose Erlang looks a name up during every AMQP
+handshake. The guest has no DNS server, so a name that `/etc/hosts` lacks waits 5 s for musl's
+resolver, and Celery's broker timeout of 4 s failed. The example makes Erlang look names up in
+`/etc/hosts` only (`ERL_INETRC`), runs RabbitMQ's readiness probe as its user, and renames the
+Compose services with a hyphen. The NocoDB example (`hydo/onboard/examples/nocodb`) runs the
+server and the worker of one image with a shared data directory. Open item 227 has what is left.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

@@ -1,0 +1,9 @@
+# A new candidate in Plane 1.5.1 (RESULTS.md, finding 3). The API is killed before round 37 and
+# started again before round 39; its start script runs collectstatic, which rewrites
+# staticfiles.json in the writable root without a sync. The whole guest loses its power before
+# round 40 with a volatile disk cache. In the recovery boot the API stops in collectstatic with
+# "ValueError: Couldn't load manifest 'staticfiles.json' (version 1.1)", every time:
+# "VIOLATION service cannot recover (committed data unrecoverable) (api)".
+# params: twin=after
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run K=api@37+2 C=40

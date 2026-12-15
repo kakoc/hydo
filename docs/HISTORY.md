@@ -31759,3 +31759,72 @@ with `git init`. The CLI golden moved for `hydo guide manifest` and `hydo guide 
 `db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK), as recorded.
 
 **What is left.** Open item 231, and the update of open item 229.
+
+## Milestone 425 (tentative number): Plane and NocoDB, a second work item from a create sent again, and an attachment that is empty after a power cut
+
+Status: done on 2026-12-14, on hvx on the bare-metal machine, with hydo built from this branch
+(0.10.0 and the milestones after it). Four candidates, not posted; nothing recorded moved.
+
+Bug campaign G onboarded two self-hosted applications that hydo had not onboarded: Plane 1.5.1
+became the example `hydo/onboard/examples/plane` and NocoDB 2026.11.0 the example
+`hydo/onboard/examples/nocodb` (each with RESULTS.md). Both repositories are active and not
+archived.
+
+**Plane.** The API (Django under gunicorn), the Celery worker and Celery beat of the backend
+image, with PostgreSQL 15.7, Valkey 7.2.11 and RabbitMQ 3.13.6 from the self-hosting Compose
+file, in one guest of 3,072 MiB, without the web app's servers, the proxy and MinIO. The client
+`pnc` (Go) creates work items with an `external_id` and sends an uncertain create again with the
+same one, changes their states, adds comments with an `external_id`, deletes work items, and
+sends one create twice at once (`parallel_driver_twin`). A messages check with `acked_outcome`
+reads every work item and comment back; `final_unique` fails when two work items, or two
+comments of one, hold one external id; `eventually_activity` wants one "created" activity per
+new work item.
+
+- Finding 1, new: two creates with one `external_id` that Plane answers at the same time both
+  answer 201, so the API's documented duplicate check (409) does not hold. The create looks for
+  the pair and then inserts, and no unique constraint guards it
+  (`apps/api/plane/api/views/issue.py:549-574`, `apps/api/plane/db/models/issue.py:162-178`).
+  Without faults and with one API worker, `disk=none | run` fails `final_unique` with
+  `fp=95b477e9baa57a09` twice on the final client: all 17 pairs of the twin command were answered 201 and 201.
+  One after the other (`--set twin=after`) they were answered 201 and 409, and the run passed. With two API workers, a pause of PostgreSQL of 15 s makes every queued retry a
+  work item (`fp=04a176793bafc9b0` three times; 20 work items on 7 external ids in the
+  database). With one worker the same pause leaves 9 external ids with 2 or 3 work items and a
+  comment's external id with 3 comments (`fp=b2a47d833a132af2` twice).
+- Finding 2, new: during a RabbitMQ outage a create commits its work item, fails to publish the
+  activity task, and answers 500 (`issue.py:574-587`); the work item stays without its
+  activity. `disk=none | run L=plane_mq@2+3` fails `eventually_activity` for two work items
+  (`fp=8d224a3b3575eaa0` twice).
+- The exploration of seeds 1 to 6 (`--set twin=after`, one worker) failed 4: seeds 1 and 2 with
+  finding 2, seed 3 with finding 1 after a pause of the API, and seed 6 with finding 3. A power
+  cut lost no acknowledged write.
+- Finding 3, new: the API does not start again after a power cut that follows its restart (100 s
+  later in the runs). Its start script's `collectstatic` rewrites `staticfiles.json` in the writable root
+  without a sync, and an empty manifest makes every later `collectstatic` raise `ValueError:
+  Couldn't load manifest`. `disk=cut | run K=api@37+2 C=40` gave `fp=9a1383907b23de8b` twice; power cuts without an API restart in the run recovered.
+
+**NocoDB.** The server and the worker of the NocoDB image, with PostgreSQL 17.10 and Redis 7 from
+the quickstart Compose file, in one guest of 3,072 MiB. The client `ncc` (Go) inserts rows one
+at a time and in bulk, updates and deletes them, and uploads attachments into the rows. A
+messages check with `acked_outcome` reads every row back, marks a bulk insert that took effect in
+part, and downloads every attachment.
+
+- Finding 1, new: an attachment that the API accepted downloads as an empty file, or not at all,
+  after a power cut within about 30 s, because the local storage writes it without an fsync
+  (`packages/nocodb/src/plugins/storage/Local.ts:22-33`) and the row that holds it commits.
+  `disk=cut | run C=20` gave `fp=c00164ff9ebabf00` three times. Of the attachments that
+  the read-backs judged, the 18 acknowledged up to 24.6 s before a cut were empty or missing,
+  and the 7 acknowledged 47.6 s or more before it held.
+- Held: every row insert, bulk insert (whole or not at all), update and delete, under kills,
+  pauses, network faults, power cuts and clock steps of 30 days. The exploration of seeds 1 to
+  20 failed 4 schedules, each with finding 1. The second round, seeds 21 to 32 without power
+  cuts, failed one: NocoDB did not start after a kill, `Error: Redis is already
+  connecting/connected` from Bull's queue setup. With Compose's `restart: unless-stopped` the
+  same kill passed (`fp=770b235ca95a1bc7`): Docker's restart policy hides the race, so it is no
+  finding.
+
+**What hydo lacked** is in each RESULTS.md: no DNS server in the guest (a name that
+`/etc/hosts` lacks waits 5 s for musl's resolver, and every AMQP handshake of RabbitMQ took 5 s),
+a readiness probe that runs as root and made RabbitMQ's Erlang cookie before the server, service
+names with a hyphen, no mount on `/tmp`, and no kept output of the setup and the final commands.
+
+**What is left.** Open item 227.

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=900
+# the first user (sign-up), an API token, the base and the table items
+exec /bin/ncc init

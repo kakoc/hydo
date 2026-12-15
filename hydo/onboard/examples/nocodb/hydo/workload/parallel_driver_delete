@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# a delete of a row: DELETE /api/v2/tables/<t>/records
+exec /bin/ncc op delete

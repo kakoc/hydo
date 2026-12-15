@@ -1,0 +1,10 @@
+# A new candidate in Plane 1.5.1 (RESULTS.md, finding 1), with the Compose file's one API worker.
+# PostgreSQL stops for 15 s before round 11. A create (and a comment) that timed out is sent again
+# with the same external_id while the first one still waits; when PostgreSQL goes on, every try
+# checks that no record has the pair (apps/api/plane/api/views/issue.py:549-574), and every try
+# inserts one. final_unique: "external id d31: 3 work items (numbers 37 23 16)" and
+# "comment external id c28: 3 comments on d12". The build parameter twin=after keeps the twin
+# command's creates one after the other, so that only the retries make the duplicates.
+# params: twin=after
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run P=plane_db@11+15

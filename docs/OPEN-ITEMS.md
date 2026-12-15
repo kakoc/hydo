@@ -2636,6 +2636,29 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - An upgrade's stop (`U=`) still sends SIGTERM to the service's whole tree.
     - `ready:` for a service without a port (Paperless's worker asks Celery's `inspect ping`,
       and its scheduler's is `true`) has no helper.
+227. What the examples `plane` and `nocodb` left (M425, tentative number):
+    - The guest has no DNS server. A lookup of a name that `/etc/hosts` lacks waits for the
+      resolver's timeout (5 s with musl), where Docker's embedded DNS server answers at once.
+      Plane's RabbitMQ took 5 s for every AMQP handshake until its Erlang looked names up in
+      `/etc/hosts` only, and the diagnosis named only the client's `timed out`. Another image may
+      need the same, and nothing says so.
+    - `hydo-oci` runs a readiness probe as root. RabbitMQ's first probe made the Erlang cookie
+      as root before the server did, and the server stopped with `eacces`. The probe of the
+      example runs through `su-exec`.
+    - The `acked_outcome` claim judges only acknowledged writes. A create whose answer was not
+      certain may have made its record or not, but never two; Plane needed its own final check
+      (`final_unique`) to judge it. A claim "at most one effect per key" would cover it.
+    - The output of the setup and of the final command is still not kept (item 225).
+    - `hydo repro --regressions` leaves out a regression whose build parameters differ from the
+      image's. Plane's folder needs two builds for its four regressions.
+    - Plane's finding 3: a rewritten file of a writable root stayed unwritten for at least 100 s
+      of guest time under `disk=cut`, longer than Linux's 30 s writeback age. Why is not known.
+    - Both folders set no restart policy, while Plane's Compose file restarts every service
+      (`condition: any`) and NocoDB's has `restart: unless-stopped`. NocoDB's exploration seed 25
+      failed only for that: a start race that the policy retries. The folders keep their recorded
+      values; adding the policies moves them.
+    - Not run: KVM, the Mac engine, Plane with its web app, live server and MinIO (file
+      uploads), and NocoDB with S3 storage or another data source than its PostgreSQL.
 228. What the examples `plausible` and `authentik` left (M426, tentative number):
     - authentik's entrypoint `ak` is a Rust program with AWS-LC in FIPS mode. It stops in the
       guest when its CPU jitter entropy test fails, as Go programs in FIPS mode do. `hydo guide

@@ -1,0 +1,9 @@
+# A new candidate in NocoDB 2026.11.0 (RESULTS.md, finding 1). The whole guest loses its power
+# before round 20 with a volatile disk cache. The local storage writes each uploaded file without
+# an fsync (packages/nocodb/src/plugins/storage/Local.ts:22-33), and the row that holds the
+# attachment commits in PostgreSQL, so after the recovery boot the attachments of the last
+# seconds download as an empty file.
+# writes.acked-outcome: "a.f17.1.1cc7fd33b9fc was acknowledged and ended succeeded, but its
+# effect is not there" (the row is empty).
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=20

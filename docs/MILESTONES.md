@@ -1619,3 +1619,10 @@ build machine, before 2026-10-13.
   reached the example's executions left running in 10 minutes. Mattermost reached the channel
   count that loses posts in 7 minutes, and Kafka's 7 power-cut losses were known. Directus
   reached nothing. `hydo-drive` is re-pinned (open items 105, 229 and 231)
+- M425 (tentative number): campaign G with the Plane and NocoDB examples. Four candidates,
+  not posted. On Plane two creates with one `external_id` that arrive together both make a work
+  item, without faults, so the API's duplicate check does not hold for a create sent again. A
+  create during a RabbitMQ outage answers 500 but is saved, without its activity, and the API
+  does not start again after a power cut that follows its restart. On
+  NocoDB an attachment of the last 30 s before a power cut downloads as an empty file. Rows,
+  bulk inserts, states, comments, and activities held. Nothing recorded moved
