@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=150
+# a reply in the thread of a live message of the channel (tmid)
+exec /bin/rcc op reply

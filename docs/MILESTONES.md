@@ -1647,3 +1647,10 @@ build machine, before 2026-10-13.
   --check` warns about a folder that the image gives to the service's user, and `--auto` mounts a
   tmpfs there. A tree with too many files for `mke2fs`'s inodes gets an inode count, and the SQL
   checks wait for the database. Nothing recorded moved
+- M433 (tentative number): the `Rocket.Chat` and Zulip examples of bug campaign J. A send to `Rocket.Chat`
+  9.0.1 that fails after its insert is answered 400, but it stays in the room, uncounted. Its
+  resend with the same `_id` is refused. A read of a direct room during a send leaves an unread
+  count of 1 (held back). In Zulip Server 13.5 a backward clock step locks active users
+  out with 429 for the step's length. A 30 s database stall drops a bot's outgoing webhook. Both
+  are held back. Four candidates, none posted. `hydo onboard --auto` reached neither chat
+  server's API (open item 235)

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# an edit of a live message of the channel by its author: POST /api/v1/chat.update
+exec /bin/rcc op edit

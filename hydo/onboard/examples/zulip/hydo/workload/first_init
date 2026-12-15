@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=1260
+# the organization, five users with fixed API keys, the channel hydo and the outgoing webhook bot hookbot
+exec /bin/zc init

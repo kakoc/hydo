@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# the five users send to one topic at the same moment
+exec /bin/zc op burst

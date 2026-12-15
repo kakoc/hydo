@@ -1,0 +1,285 @@
+# Zulip Server 13.5 (the newest release, 2026-12-11), the team chat server, as docker-zulip's
+# compose.yaml deploys it: the zulip service (nginx, Django under uWSGI, Tornado and the queue
+# workers under supervisord), PostgreSQL 14, RabbitMQ 4.2, Redis and memcached. RESULTS.md has the
+# promises under test and what was found.
+#
+#   sh ../build.sh            # bin/zc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Written by hand from compose.yaml and compose.override.yaml.example, with these changes:
+# - The Compose secrets are files in /etc/zulip-secrets, mounted where Docker puts them
+#   (/run/secrets/zulip__*).
+# - The settings that compose.override.yaml.example names as required: EXTERNAL_HOST zulip.test
+#   and ZULIP_ADMINISTRATOR. The test client sends the headers of the TLS proxy that production
+#   puts in front of the zulip service, whose addresses LOADBALANCER_IPS trusts.
+# - Smokescreen, Zulip's proxy for outgoing requests, lets the outgoing webhook reach the service
+#   hookd (CONFIG_http_proxy__allow_ranges): hookd is the test client's receiver of hookbot's
+#   calls.
+# - RabbitMQ's Erlang looks names up in /etc/hosts only (ERL_INETRC): the guest has no DNS
+#   server, where Docker has its embedded one.
+# - No mail server: Zulip sends no mail in this workload.
+format: 1
+name: zulip
+description: "Zulip Server 13.5 with PostgreSQL 14, RabbitMQ 4.2, Redis and memcached: every message that the API acknowledged stays with its last acknowledged edit, an acknowledged delete stays, every message reaches each recipient once, the acknowledged topic moves hold, the search index has every message, and every acknowledged mention of an outgoing webhook bot reaches its webhook, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 7168
+  clock_start: 1797328800   # 2026-12-15 10:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 64    # the client's files and the webhook's receipts
+  dirs: [vol/db, vol/mq, vol/redis, vol/zulip, zc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/zc-{{arch}}", dst: /bin/zc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 database
+      10.89.0.12 memcached
+      10.89.0.13 rabbitmq
+      10.89.0.14 redis
+      10.89.0.15 zulip zulip.test
+      10.89.0.16 hookd
+    # the Compose file's secrets (no trailing newline: the entrypoint refuses one)
+    /etc/zulip-secrets/zulip__postgres_password: "hydo-postgres-pass"
+    /etc/zulip-secrets/zulip__memcached_password: "hydo-memcached-pass"
+    /etc/zulip-secrets/zulip__rabbitmq_password: "hydo-rabbitmq-pass"
+    /etc/zulip-secrets/zulip__redis_password: "hydo-redis-pass"
+    /etc/zulip-secrets/zulip__secret_key: "hydo-secret-key-0123456789abcdef0123456789abcdef"
+    /etc/zulip-secrets/zulip__email_password: "hydo-email-pass"
+    /etc/memcached-start.sh: |   # the Compose file's command of memcached
+      echo 'mech_list: plain' > "$SASL_CONF_PATH"
+      echo "zulip@$HOSTNAME:$(cat $MEMCACHED_PASSWORD_FILE)" > "$MEMCACHED_SASL_PWDB"
+      echo "zulip@localhost:$(cat $MEMCACHED_PASSWORD_FILE)" >> "$MEMCACHED_SASL_PWDB"
+      exec memcached -S
+    /etc/rabbitmq-start.sh: |   # the Compose file's command of rabbitmq
+      export RABBITMQ_DEFAULT_PASS="$(cat $RABBITMQ_PASSWORD_FILE)"
+      echo 'default_user = $(RABBITMQ_DEFAULT_USER)' >> /etc/rabbitmq/rabbitmq.conf
+      echo 'default_pass = $(RABBITMQ_DEFAULT_PASS)' >> /etc/rabbitmq/rabbitmq.conf
+      exec docker-entrypoint.sh rabbitmq-server
+    /etc/rabbitmq-inetrc: |
+      {lookup, [file]}.
+      {hosts_file, "/etc/hosts"}.
+    # the organization, five users with fixed API keys, the channel hydo, and the outgoing
+    # webhook bot hookbot, once (zc init runs it in the zulip service)
+    /etc/hydo-seed.sh: |
+      cd /home/zulip/deployments/current && su zulip -c "PYTHONFAULTHANDLER=1 timeout -s ABRT 540 ./manage.py shell" < /etc/hydo-seed.py
+    /etc/hydo-seed.py: |
+      from zerver.models import Realm, UserProfile
+      from zerver.actions.create_realm import do_create_realm
+      from zerver.actions.create_user import do_create_user
+      from zerver.lib.streams import create_stream_if_needed
+      from zerver.actions.streams import bulk_add_subscriptions
+      from zerver.lib.users import add_service
+      realm = Realm.objects.filter(string_id="").first()
+      if realm is None:
+          realm = do_create_realm(string_id="", name="hydo")
+      users = []
+      for i in range(1, 6):
+          email = f"u{i}@zulip.test"
+          u = UserProfile.objects.filter(realm=realm, delivery_email=email).first()
+          if u is None:
+              u = do_create_user(email, "hydo-user-pass-1", realm, f"User {i}",
+                                 role=UserProfile.ROLE_REALM_ADMINISTRATOR if i == 1 else None, acting_user=None)
+          key = f"hydoapikeyu{i}" + "0" * 20
+          if u.api_key != key:
+              u.api_key = key
+              u.save(update_fields=["api_key"])
+          users.append(u)
+      stream, _ = create_stream_if_needed(realm, "hydo", acting_user=None)
+      bulk_add_subscriptions(realm, [stream], users, acting_user=None)
+      bot = UserProfile.objects.filter(realm=realm, delivery_email="hookbot-bot@zulip.test").first()
+      if bot is None:
+          bot = do_create_user("hookbot-bot@zulip.test", None, realm, "hookbot",
+                               bot_type=UserProfile.OUTGOING_WEBHOOK_BOT, bot_owner=users[0], acting_user=None)
+          add_service("hookbot", bot, "http://10.89.0.16:8080/hook", 1, "hydo-hook-token")
+      for i, u in enumerate(users, 1):
+          print(f"HYDO-USER u{i} {u.id}", flush=True)
+
+services:
+  # image zulip/zulip-postgresql:14 (the Compose file's)
+  - name: database
+    image: {x86_64: images/zulip-postgresql-14-amd64.docker.tar}
+    image_ref: "zulip/zulip-postgresql:14"
+    env:
+      POSTGRES_DB: "zulip"
+      POSTGRES_USER: "zulip"
+      POSTGRES_PASSWORD_FILE: "/run/secrets/zulip__postgres_password"
+    cmd: [postgres, -c, max_wal_size=96MB, -c, min_wal_size=32MB]   # the WAL fits the storage (the default is 1 GiB)
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci database /bin/sh -c 'pg_isready -h localhost -U zulip'"
+    ready_timeout: 180
+    restart: unless-stopped
+    storage: {dir: vol/db, size_mib: 320}   # the volume postgresql-14
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /etc/zulip-secrets/zulip__postgres_password, dst: /run/secrets/zulip__postgres_password}
+      - {src: /data/vol/db, dst: /var/lib/postgresql/data, copy_up: true}
+  # image memcached:alpine (the Compose file's), with SASL
+  - name: memcached
+    image: {x86_64: images/memcached-alpine-amd64.docker.tar}
+    image_ref: "memcached:alpine"
+    entrypoint: [sh, -eu, /etc/memcached-start.sh]   # the Compose file's command
+    env:
+      SASL_CONF_PATH: "/home/memcache/memcached.conf"
+      MEMCACHED_SASL_PWDB: "/home/memcache/memcached-sasl-db"
+      MEMCACHED_PASSWORD_FILE: "/run/secrets/zulip__memcached_password"
+    port: 11211
+    addr: 10.89.0.12
+    ready: "tcp:11211"
+    restart: unless-stopped
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /home/memcache}
+      - {src: /etc/memcached-start.sh, dst: /etc/memcached-start.sh}
+      - {src: /etc/zulip-secrets/zulip__memcached_password, dst: /run/secrets/zulip__memcached_password}
+  # image rabbitmq:4.2 (the Compose file's)
+  - name: rabbitmq
+    image: {x86_64: images/rabbitmq-4.2-amd64.docker.tar}
+    image_ref: "rabbitmq:4.2"
+    entrypoint: [sh, -eu, /etc/rabbitmq-start.sh]   # the Compose file's command
+    env:
+      RABBITMQ_DEFAULT_USER: "zulip"
+      RABBITMQ_PASSWORD_FILE: "/run/secrets/zulip__rabbitmq_password"
+      RABBITMQ_NODENAME: "rabbit@rabbitmq"   # the node's name, which Docker takes from the container's host name
+      ERL_INETRC: "/etc/rabbitmq-inetrc"
+    port: 5672
+    addr: 10.89.0.13
+    setup: "chown 999:999 /data/vol/mq"   # the image's user rabbitmq
+    ready: "timeout 20 hydo-oci rabbitmq rabbitmq-diagnostics -q check_port_connectivity"
+    ready_timeout: 180
+    restart: unless-stopped
+    storage: {dir: vol/mq, size_mib: 128}   # the volume rabbitmq: RabbitMQ blocks every publisher while less than 50 MB is free
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /etc/rabbitmq, copy_up: true}   # the command writes its configuration there
+      - {tmpfs: true, dst: /var/log/rabbitmq, copy_up: true}
+      - {src: /etc/rabbitmq-inetrc, dst: /etc/rabbitmq-inetrc}
+      - {src: /etc/rabbitmq-start.sh, dst: /etc/rabbitmq-start.sh}
+      - {src: /etc/zulip-secrets/zulip__rabbitmq_password, dst: /run/secrets/zulip__rabbitmq_password}
+      - {src: /data/vol/mq, dst: /var/lib/rabbitmq}
+  # image redis:alpine (the Compose file's), with a password
+  - name: redis
+    image: {x86_64: images/redis-alpine-amd64.docker.tar}
+    image_ref: "redis:alpine"
+    entrypoint: [sh, -euc]
+    cmd: ['/usr/local/bin/docker-entrypoint.sh --requirepass "$(cat $REDIS_PASSWORD_FILE)"']
+    env:
+      REDIS_PASSWORD_FILE: "/run/secrets/zulip__redis_password"
+    port: 6379
+    addr: 10.89.0.14
+    setup: "chown 999:1000 /data/vol/redis"   # the image's user redis
+    ready: "tcp:6379"
+    restart: unless-stopped
+    storage: {dir: vol/redis, size_mib: 40}   # the volume redis
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /etc/zulip-secrets/zulip__redis_password, dst: /run/secrets/zulip__redis_password}
+      - {src: /data/vol/redis, dst: /data}
+  # image ghcr.io/zulip/zulip-server:13.5-0 (the Compose file's): the entrypoint configures Zulip
+  # with puppet, migrates the database and starts supervisord
+  - name: zulip
+    image: {x86_64: images/zulip-server-13.5-0-slim-amd64.docker.tar}   # fetch-images.sh: without the build's tools
+    image_ref: "hydo-local/zulip-server:13.5-0-slim"
+    env:
+      SETTING_REMOTE_POSTGRES_HOST: "database"
+      SETTING_MEMCACHED_LOCATION: "memcached:11211"
+      SETTING_RABBITMQ_HOST: "rabbitmq"
+      SETTING_REDIS_HOST: "redis"
+      SETTING_EXTERNAL_HOST: "zulip.test"
+      SETTING_ZULIP_ADMINISTRATOR: "admin@zulip.test"
+      LOADBALANCER_IPS: "10.89.0.0/16"
+      CONFIG_http_proxy__allow_ranges: "10.89.0.16/32"
+      # puppet stops when /etc/resolv.conf names no nameserver (the guest has no DNS); nginx's
+      # resolver takes this one, and every name the workload uses is in /etc/hosts
+      CONFIG_application_server__nameserver: "127.0.0.1"
+    port: 80
+    addr: 10.89.0.15
+    depends_on: [database, memcached, rabbitmq, redis]
+    ready: "timeout 5 /bin/zc ready"
+    ready_timeout: 1500
+    restart: unless-stopped
+    ulimits: {nofile: {soft: 1000000, hard: 1048576}}
+    mounts:
+      # the entrypoint's puppet run writes /etc, /var, /home/zulip and /root: a container's
+      # writable root (writable: true) is a full copy of the image's 2.7 GB on the data disk, more
+      # than hvx's 4 GiB disk holds
+      - {tmpfs: true, dst: /etc, copy_up: true}
+      - {tmpfs: true, dst: /var, copy_up: true}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /home/zulip, copy_up: true}
+      - {tmpfs: true, dst: /root, copy_up: true}
+      # each puppet run points the link current at the modules' cache again, and Zulip keeps
+      # its lock files and nginx its cache of uploaded files under /srv
+      - {tmpfs: true, dst: /srv/zulip-puppet-cache, copy_up: true}
+      - {tmpfs: true, dst: /srv/zulip-locks, copy_up: true}
+      - {tmpfs: true, dst: /srv/zulip-uploaded-files-cache, copy_up: true}
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /etc/zulip-secrets/zulip__postgres_password, dst: /run/secrets/zulip__postgres_password}
+      - {src: /etc/zulip-secrets/zulip__memcached_password, dst: /run/secrets/zulip__memcached_password}
+      - {src: /etc/zulip-secrets/zulip__rabbitmq_password, dst: /run/secrets/zulip__rabbitmq_password}
+      - {src: /etc/zulip-secrets/zulip__redis_password, dst: /run/secrets/zulip__redis_password}
+      - {src: /etc/zulip-secrets/zulip__secret_key, dst: /run/secrets/zulip__secret_key}
+      - {src: /etc/zulip-secrets/zulip__email_password, dst: /run/secrets/zulip__email_password}
+      - {src: /etc/hydo-seed.sh, dst: /etc/hydo-seed.sh}
+      - {src: /etc/hydo-seed.py, dst: /etc/hydo-seed.py}
+      - {src: /data/vol/zulip, dst: /data}   # the volume zulip
+  # the receiver of hookbot's outgoing webhook: the test client, which keeps each call
+  - name: hookd
+    cmd: /bin/zc hookd
+    port: 8080
+    addr: 10.89.0.16
+    ready: "tcp:8080"
+    restart: always
+
+# 40 rounds of 1 s with up to 3 commands each: about 90 writes.
+workload:
+  steps: 40
+  timeout: 1800
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 300
+  drain_timeout: 150
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Zulip acknowledged is there at the end with its last acknowledged text, unless a later write
+  # of the same message replaced it; no write that Zulip refused took effect; and no send left
+  # more than one message. `zc readback` reads every message of the run from PostgreSQL.
+  - id: writes
+    type: messages
+    history: w
+    msg: every write that Zulip acknowledged ends as Zulip acknowledged it
+    final: /bin/zc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Zulip refused the request
+        effect: recorded
+      effects: at-most-one
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

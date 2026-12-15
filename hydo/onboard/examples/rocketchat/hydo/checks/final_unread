@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every member's unread count of a direct room is the number of the other member's messages after the member's last read
+exec /bin/rcc check unread

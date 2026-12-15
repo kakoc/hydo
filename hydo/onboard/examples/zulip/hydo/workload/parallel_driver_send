@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a new message to a topic of the channel hydo, or a direct message to one or two users: POST /api/v1/messages
+exec /bin/zc op send

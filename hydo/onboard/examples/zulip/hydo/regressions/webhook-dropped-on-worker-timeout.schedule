@@ -1,0 +1,7 @@
+# A candidate held back in Zulip Server 13.5 (RESULTS.md, finding 2). PostgreSQL is paused for
+# about 30 s while the outgoing_webhooks worker handles a mention of hookbot. The worker's alarm
+# fires after 30 s (zerver/worker/base.py:91, 196-206), and the event is written to
+# queue_error/outgoing_webhooks.errors (lines 253-285) and never sent. hooks: "1 acknowledged
+# mentions of hookbot never reached the webhook: m41 (id 44)".
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=0 | run K=memcached@6+3:term P=database@27+3 W=5764a73c,p3,q2,r1000

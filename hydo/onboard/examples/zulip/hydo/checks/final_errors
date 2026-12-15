@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: no send that Zulip answered with a server error is stored
+exec /bin/zc check errors

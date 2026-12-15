@@ -1,0 +1,6 @@
+# A candidate held back in Zulip Server 13.5 (RESULTS.md, finding 1). The clock steps back one
+# hour in round 6. The rate limiter keeps each user's next allowed time in Redis's clock
+# (zerver/lib/rate_limiter.lua:24-66), so after the step every recently active user is refused.
+# serves: "a new message was not taken: HTTP 429 ... API usage exceeded rate limit" for 300 s.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=0 | run K=memcached@21+2 T=6:-3600 O=zulip-*@28-40:resp:loss,81% W=ca251a75,p3,q3,r500

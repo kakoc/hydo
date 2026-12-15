@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=180 after=heal poll=15
+# hydo-msg: within 180 s of the heal every message is in the full-text search index with its newest text
+exec /bin/zc check search

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=90
+# a move of a whole topic to a new name: PATCH /api/v1/messages/<id> with topic and propagate_mode change_all
+exec /bin/zc op move

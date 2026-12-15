@@ -1,0 +1,177 @@
+# Rocket.Chat 9.0.1 (the newest release, 2026-12-04), the team chat server, as the Compose files
+# of RocketChat/rocketchat-compose deploy it: Rocket.Chat, MongoDB 8.2 as the replica set rs0 of
+# one member, and NATS 2.11 as the transporter. RESULTS.md has the promises under test and what
+# was found.
+#
+#   sh ../build.sh            # bin/rcc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Written by hand from compose.yml, compose.database.yml and compose.nats.yml, with these changes:
+# - The replica set's start (the Compose file's mongodb-init-container) is the one-shot job
+#   mongodb_init, which the rocketchat service runs in its setup.
+# - The first admin comes from ADMIN_USERNAME and ADMIN_PASS, as the documentation's
+#   unattended setup does, and the setup wizard is marked done.
+# - The API's request limits and the two-factor sign-in by e-mail are off: the test client sends
+#   more than a person, and the guest has no mail server.
+# - No exporters and no Traefik (compose.monitoring.yml, compose.traefik.yml).
+# - The guest has no network, so Rocket.Chat cannot send its statistics to its cloud, and an
+#   air-gapped workspace without a license refuses every message from its first start
+#   ("restricted-workspace"). One file of the image is replaced (airgap/): the workspace counts as
+#   one whose statistics reached the cloud today.
+# - MongoDB's cache is 512 MiB (the Compose file leaves WiredTiger's default, half the RAM).
+format: 1
+name: rocketchat
+description: "Rocket.Chat 9.0.1 with MongoDB 8.2 (a replica set) and NATS 2.11: every message that the API acknowledged stays with its last acknowledged edit, an acknowledged delete stays, no retried send is stored twice, and the rooms' counters, last messages, thread counts and unread counts match the messages, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 4096
+  cpu: v3                   # MongoDB 8 needs AVX (x86-64-v3): it stops with SIGILL on the default v2
+  clock_start: 1797328800   # 2026-12-15 10:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 64    # the client's files
+  dirs: [vol/mongo, vol/uploads, rcc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/rcc-{{arch}}", dst: /bin/rcc, mode: "0755"}
+
+root:
+  files:   # Rocket.Chat's air-gapped restriction, as after a statistics report today (RESULTS.md, "The version")
+    - {src: airgap/AirGappedRestriction.js, dst: /etc/rocketchat/AirGappedRestriction.js}
+  share_images: true   # mongodb and mongodb_init run one image
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 mongodb
+      10.89.0.12 nats
+      10.89.0.13 rocketchat
+      10.89.0.14 mongodb_init mongodb-init
+    /etc/mongo-init.sh: |   # the Compose file's mongodb-init-container, made safe to run again
+      i=0
+      until mongosh --quiet "mongodb://mongodb:27017/?directConnection=true" --eval 'try { rs.status().ok } catch (e) { rs.initiate({_id: "rs0", members: [{_id: 0, host: "mongodb:27017"}]}).ok }' | grep -qx 1; do
+        i=$((i+1)); [ $i -lt 150 ] || exit 1; sleep 2
+      done
+      until mongosh --quiet "mongodb://mongodb:27017/?directConnection=true" --eval 'db.hello().isWritablePrimary' | grep -qx true; do
+        i=$((i+1)); [ $i -lt 300 ] || exit 1; sleep 1
+      done
+
+services:
+  # image mongodb/mongodb-community-server:8.2-ubi8 (the Compose file's)
+  - name: mongodb
+    image: {x86_64: images/mongodb-8.2-ubi8-amd64.docker.tar}
+    image_ref: "mongodb/mongodb-community-server:8.2-ubi8"
+    user: "1001"   # the Compose file's MONGODB_USER_ID
+    entrypoint: [mongod, --replSet, rs0, --bind_ip_all, --wiredTigerCacheSizeGB, "0.5"]
+    port: 27017
+    addr: 10.89.0.11
+    setup: "chown 1001 /data/vol/mongo"   # the Compose file's mongodb-fix-permission-container
+    ready: "tcp:27017"
+    ready_timeout: 120
+    restart: always
+    storage: {dir: vol/mongo, size_mib: 896}   # the volume mongodb_data
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /data/vol/mongo, dst: /data/db}
+  # the Compose file's mongodb-init-container: rs.initiate once the member answers
+  - name: mongodb_init
+    image: {x86_64: images/mongodb-8.2-ubi8-amd64.docker.tar}
+    image_ref: "mongodb/mongodb-community-server:8.2-ubi8"
+    user: ""
+    entrypoint: [/.hydo/busybox, sleep, "2147483647"]
+    addr: 10.89.0.14
+    job: true
+    ready: "true"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /etc/mongo-init.sh, dst: /etc/mongo-init.sh}
+  # image nats:2.11-alpine (compose.nats.yml)
+  - name: nats
+    image: {x86_64: images/nats-2.11-alpine-amd64.docker.tar}
+    image_ref: "nats:2.11-alpine"
+    cmd: [--http_port, "8222"]
+    port: 4222
+    addr: 10.89.0.12
+    ready: "tcp:4222"
+    ready_timeout: 60
+    restart: always
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+  # image rocketchat/rocket.chat:9.0.1 (compose.yml's registry.rocket.chat/rocketchat/rocket.chat)
+  - name: rocketchat
+    image: {x86_64: images/rocketchat-9.0.1-amd64.docker.tar}
+    image_ref: "rocketchat/rocket.chat:9.0.1"
+    env:
+      ROOT_URL: "http://localhost"
+      PORT: "3000"
+      DEPLOY_METHOD: "docker"
+      DEPLOY_PLATFORM: "compose"
+      REG_TOKEN: ""
+      LICENSE_DEBUG: "true"
+      OVERWRITE_SETTING_Prometheus_Enabled: "true"
+      OVERWRITE_SETTING_Prometheus_Port: "9458"
+      MONGO_URL: "mongodb://mongodb:27017/rocketchat?replicaSet=rs0"
+      TRANSPORTER: "monolith+nats://nats:4222"
+      INSTANCE_IP: ""
+      ROCKETCHAT_LICENSE: ""
+      ADMIN_USERNAME: "hydoadmin"
+      ADMIN_PASS: "hydo-admin-pass-1"
+      ADMIN_EMAIL: "admin@rocketchat.test"
+      OVERWRITE_SETTING_Show_Setup_Wizard: "completed"
+      OVERWRITE_SETTING_API_Enable_Rate_Limiter: "false"
+      OVERWRITE_SETTING_Accounts_TwoFactorAuthentication_Enabled: "false"
+    port: 3000
+    addr: 10.89.0.13
+    depends_on: [mongodb, mongodb_init, nats]
+    setup: "[ -f /tmp/hydo/job.mongodb_init.done ] || { hydo-oci mongodb_init /bin/sh /etc/mongo-init.sh && : > /tmp/hydo/job.mongodb_init.done; }"
+    ready: "timeout 5 /bin/rcc ready"
+    ready_timeout: 900
+    restart: always
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /data/vol/uploads, dst: /app/uploads}
+      - {src: /etc/rocketchat/AirGappedRestriction.js, dst: /app/bundle/programs/server/npm/node_modules/@rocket.chat/license/dist/AirGappedRestriction.js}
+
+# 40 rounds of 1 s with up to 3 commands each: about 90 writes.
+workload:
+  steps: 40
+  timeout: 1500
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 300
+  drain_timeout: 150
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Rocket.Chat acknowledged is there at the end with its last acknowledged text, unless a later
+  # write of the same message replaced it; no write that Rocket.Chat refused took effect; and no
+  # send left more than one message. `rcc readback` reads every message of the run from MongoDB.
+  - id: writes
+    type: messages
+    history: w
+    msg: every write that Rocket.Chat acknowledged ends as Rocket.Chat acknowledged it
+    final: /bin/rcc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Rocket.Chat refused the request
+        effect: recorded
+      effects: at-most-one
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

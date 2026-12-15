@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# five users send to the channel at the same moment, then each replies in the thread of the first message at the same moment
+exec /bin/rcc op burst

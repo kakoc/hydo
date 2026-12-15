@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every channel message is in the topic that the acknowledged moves after its send left it in
+exec /bin/zc check topics
