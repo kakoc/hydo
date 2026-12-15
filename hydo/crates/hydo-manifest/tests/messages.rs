@@ -42,6 +42,9 @@ fn a_declaration_reads_and_its_mistakes_are_refused() {
     let d = dir("refused");
     let ok = "  - id: jobs\n    type: messages\n    history: jobs\n    final: /bin/c drain\n    claims:\n      delivery: at-least-once\n      lease: {ms: 30000}\n";
     load(&d, &manifest(ok)).unwrap();
+    // effects: at-most-one (Milestone 431) in hydo.yaml, as the declaration's own parser reads it
+    let effects = "  - id: w\n    type: messages\n    history: w\n    final: /bin/c readback\n    claims:\n      acked_outcome: {client_errors: [refused], effect: recorded}\n      effects: at-most-one\n";
+    load(&d, &manifest(effects)).unwrap();
     for (check, want) in [
         // an unknown claim, an unknown value
         ("  - id: j\n    type: messages\n    history: h\n    claims:\n      leese: none\n", "unknown field leese"),

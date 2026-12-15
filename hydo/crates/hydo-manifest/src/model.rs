@@ -529,6 +529,10 @@ choice!(
     MsgEffect { None = "none", Recorded = "recorded" }
 );
 choice!(
+    /// type: messages: how many effects one request id may have.
+    MsgEffects { Any = "any", AtMostOne = "at-most-one" }
+);
+choice!(
     /// type: messages: the queue the sends and receives are linearizable as.
     MsgLinearizable {
         None = "none",
@@ -1470,6 +1474,11 @@ pub struct MessageClaims {
     /// (`status` records): succeeded, or failed with an error the client causes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acked_outcome: Option<MsgAckedOutcomeClaim>,
+    /// at-most-one: the read-back counts each request id's records (`f=<count>`), and an id with
+    /// two or more breaks the claim, whatever answers its sends got.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = "any"))]
+    pub effects: Option<Param<MsgEffects>>,
 }
 
 /// none, success, or a mapping with client_errors: and effect:.
