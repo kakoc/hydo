@@ -896,6 +896,15 @@ the web service's script, behind a marker on a volume. The Strapi example
 (`hydo/onboard/examples/strapi`) builds its image without Docker: `mkimage.py` adds the app that
 `npx create-strapi` made as one layer to `node:22-bookworm-slim`. Open item 232 has what is left.
 
+**A chat server that needs its vendor's cloud, and an image larger than hvx's disk (M433,
+tentative number).** The `Rocket.Chat` example (`hydo/onboard/examples/rocketchat`) runs MongoDB 8,
+which needs `guest.cpu: v3`. `Rocket.Chat` 7 and later refuse every message of an unlicensed
+workspace without network access, so the example mounts a changed `AirGappedRestriction.js`
+over the bundle's. The Zulip example (`hydo/onboard/examples/zulip`) removes the image's build
+tools with `slim-image.py` and mounts each folder that the entrypoint writes as a tmpfs with
+`copy_up: true`, so that the disk fits hvx's 4,096 MiB. RabbitMQ blocks every publisher while
+its volume has less than 50 MB free, so its volume has 128 MiB. Open item 235 has what is left.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

@@ -181,7 +181,26 @@ It is held back: the count is wrong by one, and only until the member reads the 
 
 ## The explorations
 
-EXPLORATIONS
+On hvx, the folder without `dmrace`, `--workers 2 --no-shrink`, 72 schedules in 53 minutes:
+
+| seeds | strategy | failures | judged |
+|---|---|---|---|
+| 1-24 | random | 1 | finding 2 (seed 15: a `send` and a `read` of one direct room overlapped) |
+| 25-48 | swarm | 1 | finding 1 (seed 44: a kill of MongoDB) |
+| 49-72 | process | 9, each reproduced | finding 1 (seeds 55 and 63), 6 check limits, 1 not explained |
+
+- The check limits: seeds 49, 54, 56, 59, 64 and 72 each step the clock back (30 s to 30
+  days). `counters` takes the newest message by its time `ts`, and `unread` counts the messages
+  after the last read time `ls`. After a step back, the last message sent has an older `ts`
+  than earlier ones, so both checks fail without a bug. They should leave out runs with a
+  backward step (open item 235).
+- Not explained: seed 52 (`disk=cut dseed=0 | run K=nats@22+5 C=40 P=nats@31+8 T=4:300
+  O=nats@11-18:resp:delay,924ms W=adbbc231,p4,q3,r500`, `fp=3f779f9c2f478184`) ends with a
+  thread parent whose `tcount` is 1 and which has no reply. Its `tlm` equals the time of a reply
+  that is stored under another parent.
+
+The 61 other schedules held every check: kills, graceful stops and pauses of each service, loss,
+delay and one-way loss on every link, power cuts, and clock steps forward.
 
 ## How far `hydo onboard --auto` got
 

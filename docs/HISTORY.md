@@ -32155,3 +32155,93 @@ writes from now on (Mastodon, Strapi, a Redis that a known web app names, and th
 recorded value. `hydo-drive` did not change. Open item 105: no value to re-record.
 
 **What is left.** Open item 234, and the items of open item 232 that stay open.
+
+## Milestone 433 (tentative number): Rocket.Chat and Zulip, a send refused after its insert, an unread count undone by a read, and a rate limiter that trusts the clock
+
+Status: done on 2026-12-15, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-j` (from `d236c442`, with the messages claim `effects: at-most-one` in
+`hydo-manifest`'s model). Four candidates, none posted; nothing recorded moved.
+
+Bug campaign J onboarded two chat servers that hydo had not onboarded: Rocket.Chat 9.0.1 became
+the example `hydo/onboard/examples/rocketchat` and Zulip Server 13.5 the example
+`hydo/onboard/examples/zulip` (each with RESULTS.md). Both repositories are active. The
+candidates' facts are outside the repository, for the user's decision.
+
+**A fix of hydo.** `hydo build` refused `effects: at-most-one` of Milestone 431, because the
+model of `hydo-manifest` lacked the field. The model, its test and the schema have it now.
+
+**Rocket.Chat.** Rocket.Chat, MongoDB 8.2 (a replica set of one member) and NATS 2.11 as
+RocketChat/rocketchat-compose's Compose files run them, in one guest of 4,096 MiB.
+
+- MongoDB 8 stops with `SIGILL` on hvx's default CPU model; the example sets `guest.cpu: v3`.
+- Every send was answered `HTTP 400 {"success":false,"error":"restricted-workspace"}`: since
+  Rocket.Chat 7, an unlicensed workspace that has never sent its statistics to the vendor's
+  cloud is restricted (`ee/packages/license/src/AirGappedRestriction.ts`). The example mounts a
+  changed `AirGappedRestriction.js` (two lines marked `hydo:`) over the bundle's.
+- The client `rcc` (Go) sends with its own `_id` and sends again while the answer is not
+  certain, replies in threads, edits, deletes, marks direct rooms read, sends five messages at
+  once (`burst`), and sends while the other member reads (`dmrace`). A messages read-back judges
+  every write; `counters`, `retries` and `unread` judge the rooms, the resends and the unread
+  counts.
+- Finding 1, new: a send that fails after its insert is answered 400, stays in the room, and is
+  never counted. `sendMessage` inserts (`apps/meteor/server/lib/messages/sendMessage.ts:283`)
+  and then runs `afterSaveMessage` (line 293); every error is answered 400
+  (`apps/meteor/server/api/ApiClass.ts:841-856`); a resend with the same `_id` makes
+  `sendMessage` return `undefined` (lines 279-281) and the route fail on it
+  (`apps/meteor/server/api/v1/chat.ts:972`, `Cannot read properties of undefined (reading
+  'starred')`). `disk=none dseed=0 | run K=mongodb@13+2 W=99e55aca,p3,q2,r500` gave
+  `fp=7937d2d27958c009` three times (`msgs is 166, with 170 visible messages`), and passed
+  without the kill (`fp=ca002e21460c3112`). `disk=none dseed=0 | run
+  O=rocketchat-*@12-13:resp:loss,65% W=c59e8b3b,p1,q2,r500` gave `fp=bb1227d16b56d046` three
+  times with the refused resends, and passed without the loss (`fp=cec65fcd996dc012`).
+- Finding 2, held back: a read of a direct room between a message's insert and the increment of
+  the unread counts (`apps/meteor/server/hooks/messages/notifyUsersOnMessage.ts:117-119`) is
+  undone. Twelve `dmrace` commands, one at a time, gave `fp=883dc987e2c527d1` twice; the send
+  and the read one after the other passed (`fp=828ffa9c74b9aa6e`). The example's default run
+  fails on it (`fp=395fbc6b7099931c` twice), so the explorations used the folder without
+  `dmrace`, which passed twice (`fp=5b544ddb499adf6d`).
+- Explorations: 72 schedules (random, swarm and process, 24 each) in 53 minutes, 11 failures:
+  finding 1 in 3, finding 2 in 1, 6 check limits after backward clock steps, and seed 52 not
+  explained (open item 235).
+
+**Zulip.** The zulip service (nginx, Django, Tornado and the queue workers), PostgreSQL 14,
+RabbitMQ 4.2, Redis and memcached as docker-zulip's `compose.yaml` runs them, in one guest of
+7,168 MiB.
+
+- The image's tree is 2,362 MiB, and `writable: true` copies it whole, more than hvx's 4,096 MiB
+  disk holds. `slim-image.py` adds a layer that deletes the build's tools (776 MiB), and the
+  folders that the entrypoint's puppet run writes are tmpfs mounts with `copy_up: true`: `/etc`,
+  `/var`, `/run`, `/home/zulip`, `/root` and three folders under `/srv`. Puppet also needs
+  `CONFIG_application_server__nameserver`, because the guest's `/etc/resolv.conf` names none.
+- The setup's first publish to RabbitMQ waited forever: with a volume of 64 MiB RabbitMQ's free
+  disk was 41 MB, under its limit of 50 MB, and it blocked every publisher. A faulthandler dump
+  of the hung `manage.py shell` (`queue_declare` in `zerver/lib/queue.py:182`) and RabbitMQ's
+  log (`disk resource limit alarm set`) showed it. The volume has 128 MiB.
+- The client `zc` (Go) sends to topics and as direct messages, sends five messages at once,
+  edits, moves topics, deletes, marks topics read, and mentions an outgoing webhook bot whose
+  URL is the client's receiver `hookd`. Checks: a messages read-back, `final_delivery`,
+  `final_topics`, `final_errors`, `eventually_search`, `eventually_hooks` and
+  `eventually_serves`. The run without faults passed twice (`fp=83758072ad0b40f5`).
+- Finding 1, held back: after a backward clock step every recently active user is refused with
+  429 for about the step's length. The rate limiter keeps each user's next allowed time in
+  Redis's clock (`zerver/lib/rate_limiter.lua:24-66`). Exploration seed 15, with a step back of
+  one hour, failed `eventually_serves` twice (`fp=2a9fe9c77fde31e8`); seeds 3 and 18 (one day and
+  30 days back) too. Steps back of 2 minutes to one hour alone gave 11 answers 429; a step
+  forward gave none.
+- Finding 2, held back: a mention of an outgoing webhook bot is dropped when the worker waits
+  30 s for a paused PostgreSQL. The alarm (`zerver/worker/base.py:91, 196-206`) writes the event
+  to `queue_error/outgoing_webhooks.errors` (lines 253-285), and nothing sends it later (seed 2,
+  `fp=da7186fec04929cc`).
+- Two failures were the client's own: its read-back gave no final state for a send whose answer
+  never came, and the check reported it as acknowledged and missing (seeds 1 and 9). The
+  read-back gives the final state now. ZLS9B
+- Exploration: 24 schedules of `--strategy process` in 95 minutes, 7 failures: finding 1 in 3,
+  finding 2 in 1, the webhook receiver's own outage in 1, and the read-back's mistake in 2.
+
+**`hydo onboard --auto`.** For Rocket.Chat it stopped at step 1 of 5 after about 2 minutes: no
+resource for Rocket.Chat (the scan reads no `API.v1.addRoute` route, and the API needs a token
+from a login answer), MongoDB or plain NATS. For Zulip it stopped at step 3 after 1 minute: the
+disk would be 5,953 MiB.
+
+Open item 235 lists what is left. Re-recording: nothing recorded moved, and no corpus golden
+was re-recorded.

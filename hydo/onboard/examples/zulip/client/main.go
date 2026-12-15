@@ -859,6 +859,14 @@ func readBack() int {
 				}
 			default:
 				it += ";s=info"
+				// a send whose answer never came: its final state is whether the message is there
+				if lastAck < 0 && i == len(ops)-1 && o.kind == "p" {
+					if v == "x" {
+						it += ";f=0"
+					} else {
+						it += ";f=1"
+					}
+				}
 			}
 			ids, items = append(ids, o.id()), append(items, it)
 		}

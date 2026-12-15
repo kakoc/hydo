@@ -2875,3 +2875,34 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       nothing about the number of files.
     - A folder that the image gives to its user gets a tmpfs, so what the program keeps there is
       lost at a restart. A folder of data that must last needs a storage directory by hand.
+
+235. What the examples `rocketchat` and `zulip` left (M433, tentative number):
+    - Neither chat server got a resource. For the server of `rocketchat`, the
+      write-route scan (`hydo rules scan --kind writes`) reads none of the server's routes, which
+      the server declares through its own API object.
+    - A plan's headers are fixed text. The chat server's API needs a token from a login
+      answer. So a resource written by hand cannot sign in either. A sign-in step in
+      `hydo-drive` would close it.
+    - `writable: true` copies an image's whole tree onto the data disk. The Zulip image's 2,362
+      MiB did not fit hvx's 4,096 MiB disk. The example lists each written folder as a tmpfs
+      with `copy_up: true` instead, found one failed run at a time. A writable root that keeps only the
+      changes would avoid both.
+    - The size estimate of `hydo build --check` counts every layer's files, deleted files and
+      hard links too. It gave 2,696 MiB for a tree of 2,362 MiB, and 1,810 MiB for 1,586 MiB
+      after a layer of deletions.
+    - Paths can be dropped from an image only by a derived image (`zulip/hydo/slim-image.py`). A
+      list of paths to leave out in `hydo.yaml` would do it in the build.
+    - `Rocket.Chat` 7 and later refuse every message of an unlicensed workspace that cannot reach
+      the vendor's cloud (`restricted-workspace`). Nothing in hydo's diagnosis named it. The
+      example replaces one file of the image (`rocketchat/hydo/airgap/`).
+    - The `Rocket.Chat` checks `counters` and `unread` compare messages by their time `ts` and the
+      last read time `ls`. They fail after a backward clock step without a bug (6 of 24 schedules
+      of `--strategy process`) and should leave such runs out through `$HYDO_FAULTS`.
+    - `Rocket.Chat`'s exploration seed 52 (a power cut and NATS faults) ended with a thread parent
+      whose `tcount` is 1 and which has no reply, `fp=3f779f9c2f478184`. Not explained.
+    - Zulip's exploration covered 24 schedules of `--strategy process` in 95 minutes. They did not
+      reach the publish to RabbitMQ after a commit without publisher confirms
+      (`zerver/lib/queue.py:126-145`). The 7 schedules that stopped RabbitMQ gracefully, paused
+      it or cut its link held `eventually_hooks`. None killed it with SIGKILL during a mention.
+    - The saved regression of the MongoDB restart, written with the seed form and a `# commands:`
+      line from the folder without `dmrace`, passes on the example's image. RCMNOTE

@@ -118,10 +118,19 @@ refuses a request when that time plus one request's share is more than a minute 
 for about X − 60 seconds. The key's `EXPIRE` (line 87) moves with the clock too. The default
 rule is 200 requests per minute (`zproject/default_settings.py:300-303`).
 
-LONGSTEP
+Exploration seed 15 fails twice with `fp=2a9fe9c77fde31e8` (the explorer's run and its
+repeat):
 
-A step back of 2 minutes or of 10 minutes in round 10 gives 11 answers `HTTP 429` in the rest of
-the workload; a step forward of 10 minutes gives none (`fp=4ea252d5cf65daa4`). It is held back
+    disk=none dseed=0 | run K=memcached@21+2 T=6:-3600 O=zulip-*@28-40:resp:loss,81% W=ca251a75,p3,q3,r500
+
+The clock steps back one hour in round 6. After the heal, `eventually_serves` tries a new message
+every 10 s for 300 s and gets `HTTP 429` every time. Seeds 3 (one day back) and 18 (30 days back)
+fail the same way.
+
+The step alone, back 2 minutes, 10 minutes or one hour in round 10 of the default workload,
+passes the checks (`fp=2607ac900a925c4a`, `fp=b9a8fdbea345f92f` and `fp=2916fba78c5b490d`, the
+last two twice), because the workload ends first. But 11 sends of the rest of the workload are
+answered `HTTP 429`. A step forward of 10 minutes gives none (`fp=4ea252d5cf65daa4`). It is held back
 because the harm lasts only as long as the step.
 
 ### 2. Held back: a bot's outgoing webhook is dropped when its worker waits 30 s for the database
@@ -177,8 +186,6 @@ It reached no finding: both findings need Zulip's API with users and a bot.
 - **Dropping paths from an image.** Removing the build's tools needed `slim-image.py`, which
   writes a derived image with one more layer. A list of paths to leave out in `hydo.yaml` would
   do it without a second image.
-- **A build that stops a script.** A refused `hydo build` (the disk too large) printed its
-  reason, but a script that ran `hydo build | tail` went on with the old image.
 
 ## Summary (moved from AGENTS.md)
 
