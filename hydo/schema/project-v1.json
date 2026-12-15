@@ -2515,6 +2515,25 @@
               "type": "null"
             }
           ]
+        },
+        "effects": {
+          "description": "at-most-one: the read-back counts each request id's records (`f=<count>`), and an id with\ntwo or more breaks the claim, whatever answers its sends got.",
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MsgEffects"
+                },
+                {
+                  "$ref": "#/$defs/ParamRef"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "any"
         }
       },
       "additionalProperties": false
@@ -2940,6 +2959,14 @@
       "enum": [
         "none",
         "recorded"
+      ]
+    },
+    "MsgEffects": {
+      "description": "type: messages: how many effects one request id may have.",
+      "type": "string",
+      "enum": [
+        "any",
+        "at-most-one"
       ]
     },
     "MessageMeasures": {
