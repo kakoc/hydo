@@ -76,12 +76,11 @@ root:
           user.approve! unless user.approved?
           account = user.account
         end
-        (1..4).each do |k|
-          Doorkeeper::AccessToken.find_or_create_by!(token: "hydo-u#{i}-t#{k}") do |t|
-            t.application = app
-            t.resource_owner_id = account.user.id
-            t.scopes = 'read write follow'
-          end
+        (1..4).each do |k|   # Doorkeeper makes its own token at create: set ours after
+          name = "hydo-u#{i}-t#{k}"
+          next if Doorkeeper::AccessToken.exists?(token: name)
+          t = Doorkeeper::AccessToken.create!(application: app, resource_owner_id: account.user.id, scopes: 'read write follow')
+          t.update_column(:token, name)
         end
         account
       end
