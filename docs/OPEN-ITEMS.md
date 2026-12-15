@@ -2879,22 +2879,30 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 235. What the examples `rocketchat` and `zulip` left (M433, tentative number):
     - Neither chat server got a resource. For the server of `rocketchat`, the
       write-route scan (`hydo rules scan --kind writes`) reads none of the server's routes, which
-      the server declares through its own API object.
+      the server declares through its own API object. Closed by Milestone 434 (tentative
+      number): the scan reads `API.v1.addRoute`, `API.v1.post` and their chains (328 routes in
+      `Rocket.Chat`'s source), and `--auto` knows `Rocket.Chat` by its image.
     - A plan's headers are fixed text. The chat server's API needs a token from a login
       answer. So a resource written by hand cannot sign in either. A sign-in step in
-      `hydo-drive` would close it.
+      `hydo-drive` would close it. Closed by Milestone 434: `token json <path> as <Header>`.
     - `writable: true` copies an image's whole tree onto the data disk. The Zulip image's 2,362
       MiB did not fit hvx's 4,096 MiB disk. The example lists each written folder as a tmpfs
       with `copy_up: true` instead, found one failed run at a time. A writable root that keeps only the
-      changes would avoid both.
+      changes would avoid both. Closed by Milestone 434 on hvx: `writable: overlay`. The Mac and
+      KVM engines boot their kernels for containers for it, and no run there proved it yet (open
+      item 236).
     - The size estimate of `hydo build --check` counts every layer's files, deleted files and
       hard links too. It gave 2,696 MiB for a tree of 2,362 MiB, and 1,810 MiB for 1,586 MiB
-      after a layer of deletions.
+      after a layer of deletions. Closed by Milestone 434: on x86_64 the numbers were already the
+      trees in blocks of 4 KiB, which the root takes, and the smaller numbers are the files' bytes
+      alone. The Mac's estimate now reads the layers' members near the room.
     - Paths can be dropped from an image only by a derived image (`zulip/hydo/slim-image.py`). A
-      list of paths to leave out in `hydo.yaml` would do it in the build.
+      list of paths to leave out in `hydo.yaml` would do it in the build. Closed by Milestone
+      434: `drop:`, and the Zulip example uses it.
     - `Rocket.Chat` 7 and later refuse every message of an unlicensed workspace that cannot reach
       the vendor's cloud (`restricted-workspace`). Nothing in hydo's diagnosis named it. The
-      example replaces one file of the image (`rocketchat/hydo/airgap/`).
+      example replaces one file of the image (`rocketchat/hydo/airgap/`). Closed by Milestone
+      434: the diagnosis names it with the hint to mount a changed file or give a license.
     - The `Rocket.Chat` checks `counters` and `unread` compare messages by their time `ts` and the
       last read time `ls`. They fail after a backward clock step without a bug (6 of 24 schedules
       of `--strategy process`) and should leave such runs out through `$HYDO_FAULTS`.
@@ -2910,3 +2918,27 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The saved regression of the MongoDB restart depends on the kill's moment. With the folder
       without `dmrace` the kill in round 13 fails. On the example's own image it passes, and the
       kill in round 12 fails, so the regression uses round 12.
+
+236. What Milestone 434 (tentative number) left of campaign J's gaps:
+    - `writable: overlay` ran only on hvx. On the Mac and KVM engines such an image boots the
+      kernels for containers, and no run there has proved it. A service with `versions:` cannot
+      have it yet, as with `writable: true`.
+    - The room for an overlay's changes is a fixed 256 MiB for each service. A service that
+      writes more into its root needs a volume, or a larger `data.size_mib`.
+    - The Zulip example with `writable: overlay` failed `eventually_hooks` in the run `disk=none |
+      run K=zulip@11+1 C=24`: three acknowledged mentions of the webhook bot never reached it
+      (`fp=f0e04cbdbab8eaa3`). Zulip came back after the kill and the power cut. So the overlay
+      is not the likely cause, but the run is not explained.
+    - The Zulip example's sections about runs and explorations describe the campaign's setup
+      with the slimmed image and tmpfs mounts; they were not run again on the new setup.
+    - `hydo onboard --auto` on `Rocket.Chat`'s Compose files wrote a plan that signs in and
+      writes through the API, but its run without faults stopped. The Compose files have no
+      `depends_on`, so the import starts `rocketchat` first and MongoDB only after it is ready,
+      and `rocketchat` exits (`ERROR service start (rocketchat)`). The import also
+      leaves `guest.cpu: v3` commented out, which MongoDB 8 needs, and makes the two one-shot
+      MongoDB containers into services with a port check. Docker starts all services at once and
+      restarts `rocketchat` until MongoDB answers.
+    - `--auto` cannot pass `Rocket.Chat`'s air-gapped restriction by itself: the diagnosis names
+      it, and a person mounts a changed file or gives a license.
+    - The aarch64 `hydo-drive` (`8b1669d5…`) was built on the bare-metal machine only. Its second
+      build on the Mac, which must give the same bytes, is to do before the release.
