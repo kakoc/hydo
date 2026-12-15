@@ -2127,3 +2127,105 @@ pub fn acked_outcome(ix: &Ix<'_>) -> Claim {
         ),
     )
 }
+
+// ------------------------------------------------------------------ one-effect
+
+/// Milestone 431: `effects: at-most-one`. Each request id that the client sent, acknowledged,
+/// refused or with an unknown outcome, has at most one effect in the system: the read-back's
+/// last `status` item of the id counts them (`f=<count>`). A request sent again with its id after
+/// a timeout, or sent twice at once, must not make a second record. An id whose read-back gave no
+/// `f=` is undecided.
+pub fn one_effect(ix: &Ix<'_>) -> Claim {
+    const NAME: &str = "one-effect";
+    let last = last_status(ix);
+    let (mut judged, mut und, mut sent) = (0u64, 0u64, 0u64);
+    let mut broken: Vec<Broken> = Vec::new();
+    for m in ix.msgs.values() {
+        if m.sends.is_empty() {
+            continue;
+        }
+        sent += 1;
+        let Some(&(sop, sj)) = last.get(m.m.as_str()) else {
+            und += 1;
+            continue;
+        };
+        let it = &ix.op(sop).items[sj];
+        let Some(n) = it.effects else {
+            und += 1;
+            continue;
+        };
+        judged += 1;
+        if n > 1 {
+            let answers: Vec<&str> = m
+                .sends
+                .iter()
+                .map(|s| match ix.send_out(*s) {
+                    Out::Ok => "acknowledged",
+                    Out::Fail => "refused",
+                    Out::Info => "unknown",
+                })
+                .collect();
+            let sysid =
+                it.o.as_ref()
+                    .map(|o| format!(" (system id {o})"))
+                    .unwrap_or_default();
+            let mut ops: Vec<usize> = m.sends.iter().map(|s| s.op).collect();
+            ops.push(sop);
+            broken.push(Broken {
+                text: format!(
+                    "{}{sysid} has {n} effects after {} send{} ({})",
+                    m.m,
+                    answers.len(),
+                    if answers.len() == 1 { "" } else { "s" },
+                    answers.join(", ")
+                ),
+                ops,
+            });
+        }
+    }
+    if !broken.is_empty() {
+        let mut w = Witness::default();
+        for b in broken.iter().take(5) {
+            for &o in &b.ops {
+                w.op(ix, o);
+            }
+        }
+        let shown: Vec<&str> = broken.iter().take(5).map(|b| b.text.as_str()).collect();
+        let more = if broken.len() > 5 {
+            format!("; and {} more", broken.len() - 5)
+        } else {
+            String::new()
+        };
+        return violated(
+            NAME,
+            judged,
+            und,
+            format!(
+                "{} of {} request ids read back have more than one effect: {}{more}",
+                broken.len(),
+                judged,
+                shown.join("; ")
+            ),
+            w,
+        );
+    }
+    if judged == 0 && sent > 0 {
+        return undecided(
+            NAME,
+            judged,
+            und,
+            format!(
+                "no count of effects of the {sent} request ids was read back; the check's final: \
+                 writes a status record of each id with f=<the number of its records>"
+            ),
+        );
+    }
+    held(
+        NAME,
+        judged,
+        und,
+        &format!(
+            "every request id read back has at most one effect ({judged} read back of {sent} sent)"
+        ),
+    )
+}

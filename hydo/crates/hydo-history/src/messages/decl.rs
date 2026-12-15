@@ -178,6 +178,9 @@ pub struct Decl {
     pub linearizable: Linearizable,
     /// `acked_outcome`: None when not declared.
     pub acked_outcome: Option<AckedOutcome>,
+    /// `effects: at-most-one` (Milestone 431): the read-back finds at most one effect of each
+    /// request id the client sent (`f=<count>` of a status item), whatever its answer was.
+    pub effects_at_most_one: bool,
     pub measures: MeasureOpts,
 }
 
@@ -203,6 +206,7 @@ impl Default for Decl {
             members_exclusive: false,
             linearizable: Linearizable::None,
             acked_outcome: None,
+            effects_at_most_one: false,
             measures: MeasureOpts::default(),
         }
     }
@@ -221,7 +225,7 @@ pub const DECL_KEYS: [&str; 5] = [
     "measures",
 ];
 /// The claim keys this hydo knows.
-pub const CLAIM_KEYS: [&str; 12] = [
+pub const CLAIM_KEYS: [&str; 13] = [
     "delivery",
     "duplicates",
     "after_ack",
@@ -234,6 +238,7 @@ pub const CLAIM_KEYS: [&str; 12] = [
     "members",
     "linearizable",
     "acked_outcome",
+    "effects",
 ];
 /// The measure option keys this hydo knows.
 pub const MEASURE_KEYS: [&str; 3] = ["windows", "quantiles", "channels"];
@@ -478,6 +483,9 @@ fn claims(d: &mut Decl, v: &PyVal) -> Result<(), String> {
                 }
             }
             "acked_outcome" => d.acked_outcome = acked_outcome(v, &wh)?,
+            "effects" => {
+                d.effects_at_most_one = word(v, &wh, &["any", "at-most-one"])? == "at-most-one"
+            }
             _ => {}
         }
     }
@@ -608,6 +616,9 @@ pub fn claim_names(d: &Decl) -> Vec<&'static str> {
     if d.acked_outcome.is_some() {
         v.push("acked-outcome");
     }
+    if d.effects_at_most_one {
+        v.push("one-effect");
+    }
     v
 }
 
@@ -628,6 +639,9 @@ pub fn needs_drain(d: &Decl) -> Vec<&'static str> {
     }
     if d.acked_outcome.is_some() {
         v.push("claims.acked_outcome");
+    }
+    if d.effects_at_most_one {
+        v.push("claims.effects");
     }
     v
 }
@@ -826,6 +840,10 @@ pub fn to_pyval(d: &Decl) -> PyVal {
                 ("effect", s(if a.effect { "recorded" } else { "none" })),
             ]),
         ));
+    }
+    // Milestone 431: only when declared, as acked_outcome
+    if d.effects_at_most_one {
+        claims.push(("effects", s("at-most-one")));
     }
     let mut top = vec![
         (

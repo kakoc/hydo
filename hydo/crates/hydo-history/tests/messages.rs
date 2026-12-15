@@ -2219,3 +2219,67 @@ fn a_cut_console_makes_a_loss_an_error() {
     let held = r.checks.iter().find(|c| c.id == "c.no-phantom").unwrap();
     assert_eq!(held.status, hydo_history::Outcome::Ok);
 }
+
+// ------------------------------------------------------------------ one-effect
+
+const ONE_EFFECT: &str =
+    r#"{"id":"c","type":"messages","history":"q","claims":{"effects":"at-most-one"}}"#;
+
+/// Milestone 431 (the Plane onboarding): a create sent again with its id after a timeout, or
+/// twice at once, made two records. `effects: at-most-one` judges every id the client sent,
+/// whatever the answer, by the read-back's count `f=<n>`.
+#[test]
+fn one_effect_breaks_on_a_second_record_of_one_request() {
+    let mut h = H::default();
+    sent(&mut h, 1, 0, "d0", "ok");
+    sent(&mut h, 2, 0, "d0", "ok"); // the same id twice at once
+    sent(&mut h, 3, 4, "d1", "info"); // timed out, and sent again
+    sent(&mut h, 3, 8, "d1", "ok");
+    sent(&mut h, 4, 10, "d2", "info");
+    sent(&mut h, 5, 12, "d3", "fail");
+    status(&mut h, 100, "d0", "d0;s=ok;f=2", "ok");
+    status(&mut h, 102, "d1", "d1;o=37;s=ok;f=3", "ok");
+    status(&mut h, 104, "d2", "d2;s=info;f=0", "ok");
+    status(&mut h, 106, "d3", "d3;s=fail;f=0", "ok");
+    let r = run(&h.text(), ONE_EFFECT);
+    assert_eq!(st(&r, "one-effect"), Status::Violated, "{r:?}");
+    let s = &r["one-effect"].1;
+    assert!(
+        s.starts_with("2 of 4 request ids read back have more than one effect")
+            && s.contains("d0 has 2 effects after 2 sends (acknowledged, acknowledged)")
+            && s.contains("d1 (system id 37) has 3 effects after 2 sends (unknown, acknowledged)"),
+        "{s}"
+    );
+    // one record each holds; f=1 and f=0 are counts too
+    let mut h = H::default();
+    sent(&mut h, 1, 0, "d0", "ok");
+    sent(&mut h, 2, 2, "d1", "info");
+    sent(&mut h, 3, 4, "d2", "info");
+    status(&mut h, 100, "d0", "d0;s=ok;f=1", "ok");
+    status(&mut h, 102, "d1", "d1;s=ok;f=1", "ok");
+    status(&mut h, 104, "d2", "d2;s=ok", "ok"); // no count: undecided
+    let r = run(&h.text(), ONE_EFFECT);
+    assert_eq!(st(&r, "one-effect"), Status::Held, "{r:?}");
+    assert!(
+        r["one-effect"].1.contains("(2 read back of 3 sent)"),
+        "{r:?}"
+    );
+    // a read-back without counts decides nothing: an ERROR, never a pass
+    let mut h = H::default();
+    sent(&mut h, 1, 0, "d0", "ok");
+    status(&mut h, 100, "d0", "d0;s=ok", "ok");
+    let r = run(&h.text(), ONE_EFFECT);
+    assert_eq!(st(&r, "one-effect"), Status::Undecided, "{r:?}");
+    // a check without the key has no such claim, and the token keeps its count
+    let r = run(&h.text(), ALO);
+    assert!(!r.contains_key("one-effect"), "{r:?}");
+    let it = messages::hist::parse_item("d0;s=ok;f=3").unwrap();
+    assert_eq!((it.f, it.effects), (Some(true), Some(3)));
+    assert_eq!(it.token(), "d0;s=ok;f=3");
+    assert_eq!(
+        messages::hist::parse_item("d0;f=1").unwrap().token(),
+        "d0;f=1"
+    );
+    assert!(messages::hist::parse_item("d0;f=-1").is_err());
+    assert!(messages::hist::parse_item("d0;f=02").is_err());
+}
