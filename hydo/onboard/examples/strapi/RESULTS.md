@@ -23,7 +23,10 @@ machine, and looks for bugs that nobody reported.
   under kills, graceful stops, pauses, network faults, power cuts and clock steps of up to a
   year. Every document kept one draft and at most one published version, also when several
   commands updated and published the same two articles at once (HOT_RESULT).
-- **How far did `hydo onboard --auto` get?** RESULTS_AUTO
+- **How far did `hydo onboard --auto` get?** Not past the images without Docker. With the
+  image placed by hand, to an exploration of PostgreSQL in 10 minutes, but not to Strapi's API:
+  it had no resource for it, and reached neither finding (section "How far `hydo onboard
+  --auto` got").
 - **What did hydo lack?** A writable root for an image with about 96,000 files, the build of an
   image without Docker, and a write-route scan of routes that a framework makes at run time
   (section "What hydo lacked").
@@ -183,7 +186,22 @@ clock steps from 30 s back to a year forward. The 60 schedules took 13 minutes. 
 
 ## How far `hydo onboard --auto` got
 
-AUTO_TEXT
+From a folder with the deployment guide's `docker-compose.yml` (with `build: .`), its
+`Dockerfile` and the app's source:
+
+- The import and the plan took 6 s. The plan has no resource for Strapi: its routes come from
+  `createCoreRouter` at run time, so `hydo rules scan --kind writes` finds none, and there is no
+  OpenAPI description. It drives PostgreSQL (`hydo-sql`'s `set` and `bank` in the database
+  `strapi`). The import also warned that the bind mount `./public/uploads` is copied into the
+  read-only root, where the uploads would fail.
+- It stopped at the images: Strapi's image is built locally, and the machine has no Docker.
+- With the image of `../build.sh` placed under the name that the import chose, `--auto` went on:
+  the image in 149 s, the run without faults passed in 79 s, and 20 schedules in 10 minutes from
+  the start. 4 schedules stopped with an error of the generated check `sql_set` ("cannot read
+  the set: pq: the database system is starting up"), which ran while PostgreSQL recovered from a
+  kill near the end of the run. Every run reported 42 kinds of error line, most of them
+  PostgreSQL's `relation ... does not exist` from Strapi's start.
+- It reached neither finding: both need Strapi's API and an API token.
 
 ## What hydo lacked
 

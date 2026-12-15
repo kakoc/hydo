@@ -2757,6 +2757,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A project without a published image (Strapi) needs Docker for `hydo compose` to build
       it; the bare-metal machine has none, so the example builds its image by hand
       (`mkimage.py`).
+    - The check `sql_set` that `--auto` generates reads PostgreSQL once at the end. After a
+      kill of PostgreSQL near the end it stopped 4 of 20 Strapi schedules with an error ("the
+      database system is starting up") instead of waiting for the recovery.
     - Mastodon's eventually_ checks wait their whole deadline in every schedule that has a
       known finding, which made an exploration of 20 schedules take about an hour.
       `--known-findings` keeps the explorer from running such a schedule again, but not the
