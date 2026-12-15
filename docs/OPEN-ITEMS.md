@@ -396,6 +396,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `e31373ee…`; docs/BUILD-PINS.md). No value of `hydo/onboard/recorded.json` moves, because
       no example's commands call `hydo-drive`. The images that `hydo onboard --auto` generates
       get other bytes from the new plans and the new program, and none is recorded.
+    - M431 (tentative number): nothing recorded moves at the epoch 7. The default build of
+      Plane gave the bytes of campaign G's image (`2fe6d7d2…`). The epoch 8 changes more.
+      `guest.resolv_conf` then puts `/etc/resolv.conf` into the root of every image (unless the
+      project gives one) and of every image service. `guest.ready_as_user` puts `HYDO_PROBE`
+      into every readiness check's command. It also puts the user into the `hydo-oci` helper of
+      each image service that does not run as root. So every image's fingerprints and
+      control transcripts move. A run with a name that `/etc/hosts` lacks also moves in time.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2641,16 +2648,21 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       resolver's timeout (5 s with musl), where Docker's embedded DNS server answers at once.
       Plane's RabbitMQ took 5 s for every AMQP handshake until its Erlang looked names up in
       `/etc/hosts` only, and the diagnosis named only the client's `timed out`. Another image may
-      need the same, and nothing says so.
+      need the same, and nothing says so. Closed by M431 (tentative number): `guest.resolv_conf`,
+      the default from the fingerprint epoch 8.
     - `hydo-oci` runs a readiness probe as root. RabbitMQ's first probe made the Erlang cookie
       as root before the server did, and the server stopped with `eacces`. The probe of the
-      example runs through `su-exec`.
+      example runs through `su-exec`. Closed by M431: `guest.ready_as_user`, the default from
+      the fingerprint epoch 8.
     - The `acked_outcome` claim judges only acknowledged writes. A create whose answer was not
       certain may have made its record or not, but never two; Plane needed its own final check
-      (`final_unique`) to judge it. A claim "at most one effect per key" would cover it.
+      (`final_unique`) to judge it. A claim "at most one effect per key" would cover it. Closed
+      by M431: the claim `effects: at-most-one`.
     - The output of the setup and of the final command is still not kept (item 225).
     - `hydo repro --regressions` leaves out a regression whose build parameters differ from the
-      image's. Plane's folder needs two builds for its four regressions.
+      image's. Plane's folder needs two builds for its four regressions. Closed by M431: the
+      replay takes the build in a folder `params-...` beside the image and names the command
+      that makes it.
     - Plane's finding 3: a rewritten file of a writable root stayed unwritten for at least 100 s
       of guest time under `disk=cut`, longer than Linux's 30 s writeback age. Why is not known.
     - Both folders set no restart policy, while Plane's Compose file restarts every service
@@ -2761,3 +2773,23 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       append-only file still acknowledges with `SAVE`.
     - Jobs come from the n8n plan only. The OpenAPI path proposes no job for a `202` answer with
       a status endpoint.
+233. What the fixes of campaign G's gaps left (M431, tentative number):
+    - The examples `plane` and `nocodb` keep their recorded values. So Plane still has its
+      workarounds: `ERL_INETRC`, the readiness check through `su-exec`, and its own check
+      `final_unique` beside `acked_outcome`. At the fingerprint epoch 8 the first two can go,
+      and `final_unique` can become the claim `effects: at-most-one`, when `pnc readback` writes
+      the counts in `f=`.
+    - `guest.ready_as_user` takes the service's user from `user:` or the image's `User`.
+      RabbitMQ's image runs as root and its entrypoint drops to `rabbitmq`, so its check still
+      runs as root unless the manifest sets `user: rabbitmq`. Docker runs that check as root too,
+      and its first check comes after the interval, when the server has made its cookie. hydo's
+      first check comes at once.
+    - A service name with a hyphen is still refused. `aliases:` keeps the Compose name in the
+      default `/etc/hosts`, and the refusal names it. Accepting the name itself needs a quoting
+      in fault tokens, where `-` has a meaning, and in the image's `manifest.sh`.
+    - `hydo repro --regressions` does not build the image of other build parameters. It finds it
+      only in a folder `params-...` beside the image, as its `SKIP` line says to build it.
+    - The Rust SDK's `Item::effect` writes `f=1` or `f=0` only. A client that counts records
+      writes `f=<count>` itself.
+    - Only hvx ran the new keys. The Mac engine and KVM did not, and nothing ran glibc's or Go's
+      resolver with `timeout:0`; their waits of at most 1 s come from their sources.

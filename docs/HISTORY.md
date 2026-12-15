@@ -31828,3 +31828,105 @@ a readiness probe that runs as root and made RabbitMQ's Erlang cookie before the
 names with a hyphen, no mount on `/tmp`, and no kept output of the setup and the final commands.
 
 **What is left.** Open item 227.
+
+## Milestone 431 (tentative number): the gaps of the Plane and NocoDB onboardings
+
+Status: done on 2026-12-15, on hvx on the bare-metal machine, with `hydo` and `hydo-build` built
+from the branch `campaign-g-fixes` (from `main` at `d0fef24e`) over the 0.11.0 Linux release.
+
+**Why.** Campaign G (Milestone 425, open item 227) onboarded Plane 1.5.1 and NocoDB 2026.11.0 and
+named six gaps. A name that `/etc/hosts` lacked waited 5 s for a DNS server that the guest does
+not have, so each of RabbitMQ's AMQP handshakes took 5.0 s and Celery's broker timeout of 4 s
+failed. RabbitMQ's first readiness check ran as root and made the Erlang cookie before the server
+did, which then stopped with `eacces`. A Compose name with a hyphen was refused without a way to
+keep it. A mount could not take `/tmp`. `hydo repro --regressions` left out three of Plane's four
+regressions, because they need the build parameter `twin=after`. `acked_outcome` does not count
+how many records one request made, so Plane needed its own check `final_unique`.
+
+**What was built.**
+
+- `guest.resolv_conf`. hydo-build writes `/etc/resolv.conf` with `options timeout:0 attempts:1`
+  into the guest's root (unless the project gives one) and into every image service's tree, over
+  the image's own (`hydo_build::shell::RESOLV_CONF`). musl's resolver sends its queries to
+  127.0.0.1 when the file names no server, and its socket is not connected, so it never learns
+  that nobody listens there and waits its full timeout. With `timeout:0` its loop of sends does
+  not run, and the lookup returns at once with `EAI_AGAIN`, the error it returned after 5 s
+  before. musl divides the timeout by the attempts, so `attempts:1` and not 0. glibc and Go
+  connect their socket and get `ECONNREFUSED` at once, and their smallest timeout is 1 s. A line
+  without a `nameserver`, which the brief proposed, does not help: musl then uses 127.0.0.1. The
+  key is on by default from the fingerprint epoch 8 (`EpochDefaults::resolv_conf`), because the
+  file is in the image.
+- `guest.ready_as_user`. The host controller exports `HYDO_PROBE=<service>` in each readiness
+  check, and an image service's `hydo-oci` helper runs a command of its own service's check as the
+  service's user with busybox `chpst -u`, as Docker runs a healthcheck in the container. A check
+  of another service, a setup command, the workload, and the checks still run `hydo-oci` as root,
+  so a setup that fixes owners keeps working. The helper of a service of root is unchanged. The
+  user is `user:` or the image's `User`, as Docker's. RabbitMQ's image has no `User`: its
+  entrypoint runs as root and drops to `rabbitmq` with `su-exec`. Docker runs its healthcheck as
+  root too, and only the healthcheck's interval lets the server make its cookie first. So the
+  first run with the key and without `user:` stopped with `eacces` as before, and the proof sets
+  `user: rabbitmq` (Docker's `--user`), which the image supports. The key is on by default from
+  the fingerprint epoch 8 (`EpochDefaults::ready_as_user`), because the helper is in the image and
+  the variable is in guest RAM.
+- `aliases:` (a service's key). More names of the service follow its name on its line of the
+  default `/etc/hosts`. The refusal of `name: plane-db` now names the fix: `write name: plane_db
+  and aliases: [plane-db], so that plane-db still resolves through /etc/hosts`. A name with a
+  hyphen stays refused, because fault tokens such as `P=<svc>@3-5` and `S=<kind>-<svc>-<ms>` give
+  `-` a meaning, and the name is a shell variable's part in the image's `manifest.sh`. `hydo
+  compose` maps such names by itself already and notes it.
+- A mount on `/tmp`. `mounts:` may take `dst: /tmp` with a tmpfs or with a volume. The launcher
+  mounts it where it bound the service's own folder `/tmp/oci/<service>` (Milestone 331), and
+  binds the guest's `/tmp/hydo` and `/tmp` on it as before, so `$HYDO_ACKED` and the run files
+  stay where they were. `hydo compose` keeps Compose's mounts on `/tmp`, and its note for
+  Kubernetes says that each image service has its own `/tmp` already. NocoDB's RESULTS.md was
+  wrong that its services share the guest's `/tmp`: every image service has its own since the
+  epoch 5.
+- `hydo repro --regressions` (and `hydo ci run`) replays a regression whose `# params:` line needs
+  other build parameters on another build beside the image: the image of the same file name in the
+  image's folder or in a folder `params-<name>-<value>...` there
+  (`hydo_cli::runs::matching_image`). Without one, the line `SKIP` names the command that makes
+  it: `hydo build --set twin=after --out <folder>/params-twin-after`.
+- `effects: at-most-one`, a claim of a `type: messages` check. The read-back writes the number of
+  records of each request id in `f=` of its status item (`f=2`; `f=0` and `f=1` as before), and an
+  id with more than one breaks the claim, whatever answers its sends got. An id without `f=` is
+  undecided, and a read-back without any count is an ERROR. `hydo guide checks` and `hydo guide
+  messages` describe it.
+
+**What the runs showed.** On hvx, with Plane's folder of campaign G:
+
+- The default build of the unchanged folder gave the bytes of campaign G's image
+  (`explore-ob-plane-disk.img` sha256 `2fe6d7d2…` both). A build without the new keys changes
+  nothing at the epoch 7.
+- `hydo repro --regressions` on that image, with a second build by `hydo build --set twin=after
+  --out .hydo/params-twin-after` beside it, replayed both regressions of the folder that campaign
+  G's working copy had: `second-work-item-from-a-create-sent-again` (`twin=after`) on the second
+  build with `fp=b2a47d833a132af2`, and `two-work-items-from-one-create-sent-twice-at-once` on the
+  image with `fp=95b477e9baa57a09`. Both are the recorded values of RESULTS.md, and the command
+  printed `2 of 2 regressions as expected` instead of leaving one out.
+- A build of the folder without `ERL_INETRC`, with the readiness check of `plane_mq` without
+  `su-exec`, and with `guest.resolv_conf: true` and `guest.ready_as_user: true`, stopped RabbitMQ
+  with `eacces` on its cookie, as before. The check ran as root, because the image has no `User`
+  (the paragraph of the key).
+- The same build with `user: rabbitmq` on `plane_mq` started every service, and `disk=none | run`
+  ended with the folder's finding 1, `VIOLATION [unique] 9 external ids held twice`
+  (`fp=d9256fdca2a5cf23`), which the default `twin=both` gives: Plane's API passed its start
+  script's `configure_instance` without `ERL_INETRC`. A hold of the run's end (`hydo inspect
+  start`) showed RabbitMQ's AMQP handshakes in 0.7 to 3 ms (`accepting AMQP connection` at
+  10:03:32.760, `authenticated` at 10:03:32.761), where campaign G's took 5.0 s. The cookie
+  belonged to 100:101, the user `rabbitmq`. In the API's root, a Debian image with glibc, a lookup
+  of a name that `/etc/hosts` lacks failed in 0.05 s with `EAI_AGAIN`. In RabbitMQ's root, an
+  Alpine image with musl, `getent hosts no-such-host` failed within the same second.
+- The pinned reproducers with this hydo gave their recorded values: `a76d7fe857fdb37c` and
+  `efbde7b57264be0f` (`~/hydo/build/m204`), `db33d71069816103` and `c421af1ccb714225`
+  (`~/hydo/build/rel080`).
+
+**Tests.** `hydo-build`'s `a_mount_on_tmp_takes_the_place_of_the_own_folder`,
+`the_readiness_check_runs_as_the_services_user` and `the_tree_gets_the_guests_resolv_conf`;
+`hydo-control`'s `m431`; `hydo-build`'s `netns::hyphenated_names_and_aliases`; `hydo-history`'s
+`one_effect_breaks_on_a_second_record_of_one_request`; `hydo-image`'s epoch defaults; and the
+command's `a_regression_of_other_build_parameters_names_its_image`. The goldens of `hydo-build`,
+`hydo-manifest` and the schema moved in the lists of known keys and the name refusal only. The
+controller corpus golden lacked the inputs of the examples `plane` and `nocodb` since Milestone
+425; it is re-recorded. The re-recording added the two examples' transcripts, raised the count of
+refused schedules from 81 to 83, and changed no line of another input, so no recorded transcript
+of the controller moved.
