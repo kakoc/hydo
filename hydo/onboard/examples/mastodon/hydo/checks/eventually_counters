@@ -1,4 +1,4 @@
 #!/bin/sh
-# hydo: within=360 after=heal poll=20
-# hydo-msg: within 360 s of the heal every status's favourites_count and replies_count, and every account's statuses_count, match the rows that the API lists
+# hydo: within=240 after=heal poll=20
+# hydo-msg: within 240 s of the heal every status's favourites_count and replies_count, and every account's statuses_count, match the rows that the API lists
 exec /bin/mdc check counters

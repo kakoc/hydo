@@ -32,6 +32,7 @@ guest:
   clock_start: 1797328800   # 2026-12-15 10:00 UTC, the day of the onboarding
   clock_after_cut: 60       # a real machine's clock runs on across a power cut
   violation_logs: true
+  faults_file: true   # the home check leaves out the runs whose faults lose Sidekiq's jobs by design ($HYDO_FAULTS)
 
 data:
   size_mib: 64    # the client's files

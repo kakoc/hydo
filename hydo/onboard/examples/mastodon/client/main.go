@@ -856,6 +856,10 @@ func checkCounters() int {
 // status of every user (and its own), which Sidekiq's DistributionWorker and FeedInsertWorker
 // put there after the post's answer. hydo polls it (an eventually_ check) while the jobs run.
 func checkHome() int {
+	if why := documentedLoss(); why != "" {
+		fmt.Println("home: not judged: " + why)
+		return 0
+	}
 	var bad []string
 	missing := 0
 	{
@@ -918,6 +922,29 @@ func checkHome() int {
 	}
 	fmt.Printf("home: %d home timelines miss %d live statuses in all\n", len(bad), missing)
 	return 1
+}
+
+// documentedLoss names a fault that loses Sidekiq's jobs by design ($HYDO_FAULTS,
+// guest.faults_file): Redis in the Compose file keeps its default snapshots (RDB), so a kill or a
+// power loss of Redis, or a power cut, loses the queue and the home feeds written since the last
+// snapshot; and Sidekiq's open-source edition takes a job off the queue when it starts it, so a
+// kill or a power loss of Sidekiq loses the jobs it was running.
+func documentedLoss() string {
+	for _, l := range readLines(os.Getenv("HYDO_FAULTS")) {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		switch {
+		case f[0] == "cut":
+			return "a power cut loses Redis's writes since its last snapshot"
+		case (f[0] == "kill" || f[0] == "power-loss") && f[1] == "redis":
+			return "a " + f[0] + " of Redis loses its writes since its last snapshot"
+		case (f[0] == "kill" || f[0] == "power-loss") && f[1] == "sidekiq":
+			return "a " + f[0] + " of Sidekiq loses the jobs it was running"
+		}
+	}
+	return ""
 }
 
 // checkServes: a status of the poll's own posts is live; when none is, post one.
