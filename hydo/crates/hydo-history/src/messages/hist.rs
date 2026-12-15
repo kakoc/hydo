@@ -72,6 +72,9 @@ pub struct Item {
     /// A status read-back's effect, as the client read it from the system's state: `f=1` the
     /// operation's effect is there, `f=0` it is not.
     pub f: Option<bool>,
+    /// Milestone 431: how many effects of the id the read-back found, `f=<count>` (`f=2`: two
+    /// records of one request). `f=1` and `f=0` are the counts 1 and 0.
+    pub effects: Option<i64>,
 }
 
 impl Item {
@@ -103,7 +106,11 @@ impl Item {
         kv("s", &self.s.map(|x| x.word().to_string()));
         kv("r", &self.r);
         kv("e", &self.e);
-        kv("f", &self.f.map(|x| if x { "1" } else { "0" }.to_string()));
+        let f = match self.effects {
+            Some(n) if n > 1 => Some(n.to_string()),
+            _ => self.f.map(|x| if x { "1" } else { "0" }.to_string()),
+        };
+        kv("f", &f);
         s
     }
 
@@ -112,7 +119,7 @@ impl Item {
         macro_rules! take {
             ($($f:ident),*) => {$( if o.$f.is_some() { self.$f = o.$f.clone(); } )*};
         }
-        take!(k, x, d, o, n, h, v, s, r, e, f);
+        take!(k, x, d, o, n, h, v, s, r, e, f, effects);
     }
 }
 
@@ -150,11 +157,17 @@ pub fn parse_item(tok: &str) -> Result<Item, String> {
             "r" => it.r = Some(v),
             "e" => it.e = Some(v),
             "f" => {
-                it.f = Some(match v.as_str() {
-                    "1" => true,
-                    "0" => false,
-                    _ => return Err(format!("item {tok:?}: f={v}: 1 or 0")),
-                })
+                // Milestone 431: a count of effects (`f=2`), 1 and 0 as before
+                let n = match num(&v) {
+                    Some(n) if n >= 0 && v == n.to_string() => n,
+                    _ => {
+                        return Err(format!(
+                            "item {tok:?}: f={v}: 1 or 0, or the number of effects found"
+                        ))
+                    }
+                };
+                it.f = Some(n > 0);
+                it.effects = Some(n);
             }
             "d" => it.d = Some(num(&v).ok_or_else(bad)?),
             "n" => it.n = Some(num(&v).ok_or_else(bad)?),

@@ -154,7 +154,10 @@ disappeared with Backblaze B2, another storage.
   read-back's notes about a lost attachment are therefore only in the history records.
 - **A mount on `/tmp`.** Compose gives each container its own `/tmp`. `hydo build --check`
   refuses a mount whose target is `/tmp`, so the services share the guest's `/tmp`, where
-  NocoDB's uploads wait for the storage. Nothing failed from it.
+  NocoDB's uploads wait for the storage. Nothing failed from it. Milestone 431 (tentative
+  number) found that each image service has its own `/tmp` already (the guest's folder
+  `/tmp/oci/<service>`, since Milestone 331), so the services did not share it. A mount on
+  `/tmp`, a tmpfs or a volume, is allowed since then.
 
 ## Summary (moved from AGENTS.md)
 

@@ -50,7 +50,7 @@ const DECL: [&str; 5] = [
     "measures",
 ];
 
-const CLAIMS: [&str; 12] = [
+const CLAIMS: [&str; 13] = [
     "delivery",
     "duplicates",
     "after_ack",
@@ -63,6 +63,7 @@ const CLAIMS: [&str; 12] = [
     "members",
     "linearizable",
     "acked_outcome",
+    "effects",
 ];
 
 const MEASURES: [&str; 3] = ["windows", "quantiles", "channels"];
@@ -203,6 +204,7 @@ struct Facts {
     fan_out: bool,
     linearizable: bool,
     acked_outcome: bool,
+    effects: bool,
 }
 
 /// Validates a messages check (after `include:` is resolved, or with it unresolved: then only
@@ -428,6 +430,8 @@ fn claims(v: &Value, wh: &str, f: &mut Facts) -> R<()> {
                     f.acked_outcome = true;
                 }
             }
+            // Milestone 431: at most one effect of each request id
+            "effects" => f.effects = word(v, &w, &["any", "at-most-one"])? == "at-most-one",
             _ => {
                 f.linearizable = word(v, &w, &["none", "fifo", "unordered"])? != "none";
             }
@@ -477,6 +481,7 @@ fn conflicts(f: &Facts, has_final: bool) -> Vec<String> {
             (f.processing, "claims.processing"),
             (f.dead_letter_to, "claims.dead_letter (with to:)"),
             (f.acked_outcome, "claims.acked_outcome"),
+            (f.effects, "claims.effects"),
         ] {
             if on {
                 out.push(format!(

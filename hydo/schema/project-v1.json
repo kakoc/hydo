@@ -530,6 +530,20 @@
             "null"
           ]
         },
+        "resolv_conf": {
+          "description": "hydo writes /etc/resolv.conf into the guest and every image service, so a lookup of a\nname that /etc/hosts lacks fails at once, as behind Docker's embedded DNS server, instead\nof waiting 5 s for a DNS server that the guest does not have (Milestone 431). The default\nfor images built at the fingerprint epoch 8 and later; an image built earlier keeps its\nbytes.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "ready_as_user": {
+          "description": "A readiness check runs `hydo-oci <service>` of its own service as the service's user, as\nDocker runs a healthcheck inside the container, not as root (Milestone 431). The default\nfor images built at the fingerprint epoch 8 and later; an image built earlier keeps the\nruns it had.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "proc_io": {
           "description": "The Mac and KVM engines boot the guest with a kernel that has per-process I/O\naccounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in\nTypesense stops without it). The default for images built at fingerprint epoch 7 and\nlater; an image built earlier keeps the kernels it was built for. false: the guest\nkernels of epoch 6, without the file, and their timing. hvx's guest kernel always has the\nfile (Milestone 376).",
           "type": [
@@ -966,6 +980,16 @@
               "type": "null"
             }
           ]
+        },
+        "aliases": {
+          "description": "More names of the service in the default /etc/hosts, such as its Compose name `plane-db`\nbeside the hydo name `plane_db` (Milestone 431). Not with a /etc/hosts of root.text.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Text"
+          }
         },
         "depends_on": {
           "description": "Start after these services.",

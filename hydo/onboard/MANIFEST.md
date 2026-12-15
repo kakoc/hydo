@@ -151,6 +151,10 @@ guest:
   faults_file: true            # optional: every command gets $HYDO_FAULTS, the faults of the run so far; see "The run's faults"
   violation_logs: true         # optional: a run that fails keeps the end of each service's log in logs/
                                #   (default true from fingerprint epoch 8); see "Service logs of a failed run"
+  resolv_conf: true            # optional: a lookup of a name that /etc/hosts lacks fails at once
+                               #   (default true from fingerprint epoch 8); see "Name lookups"
+  ready_as_user: true          # optional: a readiness check's hydo-oci runs as the service's user
+                               #   (default true from fingerprint epoch 8); see "Readiness checks as the service's user"
   reboot: true                 # optional: a guest program may ask for a reboot (console line HYDO-REBOOT); see "Reboots"
   disks:                       # optional (the Mac and KVM engines): disks beside the main one; see "Added disks"
     - {name: emmc, size_mib: 64, cache: volatile}
@@ -228,6 +232,8 @@ services:                      # may be empty ([] or left out): a project that i
   - name: db                   #   workload program (e.g. a library under test). Started in this
                                #   order, moved only as far as depends_on requires.
     # name: required, [a-z][a-z0-9_]* -- it is also the name fault tokens use (K=db@...)
+    aliases: [my-db]                      # optional: more names of the service in the default
+                                          #   /etc/hosts, such as its Compose name; see "Service names"
     cmd: /bin/mydb --data /data/db        # required. runs in the foreground; its output
                                           #   goes to $HYDO_LOG (/tmp/hydo/<name>.log)
     setup: '[ -d /data/db/x ] || /bin/mydb --init'   # run before EVERY start (incl. restarts
@@ -1530,6 +1536,48 @@ The key is on by default for an image built at the fingerprint epoch 8 or later,
 covered service's whole log before the verdict, and the run keeps the end of those logs in
 `logs/` too, with or without the key.
 
+### Name lookups (`guest.resolv_conf`)
+
+The guest has no DNS server. Docker gives each container one, which answers at once for a name
+it does not know. Without it, musl's resolver (Alpine images) sends its query to 127.0.0.1,
+where nobody answers, and waits 5 s for each name that `/etc/hosts` lacks. RabbitMQ's Erlang
+looked a name up in every AMQP handshake, so each handshake took 5 s, and Celery's broker
+timeout of 4 s failed (the Plane onboarding, Milestone 431).
+
+With `guest.resolv_conf: true`, hydo writes `/etc/resolv.conf` into the guest's root (unless the
+project gives one) and into every image service's root, over the image's own:
+
+```text
+options timeout:0 attempts:1
+```
+
+A lookup of a name that `/etc/hosts` lacks then fails at once. musl returns the error it returned
+after 5 s before (`EAI_AGAIN`). glibc and Go waited for less than a second already, because they
+learn at once that nobody listens on 127.0.0.1's port 53. A service that mounts its own
+`/etc/resolv.conf` keeps it. The key is on by default for an image built at the fingerprint
+epoch 8 or later, because the file is in the image. `guest.resolv_conf: false` turns it off.
+
+### Readiness checks as the service's user (`guest.ready_as_user`)
+
+A readiness check such as `hydo-oci mq rabbitmq-diagnostics ping` runs inside the service's root.
+Without the key it runs as root, while Docker runs a healthcheck as the container's user. RabbitMQ's
+first check then made the Erlang cookie as root before the server did, and the server, which
+runs as the user `rabbitmq`, stopped with `eacces` (the Plane onboarding, Milestone 431).
+
+With `guest.ready_as_user: true`, the host controller exports `HYDO_PROBE=<service>` in each
+readiness check, and the service's `hydo-oci` helper runs a command of its own service's check as
+the service's user (`user:`, or the image's `User`), with busybox `chpst`. A check of another
+service, setup commands, the workload and the checks still run `hydo-oci` as root. The key is on by
+default for an image built at the fingerprint epoch 8 or later, because the helper is in the image
+and the variable is in guest RAM. `guest.ready_as_user: false` turns it off.
+
+An image whose user is root and whose entrypoint drops to another user, as RabbitMQ's,
+PostgreSQL's and Redis's official images do, still has its checks run as root: Docker does the
+same, and only the healthcheck's interval lets the server start first there. Give such a service
+`user:` (Docker's `--user`), for example `user: rabbitmq`. The entrypoint then starts as that user,
+and the check runs as it too. A volume of the service must then belong to that user, which a
+`setup:` with `chown` does.
+
 ### Reboots (`guest.reboot`)
 
 With `guest.reboot: true` a guest program asks for a reboot with one console line, `HYDO-REBOOT`,
@@ -2137,6 +2185,23 @@ Like Docker's bridge network, every service runs in its own network namespace:
   fails at once.
 - `/etc/hosts`, when the manifest gives none, maps every service's name (and every fake's and
   proxy's) to its address, as Docker resolves service names.
+
+#### Service names (`services[].aliases`)
+
+A service's `name:` is `[a-z][a-z0-9_]*`, because it names shell variables and fault tokens
+(`K=plane_db@3`, `P=plane_db@3-5`, where a `-` already has a meaning). A Compose name with a
+hyphen, such as `plane-db`, keeps its spelling as an alias (Milestone 431):
+
+```yaml
+  - name: plane_db
+    aliases: [plane-db]    # the default /etc/hosts: 10.89.0.11 plane_db plane-db
+```
+
+The aliases follow the service's name on its line of the default `/etc/hosts`. With `network:
+loopback` they get a line of their own at the service's `addr:`, else at `127.0.0.1`. A manifest
+that writes its own `/etc/hosts` (`root.text`) lists the names there, and `hydo build --check`
+refuses `aliases:` beside it. A refused `name: plane-db` names the hydo name and the alias to
+write. `hydo compose` maps such names by itself and says so in its notes.
 
 The network is set up at the start of every boot, before the first snapshot, so every boot has it,
 including the recovery boot after a power cut. What runs where:
@@ -3755,6 +3820,11 @@ such as its readiness check, never binds one of them again over an entry such as
 tmpfs. An image built before keeps the launcher it was built with. `dst: /data` is allowed only for a `src:` below `/data` and without `copy_up` (Milestone
 141): that data-disk directory becomes the service's `/data`, so the nodes of a cluster, each with
 its own volume on `/data`, do not share one directory (`{src: /data/vol/n1-data, dst: /data}`).
+
+`dst: /tmp` takes the place of the service's own `/tmp` folder (Milestone 431): a tmpfs (Compose's
+`tmpfs: /tmp`) or a volume under `/data`. The guest's `/tmp/hydo` and `/tmp` are bound on it as
+on the folder, so `$HYDO_ACKED` and the other run files stay where they were. Without such a mount
+the service's `/tmp` is the guest's folder `/tmp/oci/<service>`, as above.
 
 `dst: "~"` (in quotes, because a bare `~` is YAML's null) is the home of the service's user, which
 the build reads from the image's `/etc/passwd` (Milestone 427). It is allowed only on a tmpfs. The

@@ -33,6 +33,7 @@ checks:
       members: exclusive             # any | exclusive
       linearizable: none             # none | fifo | unordered (needs acknowledgement: on-receive)
       acked_outcome: none            # none | success | {client_errors: [<code>, ...], effect: recorded}
+      effects: any                   # any | at-most-one (the read-back counts each id's effects)
     measures:
       quantiles: [0.5, 0.95, 0.99, 1]
       channels: all                  # all | [<channel>, ...]
@@ -44,8 +45,8 @@ checks:
 - `processing`, `after_ack`, `lease`, `dead_letter` or `order: fifo-blocking` without
   acknowledgements;
 - `delivery: at-most-once` or `exactly-once` together with a `lease`;
-- `delivery` with loss, `fan_out`, `processing`, `dead_letter` with `to:`, or `acked_outcome`,
-  without a `final:`, when no other messages check of the manifest has one (see "One drain for
+- `delivery` with loss, `fan_out`, `processing`, `dead_letter` with `to:`, `acked_outcome` or
+  `effects`, without a `final:`, when no other messages check of the manifest has one (see "One drain for
   several histories").
 
 Unknown keys are errors, so a misspelled claim stops the build.
@@ -363,6 +364,20 @@ The Rust SDK writes the read-back with `Messages::status`:
 let r = q.status(100, "tasks", &[Item::new("add.12")]);
 r.ok(&[Item::new("add.12").id(165).final_state(Outcome::Fail).error("internal").effect(false)]);
 ```
+
+### At most one effect per request id: `effects: at-most-one`
+
+`acked_outcome` judges the final state of each write, not how many times it took effect. A
+create that timed out and was sent again with the same id, or one sent twice at once, may make
+two records, and both can end succeeded. With `effects: at-most-one` the read-back counts each
+id's records in `f=`: `f=0`, `f=1`, or more. The claim breaks for an id with `f=2` or more,
+whatever answers its sends got, and is reported as `<check id>.one-effect`:
+
+```text
+HYDO-ORACLE: VIOLATION [writes.one-effect] 1 of 40 request ids read back have more than one effect: d31 has 3 effects after 2 sends (unknown, acknowledged)
+```
+
+An id without `f=` is undecided. A read-back without any count is an ERROR.
 
 ## Clock steps and durations on the wall clock
 

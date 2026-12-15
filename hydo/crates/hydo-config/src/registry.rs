@@ -710,6 +710,9 @@ variables! {
     HYDO_FAILED: Guest, Guest, "list", "", "set by hydo-control; read by commands, hydo-read";
     /// The service a command is about.
     HYDO_SVC: Guest, Guest, "name", "", "set by hydo-control";
+    /// The service whose readiness check runs (`guest.ready_as_user`, Milestone 431): its
+    /// `hydo-oci` helper runs the check's commands as the service's user.
+    HYDO_PROBE: Guest, Guest, "name", "", "set by hydo-control; read by hydo-oci";
     /// The service's log file.
     HYDO_LOG: Guest, Guest, "path", "", "set by hydo-control";
     /// The SDKs' BUGGIFY file (default the guest's `/tmp/hydo-buggify`). From the fingerprint

@@ -187,6 +187,7 @@ pub fn check(ev: &Events, name: &str, d: &Decl, clock: &[usize]) -> Report {
             "fan-out" => claims::no_loss(&ix, true),
             "members" => claims::members(&ix),
             "acked-outcome" => claims::acked_outcome(&ix),
+            "one-effect" => claims::one_effect(&ix),
             _ => queue::claim(&ix),
         });
     }

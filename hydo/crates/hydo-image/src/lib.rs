@@ -225,6 +225,24 @@ pub struct EpochDefaults {
     /// after the verdict, so they move the fingerprint of every run that fails: from epoch 8.
     /// Before it, `guest.violation_logs: true` turns it on.
     pub violation_logs: bool,
+    /// What an absent `guest.resolv_conf` means: hydo-build writes `/etc/resolv.conf` into the
+    /// guest's root and into every image service's tree, with `options timeout:0 attempts:1`, so
+    /// a lookup of a name that `/etc/hosts` lacks fails at once, as it does behind Docker's
+    /// embedded DNS server. Before, the guest had no such file and no DNS server, and musl's
+    /// resolver waited its full 5 s for every such name: RabbitMQ's AMQP handshake took 5 s and
+    /// Celery's broker timeout of 4 s failed (Milestone 431, the Plane onboarding). The file is
+    /// in the image, so the default waits for the next fingerprint epoch: from epoch 8. Before
+    /// it, `guest.resolv_conf: true` turns it on. It decides the bytes of a new image only.
+    pub resolv_conf: bool,
+    /// What an absent `guest.ready_as_user` means: a readiness check runs `hydo-oci <service>`
+    /// of its own service as the service's user, as Docker runs a healthcheck inside the
+    /// container. hydo-build writes the user into the service's `hydo-oci` helper, and the host
+    /// controller marks each readiness check with `HYDO_PROBE=<service>`. Before, the check ran
+    /// as root, and RabbitMQ's first check made the Erlang cookie as root before the server did,
+    /// which then stopped with `eacces` (Milestone 431, the Plane onboarding). The helper is in
+    /// the image and the mark is in guest RAM, so the default waits for the next fingerprint
+    /// epoch: from epoch 8. Before it, `guest.ready_as_user: true` turns it on.
+    pub ready_as_user: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -254,6 +272,8 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_dev_shm: epoch >= 8,
         oci_own_parent: epoch >= 8,
         violation_logs: epoch >= 8,
+        resolv_conf: epoch >= 8,
+        ready_as_user: epoch >= 8,
     }
 }
 
@@ -761,6 +781,8 @@ mod tests {
                 let d = defaults(e, arch);
                 assert!(!d.oci_dev_shm, "epoch {e} {arch}");
                 assert!(!d.oci_own_parent && !d.violation_logs, "epoch {e} {arch}");
+                // Milestone 431: the guest's resolv.conf and the checks as the service's user
+                assert!(!d.resolv_conf && !d.ready_as_user, "epoch {e} {arch}");
             }
         }
         assert_eq!(
@@ -769,6 +791,8 @@ mod tests {
                 oci_dev_shm: true,
                 oci_own_parent: true,
                 violation_logs: true,
+                resolv_conf: true,
+                ready_as_user: true,
                 ..seven
             }
         );

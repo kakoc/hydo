@@ -166,3 +166,46 @@ fn hydo_oci_launchers() {
     let body = &src[f..f + src[f..].find("\n}\n").unwrap()];
     assert!(body.contains("nsenter -n/tmp/hydo/ns/$s /etc/hydo/oci/$s/exec"));
 }
+
+/// Milestone 431: a Compose name with a hyphen. The refusal names the hydo name and the key that
+/// keeps the Compose name; `aliases:` puts it on the service's line of the default /etc/hosts.
+#[test]
+fn hyphenated_names_and_aliases() {
+    let mut m = base();
+    m["services"][0]["name"] = json!("plane-db");
+    bad(
+        m,
+        "write name: plane_db and aliases: [plane-db], so that plane-db still resolves through /etc/hosts",
+    );
+    let mut m = base();
+    m["services"][0]["aliases"] = json!(["plane-db", "db.internal"]);
+    let m = ok(m);
+    let h = default_hosts(&m);
+    assert!(h.contains("10.89.0.11 db plane-db db.internal\n"), "{h}");
+    assert!(h.contains("10.89.0.12 api\n"), "{h}");
+    // loopback: the aliases on a line of their own
+    let mut l = base();
+    l.as_object_mut().unwrap().remove("network");
+    for s in l["services"].as_array_mut().unwrap() {
+        s.as_object_mut().unwrap().remove("addr");
+    }
+    l["services"][1]["aliases"] = json!(["plane-api"]);
+    assert_eq!(
+        default_hosts(&ok(l)),
+        "127.0.0.1 localhost\n127.0.0.1 plane-api\n"
+    );
+    // refusals: a name of another service, a bad host name, an own /etc/hosts
+    for (al, text) in [
+        (json!(["api"]), "already a name of this or another service"),
+        (json!(["db"]), "already a name of this or another service"),
+        (json!(["-x"]), "a host name"),
+        (json!("plane-db"), "a list of host names"),
+    ] {
+        let mut m = base();
+        m["services"][0]["aliases"] = al;
+        bad(m, text);
+    }
+    let mut m = with(json!({"root": {"text": {"/etc/hosts": "127.0.0.1 localhost\n"}}}));
+    m["services"][0]["aliases"] = json!(["plane-db"]);
+    bad(m, "the manifest writes its own /etc/hosts");
+}

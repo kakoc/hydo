@@ -97,17 +97,63 @@ fn worlds(m: &Value) -> Vec<&Value> {
     v
 }
 
+/// Milestone 431: the guest's and every image service's /etc/resolv.conf
+/// (`guest.resolv_conf`, [`hydo_image::EpochDefaults::resolv_conf`]). The guest has no DNS
+/// server. Without the file, musl's resolver sends its queries to 127.0.0.1, where nobody
+/// answers, and waits 5 s for each name that /etc/hosts lacks; glibc and Go learn of the closed
+/// port at once. `timeout:0` makes musl give up at once, with the error it gave after 5 s
+/// (`EAI_AGAIN`); glibc and Go wait at most 1 s. `attempts:1`, because musl divides the timeout
+/// by the attempts.
+pub const RESOLV_CONF: &str =
+    "# hydo: the guest has no DNS server; a name that /etc/hosts lacks fails at once\n\
+options timeout:0 attempts:1\n";
+
+/// Whether hydo writes [`RESOLV_CONF`]: `guest.resolv_conf`, else the epoch this hydo builds at.
+pub fn resolv_conf_on(m: &Value) -> bool {
+    m.get("guest")
+        .and_then(|g| g.get("resolv_conf"))
+        .and_then(Value::as_bool)
+        .unwrap_or(hydo_image::defaults(hydo_image::EPOCH, "x86_64").resolv_conf)
+}
+
 /// `default_hosts(m)`: /etc/hosts when the manifest gives none.
+///
+/// Milestone 431: a service's `aliases:` follow its name on its line (with network: loopback, on
+/// a line of their own at its `addr:`, else 127.0.0.1). A manifest without them keeps the file's
+/// bytes.
 pub fn default_hosts(m: &Value) -> String {
     let mut h = String::from("127.0.0.1 localhost\n");
+    let aliases = |sv: &Value| -> String {
+        arr(sv, "aliases")
+            .iter()
+            .map(|a| format!(" {}", s(a)))
+            .collect()
+    };
     if has_netns(m) {
         h.push_str("::1 localhost ip6-localhost ip6-loopback\n");
         for sv in arr(m, "services") {
-            h.push_str(&format!("{} {}\n", s(&sv["addr"]), s(&sv["name"])));
+            h.push_str(&format!(
+                "{} {}{}\n",
+                s(&sv["addr"]),
+                s(&sv["name"]),
+                aliases(sv)
+            ));
         }
         for e in worlds(m) {
             let a = e.get("addr").map(s).unwrap_or_else(|| NET_GW.to_string());
             h.push_str(&format!("{} {}\n", a, s(&e["name"])));
+        }
+    } else {
+        for sv in arr(m, "services") {
+            let al = aliases(sv);
+            if !al.is_empty() {
+                let a = sv
+                    .get("addr")
+                    .filter(|x| !x.is_null())
+                    .map(s)
+                    .unwrap_or_else(|| "127.0.0.1".to_string());
+                h.push_str(&format!("{a}{al}\n"));
+            }
         }
     }
     h

@@ -447,6 +447,16 @@ pub fn default_etc(r: &Path, hosts: &str) -> Result<(), Fail> {
     Ok(())
 }
 
+/// Milestone 431 (`guest.resolv_conf`, from the fingerprint epoch 8): the guest's
+/// /etc/resolv.conf ([`crate::shell::RESOLV_CONF`]) unless the project gave one.
+pub fn default_resolv(r: &Path, m: &serde_json::Value) -> Result<(), Fail> {
+    let p = r.join("etc/resolv.conf");
+    if crate::shell::resolv_conf_on(m) && !p.exists() && !p.is_symlink() {
+        fsx::write_text(&p, crate::shell::RESOLV_CONF)?;
+    }
+    Ok(())
+}
+
 /// manifest.sh, prelude.sh, hydo.yaml and the params file (and the files of the `guest:` keys
 /// that the engines read) of an image for `arch` (`x86_64` or `arm64`).
 pub fn write_compiled(
@@ -996,6 +1006,7 @@ pub fn build(
     }
     stage_files(&m, manifest_path, &r, &|s| store.view(s).exists())?;
     default_etc(&r, &shell::default_hosts(&m))?;
+    default_resolv(&r, &m)?;
     let trust = tls_stage(&mut p.data, &tls_eps, &r, io)?;
     let tools = ShellTools {
         tc: if want_tc {

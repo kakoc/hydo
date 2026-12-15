@@ -74,6 +74,7 @@ hydo-control::features                   full
 hydo-control::lago_gaps                  fast
 hydo-control::m123                       full
 hydo-control::m428                       fast
+hydo-control::m431                       fast
 hydo-control::perf                       fast
 hydo-control::react                      fast
 hydo-control::regressions_beside         fast

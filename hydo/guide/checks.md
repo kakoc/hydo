@@ -176,6 +176,31 @@ the system claims. The record
 format and the models: `hydo/HISTORIES.md` in hydo's repository. Example:
 `hydo/onboard/examples/redis-composed-hist/` in hydo's repository.
 
+## At most one effect per request: `effects: at-most-one`
+
+A client may tag each write with its own request id: an external id or an idempotency key. It
+may send a write again after a timeout, or send it twice at once. The write may
+then take effect once or not at all, but never twice. The claim `effects: at-most-one` of a
+`type: messages` check judges that for every id the client sent, whether the system acknowledged
+it, refused it, or gave no answer. `acked_outcome` judges only the final state of each write.
+
+```yaml
+checks:
+  - id: writes
+    type: messages
+    history: w                      # a send record of each request, with its id
+    final: /bin/client readback     # one status record of each id, with f=<count>
+    claims:
+      effects: at-most-one
+```
+
+The read-back counts the records that each id made and writes the count as `f=` of the id's
+status item: `f=0`, `f=1`, or `f=2` for two records of one request. A count of 2 or more
+breaks the claim, and the violation names each such id with its sends and their answers. An id without
+`f=` is undecided, and a read-back without any count is an ERROR. Plane's API made two work
+items from one create sent twice (`hydo/onboard/examples/plane` in hydo's repository). The
+section "Read back the final states" of `hydo guide messages` has the records and the read-back.
+
 ## Side effects at fake outside services
 
 When the system talks to a fake (`hydo guide outside-services`), its record answers "what did the outside

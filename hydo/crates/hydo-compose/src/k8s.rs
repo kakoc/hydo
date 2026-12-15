@@ -1964,7 +1964,7 @@ impl<'a> Cx<'a> {
             let vname = pstr(m.getn("name"));
             let target = pstr(m.getn("mountPath"));
             if target.trim_end_matches('/') == "/tmp" {
-                self.note(format!("{wh}: volume {vname} on /tmp is not mounted: an image's /tmp is the guest's, shared by every service"));
+                self.note(format!("{wh}: volume {vname} on /tmp is not mounted: each image service has its own /tmp already (the guest's folder /tmp/oci/<service>)"));
                 continue;
             }
             let ro = m.getn("readOnly").truthy();

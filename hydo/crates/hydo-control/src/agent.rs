@@ -229,6 +229,10 @@ pub fn plan_of_image(image: &Path) -> Result<Plan, Unsupported> {
     if plan.violation_logs.is_none() {
         plan.violation_logs = Some(hydo_engine::image::image_defaults(image).1.violation_logs);
     }
+    // Milestone 431: without `guest.ready_as_user` the image's epoch decides (from epoch 8)
+    if plan.ready_as_user.is_none() {
+        plan.ready_as_user = Some(hydo_engine::image::image_defaults(image).1.ready_as_user);
+    }
     // Milestone 338: from epoch 5 a timed pause of threads finds the workload as a reaction does
     plan.pause_largest_session = hydo_engine::image::image_defaults(image)
         .1

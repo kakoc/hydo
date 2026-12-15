@@ -1341,6 +1341,24 @@ campaign H (open item 228). The epoch stays 7:
 
 The details are in `docs/HISTORY.md` Milestone 428; open item 230 has what is left.
 
+**Gaps of the Plane and NocoDB onboardings (M431, tentative number).** Six gaps of campaign G
+(open item 227). The epoch stays 7:
+- `guest.resolv_conf: true` writes `/etc/resolv.conf` with `options timeout:0 attempts:1` into
+  the guest and every image service, so a name that `/etc/hosts` lacks fails at once instead of
+  after musl's 5 s. It is the default from the fingerprint epoch 8 (`resolv_conf`).
+- `guest.ready_as_user: true` runs a readiness check's `hydo-oci` of its own service as the
+  service's user, as Docker runs a healthcheck. It is the default from the fingerprint epoch 8
+  (`ready_as_user`).
+- `aliases:` puts more names of a service, such as a Compose name with a hyphen, into the default
+  `/etc/hosts`, and the refusal of such a name says what to write.
+- A mount may take an image service's `/tmp`, and `hydo compose` keeps Compose's mounts there.
+- `hydo repro --regressions` replays a regression of other build parameters on their build in
+  a folder `params-...` beside the image, and names the command that makes it.
+- `effects: at-most-one`, a claim of `type: messages`, breaks when the read-back counts two or
+  more records of one request id (`f=<count>`).
+
+The details are in `docs/HISTORY.md` Milestone 431; open item 233 has what is left.
+
 ## Rules and audits
 
 **Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from
@@ -1973,6 +1991,13 @@ reference is the section "Read back the final states" of `hydo guide messages`. 
 records no deliveries leaves `no-phantom` with nothing to judge. Since M350 (tentative number)
 such a claim no longer makes `hydo explore` count the pass as vacuous when another claim of the
 check judged operations.
+
+**At most one effect per request id (M431, tentative number).** The claim `effects: at-most-one`
+of a messages check (a format-1 addition, default `any`) reads `f=` of each status item as a
+count: `f=2` is two records of one request. An id with two or more breaks the claim for any
+send, acknowledged, refused, or with an unknown outcome. An id without `f=` is undecided, and a
+read-back without any count ends in an ERROR. It is reported as `<id>.one-effect`. The reference
+is the section "At most one effect per request" of `hydo guide checks`.
 
 ## Exploration
 

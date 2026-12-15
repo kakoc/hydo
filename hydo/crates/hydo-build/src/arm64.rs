@@ -519,12 +519,11 @@ pub fn build(
         }
         Path::new(s).exists()
     })?;
-    let hosts = if netns {
-        shell::default_hosts(&m)
-    } else {
-        "127.0.0.1 localhost\n".to_string()
-    };
+    // Milestone 431: without network: bridge the default is "127.0.0.1 localhost\n" and the
+    // lines of the services' `aliases:`
+    let hosts = shell::default_hosts(&m);
     x86::default_etc(&r, &hosts)?;
+    x86::default_resolv(&r, &m)?;
     let trust = x86::tls_stage(&mut p.data, &tls_eps, &r, io)?;
     let tc = match &ctx.inputs.tc_arm64.value {
         Some(v) => v.clone(),

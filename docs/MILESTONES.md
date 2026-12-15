@@ -1632,3 +1632,11 @@ build machine, before 2026-10-13.
   acknowledged upload is an empty file after a power cut, and a retried create duplicates a
   `unique: true` value (held back). Four candidates, none posted. `hydo onboard --auto` reached
   neither web app's API (open item 232)
+- M431 (tentative number): the gaps of the Plane and NocoDB onboardings. With
+  `guest.resolv_conf`, a name that `/etc/hosts` lacks fails at once instead of after musl's 5 s.
+  `guest.ready_as_user` runs a readiness check's `hydo-oci` as the service's user. Both are
+  defaults of the fingerprint epoch 8. `aliases:` keeps a Compose name with a hyphen in
+  `/etc/hosts`, and a mount may take `/tmp`. `hydo repro --regressions` replays a regression of
+  other build parameters on their build beside the image. The messages claim `effects:
+  at-most-one` judges two records of one request. Nothing recorded moved (open items 105, 227
+  and 233)

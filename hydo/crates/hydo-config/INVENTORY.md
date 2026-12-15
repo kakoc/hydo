@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-75 user-facing and 97 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 41 test switches are read by test code; 37 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+75 user-facing and 97 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 41 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -286,6 +286,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_OUTCOMES` | guest | list | - | set by hydo-control; read by commands, hydo-read, hydo-grpc | The outcomes of the workload's steps. |
 | `HYDO_FAILED` | guest | list | - | set by hydo-control; read by commands, hydo-read | The failed ids. |
 | `HYDO_SVC` | guest | name | - | set by hydo-control | The service a command is about. |
+| `HYDO_PROBE` | guest | name | - | set by hydo-control; read by hydo-oci | The service whose readiness check runs (`guest.ready_as_user`, Milestone 431): its `hydo-oci` helper runs the check's commands as the service's user. |
 | `HYDO_LOG` | guest | path | - | set by hydo-control | The service's log file. |
 | `HYDO_BUGGIFY_FILE` | guest | path | /tmp/hydo-buggify | set by an image service's launcher; read by the Go, Python and JavaScript SDKs | The SDKs' BUGGIFY file (default the guest's `/tmp/hydo-buggify`). From the fingerprint epoch 5 an image service's launcher sets it to `/.hydo/tmp/hydo-buggify`, because the service has a `/tmp` of its own (Milestone 331). |
 | `HYDO_ASSERT_OUT` | guest | path | /dev/console | read by hydo_assert.sh | Where the shell assertion SDK `hydo_assert.sh` writes its records, or `off` (Milestone 329). |

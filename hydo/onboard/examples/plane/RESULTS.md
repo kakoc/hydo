@@ -260,6 +260,12 @@ run C=20`) lost no acknowledged write and no activity, with the client before `f
   regression whose `# params:` differ from the image's, so three of the four regressions were
   replayed with `hydo run` on a second build (`--set twin=after`).
 
+Milestone 431 (tentative number) closes the DNS wait (`guest.resolv_conf`), the probe as root
+(`guest.ready_as_user`), the hyphenated names (`aliases:`), and the replay of the regressions with
+other build parameters (a build in `.hydo/params-twin-after`). It adds the claim `effects:
+at-most-one` for what `final_unique` judges. The folder keeps its workarounds, so its recorded
+values stay; the two keys are defaults from the fingerprint epoch 8.
+
 ## Summary (moved from AGENTS.md)
 
 **Plane with PostgreSQL, Valkey and RabbitMQ (M425, tentative number).** Plane 1.5.1 runs with
