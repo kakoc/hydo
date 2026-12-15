@@ -32221,7 +32221,8 @@ RabbitMQ 4.2, Redis and memcached as docker-zulip's `compose.yaml` runs them, in
   edits, moves topics, deletes, marks topics read, and mentions an outgoing webhook bot whose
   URL is the client's receiver `hookd`. Checks: a messages read-back, `final_delivery`,
   `final_topics`, `final_errors`, `eventually_search`, `eventually_hooks` and
-  `eventually_serves`. The run without faults passed twice (`fp=83758072ad0b40f5`).
+  `eventually_serves`. The run without faults passed twice (`fp=83758072ad0b40f5`, and `fp=0976f3092f44c7f1` on the
+  final folder).
 - Finding 1, held back: after a backward clock step every recently active user is refused with
   429 for about the step's length. The rate limiter keeps each user's next allowed time in
   Redis's clock (`zerver/lib/rate_limiter.lua:24-66`). Exploration seed 15, with a step back of

@@ -105,7 +105,8 @@ The parallel drivers:
 
 ## Without faults, and the regressions
 
-`disk=none | run` passes twice with `fp=83758072ad0b40f5` (81 commands; every check judged).
+`disk=none | run` passes twice with `fp=0976f3092f44c7f1` on the final folder (81 commands; every
+check judged). Before the read-back's fix it passed twice with `fp=83758072ad0b40f5`.
 
 The saved regressions, each `# expect: violation`, fail as expected on the final folder:
 
