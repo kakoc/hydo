@@ -2764,5 +2764,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       known finding, which made an exploration of 20 schedules take about an hour.
       `--known-findings` keeps the explorer from running such a schedule again, but not the
       wait. A `final_` check of its own for the finding avoided it.
+    - Mastodon's `eventually_counters` fails after a documented loss of Sidekiq's jobs (a power
+      cut, a kill of Redis or of Sidekiq), because a lost `RemovalWorker` job leaves the deleted
+      status in `statuses_count` and `replies_count`. It should leave those runs out, as
+      `eventually_home` does.
     - Not tried: the Mac engine and KVM; federation between two Mastodon servers; Strapi's
       locales and relations; Mastodon's media uploads (30 per 30 minutes per user).

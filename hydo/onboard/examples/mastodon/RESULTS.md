@@ -89,6 +89,7 @@ Each command acts as a user drawn from the seed. The commands:
 - `parallel_driver_fav`, `parallel_driver_unfav` and `parallel_driver_refav`: a favourite, an
   unfavourite, or an unfavourite and at once a favourite again (a user who changes their mind).
 - `parallel_driver_delete`: `DELETE /api/v1/statuses/<id>` by its author.
+- `parallel_driver_burst`: a new status, which the five users then favourite at the same moment.
 
 A 2xx acknowledges, a 4xx fails, and every other answer, a timeout and no answer leave the
 outcome unknown.
@@ -99,9 +100,11 @@ outcome unknown.
   statuses, finds each status by the marker in its text, and reads each favourite as its user.
   Every acknowledged post must be there once, every acknowledged delete gone, and every
   favourite as its last acknowledged write left it.
-- `eventually_counters`: within 240 s of the heal, every live status's `favourites_count` equals
-  the accounts that `favourited_by` lists, its `replies_count` its live replies, and every
-  account's `statuses_count` its live statuses.
+- `eventually_counters`: within 240 s of the heal, every live status's `replies_count` equals
+  its live replies, and every account's `statuses_count` its live statuses. A delete is a row
+  that `RemovalWorker` removes later, so the check is polled until the counts settle.
+- `final_favourite_counts`: every live status's `favourites_count` equals the accounts that
+  `favourited_by` lists. A lost increment never heals, so the check runs once, at the end.
 - `eventually_home`: within 240 s of the heal, every user's home timeline holds every live
   status. It leaves out the runs whose faults lose Sidekiq's jobs by design, which it reads from
   `$HYDO_FAULTS` (`guest.faults_file: true`): a power cut, or a kill or a power loss of Redis
