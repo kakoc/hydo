@@ -78,7 +78,6 @@ services:
     image_ref: "strapi-hydo:5.66.0"
     user: "1000:1000"
     workdir: /opt/app
-    writable: true   # Strapi writes into the app's folder at its start
     env:
       NODE_ENV: "production"
       HOST: "0.0.0.0"
@@ -108,6 +107,7 @@ services:
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /home/node, copy_up: true}   # npm's logs in ~/.npm
       - {src: /data/vol/uploads, dst: /opt/app/public/uploads}
 
 # 40 rounds of 1 s with up to 3 commands each: about 90 writes.
