@@ -10,7 +10,7 @@ nobody reported.
 
 ## The short answers
 
-- **What was found?** Two candidates, not posted.
+- **What was found?** Three candidates, not posted.
   1. **New: a create sent again with the same `external_id` makes a second work item.** The
      API's duplicate check looks for the pair and then inserts, with no unique constraint, so
      two creates with one pair that Plane answers at the same time both answer 201. It happens
@@ -22,6 +22,9 @@ nobody reported.
      create commits the work item and then fails to publish its activity task, so the work
      item stays without its activity and a client that believes the 500 sends it again
      (`regressions/create-answered-500-during-a-rabbitmq-outage-is-saved.schedule`).
+  3. **New: the API does not start again after a power cut that follows its restart.** Its start
+     script rewrites `staticfiles.json` without a sync, and an empty manifest stops every later
+     start (`regressions/api-does-not-start-after-a-power-cut-after-its-restart.schedule`).
 - **What held?** Every acknowledged create, state change, comment and delete, the work items'
   numbers, and each new work item's one "created" activity when RabbitMQ was up, under kills of
   the worker and of RabbitMQ, pauses of PostgreSQL and of the API, and power cuts.
@@ -119,6 +122,7 @@ default `twin=both` the same run fails `final_unique` (finding 1).
 | `two-work-items-from-one-create-sent-twice-at-once.schedule` | 1 | VIOLATION `[unique]` | `95b477e9baa57a09`, twice |
 | `second-work-item-from-a-create-sent-again.schedule` (`twin=after`) | 1 | VIOLATION `[unique]` | `b2a47d833a132af2`, twice |
 | `create-answered-500-during-a-rabbitmq-outage-is-saved.schedule` (`twin=after`) | 2 | VIOLATION `[activity]` | `8d224a3b3575eaa0`, twice |
+| `api-does-not-start-after-a-power-cut-after-its-restart.schedule` (`twin=after`) | 3 | VIOLATION service cannot recover (api) | REGAPI |
 
 The fingerprints are those of the final client: `hydo repro --regressions` for the first, and
 `hydo run` of the schedule on a build with `--set twin=after` for the others (`hydo repro`
@@ -171,7 +175,8 @@ service for 3 rounds, among other faults) fails `eventually_activity`: `d6: 0 cr
 activities`. The twin command's two creates of d6, one after the other, were answered 500 and
 409. The directed `disk=none | run L=plane_mq@2+3` fails the same way for d6 and d9 (`fp=8d224a3b3575eaa0` twice):
 d9's first try was answered `HTTP 500 {"error":"Something went wrong please try again later"}`,
-and the second one 409. Seed 1 of the same exploration lost the activity of a work item created right
+and the second one 409. A kill of RabbitMQ for 3 rounds (`K=plane_mq@2+3`) fails the same
+way (`fp=ec4e2a3c92dcfacf`). Seed 1 of the same exploration lost the activity of a work item created right
 before a power cut of the whole guest, because Celery publishes without publisher confirms.
 
 **The cause.** `apps/api/plane/api/views/issue.py:574-587` commits the work item
@@ -182,6 +187,29 @@ committed. The state change, the comment and the delete send their tasks in the 
 
 **How realistic.** A restart of RabbitMQ (an upgrade, a crash of its container) while people or
 integrations create work items. Every create in the window answers 500 but is saved.
+
+### 3. New: the API does not start again after a power cut that follows its restart
+
+**What breaks.** The API's start script runs `collectstatic` at every start, which rewrites the
+static files' manifest `staticfiles.json` in the container's writable layer without a sync. A
+power cut within about 30 s after an API start leaves the manifest empty, and every later start
+stops in `collectstatic` with `ValueError: Couldn't load manifest 'staticfiles.json' (version
+1.1)`. The API stays down until someone deletes the file.
+
+**The evidence.** Exploration p-exp1, seed 6, failed with `service cannot recover (committed data
+unrecoverable) (api)`. The directed `disk=cut | run K=api@37+2 C=40` (the API killed before
+round 37, started again before round 39, the power cut before round 40) fails the same way
+(`fp=9a1383907b23de8b`), with the `ValueError` in the recovery boot's API log. CONTRAST3
+
+**The cause.** `apps/api/bin/docker-entrypoint-api.sh` runs `python manage.py collectstatic
+--noinput` before gunicorn. The storage is WhiteNoise's `CompressedManifestStaticFilesStorage`
+(`apps/api/plane/settings/common.py:352`), whose constructor loads the manifest and raises when
+it cannot parse it (Django's `storage.py:465-486`), so `collectstatic` cannot repair the file
+it needs. Django's `save_manifest` deletes the manifest and writes the new one without a sync
+or a rename.
+
+**How realistic.** A restart or an upgrade of the API container, then a host crash or power loss
+within half a minute. With Docker's restart policy the API then restarts in a loop.
 
 ## The duplicate searches
 
@@ -197,7 +225,7 @@ pull requests #10417, #10395, #10411 and #10208, none of which makes the create'
 
 | exploration | seeds | options | failed | causes |
 |---|---|---|---|---|
-| p-exp1 | 1 to 6 | `--set twin=after`, `--strategy process --storage-faults --no-shrink --workers 1` | 4 (seeds 1, 2, 3, 6) | seeds 1 and 2: finding 2; seed 3: finding 1 (a pause of the API of 5 s); seed 6: SEED6 |
+| p-exp1 | 1 to 6 | `--set twin=after`, `--strategy process --storage-faults --no-shrink --workers 1` | 4 (seeds 1, 2, 3, 6) | seeds 1 and 2: finding 2; seed 3: finding 1 (a pause of the API of 5 s); seed 6: finding 3 |
 
 A first try with two workers ended its first schedule with `the engine exited`, when the host's
 memory, shared with other sessions, ran out; the exploration ran again with one worker.
@@ -234,7 +262,7 @@ PostgreSQL 15.7, Valkey 7.2.11 and RabbitMQ 3.13.6 from the official images in o
 MinIO: the API, the Celery worker and Celery beat run from the backend image. A Go client
 creates work items and comments with an `external_id`, sends an uncertain create again with the
 same one, changes states, deletes work items, and sends one create twice at once. A messages
-check with `acked_outcome`, `final_unique` and `eventually_activity` judge them. Two
+check with `acked_outcome`, `final_unique` and `eventually_activity` judge them. Three
 candidates, not posted:
 
 - New: two creates with one `external_id` that Plane answers at the same time both make a work
@@ -244,5 +272,7 @@ candidates, not posted:
 - New: a create during a RabbitMQ outage answers 500 but saves the work item, without its
   activity, because the API commits before it publishes the task (`disk=none | run
   L=plane_mq@2+3`).
+- New: the API does not start again after a power cut within 30 s of its restart, because its
+  start script rewrites `staticfiles.json` without a sync (`disk=cut | run K=api@37+2 C=40`).
 
 Open item 227 has what is left.
