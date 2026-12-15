@@ -1,0 +1,8 @@
+# A new candidate in Strapi 5.66.0 (RESULTS.md, finding 1). The whole guest loses its power
+# before round 20 with a volatile disk cache. The local upload provider writes each file without
+# an fsync (packages/providers/upload-local/src/index.ts:86-107) and the file's row is committed
+# (packages/core/upload/server/src/services/upload.ts:490-508), so after the recovery boot every
+# upload of the run reads back as 0 bytes. writes.acked-outcome: "u.u19.1.085867cf5fe3 was
+# acknowledged ... but its effect is not there" (the value is bytes0).
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=20

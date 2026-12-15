@@ -1,0 +1,7 @@
+# A candidate held back in Strapi 5.66.0 (RESULTS.md, finding 2). PostgreSQL's answers to Strapi
+# are lost for 5 s while command 5 creates the article a5; the client sends the create again
+# after its 30 s timeout, and both requests commit, because the unique test is a read before the
+# insert (packages/core/core/src/services/entity-validator/validators.ts:423-480).
+# versions: "code a5-0: 2 documents (draft)".
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run O=db-strapi@0-5:resp:loss,74% W=740c6cfa,p1,q3,r1000

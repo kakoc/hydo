@@ -9,10 +9,24 @@ machine, and looks for bugs that nobody reported.
 
 ## The short answers
 
-- **What was found?** Two candidates, not posted. RESULTS_FINDINGS
-- **What held?** RESULTS_HELD
+- **What was found?** Two candidates, not posted.
+  1. **New: an upload that the API acknowledged is an empty file after a power cut.** The local
+     upload provider writes the file without an `fsync`, and the file's row in PostgreSQL is
+     synced, so after the cut the media library lists a file of 0 bytes
+     (`regressions/upload-empty-after-a-power-cut.schedule`).
+  2. **Held back: a create that a client sends again makes two entries with the same
+     `unique: true` value.** The check of uniqueness reads before it inserts, without a lock or
+     an index, so a slow first request and its retry both commit. Afterwards every update and
+     publish of the entry is refused as not unique. The same class is reported for users in
+     strapi/strapi#25299 (`regressions/unique-code-duplicated-by-a-retry.schedule`).
+- **What held?** Every acknowledged draft change, update, publish, unpublish and delete,
+  under kills, graceful stops, pauses, network faults, power cuts and clock steps of up to a
+  year. Every document kept one draft and at most one published version, also when several
+  commands updated and published the same two articles at once (HOT_RESULT).
 - **How far did `hydo onboard --auto` get?** RESULTS_AUTO
-- **What did hydo lack?** RESULTS_LACKED
+- **What did hydo lack?** A writable root for an image with about 96,000 files, the build of an
+  image without Docker, and a write-route scan of routes that a framework makes at run time
+  (section "What hydo lacked").
 
 ## The version
 
@@ -83,4 +97,119 @@ outcome unknown.
   published document has a draft, and no two documents share a code.
 - `eventually_serves`: within 300 s of the heal Strapi takes a new article and shows it.
 
-RESULTS_REST
+## Without faults, and the regressions
+
+`disk=none | run` passed with `fp=fcd6d06dcf003e8d`, twice: 48 acknowledged writes, each as
+acknowledged.
+
+| regression | finding | verdict | fingerprint |
+|---|---|---|---|
+| `upload-empty-after-a-power-cut.schedule` (`disk=cut \| run C=20`) | 1 | VIOLATION `writes.acked-outcome` | `d943dd33010dfe47`, twice |
+| `unique-code-duplicated-by-a-retry.schedule` (`disk=none \| run O=db-strapi@0-5:resp:loss,74% W=740c6cfa,p1,q3,r1000`) | 2 | VIOLATION `[versions]` | `faf6448b6ab757b5` |
+
+## What was found
+
+### 1. New: an upload that the API acknowledged is an empty file after a power cut
+
+`disk=cut | run C=20`, a power cut of the machine before round 20 and nothing else, failed
+`writes.acked-outcome` with `fp=d943dd33010dfe47` twice: each of the 5 uploads acknowledged
+before the cut (at 51 s to 60 s of guest time, the cut at about 63 s) reads back through
+`/uploads/...` as 0 bytes. The contrast `disk=none | run K=strapi@20+1`, Strapi killed at the same
+moment, passed (`fp=e5cf10b988738e55`): the kernel keeps the page cache across a kill. Every
+power cut of the two explorations lost uploads, also uploads acknowledged 34 s before the cut.
+
+The local provider writes the file with `pipeline(stream, fs.createWriteStream(...))` and
+resolves when the stream ends, without an `fsync` of the file or its folder
+(`packages/providers/upload-local/src/index.ts:86-107`; `upload` at `:108-124` writes with
+`fs.writeFile`). `uploadFileAndPersist` then inserts the file's row
+(`packages/core/upload/server/src/services/upload.ts:490-508`, the insert at `:709`), which
+PostgreSQL syncs at the commit, and the API answers. So the row survives the cut and the bytes
+do not.
+
+### 2. Held back: a retried create makes two entries with the same `unique: true` value
+
+In `W=740c6cfa,p1,q3,r1000` command 5 creates the article a5 while PostgreSQL's answers to
+Strapi are lost for 5 s. The first request times out after 30 s and the client sends it again;
+the retry answers 201, and the first request commits too. The final check finds
+`code a5-0: 2 documents (draft)`:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none dseed=0 \| run P=db@28+2 T=17:-2592000 O=db-strapi@0-5:resp:loss,74% W=740c6cfa,p1,q3,r1000` (exploration seed 7) | VIOLATION `[versions]` | `ebe7cc2689876343`, twice |
+| `disk=none \| run O=db-strapi@0-5:resp:loss,74% W=740c6cfa,p1,q3,r1000` | VIOLATION `[versions]` | `faf6448b6ab757b5` |
+| `disk=none \| run W=740c6cfa,p1,q3,r1000` (contrast, no fault) | OK | `271a2bc27db773af` |
+
+The explorations found it in seven schedules, most of them with a pause of Strapi of 7 s to 34 s
+(seeds 3, 5, 17, 27 and 34, up to three documents for one code), the others with a lossy network
+between Strapi and PostgreSQL (seeds 7 and 26). In seed 26 every later update and publish of the
+client's document was refused with `400 ValidationError "This attribute must be unique"`,
+because the other document holds the same code.
+
+The `unique` test is a `findOne` of another published row with the same value, run before the
+insert, and drafts are not checked at all
+(`packages/core/core/src/services/entity-validator/validators.ts:423-480`). With draft and
+publish the draft and the published row of one document share the value, so the column has no
+unique index. `create` inserts the draft and publishes it in one transaction
+(`packages/core/core/src/services/document-service/repository.ts:436-460`, wrapped at `:960`);
+under READ COMMITTED a second create whose check runs before the first commits sees nothing.
+It is held back because the same class is reported for the users of the users-permissions
+plugin (#25299, open) and the design rules out an index.
+
+## The duplicate searches
+
+`gh search issues` and `gh search prs` in strapi/strapi on 2026-12-15:
+
+- Finding 1: "fsync", "0 bytes", "zero bytes", "empty file", "empty file upload", "corrupted
+  upload", "upload-local", "power outage", "crash upload". Nothing reports upload content lost
+  by a crash or a power loss. #19735 (an empty upload from a wrong request body, 4.20.4) and
+  #17779 (export and a symlinked uploads folder) are other problems.
+- Finding 2: "unique", "unique field duplicate", "unique validation race condition", "unique
+  constraint not enforced database", "race condition", "duplicated entries", "duplicate
+  published", "concurrent requests". #25299 (open) reports the same race for `up_users`'
+  e-mail; #20600 (closed by inactivity) is about the order of the admin panel's checks.
+
+## The explorations
+
+On hvx, `--strategy process --no-shrink --workers 2`:
+
+| seeds | failures | judged |
+|---|---|---|
+| 1-20 | 7, each reproduced with its fingerprint | 3 finding 1 (seeds 6, 12 and 20: power cuts), 4 finding 2 (seeds 3, 5, 7 and 17: pauses of Strapi of 7 s to 34 s, or a loss of PostgreSQL's answers; up to three documents for one code) |
+| 21-60 | 11, each reproduced | 9 finding 1 (every schedule with a power cut), 3 finding 2 (seeds 26, 27 and 34; seed 26 has both) |
+
+The other 42 schedules held every check: kills, graceful stops and pauses of both services,
+network loss, delay and one-way loss on every link, power cuts (apart from the uploads), and
+clock steps from 30 s back to a year forward. The 60 schedules took 13 minutes. HOT_TEXT
+
+## How far `hydo onboard --auto` got
+
+AUTO_TEXT
+
+## What hydo lacked
+
+- **A writable root for an image with many files.** `writable: true` on the Strapi image (about
+  96,000 files in `node_modules`) failed the build in `mke2fs` with "Could not allocate inode":
+  the writable layer's file system is sized by bytes. `hydo build --check` said nothing. The
+  example uses a tmpfs for npm's home instead.
+- **An image without Docker.** Strapi publishes no image; the deployment guide builds one with a
+  Dockerfile. Without Docker, `hydo compose` and `hydo onboard --auto` stop at the images, so
+  `../mkimage.py` adds the app to `node:22-bookworm-slim` as one layer.
+- **Routes made at run time.** Strapi's REST routes come from `createCoreRouter` when Strapi
+  starts, so `hydo rules scan --kind writes` finds none, and `--auto` gives Strapi no resource.
+- **A `tmpfs` at `/tmp`** is refused with a message that lists `/tmp` among the paths that are
+  not allowed, without saying what to use instead.
+
+## Summary (moved from AGENTS.md)
+
+**Strapi 5.66.0 with PostgreSQL 16 (M430, tentative number).** A Strapi app built as the
+deployment guide's Dockerfile builds it runs with PostgreSQL 16 in one hvx guest of 2,560 MiB, in
+`hydo/onboard/examples/strapi` (RESULTS.md). A Go client creates, edits, publishes, unpublishes
+and deletes articles with a `unique` code, and uploads files; the checks read every write and
+every file back and count the drafts and published versions. Two candidates, not posted:
+
+- New: an acknowledged upload is an empty file after a power cut, because the local provider
+  writes it without an `fsync` (`disk=cut | run C=20`).
+- Held back: a retried create makes two entries with the same `unique: true` value, and the
+  entry can then not be updated or published (the class of strapi/strapi#25299).
+
+Open item 232 has what is left.
