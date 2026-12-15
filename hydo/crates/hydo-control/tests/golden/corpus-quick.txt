@@ -87,6 +87,7 @@ input	hydo/onboard/examples/kafka/hydo/hydo.yaml	0fac1aab42689443bf3eb63c8e2fda2
 input	hydo/onboard/examples/kvrocks/hydo/hydo.yaml	dfbd9a2606bc1154f0508dfb3cefd64d8e47771056b648746b09b886533c2ab6
 input	hydo/onboard/examples/lago/hydo/hydo.yaml	b6cbc77b1992ae4c4a1e578d59e0884ceb724a0d44e018203f960a226f31d60f
 input	hydo/onboard/examples/libsql-replica/hydo/hydo.yaml	e9675d508c22631f89dfe6fe2c719a96e98ffade48092f1738748187814357fd
+input	hydo/onboard/examples/mastodon/hydo/hydo.yaml	9000fc591d383bb6463e540a4761e27e7a414919a54dfdb754bbe79d482ed0d4
 input	hydo/onboard/examples/mattermost/hydo/hydo.yaml	84cde502ba40d9a9ca04e46122901983760b16fa1f9ea8157246bb9cf89ed985
 input	hydo/onboard/examples/medusa/hydo/hydo.yaml	6e1a65dbb528ebc030ab84acad7e095324263ae3b2d4d30a4e0956d3168675c8
 input	hydo/onboard/examples/meilisearch/hydo/hydo.yaml	02fd9b43c3cc6ce553b8da55248d4b795f5a99e68f1b42f2103a20d5385a929f
@@ -116,6 +117,7 @@ input	hydo/onboard/examples/rqlite/hydo/hydo.yaml	66725e1846d2ca9f3904618019daa5
 input	hydo/onboard/examples/saleor/hydo/hydo.yaml	f05fc0c26134482af2ea78fda7c2e9dee2a8f1f082b583b86830e45f9698be94
 input	hydo/onboard/examples/scylladb/hydo/hydo.yaml	b60e793531fa8323ec3e846c49ba26050a890d13f207c191bd3e305d67753e0d
 input	hydo/onboard/examples/seaweedfs/hydo/hydo.yaml	5fd69f77470e49e2807e91d36920a1fb07193fbf9dedf5ae48ab2cb390080153
+input	hydo/onboard/examples/strapi/hydo/hydo.yaml	f0886db3f4028ee52dae515d8c58adce4bca7bdcfd584c6600e069bfd1565d4d
 input	hydo/onboard/examples/surrealdb/hydo/hydo.yaml	128e7b203e1970e642c1a4c496f775e3a261f05594223920ff0a1c5756208fe7
 input	hydo/onboard/examples/temporal/hydo/hydo.yaml	fbb24c008d046d836092b84e6616aa48de73fde24385d25182afd89948321c11
 input	hydo/onboard/examples/tigerbeetle/hydo/hydo.yaml	c10e8648abc8a3040ab99b14f7a4cd4dc35322777c0ade398f7bb7033b9ff423
@@ -5052,6 +5054,7 @@ manifest	hydo/onboard/examples/kafka/hydo/hydo.yaml	not core: restart policies: 
 manifest	hydo/onboard/examples/kvrocks/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/lago/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/libsql-replica/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
+manifest	hydo/onboard/examples/mastodon/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/mattermost/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/medusa/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/meilisearch/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
@@ -13600,6 +13603,7 @@ manifest	hydo/onboard/examples/rqlite/hydo/hydo.yaml	not core: restart policies:
 manifest	hydo/onboard/examples/saleor/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/scylladb/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/seaweedfs/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
+manifest	hydo/onboard/examples/strapi/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/surrealdb/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/temporal/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/tigerbeetle/hydo/hydo.yaml	core

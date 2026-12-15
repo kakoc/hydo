@@ -1070,6 +1070,9 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
 }
 
 /// A resource guessed from the write routes: a POST route of class `data` without a parameter.
+/// One resource of the plan: its lines and why the generator chose them.
+pub type PlanResource = (Vec<String>, String);
+
 /// The sign-in of the first Strapi administrator, whom `init` registers (Milestone 432,
 /// tentative number).
 const STRAPI_ADMIN: &str = "{\"email\":\"hydo-drive@example.com\",\"password\":\"Hydo-drive-1\"}";
@@ -1081,7 +1084,7 @@ const STRAPI_ADMIN: &str = "{\"email\":\"hydo-drive@example.com\",\"password\":\
 /// administrator, whom `init` registers, and uploads files through the admin's upload route
 /// (the local provider writes them under `public/uploads`), read back as their bytes. Returns
 /// the resources' lines and why, and the content type's name.
-pub fn from_strapi(top: &Path) -> Option<(Vec<(Vec<String>, String)>, String)> {
+pub fn from_strapi(top: &Path) -> Option<(Vec<PlanResource>, String)> {
     let pkg = std::fs::read_to_string(top.join("package.json")).ok()?;
     if !pkg.contains("\"@strapi/strapi\"") {
         return None;
