@@ -532,6 +532,17 @@ and on the bare-metal machine, with the same bytes on both:
 The images whose commands call `hydo-drive` get other fingerprints from these bytes on. Open item
 105 lists them for the next re-recording pass.
 
+Milestone 434 (tentative number) added the sign-in whose answer fills named headers (`token json
+<path> as <Header>`, several lines for several headers), which changed both programs again.
+`guest-programs.sha256` of both releases pins the new values. The bare-metal machine built both;
+this Mac had too little free disk to build the aarch64 one, so its second build on the Mac is
+still to do before the release:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine) | 912,880 | `813a5a64d58ae85a5d03da956594a8c427b95b3323147c0d28c98c5bb5a965c5` |
+| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine); the Mac's build is to do | 769,096 | `8b1669d582727fcda410673d62ca3cb59deeec1f924c022fdd6a2ced23826108` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is

@@ -18,6 +18,7 @@ const OCI_KEYS: &[&str] = &[
     "env_file",
     "mounts",
     "writable",
+    "drop",
 ];
 const ARCHES: &[&str] = &["x86_64", "arm64"];
 

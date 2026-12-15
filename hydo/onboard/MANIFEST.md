@@ -284,7 +284,10 @@ services:                      # may be empty ([] or left out): a project that i
     workdir: /data             # optional: default the image's WorkingDir
     user: "999:999"            # optional: default the image's User ("" = root)
     writable: true             # optional: a container's writable root, a layer on the data disk
-                               #   (default false: read-only; "A writable root for image services")
+                               #   (default false: read-only; "A writable root for image services");
+                               #   overlay: only the changes, on the data disk
+    drop: [/usr/include]       # optional: paths of the image left out of the root ("Paths left out
+                               #   of an image")
     own_parent: true           # optional: the program starts under a parent of its own, as in a
                                #   container (default true from fingerprint epoch 8; see "The
                                #   parent of an image service's program")
@@ -537,8 +540,8 @@ services:
 ```
 
 - **Where the layer lives: on the data disk**, at `/data/.hydo/layers/<service>` (the image's whole
-  tree, copied there; hydo has no overlay filesystem in every guest kernel, so the layer is a full
-  copy rather than the changes only). The launcher binds it over `/oci/<service>` before the first
+  tree, copied there: a full copy rather than the changes only; `writable: overlay` below keeps
+  only the changes). The launcher binds it over `/oci/<service>` before the first
   start of every boot (and before any `hydo-oci` call), under a lock; `mounts:` and the binds of
   `/proc`, `/sys`, `/dev`, `/tmp` and `/data` are made on top of it as before. An x86_64 image
   carries the tree on its data partition from the build (nothing is copied in the guest); an
@@ -558,6 +561,57 @@ services:
   volume is the data disk's root, `{src: /data, ...}`, sees it there too).
 - `writable:` is for image services only (refused without `image:`). A service of the hydo root
   (`root.nix`, `root.files`) keeps the read-only root: give it a directory under `/data` or `/tmp`.
+
+#### A writable root that keeps only the changes (`writable: overlay`)
+
+`writable: true` copies the image's whole tree onto the data disk. A large image does not fit:
+Zulip's tree of 2,362 MiB, copied beside the tree in the root, is more than hvx's 4 GiB disk.
+`writable: overlay` (Milestone 434) gives the service the root that Docker gives a container: the
+image's tree stays in the root, read-only, and an overlay file system on top of it keeps the
+changes in a layer on the data disk.
+
+```yaml
+services:
+  - name: zulip
+    image: {x86_64: images/zulip-server-13.5-0-amd64.docker.tar}
+    writable: overlay
+```
+
+- **Where the changes live:** `/data/.hydo/overlay/<service>/upper`, with the overlay's own work
+  folder beside it. The launcher mounts the overlay on `/oci/<service>` before the first start of
+  every boot, and before any `hydo-oci` call, under a lock. A kill and a power cut keep the
+  changes as `writable: true` keeps its layer.
+- **Cost:** the data disk gets 256 MiB for each such service besides `data.size_mib`. That is room
+  for what a program writes into its root, such as configuration, logs and caches. Its data
+  belongs in a volume (`mounts:` from `/data`).
+- **The overlay's options are fixed,** so that every engine behaves the same: no index, no inode
+  numbers across layers, no redirected folders, and no copy of the metadata alone. As under
+  Docker with overlayfs' defaults, renaming a folder of the image fails with `EXDEV`, and programs
+  copy it instead.
+- **The guest kernel:** hvx's kernel has overlayfs as a module, which the image carries and the
+  launcher loads. On the Mac and KVM engines the image boots the guest kernels for containers
+  (`guest.kernel: containers`), which have it built in, without that key.
+- Such a service has a tree of its own: `root.share_images` does not share it.
+
+### Paths left out of an image (`services[].drop`)
+
+An image often carries its build's tools and caches, which the program never runs: compilers, C
+headers, a package manager's downloads. `drop:` leaves paths out of the service's tree, as a later
+layer that deletes them would (Milestone 434), so that the root fits the disk without a derived
+image.
+
+```yaml
+services:
+  - name: zulip
+    image: {x86_64: images/zulip-server-13.5-0-amd64.docker.tar}
+    drop: [/root/.cache, /usr/include, /usr/lib/gcc]
+```
+
+- Each entry is an absolute path in the image. The path and everything under it are left out. A
+  path that the image does not have is no error.
+- `hydo build --check` counts the tree without these paths.
+- Two services of one image share a tree with `root.share_images` only when their `drop:` lists
+  are the same.
 
 ### Python bytecode (`root.fix_pyc`)
 
@@ -4080,6 +4134,7 @@ images:
 | Immich | PNG photos uploaded by an admin that `init` creates, read back as the original's bytes | the `2xx` answer with the asset's id |
 | n8n | workflows written by an owner that `init` creates | the `2xx` answer with the workflow's id |
 | Mattermost | teams created by a first user that `init` creates | the `2xx` answer with the team's id |
+| Rocket.Chat (Milestone 434) | messages in the room `GENERAL`, each with the item's id as its `_id`, sent by the admin of `ADMIN_USERNAME` and `ADMIN_PASS`; the sign-in's `data.userId` and `data.authToken` go into the headers `X-User-Id` and `X-Auth-Token`. The room's `msgs` is compared with its messages. `--auto` adds the admin, the finished setup wizard, no request limits, no sign-in code by e-mail and lists of 1000 to the service's `env:` when they are missing. An unlicensed Rocket.Chat 7 or later refuses every message in a guest without network (`hydo guide hazards`, "Programs that need their vendor") | the `2xx` answer of `chat.sendMessage` |
 
 The plan's lines for these drivers:
 
@@ -4088,7 +4143,9 @@ resource r2 http 10.89.0.5:8055
   setup POST /users {...}           # before `login`: without the session (an admin to create)
   login POST /auth/login {"email":"admin@example.com","password":"pw"}
   token json data.access_token      # json <path> or header <Name>: Authorization: Bearer;
-                                    # cookie <name>: sent as a cookie
+                                    # cookie <name>: sent as a cookie; json <path> as <Header>
+                                    # (Milestone 434): the field as it is in that header, and
+                                    # several such lines send several headers
   setup POST /collections {...}     # after `login`: with the session
   write POST /files multipart title={v} file=@{id}.png   # name=value fields, name=@file files
   sid json data.id                  # a dotted path; `.` is the whole answer

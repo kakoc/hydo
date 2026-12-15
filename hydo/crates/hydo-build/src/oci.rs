@@ -30,6 +30,7 @@ const OCI_KEYS: &[&str] = &[
     "env_file",
     "mounts",
     "writable",
+    "drop",
     "own_parent",
 ];
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -650,6 +651,12 @@ impl Image {
     /// symbolic link of 60 bytes or more one block. The RocketMQ image's tree took 382.1 MiB, and
     /// this reads 380.6 MiB; the layers' own sizes ([`Image::unpacked_bytes`]) say 370.7 MiB.
     pub fn tree_bytes(&self) -> R<u64> {
+        self.tree_bytes_without(&[])
+    }
+
+    /// [`Image::tree_bytes`] without the paths `drop` (relative to the root, Milestone 434's
+    /// `drop:`), as the build leaves them out after the last layer.
+    pub fn tree_bytes_without(&self, drop: &[String]) -> R<u64> {
         // path -> blocks of 4 KiB
         let mut tree: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         let norm = |n: &str| -> String {
@@ -732,6 +739,12 @@ impl Image {
                     under(&mut tree, &n, false);
                 }
                 tree.insert(n, blocks);
+            }
+        }
+        for p in drop {
+            let p = norm(p);
+            if !p.is_empty() {
+                under(&mut tree, &p, true);
             }
         }
         // the root directory itself
@@ -1030,6 +1043,17 @@ impl Tree {
         name.contains('"') || name.contains('\n') || name.contains('\\')
     }
 
+    /// `drop:` (Milestone 434): remove the image's path `p` (relative to the root) and what is
+    /// under it, as a whiteout file of a later layer does; a path the image lacks is no error.
+    fn drop_path(&mut self, p: &str) -> R<()> {
+        let (dir, base) = p.rsplit_once('/').unwrap_or(("", p));
+        if dir.is_empty() {
+            self.whiteout(&format!(".wh.{base}"))
+        } else {
+            self.whiteout(&format!("{dir}/.wh.{base}"))
+        }
+    }
+
     fn whiteout(&mut self, name: &str) -> R<()> {
         if Tree::odd(name) {
             return Ok(());
@@ -1260,6 +1284,12 @@ pub struct OciService {
     /// `writable: true`: the service's root is a writable copy of the image (its layer) on the
     /// data disk, bound over `/oci/<service>` at the first start of every boot.
     pub writable: bool,
+    /// `writable: overlay` (Milestone 434): the service's root is an overlay file system over
+    /// its tree in the root, with the writable layer ([`upper_dir`]) on the data disk, mounted on
+    /// `/oci/<service>` at the first start of every boot. `writable` is false then.
+    pub overlay: bool,
+    /// `drop:` (Milestone 434): the image's paths that the build leaves out of the tree.
+    pub drop: Vec<String>,
     /// `own_parent:` (Milestone 428): the program starts under a parent process of its own
     /// ([`PARENT`]); None: the image's fingerprint epoch decides
     /// ([`hydo_image::EpochDefaults::oci_own_parent`]).
@@ -1291,6 +1321,35 @@ if [ $c -gt 128 ] && [ $c -lt 193 ]; then trap - $((c - 128)); kill -$((c - 128)
 /// data partition `.hydo/layers/<service>`), and the file that says the copy is whole.
 pub fn layer_dir(svc: &str) -> String {
     format!("/data/.hydo/layers/{svc}")
+}
+
+/// Where the writable layer of a `writable: overlay` service lives on the data disk (Milestone
+/// 434): `upper` with the changes and `work`, the overlay file system's own directory.
+pub fn upper_dir(svc: &str) -> String {
+    format!("/data/.hydo/overlay/{svc}")
+}
+
+/// The room on the data disk for the changes of each `writable: overlay` service (Milestone
+/// 434), besides `data.size_mib`: what a program writes into its root (configuration, logs,
+/// caches), not its data, which belongs in a volume.
+pub const UPPER_MIB: u64 = 256;
+
+impl OciService {
+    /// Whether the service's tree is its own: a `writable:` service neither shares a tree with
+    /// `root.share_images` nor is shared, and a service with `drop:` shares only a tree with the
+    /// same paths left out.
+    pub fn own_tree(&self) -> bool {
+        self.writable || self.overlay
+    }
+
+    /// The key of the tree that services may share: the image and the paths left out.
+    pub fn tree_key(&self) -> String {
+        if self.drop.is_empty() {
+            self.img.config_digest.clone()
+        } else {
+            format!("{} drop {}", self.img.config_digest, self.drop.join(" "))
+        }
+    }
 }
 
 /// What `tls:` adds to every image service's root (src/tls.rs): the CA and the host names.
@@ -1843,10 +1902,37 @@ fn one(
         Some(Value::Bool(b)) => Some(b),
         Some(_) => return Err(Fail::Manifest(format!("{wh}: own_parent: true or false"))),
     };
-    let writable = match s.shift_remove("writable") {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-        Some(Value::Bool(true)) => true,
-        Some(_) => return Err(Fail::Manifest(format!("{wh}: writable: true or false"))),
+    let (writable, overlay) = match s.shift_remove("writable") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => (false, false),
+        Some(Value::Bool(true)) => (true, false),
+        Some(Value::String(o)) if o == "overlay" => (false, true),
+        Some(_) => {
+            return Err(Fail::Manifest(format!(
+                "{wh}: writable: true, false or overlay"
+            )))
+        }
+    };
+    let drop = match s.shift_remove("drop") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) => {
+            let mut v = Vec::new();
+            for x in a {
+                match x.as_str().map(|p| p.trim_matches('/')) {
+                    Some(p) if !p.is_empty() => v.push(p.to_string()),
+                    _ => {
+                        return Err(Fail::Manifest(format!(
+                            "{wh}: drop: a list of absolute paths in the image"
+                        )))
+                    }
+                }
+            }
+            v
+        }
+        Some(_) => {
+            return Err(Fail::Manifest(format!(
+                "{wh}: drop: a list of absolute paths in the image"
+            )))
+        }
     };
     s.insert(
         "cmd".into(),
@@ -1882,6 +1968,8 @@ fn one(
         user,
         mounts,
         writable,
+        overlay,
+        drop,
         own_parent,
         resolv_conf: None,
         ready_as_user: None,
@@ -2122,6 +2210,32 @@ fn layer_lines(svc: &str) -> String {
         + "\n"
 }
 
+/// `writable: overlay` (Milestone 434): mount an overlay file system on the service's root,
+/// once per boot, under a lock: the tree in the root is its read-only lower layer, and the
+/// changes go to the upper layer on the data disk ([`upper_dir`]), which a restart and a power
+/// cut keep as far as it was flushed. hvx's kernel has overlayfs as a module, which the image
+/// carries (`/lib/modules/overlay.ko`); the Mac and KVM kernels for containers have it built in.
+/// The options are fixed, so that every kernel behaves the same: no index, no inode numbers
+/// across layers, no redirected directories and no copy of the metadata alone, as Docker's
+/// layers on a kernel with overlayfs' defaults.
+fn overlay_lines(svc: &str) -> String {
+    let u = upper_dir(svc);
+    [
+        "if ! $BB mountpoint -q $R; then".to_string(),
+        format!("  $BB mkdir -p /tmp/hydo; exec 8> /tmp/hydo/oci-layer.{svc}.lock; $BB flock 8"),
+        "  if ! $BB mountpoint -q $R; then".to_string(),
+        format!("    U={u}"),
+        "    $BB grep -qw overlay /proc/filesystems || $BB insmod /lib/modules/overlay.ko 2>/dev/null".to_string(),
+        "    $BB mkdir -p $U/upper $U/work || exit 125".to_string(),
+        "    $BB mount -t overlay overlay -o lowerdir=$R,upperdir=$U/upper,workdir=$U/work,index=off,xino=off,redirect_dir=off,metacopy=off $R || { echo \"hydo-oci: cannot mount the overlay root of the service (writable: overlay needs overlayfs in the guest kernel)\" >&2; exit 125; }".to_string(),
+        "  fi".to_string(),
+        "  exec 8>&-".to_string(),
+        "fi".to_string(),
+    ]
+    .join("\n")
+        + "\n"
+}
+
 /// `_scripts(o, home)`: the launcher (run) and `hydo-oci`'s helper (exec). `shares`: the service
 /// whose tree this one uses (`root.share_images`): it is bind-mounted on this service's root first.
 /// `epoch`: the fingerprint epoch whose launcher to write: from epoch 5 [`once_lines`] (with the
@@ -2160,6 +2274,8 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
     }
     let layer = if o.writable {
         layer_lines(svc)
+    } else if o.overlay {
+        overlay_lines(svc)
     } else {
         String::new()
     };
@@ -2270,6 +2386,8 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
         user: String::new(),
         mounts: mounts_of(Some(mounts), svc).unwrap_or_else(|e| panic!("refused: {}", e.message())),
         writable,
+        overlay: false,
+        drop: Vec::new(),
         own_parent: None,
         resolv_conf: None,
         ready_as_user: None,
@@ -2371,6 +2489,10 @@ fn unpack(o: &OciService, t: &mut Tree, tmpdir: &Path, busybox: &Path, hosts: &s
         layer_to_file(&o.img, name, dig.as_deref(), Some(&diff), &lt)?;
         t.apply_layer(&lt)?;
         fs::remove_file(&lt).map_err(|e| e.to_string())?;
+    }
+    // Milestone 434: `drop:`, as a last layer that deletes each path would
+    for p in &o.drop {
+        t.drop_path(p)?;
     }
     for d in BINDS {
         t.ensure_dir(d, if *d == "tmp" { 0o1777 } else { 0o755 })?;
@@ -2595,44 +2717,114 @@ pub fn initramfs_warning(unpacked: u64, zipped: u64, ram: u64, what: &str) -> Op
 ///   puts them on the disk after the data partition.
 ///
 /// One warning, or none when the roots fit or an image cannot be read (the build says why).
+///
+/// Milestone 434: the layers' records count a file that a later layer deletes or replaces, and
+/// each hard link, again (Zulip's tree of 2,362 MiB read 2,696 MiB). So a root that comes within
+/// a tenth of the room by the records is measured again from the layers' members
+/// ([`Image::tree_bytes`]: each final file once, without the paths of `drop:`), and only that
+/// measure warns.
 pub fn root_fit_warnings(oci: &[OciService], m: &Value, arch: &str) -> Vec<String> {
-    if oci.is_empty() {
+    if root_fit_with(oci, m, arch, false).is_empty() {
         return Vec::new();
     }
-    let share = m.get("root").and_then(|r| r.get("share_images")) == Some(&Value::Bool(true));
-    // the images by config digest, in service order, with their services and size
-    let mut images: Vec<(String, Vec<String>, Vec<bool>, u64)> = Vec::new();
-    // each image's layers as stored, in MiB (Milestone 338)
-    let mut stored: Vec<u64> = Vec::new();
+    root_fit_with(oci, m, arch, true)
+}
+
+/// How a service keeps its tree, for the size estimates.
+#[derive(Clone, Copy, PartialEq)]
+enum TreeKind {
+    /// In the root, shared with `root.share_images`.
+    Plain,
+    /// `writable: true`: its own copy, on the data disk on x86_64.
+    Layer,
+    /// `writable: overlay` (Milestone 434): its own tree in the root, and room for its changes
+    /// on the data disk ([`UPPER_MIB`]).
+    Overlay,
+}
+
+fn tree_kind(o: &OciService) -> TreeKind {
+    if o.writable {
+        TreeKind::Layer
+    } else if o.overlay {
+        TreeKind::Overlay
+    } else {
+        TreeKind::Plain
+    }
+}
+
+/// The trees of [`root_fit_warnings`] and [`x86_disk`]: by [`OciService::tree_key`], in service
+/// order, with their services, how each keeps the tree, and the tree's bytes, from the layers'
+/// records or (`exact`) their members. None when an image cannot be read.
+#[allow(clippy::type_complexity)]
+fn image_trees(
+    oci: &[OciService],
+    exact: bool,
+) -> Option<Vec<(String, Vec<String>, Vec<TreeKind>, u64)>> {
+    let mut images: Vec<(String, Vec<String>, Vec<TreeKind>, u64)> = Vec::new();
     for o in oci {
-        let d = &o.img.config_digest;
-        match images.iter_mut().find(|x| &x.0 == d) {
+        let d = o.tree_key();
+        match images.iter_mut().find(|x| x.0 == d) {
             Some(x) => {
                 x.1.push(o.svc.clone());
-                x.2.push(o.writable);
+                x.2.push(tree_kind(o));
             }
             None => {
-                let Ok(n) = o.img.unpacked_bytes() else {
-                    return Vec::new();
+                let n = if exact {
+                    o.img.tree_bytes_without(&o.drop).ok()?
+                } else {
+                    o.img.unpacked_bytes().ok()?
                 };
-                let Ok(z) = o.img.stored_bytes() else {
-                    return Vec::new();
-                };
-                images.push((d.clone(), vec![o.svc.clone()], vec![o.writable], mib_of(n)));
-                stored.push(mib_of(z));
+                images.push((d, vec![o.svc.clone()], vec![tree_kind(o)], n));
             }
         }
     }
+    Some(images)
+}
+
+/// The room that the overlay services' changes take on the data disk, in MiB (Milestone 434).
+fn uppers_mib(oci: &[OciService]) -> u64 {
+    oci.iter().filter(|o| o.overlay).count() as u64 * UPPER_MIB
+}
+
+/// [`root_fit_warnings`]: `exact` reads the layers' members and warns when the root does not
+/// fit; without it the layers' records warn when the root comes within a tenth of the room.
+fn root_fit_with(oci: &[OciService], m: &Value, arch: &str, exact: bool) -> Vec<String> {
+    if oci.is_empty() {
+        return Vec::new();
+    }
+    // the share of the room that the estimate may fill without a warning, in percent
+    let full = if exact { 100 } else { 90 };
+    let share = m.get("root").and_then(|r| r.get("share_images")) == Some(&Value::Bool(true));
+    // the images by tree key, in service order, with their services and size in MiB
+    let Some(mut images) = image_trees(oci, exact) else {
+        return Vec::new();
+    };
+    for x in images.iter_mut() {
+        x.3 = mib_of(x.3);
+    }
+    // each image's layers as stored, in MiB (Milestone 338)
+    let mut stored: Vec<u64> = Vec::new();
+    for x in &images {
+        let Some(o) = oci.iter().find(|o| o.tree_key() == x.0) else {
+            return Vec::new();
+        };
+        let Ok(z) = o.img.stored_bytes() else {
+            return Vec::new();
+        };
+        stored.push(mib_of(z));
+    }
     // the trees as the build stages them: a writable service's tree is its own and goes to the
-    // data disk on x86_64; the others are one per service, or one per image when shared
+    // data disk on x86_64; an overlay service's is its own in the root; the others are one per
+    // service, or one per image when shared
     let on_x86 = arch != "arm64";
     let trees = |shared: bool| -> (u64, u64) {
         let (mut root, mut layers) = (0u64, 0u64);
-        for (_, _, writable, n) in &images {
-            let plain = writable.iter().filter(|w| !**w).count() as u64;
-            let own = writable.len() as u64 - plain;
+        for (_, _, kinds, n) in &images {
+            let plain = kinds.iter().filter(|k| **k == TreeKind::Plain).count() as u64;
+            let own = kinds.iter().filter(|k| **k == TreeKind::Layer).count() as u64;
+            let over = kinds.iter().filter(|k| **k == TreeKind::Overlay).count() as u64;
             let plain = if shared { plain.min(1) } else { plain };
-            root += n * plain;
+            root += n * (plain + over);
             if on_x86 {
                 layers += n * own;
             } else {
@@ -2656,7 +2848,7 @@ pub fn root_fit_warnings(oci: &[OciService], m: &Value, arch: &str) -> Vec<Strin
         .collect();
     let groups: Vec<String> = images
         .iter()
-        .filter(|(_, _, w, _)| w.iter().filter(|x| !**x).count() > 1)
+        .filter(|(_, _, w, _)| w.iter().filter(|x| **x == TreeKind::Plain).count() > 1)
         .map(|(_, names, _, _)| and_words(names))
         .collect();
     let can_share = !share && root_shared < root_now;
@@ -2669,7 +2861,7 @@ pub fn root_fit_warnings(oci: &[OciService], m: &Value, arch: &str) -> Vec<Strin
                 .iter()
                 .zip(&stored)
                 .map(|((_, _, w, _), z)| {
-                    let plain = w.iter().filter(|x| !**x).count() as u64;
+                    let plain = w.iter().filter(|x| **x == TreeKind::Plain).count() as u64;
                     let own = w.len() as u64 - plain;
                     z * (if shared { plain.min(1) } else { plain } + own)
                 })
@@ -2681,7 +2873,7 @@ pub fn root_fit_warnings(oci: &[OciService], m: &Value, arch: &str) -> Vec<Strin
         };
         let (unpacked, zipped) = whole(root_now, share);
         let room = initramfs_room(ram, zipped);
-        if unpacked <= room {
+        if unpacked * 100 <= room * full {
             return Vec::new();
         }
         let (su, sz) = whole(root_shared, true);
@@ -2720,14 +2912,20 @@ pub fn root_fit_warnings(oci: &[OciService], m: &Value, arch: &str) -> Vec<Strin
         )];
     }
     let data = get("data", "size_mib").unwrap_or(512);
-    // the services' own file systems come on top of the data disk (Milestone 367)
+    // the services' own file systems come on top of the data disk (Milestone 367), and so does
+    // the room for the overlay services' changes (Milestone 434)
     let vols = crate::image::volumes_mib(m);
+    let uppers = uppers_mib(oci);
     let disk_of = |root: u64| {
-        (root * 13 / 10).div_ceil(64) * 64 + data + (layers * 13 / 10).div_ceil(64) * 64 + vols
+        (root * 13 / 10).div_ceil(64) * 64
+            + data
+            + (layers * 13 / 10).div_ceil(64) * 64
+            + uppers
+            + vols
     };
     let max = crate::image::DISK_MAX_BYTES >> 20;
     let disk = disk_of(root_now);
-    if disk <= max {
+    if disk * 100 <= max * full {
         return Vec::new();
     }
     let mut fix = Vec::new();
@@ -2870,46 +3068,34 @@ fn x86_disk(oci: &[OciService], m: &Value, base: u64, exact: bool) -> Option<X86
     let explicit = get("root", "size_mib").filter(|n| *n != 0);
     let data = get("data", "size_mib").unwrap_or(512);
     let vols = crate::image::volumes_mib(m);
-    // the images by config digest, in service order: their services, writable or not, and bytes
-    let mut images: Vec<(String, Vec<String>, Vec<bool>, u64)> = Vec::new();
-    for o in oci {
-        let d = &o.img.config_digest;
-        match images.iter_mut().find(|x| &x.0 == d) {
-            Some(x) => {
-                x.1.push(o.svc.clone());
-                x.2.push(o.writable);
-            }
-            None => {
-                let n = if exact {
-                    o.img.tree_bytes().ok()?
-                } else {
-                    o.img.unpacked_bytes().ok()?
-                };
-                images.push((d.clone(), vec![o.svc.clone()], vec![o.writable], n));
-            }
-        }
-    }
-    // as the build stages them: a writable service's tree goes to the data disk; the others are
-    // one per service, or one per image when shared
+    // the images by tree key, in service order: their services, how each keeps the tree, and
+    // bytes
+    let images = image_trees(oci, exact)?;
+    // as the build stages them: a writable service's tree goes to the data disk, an overlay
+    // service's is its own in the root; the others are one per service, or one per image when
+    // shared
     let trees = |shared: bool| -> (u64, u64) {
         let (mut root, mut layers) = (0u64, 0u64);
-        for (_, _, writable, n) in &images {
-            let plain = writable.iter().filter(|w| !**w).count() as u64;
-            let own = writable.len() as u64 - plain;
+        for (_, _, kinds, n) in &images {
+            let plain = kinds.iter().filter(|k| **k == TreeKind::Plain).count() as u64;
+            let own = kinds.iter().filter(|k| **k == TreeKind::Layer).count() as u64;
+            let over = kinds.iter().filter(|k| **k == TreeKind::Overlay).count() as u64;
             let plain = if shared { plain.min(1) } else { plain };
-            root += n * plain;
+            root += n * (plain + over);
             layers += n * own;
         }
         (root, layers)
     };
+    let uppers = uppers_mib(oci);
     // the build: du -sm of the staged tree, 1.3 times that, rounded up to 64 MiB, at least 64
     let part = |bytes: u64| ((mib_of(bytes) * 13 / 10).div_ceil(64) * 64).max(64);
     let disk = |shared: bool| -> (u64, u64, u64, u64) {
         let (root, layers) = trees(shared);
         let content = mib_of(root + base);
         let rmib = explicit.unwrap_or_else(|| part(root + base));
-        // the writable layers: 1.3 times their content in steps of 64 MiB
-        let lmib = (mib_of(layers) * 13 / 10).div_ceil(64) * 64;
+        // the writable layers: 1.3 times their content in steps of 64 MiB, and the room for the
+        // overlay services' changes (Milestone 434)
+        let lmib = (mib_of(layers) * 13 / 10).div_ceil(64) * 64 + uppers;
         (1 + rmib + data + lmib + vols, rmib, content, lmib)
     };
     let (total, rmib, content, layers) = disk(share);
@@ -2927,7 +3113,7 @@ fn x86_disk(oci: &[OciService], m: &Value, base: u64, exact: bool) -> Option<X86
         .collect();
     let groups: Vec<String> = images
         .iter()
-        .filter(|(_, _, w, _)| w.iter().filter(|x| !**x).count() > 1)
+        .filter(|(_, _, w, _)| w.iter().filter(|x| **x == TreeKind::Plain).count() > 1)
         .map(|(_, names, _, _)| and_words(names))
         .collect();
     let shared = disk(true).0;
@@ -3025,10 +3211,7 @@ fn service_trees(
                     let owner = oci[..i]
                         .iter()
                         .find(|x| {
-                            share
-                                && !o.writable
-                                && !x.writable
-                                && x.img.config_digest == o.img.config_digest
+                            share && !o.own_tree() && !x.own_tree() && x.tree_key() == o.tree_key()
                         })
                         .map_or(o.svc.as_str(), |x| x.svc.as_str());
                     root.join("oci").join(owner)
@@ -3148,10 +3331,10 @@ pub fn stage_with(
         let svc = o.svc.clone();
         let wrap = |e: String| Fail::Manifest(format!("service {svc}, image {}: {e}", o.path));
         // a writable service's tree is its own layer: it neither shares a tree nor is shared
-        let shared = if share && !o.writable {
+        let shared = if share && !o.own_tree() {
             trees
                 .iter()
-                .position(|x| x.0.as_deref() == Some(o.img.config_digest.as_str()))
+                .position(|x| x.0.as_deref() == Some(o.tree_key().as_str()))
         } else {
             None
         };
@@ -3173,7 +3356,7 @@ pub fn stage_with(
                     _ => root.join("oci").join(&o.svc),
                 };
                 trees.push((
-                    (!o.writable).then(|| o.img.config_digest.clone()),
+                    (!o.own_tree()).then(|| o.tree_key()),
                     o.svc.clone(),
                     Tree::new(tree_root).map_err(wrap)?,
                     None,
@@ -3347,6 +3530,16 @@ pub fn stage_with(
             &d.join("image.json"),
             &(pyjson::dumps_indent1_sorted(&Value::Object(rec)) + "\n"),
         )?;
+        if o.overlay {
+            outln(
+                io,
+                &format!(
+                    "hydo-build: service {} is writable: an overlay on its tree, with the changes in {} on the data disk",
+                    o.svc,
+                    upper_dir(&o.svc)
+                ),
+            );
+        }
         if o.writable {
             outln(
                 io,
@@ -3898,6 +4091,8 @@ mod tests {
             user: String::new(),
             mounts,
             writable: false,
+            overlay: false,
+            drop: Vec::new(),
             own_parent: None,
             resolv_conf: None,
             ready_as_user: None,

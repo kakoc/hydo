@@ -61,10 +61,15 @@ services `database`, `memcached`, `rabbitmq`, `redis` and `zulip`, and the test 
 receiver `hookd`. The guest has 7,168 MiB of RAM. Four changes were needed:
 
 - **The disk.** hvx maps at most 4,096 MiB of disk. The Zulip image's tree is 2,362 MiB, and
-  `writable: true` copies it whole. The example removes the build's tools (uv's download cache,
-  Go's sources, GCC and the C headers, 776 MiB) with `hydo/slim-image.py`, which adds one layer
-  of deletions. The entrypoint's puppet run writes `/etc`, `/var`, `/run`, `/home/zulip`,
-  `/root` and three folders under `/srv`, so these are tmpfs mounts with `copy_up: true`.
+  `writable: true` copies it whole. The campaign's runs removed the build's tools (uv's download
+  cache, Go's sources, GCC and the C headers, 776 MiB) with a script that wrote a derived image
+  with one more layer of deletions. The entrypoint's puppet run writes `/etc`, `/var`, `/run`,
+  `/home/zulip`, `/root` and three folders under `/srv`, so these were tmpfs mounts with
+  `copy_up: true`. Since Milestone 434 the example runs the published image: `drop:` leaves the
+  build's tools out of the tree, `writable: overlay` keeps the entrypoint's changes in a layer
+  on the data disk, and `root.size_mib` is 1.2 times the root's content. The run without faults
+  passes with it (`fp=89185b007a4ef488`, 81 commands). The runs of the sections below used the
+  campaign's setup.
 - **The nameserver.** Puppet stops when `/etc/resolv.conf` names no nameserver. The example
   sets `CONFIG_application_server__nameserver`.
 - **RabbitMQ's free space.** RabbitMQ blocks every publisher while its disk has less than 50 MB
@@ -213,6 +218,13 @@ It reached no finding: both findings need Zulip's API with users and a bot.
 - **Dropping paths from an image.** Removing the build's tools needed `slim-image.py`, which
   writes a derived image with one more layer. A list of paths to leave out in `hydo.yaml` would
   do it without a second image.
+
+Milestone 434 built the three: `writable: overlay`, `drop:`, and an estimate whose numbers come
+from the layers' members. The estimate of the x86_64 disk already read the members near the
+limit: 2,696 MiB and 1,810 MiB are the trees in blocks of 4 KiB, as the build's root takes them,
+and 2,362 MiB and 1,586 MiB are the files' bytes alone. The estimate of the Mac's root read only
+the layers' own sizes, 2,709 MiB for both images. It now reads the members when the root comes
+near the room.
 
 ## Summary (moved from AGENTS.md)
 

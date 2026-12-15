@@ -2649,6 +2649,13 @@ fn js_routes(cx: &mut Ctx) {
         }
     });
     let mut found: Vec<Found> = Vec::new();
+    // each call by the offset of its closing parenthesis, for the chains of api_root
+    let by_close: HashMap<usize, usize> = fl
+        .calls
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.close, i))
+        .collect();
     // NestJS: @Controller('p') before a class, @Post(':id') before a method
     let mut class_prefix: Vec<(usize, String)> = Vec::new();
     for c in &fl.calls {
@@ -2691,6 +2698,27 @@ fn js_routes(cx: &mut Ctx) {
                 let (h, hl) = next_function(f, line);
                 let full = join_path(&prefix_at(line), &p);
                 found.push((m.into(), full, h, hl, c.at, "NestJS", "a decorator", None));
+            }
+            continue;
+        }
+        // Milestone 434: an API object with versions, as Rocket.Chat declares its REST API:
+        // `API.v1.addRoute('name' or ['a', 'b'], options, { post() {...}, delete() {...} })` and
+        // `API.v1.post('name', options, handler)`, each at /api/v1/<name>
+        if let Some(ver) = (c.dot && !c.args.is_empty())
+            .then(|| api_root(fl, c, &by_close))
+            .flatten()
+        {
+            for (m, p, h) in api_object_routes(fl, c, &ver) {
+                found.push((
+                    m.into(),
+                    p,
+                    h,
+                    None,
+                    c.at,
+                    "an API object",
+                    "a route of an API version",
+                    None,
+                ));
             }
             continue;
         }
@@ -2767,6 +2795,109 @@ fn js_routes(cx: &mut Ctx) {
     for (m, p, h, hl, at, src, shape, owner) in found {
         cx.push(&m, p, h, hl, at, src, shape, owner);
     }
+}
+
+/// Whether a receiver names an API version (`v1`, `v2`): `API.v1.addRoute(...)`.
+fn api_version(recv: &str) -> bool {
+    recv.len() >= 2 && recv.starts_with('v') && recv[1..].bytes().all(|c| c.is_ascii_digit())
+}
+
+/// The API version at the root of a call's receiver chain (Milestone 434): `v1` for
+/// `API.v1.post(...)`, for `API.v1\n\t.post(...)` and for each call of a chain
+/// `API.v1.post(...).post(...)`, as Rocket.Chat declares its routes; None otherwise.
+fn api_root(fl: &Flat, c: &Call, by_close: &HashMap<usize, usize>) -> Option<String> {
+    let b = fl.s.as_bytes();
+    let mut at = c.at;
+    for _ in 0..256 {
+        if at == 0 || b[at - 1] != b'.' {
+            return None;
+        }
+        let mut r = at - 1;
+        while r > 0 && b[r - 1].is_ascii_whitespace() {
+            r -= 1;
+        }
+        if r == 0 {
+            return None;
+        }
+        if b[r - 1] == b')' {
+            at = fl.calls[*by_close.get(&(r - 1))?].at;
+            continue;
+        }
+        let mut st = r;
+        while st > 0 && is_ident_char(b[st - 1]) {
+            st -= 1;
+        }
+        let id = &fl.s[st..r];
+        return api_version(id).then(|| id.to_string());
+    }
+    None
+}
+
+/// The routes of `API.v1.addRoute(names, options, { post() {...}, ... })` and of
+/// `API.v1.post(name, options, handler)` (Milestone 434): (method, path, handler). A name is a
+/// string literal (or a list of them) without spaces; the methods of `addRoute` are the keys of
+/// its last argument (`post()`, `async delete()`, `put: ...`).
+fn api_object_routes(fl: &Flat, c: &Call, ver: &str) -> Vec<(&'static str, String, String)> {
+    let first = fl.text(c.args[0]);
+    if !(first.starts_with('\'') || first.starts_with('"') || first.starts_with('[')) {
+        return Vec::new();
+    }
+    let names: Vec<String> = fl
+        .literals(c.args[0])
+        .into_iter()
+        .map(|x| x.1.trim_start_matches('/').to_string())
+        .filter(|n| {
+            !n.is_empty()
+                && n.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-/:".contains(&b))
+        })
+        .collect();
+    let mut methods: Vec<(&'static str, String)> = Vec::new();
+    if c.name == "addRoute" {
+        let Some(last) = c.args.last().filter(|_| c.args.len() >= 2) else {
+            return Vec::new();
+        };
+        let body = fl.text(*last);
+        if !body.starts_with('{') {
+            return Vec::new();
+        }
+        for line in body.lines() {
+            let t = line.trim_start().trim_start_matches("async ").trim_start();
+            for (word, m) in [
+                ("post", "POST"),
+                ("put", "PUT"),
+                ("patch", "PATCH"),
+                ("delete", "DELETE"),
+            ] {
+                let Some(rest) = t.strip_prefix(word) else {
+                    continue;
+                };
+                if (rest.trim_start().starts_with('(') || rest.trim_start().starts_with(':'))
+                    && !methods.iter().any(|x| x.0 == m)
+                {
+                    methods.push((m, "<inline>".into()));
+                }
+            }
+        }
+    } else if let Some(m) = method_of(&c.name).filter(|_| c.name == c.name.to_ascii_lowercase()) {
+        if m == "GET" || c.args.len() < 2 {
+            return Vec::new();
+        }
+        let h = fl.text(c.args[c.args.len() - 1]);
+        let h = if h.bytes().all(|b| is_ident_char(b) || b == b'.') {
+            h.to_string()
+        } else {
+            "<inline>".to_string()
+        };
+        methods.push((m, h));
+    }
+    let mut out = Vec::new();
+    for n in &names {
+        for (m, h) in &methods {
+            out.push((*m, format!("/api/{ver}/{n}"), h.clone()));
+        }
+    }
+    out
 }
 
 fn python_routes(cx: &mut Ctx) {
@@ -5576,6 +5707,31 @@ func createOrder(c *gin.Context) {}
             !found(&w)
                 .iter()
                 .any(|x| x.contains("/api/memos") || x.contains("x.y")),
+            "{:#?}",
+            found(&w)
+        );
+    }
+
+    /// Milestone 434: Rocket.Chat's REST routes, declared through its own API object.
+    #[test]
+    fn routes_of_an_api_object_with_versions() {
+        let w = scan_texts(&[(
+            "apps/meteor/server/api/v1/chat.ts",
+            "import { API } from '../api';\n\
+             API.v1.addRoute(\n\t'chat.delete',\n\t{ authRequired: true },\n\t{\n\t\tasync post() {\n\t\t\treturn API.v1.success();\n\t\t},\n\t},\n);\n\
+             API.v1.addRoute(\n\t['chat.react', 'chat.unreact'],\n\t{ authRequired: true },\n\t{\n\t\tpost: async function action() {\n\t\t\treturn 1;\n\t\t},\n\t\tasync get() {\n\t\t\treturn 2;\n\t\t},\n\t},\n);\n\
+             const chatEndpoints = API.v1\n\t.post(\n\t\t'chat.pinMessage',\n\t\t{ authRequired: true },\n\t\tasync function action() {\n\t\t\treturn API.v1.success();\n\t\t},\n\t)\n\t.post(\n\t\t'chat.sendMessage',\n\t\t{ authRequired: true },\n\t\tasync function action() {\n\t\t\treturn API.v1.success();\n\t\t},\n\t);\n\
+             API.v1.get('chat.getMessage', { authRequired: true }, async function action() {});\n",
+        )]);
+        has_route(&w, "POST /api/v1/chat.delete -> inline");
+        has_route(&w, "POST /api/v1/chat.react -> inline");
+        has_route(&w, "POST /api/v1/chat.unreact -> inline");
+        has_route(&w, "POST /api/v1/chat.pinMessage -> inline");
+        has_route(&w, "POST /api/v1/chat.sendMessage -> inline");
+        assert!(
+            !found(&w)
+                .iter()
+                .any(|x| x.contains("getMessage") || x.starts_with("GET")),
             "{:#?}",
             found(&w)
         );

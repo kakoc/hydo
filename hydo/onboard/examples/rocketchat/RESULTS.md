@@ -227,6 +227,25 @@ From a folder with the merged Compose files of RocketChat/rocketchat-compose:
 
 It reached no finding.
 
+Milestone 434 (tentative number) ran `--auto` again on the same folder:
+
+- Step 1 drove `Rocket.Chat` (`r0`): `hydo-drive` signs in with `POST /api/v1/login` and sends
+  `data.userId` and `data.authToken` as `X-User-Id` and `X-Auth-Token`, sends messages to
+  `GENERAL` with the item's id as `_id`, and compares the room's `msgs` with its messages. The
+  service's `env:` got the admin and six settings. On the source, the scan finds 328 write
+  routes, `chat.sendMessage` among them.
+- Step 4, the run without faults, stopped in 2 minutes: the import starts `rocketchat` first and
+  MongoDB after it is ready, because the Compose files have no `depends_on`, so `rocketchat`
+  exited (open item 236).
+- With the example's services and `--auto`'s plan, workload and checks: without the changed
+  `AirGappedRestriction.js` the trial write stopped the run, and the diagnosis named the
+  air-gapped restriction (`restricted-workspace`) with the hint. With it, the run without faults
+  passed with 33 commands (`fp=e3b4493d602772ba`). An
+  exploration of 20 schedules (`--workers 2`, 10 minutes) failed 2:
+  the room counted 19 messages and held 20 (seeds 7 and 18, `fp=1beb3a23d9e31d1c` and
+  `fp=19f86c698ea5b918`). That is the symptom of finding 1, a stored message never counted,
+  here after a pause or kill of `Rocket.Chat` itself.
+
 ## What hydo lacked
 
 - **A write-route scan for `API.v1.addRoute`.** Rocket.Chat declares its REST routes through its

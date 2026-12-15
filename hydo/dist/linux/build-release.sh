@@ -43,7 +43,7 @@
 #   guest/busybox                                  static busybox 1.37.0 (every image's /bin)
 #   guest/hvx_seedrng, guest/hydo_fc               static helpers, compiled there with the pinned
 #                                                  musl gcc from hv/hvx/images/hvx_seedrng.c, hydo/onboard/hydo_fc.c
-#   guest/modules/6.6.35/...                       the guest kernel's netem/u32/netfilter modules
+#   guest/modules/6.6.35/...                       the guest kernel's netem/u32/netfilter, bridge and overlayfs modules
 #   guest/store.tar, guest/store-closures.txt      the iproute2 + iptables closures (tc, iptables-legacy
 #                                                  inside the guest; "<root> <member>" lines, nix-store -qR)
 #   tools/bin/{mke2fs,debugfs}, tools/lib/*        e2fsprogs 1.47.0 + libfaketime 0.9.10 with their
@@ -77,7 +77,7 @@ KMODS=$LINUX_OUT/lib/modules/6.6.35
 REDIS=/nix/store/ky1xq6xa88qhwwagnh4anm4sjl3c7vyk-redis-static-x86_64-unknown-linux-musl-7.2.4
 GCC_MUSL=/nix/store/aa1jsl19ywwfpqp0438vqbncc7sndnyw-gcc-static-x86_64-unknown-linux-musl-13.2.0/bin/gcc
 MUSL_ROOT=/nix/store/0nlqfwsn4qpx1453gb4zvx6dvn3121l4-musl-static-x86_64-unknown-linux-musl-1.2.6
-MODS="sch_prio sch_netem cls_u32 x_tables ip_tables iptable_filter xt_tcpudp xt_NFQUEUE nfnetlink nfnetlink_queue llc stp bridge veth"
+MODS="sch_prio sch_netem cls_u32 x_tables ip_tables iptable_filter xt_tcpudp xt_NFQUEUE nfnetlink nfnetlink_queue llc stp bridge veth overlay"
 if command -v sha256sum >/dev/null; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
 
 # --- 1. assets (fetched once, in one remote session; that machine keeps nothing afterwards) ---

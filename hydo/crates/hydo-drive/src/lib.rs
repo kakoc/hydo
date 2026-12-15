@@ -269,11 +269,14 @@ fn state_dir() -> std::path::PathBuf {
     )
 }
 
-/// Signs in with the plan's `login` request: the session's header.
-pub fn login(r: &Resource) -> Result<(String, String), String> {
-    let (Some(q), Some(tok)) = (&r.login, &r.token) else {
+/// Signs in with the plan's `login` request: the session's headers.
+pub fn login(r: &Resource) -> Result<Vec<(String, String)>, String> {
+    let Some(q) = &r.login else {
         return Err("no login".into());
     };
+    if r.tokens.is_empty() {
+        return Err("no login".into());
+    }
     let a = match net::http(&r.addr, &q.method, &q.path, &r.headers, &q.body) {
         Net::Answer(a) if a.status / 100 == 2 => a,
         Net::Answer(a) => {
@@ -288,29 +291,36 @@ pub fn login(r: &Resource) -> Result<(String, String), String> {
         Net::Fail(e) | Net::Unknown(e) => return Err(format!("login: {e}")),
     };
     let bearer = |t: String| ("Authorization".to_string(), format!("Bearer {t}"));
-    match tok {
-        Token::Json(p) => net::json_path(&a.text(), p)
-            .map(bearer)
-            .ok_or(format!("login answered without the field {p}")),
-        Token::Header(h) => a
-            .header(h)
-            .map(|t| bearer(t.trim().to_string()))
-            .ok_or(format!("login answered without the header {h}")),
-        Token::Cookie(c) => a
-            .all("set-cookie")
-            .iter()
-            .find_map(|v| {
-                let first = v.split(';').next()?.trim();
-                first
-                    .strip_prefix(&format!("{c}="))
-                    .map(|_| ("Cookie".to_string(), first.to_string()))
-            })
-            .ok_or(format!("login answered without the cookie {c}")),
+    let mut out = Vec::new();
+    for tok in &r.tokens {
+        out.push(match tok {
+            Token::Json(p) => net::json_path(&a.text(), p)
+                .map(bearer)
+                .ok_or(format!("login answered without the field {p}"))?,
+            Token::JsonAs(p, h) => net::json_path(&a.text(), p)
+                .map(|t| (h.clone(), t))
+                .ok_or(format!("login answered without the field {p}"))?,
+            Token::Header(h) => a
+                .header(h)
+                .map(|t| bearer(t.trim().to_string()))
+                .ok_or(format!("login answered without the header {h}"))?,
+            Token::Cookie(c) => a
+                .all("set-cookie")
+                .iter()
+                .find_map(|v| {
+                    let first = v.split(';').next()?.trim();
+                    first
+                        .strip_prefix(&format!("{c}="))
+                        .map(|_| ("Cookie".to_string(), first.to_string()))
+                })
+                .ok_or(format!("login answered without the cookie {c}"))?,
+        });
     }
+    Ok(out)
 }
 
 /// The headers of a request: the plan's, and the session when the plan signs in (kept in the
-/// state folder; `fresh` signs in again).
+/// state folder, one `name<TAB>value` line per header; `fresh` signs in again).
 fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
     let mut h = r.headers.clone();
     if r.login.is_none() {
@@ -319,19 +329,25 @@ fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
     let path = state_dir().join(format!("{}.session", r.id));
     if !fresh {
         if let Ok(t) = std::fs::read_to_string(&path) {
-            if let Some((k, v)) = t.trim_end().split_once('\t') {
-                h.push((k.to_string(), v.to_string()));
+            let kept: Vec<(String, String)> = t
+                .lines()
+                .filter_map(|l| l.split_once('\t'))
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            if kept.len() == r.tokens.len() {
+                h.extend(kept);
                 return Ok(h);
             }
         }
     }
-    let (k, v) = login(r)?;
+    let got = login(r)?;
     let _ = std::fs::create_dir_all(state_dir());
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    if std::fs::write(&tmp, format!("{k}\t{v}\n")).is_ok() {
+    let text: String = got.iter().map(|(k, v)| format!("{k}\t{v}\n")).collect();
+    if std::fs::write(&tmp, text).is_ok() {
         let _ = std::fs::rename(&tmp, &path);
     }
-    h.push((k, v));
+    h.extend(got);
     Ok(h)
 }
 

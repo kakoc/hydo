@@ -12,8 +12,4 @@ mkdir -p images
 [ -f images/rabbitmq-4.2-amd64.docker.tar ] || "$F" docker.io/library/rabbitmq sha256:2bb10fc9dd91427c61979f544b0c0e34e648221fbd18af4d676aeacf5dbe0519 rabbitmq:4.2 images/rabbitmq-4.2-amd64.docker.tar
 [ -f images/redis-alpine-amd64.docker.tar ] || "$F" docker.io/library/redis sha256:784c64a831a6005c2f37c2a3442beb9713360aa91f4c8c89e85af2a0e8428c1d redis:alpine images/redis-alpine-amd64.docker.tar
 
-# the server's image without its build's tools (slim-image.py says why)
-[ -f images/zulip-server-13.5-0-slim-amd64.docker.tar ] || python3 slim-image.py images/zulip-server-13.5-0-amd64.docker.tar images/zulip-server-13.5-0-slim-amd64.docker.tar hydo-local/zulip-server:13.5-0-slim \
-  /root/.cache /srv/zulip-golang-1.26.0/src /srv/zulip-golang-1.26.0/pkg /srv/zulip-golang-1.26.0/test /srv/zulip-golang-1.26.0/api \
-  /usr/libexec/gcc /usr/lib/gcc /usr/bin/x86_64-linux-gnu-lto-dump-13 /usr/include /srv/zulip-node/include
 ls -ld images/*.docker.tar

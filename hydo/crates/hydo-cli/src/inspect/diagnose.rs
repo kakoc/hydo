@@ -1358,6 +1358,15 @@ const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
          (`hydo guide hazards`, \"Programs in FIPS mode\"); turn the mode off",
     ),
     (
+        &["restricted-workspace"],
+        "Rocket.Chat 7 and later refuse every message of a workspace without a license that \
+         cannot reach the vendor's cloud (`restricted-workspace`), and the guest has no \
+         network; give the service a license, or put a changed copy of the file that decides \
+         it into the root with root.files and mount it over the image's file with mounts:, as \
+         the example hydo/onboard/examples/rocketchat does (`hydo guide hazards`, \"Programs \
+         that need their vendor\")",
+    ),
+    (
         &["getppid()", "Operation not permitted"],
         "the program sends its parent a signal (gunicorn's when_ready sends SIGUSR1), and its \
          parent is hydo's agent, which a program that runs as another user may not signal; \
@@ -1398,10 +1407,16 @@ fn refine(d: &mut Diagnosis) {
         .evidence
         .iter()
         .filter_map(|e| {
-            Some((
-                e.what.strip_prefix("the log of ")?.to_string(),
-                e.text.clone(),
-            ))
+            // Milestone 434: a command's output and the workload's output too (hydo-drive's
+            // trial write prints the answer that names the cause)
+            let who = match e.what.strip_prefix("the log of ") {
+                Some(s) => s.to_string(),
+                None if e.what.starts_with(COMMAND_OUTPUT) || e.what == WORKLOAD_OUTPUT => {
+                    e.what.clone()
+                }
+                None => return None,
+            };
+            Some((who, e.text.clone()))
         })
         .collect();
     add_hazards(d, logs.iter().map(|(s, t)| (s.as_str(), t.as_str())));
@@ -2276,6 +2291,11 @@ mod tests {
         );
         assert!(known_hazard(parent).unwrap().contains("own_parent: true"));
         assert_eq!(known_hazard("Operation not permitted"), None);
+        // Milestone 434: Rocket.Chat's air-gapped restriction, in hydo-drive's trial write
+        let rc = "hydo-drive: r0: write POST /api/v1/chat.sendMessage answered 400: {\"success\":false,\"error\":\"restricted-workspace\"}";
+        assert!(known_hazard(rc)
+            .unwrap()
+            .contains("mount it over the image's file with mounts:"));
         let mut d = Diagnosis {
             summary: "server exited".into(),
             likely: vec!["something else".into()],
