@@ -246,6 +246,12 @@ impl Spec {
     pub fn files(&self) -> Vec<(String, String, bool)> {
         let mut f: Vec<(String, String, bool)> = Vec::new();
         let sh = |hdr: &str, body: &str| format!("#!/bin/sh\n{hdr}{body}\n");
+        // Milestone 432 (tentative number): a final check that reads a database asks again while
+        // hydo-sql says that it cannot read (exit 2), for up to 180 s: a database that a kill near
+        // the end left recovering ("the database system is starting up") is no error of the run
+        let until_answers = |cmd: &str| {
+            format!("# hydo-sql exits 2 when the database does not answer: it may still recover from a fault, so\n# the check asks again for up to 180 s and keeps the last answer.\nn=0\nwhile out=$({cmd} 2>&1); rc=$?; [ \"$rc\" = 2 ] && [ \"$n\" -lt 90 ]; do\n  n=$((n + 1))\n  sleep 2\ndone\nprintf '%s\\n' \"$out\"\nexit \"$rc\"")
+        };
         f.push(("workload/helper_sql.conf".into(), self.conf(), false));
         if self.workloads.is_empty() {
             // only the endpoints, for SQL checks and `hydo-sql check` sources
@@ -331,7 +337,7 @@ impl Spec {
             ));
             f.push((
                 "checks/final_sql_bank_after".into(),
-                sh(&format!("# hydo-msg: after the faults, the bank's total on {p} is unchanged and no balance is negative\n"), &format!("exec hydo-sql bank check {p}")),
+                sh(&format!("# hydo-msg: after the faults, the bank's total on {p} is unchanged and no balance is negative\n"), &until_answers(&format!("hydo-sql bank check {p}"))),
                 true,
             ));
             f.push((
@@ -381,7 +387,7 @@ impl Spec {
                 "checks/final_sql_set".into(),
                 sh(
                     &format!("# hydo-msg: every acknowledged insert is in the set on {p}\n"),
-                    &format!("exec hydo-sql set check {p}"),
+                    &until_answers(&format!("hydo-sql set check {p}")),
                 ),
                 true,
             ));
@@ -393,7 +399,7 @@ impl Spec {
                     &format!(
                         "# hydo-msg: no acknowledged increment of the counter on {p} is lost\n"
                     ),
-                    &format!("exec hydo-sql counter check {p}"),
+                    &until_answers(&format!("hydo-sql counter check {p}")),
                 ),
                 true,
             ));
@@ -490,6 +496,58 @@ mod tests {
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Milestone 432 (tentative number): the final checks that read the database ask again while
+    /// it does not answer (hydo-sql's exit 2), so a PostgreSQL that recovers from a kill near the
+    /// end of the run is no error (4 of 20 Strapi schedules of Milestone 430).
+    #[test]
+    fn final_checks_wait_for_the_database() {
+        let (s, _, _) = parse(&args(&[
+            "--dialect",
+            "postgres",
+            "--endpoint",
+            "db=postgres://u:p@10.89.0.11:5432/app",
+            "--workloads",
+            "set,bank,counter",
+        ]))
+        .unwrap();
+        let f = s.files();
+        for (name, cmd) in [
+            ("checks/final_sql_set", "hydo-sql set check db"),
+            ("checks/final_sql_bank_after", "hydo-sql bank check db"),
+            ("checks/final_sql_counter", "hydo-sql counter check db"),
+        ] {
+            let t = &f.iter().find(|x| x.0 == name).unwrap().1;
+            assert!(
+                t.contains(&format!(
+                    "while out=$({cmd} 2>&1); rc=$?; [ \"$rc\" = 2 ] && [ \"$n\" -lt 90 ]; do"
+                )),
+                "{t}"
+            );
+            assert!(
+                t.ends_with("printf '%s\\n' \"$out\"\nexit \"$rc\"\n"),
+                "{t}"
+            );
+        }
+        // the history checks print records: they run once
+        let rg = parse(&args(&[
+            "--dialect",
+            "postgres",
+            "--endpoint",
+            "db=postgres://u:p@10.89.0.11:5432/app",
+            "--workloads",
+            "register",
+        ]))
+        .unwrap()
+        .0
+        .files();
+        let t = &rg
+            .iter()
+            .find(|x| x.0 == "checks/linearizable_sql.rg")
+            .unwrap()
+            .1;
+        assert!(t.contains("exec hydo-sql register read-all db 9997"), "{t}");
     }
 
     #[test]

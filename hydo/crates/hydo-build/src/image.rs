@@ -85,6 +85,52 @@ fn mke2fs_args(mib_out: &str, uuid: &str, seed: &str, journal: bool) -> Vec<Stri
     a
 }
 
+/// Runs `make` (mke2fs) without an inode count; when that fails on a tree, once more with an
+/// inode count from the tree's own count.
+///
+/// Milestone 432 (tentative number): mke2fs gives one inode per 16 KiB, so a tree of many small
+/// files (Strapi's 96,000 files of node_modules in a writable layer) fails with "Could not
+/// allocate inode". Only such a build makes the file system again, so every build that passed
+/// keeps its bytes.
+fn with_inodes(
+    mut make: impl FnMut(Option<u64>) -> Result<(), Fail>,
+    src: Option<&Path>,
+    out: &Path,
+    mib: u64,
+) -> Result<(), Fail> {
+    let Err(first) = make(None) else {
+        return Ok(());
+    };
+    let Some(s) = src else { return Err(first) };
+    let count = entries(s)?;
+    let n = inodes_for(count);
+    eprintln!(
+        "hydo-build: mke2fs failed on {} (above); made again with {n} inodes for the {count} files and folders of its tree",
+        out.display()
+    );
+    make(Some(n)).map_err(|e| match e {
+        Fail::Exit(m) => Fail::Exit(format!(
+            "{m}, also with {n} inodes: the partition of {mib} MiB is too small for its tree"
+        )),
+        other => other,
+    })
+}
+
+/// The number of files and folders of a tree, itself included.
+fn entries(src: &Path) -> Result<u64, Fail> {
+    let mut n = 1u64;
+    for w in fsx::walk(src)? {
+        n += (w.dirs.len() + w.files.len()) as u64;
+    }
+    Ok(n)
+}
+
+/// The inode count for a tree of `n` entries: a quarter more and 4096, for the files that the
+/// services write at run time.
+fn inodes_for(n: u64) -> u64 {
+    n + n / 4 + 4096
+}
+
 fn truncate_new(out: &Path, mib: u64) -> Result<(), Fail> {
     let f = fs::File::create(out).map_err(|e| io_fail("cannot write", out, e))?;
     f.set_len(mib * 1024 * 1024)
@@ -108,17 +154,23 @@ pub fn mkfs(
     if let Release::Mac { root, engine } = &ctx.release {
         return mac_mkfs(ctx, root, engine, out, mib, uuid, seed, src, journal);
     }
-    truncate_new(out, mib)?;
-    let mut cmd = Command::new(&t.faketime);
-    cmd.arg(FAKE_TS).arg(&t.mke2fs);
-    cmd.args(mke2fs_args("", uuid, seed, journal));
-    if let Some(s) = src {
-        cmd.arg("-d").arg(s);
-    }
-    cmd.arg(out);
-    cmd.env("TZ", FAKE_TZ)
-        .env("SOURCE_DATE_EPOCH", "1600000000");
-    run_checked(&mut cmd, "mke2fs")?;
+    let make = |inodes: Option<u64>| -> Result<(), Fail> {
+        truncate_new(out, mib)?;
+        let mut cmd = Command::new(&t.faketime);
+        cmd.arg(FAKE_TS).arg(&t.mke2fs);
+        cmd.args(mke2fs_args("", uuid, seed, journal));
+        if let Some(n) = inodes {
+            cmd.arg("-N").arg(n.to_string());
+        }
+        if let Some(s) = src {
+            cmd.arg("-d").arg(s);
+        }
+        cmd.arg(out);
+        cmd.env("TZ", FAKE_TZ)
+            .env("SOURCE_DATE_EPOCH", "1600000000");
+        run_checked(&mut cmd, "mke2fs")
+    };
+    with_inodes(make, src, out, mib)?;
     if let (Release::Linux { .. }, Some(s)) = (&ctx.release, src) {
         if !ctx.inputs.keep_owners {
             own_by_root(t, out, s)?;
@@ -950,6 +1002,66 @@ mod tests {
             .map(|d| format!("{d}/{n}"))
             .find(|p| Path::new(p).is_file());
         found
+    }
+
+    /// Milestone 432 (tentative number): a tree of more files than mke2fs's default inode count
+    /// for its size is made again with an inode count from the tree; a tree that fits is made
+    /// once, as before. Without mke2fs (the Mac) it says so.
+    #[test]
+    fn a_tree_of_many_files_gets_its_inodes() {
+        let Some(mke2fs) = tool("mke2fs") else {
+            eprintln!("SKIPPED: no mke2fs on this host");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("hydo-build-ino-{}", std::process::id()));
+        let tree = dir.join("tree");
+        fs::create_dir_all(tree.join("d")).unwrap();
+        // 16 MiB gives 4096 inodes (one per 4 KiB below 512 MiB): 5000 empty files do not fit
+        for i in 0..5000 {
+            fs::write(tree.join("d").join(format!("f{i}")), b"").unwrap();
+        }
+        assert_eq!(entries(&tree).unwrap(), 5002);
+        let img = dir.join("t.img");
+        let mut tries = Vec::new();
+        let make = |n: Option<u64>| {
+            tries.push(n);
+            truncate_new(&img, 16)?;
+            let mut c = Command::new(&mke2fs);
+            c.args(mke2fs_args(
+                "",
+                "0f0e0d0c-0b0a-4908-8706-050403020100",
+                "1f0e0d0c-0b0a-4908-8706-050403020100",
+                false,
+            ));
+            if let Some(n) = n {
+                c.arg("-N").arg(n.to_string());
+            }
+            c.arg("-d").arg(&tree).arg(&img).stderr(Stdio::null());
+            run_checked(&mut c, "mke2fs")
+        };
+        with_inodes(make, Some(&tree), &img, 16).unwrap();
+        assert_eq!(tries, vec![None, Some(inodes_for(5002))]);
+        // a tree that fits: one try, without -N
+        let small = dir.join("small");
+        fs::create_dir_all(&small).unwrap();
+        fs::write(small.join("a"), b"x").unwrap();
+        let mut tries = Vec::new();
+        let make = |n: Option<u64>| {
+            tries.push(n);
+            truncate_new(&img, 16)?;
+            let mut c = Command::new(&mke2fs);
+            c.args(mke2fs_args(
+                "",
+                "0f0e0d0c-0b0a-4908-8706-050403020100",
+                "1f0e0d0c-0b0a-4908-8706-050403020100",
+                false,
+            ));
+            c.arg("-d").arg(&small).arg(&img);
+            run_checked(&mut c, "mke2fs")
+        };
+        with_inodes(make, Some(&small), &img, 16).unwrap();
+        assert_eq!(tries, vec![None]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Milestone 422: a service's own file system without lost+found. On a host with e2fsprogs

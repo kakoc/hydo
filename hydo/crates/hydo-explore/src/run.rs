@@ -1210,7 +1210,25 @@ fn make_pool(cx: &Cx) -> Pool {
         })
     } else {
         match hydo_control::agent::AgentEngine::for_image(engine, &spec.image) {
-            Ok(a) => Arc::new(a.with_control(&cx.env.config.control)),
+            Ok(a) => {
+                let a = a.with_control(&cx.env.config.control);
+                // Milestone 432 (tentative number): the eventually checks of known findings stop
+                // waiting a minute after their anchor
+                let keys: Vec<String> = cx
+                    .known_findings
+                    .as_ref()
+                    .map(|k| k.accepted.iter().map(|x| x.key.clone()).collect())
+                    .unwrap_or_default();
+                let (a, ids) = a.with_known(&keys);
+                if !ids.is_empty() {
+                    eprintln!(
+                        "hydo explore: the checks {} are known findings (--known-findings): each stops waiting at a failing try {} s after its anchor, not at its deadline",
+                        ids.join(", "),
+                        hydo_control::plan::KNOWN_WAIT_S
+                    );
+                }
+                Arc::new(a)
+            }
             Err(e) => die(&format!("hydo: {e}")),
         }
     };

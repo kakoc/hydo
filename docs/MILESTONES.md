@@ -1640,3 +1640,10 @@ build machine, before 2026-10-13.
   other build parameters on their build beside the image. The messages claim `effects:
   at-most-one` judges two records of one request. Nothing recorded moved (open items 105, 227
   and 233)
+- M432 (tentative number): the gaps of campaign I. `hydo rules scan --kind writes` reads Ruby on
+  Rails's routes, and `--auto` drives Mastodon (a token that `rails runner` makes) and Strapi (its
+  content types and uploads). From the Compose files alone, Strapi's uploads emptied by a power cut came in 7 of 20 schedules, 10 minutes after the start. Mastodon's run found a thread whose `replies_count` missed 4 of its 22 replies, in 1 of 20 schedules. An `eventually` check stops waiting when it prints
+  `HYDO-DECIDED`, or 60 s after its anchor when its violation is a known finding. `hydo build
+  --check` warns about a folder that the image gives to the service's user, and `--auto` mounts a
+  tmpfs there. A tree with too many files for `mke2fs`'s inodes gets an inode count, and the SQL
+  checks wait for the database. Nothing recorded moved

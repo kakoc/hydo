@@ -756,6 +756,24 @@ impl AgentEngine {
         self
     }
 
+    /// Milestone 432 (tentative number): the `eventually` checks whose violation is one of the
+    /// finding keys `keys` (`hydo explore --known-findings`) stop waiting at a failing try
+    /// [`crate::plan::KNOWN_WAIT_S`] seconds after their anchor, instead of at their deadline:
+    /// the exploration counts such a run as the known finding and neither runs it again nor
+    /// shrinks it. The names of the checks it changed.
+    pub fn with_known(mut self, keys: &[String]) -> (AgentEngine, Vec<String>) {
+        let mut ids = Vec::new();
+        for inv in self.plan.invariants.iter_mut() {
+            if let Some(lv) = inv.live.as_mut() {
+                if keys.contains(&crate::plan::invariant_key(&inv.id)) {
+                    lv.known = true;
+                    ids.push(inv.id.clone());
+                }
+            }
+        }
+        (self, ids)
+    }
+
     /// What the resource account of a run on `spec` needs (Milestone 406); None when it is off
     /// or the guest kernel has no `System.map` beside it.
     fn account_setup(&self, spec: &BootSpec) -> Option<Arc<crate::resources::Setup>> {

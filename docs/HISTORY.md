@@ -32033,3 +32033,125 @@ controller corpus golden lacked the inputs of the examples `plane` and `nocodb` 
 425; it is re-recorded. The re-recording added the two examples' transcripts, raised the count of
 refused schedules from 81 to 83, and changed no line of another input, so no recorded transcript
 of the controller moved.
+
+## Milestone 432 (tentative number): the gaps of campaign I, Rails routes, Mastodon and Strapi for `--auto`, and checks that stop waiting
+
+Milestone 430 (tentative number) onboarded Mastodon and Strapi by hand and ran `hydo onboard
+--auto` on both. `--auto` reached neither web app's API, and the explorations waited a check's
+whole deadline in every schedule of a known finding. Open item 232 listed the gaps. This
+milestone builds six of them.
+
+**1. `--auto` reaches the two APIs.**
+
+- `hydo rules scan --kind writes` reads Ruby on Rails's routes files: `config/routes.rb` and the
+  files that it loads with `draw`. It reads `resources` and `resource` with `only:` and
+  `except:`, nested resources, `member` and `collection` blocks, `namespace`, `scope` (`path:`,
+  `module:`), and `post`, `put`, `patch`, `delete` and `match ... via:`. A route's handler is
+  `<controller>#<action>`, and its definition is found in `app/controllers/`. A Rails route's
+  body in the plan holds what the controller permits (`params.permit(...)`,
+  `params.require(:x).permit(...)`).
+- Mastodon is known by its image. Its API needs an access token, which only the sign-in flow of
+  an app or a Rails console makes, and its production setup allows no password grant. So
+  `workload/first_drive_0_mastodon` runs `rails runner` once in the web service's image, as the
+  user `mastodon` (`/.hydo/busybox chpst`), and makes a confirmed user with the plan's token.
+  The items are replies to one thread that `init` posts. The thread's `replies_count`, which
+  `Status#increment_count!` keeps (the code of the example's lost favourite counts), is compared
+  with its replies. Three more steps were needed before the run without faults passed:
+  - Sidekiq has the same image, and the import gives it the image's port. The first run waited
+    for an HTTP answer from Sidekiq and stopped (`ERROR service start (sidekiq)`). A service whose
+    command names `sidekiq` is no longer the web service.
+  - Mastodon allows only the hosts of `LOCAL_DOMAIN`, `WEB_DOMAIN` and `ALTERNATE_DOMAINS`
+    (`config/initializers/1_hosts.rb`). `hydo-drive` names the service's address in its `Host`
+    header, so the setup request got `403`. The web service's `env:` gets its address in
+    `ALTERNATE_DOMAINS`.
+  - The plan also wrote to Mastodon's Redis with `SAVE` after each write. With Mastodon's data a
+    `SAVE` took about 15 s, and Redis did not answer `hydo-drive` within 180 s after the heal
+    (`VIOLATION [drive_serves]`). A Redis-compatible store that a known web app names in its
+    environment now gets no workload of its own, as a SQL database did since Milestone 429.
+- Strapi is known by `@strapi/strapi` in the repository's `package.json`. Strapi makes its REST
+  routes from its content types when it starts. The plan reads the content types
+  (`src/api/<api>/content-types/<type>/schema.json`) and writes the first collection type through
+  the admin's content manager, signed in as the first administrator, whom `init` registers. A
+  second resource uploads text files through the admin's upload route and reads their bytes
+  back from `/uploads`. The import's bind mount of `./public/uploads`, a copy in the read-only
+  root, becomes a volume on the data disk.
+
+**2. Checks that stop waiting.** An `eventually` check's failed try whose output has a line that
+starts with `HYDO-DECIDED` ends its wait; the verdict says `failed for good`. With `hydo explore
+--known-findings`, each `eventually` check whose finding key is in the file stops at its first
+failed try 60 s after its anchor (`KNOWN_WAIT_S`), and the run is reported as the known finding.
+The explorer sets this on the plan that it drives (`AgentEngine::with_known`); a manifest cannot,
+so `hydo run` waits the whole deadline. The Mastodon example's `eventually_counters` leaves out
+the runs whose faults lose Sidekiq's jobs by design, as `eventually_home` does.
+
+**3. A folder that the image's user writes.** `hydo build --check` warns about a folder that a
+build step gives to the user that the service runs as (`chown -R mastodon:mastodon
+/opt/mastodon/tmp`), outside the service's mounts. The warning names a mount line for each
+folder, and `--auto` adds a tmpfs with the image's content for each. When the run without
+faults fails, `--auto` reads its logs for errors of the read-only root (`Errno::EROFS`, `EROFS:
+read-only file system`, `[Errno 30]`, `: Read-only file system`) and names each folder with its
+mount line.
+
+**4. Inodes.** A failed `mke2fs` of a tree (the root, or the data disk with `writable: true`
+layers) runs once more with `-N` of the tree's files and folders, a quarter more, and 4096. A
+build that passed before keeps its bytes.
+
+**5. A tmpfs at `/tmp`.** Milestone 431 (tentative number) allows a tmpfs or a volume on `/tmp`
+and changes the message. This milestone left it to that one.
+
+**6. SQL checks wait for the database.** `hydo sql-gen`'s `final_sql_set`,
+`final_sql_bank_after` and `final_sql_counter` ask again for up to 180 s while `hydo-sql` exits 2
+(it cannot read), and keep the last answer.
+
+**Tests.** `writescan::tests::rails_routes_by_resources`, `autogen::tests::mastodon_through_its_api`,
+`strapi_content_types_and_uploads`, `a_rails_body_from_permitted_parameters`,
+`a_folder_of_the_services_user_gets_a_tmpfs`, `read_only_errors_name_the_mount_to_add`,
+`sqlgen::tests::final_checks_wait_for_the_database`,
+`oci_warn::tests::a_folder_given_to_the_services_user_warns`,
+`image::tests::a_tree_of_many_files_gets_its_inodes`, and hydo-control's
+`engine_end::a_decided_or_known_check_ends_its_wait` and `the_key_of_an_invariant_is_the_explorers`. hydo-control's corpus golden and the explorer's identity and corpus goldens were re-recorded:
+they lacked the examples of Milestone 430, and the Mastodon example's `eventually_counters`
+changed. The CLI golden was re-recorded for the manual's new sections. On the bare-metal
+machine `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and
+the tests of hydo-build, hydo-control, hydo-explore, `hydo`, hydo-config, hydo-release,
+hydo-compose and hydo-agents passed.
+
+**The measurements, on hvx.** Each `--auto` ran from a folder with only the inputs of
+Milestone 430's `--auto` folders, with the images of campaign I linked in place of the fetch.
+
+| project | steps | the run without faults | the exploration of 20 seeds (`--workers 2`) |
+|---|---|---|---|
+| Strapi | first run: stopped at the images (a local build); with the image placed: image 199 s | passed 293 s after the start: 10 acknowledged items of the content type and the uploads, read back | 7 of 20 failed, 10 minutes after the start; all 7 are the example's finding 1, acknowledged uploads that are not there after a power cut (seed 5, `disk=cut dseed=0 \| run C=20 P=strapidb@6+1 T=18:-2592000 W=3cc7df19,p1,q1,r300`, `fp=e3f0b08e52203869`) |
+| Mastodon | four runs: Sidekiq taken for the web service, then the `Host` check, then Redis's `SAVE`; the fourth: tmpfs folders added, image 169 s | passed 812 s after the start: 18 replies acknowledged and read back, 15 of unknown outcome (the web service's slow answers) | 11 of 20 failed, 102 minutes after the start, each reproduced. Seed 12, `disk=cut dseed=0 \| run N=streaming-*@0-8:delay,144ms C=20 T=18:-30 W=86f364de,p2,q1,r150` (`fp=3bf65ff07d939288`): `drive.r0.aggregate_matches_children`, the thread's `replies_count` 18 with 22 replies. 4 failed `drive_serves` (the web service answered more than 180 s after the heal), 5 stopped with `ERROR streaming restart failed` after a power cut, and 1 with `service cannot recover (committed data unrecoverable) (web)` |
+
+Strapi reached the example's finding 1. Mastodon reached a lost count of the same counter code
+as the example's finding 2 (`Status#increment_count!`), in a run with a power cut and two writers
+at once; it was not judged further. The favourite findings need favourites and several users,
+which the plan does not have.
+
+The checks that stop waiting were measured on the Milestone 430 folder of Mastodon, whose
+`eventually_counters` failed after documented losses. Seeds 4 to 8 ran with `--known-findings`
+naming `[counters]` and `[favourite_counts]`, once with this milestone's `hydo` and once with
+the release of campaign I, on the same image:
+
+| | the counters check's end, after the heal | the runs of seeds 4, 6 and 8 | all 5 runs | wall time |
+|---|---|---|---|---|
+| campaign I's release | 244 to 255 s (its deadline, 240 s) | 101.1 s, 161.2 s, 136.4 s | 733 s | 482 s |
+| this milestone | 62 to 72 s (a known finding) | 92.5 s, 135.7 s, 126.6 s | 672 s | 481 s |
+
+The runs took 8% less time in all and 11% less for the counters' schedules. The wall time did
+not change, because hvx runs the waiting of an idle guest fast and the workers' boots differed (104
+s and 76 s). The hour of Milestone 430's first rounds came from running each failing schedule
+again, which `--known-findings` already avoids, more than from the waiting.
+
+**The pinned reproducers** with this milestone's `hydo` on hvx gave their recorded values:
+`a76d7fe857fdb37c` (VIOLATION) and `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and
+`db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK) on `~/hydo/build/rel080`.
+
+**What can move.** Nothing recorded: every change is inert for a build that passed and a plan
+that has none of the new lines. The new generator output differs only for folders that `--auto`
+writes from now on (Mastodon, Strapi, a Redis that a known web app names, and the SQL checks of
+`hydo sql-gen`). The Mastodon example's `eventually_counters` changed, and the example has no
+recorded value. `hydo-drive` did not change. Open item 105: no value to re-record.
+
+**What is left.** Open item 234, and the items of open item 232 that stay open.

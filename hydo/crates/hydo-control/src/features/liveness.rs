@@ -172,6 +172,15 @@ pub(super) fn live_monitor(fx: &mut F<'_>, ctx: &Ctx, m: &Monitor) -> Step<()> {
         if el > w * 100 {
             break ("expired", el, ran.status, ran.out);
         }
+        // Milestone 432 (tentative number): a check that says its failure is decided (a line
+        // `HYDO-DECIDED: <why>`) ends its wait now; so does the check of a known finding once it
+        // had KNOWN_WAIT_S seconds
+        if ran.out.lines().any(|l| l.starts_with("HYDO-DECIDED")) {
+            break ("decided", el, ran.status, ran.out);
+        }
+        if lv.known && el >= crate::plan::KNOWN_WAIT_S.min(w) * 100 {
+            break ("known", el, ran.status, ran.out);
+        }
         let last = (ran.status, ran.out.clone(), el);
         fx.effect(|h, _| {
             if let Some(d) = h.doing.get_mut(&key) {
@@ -239,6 +248,20 @@ fn live_resolve(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 format!(
                     "satisfied only {}s after {a}, deadline {}s: {det}",
                     res.el, lv.within
+                ),
+            ),
+            "decided" => (
+                false,
+                format!(
+                    "failed for good {}s after {a}, before its deadline {}s (the check said so; last check rc={}: {det})",
+                    res.el, lv.within, res.rc
+                ),
+            ),
+            "known" => (
+                false,
+                format!(
+                    "not satisfied {}s after {a}, a known finding: not waited for until its deadline {}s (last check rc={}: {det})",
+                    res.el, lv.within, res.rc
                 ),
             ),
             _ => (

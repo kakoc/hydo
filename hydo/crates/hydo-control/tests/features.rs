@@ -159,6 +159,7 @@ fn second_eventually(p: &mut Plan, after: &str, within: i64, poll: i64) {
             within,
             after: after.into(),
             poll,
+            known: false,
         }),
     });
 }
