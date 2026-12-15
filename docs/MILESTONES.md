@@ -1619,3 +1619,9 @@ build machine, before 2026-10-13.
   reached the example's executions left running in 10 minutes. Mattermost reached the channel
   count that loses posts in 7 minutes, and Kafka's 7 power-cut losses were known. Directus
   reached nothing. `hydo-drive` is re-pinned (open items 105, 229 and 231)
+- M430 (tentative number): campaign I, the Mastodon and Strapi examples. Mastodon 5.0.2: a
+  favourite given right after taking it back is undone by the late `UnfavouriteWorker` job, and
+  favourites at the same moment lose counts in `favourites_count`. Strapi 5.66.0: an
+  acknowledged upload is an empty file after a power cut, and a retried create duplicates a
+  `unique: true` value (held back). Four candidates, none posted. `hydo onboard --auto` reached
+  neither web app's API (open item 232)

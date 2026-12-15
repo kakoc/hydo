@@ -2738,3 +2738,28 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       append-only file still acknowledges with `SAVE`.
     - Jobs come from the n8n plan only. The OpenAPI path proposes no job for a `202` answer with
       a status endpoint.
+232. What the examples `mastodon` and `strapi` left (M430, tentative number):
+    - `hydo rules scan --kind writes` reads no Ruby on Rails routes (`config/routes.rb`), and
+      Strapi's content API comes from routers that `createCoreRouter` makes at run time. So
+      `hydo onboard --auto` gave neither web app a resource: Mastodon's plan drove only Redis and
+      PostgreSQL directly, and Strapi's only PostgreSQL. A known web app needs a sign-in that
+      the plan can make; Mastodon's API needs an OAuth token, which only a Rails console or the
+      OAuth flow creates.
+    - `hydo build --check` warns about a directory that an image's build made writable for every
+      user (`/usr/local/bundle`), but not about a directory that the image's user owns and
+      writes at its start (Mastodon's `/opt/mastodon/tmp`, where Sidekiq writes a marker). The
+      `--auto` folder's Sidekiq stopped with `Errno::EROFS` in the run without faults.
+    - `writable: true` on an image with about 96,000 files (Strapi's `node_modules`) fails the
+      build in `mke2fs` with "Could not allocate inode": the writable layer's file system is
+      sized by bytes. `hydo build --check` says nothing about the number of files.
+    - A `tmpfs` mount at `/tmp` is refused with a message that lists `/tmp` among the paths
+      that are not allowed, without saying what to use instead.
+    - A project without a published image (Strapi) needs Docker for `hydo compose` to build
+      it; the bare-metal machine has none, so the example builds its image by hand
+      (`mkimage.py`).
+    - Mastodon's eventually_ checks wait their whole deadline in every schedule that has a
+      known finding, which made an exploration of 20 schedules take about an hour.
+      `--known-findings` keeps the explorer from running such a schedule again, but not the
+      wait. A `final_` check of its own for the finding avoided it.
+    - Not tried: the Mac engine and KVM; federation between two Mastodon servers; Strapi's
+      locales and relations; Mastodon's media uploads (30 per 30 minutes per user).
