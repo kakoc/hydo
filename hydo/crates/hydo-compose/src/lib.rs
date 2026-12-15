@@ -3143,16 +3143,11 @@ impl<'a> Importer<'a> {
             mts.push(m);
             return true;
         }
-        if matches!(
-            d.as_str(),
-            "/" | "/proc" | "/sys" | "/dev" | "/tmp" | "/data"
-        ) {
+        // Milestone 431: a mount on /tmp is kept (each image service has its own /tmp since
+        // Milestone 331, and the mount takes its place)
+        if matches!(d.as_str(), "/" | "/proc" | "/sys" | "/dev" | "/data") {
             if d == "/data" {
                 self.w.warn("volumes", format!("{wh}: {what} on /data: the image's /data is already the data disk's root (shared by every service); the mount was not added"));
-            } else if d == "/tmp" {
-                self.notes.push(format!(
-                    "{wh}: {what} on /tmp: /tmp is shared with the guest (and every service)"
-                ));
             } else {
                 self.w.warn(
                     "volumes",

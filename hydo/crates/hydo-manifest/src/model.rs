@@ -869,6 +869,19 @@ pub struct Guest {
     /// the fingerprint epoch 8 and later; an image built earlier keeps the runs it had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub violation_logs: Option<bool>,
+    /// hydo writes /etc/resolv.conf into the guest and every image service, so a lookup of a
+    /// name that /etc/hosts lacks fails at once, as behind Docker's embedded DNS server, instead
+    /// of waiting 5 s for a DNS server that the guest does not have (Milestone 431). The default
+    /// for images built at the fingerprint epoch 8 and later; an image built earlier keeps its
+    /// bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolv_conf: Option<bool>,
+    /// A readiness check runs `hydo-oci <service>` of its own service as the service's user, as
+    /// Docker runs a healthcheck inside the container, not as root (Milestone 431). The default
+    /// for images built at the fingerprint epoch 8 and later; an image built earlier keeps the
+    /// runs it had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_as_user: Option<bool>,
     /// The Mac and KVM engines boot the guest with a kernel that has per-process I/O
     /// accounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in
     /// Typesense stops without it). The default for images built at fingerprint epoch 7 and
@@ -1013,6 +1026,10 @@ pub struct Service {
     /// The service's own address (loopback 127.x.y.z, or 10.89.x.y with network: bridge).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub addr: Option<Text>,
+    /// More names of the service in the default /etc/hosts, such as its Compose name `plane-db`
+    /// beside the hydo name `plane_db` (Milestone 431). Not with a /etc/hosts of root.text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<Vec<Text>>,
     /// Start after these services.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depends_on: Option<Vec<Text>>,

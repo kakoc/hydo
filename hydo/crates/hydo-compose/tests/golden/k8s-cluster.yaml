@@ -28,9 +28,9 @@
 # - Pod kv-test-connection: a Helm test, left out; its command can become a check (hydo/checks/)
 # - Service kv-headless selects 3 pods (kv-0, kv-1, kv-2): the name kv-headless resolves to the first; there is no load balancing in hydo
 # - Service api is a LoadBalancer: there are no nodes or load balancers in hydo; clients in the guest use the name api
-# - pod kv-0, container kv: volume tmp on /tmp is not mounted: an image's /tmp is the guest's, shared by every service
-# - pod kv-1, container kv: volume tmp on /tmp is not mounted: an image's /tmp is the guest's, shared by every service
-# - pod kv-2, container kv: volume tmp on /tmp is not mounted: an image's /tmp is the guest's, shared by every service
+# - pod kv-0, container kv: volume tmp on /tmp is not mounted: each image service has its own /tmp already (the guest's folder /tmp/oci/<service>)
+# - pod kv-1, container kv: volume tmp on /tmp is not mounted: each image service has its own /tmp already (the guest's folder /tmp/oci/<service>)
+# - pod kv-2, container kv: volume tmp on /tmp is not mounted: each image service has its own /tmp already (the guest's folder /tmp/oci/<service>)
 format: 1
 name: cluster
 description: "imported from ../m/cluster.yaml (7 services); TODO: what is tested"

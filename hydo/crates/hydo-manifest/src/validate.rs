@@ -102,6 +102,7 @@ pub const KNOWN_SVC: &[&str] = &[
     "clock",
     "own_parent",
     "ulimits",
+    "aliases",
 ];
 /// The keys of a `services[].versions` entry (Milestone 238).
 pub const KNOWN_VERSION: &[&str] = &["name", "cmd", "setup", "ready", "description"];
@@ -166,6 +167,8 @@ pub(crate) const KNOWN_GUEST: &[&str] = &[
     "proc_io",
     "faults_file",
     "violation_logs",
+    "resolv_conf",
+    "ready_as_user",
     "description",
 ];
 pub const KNOWN_KNOB: &[&str] = &[
@@ -444,6 +447,86 @@ fn addrs_of(svcs: &[Value]) -> R<Vec<String>> {
     Ok(out)
 }
 
+/// Milestone 431: the refusal of a service name that is no shell identifier. A Compose name
+/// such as `plane-db` gets the hydo name to write and the key that keeps its own name in
+/// `/etc/hosts`.
+fn name_refusal(wh: &str, n: &str) -> String {
+    let mapped: String = n
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let base = format!(
+        "{}: name {} must match [a-z][a-z0-9_]* (it becomes a shell identifier and the name of fault tokens such as K=<name>@3)",
+        wh,
+        repr_str(n)
+    );
+    if n.contains('-') && pyre::match_dollar(NAME_RE, &mapped).is_some() && host_name_ok(n) {
+        format!(
+            "{base}; write name: {mapped} and aliases: [{n}], so that {n} still resolves through /etc/hosts"
+        )
+    } else {
+        base
+    }
+}
+
+/// A host name of `/etc/hosts`: letters, digits, `-`, `_` and `.`, starting with a letter or a
+/// digit, at most 63 bytes.
+fn host_name_ok(n: &str) -> bool {
+    !n.is_empty()
+        && n.len() <= 63
+        && n.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// Milestone 431: `aliases:`, more names of the service in the default `/etc/hosts` (a Compose
+/// service's own name, such as `plane-db`, beside its hydo name `plane_db`).
+fn validate_aliases(m: &Value, s: &Value, svcs: &[Value], wh: &str) -> R<()> {
+    let Some(v) = obj_get(s, "aliases") else {
+        return Ok(());
+    };
+    let Some(a) = v.as_array() else {
+        return Err(err(format!(
+            "{wh}: aliases: a list of host names (got {})",
+            repr(v)
+        )));
+    };
+    let own = str_of(obj_get(s, "name").unwrap_or(&Value::Null));
+    for x in a {
+        let n = x.as_str().unwrap_or_default();
+        if !x.is_string() || !host_name_ok(n) {
+            return Err(err(format!(
+                "{wh}: aliases: {}: a host name (letters, digits, '-', '_' and '.', starting with a letter or a digit, at most 63 bytes)",
+                repr(x)
+            )));
+        }
+        let taken = svcs.iter().any(|o| {
+            let on = str_of(obj_get(o, "name").unwrap_or(&Value::Null));
+            on != own
+                && (on == n
+                    || obj_get(o, "aliases")
+                        .and_then(Value::as_array)
+                        .is_some_and(|l| l.iter().any(|y| y.as_str() == Some(n))))
+        });
+        if taken || n == own || n == "localhost" {
+            return Err(err(format!(
+                "{wh}: aliases: {} is already a name of this or another service",
+                repr_str(n)
+            )));
+        }
+    }
+    let own_hosts = obj_get(m, "root")
+        .and_then(|r| obj_get(r, "text"))
+        .is_some_and(|t| obj_get(t, "/etc/hosts").is_some());
+    if own_hosts && !a.is_empty() {
+        return Err(err(format!(
+            "{wh}: aliases: the manifest writes its own /etc/hosts (root.text), which hydo does not change; add the names there"
+        )));
+    }
+    Ok(())
+}
+
 fn validate_addr(s: &Value, svcs: &[Value], wh: &str, bridge: bool) -> R<()> {
     let Some(av) = obj_get(s, "addr") else {
         return Ok(());
@@ -675,11 +758,7 @@ pub fn validate(m: &mut Value) -> R<()> {
         unknown(s, KNOWN_SVC, &wh)?;
         let n = need_str(s, "name", &wh)?;
         if pyre::match_dollar(NAME_RE, &n).is_none() {
-            return Err(err(format!(
-                "{}: name {} must match [a-z][a-z0-9_]* (it becomes a shell identifier)",
-                wh,
-                repr_str(&n)
-            )));
+            return Err(err(name_refusal(&wh, &n)));
         }
         if seen.contains(&n) {
             return Err(err(format!(
@@ -705,6 +784,7 @@ pub fn validate(m: &mut Value) -> R<()> {
             }
         }
         validate_addr(s, &svcs, &wh, bridge)?;
+        validate_aliases(m, s, &svcs, &wh)?;
         if let Some(r) = obj_get(s, "restart") {
             crate::restart::Restart::parse(r).map_err(|m| err(format!("{wh}: restart: {m}")))?;
         }
@@ -1007,6 +1087,27 @@ pub fn validate(m: &mut Value) -> R<()> {
                 "guest.clock_after_cut: whole seconds in [1, 315360000] (got {})",
                 repr(c)
             )));
+        }
+    }
+    // Milestone 431: the guest's resolv.conf and the readiness checks as the service's user
+    for (k, what) in [
+        (
+            "resolv_conf",
+            "a lookup of a name that /etc/hosts lacks fails at once",
+        ),
+        (
+            "ready_as_user",
+            "a readiness check runs hydo-oci of its own service as the service's user",
+        ),
+    ] {
+        if has(&guest, k)? {
+            let c = index(&guest, k)?;
+            if !c.is_boolean() {
+                return Err(err(format!(
+                    "guest.{k}: true ({what}) or false (got {})",
+                    repr(c)
+                )));
+            }
         }
     }
     // Milestone 428: the ends of the services' logs after a failed verdict

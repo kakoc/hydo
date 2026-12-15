@@ -1264,6 +1264,14 @@ pub struct OciService {
     /// ([`PARENT`]); None: the image's fingerprint epoch decides
     /// ([`hydo_image::EpochDefaults::oci_own_parent`]).
     pub own_parent: Option<bool>,
+    /// `guest.resolv_conf` (Milestone 431): the tree gets the guest's /etc/resolv.conf
+    /// ([`crate::shell::RESOLV_CONF`]); None: the epoch this hydo builds at decides
+    /// ([`hydo_image::EpochDefaults::resolv_conf`]).
+    pub resolv_conf: Option<bool>,
+    /// `guest.ready_as_user` (Milestone 431): the `hydo-oci` helper runs a command of the
+    /// service's own readiness check (`HYDO_PROBE=<service>`) as the service's user; None: the
+    /// image's fingerprint epoch decides ([`hydo_image::EpochDefaults::ready_as_user`]).
+    pub ready_as_user: Option<bool>,
 }
 
 /// The parent process of an image service's program (Milestone 428), a busybox `hush` script
@@ -1511,15 +1519,14 @@ fn mounts_of(v: Option<Value>, wh: &str) -> Result<Vec<Mount>, Fail> {
                 let nd = py::normpath(d);
                 mount_path_ok(d)
                     && !format!("{d}/").contains("/../")
-                    && !["/", "/proc", "/sys", "/dev", "/tmp", "/data", "/.hydo"]
-                        .contains(&nd.as_str())
+                    && !["/", "/proc", "/sys", "/dev", "/data", "/.hydo"].contains(&nd.as_str())
                     || nd == "/data" && mount_path_ok(d) && data_dir_src
             }
             _ => false,
         };
         if !dst_ok {
             return Err(m(format!(
-                "{w}: dst {}: an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs",
+                "{w}: dst {}: an absolute path other than / /proc /sys /dev /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs",
                 py::repr(&dst)
             )));
         }
@@ -1589,6 +1596,13 @@ pub fn prepare(
         return Ok(Vec::new());
     }
     let mdir = py::dirname(&py::abspath(manifest_path));
+    // Milestone 431: the guest's keys that decide every image service's tree and helper
+    let guest_key = |k: &str| {
+        m.get("guest")
+            .and_then(|g| g.get(k))
+            .and_then(Value::as_bool)
+    };
+    let (resolv_conf, ready_as_user) = (guest_key("resolv_conf"), guest_key("ready_as_user"));
     let mut out = Vec::new();
     let n = m["services"].as_array().map(|a| a.len()).unwrap_or(0);
     for i in 0..n {
@@ -1667,6 +1681,10 @@ pub fn prepare(
             v.insert("cmd".into(), t.get("cmd").cloned().unwrap_or(Value::Null));
             out.push(o);
         }
+    }
+    for o in out.iter_mut() {
+        o.resolv_conf = resolv_conf;
+        o.ready_as_user = ready_as_user;
     }
     Ok(out)
 }
@@ -1865,6 +1883,8 @@ fn one(
         mounts,
         writable,
         own_parent,
+        resolv_conf: None,
+        ready_as_user: None,
     })
 }
 
@@ -1923,8 +1943,19 @@ fn fd_links() -> Vec<String> {
 
 /// The service's own `mounts:`, in their order, each unless `/proc/mounts` has it already.
 fn mount_body(svc: &str, mounts: &[Mount]) -> Vec<String> {
+    mount_body_of(svc, mounts.iter().enumerate())
+}
+
+/// Whether a mount goes on the service's `/tmp` (Milestone 431).
+fn on_tmp(mt: &Mount) -> bool {
+    py::normpath(&mt.dst) == "/tmp"
+}
+
+/// [`mount_body`] of some of the mounts, each with its index in `mounts:` (which names its
+/// tmpfs).
+fn mount_body_of<'a>(svc: &str, mounts: impl Iterator<Item = (usize, &'a Mount)>) -> Vec<String> {
     let mut l = Vec::new();
-    for (k, mt) in mounts.iter().enumerate() {
+    for (k, mt) in mounts {
         let d = format!("$R{}", mt.dst);
         if under_binds(&mt.dst) {
             l.push(format!("    [ -e {d} ] || $BB mkdir -p {d}"));
@@ -2031,9 +2062,14 @@ fn once_lines(
                     .into(),
             );
         }
-        l.push(format!(
-            "    hmnt $R/tmp || {{ $BB mkdir -p {own} && $BB chmod 1777 {own} && $BB mount --bind {own} $R/tmp; }} || exit 125"
-        ));
+        // Milestone 431: a mount of `mounts:` on /tmp (a tmpfs or a volume) takes the place of
+        // the guest's folder; the run files and the guest's /tmp are bound on it as on the folder
+        match mounts.iter().enumerate().find(|(_, m)| on_tmp(m)) {
+            Some(t) => l.extend(mount_body_of(svc, std::iter::once(t))),
+            None => l.push(format!(
+                "    hmnt $R/tmp || {{ $BB mkdir -p {own} && $BB chmod 1777 {own} && $BB mount --bind {own} $R/tmp; }} || exit 125"
+            )),
+        }
         l.push(
             "    hmnt $R/tmp/hydo || { $BB mkdir -p /tmp/hydo $R/tmp/hydo && $BB mount --bind /tmp/hydo $R/tmp/hydo; } || exit 125"
                 .into(),
@@ -2052,7 +2088,14 @@ fn once_lines(
     }
     if !mounts.is_empty() {
         l.extend(fd_links());
-        l.extend(mount_body(svc, mounts));
+        if own_tmp {
+            l.extend(mount_body_of(
+                svc,
+                mounts.iter().enumerate().filter(|(_, m)| !on_tmp(m)),
+            ));
+        } else {
+            l.extend(mount_body(svc, mounts));
+        }
     }
     l.extend(lock_close(svc));
     l.join("\n") + "\n"
@@ -2143,11 +2186,24 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
             o.final_cmd
         ))
     );
-    let ex_tail = format!(
+    let mut ex_tail = format!(
         "{chroot} {} {} \"$@\"\n",
         shq("cd \"$0\" || exit 127; exec \"$@\""),
         shq(&o.workdir)
     );
+    // Milestone 431: the service's own readiness check (the host controller exports
+    // HYDO_PROBE=<service>) runs as the service's user, as Docker runs a healthcheck
+    if o.ready_as_user.unwrap_or(defaults.ready_as_user) && !o.user.is_empty() {
+        ex_tail = format!(
+            "[ \"$HYDO_PROBE\" = {} ] && {chroot} {} {} \"$@\"\n{ex_tail}",
+            shq(&o.service),
+            shq(&format!(
+                "cd \"$0\" || exit 127; exec /.hydo/busybox chpst -u {} \"$@\"",
+                shq(&o.user)
+            )),
+            shq(&o.workdir)
+        );
+    }
     let usage = format!(
         "[ $# -gt 0 ] || {{ echo \"usage: hydo-oci {svc} <command> [args]\" >&2; exit 2; }}\n"
     );
@@ -2215,6 +2271,8 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
         mounts: mounts_of(Some(mounts), svc).unwrap_or_else(|e| panic!("refused: {}", e.message())),
         writable,
         own_parent: None,
+        resolv_conf: None,
+        ready_as_user: None,
     }
 }
 
@@ -2326,6 +2384,15 @@ fn unpack(o: &OciService, t: &mut Tree, tmpdir: &Path, busybox: &Path, hosts: &s
     let bb = fs::read(busybox).map_err(|e| e.to_string())?;
     t.put_file(".hydo/busybox", &bb, 0o755)?;
     t.put_file("etc/hosts", hosts.as_bytes(), 0o644)?;
+    // Milestone 431: as Docker writes each container's /etc/resolv.conf
+    let defaults = hydo_image::defaults(hydo_image::EPOCH, "x86_64");
+    if o.resolv_conf.unwrap_or(defaults.resolv_conf) {
+        t.put_file(
+            "etc/resolv.conf",
+            crate::shell::RESOLV_CONF.as_bytes(),
+            0o644,
+        )?;
+    }
     Ok(())
 }
 
@@ -3700,7 +3767,7 @@ mod tests {
         let w = "s: mounts[0]";
         let rule = "(letters, digits and ._@+=,:/- only)";
         let home = ", or \"~\" (the user's home) for a tmpfs";
-        let not = "an absolute path other than / /proc /sys /dev /tmp /data";
+        let not = "an absolute path other than / /proc /sys /dev /data";
         let cases = [
             (
                 json!([{"dst": "/x"}]),
@@ -3768,15 +3835,15 @@ mod tests {
             ),
             (
                 json!([{"src": "/data", "dst": "/data"}]),
-                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
+                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
             (
                 json!([{"src": "/data/../etc", "dst": "/data"}]),
-                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
+                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
             (
                 json!([{"tmpfs": true, "dst": "/data"}]),
-                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /tmp /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
+                format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
         ];
         for (v, want) in refused {
@@ -3832,6 +3899,8 @@ mod tests {
             mounts,
             writable: false,
             own_parent: None,
+            resolv_conf: None,
+            ready_as_user: None,
         }
     }
 
@@ -4056,16 +4125,28 @@ esac
     /// shares the tree of `app` when `shares`, run with [`FAKE_BB`], as (source, mount point).
     /// The scripts' `/tmp/hydo` is the test's folder; the guest's other folders stay as written.
     fn launcher_mounts(epoch: u64, shares: bool) -> Vec<(String, String)> {
+        launcher_mounts_of(&postgres_like(), "", epoch, shares)
+    }
+
+    /// [`launcher_mounts`] of the service `o` (named `db`); `tag` names the test's folder.
+    fn launcher_mounts_of(
+        o: &OciService,
+        tag: &str,
+        epoch: u64,
+        shares: bool,
+    ) -> Vec<(String, String)> {
         // not `hydo-...`: see helper_then_launcher
-        let t =
-            std::env::temp_dir().join(format!("oci-tmp-{}-{epoch}-{shares}", std::process::id()));
+        let t = std::env::temp_dir().join(format!(
+            "oci-tmp{tag}-{}-{epoch}-{shares}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&t);
         fs::create_dir_all(&t).unwrap();
         let ts = t.to_string_lossy().into_owned();
         fs::write(t.join("bb"), FAKE_BB).unwrap();
         fsx::chmod(&t.join("bb"), 0o755).unwrap();
         fs::write(t.join("mounts"), "").unwrap();
-        let (run, _) = scripts(&postgres_like(), "/root", shares.then_some("app"), epoch);
+        let (run, _) = scripts(o, "/root", shares.then_some("app"), epoch);
         let lock = format!("{ts}/hydo/oci-mnt.db.lock");
         let run = run
             .replace("BB=/bin/busybox", &format!("BB={ts}/bb"))
@@ -4216,5 +4297,119 @@ esac
             run8.contains("size=128m") && !run8.contains("size=64m"),
             "{run8}"
         );
+    }
+
+    /// Milestone 431 (the NocoDB onboarding): a mount on `/tmp`, a tmpfs or a volume, takes the
+    /// place of the guest's folder `/tmp/oci/<service>`; the run files and the guest's `/tmp`
+    /// are bound on it, and the other mounts keep their indexes.
+    #[test]
+    fn a_mount_on_tmp_takes_the_place_of_the_own_folder() {
+        for (tag, m) in [
+            ("t", json!({"tmpfs": true, "dst": "/tmp", "size": "32m"})),
+            ("v", json!({"src": "/data/vol/tmp", "dst": "/tmp/"})),
+        ] {
+            let o = test_service(
+                "db",
+                Value::Null,
+                json!([{"tmpfs": true, "dst": "/run"}, m, {"tmpfs": true, "dst": "/var/cache"}]),
+                false,
+            );
+            let got = launcher_mounts_of(&o, tag, 7, false);
+            let at = |p: &(&str, &str)| {
+                got.iter()
+                    .position(|(a, b)| a == p.0 && b == p.1)
+                    .unwrap_or_else(|| panic!("{p:?} not in {got:?}"))
+            };
+            let tmp_src = if tag == "t" {
+                "/tmp/hydo/oci-tmpfs/db/1"
+            } else {
+                "/data/vol/tmp"
+            };
+            let order = [
+                at(&(tmp_src, "/oci/db/tmp")),
+                at(&("/tmp/hydo", "/oci/db/tmp/hydo")),
+                at(&("/tmp", "/oci/db/.hydo/tmp")),
+                at(&("/tmp/hydo/oci-tmpfs/db/0", "/oci/db/run")),
+                at(&("/tmp/hydo/oci-tmpfs/db/2", "/oci/db/var/cache")),
+            ];
+            assert!(order.windows(2).all(|w| w[0] < w[1]), "{got:?}");
+            assert!(
+                !got.iter().any(|(a, _)| a.starts_with("/tmp/oci/")),
+                "{got:?}"
+            );
+        }
+        // the check-time message no longer names /tmp
+        let e = mounts_of(Some(json!([{"tmpfs": true, "dst": "/proc"}])), "db")
+            .err()
+            .unwrap()
+            .message();
+        assert!(e.contains("other than / /proc /sys /dev /data ("), "{e}");
+    }
+
+    /// Milestone 431 (the Plane onboarding): the service's own readiness check runs its
+    /// `hydo-oci` commands as the service's user from the fingerprint epoch 8 or with
+    /// `guest.ready_as_user: true`; every other caller, and a service of root, as before.
+    #[test]
+    fn the_readiness_check_runs_as_the_services_user() {
+        let mut o = test_service("mq", Value::Null, json!([]), false);
+        o.user = "rabbitmq".into();
+        let line = "[ \"$HYDO_PROBE\" = 'mq' ] && exec $BB chroot $R";
+        let as_user = "exec /.hydo/busybox chpst -u '\\''rabbitmq'\\'' \"$@\"";
+        for (epoch, key, want) in [
+            (7, None, false),
+            (7, Some(true), true),
+            (8, None, true),
+            (8, Some(false), false),
+        ] {
+            o.ready_as_user = key;
+            let (run, ex) = scripts(&o, "/root", None, epoch);
+            let what = format!("epoch {epoch}, key {key:?}:\n{ex}");
+            assert_eq!(ex.contains(line), want, "{what}");
+            assert_eq!(ex.contains(as_user), want, "{what}");
+            assert!(!run.contains("HYDO_PROBE"), "{run}");
+            // the root command stays the helper's last line
+            assert!(
+                ex.ends_with("'cd \"$0\" || exit 127; exec \"$@\"' '/' \"$@\"\n"),
+                "{what}"
+            );
+            let st = std::process::Command::new("sh")
+                .args(["-n", "-c", &ex])
+                .status()
+                .unwrap();
+            assert!(st.success(), "{what}");
+        }
+        o.user = String::new();
+        o.ready_as_user = Some(true);
+        assert!(!scripts(&o, "/root", None, 8).1.contains("HYDO_PROBE"));
+    }
+
+    /// Milestone 431 (the Plane onboarding): an image service's tree gets the guest's
+    /// resolv.conf with `guest.resolv_conf: true` (from the fingerprint epoch 8 by default), over
+    /// the image's own; without it the tree keeps the image's file.
+    #[test]
+    fn the_tree_gets_the_guests_resolv_conf() {
+        let d = std::env::temp_dir().join(format!("oci-resolv-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("bb"), "busybox").unwrap();
+        for key in [None, Some(false), Some(true)] {
+            let root = d.join(format!("{key:?}"));
+            fs::create_dir_all(root.join("etc")).unwrap();
+            fs::write(root.join("etc/resolv.conf"), "nameserver 192.0.2.53\n").unwrap();
+            let mut o = test_service("mq", Value::Null, json!([]), false);
+            o.resolv_conf = key;
+            let mut t = Tree::new(root.clone()).unwrap();
+            unpack(&o, &mut t, &d.join("tmp"), &d.join("bb"), HOSTS).unwrap();
+            let got = fs::read_to_string(root.join("etc/resolv.conf")).unwrap();
+            let on = key.unwrap_or(hydo_image::defaults(hydo_image::EPOCH, "x86_64").resolv_conf);
+            if on {
+                assert_eq!(got, crate::shell::RESOLV_CONF);
+            } else {
+                assert_eq!(got, "nameserver 192.0.2.53\n");
+            }
+        }
+        let _ = fs::remove_dir_all(&d);
+        assert!(crate::shell::RESOLV_CONF.contains("\noptions timeout:0 attempts:1\n"));
+        assert!(!crate::shell::RESOLV_CONF.contains("nameserver"));
     }
 }

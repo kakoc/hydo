@@ -249,6 +249,12 @@ pub struct Plan {
     /// (the key is absent): the image's fingerprint epoch decides
     /// (`hydo_image::EpochDefaults::violation_logs`).
     pub violation_logs: Option<bool>,
+    /// `guest.ready_as_user` (Milestone 431): each readiness check runs with
+    /// `HYDO_PROBE=<service>` exported, so the service's `hydo-oci` helper runs the check's
+    /// commands in its root as the service's user (`schedule.rs` `probe_ready`). None (the key
+    /// is absent): the image's fingerprint epoch decides
+    /// (`hydo_image::EpochDefaults::ready_as_user`).
+    pub ready_as_user: Option<bool>,
     /// `guest.reboot: true` (Milestone 263, docs/design/devices.md): a guest program may ask for
     /// a reboot with the console line `HYDO-REBOOT`.
     pub reboot: bool,
@@ -813,6 +819,7 @@ impl Plan {
             },
             outcomes_after_cut: get(guest, "outcomes_after_cut").and_then(Value::as_bool),
             violation_logs: get(guest, "violation_logs").and_then(Value::as_bool),
+            ready_as_user: get(guest, "ready_as_user").and_then(Value::as_bool),
             reboot: get(guest, "reboot").is_some_and(py::truthy),
             cgroup2: get(guest, "cgroup2").and_then(Value::as_bool),
             path: get(guest, "path").and_then(Value::as_bool),

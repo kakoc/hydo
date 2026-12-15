@@ -2335,6 +2335,10 @@ fn after_fault(fx: &mut F<'_>, ctx: &Ctx, s: &str, e: Vec<String>) -> Step<bool>
 }
 
 /// One readiness check of a started service within `deadline_ms`: how it ended, and its tries.
+/// The variable that marks a readiness check (Milestone 431, `guest.ready_as_user`): the
+/// check's service, whose `hydo-oci` helper then runs the check's commands as its user.
+const PROBE_VAR: &str = "HYDO_PROBE";
+
 fn probe_ready(
     fx: &mut F<'_>,
     ctx: &Ctx,
@@ -2346,6 +2350,15 @@ fn probe_ready(
     let ns = netns::of(ctx, s);
     let version = upgrade::current(fx, ctx, s);
     let (_, _, ready) = sv.commands(version.as_deref().unwrap_or(""));
+    // Milestone 431 (`guest.ready_as_user`): the service's hydo-oci helper runs the check's
+    // commands in its root as the service's user, as Docker runs a healthcheck
+    let marked;
+    let ready = if ctx.plan.ready_as_user == Some(true) {
+        marked = format!("export {PROBE_VAR}={s}; {ready}");
+        marked.as_str()
+    } else {
+        ready
+    };
     // the readiness loop: `ready` once a second, at most `timeout` times, while the service
     // lives (AMBIGUOUS: the shell starts poll k one second after poll k-1 ENDED; the agent at k
     // seconds after the start, or when poll k-1 ended if later)
