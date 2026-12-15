@@ -77,7 +77,14 @@ func atoiDef(s string, d int) int {
 
 func cmdID() int { return atoiDef(os.Getenv("HYDO_CMD_ID"), 0) }
 
-func seed() uint64 { return uint64(atoiDef(os.Getenv("HYDO_SEED"), 0)) }
+// seed is the run's seed. init keeps it in /data/mdc/seed: the read-back, a final command, may run
+// without HYDO_SEED, and the markers come from the seed.
+func seed() uint64 {
+	if b, err := os.ReadFile(filepath.Join(keyDir, "seed")); err == nil {
+		return uint64(atoiDef(string(b), 0))
+	}
+	return uint64(atoiDef(os.Getenv("HYDO_SEED"), 0))
+}
 
 func rng() *rand.Rand { return rand.New(rand.NewPCG(seed(), uint64(cmdID()))) }
 
@@ -945,6 +952,9 @@ func cmdInit() int {
 			return 1
 		}
 		time.Sleep(2 * time.Second)
+	}
+	if _, err := os.Stat(filepath.Join(keyDir, "seed")); err != nil {
+		appendSynced(filepath.Join(keyDir, "seed"), os.Getenv("HYDO_SEED"))
 	}
 	have := knownIDs()
 	for _, key := range []string{"h1", "h2"} {

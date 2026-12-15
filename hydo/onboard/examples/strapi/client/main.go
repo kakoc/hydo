@@ -82,7 +82,14 @@ func atoiDef(s string, d int) int {
 
 func cmdID() int { return atoiDef(os.Getenv("HYDO_CMD_ID"), 0) }
 
-func seed() uint64 { return uint64(atoiDef(os.Getenv("HYDO_SEED"), 0)) }
+// seed is the run's seed. init keeps it in /data/stc/seed: the read-back, a final command, may run
+// without HYDO_SEED, and the codes and the bytes come from the seed.
+func seed() uint64 {
+	if b, err := os.ReadFile(filepath.Join(keyDir, "seed")); err == nil {
+		return uint64(atoiDef(string(b), 0))
+	}
+	return uint64(atoiDef(os.Getenv("HYDO_SEED"), 0))
+}
 
 func rng() *rand.Rand { return rand.New(rand.NewPCG(seed(), uint64(cmdID()))) }
 
@@ -439,6 +446,11 @@ func finish(o op, oc, why, doc string) {
 		appendLine(os.Getenv("HYDO_ACKED"), o.id())
 		if o.kind != "u" {
 			saveState(o.key, o.seq, o.val, doc)
+		}
+	case "failed":
+		// a refused write leaves the value; the next write takes the next seq
+		if _, v, d, ok := loadState(o.key); ok {
+			saveState(o.key, o.seq, v, d)
 		}
 	case "unknown":
 		retire(o.key)
@@ -888,6 +900,9 @@ func cmdInit() int {
 			return 1
 		}
 		time.Sleep(2 * time.Second)
+	}
+	if _, err := os.Stat(filepath.Join(keyDir, "seed")); err != nil {
+		writeSynced(filepath.Join(keyDir, "seed"), []byte(os.Getenv("HYDO_SEED")+"\n"))
 	}
 	if apiToken() == "" {
 		a := call("", "POST", "/admin/register-admin", map[string]any{"firstname": "Hydo", "lastname": "Admin", "email": admin, "password": adminPw}, 60*time.Second)
