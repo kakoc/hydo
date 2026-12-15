@@ -1,0 +1,9 @@
+# A new candidate in Rocket.Chat 9.0.1 (RESULTS.md, finding 1). For 1 s, 65 % of the answers on
+# Rocket.Chat's links are lost. A send times out after its insert; its retry with the same _id
+# finds the message, sendMessage returns undefined (sendMessage.ts:279-281), and the route fails
+# on it (apps/meteor/server/api/v1/chat.ts:972). retries: "m19 is stored, but the retry of its
+# send with the same _id was refused: HTTP 400 ... Cannot read properties of undefined (reading
+# 'starred')"; counters: "room c: msgs is 70, with 71 visible messages".
+# commands: first_init parallel_driver_burst parallel_driver_delete parallel_driver_edit parallel_driver_read parallel_driver_reply parallel_driver_send
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=0 | run O=rocketchat-*@12-13:resp:loss,65% W=c59e8b3b,p1,q2,r500

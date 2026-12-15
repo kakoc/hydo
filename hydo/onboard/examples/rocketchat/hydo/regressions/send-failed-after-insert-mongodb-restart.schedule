@@ -1,0 +1,8 @@
+# A new candidate in Rocket.Chat 9.0.1 (RESULTS.md, finding 1). MongoDB is killed in round 13 and
+# starts again 2 rounds later. Four thread replies are answered HTTP 400 "read ECONNRESET" after
+# their insert (apps/meteor/server/lib/messages/sendMessage.ts:283), and the hooks of
+# afterSaveMessage (line 293) never run for them. counters: "room c: msgs is 166, with 170 visible
+# messages". The composition is the one without the command dmrace (the list below).
+# commands: first_init parallel_driver_burst parallel_driver_delete parallel_driver_edit parallel_driver_read parallel_driver_reply parallel_driver_send
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=0 | run K=mongodb@13+2 W=99e55aca,p3,q2,r500
