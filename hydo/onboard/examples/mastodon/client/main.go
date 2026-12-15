@@ -5,8 +5,9 @@
 //	mdc init                two statuses of u1 that every favourite aims at first
 //	mdc op <kind>           one write of the history w; the composer's HYDO_* variables drive it
 //	mdc readback            the final: of the messages check: each write's effect, read back
-//	mdc check counters      every status's favourites_count and replies_count, and every account's
-//	                        statuses_count, match the rows that the API lists
+//	mdc check counters      every status's replies_count and every account's statuses_count match
+//	                        the rows that the API lists
+//	mdc check favcounts     every status's favourites_count matches the accounts that favourite it
 //	mdc check home          every follower's home timeline holds every live status of the accounts
 //	                        it follows (the fan-out of Sidekiq's jobs)
 //	mdc check serves        Mastodon takes a new status and shows it
@@ -837,9 +838,9 @@ func settleQueues(d time.Duration) { time.Sleep(d) }
 
 // ---- the checks ----
 
-// checkCounters: Mastodon keeps counters beside the rows. Every live status's favourites_count
-// must equal the accounts that favourite it, its replies_count its live public replies, and
-// every account's statuses_count its live statuses. A delete is a row removed by RemovalWorker,
+// checkCounters: Mastodon keeps counters beside the rows. Every live status's replies_count must
+// equal its live public replies, and every account's statuses_count its live statuses (the
+// favourites_count is checkFavCounts). A delete is a row removed by RemovalWorker,
 // so hydo polls the check (an eventually_ check) until the counts settle.
 func checkCounters() int {
 	var bad []string
@@ -865,14 +866,6 @@ func checkCounters() int {
 					if s.replies != replies[s.id] {
 						bad = append(bad, fmt.Sprintf("status %s of u%d: replies_count %d, %d replies", s.id, u, s.replies, replies[s.id]))
 					}
-					fb := get(u, "/api/v1/statuses/"+s.id+"/favourited_by?limit=80")
-					if fb.status != 200 {
-						bad = append(bad, "favourited_by: "+fb.text())
-						continue
-					}
-					if n := len(fb.list()); n != s.favs {
-						bad = append(bad, fmt.Sprintf("status %s of u%d: favourites_count %d, %d accounts favourite it", s.id, u, s.favs, n))
-					}
 				}
 			}
 		}
@@ -887,6 +880,44 @@ func checkCounters() int {
 		}
 	}
 	fmt.Printf("counters: %d counts differ from their rows\n", len(bad))
+	return 1
+}
+
+// checkFavCounts: every live status's favourites_count equals the accounts that favourited_by
+// lists. A final check: a lost increment never heals, and the favourites themselves are written
+// in the request (only an unfavourite waits for Sidekiq, which the eventually_ checks before it
+// give time).
+func checkFavCounts() int {
+	all, _, ok := listAll()
+	if !ok {
+		fmt.Println("the account lists did not answer")
+		return 2
+	}
+	var bad []string
+	lost := 0
+	for u := 1; u <= nUsers; u++ {
+		for _, s := range all[u] {
+			fb := get(u, "/api/v1/statuses/"+s.id+"/favourited_by?limit=80")
+			if fb.status != 200 {
+				fmt.Println("favourited_by:", fb.text())
+				return 2
+			}
+			if n := len(fb.list()); n != s.favs {
+				lost += n - s.favs
+				bad = append(bad, fmt.Sprintf("status %s of u%d: favourites_count %d, %d accounts favourite it", s.id, u, s.favs, n))
+			}
+		}
+	}
+	if len(bad) == 0 {
+		fmt.Println("favourite counts: every favourites_count matches its favourites")
+		return 0
+	}
+	for i, b := range bad {
+		if i < 15 {
+			fmt.Println(b)
+		}
+	}
+	fmt.Printf("favourite counts: %d statuses' favourites_count differ from their favourites\n", len(bad))
 	return 1
 }
 
@@ -1059,6 +1090,8 @@ func main() {
 			rc = checkCounters()
 		case "home":
 			rc = checkHome()
+		case "favcounts":
+			rc = checkFavCounts()
 		case "serves":
 			rc = checkServes()
 		default:
