@@ -30,6 +30,7 @@
 //	fav       f  POST /api/v1/statuses/<id>/favourite
 //	unfav     f  POST /api/v1/statuses/<id>/unfavourite
 //	refav     f  an unfavourite and at once a favourite again, as a user who changes their mind
+//	burst     p  a new status that the five users then favourite at the same moment (f)
 //
 // Outcomes ($HYDO_ACKED, $HYDO_OUTCOMES "<id> ack|failed|unknown"): a 2xx acknowledges; a 4xx
 // fails; every other answer, a timeout and no answer are unknown. A key whose write ended unknown
@@ -543,6 +544,43 @@ func runOp(kind string) int {
 			if oc != "ack" {
 				break
 			}
+		}
+	case "burst":
+		// a new status of one user that the five users favourite at the same moment, as a popular
+		// post gets several favourites within a second
+		key := fmt.Sprintf("s%d", n)
+		o := op{"p", key, nextSeq(key), "p"}
+		begin(o)
+		a := call(u, 1, "POST", "/api/v1/statuses", url.Values{"status": {statusText(key)}, "visibility": {"public"}}, map[string]string{"Idempotency-Key": key + "-" + strconv.FormatUint(seed(), 10)}, 30*time.Second)
+		oc, why := outcome(a)
+		id := str(a.obj(), "id")
+		if oc == "ack" && id == "" {
+			oc, why = "unknown", "no id: "+a.text()
+		}
+		if oc == "ack" {
+			saveID(key, id, u)
+		}
+		finish(o, oc, why)
+		if oc != "ack" {
+			return 0
+		}
+		done := make(chan bool)
+		for v := 1; v <= nUsers; v++ {
+			go func(v int) {
+				fk := fmt.Sprintf("f%d.u%d", n, v)
+				if lock(fk) {
+					fo := op{"f", fk, nextSeq(fk), "1"}
+					begin(fo)
+					fa := call(v, 1, "POST", "/api/v1/statuses/"+id+"/favourite", url.Values{}, nil, 30*time.Second)
+					foc, fwhy := outcome(fa)
+					finish(fo, foc, fwhy)
+					unlock(fk)
+				}
+				done <- true
+			}(v)
+		}
+		for v := 1; v <= nUsers; v++ {
+			<-done
 		}
 	default:
 		fmt.Fprintln(os.Stderr, "mdc: no such operation:", kind)
