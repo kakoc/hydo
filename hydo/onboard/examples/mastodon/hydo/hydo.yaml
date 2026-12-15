@@ -83,6 +83,9 @@ root:
           t = Doorkeeper::AccessToken.create!(application: app, resource_owner_id: account.user.id, scopes: 'read write follow')
           t.update_column(:token, name)
         end
+        # signed in, as after the OAuth flow's sign-in: Mastodon fans a post out only to the
+        # followers that signed in within the last 7 days (User.signed_in_recently)
+        account.user.update_columns(current_sign_in_at: Time.now.utc, last_sign_in_at: Time.now.utc, sign_in_count: 1)
         account
       end
       accounts.each { |a| accounts.each { |b| a.follow!(b) unless a.id == b.id } }

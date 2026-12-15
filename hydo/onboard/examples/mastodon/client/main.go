@@ -996,8 +996,9 @@ func checkHome() int {
 // documentedLoss names a fault that loses Sidekiq's jobs by design ($HYDO_FAULTS,
 // guest.faults_file): Redis in the Compose file keeps its default snapshots (RDB), so a kill or a
 // power loss of Redis, or a power cut, loses the queue and the home feeds written since the last
-// snapshot; and Sidekiq's open-source edition takes a job off the queue when it starts it, so a
-// kill or a power loss of Sidekiq loses the jobs it was running.
+// snapshot; Sidekiq's open-source edition takes a job off the queue when it starts it, so a
+// kill or a power loss of Sidekiq loses the jobs it was running; and a clock step forward of 7
+// days or more makes the users inactive (User.signed_in_recently), so no post reaches them.
 func documentedLoss() string {
 	for _, l := range readLines(os.Getenv("HYDO_FAULTS")) {
 		f := strings.Fields(l)
@@ -1011,6 +1012,12 @@ func documentedLoss() string {
 			return "a " + f[0] + " of Redis loses its writes since its last snapshot"
 		case (f[0] == "kill" || f[0] == "power-loss") && f[1] == "sidekiq":
 			return "a " + f[0] + " of Sidekiq loses the jobs it was running"
+		case f[0] == "clock":
+			for _, kv := range f[2:] {
+				if v, ok := strings.CutPrefix(kv, "change_ms="); ok && atoiDef(v, 0) >= 7*24*3600*1000 {
+					return "a clock step of 7 days or more makes every user inactive, and Mastodon fans out only to the followers who signed in within 7 days"
+				}
+			}
 		}
 	}
 	return ""
