@@ -63,6 +63,13 @@ acknowledges with the answer of `SAVE`.
 
   A `keep` line gives a later line the id that a setup request made. MANIFEST.md, "Lists,
   partial updates, jobs, and documented losses", has the lines.
+- Milestone 432 (tentative number) reached two web apps whose routes the scan did not read.
+  The scan reads Ruby on Rails's routes files, and a Rails route's body holds what its controller
+  permits. Mastodon is known by its image: a first command makes a user with the plan's token
+  through `rails runner`, and the items are replies to one thread, whose `replies_count` is
+  compared with its replies. Strapi is known by its `package.json`: the plan reads its content
+  types from the repository and writes through the admin's content manager and upload route.
+  `--auto` also adds a tmpfs for a folder that the image's build gives to the service's user.
 - `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
   without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
   step prints its time, and a step that needs a person stops with one line.

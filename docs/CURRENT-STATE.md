@@ -2400,6 +2400,26 @@ schedules, the first after about 7 minutes. Kafka's 7 failures were all its docu
 reported as known. Directus reached nothing (open item 231). `hydo-drive` is `b3be2efb…` (x86_64)
 and `e31373ee…` (arm64).
 
+**Rails routes, Mastodon and Strapi for `--auto` (M432, tentative number).** `hydo rules scan
+--kind writes` reads Ruby on Rails's routes files (`config/routes.rb` and the files it draws).
+A Rails route's body holds what its controller permits. `--auto` knows Mastodon by its image.
+`workload/first_drive_0_mastodon` makes a user with the plan's token through `rails runner`, and
+the web service's address goes into `ALTERNATE_DOMAINS`. The items are replies to one thread,
+whose `replies_count` is compared with its replies. `--auto` knows Strapi by its `package.json`.
+It writes entries of the first collection type through the administrator's content manager, and
+uploads that it reads back from `/uploads`, whose folder becomes a volume. A Redis-compatible store that
+a known web app names gets no workload of its own. `hydo build --check` warns about a folder that
+a build step gives to the service's user, and `--auto` mounts a tmpfs there. A run without
+faults that fails on the read-only root names the mount line. The final SQL checks of `hydo sql-gen`
+ask again for up to 180 s while the database does not answer. On hvx, from the Compose files alone, Strapi reached the example's finding (acknowledged uploads gone after a power cut) in 7 of 20 schedules, 10 minutes after the start. Mastodon's run found a thread whose `replies_count` was 18 with 22 replies after a power cut. It came in 1 of 20 schedules, 102 minutes after the start, and the favourite findings were not reached.
+
+**Checks that stop waiting (M432, tentative number).** An `eventually` check whose failed try
+prints a line `HYDO-DECIDED` ends its wait. With `hydo explore --known-findings`, the check of a
+known finding stops at its first failed try 60 s after its anchor. On 5 schedules of the Mastodon example, the checks of a known finding stopped 62 to 72 s after the heal instead of 244 to 255 s. Their runs took 11% less time, and the exploration's wall time did not change, because hvx runs an idle guest's waiting fast.
+
+**Inodes (M432, tentative number).** A `mke2fs` of a tree that fails, such as a writable layer
+of about 96,000 files, runs once more with an inode count from the tree.
+
 **Documentation.** `docs/STYLE.md` is the writing standard. `sh ci/vale.sh` checks 70 documents
 (`sh ci/vale.sh --list`), and `cargo test -p hydo --test it docs::` checks their links and the
 facts and commands of `README.md` and the quickstarts. Release step 6a is a docs review by a

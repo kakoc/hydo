@@ -208,6 +208,13 @@ From a folder with the deployment guide's `docker-compose.yml` (with `build: .`)
   kill near the end of the run. Every run reported 42 kinds of error line, most of them
   PostgreSQL's `relation ... does not exist` from Strapi's start.
 - It reached neither finding: both need Strapi's API and an API token.
+- Since Milestone 432 (tentative number) `--auto` reads Strapi's content types from the
+  repository and writes through the administrator's content manager and upload route, and the
+  uploads folder becomes a volume. With the image placed by hand as before, the run without
+  faults passed 293 s after the start, and 7 of 20 schedules failed 10 minutes after the start.
+  All 7 are finding 1: acknowledged uploads that are not there after a power cut (seed 5,
+  `disk=cut dseed=0 | run C=20 P=strapidb@6+1 T=18:-2592000 W=3cc7df19,p1,q1,r300`,
+  `fp=e3f0b08e52203869`). Finding 2 was not reached: the plan sends no create again.
 
 ## What hydo lacked
 

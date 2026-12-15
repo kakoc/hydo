@@ -2761,6 +2761,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       append-only file still acknowledges with `SAVE`.
     - Jobs come from the n8n plan only. The OpenAPI path proposes no job for a `202` answer with
       a status endpoint.
+    - Milestone 432 (tentative number): a Redis-compatible store that a known web app names in
+      its environment gets no workload of its own. A Redis that Directus names no longer gets a
+      `SAVE` after each write of the plan. Directus's stale lists were not tried again. Mastodon and
+      Strapi, which that milestone added, ran on hvx only (open item 234).
 232. What the examples `mastodon` and `strapi` left (M430, tentative number):
     - `hydo rules scan --kind writes` reads no Ruby on Rails routes (`config/routes.rb`), and
       Strapi's content API comes from routers that `createCoreRouter` makes at run time. So
@@ -2768,28 +2772,74 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Redis and PostgreSQL directly, and the plan for Strapi only PostgreSQL. A known web app
       needs a sign-in that the plan can make. Mastodon's API needs an access token, which only
       a Rails console or the sign-in flow of an app creates.
+      Partly closed by Milestone 432 (tentative number): the scan reads Rails's routes files.
+      `--auto` drives Mastodon with a token that `rails runner` makes in its image, and Strapi
+      through its content types and its upload route. Open item 234 has what they reached.
     - `hydo build --check` warns about a directory that an image's build made writable for every
       user (`/usr/local/bundle`). It does not warn about a directory that the image's user owns
       and writes at its start (Mastodon's `/opt/mastodon/tmp`, where Sidekiq writes a marker). The
       `--auto` folder's Sidekiq stopped with `Errno::EROFS` in the run without faults.
+      Closed by Milestone 432: the check warns about a folder that a build step gives to the
+      service's user (`chown`), and `--auto` adds a tmpfs there. A run without faults that
+      fails on the read-only root names each folder with its mount line.
     - `writable: true` on an image with about 96,000 files (Strapi's `node_modules`) fails the
       build in `mke2fs` with "Could not allocate inode": the writable layer's file system is
       sized by bytes. `hydo build --check` says nothing about the number of files.
+      Closed by Milestone 432 for x86_64 images: a failed `mke2fs` of a tree runs once more with
+      an inode count from the tree. Open item 234 has what is left.
     - A `tmpfs` mount at `/tmp` is refused with a message that lists `/tmp` among the paths
-      that are not allowed, without saying what to use instead.
+      that are not allowed, without saying what to use instead. Milestone 431 (tentative
+      number) allows a tmpfs or a volume on `/tmp`; Milestone 432 left this to it.
     - A project without a published image (Strapi) needs Docker for `hydo compose` to build
       it; the bare-metal machine has none, so the example builds its image by hand
       (`mkimage.py`).
     - The check `sql_set` that `--auto` generates reads PostgreSQL once at the end. After a
       kill of PostgreSQL near the end it stopped 4 of 20 Strapi schedules with an error ("the
-      database system is starting up") instead of waiting for the recovery.
+      database system is starting up") instead of waiting for the recovery. Closed by
+      Milestone 432: the final SQL checks ask again for up to 180 s while the database does not
+      answer.
     - Mastodon's eventually_ checks wait their whole deadline in every schedule that has a
       known finding, which made an exploration of 20 schedules take about an hour.
       `--known-findings` keeps the explorer from running such a schedule again, but not the
-      wait. A `final_` check of its own for the finding avoided it.
+      wait. A `final_` check of its own for the finding avoided it. Partly closed by
+      Milestone 432: a check that prints `HYDO-DECIDED` ends its wait, and with
+      `--known-findings` the check of a known finding waits 60 s after its anchor. Open item 234
+      has the measurement and what is left.
     - Mastodon's `eventually_counters` fails after a documented loss of Sidekiq's jobs (a power
       cut, a kill of Redis or of Sidekiq), because a lost `RemovalWorker` job leaves the deleted
       status in `statuses_count` and `replies_count`. It should leave those runs out, as
-      `eventually_home` does.
+      `eventually_home` does. Closed by Milestone 432: the check leaves out the runs with such a
+      fault.
     - Not tried: the Mac engine and KVM; federation between two Mastodon servers; Strapi's
       locales and relations; Mastodon's media uploads (30 per 30 minutes per user).
+234. What the fixes of campaign I's gaps left (M432, tentative number):
+    - Only hvx ran the new plans. The Mac engine and KVM did not.
+    - Mastodon's favourite findings were not reached: the plan has no favourite, unfavourite or
+      second user. Its run found a `replies_count` of 18 with 22 replies after a power cut
+      (seed 12), which was not judged further. The example found that `Status#increment_count!`
+      loses counts under concurrency, and a power cut was in the same run. Under hvx Mastodon
+      answered slowly. 15 of 33 writes of the run without faults timed out. 4 schedules failed
+      `drive_serves` because the web service took more than 180 s after the heal. The
+      exploration of 20 seeds took 89 minutes. 5 schedules stopped with `ERROR streaming restart
+      failed` after a power cut, and one with `service cannot recover (committed data
+      unrecoverable) (web)`; neither was investigated.
+    - Strapi's plan writes through the administrator's content manager and upload route, signed in as the
+      first administrator. The content API (`/api/<plural>`) and its API tokens are not driven,
+      and only the first collection type is written. Relations, components, media fields and
+      locales are left out of the body.
+    - A Strapi image is built with Docker. Without Docker `--auto` still stops at the images, and
+      a person places the image under the import's name.
+    - The Rails scan reads the routes files' plain forms. Routes made in Ruby code are left out:
+      loops, `concerns:` with their routes, constraints that a method computes, and engines
+      mounted with `mount`. A Rails app without a known image still needs a sign-in written
+      into the plan by hand.
+    - Mastodon's `ALTERNATE_DOMAINS` gets the service's address because `hydo-drive` cannot set
+      the `Host` header. A `Host` line in the plan would need a new `hydo-drive`, a re-pin.
+    - A known finding's check stops 60 s after its anchor. A run in which the check would have
+      held later counts as the known finding, and a new finding of the same run behind it is not
+      reported. `hydo run` of such a schedule waits the whole deadline.
+    - The arm64 build makes the data disk empty and copies a writable layer at the first start,
+      so a layer with too many files still runs out of inodes there. `hydo build --check` says
+      nothing about the number of files.
+    - A folder that the image gives to its user gets a tmpfs, so what the program keeps there is
+      lost at a restart. A folder of data that must last needs a storage directory by hand.

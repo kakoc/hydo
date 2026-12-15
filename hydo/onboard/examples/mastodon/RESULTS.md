@@ -254,6 +254,14 @@ hand):
   migration's timestamp is after the clock), an effect of the folder's own start command, not a
   Mastodon bug. Every run also reported PostgreSQL's start-up and shutdown lines as error lines.
 - It reached neither finding: both need the Mastodon API and a user's token.
+- Since Milestone 432 (tentative number) `--auto` drives Mastodon's API from the same folder: a
+  first command makes a user with a fixed token through `rails runner`, `--auto` mounts a tmpfs
+  on `/opt/mastodon/tmp` by itself, and the items are replies to one thread. The run without
+  faults passed 812 s after the start. 11 of 20 schedules failed, 102 minutes after the start.
+  One failure is a thread whose `replies_count` was 18 with 22 replies after a power cut (seed
+  12), the counter code of finding 2. The favourite findings were not reached, because the plan
+  has no favourites and one user. The other failures were the web service's slow answers after
+  the heal, and the streaming service's restart after a power cut (open item 234).
 
 ## What hydo lacked
 
