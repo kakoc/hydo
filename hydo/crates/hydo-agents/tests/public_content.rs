@@ -133,6 +133,7 @@ fn harmless_ipv4(o: [u32; 4]) -> bool {
 struct Rules {
     command: Regex,
     ipv4: Regex,
+    composition: Regex,
     provider: Regex,
 }
 
@@ -143,6 +144,7 @@ impl Rules {
         Rules {
             command: Regex::new(&format!(r"(^|[^A-Za-z0-9_./-])({s}h|{c}p)[ \t]")).unwrap(),
             ipv4: Regex::new(r"(^|[^0-9A-Za-z.])([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})($|[^0-9.])").unwrap(),
+            composition: Regex::new(r"\bW=[^\s|]*").unwrap(),
             provider: Regex::new(&format!(r"(?i)\bhosting\s+{}", "provider")).unwrap(),
         }
     }
@@ -155,6 +157,9 @@ impl Rules {
         if self.provider.is_match(line) {
             return Some("the name for the company that hosts a machine");
         }
+        // a schedule's workload composition (`W=:p1,r1000,c<cmd>,0.0.0.101,1.1.0.102,...`) lists
+        // steps as dotted numbers, which are not addresses: leave that token out
+        let line = &self.composition.replace_all(line, "W=");
         for c in self.ipv4.captures_iter(line) {
             let o = [2, 3, 4, 5].map(|i| c[i].parse::<u32>().unwrap_or(999));
             // an image tag such as `alpine/socat:1.8.0.3`: a dotted quad right after a name and
@@ -242,6 +247,7 @@ fn rules_catch_what_they_should() {
         format!("someone@172.31.{}.9", 9),
         format!("connect to :172.31.{}.9 now", 9),
         format!("the hosting {} panel", "provider"),
+        format!("run W=:p1 then copy to 172.31.{}.9", 9),
     ] {
         assert!(r.check(&bad).is_some(), "not caught: {bad}");
     }
@@ -256,6 +262,7 @@ fn rules_catch_what_they_should() {
         "on_bare_metal \"uptime\"",
         "the bare-metal machine and the build machine",
         "a payment provider answers 500",
+        "disk=none | run W=:p1,r1000,cdriver,1.1.0.102,8.8.0.109",
     ] {
         assert!(r.check(good).is_none(), "wrongly caught: {good}");
     }
