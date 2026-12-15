@@ -31027,10 +31027,10 @@ new work item.
 - The exploration of seeds 1 to 6 (`--set twin=after`, one worker) failed 4: seeds 1 and 2 with
   finding 2, seed 3 with finding 1 after a pause of the API, and seed 6 with finding 3. A power
   cut lost no acknowledged write.
-- Finding 3, new: the API does not start again after a power cut within about 30 s of its
-  restart. Its start script's `collectstatic` rewrites `staticfiles.json` in the writable root
+- Finding 3, new: the API does not start again after a power cut that follows its restart (100 s
+  later in the runs). Its start script's `collectstatic` rewrites `staticfiles.json` in the writable root
   without a sync, and an empty manifest makes every later `collectstatic` raise `ValueError:
-  Couldn't load manifest`. `disk=cut | run K=api@37+2 C=40` gave `fp=9a1383907b23de8b`. REGAPIH
+  Couldn't load manifest`. `disk=cut | run K=api@37+2 C=40` gave `fp=9a1383907b23de8b` twice; power cuts without an API restart in the run recovered.
 
 **NocoDB.** The server and the worker of the NocoDB image, with PostgreSQL 17.10 and Redis 7 from
 the quickstart Compose file, in one guest of 3,072 MiB. The client `ncc` (Go) inserts rows one

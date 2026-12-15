@@ -2595,5 +2595,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       certain may have made its record or not, but never two; Plane needed its own final check
       (`final_unique`) to judge it. A claim "at most one effect per key" would cover it.
     - The output of the setup and of the final command is still not kept (item 225).
+    - `hydo repro --regressions` leaves out a regression whose build parameters differ from the
+      image's. Plane's folder needs two builds for its four regressions.
+    - Plane's finding 3: a rewritten file of a writable root stayed unwritten for at least 100 s
+      of guest time under `disk=cut`, longer than Linux's 30 s writeback age. Why is not known.
     - Not run: KVM, the Mac engine, Plane with its web app, live server and MinIO (file
       uploads), and NocoDB with S3 storage or another data source than its PostgreSQL.

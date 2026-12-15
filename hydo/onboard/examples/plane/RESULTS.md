@@ -122,7 +122,7 @@ default `twin=both` the same run fails `final_unique` (finding 1).
 | `two-work-items-from-one-create-sent-twice-at-once.schedule` | 1 | VIOLATION `[unique]` | `95b477e9baa57a09`, twice |
 | `second-work-item-from-a-create-sent-again.schedule` (`twin=after`) | 1 | VIOLATION `[unique]` | `b2a47d833a132af2`, twice |
 | `create-answered-500-during-a-rabbitmq-outage-is-saved.schedule` (`twin=after`) | 2 | VIOLATION `[activity]` | `8d224a3b3575eaa0`, twice |
-| `api-does-not-start-after-a-power-cut-after-its-restart.schedule` (`twin=after`) | 3 | VIOLATION service cannot recover (api) | REGAPI |
+| `api-does-not-start-after-a-power-cut-after-its-restart.schedule` (`twin=after`) | 3 | VIOLATION service cannot recover (api) | `9a1383907b23de8b`, twice |
 
 The fingerprints are those of the final client: `hydo repro --regressions` for the first, and
 `hydo run` of the schedule on a build with `--set twin=after` for the others (`hydo repro`
@@ -192,14 +192,16 @@ integrations create work items. Every create in the window answers 500 but is sa
 
 **What breaks.** The API's start script runs `collectstatic` at every start, which rewrites the
 static files' manifest `staticfiles.json` in the container's writable layer without a sync. A
-power cut within about 30 s after an API start leaves the manifest empty, and every later start
+power cut that follows an API start leaves the manifest empty, and every later start
 stops in `collectstatic` with `ValueError: Couldn't load manifest 'staticfiles.json' (version
 1.1)`. The API stays down until someone deletes the file.
 
 **The evidence.** Exploration p-exp1, seed 6, failed with `service cannot recover (committed data
 unrecoverable) (api)`. The directed `disk=cut | run K=api@37+2 C=40` (the API killed before
 round 37, started again before round 39, the power cut before round 40) fails the same way
-(`fp=9a1383907b23de8b`), with the `ValueError` in the recovery boot's API log. CONTRAST3
+(`fp=9a1383907b23de8b` twice), with the `ValueError` in the recovery boot's API log. A restart 100 s of guest time before the
+cut (`K=api@10+2 C=40`, `fp=2227f944a333758e`) fails the same way. Power cuts without an API
+restart in the run (`disk=cut | run C=20`, and seed 5 with `C=40`) recovered.
 
 **The cause.** `apps/api/bin/docker-entrypoint-api.sh` runs `python manage.py collectstatic
 --noinput` before gunicorn. The storage is WhiteNoise's `CompressedManifestStaticFilesStorage`
@@ -209,7 +211,7 @@ it needs. Django's `save_manifest` deletes the manifest and writes the new one w
 or a rename.
 
 **How realistic.** A restart or an upgrade of the API container, then a host crash or power loss
-within half a minute. With Docker's restart policy the API then restarts in a loop.
+in the following minutes. With Docker's restart policy the API then restarts in a loop.
 
 ## The duplicate searches
 
@@ -252,6 +254,9 @@ run C=20`) lost no acknowledged write and no activity, with the client before `f
   a service name is a shell identifier in hydo; `/etc/hosts` keeps the Compose names.
 - **The output of the setup and of the final command** (open item 225): `first_init`'s and the
   read-back's are not kept in the run directory.
+- **Regressions with other build parameters.** `hydo repro --regressions` leaves out a
+  regression whose `# params:` differ from the image's, so three of the four regressions were
+  replayed with `hydo run` on a second build (`--set twin=after`).
 
 ## Summary (moved from AGENTS.md)
 
@@ -272,7 +277,7 @@ candidates, not posted:
 - New: a create during a RabbitMQ outage answers 500 but saves the work item, without its
   activity, because the API commits before it publishes the task (`disk=none | run
   L=plane_mq@2+3`).
-- New: the API does not start again after a power cut within 30 s of its restart, because its
+- New: the API does not start again after a power cut that follows its restart, because its
   start script rewrites `staticfiles.json` without a sync (`disk=cut | run K=api@37+2 C=40`).
 
 Open item 227 has what is left.
