@@ -137,12 +137,15 @@ The command `parallel_driver_refav` takes a favourite back (`POST
 | `disk=none dseed=0 \| run K=sidekiq@6+3:term P=sidekiq@27+3 W=5764a73c,p3,q2,r1000` (exploration seed 2, before the command `burst` existed) | VIOLATION: `f.f18.u1.4.1 was acknowledged ... but its effect is not there` | `f70005028af35d74`, twice |
 | `disk=none \| run P=sidekiq@27+3 W=5764a73c,p3,q2,r1000`: only a pause of Sidekiq of 3 s | the same VIOLATION | `fe809630456a8c11` |
 | `disk=none \| run W=5764a73c,p3,q2,r1000` (contrast, no pause) | OK | `87e9846d5a534262` |
-| MF_ROWS |
+| `disk=none \| run P=sidekiq@27+3 W=5764a73c,p3,q2,r1000,oparallel_driver_burst` on the final folder (the regression): `refav` of u3 on h2 | VIOLATION: `f.fh2.u3.5.1 ...` | `492a8056660b5d61`, twice |
+| `disk=none \| run W=5764a73c,p3,q2,r1000,oparallel_driver_burst`: no fault | the same VIOLATION | `f6ef5473afb9686f`, twice |
+| `disk=none \| run W=5764a73c,p1,q2,r1000,oparallel_driver_burst`: no fault, one command at a time | the same VIOLATION | `d573b1c885ce0fd7` |
 
 `Api::V1::Statuses::FavouritesController#destroy` does not delete the favourite: it enqueues
 `UnfavouriteWorker.perform_async(current_account.id, @status.id)` and answers with
 `favourited: false` (`app/controllers/api/v1/statuses/favourites_controller.rb:13-30`, the job at
-`:19`). `#create` calls `FavouriteService#call`, which finds the favourite that still exists
+`:19`). On the final folder the race needs no fault: the favourite, sent right after the
+unfavourite's answer, reaches the web service before an idle Sidekiq has run the job. `#create` calls `FavouriteService#call`, which finds the favourite that still exists
 and returns it (`app/services/favourite_service.rb:14-16`). The job then runs
 `UnfavouriteService#call`, which finds the favourite by account and status and destroys it
 (`app/workers/unfavourite_worker.rb:6-8`, `app/services/unfavourite_service.rb:6-8`). The job runs
@@ -262,7 +265,7 @@ has five users favourite a new status at once; the checks read every write back,
 counters with the rows, and read every home timeline. Two candidates, not posted:
 
 - New: a favourite given right after taking it back is undone by the late `UnfavouriteWorker`
-  job (`disk=none | run P=sidekiq@27+3 ...`, a queue of 3 s).
+  job, without any fault, and more often with a Sidekiq queue (`disk=none | run P=sidekiq@27+3 ...`).
 - New: favourites at the same moment lose counts in `favourites_count`, a read-modify-write in
   Ruby, without any fault.
 
