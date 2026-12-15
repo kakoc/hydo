@@ -2599,5 +2599,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       image's. Plane's folder needs two builds for its four regressions.
     - Plane's finding 3: a rewritten file of a writable root stayed unwritten for at least 100 s
       of guest time under `disk=cut`, longer than Linux's 30 s writeback age. Why is not known.
+    - Both folders set no restart policy, while Plane's Compose file restarts every service
+      (`condition: any`) and NocoDB's has `restart: unless-stopped`. NocoDB's exploration seed 25
+      failed only for that: a start race that the policy retries. The folders keep their recorded
+      values; adding the policies moves them.
     - Not run: KVM, the Mac engine, Plane with its web app, live server and MinIO (file
       uploads), and NocoDB with S3 storage or another data source than its PostgreSQL.

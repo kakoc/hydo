@@ -31046,7 +31046,11 @@ part, and downloads every attachment.
   and the 7 acknowledged 47.6 s or more before it held.
 - Held: every row insert, bulk insert (whole or not at all), update and delete, under kills,
   pauses, network faults, power cuts and clock steps of 30 days. The exploration of seeds 1 to
-  20 failed 4 schedules, each with finding 1. NEXP2
+  20 failed 4 schedules, each with finding 1. The second round, seeds 21 to 32 without power
+  cuts, failed one: NocoDB did not start after a kill, `Error: Redis is already
+  connecting/connected` from Bull's queue setup. With Compose's `restart: unless-stopped` the
+  same kill passed (`fp=770b235ca95a1bc7`): Docker's restart policy hides the race, so it is no
+  finding.
 
 **What hydo lacked** is in each RESULTS.md: no DNS server in the guest (a name that
 `/etc/hosts` lacks waits 5 s for musl's resolver, and every AMQP handshake of RabbitMQ took 5 s),

@@ -68,6 +68,8 @@ Unconfirmed by the owner; taken from Plane's API documentation and code:
   3 requests a second with one API key.
 - RabbitMQ's Erlang looks names up in `/etc/hosts` only, and the `api` service opens one AMQP
   connection before the entrypoint script (section "What hydo lacked").
+- No restart policy, while the Compose file restarts every service (`restart_policy: condition:
+  any`). No run here failed for it.
 - Service names are shell identifiers in hydo, so `plane-db`, `plane-redis`, `plane-mq` and
   `beat-worker` are `plane_db`, `plane_redis`, `plane_mq` and `beat_worker`. `/etc/hosts` keeps the
   Compose names.

@@ -16,8 +16,8 @@ looks for bugs that nobody reported.
      (`regressions/empty-attachment-after-a-power-cut.schedule`).
 - **What held?** Every acknowledged row insert, bulk insert (whole or not at all), update and
   delete, and every attachment older than about 30 s at a cut, under kills, graceful stops,
-  pauses, network faults, one service's power loss, power cuts and clock steps of 30 days.
-  NEXPHELD
+  pauses, network faults, one service's power loss, power cuts and clock steps of 30 days and
+  one year, in two rounds of exploration (32 seeds).
 - **What did hydo lack?** Nothing that stopped the example: the output of the setup and of the
   final command is still not kept, and `/tmp` cannot be a mount (section "What hydo lacked").
 
@@ -54,6 +54,8 @@ changes are listed at the top of `hydo/hydo.yaml`:
 - The services `nocodb` and `worker` share the volume `nocodb_data` (`/usr/app/data`, where the
   attachments are). Here it is a directory of the data disk that both services mount.
 - Telemetry is off (`NC_DISABLE_TELE`), because the guest has no network.
+- No restart policy: the Compose file's `restart: unless-stopped` would retry a server that
+  stops while it starts (section "Not a finding").
 
 The guest has 3,072 MiB.
 
@@ -121,6 +123,15 @@ writeback, about 30 s later by Linux's defaults. The code is the same on `develo
 **How realistic.** Local storage is NocoDB's default. A self-hosted NocoDB without a UPS that
 loses power within half a minute of an upload shows the attachment with an empty file.
 
+## Not a finding
+
+Exploration seed 25 and `disk=none | run K=nocodb@13+1` end with `ERROR nocodb restart failed`:
+the restarted server stops at once with `Failed to start server: Error: Redis is already
+connecting/connected`, from Bull's queue setup (`node_modules/bull/lib/queue.js:1384`). It is a
+race at start (the same kill before round 11 passed). The Compose file restarts the server
+(`restart: unless-stopped`), and with that policy in the folder the same kill passed
+(`fp=770b235ca95a1bc7`). The folder sets no restart policy, so that its recorded values stay.
+
 ## The duplicate searches
 
 NocoDB's issues, on 2026-12-14: "attachment fsync", "attachment empty file after restart",
@@ -134,6 +145,7 @@ disappeared with Backblaze B2, another storage.
 | exploration | seeds | options | failed | causes |
 |---|---|---|---|---|
 | n-exp1 | 1 to 20 | `--strategy process --storage-faults --no-shrink` | 4 (seeds 5, 6, 12, 20) | each finding 1, with `C=40` on `disk=cut` |
+| n-exp2 | 21 to 32 | `--strategy process --no-shrink --without cut,powerloss --workers 1` | 1 (seed 25) | NocoDB did not start after a kill (section "Not a finding") |
 
 ## What hydo lacked
 
