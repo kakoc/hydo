@@ -327,6 +327,10 @@ the `hydo` command of both releases. The pins:
   (`c0ac3c79b8d1f1fccb9f40d375c53bdd128c653f395eb92d023a5bedcfa4f098`, 2,389,912 bytes) and arm64
   `21014977…` (`210149774add8e93f1d9ac7f62735fc778c08e2ae7125bb655097f1a58409671`, 1,983,000
   bytes), built on this Mac and on the bare-metal machine with the same bytes.
+  Since 0.12.0 (the version) the pins are x86_64 `a455b4d9…`
+  (`a455b4d90f6467b5c53f91b7e1109142a78cbbdb16fa7ba366862bc969551f5e`, 2,389,880 bytes) and arm64
+  `031eb93f…` (`031eb93fb3e1bbe709abd72a5adfabc1456166c14277fb35cca1c77b39925c44`, 1,983,000
+  bytes), built on the bare-metal machine; the Mac's release build gives the same arm64 bytes.
   `hydo-world-tls` (Milestone 180: the same program with the cargo feature `tls`, the TLS front of
   `tls:` fakes and proxies, `HYDO_WORLD_TLS=1 hydo/crates/hydo-world/build.sh`; staged only for
   manifests with `tls:`): pure Rust (rustls 0.23 with its own RustCrypto provider: p256 0.13,
@@ -390,6 +394,10 @@ the `hydo` command of both releases. The pins:
   (`303ed768d42bc1b2a0f36f37930bccc28bd1c9711fa8794208216238b2f015cb`, 3,080,728 bytes) and arm64
   `0cafa9b4…` (`0cafa9b4a2c300e88c817115f4729de805fc7bdc4181ca9ae7a0dd3f5cdcca89`, 2,572,448
   bytes), built on this Mac and on the bare-metal machine with the same bytes.
+  Since 0.12.0 (the version): x86_64 `60aff089…`
+  (`60aff089af59fe87c99bf0ca366d88181a3ed7317d942b6c739d13480cfa2c58`, 3,080,728 bytes) and arm64
+  `65d35899…` (`65d358994d910b03b8b32d85aa0827cbf969cfdac727070f6ae58ff123a31da6`, 2,572,448
+  bytes), built on the bare-metal machine; the Mac's release build gives the same arm64 bytes.
   Extra crates (Cargo.lock): tokio 1.54.1 (current-thread runtime), h2 0.4.20, http 1.5.0,
   bytes 1.12.1, httparse 1.10.1. It replaces the Go program of `hydo/onboard/world/` (Go 1.26.5,
   `2da400f3…` x86_64), whose bytes are in the images built before M111.
@@ -455,6 +463,8 @@ from go.dev it still builds `orderd-arm64` `a87ca7fa…` (M96).
   and arm64 `48044eb0…` (`48044eb04ff77286d3edce23f6280194a165ca2c3534154130b6e6abd1376b7f`).
   Since 0.11.0 they are `2eb5503b…` (`2eb5503b15b5e5e16bd5c50ec96241b070eade33f1b7a84899ae8fe287314395`)
   and arm64 `61dabca7…` (`61dabca7019008de2527cdbe83ac1dbe5dc0695642582ca5a91aded9e4f14b90`).
+  Since 0.12.0 they are `fcb24728…` (`fcb24728685c4b548f9aa7b9e47a27a5076e12bebe2496067f00d25f93c31a04`)
+  and arm64 `42d34565…` (`42d34565b29bc0035bc99634cbf05b45dc7674ef8a2700be1e128b47cebf6d1f`).
 - **Well-known imports:** `hydo/crates/hydo-grpc-gen/src/wkt.pb` holds the descriptors of
   `google/protobuf/*.proto` exactly as protocompile v0.14.1 with protobuf-go v1.35.2 produced them
   for the Go generator (sha256 `f9696902ad5a824e…`), so a schema that imports them is the same
