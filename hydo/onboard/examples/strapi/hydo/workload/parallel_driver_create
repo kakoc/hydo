@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# a new article, published: POST /api/articles?status=published, sent again with the same code while the answer is not certain
+exec /bin/stc op create

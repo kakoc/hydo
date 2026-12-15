@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a favourite taken back and given again at once, as a user who changes their mind
+exec /bin/mdc op refav

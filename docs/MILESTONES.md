@@ -1626,3 +1626,9 @@ build machine, before 2026-10-13.
   does not start again after a power cut that follows its restart. On
   NocoDB an attachment of the last 30 s before a power cut downloads as an empty file. Rows,
   bulk inserts, states, comments, and activities held. Nothing recorded moved
+- M430 (tentative number): the Mastodon and Strapi examples of bug campaign I. In Mastodon 5.0.2 a
+  favourite given right after taking it back is undone by the late `UnfavouriteWorker` job, and
+  favourites at the same moment lose counts in `favourites_count`. In Strapi 5.66.0 an
+  acknowledged upload is an empty file after a power cut, and a retried create duplicates a
+  `unique: true` value (held back). Four candidates, none posted. `hydo onboard --auto` reached
+  neither web app's API (open item 232)

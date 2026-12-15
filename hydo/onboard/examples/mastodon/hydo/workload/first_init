@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=660
+# the two statuses of u1 that half of the favourites aim at
+exec /bin/mdc init

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a delete of a live status by its author: DELETE /api/v1/statuses/<id>
+exec /bin/mdc op delete

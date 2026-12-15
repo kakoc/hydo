@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the article unpublished, as the admin panel's button: POST /content-manager/.../actions/unpublish
+exec /bin/stc op unpublish

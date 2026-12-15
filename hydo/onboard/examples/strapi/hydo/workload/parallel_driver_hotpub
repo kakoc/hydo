@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a publish of init's h1 or h2, which other commands write at the same time
+exec /bin/stc op hotpub

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a favourite of a status (init's two statuses half of the time): POST /api/v1/statuses/<id>/favourite
+exec /bin/mdc op fav

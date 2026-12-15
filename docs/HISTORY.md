@@ -31828,3 +31828,106 @@ a readiness probe that runs as root and made RabbitMQ's Erlang cookie before the
 names with a hyphen, no mount on `/tmp`, and no kept output of the setup and the final commands.
 
 **What is left.** Open item 227.
+
+## Milestone 430 (tentative number): Mastodon and Strapi, a favourite undone by a late job, lost favourite counts, and uploads emptied by a power cut
+
+Status: done on 2026-12-15, on hvx on the bare-metal machine, with hydo built from `main` at
+`10c5ef40` (0.11.0 and the milestones after it, with `hydo-drive` of Milestone 429). Four
+candidates, none posted; nothing recorded moved.
+
+Bug campaign I onboarded two projects that hydo had not onboarded: Mastodon 5.0.2 became the
+example `hydo/onboard/examples/mastodon` and Strapi 5.66.0 the example
+`hydo/onboard/examples/strapi` (each with RESULTS.md). Both repositories are active and not
+archived. The candidates' facts are outside the repository, for the user's decision.
+
+**Mastodon.** Web (Puma), streaming, Sidekiq, PostgreSQL 14 and Redis 7 as `docker-compose.yml`
+(tag `v5.0.2`) runs them, in one guest of 3,584 MiB. The web service's script runs
+`rails db:prepare` and a seed script once: five users that follow each other, signed in, with
+fixed access tokens. The client `mdc` (Go) posts, replies, favourites, unfavourites, gives a
+favourite again right after taking it back (`refav`), deletes, and has the five users favourite
+a new status at the same moment (`burst`). A messages read-back judges every acknowledged
+write; `eventually_counters`, `final_favourite_counts` and `eventually_home` judge the counters
+and the fan-out.
+
+- Finding 1, new: a favourite given right after taking it back is undone. The unfavourite only
+  enqueues `UnfavouriteWorker` and answers `favourited: false`
+  (`app/controllers/api/v1/statuses/favourites_controller.rb:13-30`); the favourite finds the
+  old row and changes nothing (`app/services/favourite_service.rb:14-16`); the late job deletes
+  it (`app/workers/unfavourite_worker.rb:6-8`). Exploration seed 2, `disk=none dseed=0 | run
+  K=sidekiq@6+3:term P=sidekiq@27+3 W=5764a73c,p3,q2,r1000`, gave `fp=f70005028af35d74` twice;
+  only the pause of Sidekiq of 3 s, `disk=none | run P=sidekiq@27+3 W=5764a73c,p3,q2,r1000`, gave
+  `fp=fe809630456a8c11`; without the pause it passed (`fp=87e9846d5a534262`).
+  On the final folder it needs no fault: `disk=none | run W=5764a73c,p3,q2,r1000,oparallel_driver_burst`
+  gave `fp=f6ef5473afb9686f` twice, and the same with one command at a time `fp=d573b1c885ce0fd7`;
+  the saved regression, with the pause, gives `fp=492a8056660b5d61` twice.
+- Finding 2, new: favourites at the same moment lose counts. `Status#increment_count!` reads the
+  count in Ruby and writes the sum (`app/models/status.rb:324-332, 419-423`). Six bursts of five
+  favourites without any fault lost 2 and 2 counts (`fp=ecfc937199858908` twice); 4 of the 30
+  favourites failed with `422 Duplicate record`, because two requests created the missing
+  `status_stats` row at once (`app/models/status.rb:396-398`). One favourite at a time held.
+  On the final folder the bursts alone give `fp=48f43a233935775b` twice, and 7 favourites one at
+  a time pass (`fp=961989a3cd1cd812`). The example's default composition without faults fails
+  this check too (`fp=c22ca087f64af0cd`); before `burst` existed it passed with
+  `fp=3efa636fd97ba281`, twice.
+- Documented, not findings: a power cut or a kill of Redis loses the jobs and the home-feed
+  entries since Redis's last snapshot (the Compose file's Redis keeps RDB snapshots); a kill of
+  Sidekiq loses the jobs it was running; a clock step of 7 days or more stops the fan-out to
+  users who have not signed in since. `eventually_home` leaves these runs out (from
+  `$HYDO_FAULTS`).
+- Two fixes of the folder were the checks' own mistakes: users that never signed in get no
+  fan-out (`User.signed_in_recently`), so the seed marks them signed in; and `HYDO_SEED` differs
+  for every command, so each client keeps init's seed on the data disk for its read-back.
+- Explorations: rounds 1 and 2 were stopped after 4 schedules each, because every failing
+  schedule waited an `eventually_` check's whole deadline (finding 1 and the documented losses
+  in round 1, finding 2 in every schedule of round 2).
+  Round 3, on the final folder, failed all 20 schedules in 54 minutes: finding 2 first in 13,
+  finding 1 also in 3 without a documented loss, and `eventually_counters` first in 7, six of
+  them after a documented loss of a `RemovalWorker` job. The seventh, a delete that timed out
+  while Redis was paused, left a hidden status in the counts until
+  `Scheduler::UserCleanupScheduler` removes it after 30 days (held back).
+
+**Strapi.** A Strapi app built as the deployment guide's Dockerfile builds it (Strapi publishes
+no image: `npx create-strapi`, a content type `article` with draft and publish, a `unique` code
+and a cover, `npm run build`, one layer added to `node:22-bookworm-slim` by `mkimage.py`), with
+PostgreSQL 16, in one guest of 2,560 MiB. The client `stc` (Go) creates, changes the draft,
+updates and publishes, publishes and unpublishes through the content manager as the admin
+panel's buttons do, deletes, uploads files, and writes two articles from several commands at
+once. A messages read-back judges every acknowledged write and each upload's bytes;
+`final_versions` judges one draft and at most one published version per document, and one
+document per unique code.
+
+- Finding 1, new: an acknowledged upload is an empty file after a power cut. The local provider
+  writes the file without an `fsync` (`packages/providers/upload-local/src/index.ts:86-124`) and
+  the file's row is committed after it (`packages/core/upload/server/src/services/upload.ts:490-508,
+  709`). `disk=cut | run C=20` read 5 uploads back as 0 bytes, `fp=d943dd33010dfe47` twice; a kill
+  of Strapi at the same moment, `disk=none | run K=strapi@20+1`, passed (`fp=e5cf10b988738e55`).
+- Finding 2, held back: a retried create makes two entries with the same `unique: true` code. The
+  unique test reads before it inserts, without a lock or an index
+  (`packages/core/core/src/services/entity-validator/validators.ts:423-480`). Exploration seed 7
+  gave `fp=ebe7cc2689876343` twice; only the loss of PostgreSQL's answers, `disk=none | run
+  O=db-strapi@0-5:resp:loss,74% W=740c6cfa,p1,q3,r1000`, gave `fp=faf6448b6ab757b5`; without it
+  the run passed (`fp=271a2bc27db773af`). Afterwards every update and publish of the entry is
+  refused as not unique. Held back, because strapi/strapi#25299 reports the class for users.
+- The run without faults passed with `fp=fcd6d06dcf003e8d`, twice. Two explorations, seeds 1 to
+  20 and 21 to 60, failed 7 and 11 schedules, all with findings 1 and 2: every power cut lost
+  uploads, and pauses of Strapi of 7 s to 34 s or a lossy network duplicated codes (up to three
+  documents for one code). Two runs of only concurrent updates and publishes of the
+  same two articles (up to 4 at once) held: `fp=33bddbf981f2b5ed` and `fp=69aafb2fabe5fb57`.
+
+**`hydo onboard --auto`.** From the Compose file alone, the plans of both projects had no resource for the web app:
+`hydo rules scan --kind writes` reads no Ruby on Rails routes, and Strapi's routes are made at
+run time. Mastodon's first try stopped in the run without faults after 15.5 minutes (Sidekiq
+writes `/opt/mastodon/tmp`, which the image root does not allow); with one tmpfs added by hand it
+explored Redis and PostgreSQL, 20 schedules in 17 minutes, with one failure of its own start
+command (`rails db:prepare` after a clock step back of 30 days). Strapi's stopped at the images in
+6 s, because its image needs a Docker build. With the image placed by hand it explored PostgreSQL, 20 schedules in 10
+minutes; 4 stopped with an error of its generated check `sql_set`, which read PostgreSQL while
+it recovered from a kill ("the database system is starting up"). Neither reached a finding.
+
+**What hydo lacked** is in each RESULTS.md and in open item 232. In short: a write-route scan of Ruby on Rails and of routes made at
+run time; a warning about a directory that the image's user writes at its start; a writable
+root for an image of about 96,000 files (the layer's file system runs out of inodes); the build
+of an image without Docker; and explorations that do not wait a check's whole deadline in every
+schedule of a known finding.
+
+**What is left.** Open item 232, and open item 105 (no recorded value moved).

@@ -1,0 +1,232 @@
+# Mastodon 5.0.2 (the newest release, 2026-12-14), the social network server, as its
+# docker-compose.yml deploys it: web (Puma), streaming, sidekiq, PostgreSQL 14 and Redis 7.
+# RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/mdc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Written by hand from the Compose file and .env.production.sample, with these changes:
+# - The Compose file's first start is `docker compose run --rm web bundle exec rails db:setup`
+#   by hand. Here the web service's script prepares the database and runs the seed script (five
+#   users, each following the other four, with fixed access tokens) once, before Puma starts.
+#   A marker on the volume public/system makes a restart start Puma at once, as in production.
+# - No Elasticsearch (commented out in the Compose file), no S3, no SMTP server: Mastodon sends
+#   no mail in this workload.
+# - The test client mdc is in the image (../build.sh). It talks to the web service directly,
+#   with the headers of the TLS proxy that production puts in front of it.
+format: 1
+name: mastodon
+description: "Mastodon 5.0.2 with PostgreSQL 14 and Redis 7: every status that the API acknowledged stays, every acknowledged delete and favourite ends as acknowledged, the counters match their rows, and every follower's home timeline holds every live status, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3584
+  clock_start: 1797328800   # 2026-12-15 10:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true   # the home check leaves out the runs whose faults lose Sidekiq's jobs by design ($HYDO_FAULTS)
+
+data:
+  size_mib: 64    # the client's files
+  dirs: [vol/db, vol/redis, vol/system, mdc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/mdc-{{arch}}", dst: /bin/mdc, mode: "0755"}
+
+root:
+  share_images: true   # web and sidekiq run one image
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 db
+      10.89.0.12 redis
+      10.89.0.13 web
+      10.89.0.14 streaming
+      10.89.0.15 sidekiq
+    /etc/mastodon-web.sh: |   # the first start's db:setup and the seed, once; then the Compose file's command
+      if [ ! -f /opt/mastodon/public/system/.hydo-seeded ]; then
+        bundle exec rails db:prepare || exit 1
+        bundle exec rails runner /etc/hydo-seed.rb || exit 1
+        touch /opt/mastodon/public/system/.hydo-seeded
+      fi
+      exec bundle exec puma -C config/puma.rb
+    /etc/hydo-seed.rb: |   # five confirmed users u1..u5 with fixed tokens, each following the other four
+      User.define_singleton_method(:skip_mx_check?) { true }   # the guest has no DNS for mastodon.test
+      app = Doorkeeper::Application.find_or_create_by!(name: 'hydo') do |a|
+        a.redirect_uri = 'urn:ietf:wg:oauth:2.0:oob'
+        a.scopes = 'read write follow'
+      end
+      accounts = (1..5).map do |i|
+        account = Account.find_local("u#{i}")
+        if account.nil?
+          user = User.new(email: "u#{i}@mastodon.test", password: 'hydo-password-1', agreement: true,
+                          confirmed_at: Time.now.utc, bypass_registration_checks: true)
+          user.account = Account.new(username: "u#{i}")
+          user.save!
+          user.approve! unless user.approved?
+          account = user.account
+        end
+        (1..4).each do |k|   # Doorkeeper makes its own token at create: set ours after
+          name = "hydo-u#{i}-t#{k}"
+          next if Doorkeeper::AccessToken.exists?(token: name)
+          t = Doorkeeper::AccessToken.create!(application: app, resource_owner_id: account.user.id, scopes: 'read write follow')
+          t.update_column(:token, name)
+        end
+        # signed in, as after the OAuth flow's sign-in: Mastodon fans a post out only to the
+        # followers that signed in within the last 7 days (User.signed_in_recently)
+        account.user.update_columns(current_sign_in_at: Time.now.utc, last_sign_in_at: Time.now.utc, sign_in_count: 1)
+        account
+      end
+      accounts.each { |a| accounts.each { |b| a.follow!(b) unless a.id == b.id } }
+      puts 'hydo-seed: ok'
+
+services:
+  # image postgres:14-alpine (the Compose file's)
+  - name: db
+    image: {x86_64: images/postgres-14-alpine-amd64.docker.tar}
+    image_ref: "postgres:14-alpine"
+    env:
+      POSTGRES_HOST_AUTH_METHOD: "trust"
+    cmd: [postgres, -c, max_wal_size=256MB]   # the WAL fits the storage (the default is 1 GiB)
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -h localhost -U postgres'"
+    ready_timeout: 120
+    restart: always
+    storage: {dir: vol/db, size_mib: 512}   # ./postgres14 (/var/lib/postgresql)
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 256m}   # the Compose file's shm_size: 256mb
+      - {src: /data/vol/db, dst: /var/lib/postgresql, copy_up: true}   # the image's PGDATA is its data/
+  # image redis:7-alpine (the Compose file's): its default configuration, RDB snapshots
+  - name: redis
+    image: {x86_64: images/redis-7-alpine-amd64.docker.tar}
+    image_ref: "redis:7-alpine"
+    port: 6379
+    addr: 10.89.0.12
+    setup: "chown 999:1000 /data/vol/redis"   # the image's user redis
+    ready: "timeout 5 hydo-oci redis /bin/sh -c 'redis-cli ping | grep -q PONG'"
+    ready_timeout: 120
+    restart: always
+    storage: {dir: vol/redis, size_mib: 64}   # ./redis
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {src: /data/vol/redis, dst: /data}
+  # image ghcr.io/mastodon/mastodon:v5.0.2
+  - name: web
+    image: {x86_64: images/mastodon-5.0.2-amd64.docker.tar}
+    image_ref: "ghcr.io/mastodon/mastodon:v5.0.2"
+    user: "991:991"
+    workdir: /opt/mastodon
+    env: &mastodon_env   # .env.production
+      LOCAL_DOMAIN: "mastodon.test"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+      DB_HOST: "db"
+      DB_USER: "postgres"
+      DB_NAME: "mastodon_production"
+      DB_PASS: ""
+      DB_PORT: "5432"
+      ES_ENABLED: "false"
+      S3_ENABLED: "false"
+      SECRET_KEY_BASE: "4f2a9c1e7b3d5f8a0c6e2b4d9f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8c1e3b5d7f9a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d4f6a8c1e"
+      ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY: "hydoDeterministicKey0123456789ab"
+      ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: "hydoKeyDerivationSalt0123456789a"
+      ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY: "hydoPrimaryKey0123456789abcdefgh"
+      SMTP_SERVER: "localhost"
+      SMTP_PORT: "25"
+      SMTP_FROM_ADDRESS: "notifications@mastodon.test"
+    entrypoint: [/bin/bash, /etc/mastodon-web.sh]
+    port: 3000
+    addr: 10.89.0.13
+    depends_on: [db, redis]
+    setup: "chown -R 991:991 /data/vol/system"
+    ready: "timeout 5 /bin/mdc ready"
+    ready_timeout: 900
+    restart: always
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {src: /etc/mastodon-web.sh, dst: /etc/mastodon-web.sh}
+      - {src: /etc/hydo-seed.rb, dst: /etc/hydo-seed.rb}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /opt/mastodon/tmp, copy_up: true}   # Bootsnap's cache and Puma's pid file
+      - {src: /data/vol/system, dst: /opt/mastodon/public/system}
+  # image ghcr.io/mastodon/mastodon-streaming:v5.0.2
+  - name: streaming
+    image: {x86_64: images/mastodon-streaming-5.0.2-amd64.docker.tar}
+    image_ref: "ghcr.io/mastodon/mastodon-streaming:v5.0.2"
+    env: *mastodon_env
+    cmd: [node, ./streaming/index.js]
+    workdir: /opt/mastodon
+    port: 4000
+    addr: 10.89.0.14
+    depends_on: [web]
+    ready: "timeout 5 hydo-oci streaming /bin/sh -c 'wget -qO- http://127.0.0.1:4000/api/v1/streaming/health | grep -q OK'"
+    ready_timeout: 120
+    restart: always
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+  # the Compose file's sidekiq: the same image, `bundle exec sidekiq`
+  - name: sidekiq
+    image: {x86_64: images/mastodon-5.0.2-amd64.docker.tar}
+    image_ref: "ghcr.io/mastodon/mastodon:v5.0.2"
+    user: "991:991"
+    workdir: /opt/mastodon
+    env: *mastodon_env
+    cmd: [bundle, exec, sidekiq]
+    addr: 10.89.0.15
+    depends_on: [web]
+    ready: "true"   # the Compose file's healthcheck looks for the process only
+    ready_timeout: 60
+    restart: always
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /opt/mastodon/tmp, copy_up: true}   # Bootsnap's cache and Puma's pid file
+      - {src: /data/vol/system, dst: /opt/mastodon/public/system}
+
+# 40 rounds of 1 s with up to 3 commands each: about 80 writes.
+workload:
+  steps: 40
+  timeout: 1500
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 120
+  drain_timeout: 150
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Mastodon acknowledged is there at the end, unless a later write of the same key replaced
+  # it, and no write that Mastodon refused took effect. `mdc readback` lists every account's
+  # statuses, finds each status by its marker, and reads each favourite as its user.
+  - id: writes
+    type: messages
+    history: w
+    msg: every write that Mastodon acknowledged ends as Mastodon acknowledged it
+    final: /bin/mdc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Mastodon refused the request
+        effect: recorded
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]

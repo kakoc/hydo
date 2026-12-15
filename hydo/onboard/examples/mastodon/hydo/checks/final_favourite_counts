@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every status's favourites_count equals the accounts that favourite it
+exec /bin/mdc check favcounts

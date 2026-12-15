@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the favourite taken back: POST /api/v1/statuses/<id>/unfavourite
+exec /bin/mdc op unfav

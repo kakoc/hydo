@@ -2761,3 +2761,35 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       append-only file still acknowledges with `SAVE`.
     - Jobs come from the n8n plan only. The OpenAPI path proposes no job for a `202` answer with
       a status endpoint.
+232. What the examples `mastodon` and `strapi` left (M430, tentative number):
+    - `hydo rules scan --kind writes` reads no Ruby on Rails routes (`config/routes.rb`), and
+      Strapi's content API comes from routers that `createCoreRouter` makes at run time. So
+      `hydo onboard --auto` gave neither web app a resource. The plan for Mastodon drove only
+      Redis and PostgreSQL directly, and the plan for Strapi only PostgreSQL. A known web app
+      needs a sign-in that the plan can make. Mastodon's API needs an access token, which only
+      a Rails console or the sign-in flow of an app creates.
+    - `hydo build --check` warns about a directory that an image's build made writable for every
+      user (`/usr/local/bundle`). It does not warn about a directory that the image's user owns
+      and writes at its start (Mastodon's `/opt/mastodon/tmp`, where Sidekiq writes a marker). The
+      `--auto` folder's Sidekiq stopped with `Errno::EROFS` in the run without faults.
+    - `writable: true` on an image with about 96,000 files (Strapi's `node_modules`) fails the
+      build in `mke2fs` with "Could not allocate inode": the writable layer's file system is
+      sized by bytes. `hydo build --check` says nothing about the number of files.
+    - A `tmpfs` mount at `/tmp` is refused with a message that lists `/tmp` among the paths
+      that are not allowed, without saying what to use instead.
+    - A project without a published image (Strapi) needs Docker for `hydo compose` to build
+      it; the bare-metal machine has none, so the example builds its image by hand
+      (`mkimage.py`).
+    - The check `sql_set` that `--auto` generates reads PostgreSQL once at the end. After a
+      kill of PostgreSQL near the end it stopped 4 of 20 Strapi schedules with an error ("the
+      database system is starting up") instead of waiting for the recovery.
+    - Mastodon's eventually_ checks wait their whole deadline in every schedule that has a
+      known finding, which made an exploration of 20 schedules take about an hour.
+      `--known-findings` keeps the explorer from running such a schedule again, but not the
+      wait. A `final_` check of its own for the finding avoided it.
+    - Mastodon's `eventually_counters` fails after a documented loss of Sidekiq's jobs (a power
+      cut, a kill of Redis or of Sidekiq), because a lost `RemovalWorker` job leaves the deleted
+      status in `statuses_count` and `replies_count`. It should leave those runs out, as
+      `eventually_home` does.
+    - Not tried: the Mac engine and KVM; federation between two Mastodon servers; Strapi's
+      locales and relations; Mastodon's media uploads (30 per 30 minutes per user).

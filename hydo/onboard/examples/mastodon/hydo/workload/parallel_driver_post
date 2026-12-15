@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# a new public status: POST /api/v1/statuses with an Idempotency-Key, sent again while the answer is not certain
+exec /bin/mdc op post

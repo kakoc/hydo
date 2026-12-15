@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# an article deleted: DELETE /api/articles/<documentId>
+exec /bin/stc op delete

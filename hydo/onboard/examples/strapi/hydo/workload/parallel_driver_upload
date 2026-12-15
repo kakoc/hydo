@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# a file of 1 to 64 KiB: POST /api/upload (the local provider)
+exec /bin/stc op upload

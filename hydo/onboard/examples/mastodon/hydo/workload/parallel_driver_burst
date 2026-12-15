@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# a new status that the five users favourite at the same moment, as a popular post gets several favourites within a second
+exec /bin/mdc op burst
