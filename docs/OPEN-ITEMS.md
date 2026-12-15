@@ -2741,13 +2741,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 232. What the examples `mastodon` and `strapi` left (M430, tentative number):
     - `hydo rules scan --kind writes` reads no Ruby on Rails routes (`config/routes.rb`), and
       Strapi's content API comes from routers that `createCoreRouter` makes at run time. So
-      `hydo onboard --auto` gave neither web app a resource: Mastodon's plan drove only Redis and
-      PostgreSQL directly, and Strapi's only PostgreSQL. A known web app needs a sign-in that
-      the plan can make; Mastodon's API needs an OAuth token, which only a Rails console or the
-      OAuth flow creates.
+      `hydo onboard --auto` gave neither web app a resource. The plan for Mastodon drove only
+      Redis and PostgreSQL directly, and the plan for Strapi only PostgreSQL. A known web app
+      needs a sign-in that the plan can make. Mastodon's API needs an access token, which only
+      a Rails console or the sign-in flow of an app creates.
     - `hydo build --check` warns about a directory that an image's build made writable for every
-      user (`/usr/local/bundle`), but not about a directory that the image's user owns and
-      writes at its start (Mastodon's `/opt/mastodon/tmp`, where Sidekiq writes a marker). The
+      user (`/usr/local/bundle`). It does not warn about a directory that the image's user owns
+      and writes at its start (Mastodon's `/opt/mastodon/tmp`, where Sidekiq writes a marker). The
       `--auto` folder's Sidekiq stopped with `Errno::EROFS` in the run without faults.
     - `writable: true` on an image with about 96,000 files (Strapi's `node_modules`) fails the
       build in `mke2fs` with "Could not allocate inode": the writable layer's file system is

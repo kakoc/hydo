@@ -883,7 +883,7 @@ Edition's `compose.yml` with ClickHouse. Open item 228 has what is left.
 
 **A Rails app that needs a seed, and an app without an image (M430, tentative number).** The
 Mastodon example (`hydo/onboard/examples/mastodon`) runs the Compose file's five services. The
-first start's `rails db:setup` and a seed script of users with fixed OAuth tokens run once in
+first start's `rails db:setup` and a seed script of users with fixed access tokens run once in
 the web service's script, behind a marker on a volume. The Strapi example
 (`hydo/onboard/examples/strapi`) builds its image without Docker: `mkimage.py` adds the app that
 `npx create-strapi` made as one layer to `node:22-bookworm-slim`. Open item 232 has what is left.
