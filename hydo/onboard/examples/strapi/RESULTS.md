@@ -22,7 +22,8 @@ machine, and looks for bugs that nobody reported.
 - **What held?** Every acknowledged draft change, update, publish, unpublish and delete,
   under kills, graceful stops, pauses, network faults, power cuts and clock steps of up to a
   year. Every document kept one draft and at most one published version, also when several
-  commands updated and published the same two articles at once (HOT_RESULT).
+  commands updated and published the same two articles at once (`fp=33bddbf981f2b5ed` and
+  `fp=69aafb2fabe5fb57`, 30 and 23 commands, at most 4 at once).
 - **How far did `hydo onboard --auto` get?** Not past the images without Docker. With the
   image placed by hand, to an exploration of PostgreSQL in 10 minutes, but not to Strapi's API:
   it had no resource for it, and reached neither finding (section "How far `hydo onboard
@@ -182,7 +183,12 @@ On hvx, `--strategy process --no-shrink --workers 2`:
 
 The other 42 schedules held every check: kills, graceful stops and pauses of both services,
 network loss, delay and one-way loss on every link, power cuts (apart from the uploads), and
-clock steps from 30 s back to a year forward. The 60 schedules took 13 minutes. HOT_TEXT
+clock steps from 30 s back to a year forward. The 60 schedules took 13 minutes.
+
+Two directed runs wrote only `h1` and `h2`, with new published titles and publishes from up to 4
+commands at once in rounds of 250 ms: `disk=none | run W=00000001,p4,q4,r250,o<every command but
+hot and hotpub>` (`fp=33bddbf981f2b5ed`, 30 commands) and the same with `W=00000002`
+(`fp=69aafb2fabe5fb57`, 23 commands). Both held: one draft and one published version of each.
 
 ## How far `hydo onboard --auto` got
 
