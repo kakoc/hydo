@@ -1,4 +1,12 @@
 #!/bin/sh
 # hydo: within=240 after=heal poll=20
 # hydo-msg: within 240 s of the heal every status's replies_count and every account's statuses_count match the rows that the API lists
+# A power cut, or a kill or a power loss of Redis or of Sidekiq, loses Sidekiq's jobs by design
+# (RESULTS.md, "Losses that Mastodon's setup documents"). A lost RemovalWorker job leaves a
+# deleted status in statuses_count and replies_count, so such a run is not judged, as
+# eventually_home does not judge it.
+if [ -n "$HYDO_FAULTS" ] && grep -Eq '^(cut|(kill|power-loss) (redis|sidekiq))( |$)' "$HYDO_FAULTS" 2>/dev/null; then
+  echo "counters: not judged: the faults lose Sidekiq's jobs by design"
+  exit 0
+fi
 exec /bin/mdc check counters

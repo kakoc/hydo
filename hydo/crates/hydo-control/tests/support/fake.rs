@@ -1061,7 +1061,10 @@ impl Fake {
         let need = self.h(&["need", &script]) % 7;
         let r = self.h(&["live", &script, &k.to_string()]);
         // Milestone 328: a check that never holds, for the tests of an exit budget used up
-        let ok = need != 6 && k > need && !script.contains("HYDO_FAKE_NEVER");
+        let ok = need != 6
+            && k > need
+            && !script.contains("HYDO_FAKE_NEVER")
+            && !script.contains("HYDO_FAKE_DECIDED");
         let mut dur = 4 + r % 30;
         let mut status = if ok {
             0
@@ -1081,6 +1084,14 @@ impl Fake {
             status = 143;
         }
         let pending = if status == 0 { 0 } else { k % 5 + 1 };
+        // Milestone 432 (tentative number): a check that says its failure is decided
+        if script.contains("HYDO_FAKE_DECIDED") {
+            return (
+                dur,
+                1,
+                "rows lost\nHYDO-DECIDED: the rows are gone for good\n".into(),
+            );
+        }
         let out = match self.h(&["lform", &script, &status.to_string()]) % 4 {
             0 => format!("pending={pending}\n"),
             1 => format!("checked \"k\"\tpending={pending}"),

@@ -204,6 +204,25 @@ pub struct PlanLive {
     pub after: String,
     /// Seconds between two checks (default 1).
     pub poll: i64,
+    /// Milestone 432 (tentative number): the check's violation is a known finding of the
+    /// exploration (`hydo explore --known-findings`, [`crate::agent::AgentEngine::with_known`]):
+    /// a try that fails [`KNOWN_WAIT_S`] seconds or more after the anchor ends the wait. Never
+    /// set by a manifest, so `hydo run` waits the whole deadline.
+    pub known: bool,
+}
+
+/// Milestone 432 (tentative number): how long the check of a known finding is given after its
+/// anchor before a failing try ends its wait (at most its deadline).
+pub const KNOWN_WAIT_S: i64 = 60;
+
+/// The finding key of an `eventually` (or any) invariant's violation: `f1:invariant:` and the
+/// first 10 hex digits of the sha256 of `VIOLATION [<id>]` (hydo_explore::findkey: a verdict that
+/// names a bracketed property id is keyed by the id alone).
+pub fn invariant_key(id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(format!("VIOLATION [{id}]").as_bytes());
+    let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
+    format!("f1:invariant:{}", &hex[..10])
 }
 
 /// One knob (manifest.sh's `HYDO_KNOB_<token>_*`).
@@ -707,6 +726,7 @@ impl Plan {
                         .map(py::str_of)
                         .unwrap_or_else(|| "heal".into()),
                     poll: int_or(v, "poll", 1, "invariants.poll")?,
+                    known: false,
                 })
             } else {
                 None
