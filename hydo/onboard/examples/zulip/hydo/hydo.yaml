@@ -81,7 +81,7 @@ root:
     # the organization, five users with fixed API keys, the channel hydo, and the outgoing
     # webhook bot hookbot, once (zc init runs it in the zulip service)
     /etc/hydo-seed.sh: |
-      cd /home/zulip/deployments/current && su zulip -c "./manage.py shell" < /etc/hydo-seed.py
+      cd /home/zulip/deployments/current && su zulip -c "PYTHONFAULTHANDLER=1 timeout -s ABRT 540 ./manage.py shell" < /etc/hydo-seed.py
     /etc/hydo-seed.py: |
       from zerver.models import Realm, UserProfile
       from zerver.actions.create_realm import do_create_realm

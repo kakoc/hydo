@@ -1121,6 +1121,14 @@ func cmdInit() int {
 		cancel()
 		if err != nil {
 			fmt.Printf("init: the seed script: %v: %s\n", err, out)
+			// the frames of Zulip's own code last, where the run's note keeps them
+			var frames []string
+			for _, l := range strings.Split(string(out), "\n") {
+				if strings.Contains(l, "/zerver/") || strings.Contains(l, "/zproject/") || strings.Contains(l, "pika") || strings.Contains(l, "Thread 0x") {
+					frames = append(frames, strings.TrimSpace(l[strings.LastIndex(l, "/")+1:]))
+				}
+			}
+			fmt.Printf("init: frames: %s\n", strings.Join(frames, " < "))
 			return 1
 		}
 		var lines []string

@@ -1,0 +1,186 @@
+# Rocket.Chat under hydo: the team chat server with MongoDB and NATS
+
+Rocket.Chat (github.com/RocketChat/Rocket.Chat) is a team chat server in Node.js. Users send
+messages into channels, direct rooms and threads, and edit and delete them. Each member of a
+room has a subscription that keeps the member's unread count and last read time. This example
+runs Rocket.Chat as its Compose files deploy it, with MongoDB and NATS, in one guest of hvx on
+the bare-metal machine, and looks for bugs that nobody reported.
+
+## The short answers
+
+- **What was found?** One candidate, held back and not posted.
+  1. **New: a message that arrives while its reader marks the room read stays counted as
+     unread.** The send inserts the message, and only afterwards raises the unread counts of the
+     other members, with no test of their last read. A read between the two steps is undone, and
+     the room shows 1 unread message that the member has read. No fault is needed
+     (`regressions/unread-after-a-concurrent-read.schedule`).
+- **What held?** Every acknowledged send, edit and delete, every retried send with the same
+  message id (stored once), and every room's message count, last message and thread counts,
+  under kills, graceful stops, network faults and power loss (section "The explorations").
+- **How far did `hydo onboard --auto` get?** Step 1 of 5, in about 2 minutes: it found no
+  service that it can write to (section "How far `hydo onboard --auto` got").
+- **What did hydo lack?** A write-route scan for Rocket.Chat's `API.v1.addRoute` routes, and a
+  sign-in step of `hydo-drive` that takes a token from a login answer (section "What hydo
+  lacked").
+
+## The version
+
+Rocket.Chat 9.0.1, the newest release on 2026-12-15 (tag `9.0.1`, commit `fbf8410`), from the
+image `docker.io/rocketchat/rocket.chat:9.0.1` (amd64
+`sha256:7e379c43fa147714a3bcbe46dc5cb7da63fc38f6e80ceba75d40368b3ec3f60d`). MongoDB is
+`mongodb/mongodb-community-server:8.2-ubi8` (amd64
+`sha256:60ae83506b1e26a4e450abc06558d6762bf76a654da9ae1f2bff6bde4614dfc1`), and NATS is
+`nats:2.11-alpine`. `hydo/fetch-images.sh` fetches each image by its digest. The finding's code
+is the same on the default branch `develop` (`ba1d9c40`, 2026-12-15). The runs used hydo built
+from the campaign's tree on hvx.
+
+Two changes were needed before Rocket.Chat took a message in the guest:
+
+- **MongoDB 8 needs AVX.** On hvx's default CPU model (x86-64-v2), `mongod` stops with
+  `SIGILL`. The example sets `guest.cpu: v3`.
+- **An air-gapped workspace without a license refuses every message.** A workspace without a
+  license is restricted when its last statistics report to Rocket.Chat's cloud is 10 days old,
+  and one that never sent a report is restricted from its first start
+  (`ee/packages/license/src/AirGappedRestriction.ts`). The guest has no network, so every send
+  was answered `HTTP 400 {"success":false,"error":"restricted-workspace"}`. The example mounts a changed copy of the bundle's
+  `AirGappedRestriction.js` (`hydo/airgap/`, two lines marked `hydo:`): the workspace counts
+  as one whose statistics reached the cloud today. A test of an unlicensed Rocket.Chat 7 or
+  newer without network access needs the same change or a license.
+
+## The promises
+
+Unconfirmed by the owner; taken from Rocket.Chat's REST API and its data model:
+
+- A message that `chat.sendMessage` acknowledged stays, with its last acknowledged edit, unless
+  an acknowledged delete removed it, also after a crash or a power cut.
+- A send that the client repeats with the same `_id` stores one message.
+- A room's message count (`msgs`), last message and thread counts match its messages.
+- A member's unread count of a direct room counts the other member's messages after the
+  member's last read.
+
+## The project
+
+`hydo/hydo.yaml` follows the Compose files of RocketChat/rocketchat-compose
+(`compose.yml`, `compose.database.yml`, `compose.nats.yml`):
+
+- `mongodb`: a replica set `rs0` of one member, with 896 MiB of storage and a WiredTiger cache
+  of 512 MiB. The one-shot job `mongodb_init` starts the replica set, as the Compose file's
+  `mongodb-init-container` does.
+- `nats`: the transporter of Rocket.Chat's services.
+- `rocketchat`: the server, with the first administrator from `ADMIN_USERNAME` and
+  `ADMIN_PASS`, the setup wizard marked done, and the API's request limits off.
+
+The guest has 4,096 MiB of RAM.
+
+## The workload
+
+`../client` is the test client `rcc`, in Go. `first_init` signs in the administrator, makes five
+users, the channel `hydo` and three direct rooms. The parallel drivers:
+
+| command | what it does |
+|---|---|
+| `send` | a new message into the channel or a direct room, sent again with the same `_id` while the answer is not certain |
+| `reply` | a reply in the thread of a live message |
+| `edit` | an edit of a live message by its author |
+| `delete` | a delete of a live message by its author |
+| `read` | a member marks a direct room read |
+| `burst` | five users send at the same moment, then reply in one thread at the same moment |
+| `dmrace` | a send into a direct room while its other member marks the room read 0 to 40 ms later |
+
+## The checks
+
+- `writes` (`type: messages`): `rcc readback` reads every message of the run from MongoDB. Every
+  acknowledged write ends as acknowledged, no refused write took effect, and no send stored more
+  than one message (`effects: at-most-one`).
+- `counters`: every room's `msgs`, `lastMessage` and thread counts match the messages.
+- `retries`: no send that Rocket.Chat refused on a retry with the same `_id` is stored.
+- `unread`: every member's unread count of a direct room equals the number of the other
+  member's messages after the member's last read (`ls`).
+- `eventually_serves`: within 300 s of the heal, Rocket.Chat takes a new message.
+
+## Without faults, and the regressions
+
+`disk=none | run` fails the `unread` check on finding 1: `u1 in d3` and `u2 in d1` have
+`unread: 1` with no message after their last read, `fp=395fbc6b7099931c` twice. The same folder
+without `dmrace` passes twice with `fp=5b544ddb499adf6d` (81 commands, 4 checks held). The
+explorations used that folder.
+
+`hydo/regressions/unread-after-a-concurrent-read.schedule` replays finding 1 with twelve
+`dmrace` commands, one at a time (`# expect: violation`).
+
+## What was found
+
+### 1. New: a message that arrives while its reader marks the room read stays counted as unread
+
+`sendMessage` gives the message its time `ts` (`apps/meteor/server/lib/messages/sendMessage.ts:195-196`),
+inserts it (line 283), and then runs `afterSaveMessage` (line 293). One of its hooks raises the
+unread count of every other member with a plain `$inc`
+(`apps/meteor/server/hooks/messages/notifyUsersOnMessage.ts:117-119`). A read
+(`packages/models/src/models/Subscriptions.ts:187-217`) sets `unread: 0` and `ls` to the current
+time. When the read comes between the insert and the increment, the increment is applied after
+the read, and the member's count is 1 for a message older than the member's last read. The
+next read clears it.
+
+    disk=none | run W=:p1,r1000,cparallel_driver_dmrace,0.0.0.101,1.1.0.102,2.2.0.103,3.3.0.104,4.4.0.105,5.5.0.106,6.6.0.107,7.7.0.108,8.8.0.109,9.9.0.110,10.10.0.111,11.11.0.112
+
+The run fails twice with `fp=883dc987e2c527d1`: `u5 in d3: unread is 1, with 0 messages of the
+other member after the last read`. The contrast is the same twelve rounds with the send and the
+read in separate commands, one after the other. It passes, `fp=828ffa9c74b9aa6e`.
+
+A realistic trigger needs no fault: one person sends into a direct room, and the other
+person's client marks the room read at the same moment, for example because the room is open.
+
+It is held back: the count is wrong by one, and only until the member reads the room again.
+
+## The duplicate searches
+
+`gh search issues` in RocketChat/Rocket.Chat on 2026-12-15: "unread stuck", "unread badge
+read", "unread count wrong", "unread after read", "unread persists", "phantom unread", "unread
+reappears", "unread race condition". The closest are #20657 and #19121 (open, counters that
+never reset), #21154 and #25656 (closed, thread counters after a deleted reply) and #15471
+(closed, the client did not mark the room read). None reports a read between a message's insert
+and its counter update.
+
+## The explorations
+
+EXPLORATIONS
+
+## How far `hydo onboard --auto` got
+
+From a folder with the merged Compose files of RocketChat/rocketchat-compose:
+
+- The import wrote `hydo/hydo.yaml` with 5 services in about 1 minute.
+- Step 1 of 5 stopped: "no service has an API that hydo-drive can write to by itself". There
+  was no resource for `rocketchat`, for `mongodb` (no known protocol), or for `nats`
+  (Rocket.Chat uses plain NATS, without JetStream). The whole run took about 2 minutes.
+- With Rocket.Chat's source in the folder, `hydo rules scan --kind writes` finds 4 write routes
+  in 8,828 files (MCP and OAuth). It does not read the REST API's routes, which Rocket.Chat
+  declares with `API.v1.addRoute` and `API.v1.post('chat.sendMessage', ...)`.
+- A resource written by hand does not help either: every write needs the headers `X-User-Id`
+  and `X-Auth-Token` from the answer of `POST /api/v1/login`, and a plan's headers are fixed
+  text.
+
+It reached no finding.
+
+## What hydo lacked
+
+- **A write-route scan for `API.v1.addRoute`.** Rocket.Chat declares its REST routes through its
+  own API object, so the scan finds none of them, and `--auto` has no resource for the server.
+- **A sign-in step in `hydo-drive`.** Rocket.Chat's API takes a user id and a token that a login
+  answer gives. `hydo-drive`'s headers are fixed text, so it cannot sign in.
+- **A test of a workspace that needs its vendor's cloud.** Nothing in `hydo build --check` or the
+  run's diagnosis named the air-gapped restriction: every send answered 400
+  `restricted-workspace`, and only Rocket.Chat's source explained why.
+
+## Summary (moved from AGENTS.md)
+
+**Rocket.Chat 9.0.1 with MongoDB 8.2 and NATS 2.11 (M433, tentative number).** Rocket.Chat runs
+as its Compose files deploy it, in one hvx guest of 4,096 MiB with `guest.cpu: v3`, in
+`hydo/onboard/examples/rocketchat` (RESULTS.md). One file of the image is replaced, because an
+unlicensed workspace without network access refuses every message. A Go client sends, retries,
+replies, edits and deletes messages, and marks direct rooms read; the checks read every message
+back and compare the rooms' counters and the members' unread counts. One candidate, held back:
+a read of a direct room between a message's insert and its counter update leaves an unread
+count of 1 for a read message, without any fault.
+
+Open item 235 has what is left.
