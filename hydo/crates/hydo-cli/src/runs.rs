@@ -1763,8 +1763,13 @@ fn regression_precheck(r: &Value, meta: &Value) -> Option<String> {
 /// Milestone 355: why a regression whose `# params: k=v` line names build parameters does not run
 /// on an image built with `built` (its `/etc/hydo/params`): the values it needs, the image's, and
 /// the build that makes its image. None when the image has every value (or the regression names
-/// none).
-pub fn regression_params_differ(r: &Value, built: &[(String, String)]) -> Option<String> {
+/// none). `image`: the image replayed (Milestone 431): the build writes the regression's image
+/// into [`params_image`]'s folder beside it, where the next replay finds it.
+pub fn regression_params_differ(
+    r: &Value,
+    built: &[(String, String)],
+    image: Option<&Path>,
+) -> Option<String> {
     let Value::Object(want) = r.get("params")? else {
         return None;
     };
@@ -1784,12 +1789,87 @@ pub fn regression_params_differ(r: &Value, built: &[(String, String)]) -> Option
         .iter()
         .map(|(k, v)| format!("--set {k}={}", py_str(v)))
         .collect();
-    Some(format!(
-        "it needs the build parameters {}; build its image with `hydo build {}` and run `hydo \
-         repro --regressions` on that image",
-        other.join(", "),
-        sets.join(" ")
-    ))
+    match image.and_then(|i| params_image(i, want)) {
+        // Milestone 431: the command that makes the image this replay takes next time
+        Some(at) => Some(format!(
+            "it needs the build parameters {}; build its image with `hydo build {} --out {}`, \
+             and `hydo repro --regressions` replays it there",
+            other.join(", "),
+            sets.join(" "),
+            at.parent().unwrap_or(Path::new(".")).display()
+        )),
+        None => Some(format!(
+            "it needs the build parameters {}; build its image with `hydo build {}` and run \
+             `hydo repro --regressions` on that image",
+            other.join(", "),
+            sets.join(" ")
+        )),
+    }
+}
+
+/// Milestone 431: where the image of a regression with the build parameters `want` is, beside
+/// `image`: `<folder>/params-<name>-<value>.../<image's file name>`, where `<folder>` is the
+/// image's folder (or its parent, when the image is such an image itself). The folder of the
+/// default build (`<folder>/<file name>`) when `want` names only the values it was built with is
+/// found by [`matching_image`].
+pub fn params_image(image: &Path, want: &serde_json::Map<String, Value>) -> Option<PathBuf> {
+    let file = image.file_name()?;
+    let base = params_base(image)?;
+    let mut words: Vec<String> = want
+        .iter()
+        .map(|(k, v)| format!("{k}-{}", py_str(v)))
+        .collect();
+    words.sort();
+    Some(
+        base.join(format!("params-{}", slug(&words.join("-"))))
+            .join(file),
+    )
+}
+
+/// The folder that holds an image and the folders `params-*` of its other builds.
+fn params_base(image: &Path) -> Option<PathBuf> {
+    let dir = image.parent()?;
+    let own = dir
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("params-"));
+    Some(if own {
+        dir.parent()?.to_path_buf()
+    } else {
+        dir.to_path_buf()
+    })
+}
+
+/// Milestone 431: another build of `image` (the same file name, in its folder or a folder
+/// `params-*` beside it, [`params_image`]) whose build parameters give the regression `r` every
+/// value it names.
+pub fn matching_image(image: &Path, r: &Value) -> Option<PathBuf> {
+    let file = image.file_name()?;
+    let base = params_base(image)?;
+    let mut cands = vec![base.join(file)];
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&base)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("params-"))
+        })
+        .collect();
+    dirs.sort();
+    cands.extend(dirs.into_iter().map(|d| d.join(file)));
+    cands.into_iter().find(|c| {
+        c.is_file()
+            && abspath(c) != abspath(image)
+            && regression_params_differ(r, &image_params(c), None).is_none()
+    })
+}
+
+/// The build parameters an image was built with (its `/etc/hydo/params`).
+fn image_params(image: &Path) -> Vec<(String, String)> {
+    hydo_engine::image::embedded_file(image, "etc/hydo/params")
+        .map(|t| hydo_manifest::parse_params_file(&t))
+        .unwrap_or_default()
 }
 
 /// Milestone 360: a regression that [`replay_regressions`] left out, because its `# params:`
@@ -1809,25 +1889,37 @@ pub fn replay_regressions(ctx: &Ctx, image: &Path, base: &Path) -> Vec<hydo_resu
     let (meta, regs) = (got.meta, got.regressions);
     let eargs = engine_args(image, None, None, 1);
     // Milestone 355: the image's build parameters, for a regression's `# params:` line
-    let built: Vec<(String, String)> = hydo_engine::image::embedded_file(image, "etc/hydo/params")
-        .map(|t| hydo_manifest::parse_params_file(&t))
-        .unwrap_or_default();
+    let built = image_params(image);
     let mut out = Vec::new();
     for (k, r) in regs.iter().enumerate() {
         let name = py_str(&r["name"]);
         let sched = py_str(&r["schedule"]);
         let ex = py_str(&r["expect"]);
-        if let Some(why) = regression_params_differ(r, &built) {
-            println!("SKIP  {name}  expect {ex}  not run: {why}\n      {sched}");
-            out.push(hydo_results::CiRegression {
-                name,
-                schedule: sched,
-                expect: ex,
-                as_expected: true,
-                error: Some(format!("not run: {why}")),
-                ..Default::default()
-            });
-            continue;
+        // Milestone 431: a regression of other build parameters runs on their build beside
+        // this image (`hydo build --set ... --out <folder>/params-...`) when there is one
+        let mut on = image.to_path_buf();
+        if let Some(why) = regression_params_differ(r, &built, Some(image)) {
+            match matching_image(image, r) {
+                Some(other) => {
+                    println!(
+                        "hydo: {name} needs other build parameters; it runs on {}",
+                        other.display()
+                    );
+                    on = other;
+                }
+                None => {
+                    println!("SKIP  {name}  expect {ex}  not run: {why}\n      {sched}");
+                    out.push(hydo_results::CiRegression {
+                        name,
+                        schedule: sched,
+                        expect: ex,
+                        as_expected: true,
+                        error: Some(format!("not run: {why}")),
+                        ..Default::default()
+                    });
+                    continue;
+                }
+            }
         }
         if let Some(e) = regression_precheck(r, &meta) {
             out.push(hydo_results::CiRegression {
@@ -1840,8 +1932,15 @@ pub fn replay_regressions(ctx: &Ctx, image: &Path, base: &Path) -> Vec<hydo_resu
             continue;
         }
         let dir = base.join(format!("{k:03}-{name}"));
+        let other_args;
+        let eargs = if on == image {
+            &eargs
+        } else {
+            other_args = engine_args(&on, None, None, 1);
+            &other_args
+        };
         let (fp, v, error) =
-            match run_engine_try(ctx, image, &sched, &dir, &eargs, true, &Policy::Schedule) {
+            match run_engine_try(ctx, &on, &sched, &dir, eargs, true, &Policy::Schedule) {
                 Ok((Some(res), _)) => {
                     let res = host_checks(&dir, result_map(&res), true);
                     (py_str(&res["fp"]), py_str(&res["verdict"]), None)
@@ -2319,20 +2418,47 @@ mod tests {
         let r = serde_json::json!({"name": "wait", "params": {"mode": "master"}});
         let master = [("mode".to_string(), "master".to_string())];
         let wait = [("mode".to_string(), "wait".to_string())];
-        assert_eq!(regression_params_differ(&r, &master), None);
+        assert_eq!(regression_params_differ(&r, &master, None), None);
         assert_eq!(
-            regression_params_differ(&r, &wait).as_deref(),
+            regression_params_differ(&r, &wait, None).as_deref(),
             Some(
                 "it needs the build parameters mode=master (this image: mode=wait); build its \
                  image with `hydo build --set mode=master` and run `hydo repro --regressions` on \
                  that image"
             )
         );
-        assert!(regression_params_differ(&r, &[])
+        assert!(regression_params_differ(&r, &[], None)
             .unwrap()
             .contains("this image has no parameter mode"));
         let plain = serde_json::json!({"name": "x"});
-        assert_eq!(regression_params_differ(&plain, &wait), None);
+        assert_eq!(regression_params_differ(&plain, &wait, None), None);
+        // Milestone 431: with the image, the build writes beside it, where the replay looks
+        let img = std::path::Path::new("/p/.hydo/explore-ob-plane-disk.img");
+        assert_eq!(
+            regression_params_differ(&r, &wait, Some(img)).as_deref(),
+            Some(
+                "it needs the build parameters mode=master (this image: mode=wait); build its \
+                 image with `hydo build --set mode=master --out /p/.hydo/params-mode-master`, and \
+                 `hydo repro --regressions` replays it there"
+            )
+        );
+        let two = serde_json::json!({"twin": "after", "gunicorn": "1"});
+        let want = two.as_object().unwrap();
+        let at = super::params_image(img, want).unwrap();
+        assert_eq!(
+            at,
+            std::path::Path::new("/p/.hydo/params-gunicorn-1-twin-after/explore-ob-plane-disk.img")
+        );
+        // from such an image, its siblings are beside the default build
+        assert_eq!(super::params_image(&at, want).unwrap(), at);
+        let empty = std::env::temp_dir().join(format!("hydo-m431-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&empty);
+        assert_eq!(
+            super::matching_image(&empty.join("x-disk.img"), &r),
+            None,
+            "no other build"
+        );
+        let _ = std::fs::remove_dir_all(&empty);
     }
 
     /// Milestone 360: `hydo save` names the values of `--set` on a `# params:` line, and gives a
@@ -2355,10 +2481,13 @@ mod tests {
         // a regression saved from the default build is left out on the `--set memq=10000` build
         let saved = serde_json::json!({"params": {"memq": "0", "sync": "yes"}});
         let other = kv(&[("memq", "10000"), ("sync", "yes")]);
-        assert!(super::regression_params_differ(&saved, &other)
+        assert!(super::regression_params_differ(&saved, &other, None)
             .unwrap()
             .contains("memq=0 (this image: memq=10000)"));
-        assert_eq!(super::regression_params_differ(&saved, &defaults), None);
+        assert_eq!(
+            super::regression_params_differ(&saved, &defaults, None),
+            None
+        );
         // a manifest without params: gives no line
         assert!(super::params_line_values(&[], &[]).is_empty());
         // a value with white space cannot be a word of the line
