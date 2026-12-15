@@ -44,6 +44,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -1112,7 +1113,12 @@ func cmdInit() int {
 		appendSynced(filepath.Join(keyDir, "seed"), os.Getenv("HYDO_SEED"))
 	}
 	if len(readLines(filepath.Join(keyDir, "users"))) < nUsers {
-		out, err := exec.Command("hydo-oci", "zulip", "/bin/sh", "/etc/hydo-seed.sh").CombinedOutput()
+		// a seed that hangs ends with its output, not with the command's timeout
+		ctx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
+		c := exec.CommandContext(ctx, "hydo-oci", "zulip", "/bin/sh", "/etc/hydo-seed.sh")
+		c.WaitDelay = 10 * time.Second
+		out, err := c.CombinedOutput()
+		cancel()
 		if err != nil {
 			fmt.Printf("init: the seed script: %v: %s\n", err, out)
 			return 1

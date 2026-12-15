@@ -211,6 +211,9 @@ services:
       SETTING_ZULIP_ADMINISTRATOR: "admin@zulip.test"
       LOADBALANCER_IPS: "10.89.0.0/16"
       CONFIG_http_proxy__allow_ranges: "10.89.0.16/32"
+      # puppet stops when /etc/resolv.conf names no nameserver (the guest has no DNS); nginx's
+      # resolver takes this one, and every name the workload uses is in /etc/hosts
+      CONFIG_application_server__nameserver: "127.0.0.1"
     port: 80
     addr: 10.89.0.15
     depends_on: [database, memcached, rabbitmq, redis]
@@ -227,6 +230,11 @@ services:
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /home/zulip, copy_up: true}
       - {tmpfs: true, dst: /root, copy_up: true}
+      # each puppet run points the link current at the modules' cache again, and Zulip keeps
+      # its lock files and nginx its cache of uploaded files under /srv
+      - {tmpfs: true, dst: /srv/zulip-puppet-cache, copy_up: true}
+      - {tmpfs: true, dst: /srv/zulip-locks, copy_up: true}
+      - {tmpfs: true, dst: /srv/zulip-uploaded-files-cache, copy_up: true}
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
       - {src: /etc/zulip-secrets/zulip__postgres_password, dst: /run/secrets/zulip__postgres_password}

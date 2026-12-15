@@ -1,0 +1,8 @@
+# A new candidate in Rocket.Chat 9.0.1 (RESULTS.md, finding 1), without faults. Twelve rounds, each
+# with one dmrace command: a member sends into a direct room while the other member marks the room
+# read. The send inserts the message, and only after it the hook raises the other member's unread
+# count (apps/meteor/server/hooks/messages/notifyUsersOnMessage.ts:117-119), with no test of the
+# member's last read. unread: "u5 in d3: unread is 1, with 0 messages of the other member after
+# the last read".
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run W=:p1,r1000,cparallel_driver_dmrace,0.0.0.101,1.1.0.102,2.2.0.103,3.3.0.104,4.4.0.105,5.5.0.106,6.6.0.107,7.7.0.108,8.8.0.109,9.9.0.110,10.10.0.111,11.11.0.112
