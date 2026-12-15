@@ -214,11 +214,25 @@ On hvx, `--strategy process --no-shrink --workers 2`:
 |---|---|---|---|
 | 1 (before `burst`, the home check without exemptions) | 1-4 of 20, stopped | 4 | seed 2 finding 1 (`f.f18.u1.4.1`); seeds 1, 3 and 4 `home` after a power cut, a kill of Redis and a kill of Sidekiq (documented, above) |
 | 2 (with `burst`) | 1-4 of 20, stopped | 4 | every schedule finding 2, 1 to 10 statuses; seed 1 also `statuses_count 10, 9 live statuses` after a power cut (a lost `RemovalWorker` job) |
-| ROUND3 |
+| 3 (the final folder) | 1-20 | 20, each reproduced with its fingerprint | 13 finding 2 first (1 to 7 statuses); finding 1 also in seeds 2, 13 and 19, without a documented loss; 7 `counters` first: six of them after a power cut or a kill of Redis or Sidekiq (a lost `RemovalWorker` job, documented), and seed 18, below |
 
 Rounds 1 and 2 were stopped early: every failing schedule waited the whole 240 s or 360 s of an
-`eventually_` check and was then run again, about 3 minutes each. Round 3 runs on the final
-folder, with `final_favourite_counts` (no wait) and the exemptions of `eventually_home`.
+`eventually_` check and was then run again, about 3 minutes each. Round 3 ran on the final
+folder, with `final_favourite_counts` (no wait) and the exemptions of `eventually_home`, and took
+54 minutes for 20 schedules. Its other lost writes were unfavourites whose job a kill of Sidekiq
+or a power cut lost (seeds 4, 8, 15 and 20): the API answers `favourited: false` before anything
+durable happened.
+
+Seed 18, `disk=none dseed=0 | run K=streaming@32+8:term P=redis@21+5 T=8:-2592000
+W=06dd08ca,p2,q3,r1000`, is held back. A delete sent while Redis was paused timed out (unknown
+outcome); the status is gone from the API, but `statuses_count` and its parent's
+`replies_count` still count it. `#destroy` marks the status deleted first
+(`app/controllers/api/v1/statuses_controller.rb:84`) and enqueues `RemovalWorker` after it
+(`:88`), outside a transaction, so a Redis that does not answer leaves a status that is hidden
+and not removed: its counts, and the `Delete` that `RemovalWorker` sends to other servers, wait.
+Mastodon expects this: `Scheduler::UserCleanupScheduler` sends `RemovalWorker` for every status
+deleted more than 30 days ago (`app/workers/scheduler/user_cleanup_scheduler.rb:29-35`). Not
+replayed.
 
 ## How far `hydo onboard --auto` got
 
