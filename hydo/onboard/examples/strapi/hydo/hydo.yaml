@@ -59,17 +59,18 @@ services:
       POSTGRES_DB: "strapi"
       POSTGRES_USER: "strapi"
       POSTGRES_PASSWORD: "strapi"
+    cmd: [postgres, -c, max_wal_size=128MB]   # the WAL fits the storage (the default is 1 GiB)
     port: 5432
     addr: 10.89.0.11
     ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -h localhost -U strapi -d strapi'"
     ready_timeout: 120
     restart: always
-    storage: {dir: vol/db, size_mib: 256}   # /var/lib/postgresql/data: the volume
+    storage: {dir: vol/db, size_mib: 256}   # /var/lib/postgresql: the volume
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
-      - {src: /data/vol/db, dst: /var/lib/postgresql/data, copy_up: true}
+      - {src: /data/vol/db, dst: /var/lib/postgresql, copy_up: true}   # the image's PGDATA is its data/
   # the app of ../build.sh on node:22-bookworm-slim, as the deployment guide's Dockerfile builds it
   - name: strapi
     image: {x86_64: images/strapi-5.66.0-amd64.docker.tar}
@@ -105,7 +106,6 @@ services:
     restart: always
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
-      - {tmpfs: true, dst: /tmp}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
       - {src: /data/vol/uploads, dst: /opt/app/public/uploads}
 
