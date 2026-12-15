@@ -61,6 +61,7 @@ root:
       fi
       exec bundle exec puma -C config/puma.rb
     /etc/hydo-seed.rb: |   # five confirmed users u1..u5 with fixed tokens, each following the other four
+      User.define_singleton_method(:skip_mx_check?) { true }   # the guest has no DNS for mastodon.test
       app = Doorkeeper::Application.find_or_create_by!(name: 'hydo') do |a|
         a.redirect_uri = 'urn:ietf:wg:oauth:2.0:oob'
         a.scopes = 'read write follow'
