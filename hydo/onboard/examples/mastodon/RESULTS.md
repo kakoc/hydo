@@ -111,13 +111,17 @@ outcome unknown.
 
 ## Without faults, and the regressions
 
-`disk=none | run` passed with `fp=CLEANFP` on the final folder: every acknowledged write as
-acknowledged, every counter equal to its rows, every home timeline whole. CLEAN_NOTE
+Before the command `burst` existed, `disk=none | run` passed with `fp=3efa636fd97ba281`, twice:
+93 acknowledged writes, each as acknowledged, every counter equal to its rows, every home
+timeline whole. On the final folder the run without faults fails finding 2
+(`fp=c22ca087f64af0cd`: 6 statuses with a `favourites_count` below their favourites), because its
+composition has bursts; a composition of single favourites passes every check
+(`fp=961989a3cd1cd812`, below).
 
 | regression | finding | verdict | fingerprint |
 |---|---|---|---|
-| `favourite-undone-by-a-late-unfavourite-job.schedule` | 1 | VIOLATION `writes.acked-outcome` | MF1FP |
-| `favourite-counts-lost-by-concurrent-favourites.schedule` | 2 | VIOLATION `[favourite_counts]` | MC1FP |
+| `favourite-undone-by-a-late-unfavourite-job.schedule` | 1 | VIOLATION `writes.acked-outcome` | `492a8056660b5d61`, twice |
+| `favourite-counts-lost-by-concurrent-favourites.schedule` | 2 | VIOLATION `[favourite_counts]` | `48f43a233935775b`, twice |
 
 ## What was found
 
@@ -152,14 +156,14 @@ status's `favourites_count` with `favourited_by`.
 
 | schedule | verdict | fingerprint |
 |---|---|---|
-| `disk=none \| run W=5764a73c,p3,q2,r1000,o<every command but burst>`: 6 bursts, no fault | VIOLATION `[favourite_counts]`: `favourites_count 3, 5 accounts favourite it` and `favourites_count 2, 4 accounts favourite it` | `ecfc937199858908`, twice (before the seed's sign-in); MC_ROWS |
-| `disk=none \| run W=5764a73c,p1,q1,r1000,o<every command but fav>` (contrast: one favourite at a time) | every count equal to its favourites | MC3 |
+| `disk=none \| run W=5764a73c,p3,q2,r1000,o<every command but burst>`: 6 bursts, no fault | VIOLATION `[favourite_counts]`: `favourites_count 4, 5 accounts favourite it` and `favourites_count 2, 3 accounts favourite it` | `48f43a233935775b`, twice (`ecfc937199858908`, twice, before the seed's sign-in) |
+| `disk=none \| run W=5764a73c,p1,q1,r1000,o<every command but fav>` (contrast: 7 favourites, one at a time) | every count equal to its favourites; every check held | `961989a3cd1cd812` |
 
 Every schedule of the exploration that had bursts lost counts too. `Favourite` increments the
 count after its insert (`app/models/favourite.rb:31, 37-39`), and `Status#increment_count!`
 reads the count in Ruby and writes the sum through `status_stat.update`
 (`app/models/status.rb:324-332, 419-423`). Two favourites in two Puma threads read the same count.
-The same runs show a second effect: 4 of the 30 favourites of the bursts failed with `422
+The same runs show a second effect: 4 to 7 of the 30 favourites of the bursts failed with `422
 {"error":"Duplicate record"}`, because `Status#status_stat` builds the missing row
 (`app/models/status.rb:396-398`) in two requests at once, and the unique index refuses one. The
 account's counters do not have the race: they increment in SQL
