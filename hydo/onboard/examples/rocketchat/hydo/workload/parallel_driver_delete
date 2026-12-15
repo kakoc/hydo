@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a delete of a live message of the channel by its author: POST /api/v1/chat.delete
+exec /bin/rcc op delete

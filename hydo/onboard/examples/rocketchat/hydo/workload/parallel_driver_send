@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=150
+# a new message into the channel or a direct room: POST /api/v1/chat.sendMessage with the client's _id, sent again with the same _id while the answer is not certain
+exec /bin/rcc op send

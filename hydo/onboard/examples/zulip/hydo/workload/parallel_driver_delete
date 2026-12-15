@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a delete of a live message by its author: DELETE /api/v1/messages/<id>
+exec /bin/zc op delete

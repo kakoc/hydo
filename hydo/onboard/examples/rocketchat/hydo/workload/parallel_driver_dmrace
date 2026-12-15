@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=150
+# a send into a direct room while its other member marks the room read
+exec /bin/rcc op dmrace

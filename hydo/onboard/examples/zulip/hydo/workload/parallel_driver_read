@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a user marks a topic read: POST /api/v1/mark_topic_as_read
+exec /bin/zc op read

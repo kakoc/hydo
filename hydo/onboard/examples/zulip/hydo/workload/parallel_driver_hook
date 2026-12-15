@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a message that mentions @**hookbot**: Zulip calls the bot's outgoing webhook through RabbitMQ
+exec /bin/zc op hook

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=960
+# the admin's sign-in, five users, the channel hydo and three direct rooms, each user's sign-in
+exec /bin/rcc init

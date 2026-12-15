@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# an edit of a live message by its author: PATCH /api/v1/messages/<id> with new content
+exec /bin/zc op edit

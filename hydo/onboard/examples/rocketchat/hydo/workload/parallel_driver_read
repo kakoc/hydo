@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# a member marks a direct room read: POST /api/v1/subscriptions.read
+exec /bin/rcc op read
