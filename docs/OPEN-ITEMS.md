@@ -2900,9 +2900,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       of `--strategy process`) and should leave such runs out through `$HYDO_FAULTS`.
     - `Rocket.Chat`'s exploration seed 52 (a power cut and NATS faults) ended with a thread parent
       whose `tcount` is 1 and which has no reply, `fp=3f779f9c2f478184`. Not explained.
+    - Zulip's test client: in exploration seeds 1 and 9 an acknowledged send of a `burst` had no
+      final state in the read-back, because the client's outcome file did not say `ack`. The
+      messages were stored. Not explained (seed 9 gives `fp=5d6273b1fe708e3a`).
     - Zulip's exploration covered 24 schedules of `--strategy process` in 95 minutes. They did not
       reach the publish to RabbitMQ after a commit without publisher confirms
       (`zerver/lib/queue.py:126-145`). The 7 schedules that stopped RabbitMQ gracefully, paused
       it or cut its link held `eventually_hooks`. None killed it with SIGKILL during a mention.
-    - The saved regression of the MongoDB restart, written with the seed form and a `# commands:`
-      line from the folder without `dmrace`, passes on the example's image. RCMNOTE
+    - The saved regression of the MongoDB restart depends on the kill's moment. With the folder
+      without `dmrace` the kill in round 13 fails. On the example's own image it passes, and the
+      kill in round 12 fails, so the regression uses round 12.

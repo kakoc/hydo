@@ -16,7 +16,9 @@ reported.
   2. **Held back: a bot's outgoing webhook is dropped when its worker waits 30 s for the
      database.** The worker's timeout writes the event to an error file, and nothing sends it
      later.
-- **What held?** LOSTHELD
+- **What held?** Every acknowledged send, edit, topic move and delete, every recipient's
+  delivery, and the search index, under kills, graceful stops, pauses, network faults, power
+  cuts and clock steps (section "The explorations").
 - **How far did `hydo onboard --auto` get?** Step 3 of 5, in 1 minute: the image would be
   5,953 MiB, more than the 4,096 MiB that hvx maps (section "How far `hydo onboard --auto`
   got").
@@ -105,7 +107,12 @@ The parallel drivers:
 
 `disk=none | run` passes twice with `fp=83758072ad0b40f5` (81 commands; every check judged).
 
-REGRESSIONS
+The saved regressions, each `# expect: violation`, fail as expected on the final folder:
+
+- `rate-limited-after-a-clock-step-back.schedule`: finding 1, exploration seed 15
+  (`fp=0886461ff0c72621`).
+- `webhook-dropped-on-worker-timeout.schedule`: finding 2, exploration seed 2
+  (`fp=6dc6d72367849bc5`).
 
 ## What was found
 
@@ -146,7 +153,6 @@ mention. The worker's alarm fires after 30 s (`zerver/worker/base.py:91` and `:1
 `fp=da7186fec04929cc`). It is held back because the drop is deliberate: the error is logged, and
 the trigger is a database stall that the operator sees.
 
-LOSTFINDING
 
 ## The duplicate searches
 
@@ -159,7 +165,27 @@ LOSTFINDING
 
 ## The explorations
 
-EXPLORATIONS
+On hvx, `--strategy process --no-shrink --workers 2`, seeds 1-24, 95 minutes, 7 failures, each
+reproduced by the explorer:
+
+| seeds | judged |
+|---|---|
+| 3, 15, 18 | finding 1 (steps back of one day, one hour and 30 days) |
+| 2 | finding 2 (PostgreSQL paused for about 30 s) |
+| 16 | the webhook receiver `hookd` killed and paused: its own outage |
+| 1, 9 | the test client's mistake (below) |
+
+Seeds 1 and 9 failed `writes.acked-outcome`: an acknowledged send of a `burst` "has no final
+state". The client's read-back takes each send's outcome from its own outcome file, and for
+these sends that file did not say `ack` while the run's history did. The messages were in
+PostgreSQL. The read-back now also gives the final state of a send without an answer, but seed
+9 still fails the same way for another send of a `burst` (`fp=5d6273b1fe708e3a`), so the
+mismatch is not explained (open item 235).
+
+The 17 other schedules held every check. None of the 7 schedules that stopped RabbitMQ
+gracefully, paused it or cut its link lost a webhook call. No schedule killed RabbitMQ with
+SIGKILL during a mention, so the publish after a commit without publisher confirms
+(`zerver/lib/queue.py:126-145`) was not tested by a crash.
 
 ## How far `hydo onboard --auto` got
 

@@ -32232,9 +32232,11 @@ RabbitMQ 4.2, Redis and memcached as docker-zulip's `compose.yaml` runs them, in
   30 s for a paused PostgreSQL. The alarm (`zerver/worker/base.py:91, 196-206`) writes the event
   to `queue_error/outgoing_webhooks.errors` (lines 253-285), and nothing sends it later (seed 2,
   `fp=da7186fec04929cc`).
-- Two failures were the client's own: its read-back gave no final state for a send whose answer
-  never came, and the check reported it as acknowledged and missing (seeds 1 and 9). The
-  read-back gives the final state now. ZLS9B
+- Two failures were the client's own: its read-back gave no final state for an acknowledged send
+  of a `burst`, because its outcome file did not say `ack` (seeds 1 and 9). The
+  read-back gives the final state now, but seed 9 still fails for another send
+  (`fp=5d6273b1fe708e3a`); the mismatch between the client's outcome file and the run's history
+  is not explained (open item 235).
 - Exploration: 24 schedules of `--strategy process` in 95 minutes, 7 failures: finding 1 in 3,
   finding 2 in 1, the webhook receiver's own outage in 1, and the read-back's mistake in 2.
 

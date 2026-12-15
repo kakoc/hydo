@@ -110,8 +110,16 @@ users, the channel `hydo` and three direct rooms. The parallel drivers:
 without `dmrace` passes twice with `fp=5b544ddb499adf6d` (81 commands, 4 checks held). The
 explorations used that folder.
 
-`hydo/regressions/unread-after-a-concurrent-read.schedule` replays finding 2 with twelve
-`dmrace` commands, one at a time (`# expect: violation`).
+The saved regressions, each `# expect: violation`:
+
+- `send-failed-after-insert-mongodb-restart.schedule`: finding 1, a kill of MongoDB in round 12,
+  with the composition of the folder without `dmrace` (a `# commands:` line). On the example's
+  image it gives `msgs is 167, with 169 visible messages` (`fp=111ea0727e5243fc`); there the kill
+  in round 13 passes.
+- `send-failed-after-insert-retry-refused.schedule`: finding 1, the loss of answers, with the
+  refused resends (`fp=2cf0b592193ffe54` on the example's image).
+- `unread-after-a-concurrent-read.schedule`: finding 2, twelve `dmrace` commands, one at a time
+  (`fp=883dc987e2c527d1`).
 
 ## What was found
 
