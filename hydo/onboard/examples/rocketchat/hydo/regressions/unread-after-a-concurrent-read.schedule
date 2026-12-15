@@ -1,4 +1,4 @@
-# A new candidate in Rocket.Chat 9.0.1 (RESULTS.md, finding 1), without faults. Twelve rounds, each
+# A candidate held back in Rocket.Chat 9.0.1 (RESULTS.md, finding 2), without faults. Twelve rounds, each
 # with one dmrace command: a member sends into a direct room while the other member marks the room
 # read. The send inserts the message, and only after it the hook raises the other member's unread
 # count (apps/meteor/server/hooks/messages/notifyUsersOnMessage.ts:117-119), with no test of the

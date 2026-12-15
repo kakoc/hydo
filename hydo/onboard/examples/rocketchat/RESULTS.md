@@ -8,15 +8,20 @@ the bare-metal machine, and looks for bugs that nobody reported.
 
 ## The short answers
 
-- **What was found?** One candidate, held back and not posted.
-  1. **New: a message that arrives while its reader marks the room read stays counted as
-     unread.** The send inserts the message, and only afterwards raises the unread counts of the
-     other members, with no test of their last read. A read between the two steps is undone, and
-     the room shows 1 unread message that the member has read. No fault is needed
+- **What was found?** Two candidates, not posted.
+  1. **New: a send that fails after its insert is answered as refused, stays in the room, and
+     is never counted.** When MongoDB fails between the message's insert and the updates of the
+     room and the subscriptions, the API answers 400, but every member sees the message. The
+     room's message count, the thread's reply count and the unread counts never include it, and
+     a resend with the same `_id` is refused with a `TypeError`. A MongoDB restart during sends
+     is enough (`regressions/send-failed-after-insert-*.schedule`).
+  2. **Held back: a message that arrives while its reader marks the room read stays counted as
+     unread.** The send raises the other members' unread counts after the insert, with no test
+     of their last read. A read between the two steps is undone. No fault is needed
      (`regressions/unread-after-a-concurrent-read.schedule`).
-- **What held?** Every acknowledged send, edit and delete, every retried send with the same
-  message id (stored once), and every room's message count, last message and thread counts,
-  under kills, graceful stops, network faults and power loss (section "The explorations").
+- **What held?** Every acknowledged send, edit and delete, and no send stored twice, under
+  kills, graceful stops, pauses, network faults, power cuts and clock steps (section "The
+  explorations").
 - **How far did `hydo onboard --auto` get?** Step 1 of 5, in about 2 minutes: it found no
   service that it can write to (section "How far `hydo onboard --auto` got").
 - **What did hydo lack?** A write-route scan for Rocket.Chat's `API.v1.addRoute` routes, and a
@@ -30,8 +35,8 @@ image `docker.io/rocketchat/rocket.chat:9.0.1` (amd64
 `sha256:7e379c43fa147714a3bcbe46dc5cb7da63fc38f6e80ceba75d40368b3ec3f60d`). MongoDB is
 `mongodb/mongodb-community-server:8.2-ubi8` (amd64
 `sha256:60ae83506b1e26a4e450abc06558d6762bf76a654da9ae1f2bff6bde4614dfc1`), and NATS is
-`nats:2.11-alpine`. `hydo/fetch-images.sh` fetches each image by its digest. The finding's code
-is the same on the default branch `develop` (`ba1d9c40`, 2026-12-15). The runs used hydo built
+`nats:2.11-alpine`. `hydo/fetch-images.sh` fetches each image by its digest. The code of each
+finding is the same on the default branch `develop` (`ba1d9c40`, 2026-12-15). The runs used hydo built
 from the campaign's tree on hvx.
 
 Two changes were needed before Rocket.Chat took a message in the guest:
@@ -100,17 +105,45 @@ users, the channel `hydo` and three direct rooms. The parallel drivers:
 
 ## Without faults, and the regressions
 
-`disk=none | run` fails the `unread` check on finding 1: `u1 in d3` and `u2 in d1` have
+`disk=none | run` fails the `unread` check on finding 2: `u1 in d3` and `u2 in d1` have
 `unread: 1` with no message after their last read, `fp=395fbc6b7099931c` twice. The same folder
 without `dmrace` passes twice with `fp=5b544ddb499adf6d` (81 commands, 4 checks held). The
 explorations used that folder.
 
-`hydo/regressions/unread-after-a-concurrent-read.schedule` replays finding 1 with twelve
+`hydo/regressions/unread-after-a-concurrent-read.schedule` replays finding 2 with twelve
 `dmrace` commands, one at a time (`# expect: violation`).
 
 ## What was found
 
-### 1. New: a message that arrives while its reader marks the room read stays counted as unread
+### 1. New: a send that fails after its insert is answered as refused, stays in the room, and is never counted
+
+`sendMessage` inserts the message (`apps/meteor/server/lib/messages/sendMessage.ts:283`) and then
+runs `afterSaveMessage` (line 293), whose hooks raise the room's `msgs`, set its `lastMessage`,
+raise the thread's `tcount` and the members' unread counts, and send the notifications. When
+MongoDB fails in between, the route answers every error with 400
+(`apps/meteor/server/api/ApiClass.ts:841-856`), for example `HTTP 400
+{"success":false,"error":"read ECONNRESET"}`. The message stays, and nothing runs the hooks
+again. A resend with the same `_id` finds the message, `sendMessage` returns `undefined`
+(lines 279-281), and the route fails on it (`apps/meteor/server/api/v1/chat.ts:972`): `HTTP 400
+{"success":false,"error":"Cannot read properties of undefined (reading 'starred')"}`.
+
+    disk=none dseed=0 | run K=mongodb@13+2 W=99e55aca,p3,q2,r500
+
+MongoDB is killed in round 13 and starts again 2 rounds later. The run fails twice with
+`fp=7937d2d27958c009`: `room c: msgs is 166, with 170 visible messages`. The four thread replies
+of one `burst` command were answered `read ECONNRESET` and are all in the room. Without the kill
+the composition passes, `fp=ca002e21460c3112`.
+
+    disk=none dseed=0 | run O=rocketchat-*@12-13:resp:loss,65% W=c59e8b3b,p1,q2,r500
+
+For 1 s, 65 % of the answers on Rocket.Chat's links are lost. The run fails twice with
+`fp=bb1227d16b56d046`: `room c: msgs is 70, with 71 visible messages`, and the check `retries`
+prints `m19 is stored, but the retry of its send with the same _id was refused: HTTP 400
+{"success":false,"error":"Cannot read properties of undefined (reading 'starred')"}`. Without
+the loss the composition passes, `fp=cec65fcd996dc012`. In exploration seed 63, two tries of one
+send overlapped, and the second was refused with `E11000 duplicate key error`.
+
+### 2. Held back: a message that arrives while its reader marks the room read stays counted as unread
 
 `sendMessage` gives the message its time `ts` (`apps/meteor/server/lib/messages/sendMessage.ts:195-196`),
 inserts it (line 283), and then runs `afterSaveMessage` (line 293). One of its hooks raises the
@@ -134,12 +167,17 @@ It is held back: the count is wrong by one, and only until the member reads the 
 
 ## The duplicate searches
 
-`gh search issues` in RocketChat/Rocket.Chat on 2026-12-15: "unread stuck", "unread badge
-read", "unread count wrong", "unread after read", "unread persists", "phantom unread", "unread
-reappears", "unread race condition". The closest are #20657 and #19121 (open, counters that
-never reset), #21154 and #25656 (closed, thread counters after a deleted reply) and #15471
-(closed, the client did not mark the room read). None reports a read between a message's insert
-and its counter update.
+`gh search issues` in RocketChat/Rocket.Chat on 2026-12-15:
+
+- Finding 1: "reading 'starred'", "starred undefined", "sendMessage retry", "message sent twice
+  error", "failed to send but", "E11000 rocketchat_message", "message error resend",
+  "ECONNRESET sendMessage", "msgs count wrong", "thread count wrong". #16291 (closed, 2020) has
+  the same `starred` error from `sendMessage` returning nothing, for a message with an `alias`
+  and no retry. #41450 (open) is a to-do for retries in the federation bridge.
+- Finding 2: "unread stuck", "unread badge read", "unread count wrong", "unread after read",
+  "unread persists", "phantom unread", "unread reappears", "unread race condition". #20657 and
+  #19121 (open) are counters that never reset, #21154 and #25656 (closed) thread counters after
+  a deleted reply, and #15471 (closed) a read that the client did not send.
 
 ## The explorations
 
@@ -179,8 +217,12 @@ as its Compose files deploy it, in one hvx guest of 4,096 MiB with `guest.cpu: v
 `hydo/onboard/examples/rocketchat` (RESULTS.md). One file of the image is replaced, because an
 unlicensed workspace without network access refuses every message. A Go client sends, retries,
 replies, edits and deletes messages, and marks direct rooms read; the checks read every message
-back and compare the rooms' counters and the members' unread counts. One candidate, held back:
-a read of a direct room between a message's insert and its counter update leaves an unread
-count of 1 for a read message, without any fault.
+back and compare the rooms' counters and the members' unread counts. Two candidates, not posted:
+
+- New: a send that fails after its insert is answered 400 but stays in the room, the room's and
+  thread's counters and the unread counts never include it, and a resend with the same `_id` is
+  refused (`K=mongodb@13+2`).
+- Held back: a read of a direct room between a message's insert and its counter update leaves
+  an unread count of 1 for a read message, without any fault.
 
 Open item 235 has what is left.
