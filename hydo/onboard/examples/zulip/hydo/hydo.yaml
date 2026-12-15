@@ -129,7 +129,7 @@ services:
     ready: "timeout 5 hydo-oci database /bin/sh -c 'pg_isready -h localhost -U zulip'"
     ready_timeout: 180
     restart: unless-stopped
-    storage: {dir: vol/db, size_mib: 384}   # the volume postgresql-14
+    storage: {dir: vol/db, size_mib: 320}   # the volume postgresql-14
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
@@ -170,7 +170,7 @@ services:
     ready: "timeout 20 hydo-oci rabbitmq rabbitmq-diagnostics -q check_port_connectivity"
     ready_timeout: 180
     restart: unless-stopped
-    storage: {dir: vol/mq, size_mib: 64}   # the volume rabbitmq
+    storage: {dir: vol/mq, size_mib: 128}   # the volume rabbitmq: RabbitMQ blocks every publisher while less than 50 MB is free
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /etc/rabbitmq, copy_up: true}   # the command writes its configuration there
