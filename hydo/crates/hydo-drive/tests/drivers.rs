@@ -110,14 +110,15 @@ fn app(lose: Arc<Mutex<bool>>) -> String {
         for s in l.incoming() {
             let Ok(mut s) = s else { continue };
             let (first, hs, body) = read_request(&mut s);
-            let authed = hs
-                .iter()
-                .any(|(k, v)| k == "authorization" && v == "Bearer tok-1");
+            let has = |name: &str, val: &str| hs.iter().any(|(k, v)| k == name && v == val);
+            // a bearer token, or Rocket.Chat's two headers (Milestone 434)
+            let authed = has("authorization", "Bearer tok-1")
+                || (has("x-user-id", "u-1") && has("x-auth-token", "tok-1"));
             if first.starts_with("POST /login ") {
                 answer(
                     &mut s,
                     "200 OK",
-                    br#"{"data":{"access_token":"tok-1"}}"#,
+                    br#"{"data":{"access_token":"tok-1","userId":"u-1","authToken":"tok-1"}}"#,
                     "",
                 );
             } else if !authed {
@@ -211,7 +212,7 @@ fn an_upload_behind_a_sign_in() {
     ))
     .unwrap();
     let r = &p.resources[0];
-    assert_eq!(r.token, Some(Token::Json("data.access_token".into())));
+    assert_eq!(r.tokens, vec![Token::Json("data.access_token".into())]);
     assert_eq!(r.reads.len(), 2);
     assert_eq!(write_item(r, "r2-1"), Outcome::Ack("f1".into()));
     // the session is kept for the next process
@@ -379,4 +380,40 @@ fn s3_put_with_its_checksum() {
     assert!(h[2]
         .1
         .contains("Credential=ak/19700101/us-east-1/s3/aws4_request"));
+}
+
+/// Milestone 434: a sign-in whose answer gives two tokens for two headers, as Rocket.Chat's
+/// `POST /api/v1/login` gives `X-User-Id` and `X-Auth-Token`.
+#[test]
+fn a_sign_in_into_named_headers() {
+    let dir = std::env::temp_dir().join(format!("hydo-drive-hdr-{}", std::process::id()));
+    std::env::set_var("HYDO_DRIVE_STATE", &dir);
+    let a = app(Arc::new(Mutex::new(false)));
+    let p = Plan::parse(&format!(
+        "resource r3 http {a}\n  login POST /login {{\"user\":\"u\",\"password\":\"pw\"}}\n\
+         \x20 token json data.userId as X-User-Id\n  token json data.authToken as X-Auth-Token\n\
+         \x20 write POST /files multipart title={{v}} file=@{{id}}.png\n  sid json data.id\n\
+         \x20 read /files/{{sid}}/raw\n  expect file\n"
+    ))
+    .unwrap();
+    let r = &p.resources[0];
+    assert_eq!(
+        r.tokens,
+        vec![
+            Token::JsonAs("data.userId".into(), "X-User-Id".into()),
+            Token::JsonAs("data.authToken".into(), "X-Auth-Token".into()),
+        ]
+    );
+    assert_eq!(write_item(r, "r3-1"), Outcome::Ack("f1".into()));
+    // the kept session (both headers) serves the next process
+    assert_eq!(write_item(r, "r3-2"), Outcome::Ack("f2".into()));
+    assert_eq!(read_item(r, &r.addr, "r3-1", "f1"), Found::Yes);
+    let _ = std::fs::remove_dir_all(&dir);
+    // a second token line of another kind is refused
+    let e = Plan::parse(&format!(
+        "resource r3 http {a}\n  login POST /login {{}}\n  token json data.userId as X-User-Id\n\
+         \x20 token json data.access_token\n  write POST /x {{}}\n  read /x\n"
+    ))
+    .unwrap_err();
+    assert!(e.contains("several `token` lines"), "{e}");
 }

@@ -393,3 +393,78 @@ fn zstd_layers_stage_as_the_plain_ones() {
         .status();
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// Milestone 434: `writable: overlay` keeps the image's tree in the root and mounts an overlay
+/// over it at the first start, with the changes on the data disk; `drop:` leaves paths out of
+/// the tree, and the exact size estimate counts the tree without them.
+#[test]
+fn overlay_root_and_dropped_paths() {
+    // SAFETY: umask only sets the process's file creation mask.
+    unsafe {
+        libc::umask(0o022);
+    }
+    let tmp = TmpDir::fresh(
+        std::env::temp_dir().join(format!("hydo-build-overlay-{}", std::process::id())),
+    );
+    let st = Command::new("tar")
+        .arg("-C")
+        .arg(&tmp)
+        .arg("-xzf")
+        .arg(golden_dir().join("images.tar.gz"))
+        .status()
+        .expect("tar");
+    assert!(st.success());
+    let mpath = tmp.join("docker.json");
+    let mut m: Value = serde_json::from_str(&std::fs::read_to_string(&mpath).unwrap()).unwrap();
+    m["services"][0]["writable"] = json!("overlay");
+    m["services"][0]["drop"] = json!(["/opt/deep", "/usr/bin/tool", "/no/such/path"]);
+    std::fs::write(&mpath, m.to_string()).unwrap();
+    let rrs = tmp.join("rs");
+    std::fs::create_dir_all(rrs.join("bin")).unwrap();
+    let (mut o, mut e): (Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new());
+    let mut io = hydo_build::Io {
+        out: &mut o,
+        err: &mut e,
+    };
+    let mut svcs =
+        hydo_build::oci::prepare(&mut m, &mpath.to_string_lossy(), "x86_64", &mut io).unwrap();
+    assert!(svcs[0].overlay && !svcs[0].writable);
+    let exact = svcs[0].img.tree_bytes().unwrap();
+    let without = svcs[0].img.tree_bytes_without(&svcs[0].drop).unwrap();
+    assert!(without < exact, "{without} < {exact}");
+    hydo_build::oci::stage(
+        &mut svcs,
+        &rrs,
+        &golden_dir().join("busybox"),
+        &tmp.join("rs.tmp"),
+        false,
+        false,
+        &mut io,
+    )
+    .unwrap();
+    let run = std::fs::read_to_string(rrs.join("etc/hydo/oci/a/run")).unwrap();
+    let ex = std::fs::read_to_string(rrs.join("etc/hydo/oci/a/exec")).unwrap();
+    for s in [&run, &ex] {
+        assert!(
+            s.contains("$BB mount -t overlay overlay -o lowerdir=$R,upperdir=$U/upper,workdir=$U/work,index=off,xino=off,redirect_dir=off,metacopy=off $R"),
+            "{s}"
+        );
+        assert!(s.contains("U=/data/.hydo/overlay/a"), "{s}");
+        assert!(!s.contains("cp -a $R/."), "{s}");
+    }
+    // the tree stays in the root, without the dropped paths
+    assert!(rrs.join("oci/a/usr/bin/app").is_file());
+    assert!(!rrs.join("oci/a/usr/bin/tool").exists());
+    assert!(!rrs.join("oci/a/opt/deep").exists());
+    assert!(rrs.join("oci/a/opt/keep").exists());
+    let out = String::from_utf8_lossy(&o).into_owned();
+    assert!(
+        out.contains("service a is writable: an overlay on its tree, with the changes in /data/.hydo/overlay/a on the data disk"),
+        "{out}"
+    );
+    let _ = Command::new("chmod")
+        .arg("-R")
+        .arg("u+w")
+        .arg(&tmp)
+        .status();
+}

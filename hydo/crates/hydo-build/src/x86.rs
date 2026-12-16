@@ -25,6 +25,9 @@ pub const FCMODS: &[&str] = &[
     "nfnetlink_queue",
 ];
 pub const NSMODS: &[&str] = &["llc", "stp", "bridge", "veth"];
+/// Milestone 434: overlayfs, for `writable: overlay` (hvx's kernel has it as a module; the
+/// launcher loads it).
+pub const OVERLAYMODS: &[&str] = &["overlay"];
 
 const BUSYBOX: &str = "/nix/store/ahw5fkq085k5ppdsylyd475xlxb18pz1-busybox-static-x86_64-unknown-linux-musl-1.37.0/bin/busybox";
 pub const MKE2FS: &str =
@@ -763,6 +766,11 @@ pub fn build(
         )?);
         modroot = Some(tool(&ctx.inputs.modroot, MODROOT, isdir)?);
     }
+    // Milestone 434: `writable: overlay` services need overlayfs, a module of hvx's kernel
+    let overlay = p.oci.iter().any(|o| o.overlay);
+    if overlay {
+        modroot = Some(tool(&ctx.inputs.modroot, MODROOT, isdir)?);
+    }
     let mut world = None;
     let tls_eps = crate::tls::endpoints(&m);
     if shell::has_world(&m) {
@@ -969,6 +977,9 @@ pub fn build(
     if netns {
         mods.extend(NSMODS);
     }
+    if overlay {
+        mods.extend(OVERLAYMODS);
+    }
     for md in mods {
         let mr = modroot.clone().unwrap_or_default();
         let f = Command::new("find")
@@ -1143,6 +1154,16 @@ pub fn build(
             &format!("hydo-build: writable layers {lmib} MiB on the data disk, besides data.size_mib {dmib}"),
         );
         dmib += lmib;
+    }
+    let uppers = p.oci.iter().filter(|o| o.overlay).count() as i128;
+    if uppers > 0 {
+        // Milestone 434: room for the changes of each `writable: overlay` service
+        let umib = uppers * crate::oci::UPPER_MIB as i128;
+        outln(
+            io,
+            &format!("hydo-build: overlay layers {umib} MiB on the data disk, besides data.size_mib {dmib}"),
+        );
+        dmib += umib;
     }
     image::mkfs(
         ctx,

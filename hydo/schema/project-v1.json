@@ -1200,11 +1200,22 @@
           }
         },
         "writable": {
-          "description": "true: the image service's root is writable, as a container's: a copy of the image on the\ndata disk (its layer), kept when the service is killed and restarted, and after a power\ncut as far as it was flushed (MANIFEST.md \"A writable root for image services\").",
+          "description": "true: the image service's root is writable, as a container's: a copy of the image on the\ndata disk (its layer), kept when the service is killed and restarted, and after a power\ncut as far as it was flushed (MANIFEST.md \"A writable root for image services\").\n`overlay` (Milestone 434): the root is the image's tree, read-only, under an overlay\nfile system whose writable layer on the data disk keeps only the changes, as a\ncontainer's root under Docker.",
           "type": [
             "boolean",
+            "string",
             "null"
           ]
+        },
+        "drop": {
+          "description": "Paths of the image to leave out of the service's root (Milestone 434), as a later\nlayer that deletes them would: the build's tools and caches that the program does not\nrun, so that the root fits the disk (MANIFEST.md \"Paths left out of an image\").",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
         },
         "own_parent": {
           "description": "true: the image service's program starts under a parent process of its own, which runs\nas the service's user, as a container's process 1 is the parent of the programs it\nstarts (Milestone 428). A program that tells its parent with a signal that it is ready\n(gunicorn's `when_ready` sends SIGUSR1 to its parent) then runs unchanged: the parent\nignores such a signal, passes SIGTERM, SIGINT and SIGQUIT on to the program, and ends\nas the program ends. Without it the program's parent is hydo's agent, which a program\nthat runs as another user may not signal. The default for images built at the\nfingerprint epoch 8 and later (MANIFEST.md \"The parent of an image service's program\").",

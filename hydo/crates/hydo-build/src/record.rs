@@ -6,9 +6,23 @@
 use crate::{fsx, oci::OciService, outln, Fail, Io};
 use std::path::Path;
 
-/// The kernel variant the manifest `m` asks for (`guest.kernel`, Milestone 256), if any.
+/// The kernel variant the manifest `m` asks for (`guest.kernel`, Milestone 256), if any. An
+/// image service with `writable: overlay` (Milestone 434) needs overlayfs, which only the Mac and
+/// KVM kernels for containers have, so such a manifest boots them without `guest.kernel`.
 pub fn kernel_variant(m: &serde_json::Value) -> Option<String> {
-    hydo_manifest::Guest::from_value(m).kernel
+    hydo_manifest::Guest::from_value(m)
+        .kernel
+        .or_else(|| uses_overlay(m).then(|| hydo_image::kernels::CONTAINERS.to_string()))
+}
+
+/// Whether a service of the manifest `m` has `writable: overlay` (Milestone 434).
+pub fn uses_overlay(m: &serde_json::Value) -> bool {
+    m.get("services")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|a| {
+            a.iter()
+                .any(|s| s.get("writable").and_then(serde_json::Value::as_str) == Some("overlay"))
+        })
 }
 
 /// Whether the manifest `m` keeps the Mac and KVM guest kernels with `/proc/<pid>/io`

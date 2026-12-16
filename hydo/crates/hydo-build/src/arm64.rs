@@ -600,6 +600,8 @@ pub fn build(
             .ok_or_else(|| Fail::Exit("hydo-build: du -sm printed no size".into()))?;
         layer_mib += (used * 13 / 10 + 63) / 64 * 64;
     }
+    // Milestone 434: room for the changes of each `writable: overlay` service
+    layer_mib += p.oci.iter().filter(|o| o.overlay).count() as i128 * crate::oci::UPPER_MIB as i128;
     for w in crate::oci::ready_warnings(
         &p.oci,
         &r,

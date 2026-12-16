@@ -2454,6 +2454,20 @@ known finding stops at its first failed try 60 s after its anchor. On 5 schedule
 **Inodes (M432, tentative number).** A `mke2fs` of a tree that fails, such as a writable layer
 of about 96,000 files, runs once more with an inode count from the tree.
 
+**Campaign J's gaps (M434, tentative number).** `writable: overlay` keeps an image service's
+tree in the root and its changes in `/data/.hydo/overlay/<service>` on the data disk. Each such
+service gets 256 MiB besides `data.size_mib`. On hvx the image carries overlayfs as a module of
+hvx's kernel (`overlay.ko`, one more module of the Linux release). On the Mac and KVM such an
+image boots the kernels for containers. `drop:` leaves paths out of a service's tree. The Zulip
+example runs the published image with both and `root.size_mib: 3264`. It has no slimmed image
+and no tmpfs mounts now.
+`hydo-drive` sends a login answer's fields in named headers (`token json <path> as <Header>`).
+`--auto` knows `Rocket.Chat` by its image and adds its administrator and settings to the service's
+`env:`, and the route scan reads `API.v1.addRoute`, `API.v1.post` and their chains. The Mac's
+size estimate reads the layers' members near the room. The diagnosis names
+`restricted-workspace`, also in a command's output. `hydo-drive` is `813a5a64…` (x86_64) and
+`8b1669d5…` (arm64).
+
 **Documentation.** `docs/STYLE.md` is the writing standard. `sh ci/vale.sh` checks 70 documents
 (`sh ci/vale.sh --list`), and `cargo test -p hydo --test it docs::` checks their links and the
 facts and commands of `README.md` and the quickstarts. Release step 6a is a docs review by a

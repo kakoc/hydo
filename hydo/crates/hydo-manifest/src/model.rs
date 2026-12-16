@@ -1121,8 +1121,16 @@ pub struct Service {
     /// true: the image service's root is writable, as a container's: a copy of the image on the
     /// data disk (its layer), kept when the service is killed and restarted, and after a power
     /// cut as far as it was flushed (MANIFEST.md "A writable root for image services").
+    /// `overlay` (Milestone 434): the root is the image's tree, read-only, under an overlay
+    /// file system whose writable layer on the data disk keeps only the changes, as a
+    /// container's root under Docker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub writable: Option<bool>,
+    pub writable: Option<Writable>,
+    /// Paths of the image to leave out of the service's root (Milestone 434), as a later
+    /// layer that deletes them would: the build's tools and caches that the program does not
+    /// run, so that the root fits the disk (MANIFEST.md "Paths left out of an image").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop: Option<Vec<String>>,
     /// true: the image service's program starts under a parent process of its own, which runs
     /// as the service's user, as a container's process 1 is the parent of the programs it
     /// starts (Milestone 428). A program that tells its parent with a signal that it is ready
@@ -1209,6 +1217,35 @@ pub struct UlimitPair {
     pub soft: i64,
     /// The highest the soft limit may go (-1: no limit).
     pub hard: i64,
+}
+
+/// `services[].writable`: true or false, or `overlay` (Milestone 434).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, expecting = "true, false or overlay")]
+pub enum Writable {
+    Bool(bool),
+    Mode(WritableMode),
+}
+
+/// The writable root that keeps only the changes (Milestone 434).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WritableMode {
+    #[serde(rename = "overlay")]
+    Overlay,
+}
+
+/// In the schema a boolean or a string: format 1 only gains the kind of value, and the check
+/// (`validate.rs`) takes `overlay` as the one string.
+impl JsonSchema for Writable {
+    fn schema_name() -> Cow<'static, str> {
+        "Writable".into()
+    }
+    fn inline_schema() -> bool {
+        true
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": ["boolean", "string"] })
+    }
 }
 
 /// A service's storage: the directory under /data, or the directory with its own file system.

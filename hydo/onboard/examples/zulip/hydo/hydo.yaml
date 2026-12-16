@@ -48,6 +48,10 @@ client:
     - {src: "../bin/zc-{{arch}}", dst: /bin/zc, mode: "0755"}
 
 root:
+  # 1.2 times the content of about 2,700 MiB, not the build's 1.3 times: the disk then holds the
+  # root, the services' own file systems and the zulip service's writable layer within hvx's
+  # 4 GiB (the content uses 2,797 MiB of the partition and 106,000 files)
+  size_mib: 3264
   text:
     /etc/hosts: |   # Compose service names -> each service's addr:
       127.0.0.1 localhost
@@ -200,8 +204,25 @@ services:
   # image ghcr.io/zulip/zulip-server:13.5-0 (the Compose file's): the entrypoint configures Zulip
   # with puppet, migrates the database and starts supervisord
   - name: zulip
-    image: {x86_64: images/zulip-server-13.5-0-slim-amd64.docker.tar}   # fetch-images.sh: without the build's tools
-    image_ref: "hydo-local/zulip-server:13.5-0-slim"
+    image: {x86_64: images/zulip-server-13.5-0-amd64.docker.tar}
+    image_ref: "ghcr.io/zulip/zulip-server:13.5-0"
+    # a container's writable root: the entrypoint's puppet run writes /etc, /var, /home/zulip,
+    # /root and /srv; the changes go to a layer on the data disk, and the image's tree stays in
+    # the root (writable: overlay, as Docker's overlayfs keeps a container's changes)
+    writable: overlay
+    # the build's tools and caches, which the server does not run: without them the root fits
+    # hvx's 4 GiB disk beside PostgreSQL, RabbitMQ and Redis
+    drop:
+      - /root/.cache
+      - /srv/zulip-golang-1.26.0/src
+      - /srv/zulip-golang-1.26.0/pkg
+      - /srv/zulip-golang-1.26.0/test
+      - /srv/zulip-golang-1.26.0/api
+      - /usr/libexec/gcc
+      - /usr/lib/gcc
+      - /usr/bin/x86_64-linux-gnu-lto-dump-13
+      - /usr/include
+      - /srv/zulip-node/include
     env:
       SETTING_REMOTE_POSTGRES_HOST: "database"
       SETTING_MEMCACHED_LOCATION: "memcached:11211"
@@ -222,19 +243,6 @@ services:
     restart: unless-stopped
     ulimits: {nofile: {soft: 1000000, hard: 1048576}}
     mounts:
-      # the entrypoint's puppet run writes /etc, /var, /home/zulip and /root: a container's
-      # writable root (writable: true) is a full copy of the image's 2.7 GB on the data disk, more
-      # than hvx's 4 GiB disk holds
-      - {tmpfs: true, dst: /etc, copy_up: true}
-      - {tmpfs: true, dst: /var, copy_up: true}
-      - {tmpfs: true, dst: /run, copy_up: true}
-      - {tmpfs: true, dst: /home/zulip, copy_up: true}
-      - {tmpfs: true, dst: /root, copy_up: true}
-      # each puppet run points the link current at the modules' cache again, and Zulip keeps
-      # its lock files and nginx its cache of uploaded files under /srv
-      - {tmpfs: true, dst: /srv/zulip-puppet-cache, copy_up: true}
-      - {tmpfs: true, dst: /srv/zulip-locks, copy_up: true}
-      - {tmpfs: true, dst: /srv/zulip-uploaded-files-cache, copy_up: true}
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /dev/shm, size: 64m}
       - {src: /etc/zulip-secrets/zulip__postgres_password, dst: /run/secrets/zulip__postgres_password}

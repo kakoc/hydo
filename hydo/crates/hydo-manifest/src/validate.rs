@@ -93,6 +93,7 @@ pub const KNOWN_SVC: &[&str] = &[
     "restart_may_fail",
     "job",
     "writable",
+    "drop",
     "storage",
     "start_after",
     "logs",
@@ -609,9 +610,9 @@ fn validate_versions(s: &Value, wh: &str) -> R<()> {
     let mut names = vec![ok_name(base, "version:")?];
     // Milestone 392: each version of an image service runs an image of its own
     let image = obj_get(s, "image").is_some();
-    if image && obj_get(s, "writable") == Some(&Value::Bool(true)) {
+    if image && obj_get(s, "writable").is_some_and(|w| *w == Value::Bool(true) || w == "overlay") {
         return Err(err(format!(
-            "{wh}: versions: of an image service with writable: true are not supported yet \
+            "{wh}: versions: of an image service with a writable root are not supported yet \
              (each version's root would need its own writable layer); mount the folders it \
              writes with mounts:"
         )));
@@ -842,8 +843,34 @@ pub fn validate(m: &mut Value) -> R<()> {
             }
         }
         if let Some(b) = obj_get(s, "writable") {
-            if !b.is_boolean() {
-                return Err(err(format!("{wh}: writable: must be true or false")));
+            if !b.is_boolean() && b.as_str() != Some("overlay") {
+                return Err(err(format!(
+                    "{wh}: writable: must be true, false or overlay (a writable layer on the \
+                     data disk that keeps only the changes)"
+                )));
+            }
+        }
+        // Milestone 434: paths of the image to leave out of the service's root
+        if let Some(d) = obj_get(s, "drop") {
+            let ok = d.as_array().is_some_and(|a| {
+                a.iter().all(|x| {
+                    x.as_str().is_some_and(|p| {
+                        p.starts_with('/')
+                            && !p.trim_matches('/').is_empty()
+                            && !p.split('/').any(|c| c == ".." || c == ".")
+                    })
+                })
+            });
+            if !ok {
+                return Err(err(format!(
+                    "{wh}: drop: must be a list of absolute paths in the image (not / itself, \
+                     without . or ..)"
+                )));
+            }
+            if obj_get(s, "image").is_none() {
+                return Err(err(format!(
+                    "{wh}: drop: is for an image service (one with image:)"
+                )));
             }
         }
         // Milestone 428: an image service's own parent process, and the limits of a process
@@ -2915,9 +2942,36 @@ mod tests {
     #[test]
     fn writable_is_a_boolean() {
         check(project(json!([]), json!([]), json!({"writable": false}))).unwrap();
+        check(project(
+            json!([]),
+            json!([]),
+            json!({"writable": "overlay"}),
+        ))
+        .unwrap();
         assert_eq!(
             check(project(json!([]), json!([]), json!({"writable": "yes"}))).unwrap_err(),
-            "services[0]: writable: must be true or false"
+            "services[0]: writable: must be true, false or overlay (a writable layer on the data \
+             disk that keeps only the changes)"
+        );
+    }
+
+    #[test]
+    fn drop_is_a_list_of_paths_of_an_image_service() {
+        let img = |d: Value| json!({"image": "img.tar", "drop": d});
+        check(project(
+            json!([]),
+            json!([]),
+            img(json!(["/root/.cache", "/usr/include"])),
+        ))
+        .unwrap();
+        for bad in [json!("/x"), json!(["x"]), json!(["/"]), json!(["/a/../b"])] {
+            assert!(check(project(json!([]), json!([]), img(bad)))
+                .unwrap_err()
+                .starts_with("services[0]: drop: must be a list of absolute paths"),);
+        }
+        assert_eq!(
+            check(project(json!([]), json!([]), json!({"drop": ["/x"]}))).unwrap_err(),
+            "services[0]: drop: is for an image service (one with image:)"
         );
     }
 }

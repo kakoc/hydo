@@ -28,6 +28,10 @@
 //!                                 as a cookie); kept in $HYDO_DRIVE_STATE (/tmp/hydo-drive),
 //!                                 signed in again after a 401
 //!   setup POST /collections {...} a setup line after `login` carries the session
+//!                                 `token json <path> as <Header>` (Milestone 434) sends the
+//!                                 field as it is in that header; several such lines send
+//!                                 several headers (Rocket.Chat: data.userId as X-User-Id and
+//!                                 data.authToken as X-Auth-Token)
 //!   write POST /files multipart title={v} file=@{id}.png
 //!                                 a multipart form: `name=value` fields and `name=@file`
 //!                                 files whose bytes come from the item's id (src/bits.rs)
@@ -162,6 +166,10 @@ pub enum Token {
     Json(String),
     Header(String),
     Cookie(String),
+    /// `token json <path> as <Header>` (Milestone 434): the answer's field, sent as it is in the
+    /// named header. Several such lines send several headers (Rocket.Chat's `X-User-Id` and
+    /// `X-Auth-Token` from the answer of `POST /api/v1/login`).
+    JsonAs(String, String),
 }
 
 /// One read of the read chain: its path, and the field of its answer that the next read's
@@ -188,7 +196,8 @@ pub struct Resource {
     pub expect: String,
     pub guess: bool,
     pub login: Option<Req>,
-    pub token: Option<Token>,
+    /// The session's `token` lines: one, or several `token json <path> as <Header>`.
+    pub tokens: Vec<Token>,
     /// NATS's stream or Kafka's topic, with its replicas.
     pub stream: Option<(String, u32)>,
     pub bucket: Option<String>,
@@ -308,7 +317,7 @@ impl Plan {
                             expect: "{v}".into(),
                             guess: false,
                             login: None,
-                            token: None,
+                            tokens: Vec::new(),
                             stream: None,
                             bucket: None,
                             keys: None,
@@ -349,13 +358,26 @@ impl Plan {
                 }
                 "login" => r.login = Some(req(rest, n)?),
                 "token" => {
-                    r.token = Some(match rest.split_once(' ') {
+                    let as_header = rest
+                        .strip_prefix("json ")
+                        .and_then(|f| f.split_once(" as "))
+                        .map(|(p, h)| (p.trim(), h.trim()))
+                        .filter(|(p, h)| {
+                            !p.is_empty()
+                                && !h.is_empty()
+                                && h.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                        });
+                    r.tokens.push(match rest.split_once(' ') {
+                        _ if as_header.is_some() => {
+                            let (p, h) = as_header.unwrap_or_default();
+                            Token::JsonAs(p.into(), h.into())
+                        }
                         Some(("json", f)) => Token::Json(f.trim().into()),
                         Some(("header", f)) => Token::Header(f.trim().into()),
                         Some(("cookie", f)) => Token::Cookie(f.trim().into()),
                         _ => {
                             return Err(format!(
-                        "line {n}: token json <path> | header <Name> | cookie <name>, not `{rest}`"
+                        "line {n}: token json <path> [as <Header>] | header <Name> | cookie <name>, not `{rest}`"
                     ))
                         }
                     })
@@ -512,9 +534,15 @@ impl Plan {
                     r.id
                 ));
             }
-            if r.login.is_some() != r.token.is_some() {
+            if r.login.is_some() == r.tokens.is_empty() {
                 return Err(format!(
                     "resource {}: `login` and `token` come together",
+                    r.id
+                ));
+            }
+            if r.tokens.len() > 1 && r.tokens.iter().any(|t| !matches!(t, Token::JsonAs(..))) {
+                return Err(format!(
+                    "resource {}: several `token` lines are each `token json <path> as <Header>`",
                     r.id
                 ));
             }

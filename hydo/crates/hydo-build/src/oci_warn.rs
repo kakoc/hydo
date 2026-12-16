@@ -87,13 +87,13 @@ pub fn dev_shm_warnings(oci: &[OciService], epoch: u64) -> Vec<String> {
 }
 
 /// Whether `path` is writable in the service's root: under a folder bound from the guest, under
-/// one of its mounts, or anywhere with `writable: true`.
+/// one of its mounts, or anywhere with `writable: true` or `writable: overlay`.
 fn covered(o: &OciService, path: &str) -> bool {
     let under = |p: &str, d: &str| {
         let d = d.trim_end_matches('/');
         p == d || p.starts_with(&format!("{d}/"))
     };
-    o.writable
+    o.own_tree()
         || GUEST_BINDS.iter().any(|d| under(path, d))
         || o.mounts.iter().any(|m| under(path, &m.dst))
 }
@@ -241,7 +241,7 @@ fn owned_paths(step: &str, users: &[String], env: &[(String, String)]) -> Vec<St
 /// service's mounts. One warning per service.
 pub fn read_only_root_warnings(oci: &[OciService]) -> Vec<String> {
     let mut out = Vec::new();
-    for o in oci.iter().filter(|o| !o.writable) {
+    for o in oci.iter().filter(|o| !o.own_tree()) {
         let cfg = o.img.config.get("config");
         let mut env: Vec<(String, String)> = Vec::new();
         for e in cfg

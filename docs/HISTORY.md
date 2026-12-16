@@ -32248,3 +32248,100 @@ disk would be 5,953 MiB.
 
 Open item 235 lists what is left. Re-recording: nothing recorded moved, and no corpus golden
 was re-recorded.
+
+## Milestone 434 (tentative number): the gaps of campaign J, a writable root that keeps only the changes, dropped paths, and a sign-in into named headers
+
+Milestone 433 (tentative number) onboarded `Rocket.Chat` and Zulip by hand and ran `hydo onboard
+--auto` on both. Open item 235 listed what hydo lacked. This milestone builds five of the gaps, in
+the order of their value.
+
+**1. A writable root that keeps only the changes (`writable: overlay`).**
+
+- Before: `writable: true` copies the image's whole tree onto the data disk. Zulip's tree of
+  2,362 MiB beside its copy in the root did not fit hvx's 4,096 MiB disk. The example listed
+  every folder that the entrypoint writes as a tmpfs with `copy_up: true`, eight of them, found
+  one failed run at a time.
+- Now: `writable: overlay` keeps the image's tree in the root, read-only, and the launcher mounts
+  an overlay file system on `/oci/<service>` with its upper layer in
+  `/data/.hydo/overlay/<service>` on the data disk, once per boot, under a lock. The options are
+  fixed (`index=off,xino=off,redirect_dir=off,metacopy=off`), so that every kernel behaves the
+  same. The data disk gets 256 MiB for each such service besides `data.size_mib`. Such a service
+  neither shares a tree with `root.share_images` nor is shared.
+- The guest kernels: hvx's kernel has overlayfs as a module of the same nixpkgs build
+  (`fs/overlayfs/overlay.ko.xz`, `92ae7d9d…`, no dependencies). An image with such a service
+  carries it in `/lib/modules`, and the launcher loads it. The Linux release ships it as its 15th
+  module. The Mac and KVM kernels for containers have overlayfs built in, so such an image boots
+  them without `guest.kernel` (the record's `kernel_variant` is `containers`). No kernel was
+  built or changed. The default Mac and KVM kernels have no overlayfs.
+- Proof on hvx: the Zulip example now runs the published image (`ghcr.io/zulip/zulip-server:13.5-0`)
+  with `writable: overlay` and `drop:` (item 4), without the slimmed image and without the eight
+  tmpfs mounts. Its root partition is 1.2 times the content (`root.size_mib: 3264`), so that the
+  disk holds the 256 MiB of the layer. The run without faults passed with 81 commands
+  (`fp=89185b007a4ef488`). The run `disk=none | run K=zulip@11+1 C=24` killed Zulip and cut the
+  power: Zulip came back on its overlay after the kill and in the recovery boot, and the layer
+  used 41 MiB of the data disk. That run failed `eventually_hooks`: three acknowledged mentions
+  of the webhook bot never reached it (`fp=f0e04cbdbab8eaa3`). It is not explained here (open
+  item 236).
+
+**2. A sign-in into named headers, `Rocket.Chat` for `--auto`, and routes of an API object.**
+
+- `hydo-drive`'s plan line `token json <path> as <Header>` sends the login answer's field as it
+  is in the named header, and several such lines send several headers. The session file keeps
+  one `name<TAB>value` line per header. `Rocket.Chat`'s `POST /api/v1/login` gives `data.userId`
+  for `X-User-Id` and `data.authToken` for `X-Auth-Token`.
+- `--auto` knows `Rocket.Chat` by its image: messages in the room `GENERAL`, each with the item's
+  id as its `_id`, read with `chat.getMessage`, and the room's `msgs` compared with its messages
+  (`aggregate` and `children`). The service's `env:` gets the admin, the finished setup wizard,
+  no request limits, no sign-in code by e-mail and lists of up to 1000 when they are missing.
+- `hydo rules scan --kind writes` reads routes that an API object with versions declares:
+  `API.v1.addRoute('name' or ['a', 'b'], options, { post() {...} })`, `API.v1.post('name', ...)`
+  and the chains `API.v1.post(...).post(...)`, each at `/api/v1/<name>`. On `Rocket.Chat`'s
+  source it found 328 routes that write in 8,828 files, among them `chat.sendMessage` and
+  11 other `chat.*` writes; before, it found 4.
+- `hydo-drive` changed, a re-pin: x86_64 `813a5a64…` (912,880 bytes) and aarch64 `8b1669d5…`
+  (769,096 bytes), both built on the bare-metal machine (docs/BUILD-PINS.md). This Mac had about
+  1 GB of free disk, so the Mac's build of the aarch64 one is still to do.
+- Proof on hvx, `--auto` on the campaign's `Rocket.Chat` Compose folder: step 1 wrote the plan
+  above and the `env:` lines, and step 4, the run without faults, stopped after 2 minutes in all
+  (`ERROR service start (rocketchat)`). The Compose files have no `depends_on`, so the import
+  starts `rocketchat` first and MongoDB only after it is ready; it also leaves `guest.cpu: v3`
+  commented out and makes the one-shot MongoDB containers into services (open item 236).
+- So the plan ran on the example's own services, with `--auto`'s plan, workload and checks in
+  place of the example's client. Without the changed `AirGappedRestriction.js`, `hydo-drive
+  init`'s trial write signed in and got `400 restricted-workspace`, and the diagnosis named the
+  restriction (item 5). With it, the run without faults passed with 33 commands
+  (`fp=e3b4493d602772ba`). The exploration `--seeds 1-20 --strategy process --no-shrink
+  --workers 2` took 10 minutes, and 2 of 20 schedules failed
+  `drive.r0.aggregate_matches_children`: the room `GENERAL` counted 19 messages and held 20.
+  Seed 7 (`P=rocketchat@18+2 T=7:-2592000 O=rocketchat-*@0-6:resp:loss,74%`, its repeat
+  `fp=1beb3a23d9e31d1c`) and seed 18 (`K=rocketchat@14+4 P=rocketchat@7+5 T=4:-2592000`,
+  `fp=19f86c698ea5b918`). That is the symptom of the example's finding 1, a message stored and
+  never counted, reached with faults of `Rocket.Chat` itself rather than MongoDB's. The plan
+  does not compare a refused send's answer with the stored message, so the 400 answer of
+  finding 1 is not shown.
+
+**3. The size estimate.** The estimate of the x86_64 disk already read the layers' members near
+the limit. Its 2,696 MiB (Zulip) and 1,810 MiB (the slimmed image) are the trees in blocks of 4
+KiB, which is what the build's root takes: the campaign's root partition of 3,520 MiB held 2,797
+MiB. The 2,362 MiB and 1,586 MiB of open item 235 are the files' bytes alone. The estimate of the
+Mac's root read only the layers' own sizes, which count deleted files: 2,709 MiB for both images.
+It now reads the members, without the paths of `drop:`, when the layers' sizes come within a
+tenth of the room, and only that measure warns.
+
+**4. Paths left out of an image (`drop:`).** A service's `drop:` lists paths of the image that
+the build leaves out after the last layer, as a later layer of whiteouts would. A path that the
+image lacks is no error. Two services of one image share a tree only with the same list. The
+Zulip example's `drop:` holds the ten paths of `slim-image.py`, which is gone. Its estimate reads
+1,810 MiB for the zulip service, the same as the slimmed image.
+
+**5. A vendor that the guest cannot reach.** The diagnosis names `Rocket.Chat`'s air-gapped
+restriction when a service's log, a command's output or the workload's output says
+`restricted-workspace`, with the hint to give a license or to mount a changed copy of the file
+that decides it, as the example does. `hydo guide hazards` has the entry "Programs that need
+their vendor". The diagnosis read only the services' logs before; now it reads the outputs too.
+
+**Fingerprints.** Nothing recorded moves. An image without the new keys keeps its bytes: the new
+launcher lines, the module and the kernel variant come only with `writable: overlay`, and
+`drop:` only with its list. The images whose commands call `hydo-drive` get other bytes from the
+new program, and none is recorded (open item 105). With this tree's hydo the pinned reproducers gave their values on hvx: `a76d7fe857fdb37c`
+and `efbde7b57264be0f` (m204), `db33d71069816103` and `c421af1ccb714225` (rel080).

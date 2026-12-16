@@ -23,6 +23,7 @@ c2a440c5e1c3888f4a8655b3f9c5fd4977a06b228d3b51df80615ec0d71cb4ad  guest/hvx_seed
 9c619c3e6494b8f8963dbf9ccfe9f08ffe252f266d20bb9c4aaa7ff6bb0e4d62  guest/hydo_fc
 d074d764c76ce11932d5ff445cd468de38fdca8dd0db02f85fde3817ff997230  guest/initramfs-kafka.cpio.gz
 8c52a9cae325437116ae8b58026632ff31ef3300a7f623898e959631e0c1625c  guest/modules/6.6.35/kernel/drivers/net/veth.ko.xz
+92ae7d9d404ffb24ca03bc7880e3baf7706a6838bc901fc54ee9e1c6e4dd27a3  guest/modules/6.6.35/kernel/fs/overlayfs/overlay.ko.xz
 2b26ddadeb2fe2f8693a26977001c6c218625d08a6d06caa111b0541ddee79bc  guest/modules/6.6.35/kernel/net/802/stp.ko.xz
 d2075c59c4a7d34acf423d54b0ab366d6dba2d6c9331f52d1efe5510236671f7  guest/modules/6.6.35/kernel/net/bridge/bridge.ko.xz
 6181e00dbf54ec5e8d4596968fda9b306ae630e43d56a1460790a92e598e61c5  guest/modules/6.6.35/kernel/net/ipv4/netfilter/ip_tables.ko.xz

@@ -1654,3 +1654,11 @@ build machine, before 2026-10-13.
   out with 429 for the step's length. A 30 s database stall drops a bot's outgoing webhook. Both
   are held back. Four candidates, none posted. `hydo onboard --auto` reached neither chat
   server's API (open item 235)
+- M434 (tentative number): the gaps of campaign J. `writable: overlay` gives an image service a
+  root whose changes go to a layer on the data disk. On hvx overlayfs is a module, and on the Mac
+  and KVM the image boots the kernels for containers. `drop:` leaves paths out of an image's tree, and
+  the Zulip example runs the published image with both. `hydo-drive` signs in into named headers
+  (`token json <path> as <Header>`), `--auto` knows `Rocket.Chat`, and the route scan reads
+  `API.v1.addRoute` and `API.v1.post`. The Mac's size estimate reads the layers' members near the
+  room, and the diagnosis names `Rocket.Chat`'s air-gapped restriction. A re-pin of `hydo-drive`;
+  nothing recorded moved

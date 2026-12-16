@@ -69,6 +69,53 @@ fn mastodon_signup(svc: &str, domain: &str) -> String {
     )
 }
 
+/// Milestone 434: what Rocket.Chat needs in its environment before hydo-drive can sign in and
+/// write, added when the service lacks the key: the first admin of an unattended setup, the
+/// setup wizard marked done, no request limits (the workload sends more than a person), no
+/// sign-in code by e-mail (the guest has no mail server), and lists of up to 1000 messages.
+pub const ROCKETCHAT_ENV: &[(&str, &str)] = &[
+    ("ADMIN_USERNAME", "hydodrive"),
+    ("ADMIN_PASS", "hydo-drive-pass-1"),
+    ("ADMIN_EMAIL", "hydo-drive@rocketchat.test"),
+    ("OVERWRITE_SETTING_Show_Setup_Wizard", "completed"),
+    ("OVERWRITE_SETTING_API_Enable_Rate_Limiter", "false"),
+    (
+        "OVERWRITE_SETTING_Accounts_TwoFactorAuthentication_Enabled",
+        "false",
+    ),
+    ("OVERWRITE_SETTING_API_Upper_Count_Limit", "1000"),
+];
+
+/// Add `env:` lines to the service `svc` of a manifest's text for each key it does not have
+/// (Milestone 434), each with the comment `why`. None when the service or its `env:` is not
+/// there. Returns the text and the keys added.
+pub fn add_env(
+    text: &str,
+    svc: &str,
+    pairs: &[(&str, &str)],
+    why: &str,
+) -> Option<(String, Vec<String>)> {
+    let head = format!("\n  - name: {svc}\n");
+    let start = text.find(&head)? + head.len() - 1;
+    let end = text[start + 1..]
+        .find("\n  - name: ")
+        .map(|i| start + 1 + i)
+        .unwrap_or(text.len());
+    let at = start + text[start..end].find("\n    env:\n")? + "\n    env:\n".len();
+    let mut lines = String::new();
+    let mut added = Vec::new();
+    for (k, v) in pairs {
+        if text[start..end].contains(&format!("\n      {k}: ")) {
+            continue;
+        }
+        lines.push_str(&format!("      {k}: \"{v}\"   # {why}\n"));
+        added.push(k.to_string());
+    }
+    let mut out = text.to_string();
+    out.insert_str(at, &lines);
+    Some((out, added))
+}
+
 /// The line of `--auto` when the plan names no resource.
 pub const NEEDS_RESOURCE: &str = "no service has an API that hydo-drive can write to by itself (no Redis-compatible store, no SQL database, no NATS, S3 or Kafka, no known web app, no OpenAPI description and no write route that the scan reads). Add a `resource` with its `write` and `read` lines to hydo/workload/helper_drive.conf (the commented example there; hydo/onboard/MANIFEST.md, \"A client without code\"), then run `hydo onboard --auto` again";
 
@@ -455,6 +502,32 @@ fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
             ],
             format!("hydo-drive ready http {host}:{port} /health"),
             "Mastodon: replies to one thread, posted through its API by a user that first_drive_0_mastodon makes with a fixed token; the thread's replies_count is compared with its replies".into(),
+        ));
+    }
+    // Milestone 434: Rocket.Chat's REST API. Its sign-in answers a user id and a token, which
+    // every later request sends in the headers X-User-Id and X-Auth-Token. Messages go to the
+    // room GENERAL, which every workspace has, each with the item's id as its `_id`, and the
+    // room's message count `msgs` is compared with its messages (the example's finding: a send
+    // that failed after its insert stayed in the room and was never counted). The admin comes
+    // from the service's environment ([`ROCKETCHAT_ENV`], which `--auto` adds when it is missing)
+    if img == "rocket.chat" {
+        let port = s.port.unwrap_or(3000);
+        let user = env_of(s, &["ADMIN_USERNAME"]).unwrap_or(ROCKETCHAT_ENV[0].1);
+        let pw = env_of(s, &["ADMIN_PASS"]).unwrap_or(ROCKETCHAT_ENV[1].1);
+        return Some((
+            port,
+            vec![
+                format!("  login POST /api/v1/login {{\"user\":\"{user}\",\"password\":\"{pw}\"}}"),
+                "  token json data.userId as X-User-Id".into(),
+                "  token json data.authToken as X-Auth-Token".into(),
+                "  write POST /api/v1/chat.sendMessage {\"message\":{\"_id\":\"{id}\",\"rid\":\"GENERAL\",\"msg\":\"{v}\"}}".into(),
+                "  sid client".into(),
+                "  read /api/v1/chat.getMessage?msgId={id}".into(),
+                "  aggregate /api/v1/channels.info?roomId=GENERAL channel.msgs".into(),
+                "  children /api/v1/channels.messages?roomId=GENERAL&count=1000 messages".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /api/info"),
+            "Rocket.Chat: messages in the room GENERAL, sent through its REST API by the admin of the service's environment, signed in with X-User-Id and X-Auth-Token; the room's message count is compared with its messages".into(),
         ));
     }
     if img.starts_with("mattermost") {
@@ -1740,6 +1813,38 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             }
         }
     }
+    for s in &svcs {
+        let is_rocketchat = webapp_of(s).is_some_and(|w| w.3.starts_with("Rocket.Chat"));
+        if !is_rocketchat {
+            continue;
+        }
+        match add_env(
+            &g.manifest,
+            &s.name,
+            ROCKETCHAT_ENV,
+            "hydo onboard --auto: hydo-drive signs in as this admin and writes through the REST API",
+        ) {
+            Some((m, added)) => {
+                g.manifest = m;
+                if !added.is_empty() {
+                    g.said.push(format!(
+                        "{}: its environment gets {} for hydo-drive's sign-in and writes",
+                        s.name,
+                        added.join(", ")
+                    ));
+                }
+            }
+            None => g.said.push(format!(
+                "{}: no env: block to add what hydo-drive needs: {}",
+                s.name,
+                ROCKETCHAT_ENV
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    }
     if let Some((s, _)) = &strapi {
         match uploads_volume(&g.manifest, &s.name) {
             Some(m) => {
@@ -2849,6 +2954,46 @@ mod tests {
             !g.files.iter().any(|(p, _)| p.contains("sql")),
             "{:?}",
             g.said
+        );
+    }
+
+    /// Milestone 434: Rocket.Chat signs in with two headers from its login answer, sends
+    /// messages to GENERAL, and gets the admin and the settings in its environment; MongoDB and
+    /// NATS are driven through it.
+    #[test]
+    fn rocketchat_through_its_api() {
+        let m = "format: 1\nname: rc\nservices:\n  - name: mongodb\n    image_ref: \"mongodb/mongodb-community-server:8.2-ubi8\"\n    port: 27017\n    addr: 10.89.0.11\n  - name: nats\n    image_ref: \"nats:2.11-alpine\"\n    port: 4222\n    addr: 10.89.0.12\n  - name: rocketchat\n    image_ref: \"docker.io/rocketchat/rocket.chat:9.0.1\"\n    port: 3000\n    addr: 10.89.0.13\n    ready: \"nc -z -w 2 10.89.0.13 3000\"\n    env:\n      MONGO_URL: \"mongodb://mongodb:27017/rocketchat?replicaSet=rs0\"\n      ADMIN_USERNAME: \"boss\"\nworkload:\n  steps: 20\n";
+        let g = generate(m, Path::new("/nonexistent")).unwrap();
+        assert!(g.plan.contains("resource r0 http 10.89.0.13:3000\n  service rocketchat\n  login POST /api/v1/login {\"user\":\"boss\",\"password\":\"hydo-drive-pass-1\"}\n  token json data.userId as X-User-Id\n  token json data.authToken as X-Auth-Token\n  write POST /api/v1/chat.sendMessage {\"message\":{\"_id\":\"{id}\",\"rid\":\"GENERAL\",\"msg\":\"{v}\"}}\n  sid client\n  read /api/v1/chat.getMessage?msgId={id}\n  aggregate /api/v1/channels.info?roomId=GENERAL channel.msgs\n  children /api/v1/channels.messages?roomId=GENERAL&count=1000 messages\n"), "{}", g.plan);
+        assert_eq!(g.plan.matches("\nresource ").count(), 1, "{}", g.plan);
+        // the admin's name stays, and the rest is added once
+        assert!(
+            g.manifest.contains("      ADMIN_USERNAME: \"boss\"\n"),
+            "{}",
+            g.manifest
+        );
+        assert!(
+            !g.manifest.contains("ADMIN_USERNAME: \"hydodrive\""),
+            "{}",
+            g.manifest
+        );
+        assert!(
+            g.manifest
+                .contains("      ADMIN_PASS: \"hydo-drive-pass-1\"   # hydo onboard --auto: "),
+            "{}",
+            g.manifest
+        );
+        assert_eq!(
+            g.manifest
+                .matches("OVERWRITE_SETTING_API_Enable_Rate_Limiter")
+                .count(),
+            1
+        );
+        assert!(
+            g.manifest
+                .contains("hydo-drive ready http 10.89.0.13:3000 /api/info"),
+            "{}",
+            g.manifest
         );
     }
 

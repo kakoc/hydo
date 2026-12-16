@@ -411,6 +411,13 @@ pub fn system_key(
                 o.writable
             ),
         );
+        // Milestone 434: only a service with the keys adds them, so other keys stay the same
+        if o.overlay {
+            put(&mut h, "oci-overlay", &o.svc);
+        }
+        if !o.drop.is_empty() {
+            put(&mut h, "oci-drop", &o.drop.join("\n"));
+        }
         for mt in &o.mounts {
             put(&mut h, "oci-mount", &mt.key_text());
         }

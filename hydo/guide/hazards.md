@@ -35,6 +35,14 @@ Check each item and report what you found.
   for updates or contacts a license server at start fails. Turn it off in the configuration, or
   report it as a blocker. Outside services that the system calls become fakes
   (`hydo guide outside-services`).
+- **Programs that need their vendor.** Some programs refuse work when they cannot reach their
+  vendor's cloud. `Rocket.Chat` 7 and later restrict a workspace without a license whose
+  statistics never reached the cloud, and the restriction starts with the first start. Every
+  message is then answered `HTTP 400 {"success":false,"error":"restricted-workspace"}`. The
+  diagnosis names this when a log or a command's output says `restricted-workspace`. A test
+  needs a license, or a changed copy of the file that decides it: put the copy into the root
+  with `root.files` and mount it over the image's file with `mounts:`. The example
+  `hydo/onboard/examples/rocketchat` does this (`hydo/airgap/`).
 - **Listening address.** On one shared loopback network, bind every service to 127.0.0.1 (or to
   its `addr:`). With `network: bridge`, a service that others call must listen on `0.0.0.0` or on
   its `addr:`. Inside its namespace, 127.0.0.1 is reachable only from the service itself, as in a
@@ -109,8 +117,9 @@ Check each item and report what you found.
 - **Processes that leave the tree.** A process that double-forks or calls `setsid` into a new
   parent is not reached by kills and pauses. Check `ps` in the guest for such services.
 - **Daemonizing and PID files.** Services must stay in the foreground.
-- **Containers inside the guest.** Docker, cgroup sandboxes and overlay filesystems are not
-  available; run the binary directly or as an image service.
+- **Containers inside the guest.** Docker and cgroup sandboxes are not available; run the
+  binary directly or as an image service. An image service's root can be an overlay file system
+  (`writable: overlay`), which hydo mounts itself.
 - **Kernel modules.** The guest kernel is a fixed Linux 6.6 build; a program that needs a module
   the image does not load (FUSE, special filesystems) is a blocker to report.
 - **`/proc/<pid>/io`.** An image built at the fingerprint epoch 7 or later has the file
