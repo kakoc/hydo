@@ -15,7 +15,7 @@ machine, and looks for bugs that nobody reported.
 - **How far did `hydo onboard --auto` get?** Step 4 of 5, in 3 minutes 59 seconds. Its plan
   wrote to the first start's database page, and the trial write stopped the run (section "How
   far `hydo onboard --auto` got").
-- **What did hydo lack?** A driver for Socket.IO, the only API that adds monitors, and the
+- **What did hydo lack?** A driver for `Socket.IO`, the only API that adds monitors, and the
   first start's database choice (section "What hydo lacked").
 
 ## The version
@@ -34,8 +34,8 @@ branch is the 3.0 beta now, with another sign-in.
 
 ## The workload
 
-The page of Uptime Kuma drives the server through Socket.IO events, and so does the test client
-`ukc` (`client/`, Go, standard library only, with its own WebSocket and Socket.IO code in
+The page of Uptime Kuma drives the server through `Socket.IO` events, and so does the test client
+`ukc` (`client/`, Go, standard library only, with its own WebSocket and `Socket.IO` code in
 `client/ws.go`). `first_init` makes the first user (the event `setup`) and keeps its sign-in
 token. Each command `parallel_driver_add` adds one push monitor, pushes two to four heartbeats to
 it (`GET /api/push/<token>?status=up&msg=<key>`), and in some commands renames it (the event
@@ -52,7 +52,7 @@ pushes no heartbeats, because a delete takes the monitor's history with it.
 ## Without faults
 
 `disk=none | run` passed: 46 commands, 184 acknowledged writes read back
-(`fp=cf99dff34e72188c`).
+(`fp=0d1249b095e159cd`).
 
 ## What was found
 
@@ -60,15 +60,15 @@ pushes no heartbeats, because a delete takes the monitor's history with it.
 
 `Database.initSQLite` sets `PRAGMA journal_mode = WAL` and `PRAGMA synchronous = NORMAL`
 (`server/database.js:460` and `473` at the tag; `467` and `480` on `master` at `43ee942`). The
-comment above the second line says that the setting keeps a power failure from corrupting the
+comment before the second line says that the setting keeps a power failure from corrupting the
 database. It does, but in WAL mode it does not keep the last commits: SQLite syncs the WAL only
 at a checkpoint. The server answers `{ok: true}` after a commit that is still in the page cache.
 
 | schedule | verdict | fingerprint |
 |---|---|---|
-| `disk=none \| run C=20` | VIOLATION `writes.acked-outcome`: 22 of 119 judged writes lost (3 monitors with their 3 renames, 16 heartbeats) | `9533d08767fcb605` (twice) |
-| the same with `synchronous = FULL` in `server/database.js` | OK, 119 judged | `b5634245d6218933` (twice) |
-| `disk=none \| run K=uptime_kuma@10+2` | OK | `83414a0c50ac0ac2` |
+| `disk=none \| run C=20` | VIOLATION `writes.acked-outcome`: 22 of 119 judged writes lost (3 monitors with their 3 renames, 16 heartbeats) | `07d1907bb1c13b39` (twice) |
+| the same with `synchronous = FULL` in `server/database.js` | OK, 119 judged | `6b1714bd1494cfd9` (twice) |
+| `disk=none \| run K=uptime_kuma@10+2` | OK | `d3bf86c4a2d3b55a` |
 
 A monitor that a user added just before an outage is gone after it, so nothing watches that
 service and nothing says so. The issues hold no report of it (the searches are in the
@@ -82,7 +82,9 @@ schedules failed, all with a power cut: seeds 1, 5, 8, 12, 17 and 20 lost 12, 16
 5 judged writes. They were heartbeats, two monitors (seed 1), and renames; one rename came back
 as the monitor's old name (seed 5). The seventh schedule with a power cut, seed 6, lost nothing.
 The 13 schedules without a power cut had kills, graceful stops, pauses, network faults and clock
-steps, and passed.
+steps, and passed. The exploration ran with the client before its last change, one field of the
+monitor that a push monitor does not use (`dns_resolve_server`); the runs in the other sections
+ran with the client of this folder.
 
 ## How far `hydo onboard --auto` got
 
@@ -102,13 +104,26 @@ Until then the server serves only that page.
 ## What hydo lacked
 
 - The route scan sees only Express routes. Uptime Kuma's monitors, users and settings are
-  Socket.IO events (`socket.on("add", ...)` in `server/server.js:743`), which no scan reads, and
-  `hydo-drive` speaks no Socket.IO.
+  `Socket.IO` events (`socket.on("add", ...)` in `server/server.js:743`), which no scan reads, and
+  `hydo-drive` speaks no `Socket.IO`.
 - The scan took the first `POST` route, the first start's database page, which is no data
   route.
 - The first start waits for a person to choose the database. The variable
   `UPTIME_KUMA_DB_TYPE=sqlite` skips the page (`server/setup-database.js:98`); `--auto` does not
   know it.
-- A Socket.IO client must wait for the server's first event before it sends one: Uptime Kuma
+- A `Socket.IO` client must wait for the server's first event before it sends one: Uptime Kuma
   registers its handlers after `await sendInfo(socket)` and drops an event that comes earlier
   (issue #7710 reports the same for the event `login`).
+
+## Summary
+
+Uptime Kuma 2.5.13 (Milestone 436, tentative number): `hydo/onboard/examples/uptime-kuma`
+(RESULTS.md). One container with SQLite, as `compose.yaml` runs it, with the first start's
+database choice in its environment. A Go client with its own `Socket.IO` code adds, renames and
+deletes push monitors and pushes heartbeats; the checks read every monitor and heartbeat back.
+One candidate, not posted:
+
+- New: a power cut rolls back monitors, renames and heartbeats that the server acknowledged,
+  because SQLite runs in WAL mode with `synchronous = NORMAL` (`C=20`; `FULL` passes).
+
+Open item 237 has what `hydo onboard --auto` lacked.

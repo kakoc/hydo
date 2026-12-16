@@ -66,7 +66,7 @@ func monitorObj(key string, version int) map[string]any {
 		"domainExpiryNotification": false, "packetSize": 56, "maxredirects": 10,
 		"accepted_statuscodes":     []string{"200-299"},
 		"dns_resolve_type":         "A",
-		"dns_resolve_server":       "1.1.1.1",
+		"dns_resolve_server":       "127.0.0.1", // unused by a push monitor
 		"notificationIDList":       map[string]any{},
 		"kafkaProducerBrokers":     []any{},
 		"kafkaProducerSaslOptions": map[string]any{"mechanism": "None"},

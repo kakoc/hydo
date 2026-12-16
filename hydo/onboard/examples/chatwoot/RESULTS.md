@@ -1,7 +1,7 @@
 # Chatwoot under hydo: the customer support platform with PostgreSQL and Redis
 
 Chatwoot (github.com/chatwoot/chatwoot) is a customer support platform in Ruby on Rails. A
-website's chat widget, an e-mail inbox or an API inbox brings each customer's messages into a
+website's chat widget, an email inbox or an API inbox brings each customer's messages into a
 conversation, and the support team's agents reply and resolve the conversation. Sidekiq runs the
 background jobs from Redis. This example runs Chatwoot as its
 `docker-compose.production.yaml` deploys it, in one guest of hvx on the bare-metal machine, and
@@ -9,7 +9,18 @@ looks for bugs that nobody reported.
 
 ## The short answers
 
-SHORT_PLACEHOLDER
+- **What was found?** One candidate, not posted: when the web process is killed in the
+  milliseconds after a customer's message into a resolved conversation is committed, the message
+  is stored and the conversation stays resolved (section "What was found").
+- **What held?** Every acknowledged message and status under kills, graceful stops, pauses,
+  network faults, power cuts and clock steps on every service: 20 of 20 schedules passed
+  (section "The explorations").
+- **How far did `hydo onboard --auto` get?** The import stopped at once on the missing `.env`.
+  After the guide's steps it stopped at step 4 of 5, in 9 minutes 56 seconds, when the Compose
+  file's helper service `base` exited (section "How far `hydo onboard --auto` got").
+- **What did hydo lack?** The `.env.example` of the guide, a way to tell a YAML anchor's service
+  from a real one, the image `pgvector/pgvector` as PostgreSQL, and the first account (section
+  "What hydo lacked").
 
 ## The version
 
@@ -51,7 +62,30 @@ that a contact's message reopened (`fp=abf26ff01c48737c`).
 
 ## What was found
 
-FOUND_PLACEHOLDER
+### 1. New: a customer's message is stored, but its resolved conversation stays resolved, after a kill
+
+Chatwoot reopens a resolved conversation when its contact writes, in a callback after the
+message's commit: `after_create_commit :execute_after_create_commit_callbacks`
+(`app/models/message.rb:148` at the tag), which calls `reopen_conversation` first (`:380-382`,
+`:460`, `:481`). On `develop` at `72d6ab4` the lines are `151`, `395-397`, `475` and `496`. A
+process that dies between the commit and the reopen leaves the new message in a resolved
+conversation, out of the team's open list, and nothing repairs it.
+
+The client sends a console event just before the contact's message after a resolve, and
+`hydo explore --reactive-at cw.reopen_sent --react-delays 0..120/8 --react-actions
+kill-now-rails` killed rails at each delay:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run A=cw.reopen_sent+16:kill-now-rails` | VIOLATION `reopen`: "conversation 2 (k1) is resolved, but its contact's message k1m3 after the acknowledged resolve is stored" | `eba71506d699d637` (three times) |
+| the same at `+24` and `+32` | VIOLATION `reopen` | `1d2d6bf8a29a151a`, `387e17dfb3c8f7fb` |
+| the same at `+0`, `+8`, and `+40` to `+120` | OK: the kill came before the commit or after the reopen | |
+| `disk=none \| run A=cw.reopen_sent+16:term-rails` | OK: Puma finishes the request | `ff3b8aa5f65ac4e0` |
+
+The window is a few milliseconds of each such request, and only a hard kill opens it (the OOM
+killer, a crash, a stop without grace). The issues hold no report of it (the searches are in
+the candidate's file, outside the repository).
+`regressions/resolved-after-a-kill-between-commit-and-reopen.schedule` replays it.
 
 ## The explorations
 
@@ -61,7 +95,7 @@ network faults, 4 one-way network faults, 17 pauses, 7 power cuts and 16 clock s
 service. PostgreSQL syncs each commit, and Chatwoot answers after its commit, so no acknowledged
 message or status was lost.
 
-AIMED_PLACEHOLDER
+The blind exploration did not hit the window of finding 1; the aimed grid of finding 1 did.
 
 ## How far `hydo onboard --auto` got
 
@@ -93,9 +127,23 @@ Chatwoot's guide says to copy `.env.example` to `.env` and to set `SECRET_KEY_BA
 - `pgvector/pgvector:pg16` is PostgreSQL, but the plan writer does not know the image, so the
   database got no `hydo-sql` workload.
 - The plan chose the Platform API for `base`, a service without a port. That API needs a
-  platform app's token, which only a super admin makes. rails got no resource, although the
+  platform app's token, which only a super administrator makes. rails got no resource, although the
   route scan reads Rails routes.
 - Chatwoot's guide runs `rails db:chatwoot_prepare` once before the first start. The
   entrypoint does not, and `--auto` does not know the step.
 - The entrypoint `docker/entrypoints/rails.sh` runs `bundle install`, which writes into the
   image's tree; hydo's build warns that `/usr/local/bundle` is not writable.
+
+## Summary
+
+Chatwoot 4.20.3 (Milestone 436, tentative number): `hydo/onboard/examples/chatwoot`
+(RESULTS.md). Rails, Sidekiq, PostgreSQL and Redis, as `docker-compose.production.yaml` runs
+them after the guide's steps. A Go client writes as a chat widget and as an agent: messages,
+replies and resolves; the checks read every message and status back from PostgreSQL. One
+candidate, not posted:
+
+- New: a kill of the web process 16 to 32 ms after a customer writes into a resolved
+  conversation leaves the message stored and the conversation resolved
+  (`A=cw.reopen_sent+16:kill-now-rails`).
+
+Open item 237 has what `hydo onboard --auto` lacked.

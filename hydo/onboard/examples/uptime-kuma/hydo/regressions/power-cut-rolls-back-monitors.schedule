@@ -2,6 +2,6 @@
 # back monitors that the event add acknowledged, their renames, and pushed heartbeats: SQLite
 # runs in WAL mode with synchronous = NORMAL (server/database.js:460 and 473 at the tag).
 # writes.acked-outcome: "22 of 119 judged operations did not end as the system answered them"
-# (fp=9533d08767fcb605 on hvx; with synchronous = FULL the same schedule passes).
+# (fp=07d1907bb1c13b39 on hvx; with synchronous = FULL the same schedule passes).
 # expect: violation      (change to ok when the bug is fixed)
 disk=none | run C=20

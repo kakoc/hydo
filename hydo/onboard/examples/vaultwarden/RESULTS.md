@@ -39,7 +39,7 @@ Vaultwarden 1.37.5, the newest release, from the image `vaultwarden/server:lates
 The test client `vwc` (`client/`, Go, standard library only) registers one account as a
 Bitwarden client does. It asks for a registration token
 (`/identity/accounts/register/send-verification-email`, which answers the token when the server
-sends no e-mail), registers with keys in the client's format, signs in with a form
+sends no email), registers with keys in the client's format, signs in with a form
 (`/identity/connect/token`), and makes a folder. Each command `parallel_driver_save` then saves
 one login item, changes its password once or twice, and in one command of four deletes it.
 Vaultwarden stores the client's encrypted strings as they come, so the client puts the item's
@@ -124,3 +124,15 @@ item of the vault.
   `encryptedFor` needs.
 - A Bitwarden account needs keys that a client makes. A plan of fixed requests can send fixed
   keys, but no generator knows this protocol.
+
+## Summary
+
+Vaultwarden 1.37.5 (Milestone 436, tentative number): `hydo/onboard/examples/vaultwarden`
+(RESULTS.md). One container with SQLite, as the README's Compose file runs it. A Go client
+registers a Bitwarden account and saves, edits and deletes login items; the checks read every
+item back and compare the account's sync. One candidate, not posted:
+
+- New: a power cut rolls back vault items and password changes that the server acknowledged,
+  because SQLite runs in WAL mode with `synchronous = NORMAL` (`C=20`; `FULL` passes).
+
+Open item 237 has what `hydo onboard --auto` lacked.

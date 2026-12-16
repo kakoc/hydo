@@ -1,0 +1,8 @@
+# A candidate in Twenty 2.72.0 (RESULTS.md, finding 1). 74% of PostgreSQL's answers to the server
+# are lost in rounds 3 to 8. Writes get 400 "Query read timeout", and a rename answered so is in
+# PostgreSQL at the end: the REST filter answers every error that is no HttpException with 400
+# (packages/twenty-server/src/engine/api/rest/rest-api-exception.filter.ts:27-28).
+# writes.acked-outcome: "1 of 71 judged operations did not end as the system answered them"
+# (fp=c65cf29fab5c968d on hvx).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run O=db-server@3-8:resp:loss,74% W=740c6cfa,p1,q1,r1000

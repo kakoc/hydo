@@ -1662,3 +1662,11 @@ build machine, before 2026-10-13.
   `API.v1.addRoute` and `API.v1.post`. The Mac's size estimate reads the layers' members near the
   room, and the diagnosis names `Rocket.Chat`'s air-gapped restriction. A re-pin of `hydo-drive`;
   nothing recorded moved
+- M436 (tentative number): four examples of bug campaign K, the apps Vaultwarden, Uptime Kuma,
+  Chatwoot and Twenty. `hydo onboard --auto` on each release's own Compose file stopped at step 4
+  or before it (open item 237). A power cut rolls back acknowledged vault items in Vaultwarden
+  1.37.5, and acknowledged monitors and heartbeats in Uptime Kuma 2.5.13. Both run SQLite with
+  `synchronous = NORMAL` in WAL mode, and `FULL` passes the same schedule.
+  In Chatwoot 4.20.3 a kill between a customer's message and the reopen after its commit leaves
+  the conversation resolved. Twenty 2.72.0 answers 400 to writes whose database answer timed
+  out, and the writes took effect. Four candidates, none posted; nothing recorded moved

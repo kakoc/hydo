@@ -456,6 +456,8 @@ func checkCount() int {
 		return 1
 	}
 	n, total, after := 0, -1, ""
+	var listed []string
+	pages := 0
 	for {
 		p := "/rest/companies?limit=60"
 		if after != "" {
@@ -469,6 +471,10 @@ func checkCount() int {
 		o := a.obj()
 		list, _ := path(o, "data.companies").([]any)
 		n += len(list)
+		for _, c := range list {
+			listed = append(listed, pstr(c, "id")+" "+pstr(c, "name")+" deletedAt="+fmt.Sprint(path(c, "deletedAt")))
+		}
+		pages++
 		if t, ok := o["totalCount"].(float64); ok && total < 0 {
 			total = int(t)
 		}
@@ -483,14 +489,40 @@ func checkCount() int {
 		fmt.Println("twc: check count:", err)
 		return 1
 	}
-	rows, err := sql(fmt.Sprintf(`select count(*) from %s where "deletedAt" is null`, t))
-	if err != nil || len(rows) != 1 {
+	rows, err := sql(fmt.Sprintf(`select id, "deletedAt" is not null from %s`, t))
+	if err != nil {
 		fmt.Println("twc: check count:", err)
 		return 1
 	}
-	db := atoiDef(rows[0][0], -1)
+	live, deleted := map[string]bool{}, map[string]bool{}
+	for _, r := range rows {
+		if len(r) == 2 && r[1] == "t" {
+			deleted[r[0]] = true
+		} else if len(r) == 2 {
+			live[r[0]] = true
+		}
+	}
+	db := len(live)
 	if total != n || n != db {
-		fmt.Printf("twc: check count: totalCount %d, listed %d, PostgreSQL %d companies not deleted\n", total, n, db)
+		fmt.Printf("twc: check count: totalCount %d, listed %d in %d pages, PostgreSQL %d companies not deleted\n", total, n, pages, db)
+		seen := map[string]int{}
+		for _, l := range listed {
+			id := strings.Fields(l)[0]
+			seen[id]++
+			switch {
+			case seen[id] == 2:
+				fmt.Println("twc: check count: listed twice:", l)
+			case deleted[id]:
+				fmt.Println("twc: check count: listed, but deleted in PostgreSQL:", l)
+			case !live[id]:
+				fmt.Println("twc: check count: listed, but not in PostgreSQL:", l)
+			}
+		}
+		for id := range live {
+			if seen[id] == 0 {
+				fmt.Println("twc: check count: in PostgreSQL, not listed:", id)
+			}
+		}
 		return 1
 	}
 	fmt.Printf("twc: check count: %d companies\n", n)

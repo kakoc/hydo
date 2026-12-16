@@ -12,6 +12,8 @@
 # tentative number), after the step of Twenty's guide (a .env from .env.example with an
 # ENCRYPTION_KEY), with these changes by hand:
 # - A tmpfs at /app/.local-storage, which the image's build gives to its user (hydo build warns).
+# - Redis's /data on the data disk: the image declares VOLUME /data, and Docker makes an
+#   anonymous volume there.
 # - The plan of hydo-drive is replaced by the client twc: a workspace comes from the sign-up's
 #   GraphQL mutations, and Twenty's REST API for records is made from its metadata at run time,
 #   which no scan of the repository finds.
@@ -36,7 +38,7 @@ guest:
 
 data:
   size_mib: 1024   # the data disk: PostgreSQL, the local storage and the client's files
-  dirs: [vol/server-local-data, vol/db-data, twc]
+  dirs: [vol/server-local-data, vol/db-data, vol/redis-data, twc]
 
 client:
   partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
@@ -88,6 +90,9 @@ services:
       - {src: /etc/hosts, dst: /etc/hosts}
       - {tmpfs: true, dst: /run, copy_up: true}
       - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      # the image's VOLUME /data, which Docker gives an anonymous volume: without it Redis
+      # cannot write its snapshot, and then refuses every write (MISCONF)
+      - {src: /data/vol/redis-data, dst: /data}
   # image twentycrm/twenty:latest (linux/amd64 sha256:c3df1f29c61b62958e31c806f1e735cc9891455e01194cd05ce45c2060780fa6, APP_VERSION v2.72.0)
   - name: server
     image: {x86_64: images/twentycrm-twenty-latest-amd64.docker.tar}
