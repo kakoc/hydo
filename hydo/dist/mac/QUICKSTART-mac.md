@@ -31,6 +31,13 @@ Words this page uses:
 - VM exit: a moment when the guest stops and the engine (`hydo-hvm`) handles something for it.
   hydo's guest time on a Mac counts VM exits. A tick period is the time between two timer
   interrupts of the guest.
+- Agent and control channel: every image carries hydo's small program `hydo-agent`. hydo drives
+  the run through it, so each `hydo run` prints `hydo: an agent image: the host controller drives
+  the run (/etc/hydo/control)`.
+- Fingerprint epoch: the generation of hydo's fingerprints. `hydo build` prints it, for example
+  `fingerprint epoch 7`. Runs of one epoch give the same fingerprints.
+- `hydo inspect`: opens a finished run's last state to read its logs, files, and thread stacks.
+  A failing run and `hydo report` name it; `hydo guide inspect` explains it.
 
 ## 1. Install
 
@@ -64,11 +71,6 @@ tar xzf hydo-mac-0.12.0.tar.gz
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
-With `--prefix DIR`, the installer copies hydo into `DIR`: read `DIR` wherever this guide says
-`~/.hydo`. `rm -rf ~/.hydo` removes hydo again. If `--add-to-path` wrote a PATH line into your
-shell startup file (`~/.zshrc` or `~/.bash_profile`), delete that line by hand. `rm -rf hydo-out
-.hydo` removes a project's outputs.
-
 `hydo setup` does four things:
 
 - It checks that this Mac can run hydo: Apple Silicon, macOS 13 or later, and
@@ -88,11 +90,17 @@ A damaged or incomplete download is refused with the name of each file that does
 
 The installer changes nothing outside `~/.hydo` and needs no sudo. The `hydo doctor` that it runs
 asks GitHub's release list for a newer hydo, at most once a day; `HYDO_UPDATE_CHECK=0` or
-`HYDO_OFFLINE=1` turns that off. Add `--add-to-path` if you
+`HYDO_OFFLINE=1` turns that off. When `gh` is on your PATH, the check uses its GitHub login
+(`gh auth token`), and `gh` can write its own state files under `~/.local/state/gh`. Add `--add-to-path` if you
 want it to put `~/.hydo/bin` on your PATH in your shell startup file (`~/.zshrc` for zsh,
 `~/.bash_profile` for bash). `hydo doctor` repeats the checks at any time, including what
 `hydo setup --check` would fix; on a complete installation it ends with
 `doctor: all checks passed`.
+
+With `--prefix DIR`, the installer copies hydo into `DIR`: read `DIR` wherever this guide says
+`~/.hydo`. `rm -rf ~/.hydo` removes hydo again. If `--add-to-path` wrote a PATH line into your
+shell startup file (`~/.zshrc` or `~/.bash_profile`), delete that line by hand. `rm -rf hydo-out
+.hydo` removes a project's outputs.
 
 ## 2. Run the bundled example: Redis
 
@@ -252,8 +260,9 @@ lists them in this order:
 
 - redis did not start again after disk errors (the class `io-errors`). The report labels it
   `Worth a look`, because a service that does not start is worth reading about in your own
-  system. Here Redis's log says why: Redis refuses by design to start from an append-only file
-  that the disk errors damaged;
+  system. Here Redis's log says why (`FATAL AOF MANIFEST FILE ERROR`): Redis refuses by design
+  to start from an append-only file that the disk errors damaged
+  (https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/);
 - Redis lost data it had confirmed after a power cut, with `appendfsync` set to a relaxed value
   (`unsafe-knob`: a knob such as `R=` set to a relaxed value);
 - Redis lost data it had confirmed, with a faulty disk that loses acknowledged writes
@@ -324,7 +333,7 @@ the skill for the AI coding tools it finds and prints the next steps in order, f
 `hydo guide skill` and follow it.
 
 `hydo init` writes `hydo/hydo.yaml`, `hydo/workload/parallel_driver_todo`,
-`hydo/checks/final_todo` and `hydo/regressions/README.md`. It adds three lines to `.gitignore`
+`hydo/checks/final_todo` and `hydo/regressions/README.md`. It adds three entries to `.gitignore`
 and a hydo section to `AGENTS.md`, which it creates when it is missing. The folder uses the test
 composer: each client operation is one command in `hydo/workload/`, and each check is one
 program in `hydo/checks/` (`hydo guide composer`). The Redis example is older: its `hydo.yaml`
@@ -362,7 +371,7 @@ The release carries every guest file the arm64 build stages, so these work from 
 - `network: bridge`, `addr:` and `faults: [freeze]`. With them each service runs in its own
   network namespace, which is its own network stack and address. Faults then hit the links
   between services, and a freeze stops a service at the n-th packet it sends or receives. Such an image is built
-  for the release's second guest kernel (`Image-explore-netns-io`). The build says so and records it
+  for the guest kernel with network namespaces (`Image-explore-netns-io`). The build says so and records it
   in the image, and `hydo run` and `hydo explore` boot that kernel by themselves;
 - `fakes:` and `proxies:`: fake outside services, and protocol faults (wrong, late, or missing
   answers of those services);

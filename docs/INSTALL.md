@@ -160,8 +160,8 @@ schedule with a reaction's power cut (`A=<event>+<ms>:cut`): its cut now comes w
 not after the composition's last round. Only an image with fakes, proxies or generated gRPC drivers,
 or with a service's own file system (`storage:`), gets new bytes when you build it again.
 From 0.11.0 to 0.12.0 an image you built keeps its fingerprints. The exception is a run that
-stops a service gracefully (`K=<service>:term` or `term-<service>`): hydo now sends the stop
-signal to the service's main process only and, after that process ends, stops the rest of its
+stops a service gracefully (`K=<service>:term` or `term-<service>`). hydo now sends the stop
+signal to the service's main process only. After that process ends, hydo stops the rest of its
 session, so such a run can get another fingerprint. Only an image with fakes, proxies or
 generated gRPC drivers, or an image that `hydo onboard --auto` made, gets new bytes when you
 build it again.
