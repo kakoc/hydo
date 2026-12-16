@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every item that the account holds is in its sync, and the account's revision date is not older than any item's
+exec /bin/vwc check sync

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=300 after=heal poll=10
+# hydo-msg: within 300 s of the heal Uptime Kuma adds a monitor and takes a heartbeat for it
+exec /bin/ukc check serves

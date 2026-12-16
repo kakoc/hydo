@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=240
+# one contact's conversation: messages from the contact, an agent's reply, maybe a resolve and a new message from the contact
+exec /bin/cwc op conversation

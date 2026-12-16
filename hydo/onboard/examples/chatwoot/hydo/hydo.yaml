@@ -1,0 +1,237 @@
+# Chatwoot 4.20.3 (the newest release, 2026-12), the customer support platform, as its
+# docker-compose.production.yaml deploys it: Rails, Sidekiq, PostgreSQL 16 with pgvector, and
+# Redis. RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/cwc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on docker-compose.production.yaml (Milestone 436, tentative
+# number), after the steps of Chatwoot's guide (a .env from .env.example with SECRET_KEY_BASE,
+# POSTGRES_PASSWORD and REDIS_PASSWORD; the same password for the postgres service), with these
+# changes by hand:
+# - No service `base`: in the Compose file it only holds the settings that rails and sidekiq
+#   share (a YAML anchor). Docker starts it too, and it exits at once.
+# - The guide's `rails db:chatwoot_prepare` before the first start is the one-shot job prepare,
+#   which the rails service runs in its setup.
+# - rails and sidekiq start their commands without the image's entrypoint, which runs `bundle
+#   install` into the image's read-only tree; /app/tmp and /app/log are tmpfs.
+# - Only the settings that a server without e-mail, OAuth and cloud storage needs; RAILS_ENV is
+#   production everywhere (the .env's development applies to `base` and redis only).
+# - The plan of hydo-drive is replaced by the client cwc: the items are conversations and their
+#   messages, and the account, its administrator and an API inbox come from `rails runner`.
+format: 1
+name: chatwoot
+description: "Chatwoot 4.20.3 with PostgreSQL 16 and Redis: every message that the API acknowledged stays, every conversation keeps its last acknowledged status, and a resolved conversation whose contact writes again is open, under kills, pauses, network faults, one service's power loss, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1797379200   # 2026-12-16 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: PostgreSQL, Redis, the uploads and the client's files
+  dirs: [vol/storage_data, vol/postgres_data, vol/redis_data, cwc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/cwc-{{arch}}", dst: /bin/cwc, mode: "0755"}
+
+root:
+  share_images: true   # rails, sidekiq and prepare run one image
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.12 rails
+      10.89.0.13 sidekiq
+      10.89.0.14 postgres
+      10.89.0.15 redis
+      10.89.0.16 prepare
+
+services:
+  # image pgvector/pgvector:pg16 = docker.io/pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+  #   linux/amd64: sha256:e838cd233b5941791bc946b55c6bfc7daa2eaab344941e33345e734908a940d5
+  - name: postgres
+    image: {x86_64: images/pgvector-pgvector-pg16-amd64.docker.tar}
+    image_ref: "pgvector/pgvector:pg16"
+    env:
+      POSTGRES_DB: "chatwoot"
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "hydo-pg-pass"
+    port: 5432
+    addr: 10.89.0.14
+    ready: "nc -z -w 2 10.89.0.14 5432"
+    ready_timeout: 120
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/postgres_data, dst: /var/lib/postgresql/data}
+  # image redis:alpine = docker.io/library/redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  #   linux/amd64: sha256:784c64a831a6005c2f37c2a3442beb9713360aa91f4c8c89e85af2a0e8428c1d
+  - name: redis
+    image: {x86_64: images/redis-alpine-amd64.docker.tar}
+    image_ref: "redis:alpine"
+    cmd: [sh, "-c", "redis-server --requirepass \"hydo-redis-pass\""]
+    port: 6379
+    addr: 10.89.0.15
+    ready: "nc -z -w 2 10.89.0.15 6379"
+    ready_timeout: 120
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/redis_data, dst: /data}
+  # the guide's `docker compose run --rm rails bundle exec rails db:chatwoot_prepare`
+  - name: prepare
+    image: {x86_64: images/chatwoot-chatwoot-latest-amd64.docker.tar}
+    image_ref: "chatwoot/chatwoot:latest"
+    entrypoint: [/.hydo/busybox, sleep, "2147483647"]
+    env:
+      SECRET_KEY_BASE: "6879646f2d7365637265742d6b65792d626173652d6f662d7468652d636861747761742d6578616d706c652d666f722d68796461"
+      FRONTEND_URL: "http://0.0.0.0:3000"
+      FORCE_SSL: "false"
+      ENABLE_ACCOUNT_SIGNUP: "false"
+      REDIS_URL: "redis://redis:6379"
+      REDIS_PASSWORD: "hydo-redis-pass"
+      POSTGRES_HOST: "postgres"
+      POSTGRES_USERNAME: "postgres"
+      POSTGRES_PASSWORD: "hydo-pg-pass"
+      RAILS_ENV: "production"
+      NODE_ENV: "production"
+      INSTALLATION_ENV: "docker"
+      RAILS_MAX_THREADS: "5"
+      ACTIVE_STORAGE_SERVICE: "local"
+      RAILS_LOG_TO_STDOUT: "true"
+      LOG_LEVEL: "info"
+      ENABLE_PUSH_RELAY_SERVER: "false"
+    addr: 10.89.0.16
+    depends_on: [postgres]
+    job: true
+    ready: "true"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: /app/tmp, copy_up: true}
+      - {tmpfs: true, dst: /app/log}
+      - {src: /data/vol/storage_data, dst: /app/storage}
+  # image chatwoot/chatwoot:latest = docker.io/chatwoot/chatwoot@sha256:b2283d30d19715a949c051e76b96c41be7c6201eaaca0622838fdf9b04653662
+  #   linux/amd64: sha256:cb3f829621f946d98104d0d9af79f569fa48dfe9664070e3d3e57284b1b58098 (4.20.3)
+  - name: rails
+    image: {x86_64: images/chatwoot-chatwoot-latest-amd64.docker.tar}
+    image_ref: "chatwoot/chatwoot:latest"
+    entrypoint: [bundle, exec, rails, s, "-p", "3000", "-b", 0.0.0.0]
+    env:
+      SECRET_KEY_BASE: "6879646f2d7365637265742d6b65792d626173652d6f662d7468652d636861747761742d6578616d706c652d666f722d68796461"
+      FRONTEND_URL: "http://0.0.0.0:3000"
+      FORCE_SSL: "false"
+      ENABLE_ACCOUNT_SIGNUP: "false"
+      REDIS_URL: "redis://redis:6379"
+      REDIS_PASSWORD: "hydo-redis-pass"
+      POSTGRES_HOST: "postgres"
+      POSTGRES_USERNAME: "postgres"
+      POSTGRES_PASSWORD: "hydo-pg-pass"
+      RAILS_ENV: "production"
+      NODE_ENV: "production"
+      INSTALLATION_ENV: "docker"
+      RAILS_MAX_THREADS: "5"
+      ACTIVE_STORAGE_SERVICE: "local"
+      RAILS_LOG_TO_STDOUT: "true"
+      LOG_LEVEL: "info"
+      ENABLE_PUSH_RELAY_SERVER: "false"
+    port: 3000
+    addr: 10.89.0.12
+    depends_on: [postgres, redis, prepare]
+    setup: "[ -f /tmp/hydo/job.prepare.done ] || { hydo-oci prepare bundle exec rails db:chatwoot_prepare && : > /tmp/hydo/job.prepare.done; }"
+    ready: "timeout 5 /bin/cwc ready"
+    ready_timeout: 900
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: /app/tmp, copy_up: true}
+      - {tmpfs: true, dst: /app/log}
+      - {src: /data/vol/storage_data, dst: /app/storage}
+  - name: sidekiq
+    image: {x86_64: images/chatwoot-chatwoot-latest-amd64.docker.tar}
+    image_ref: "chatwoot/chatwoot:latest"
+    entrypoint: [bundle, exec, sidekiq, "-C", config/sidekiq.yml]
+    env:
+      SECRET_KEY_BASE: "6879646f2d7365637265742d6b65792d626173652d6f662d7468652d636861747761742d6578616d706c652d666f722d68796461"
+      FRONTEND_URL: "http://0.0.0.0:3000"
+      FORCE_SSL: "false"
+      ENABLE_ACCOUNT_SIGNUP: "false"
+      REDIS_URL: "redis://redis:6379"
+      REDIS_PASSWORD: "hydo-redis-pass"
+      POSTGRES_HOST: "postgres"
+      POSTGRES_USERNAME: "postgres"
+      POSTGRES_PASSWORD: "hydo-pg-pass"
+      RAILS_ENV: "production"
+      NODE_ENV: "production"
+      INSTALLATION_ENV: "docker"
+      RAILS_MAX_THREADS: "5"
+      ACTIVE_STORAGE_SERVICE: "local"
+      RAILS_LOG_TO_STDOUT: "true"
+      LOG_LEVEL: "info"
+      ENABLE_PUSH_RELAY_SERVER: "false"
+    addr: 10.89.0.13
+    depends_on: [postgres, redis, rails]
+    ready: "true"
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: /app/tmp, copy_up: true}
+      - {tmpfs: true, dst: /app/log}
+      - {src: /data/vol/storage_data, dst: /app/storage}
+
+workload:
+  steps: 30
+  timeout: 1200
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 1000
+  command_timeout: 240
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk, powerloss]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every message
+  # that Chatwoot acknowledged is there at the end, every conversation has the status of its last
+  # acknowledged write unless a later write of unknown outcome changed it, and no write that
+  # Chatwoot refused took effect. `cwc readback` reads PostgreSQL.
+  - id: writes
+    type: messages
+    history: w
+    msg: every message and status that Chatwoot acknowledged ends as Chatwoot acknowledged it
+    final: /bin/cwc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Chatwoot refused the request
+        effect: recorded

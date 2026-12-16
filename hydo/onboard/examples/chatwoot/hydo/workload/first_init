@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# the account hydo, its administrator and an API inbox (one `rails runner`)
+exec /bin/cwc init

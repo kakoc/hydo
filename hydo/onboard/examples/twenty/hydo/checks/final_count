@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: the API's totalCount of companies, the companies that it lists, and PostgreSQL's rows that are not deleted are one number
+exec /bin/twc check count

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one push monitor, two to four heartbeats pushed to it, and in some commands an edit of its name or its delete
+exec /bin/ukc op add

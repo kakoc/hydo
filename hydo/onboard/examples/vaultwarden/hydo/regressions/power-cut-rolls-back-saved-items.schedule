@@ -1,0 +1,7 @@
+# A candidate in Vaultwarden 1.37.5 (RESULTS.md, finding 1). A power cut before round 20 rolls
+# back the vault items and password changes of the run, which Vaultwarden had answered 200:
+# SQLite runs in WAL mode with synchronous = NORMAL (src/db/mod.rs:317 and 494 at the tag), so
+# the commits are not on the disk when the answer goes out. writes.acked-outcome: "26 of 88
+# judged operations did not end as the system answered them" (fp=828b04a56c1b1cc2 on hvx).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run C=20

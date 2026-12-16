@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# the first user (the setup event of the first start) and its sign-in token
+exec /bin/ukc init

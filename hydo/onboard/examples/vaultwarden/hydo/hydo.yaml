@@ -1,0 +1,98 @@
+# Vaultwarden 1.37.5 (the newest release, 2026-12), the Bitwarden-compatible password manager
+# server, as its README's Compose file deploys it: one container with SQLite in /data.
+# RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/vwc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on the README's Compose file (Milestone 436, tentative
+# number), with these changes by hand:
+# - The plan of hydo-drive is replaced by the client vwc: an account of the Bitwarden API is
+#   registered with keys that a client makes, and its items need the account's id.
+# - The readiness probe is vwc's GET /alive.
+format: 1
+name: vaultwarden
+description: "Vaultwarden 1.37.5 with SQLite: every vault item that the API acknowledged stays with its last acknowledged password, an acknowledged delete stays, and every item is in the account's sync with a revision date that clients see, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the image's (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 1024
+  clock_start: 1797379200   # 2026-12-16 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: Vaultwarden's /data (SQLite) and the client's files
+  dirs: [vol/bind-vw-data, vwc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/vwc-{{arch}}", dst: /bin/vwc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 vaultwarden
+
+services:
+  # image vaultwarden/server:latest = docker.io/vaultwarden/server@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
+  #   linux/amd64: sha256:f8863ab2519364bfc657144006682a830784e0bb501606d5e34516ee76b60b5c (1.37.5)
+  - name: vaultwarden
+    image: {x86_64: images/vaultwarden-server-latest-amd64.docker.tar}
+    image_ref: "vaultwarden/server:latest"
+    env:
+      DOMAIN: "https://vw.domain.tld"
+    port: 80
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/vwc ready"
+    ready_timeout: 240
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-vw-data, dst: /data}   # the Compose file's ./vw-data/
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Vaultwarden acknowledged is there at the end with its last acknowledged password, unless a
+  # later write of the same item replaced it; no write that Vaultwarden refused took effect; and
+  # no save left more than one item. `vwc readback` reads the account's items.
+  - id: writes
+    type: messages
+    history: w
+    msg: every vault write that Vaultwarden acknowledged ends as Vaultwarden acknowledged it
+    final: /bin/vwc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Vaultwarden refused the request
+        effect: recorded
+      effects: at-most-one
