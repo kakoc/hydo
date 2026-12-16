@@ -6,6 +6,7 @@
 mod common;
 mod tmpdir;
 
+mod docker_start;
 mod equivalence;
 mod fetch_arch;
 mod k8s;
