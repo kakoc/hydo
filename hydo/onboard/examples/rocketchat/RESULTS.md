@@ -246,6 +246,21 @@ Milestone 434 (tentative number) ran `--auto` again on the same folder:
   `fp=19f86c698ea5b918`). That is the symptom of finding 1, a stored message never counted,
   here after a pause or kill of `Rocket.Chat` itself.
 
+Milestone 435 (tentative number) ran `--auto` once more, on a copy of the folder whose Compose
+file mounts the changed `AirGappedRestriction.js` into `rocketchat`:
+
+- The import started MongoDB, NATS and the replica set's `rs.initiate` before `rocketchat`. The
+  two MongoDB containers that run once became jobs, and the guest got `guest.cpu: v3`.
+- The run without faults passed with 33 commands (`fp=bc8978b9831e32b2`).
+- The exploration of 20 schedules (`--workers 1`, 30 minutes) failed 1: the room counted 23
+  messages and held 24, after a kill of MongoDB (seed 1, `fp=3ed1bc670455d3e7`). That is the
+  symptom of finding 1. `--auto` took 41 minutes in all.
+
+The same milestone made `counters` and `unread` leave out their comparisons by time after a clock
+step back (`$HYDO_FAULTS`), the 6 check limits of the process exploration above. On seed 49,
+with the changed client, `unread` was not judged, and `counters` found 71 of the 73 messages of
+the room `c` counted (`fp=0036a53a29a27f18`), the symptom of finding 1.
+
 ## What hydo lacked
 
 - **A write-route scan for `API.v1.addRoute`.** Rocket.Chat declares its REST routes through its

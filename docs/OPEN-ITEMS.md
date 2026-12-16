@@ -2905,7 +2905,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       434: the diagnosis names it with the hint to mount a changed file or give a license.
     - The `Rocket.Chat` checks `counters` and `unread` compare messages by their time `ts` and the
       last read time `ls`. They fail after a backward clock step without a bug (6 of 24 schedules
-      of `--strategy process`) and should leave such runs out through `$HYDO_FAULTS`.
+      of `--strategy process`) and should leave such runs out through `$HYDO_FAULTS`. Closed by
+      Milestone 435 (tentative number): after a clock step back, `counters` leaves out only
+      `lastMessage` and `unread` is not judged.
     - `Rocket.Chat`'s exploration seed 52 (a power cut and NATS faults) ended with a thread parent
       whose `tcount` is 1 and which has no reply, `fp=3f779f9c2f478184`. Not explained.
     - Zulip's test client: in exploration seeds 1 and 9 an acknowledged send of a `burst` had no
@@ -2937,8 +2939,25 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       and `rocketchat` exits (`ERROR service start (rocketchat)`). The import also
       leaves `guest.cpu: v3` commented out, which MongoDB 8 needs, and makes the two one-shot
       MongoDB containers into services with a port check. Docker starts all services at once and
-      restarts `rocketchat` until MongoDB answers.
+      restarts `rocketchat` until MongoDB answers. Closed by Milestone 435 (tentative number): a
+      service without `depends_on` starts after the services it names. The one-shot containers
+      are jobs that run once, and MongoDB 5.0 and later get `guest.cpu: v3`. The Compose file got
+      a bind mount of the changed `AirGappedRestriction.js`. Then `--auto` passed its run without
+      faults and found the uncounted message in 1 of 20 schedules, 41 minutes from the start.
     - `--auto` cannot pass `Rocket.Chat`'s air-gapped restriction by itself: the diagnosis names
       it, and a person mounts a changed file or gives a license.
     - The aarch64 `hydo-drive` (`8b1669d5…`) was built on the bare-metal machine only. Its second
       build on the Mac, which must give the same bytes, is to do before the release.
+
+237. What Milestone 435 (tentative number) left of the Compose import:
+    - A one-shot container is known by a word of its name (`init`, `setup`, `migrate`, `seed`,
+      `fix`, `create`, `bootstrap`, `provision`, `prepare`). One without such a word, or one
+      that another service names, stays a server with a port check.
+    - The start order reads a service's environment, command and entrypoint, not the files it
+      mounts. A service that names its database only in a mounted configuration file still
+      starts in the Compose order.
+    - The launcher's `copy_up` fills a volume from the image whenever the volume is empty, at
+      each first mount of a boot, not once as Docker does. An empty volume whose owner a service
+      changed gets the image folder's owner back at the next mount of another service. The
+      import avoids it only for a one-shot job and the service that runs it. A change in the
+      launcher moves fingerprints, so it belongs to the fingerprint epoch 8.
