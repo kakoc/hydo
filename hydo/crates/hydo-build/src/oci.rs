@@ -657,6 +657,39 @@ impl Image {
     /// [`Image::tree_bytes`] without the paths `drop` (relative to the root, Milestone 434's
     /// `drop:`), as the build leaves them out after the last layer.
     pub fn tree_bytes_without(&self, drop: &[String]) -> R<u64> {
+        // the root directory itself
+        Ok((self.tree_blocks(drop)?.values().sum::<u64>() + 1) * 4096)
+    }
+
+    /// Milestone 445 (tentative number): the largest folders of the tree three levels deep (a
+    /// shallower path when it has nothing deeper), without the paths `drop`, as (`/path`, MiB),
+    /// the largest first, at most `n` of at least 32 MiB: what a `drop:` list may leave out of an
+    /// image that does not fit a disk.
+    pub fn largest_folders(&self, drop: &[String], n: usize) -> R<Vec<(String, u64)>> {
+        let mut by: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        for (p, b) in self.tree_blocks(drop)? {
+            // a file counts in its folder, down to three levels; a file at the top as itself
+            let parts: Vec<&str> = p.split('/').collect();
+            let k = match parts.len() {
+                1 => p.clone(),
+                2 | 3 => parts[..parts.len() - 1].join("/"),
+                _ => parts[..3].join("/"),
+            };
+            *by.entry(format!("/{k}")).or_default() += b;
+        }
+        let mut v: Vec<(String, u64)> = by
+            .into_iter()
+            .map(|(p, b)| (p, (b * 4096) >> 20))
+            .filter(|(_, m)| *m >= 32)
+            .collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        v.truncate(n);
+        Ok(v)
+    }
+
+    /// The tree's paths (relative, without a leading `/`) and their blocks of 4 KiB, without the
+    /// paths `drop`.
+    fn tree_blocks(&self, drop: &[String]) -> R<std::collections::BTreeMap<String, u64>> {
         // path -> blocks of 4 KiB
         let mut tree: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         let norm = |n: &str| -> String {
@@ -747,8 +780,7 @@ impl Image {
                 under(&mut tree, &p, true);
             }
         }
-        // the root directory itself
-        Ok((tree.values().sum::<u64>() + 1) * 4096)
+        Ok(tree)
     }
 
     fn config_section(&self) -> Value {
@@ -3036,6 +3068,38 @@ pub fn x86_disk_refusal(oci: &[OciService], m: &Value, base: u64) -> Option<Stri
         ));
     }
     fix.push("fewer or smaller images; guest.ram_mib does not help".into());
+    // Milestone 445 (tentative number): an image that alone needs more than the engine maps
+    // (Windmill's tree of 4,133 MiB): only `drop:` makes it fit, and its largest folders say
+    // where to look
+    for (key, names, mib, alone) in d.largest.iter().filter(|x| x.3 > max).take(3) {
+        let big = oci
+            .iter()
+            .find(|o| o.tree_key() == *key)
+            .and_then(|o| o.img.largest_folders(&o.drop, 8).ok())
+            .unwrap_or_default();
+        fix.push(format!(
+            "the image of {} alone is a tree of {mib} MiB, a disk of about {alone} MiB with \
+             the smallest data disk, so leave the paths that {} not use out of it with `drop:` \
+             (MANIFEST.md, \"Paths left out of an image\"){}",
+            and_words(names),
+            if names.len() == 1 {
+                "it does"
+            } else {
+                "they do"
+            },
+            if big.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "; its largest folders: {}",
+                    big.iter()
+                        .map(|(p, m)| format!("{p} ({m} MiB)"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        ));
+    }
     Some(format!(
         "hydo-build: the disk would be about {} MiB ({}), more than the {max} MiB that the hvx \
          engine maps: it refuses the image at the boot. To fix it: {}",
@@ -3058,6 +3122,9 @@ struct X86Disk {
     detail: Vec<String>,
     /// The services that could share one tree, and the disk with `root.share_images: true`.
     share: Option<(Vec<String>, u64)>,
+    /// The images, the largest first: each one's tree key, services, tree in MiB, and the disk
+    /// that it alone needs (Milestone 445, tentative number).
+    largest: Vec<(String, Vec<String>, u64, u64)>,
 }
 
 /// The disk of [`x86_disk_refusal`]; `exact` reads the layers' members. None when an image
@@ -3118,6 +3185,20 @@ fn x86_disk(oci: &[OciService], m: &Value, base: u64, exact: bool) -> Option<X86
         .collect();
     let shared = disk(true).0;
     let share = (!share && explicit.is_none() && shared < total).then_some((groups, shared));
+    // Milestone 445 (tentative number): the images, the largest first, and the disk that each
+    // alone needs with the smallest data disk that `hydo onboard --auto` gives (256 MiB)
+    let mut largest: Vec<(String, Vec<String>, u64, u64)> = images
+        .iter()
+        .map(|(k, names, _, n)| {
+            (
+                k.clone(),
+                names.clone(),
+                mib_of(*n),
+                1 + part(n + base) + 256,
+            )
+        })
+        .collect();
+    largest.sort_by(|a, b| b.2.cmp(&a.2));
     Some(X86Disk {
         total,
         rmib,
@@ -3128,6 +3209,7 @@ fn x86_disk(oci: &[OciService], m: &Value, base: u64, exact: bool) -> Option<X86
         vols,
         detail,
         share,
+        largest,
     })
 }
 

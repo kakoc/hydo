@@ -86,6 +86,59 @@ pub const ROCKETCHAT_ENV: &[(&str, &str)] = &[
     ("OVERWRITE_SETTING_API_Upper_Count_Limit", "1000"),
 ];
 
+/// Milestone 445 (tentative number): Listmonk's administrator, which it creates at its first
+/// start when both are set; its Compose file leaves them empty for a person to fill in or to
+/// make the user on the first visit of the web page.
+pub const LISTMONK_ENV: &[(&str, &str)] = &[
+    ("LISTMONK_ADMIN_USER", "hydodrive"),
+    ("LISTMONK_ADMIN_PASSWORD", "hydo-drive-pass-1"),
+];
+
+/// Milestone 445 (tentative number): ntfy answers `429` after 60 requests at once from one
+/// address, and hydo-drive's commands are one visitor: the guest's addresses are exempt.
+pub const NTFY_ENV: &[(&str, &str)] = &[(
+    "NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS",
+    "10.0.0.0/8,127.0.0.0/8",
+)];
+
+/// The API token of the Linkding user that `workload/first_drive_0_linkding` makes (Milestone
+/// 445, tentative number).
+const LINKDING_TOKEN: &str = "hydodrive0123456789abcdef0123456789abcde";
+
+/// `workload/first_drive_0_linkding` for the service `{svc}`: the superuser `hydo-drive` and
+/// its API token with the plan's key, made once with Django's shell in the service's image.
+fn linkding_token(svc: &str) -> String {
+    format!(
+        "#!/bin/sh\n# hydo: timeout=300\n# Linkding's REST API takes only an API token, which its settings page or Django's shell\n# makes: the superuser hydo-drive with the plan's token, made once in the image of {svc}\n# (`hydo onboard --auto`, Milestone 445).\nexec hydo-oci {svc} python manage.py shell -c '\nfrom django.contrib.auth.models import User\nfrom bookmarks.models import ApiToken\nu = User.objects.filter(username=\"hydo-drive\").first()\nif u is None:\n    u = User.objects.create_superuser(\"hydo-drive\", \"hydo-drive@example.com\", \"hydo-drive-pass-1\")\nif not ApiToken.objects.filter(key=\"{LINKDING_TOKEN}\").exists():\n    ApiToken.objects.create(user=u, name=\"hydo-drive\", key=\"{LINKDING_TOKEN}\")\nprint(\"hydo-drive: the user hydo-drive signs in with the plan token\")\n'\n"
+    )
+}
+
+/// Milestone 445 (tentative number): the plan's header of an image's documented default
+/// sign-in: Grafana's administrator (`GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD`,
+/// `admin` and `admin` by default) by basic authentication.
+fn default_signin(s: &Svc) -> Option<String> {
+    if image_name(&s.image) != "grafana" {
+        return None;
+    }
+    let u = env_of(s, &["GF_SECURITY_ADMIN_USER"]).unwrap_or("admin");
+    let p = env_of(s, &["GF_SECURITY_ADMIN_PASSWORD"]).unwrap_or("admin");
+    let basic = crate::htmlreport::base64(format!("{u}:{p}").as_bytes());
+    Some(format!("  header Authorization: Basic {basic}"))
+}
+
+/// A value as a URL-encoded form writes it.
+fn form_value(v: &str) -> String {
+    v.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
 /// Add `env:` lines to the service `svc` of a manifest's text for each key it does not have
 /// (Milestone 434), each with the comment `why`. None when the service or its `env:` is not
 /// there. Returns the text and the keys added.
@@ -104,7 +157,20 @@ pub fn add_env(
     let at = start + text[start..end].find("\n    env:\n")? + "\n    env:\n".len();
     let mut lines = String::new();
     let mut added = Vec::new();
+    // Milestone 445 (tentative number): a key whose value is empty (`${VAR:-}` of a Compose
+    // file, left for a person to fill in) gets the value too
+    let mut empty: Vec<(String, String)> = Vec::new();
     for (k, v) in pairs {
+        let blank = [
+            format!("\n      {k}: \"\"\n"),
+            format!("\n      {k}: ''\n"),
+            format!("\n      {k}:\n"),
+        ];
+        if let Some(b) = blank.iter().find(|b| text[start..end].contains(b.as_str())) {
+            empty.push((b.clone(), format!("\n      {k}: \"{v}\"   # {why}\n")));
+            added.push(k.to_string());
+            continue;
+        }
         if text[start..end].contains(&format!("\n      {k}: ")) {
             continue;
         }
@@ -113,6 +179,12 @@ pub fn add_env(
     }
     let mut out = text.to_string();
     out.insert_str(at, &lines);
+    let shift = lines.len();
+    for (b, line) in empty {
+        if let Some(i) = out[start..end + shift].find(&b) {
+            out.replace_range(start + i..start + i + b.len(), &line);
+        }
+    }
     Some((out, added))
 }
 
@@ -568,6 +640,117 @@ fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
             "Vaultwarden: vault items saved through the Bitwarden API by an account that init registers and signs in with an OAuth form, read by id and in the vault's list".into(),
         ));
     }
+    // Milestone 445 (tentative number): Listmonk's subscribers, as the administrator of the
+    // service's environment ([`LISTMONK_ENV`], which `--auto` sets when the Compose file leaves
+    // it empty: Listmonk creates that user at its first start). The sign-in is the login page's
+    // form, which answers with a redirect and the `session` cookie that the API takes
+    if img == "listmonk" {
+        let port = s.port.unwrap_or(9000);
+        let user = env_of(s, &["LISTMONK_ADMIN_USER"]).unwrap_or(LISTMONK_ENV[0].1);
+        let pw = env_of(s, &["LISTMONK_ADMIN_PASSWORD"]).unwrap_or(LISTMONK_ENV[1].1);
+        return Some((
+            port,
+            vec![
+                format!("  login POST /admin/login form username={}&password={}&next=%2Fadmin", form_value(user), form_value(pw)),
+                "  token cookie session".into(),
+                "  write POST /api/subscribers {\"email\":\"{id}@example.com\",\"name\":\"{v}\",\"status\":\"enabled\"}".into(),
+                "  sid json data.id".into(),
+                "  read /api/subscribers/{sid}".into(),
+                "  list /api/subscribers?per_page=all".into(),
+                "  count data.total".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /health"),
+            "Listmonk: subscribers added through its API by the administrator of the service's environment, signed in with the login form's session cookie, read by id and in the subscribers' list with its count".into(),
+        ));
+    }
+    // Milestone 445 (tentative number): Mealie's recipes, as the default administrator that a
+    // new Mealie has (its documentation's "Default credentials"), signed in with the token
+    // form of its API
+    if img == "mealie" {
+        let port = s.port.unwrap_or(9000);
+        return Some((
+            port,
+            vec![
+                "  login POST /api/auth/token form username=changeme%40example.com&password=MyPassword".into(),
+                "  token json access_token".into(),
+                "  write POST /api/recipes {\"name\":\"{v}\"}".into(),
+                "  sid json .".into(),
+                "  read /api/recipes/{sid}".into(),
+                "  list /api/recipes?perPage=-1".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /api/app/about"),
+            "Mealie: recipes saved through its API by the default administrator of a new Mealie, read by their slug and in the recipes' list".into(),
+        ));
+    }
+    // Milestone 445 (tentative number): Linkding's bookmarks through its REST API, which takes
+    // only an API token: `workload/first_drive_0_linkding` makes a superuser with the plan's
+    // token in the image, with Django's shell, as the Linkding example's client does
+    if img == "linkding" {
+        let port = s.port.unwrap_or(9090);
+        return Some((
+            port,
+            vec![
+                format!("  header Authorization: Bearer {LINKDING_TOKEN}"),
+                "  write POST /api/bookmarks/ {\"url\":\"https://example.com/{id}\",\"title\":\"{v}\"}".into(),
+                "  sid json id".into(),
+                "  read /api/bookmarks/{sid}/".into(),
+                "  list /api/bookmarks/?limit=1000".into(),
+                "  count count".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /health"),
+            "Linkding: bookmarks saved through its REST API with a token that first_drive_0_linkding makes, read by id and in the bookmarks' list with its count".into(),
+        ));
+    }
+    // Milestone 445 (tentative number): ntfy's messages, each published to a topic of its own
+    // and read back with a poll of the topic. Without a cache file ntfy keeps its messages in
+    // memory, and its documentation says that a restart loses them (docs/config.md, "Message
+    // cache"): that loss is a documented one
+    if img == "ntfy" {
+        let port = s.port.unwrap_or(80);
+        let cached = env_of(s, &["NTFY_CACHE_FILE"]).is_some()
+            || s.cmd
+                .iter()
+                .any(|c| c.contains("--cache-file") || c == "-C");
+        let mut lines = vec![
+            "  write PUT /hydo-{id} {v}".to_string(),
+            "  sid client".into(),
+            "  read /hydo-{id}/json?poll=1&since=all".into(),
+        ];
+        if !cached {
+            lines.push("  documented kill,stop,restart,cut,power-loss ntfy keeps its messages in memory without a cache file, and its documentation says that a restart loses them (docs/config.md, \"Message cache\")".into());
+        }
+        return Some((
+            port,
+            lines,
+            format!("hydo-drive ready http {host}:{port} /v1/health"),
+            format!(
+                "ntfy: messages published to a topic of their own and read back with a poll of the topic{}",
+                if cached {
+                    ""
+                } else {
+                    "; without a cache file a restart loses them, a loss that its documentation names"
+                }
+            ),
+        ));
+    }
+    // Milestone 445 (tentative number): Windmill's variables, as the first superadmin that a
+    // new Windmill has (its documentation's `admin@windmill.dev`), in the workspace `admins`;
+    // the server only (its workers run jobs and serve no API)
+    if img == "windmill" && env_of(s, &["MODE"]) == Some("server") {
+        let port = s.port.unwrap_or(8000);
+        return Some((
+            port,
+            vec![
+                "  login POST /api/auth/login {\"email\":\"admin@windmill.dev\",\"password\":\"changeme\"}".into(),
+                "  token json .".into(),
+                "  write POST /api/w/admins/variables/create {\"path\":\"u/admin/hydo_{id}\",\"value\":\"{v}\",\"is_secret\":false,\"description\":\"hydo-drive\"}".into(),
+                "  sid client".into(),
+                "  read /api/w/admins/variables/get/u/admin/hydo_{id}".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /api/version"),
+            "Windmill: variables saved through its API in the workspace admins by the first superadmin of a new Windmill".into(),
+        ));
+    }
     if img.starts_with("mattermost") {
         let port = s.port.unwrap_or(8065);
         return Some((
@@ -773,21 +956,55 @@ fn files_under(top: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The OpenAPI descriptions of a repository.
+/// The OpenAPI descriptions of a repository: the files named after OpenAPI or Swagger first,
+/// then (Milestone 445, tentative number) any other JSON or YAML file whose top level starts
+/// with the `openapi` or `swagger` key (Karakeep's `packages/open-api/karakeep-openapi-spec.json`).
 pub fn openapi_files(top: &Path) -> Vec<PathBuf> {
     let mut all = Vec::new();
     files_under(top, 5, &mut all);
-    all.into_iter()
-        .filter(|p| {
-            let n = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            (n.starts_with("openapi") || n.starts_with("swagger"))
-                && (n.ends_with(".json") || n.ends_with(".yaml") || n.ends_with(".yml"))
-        })
-        .collect()
+    let mut named = Vec::new();
+    let mut by_key = Vec::new();
+    for p in all {
+        let n = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !(n.ends_with(".json") || n.ends_with(".yaml") || n.ends_with(".yml")) {
+            continue;
+        }
+        if n.starts_with("openapi") || n.starts_with("swagger") {
+            named.push(p);
+        } else if openapi_head(&p) {
+            by_key.push(p);
+        }
+    }
+    named.extend(by_key);
+    named
+}
+
+/// Whether a JSON or YAML file declares an OpenAPI or Swagger description at its top level:
+/// `"openapi":` among the first keys of a JSON object, or a line `openapi:` or `swagger:` in
+/// the first lines of a YAML document.
+fn openapi_head(p: &Path) -> bool {
+    use std::io::Read;
+    let Ok(f) = std::fs::File::open(p) else {
+        return false;
+    };
+    let mut head = Vec::new();
+    if f.take(2048).read_to_end(&mut head).is_err() {
+        return false;
+    }
+    let t = String::from_utf8_lossy(&head);
+    let trimmed = t.trim_start();
+    if let Some(rest) = trimmed.strip_prefix('{') {
+        // a key of the outer object, before any nested one
+        let outer = rest.split('{').next().unwrap_or("");
+        return outer.contains("\"openapi\"") || outer.contains("\"swagger\"");
+    }
+    t.lines()
+        .take(40)
+        .any(|l| l.starts_with("openapi:") || l.starts_with("swagger:"))
 }
 
 fn resolve<'a>(spec: &'a Value, v: &'a Value) -> &'a Value {
@@ -1452,7 +1669,19 @@ fn from_routes(top: &Path) -> Option<(Vec<String>, String)> {
     let r = w.routes.iter().find(|r| {
         r.method == "POST" && r.class == "data" && !r.path.contains('{') && r.path.starts_with('/')
     })?;
-    let path = r.path.trim_end_matches('/');
+    // Milestone 445 (tentative number): a route at the root (`/`, Gotify's chain before its
+    // prefix was read) keeps its slash
+    // Milestone 445 (tentative number): Django serves `/api/bookmarks/` and redirects the path
+    // without its slash, which a POST does not follow: its routes keep the slash
+    let slash = if r.source == "Django" && r.path.ends_with('/') {
+        "/"
+    } else {
+        ""
+    };
+    let path = match r.path.trim_end_matches('/') {
+        "" => "/",
+        p => p,
+    };
     // Milestone 432 (tentative number): a Rails route's body from the parameters that its
     // controller permits
     let body = r
@@ -1463,9 +1692,9 @@ fn from_routes(top: &Path) -> Option<(Vec<String>, String)> {
         .and_then(|t| rails_body(&t))
         .unwrap_or_else(|| "{\"name\":\"{v}\",\"title\":\"{v}\",\"value\":\"{v}\"}".to_string());
     let lines = vec![
-        format!("  write POST {path} {body}"),
+        format!("  write POST {path}{slash} {body}"),
         "  sid json id".into(),
-        format!("  read {path}/{{sid}}"),
+        format!("  read {}/{{sid}}{slash}", path.trim_end_matches('/')),
         "  guess".into(),
     ];
     Some((
@@ -1680,6 +1909,12 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                     mastodon_signup(&s.name, domain),
                 ));
             }
+            if why.starts_with("Linkding") {
+                g.files.push((
+                    "workload/first_drive_0_linkding".into(),
+                    linkding_token(&s.name),
+                ));
+            }
             g.said.push(format!("{}: resource {id}, {why}", s.name));
             continue;
         }
@@ -1715,9 +1950,17 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         .map(|l| l.split(':').next().unwrap_or("").to_string())
         .collect();
     // the project's own API: the first service with a port that is no store and no known image
+    // Milestone 445 (tentative number): not another service of a known web app's image (a
+    // Windmill worker beside the server that the plan drives)
     let app = svcs.iter().find(|s| {
         let n = image_name(&s.image);
-        !driven.contains(&s.name) && s.port.is_some() && !INFRA.iter().any(|i| n.contains(i))
+        let known_image = svcs
+            .iter()
+            .any(|k| k.name != s.name && k.image == s.image && webapp_of(k).is_some());
+        !driven.contains(&s.name)
+            && s.port.is_some()
+            && !INFRA.iter().any(|i| n.contains(i))
+            && !known_image
     });
     // Milestone 432 (tentative number): a Strapi app's content types and uploads
     let strapi = app.and_then(|s| from_strapi(top).map(|x| (s, x)));
@@ -1759,6 +2002,16 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                 })
             })
             .or_else(|| from_routes(top).map(|(l, w)| (l, w, true)));
+        // Milestone 445 (tentative number): an app with a documented default sign-in sends it
+        // with every request (Grafana's admin:admin by basic authentication, campaign N), so
+        // its writes need no sign-in that the plan lacks
+        let found = match (found, default_signin(s)) {
+            (Some((mut lines, why, _)), Some(h)) => {
+                lines.insert(0, h);
+                Some((lines, format!("{why}, with the image's documented default sign-in"), false))
+            }
+            (f, _) => f,
+        };
         // Milestone 437 (tentative number): such a write, beside resources that hydo-drive or
         // hydo-sql write by their protocol, is a comment: its refusal at the trial write stopped
         // the run without faults of every other resource (Chatwoot's)
@@ -1942,6 +2195,47 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                 "{}: no env: block to add what hydo-drive needs: {}",
                 s.name,
                 ROCKETCHAT_ENV
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    }
+    // Milestone 445 (tentative number): what Listmonk's sign-in and ntfy's request limit need in
+    // the service's environment
+    for s in &svcs {
+        let Some(why) = webapp_of(s).map(|w| w.3) else {
+            continue;
+        };
+        let (pairs, what): (&[(&str, &str)], &str) = if why.starts_with("Listmonk") {
+            (
+                LISTMONK_ENV,
+                "hydo onboard --auto: Listmonk creates this administrator at its first start, and hydo-drive signs in as it",
+            )
+        } else if why.starts_with("ntfy") {
+            (
+                NTFY_ENV,
+                "hydo onboard --auto: hydo-drive's commands are one visitor, which ntfy limits to 60 requests at once",
+            )
+        } else {
+            continue;
+        };
+        match add_env(&g.manifest, &s.name, pairs, what) {
+            Some((m, added)) => {
+                g.manifest = m;
+                if !added.is_empty() {
+                    g.said.push(format!(
+                        "{}: its environment gets {} for hydo-drive",
+                        s.name,
+                        added.join(", ")
+                    ));
+                }
+            }
+            None => g.said.push(format!(
+                "{}: no env: block to add what hydo-drive needs: {}",
+                s.name,
+                pairs
                     .iter()
                     .map(|(k, v)| format!("{k}={v}"))
                     .collect::<Vec<_>>()
@@ -2405,6 +2699,86 @@ pub fn fit_disk(text: &str, refusal: &str) -> Option<(String, String)> {
     ))
 }
 
+/// Milestone 445 (tentative number): what `--auto` says when the disk is larger than hvx maps
+/// and a smaller data disk and root are not enough (Windmill's): the services that it may leave
+/// out, largest first: each one that no other service waits for (`depends_on`), that the plan
+/// does not drive, and whose tree no kept service shares. None when there is none.
+pub fn disk_advice(manifest: &str, plan: &str, refusal: &str) -> Option<String> {
+    // each service's `depends_on`
+    let mut deps: Vec<(String, Vec<String>)> = Vec::new();
+    for l in manifest.lines() {
+        if let Some(n) = l.strip_prefix("  - name: ") {
+            deps.push((n.trim().to_string(), Vec::new()));
+        } else if let (Some(v), Some(last)) = (l.strip_prefix("    depends_on: "), deps.last_mut())
+        {
+            last.1 = v
+                .trim_matches(|c| c == '[' || c == ']' || c == ' ')
+                .split(',')
+                .map(|x| x.trim().trim_matches('"').to_string())
+                .filter(|x| !x.is_empty())
+                .collect();
+        }
+    }
+    let driven: Vec<&str> = plan
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("service "))
+        .map(str::trim)
+        .collect();
+    // the trees of the refusal: "a: 63 MiB", "a, b and c: one tree of 4133 MiB (...)", "a and
+    // b: 471 MiB each"
+    let content = refusal.split("times its content of about ").nth(1)?;
+    let inner = content.split_once(": ")?.1;
+    let inner = inner.split(", and hydo's own files").next()?;
+    let mut trees: Vec<(Vec<String>, u64)> = Vec::new();
+    for part in inner.split("; ") {
+        let Some((names, size)) = part.rsplit_once(": ") else {
+            continue;
+        };
+        let mib: u64 = size
+            .trim_start_matches("one tree of ")
+            .split(' ')
+            .next()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(0);
+        let names: Vec<String> = names
+            .replace(" and ", ", ")
+            .split(", ")
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect();
+        trees.push((names, mib));
+    }
+    let waited = |n: &str| deps.iter().any(|(_, d)| d.iter().any(|x| x == n));
+    let mut out: Vec<(String, u64)> = Vec::new();
+    for (names, mib) in &trees {
+        let optional: Vec<&String> = names
+            .iter()
+            .filter(|n| !waited(n) && !driven.contains(&n.as_str()))
+            .collect();
+        // a tree that a kept service shares stays
+        if optional.len() != names.len() {
+            continue;
+        }
+        for n in optional {
+            out.push((n.clone(), *mib));
+        }
+    }
+    out.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    if out.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "no other service waits for {} and the plan does not drive {}: if the test does not need {}, delete {} from hydo/hydo.yaml, then run `hydo onboard --auto` again (it keeps hydo/)",
+        out.iter()
+            .map(|(n, m)| format!("{n} ({m} MiB)"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        if out.len() == 1 { "it" } else { "them" },
+        if out.len() == 1 { "it" } else { "them" },
+        if out.len() == 1 { "its entry" } else { "their entries" },
+    ))
+}
+
 /// Milestone 432 (tentative number): the folders that `hydo build --check` says an image's build
 /// gives to the user that the service runs as (`services: <svc>: its image's build gives <path>
 /// to the user ...`), each without a mount, get a tmpfs with the image's content in
@@ -2431,6 +2805,25 @@ pub fn add_owned_mounts(text: &str, check: &str) -> Option<(String, Vec<String>)
         if paths.is_empty() {
             continue;
         }
+        // Milestone 445 (tentative number): a folder that holds the program's own tree gets
+        // `writable: overlay` for the whole service, not a tmpfs that copies the program into RAM
+        if why.contains("holds the image's working directory") {
+            let Some(t) = add_overlay(
+                &out,
+                svc,
+                "hydo onboard --auto: its image's build gives the folder of the program's own tree to the service's user; the changes live on the data disk, as in Docker's container layer",
+            ) else {
+                continue;
+            };
+            out = t;
+            let tree = why
+                .split(" holds the image's working directory")
+                .next()
+                .and_then(|x| x.rsplit(' ').next())
+                .unwrap_or("a folder");
+            said.push(format!("{svc}: writable: overlay, because {tree} holds the program's own tree, which its user writes (hydo/hydo.yaml)"));
+            continue;
+        }
         let Some(t) = add_tmpfs(
             &out,
             svc,
@@ -2445,6 +2838,35 @@ pub fn add_owned_mounts(text: &str, check: &str) -> Option<(String, Vec<String>)
         }
     }
     (!said.is_empty()).then_some((out, said))
+}
+
+/// Milestone 445 (tentative number): `writable: overlay` for the service `svc` of a manifest's
+/// text, with the comment `why`, in place of its tmpfs on the user's home (`dst: "~"`), which
+/// would hide the overlay's changes there. None when the service is not there or is writable
+/// already.
+pub fn add_overlay(text: &str, svc: &str, why: &str) -> Option<String> {
+    let head = format!("\n  - name: {svc}\n");
+    let start = text.find(&head)? + head.len();
+    let end = text[start..]
+        .find("\n  - ")
+        .map(|i| start + i + 1)
+        .unwrap_or(text.len());
+    let body = &text[start..end];
+    if body
+        .lines()
+        .any(|l| l.trim_start().starts_with("writable:"))
+    {
+        return None;
+    }
+    let kept: String = body
+        .split_inclusive('\n')
+        .filter(|l| !(l.contains("tmpfs: true") && l.contains("dst: \"~\"")))
+        .collect();
+    Some(format!(
+        "{}    writable: overlay   # {why}\n{kept}{}",
+        &text[..start],
+        &text[end..]
+    ))
 }
 
 /// A tmpfs with the image's content at each of `paths` in the service `svc`'s `mounts:` of a
@@ -2665,6 +3087,16 @@ pub fn run_auto(
                         if let Ok(again) = check() {
                             said = again;
                         }
+                    }
+                } else {
+                    // Milestone 445 (tentative number): no smaller data disk or root is enough;
+                    // the build's refusal (step 3) names `drop:` and the largest folders, and
+                    // these are the services that the test may leave out
+                    let plan = std::fs::read_to_string(hydo.join("workload/helper_drive.conf"))
+                        .unwrap_or_default();
+                    println!("hydo: auto: the disk would be larger than hvx maps even with the smallest data disk and root; the build below says which image is too large and its largest folders for `drop:`");
+                    if let Some(a) = disk_advice(&text, &plan, r) {
+                        println!("hydo: auto: {a}");
                     }
                 }
             }
@@ -3447,6 +3879,214 @@ mod tests {
             "{}",
             g.manifest
         );
+    }
+
+    /// Milestone 445 (tentative number): Listmonk signs in with its login form as the
+    /// administrator that its environment creates, which `--auto` fills in where the Compose
+    /// file left it empty; its PostgreSQL is driven through it.
+    #[test]
+    fn listmonk_through_its_api() {
+        let m = "format: 1\nname: lm\nservices:\n  - name: db\n    image_ref: \"postgres:17-alpine\"\n    port: 5432\n    addr: 10.89.0.11\n    env:\n      POSTGRES_USER: \"listmonk\"\n      POSTGRES_PASSWORD: \"listmonk\"\n      POSTGRES_DB: \"listmonk\"\n  - name: app\n    image_ref: \"listmonk/listmonk:latest\"\n    port: 9000\n    addr: 10.89.0.12\n    ready: \"nc -z -w 2 10.89.0.12 9000\"\n    env:\n      LISTMONK_db__host: \"db\"\n      LISTMONK_ADMIN_USER: \"\"\n      LISTMONK_ADMIN_PASSWORD: \"\"\n      TZ: \"Etc/UTC\"\nworkload:\n  steps: 20\n";
+        let g = generate(m, Path::new("/nonexistent")).unwrap();
+        assert!(g.plan.contains("resource r0 http 10.89.0.12:9000\n  service app\n  login POST /admin/login form username=hydodrive&password=hydo-drive-pass-1&next=%2Fadmin\n  token cookie session\n  write POST /api/subscribers {\"email\":\"{id}@example.com\",\"name\":\"{v}\",\"status\":\"enabled\"}\n  sid json data.id\n  read /api/subscribers/{sid}\n"), "{}", g.plan);
+        assert_eq!(g.plan.matches("\nresource ").count(), 1, "{}", g.plan);
+        assert!(
+            !g.files.iter().any(|f| f.0.contains("sql")),
+            "{:?}",
+            g.files
+        );
+        for k in [
+            "LISTMONK_ADMIN_USER: \"hydodrive\"   # hydo onboard --auto",
+            "LISTMONK_ADMIN_PASSWORD: \"hydo-drive-pass-1\"   # hydo onboard --auto",
+        ] {
+            assert!(g.manifest.contains(k), "{k}\n{}", g.manifest);
+        }
+        assert!(
+            !g.manifest.contains("LISTMONK_ADMIN_USER: \"\""),
+            "{}",
+            g.manifest
+        );
+        assert!(
+            g.manifest.contains("      TZ: \"Etc/UTC\"\n"),
+            "{}",
+            g.manifest
+        );
+        assert!(
+            g.manifest
+                .contains("hydo-drive ready http 10.89.0.12:9000 /health"),
+            "{}",
+            g.manifest
+        );
+    }
+
+    /// Milestone 445 (tentative number): ntfy's messages, with its documented loss at a restart
+    /// when it has no cache file (a known finding), and the guest's addresses exempt from its
+    /// request limit; with a cache file the loss is not documented.
+    #[test]
+    fn ntfy_with_its_documented_loss() {
+        let m = "format: 1\nname: nt\nservices:\n  - name: ntfy\n    image_ref: \"binwiederhier/ntfy\"\n    cmd: [serve]\n    port: 80\n    addr: 10.89.0.11\n    ready: \"nc -z -w 2 10.89.0.11 80\"\n    env:\n      TZ: \"UTC\"\nworkload:\n  steps: 20\n";
+        let g = generate(m, Path::new("/nonexistent")).unwrap();
+        assert!(g.plan.contains("resource r0 http 10.89.0.11:80\n  service ntfy\n  write PUT /hydo-{id} {v}\n  sid client\n  read /hydo-{id}/json?poll=1&since=all\n  documented kill,stop,restart,cut,power-loss ntfy keeps its messages in memory"), "{}", g.plan);
+        assert!(
+            g.files.iter().any(|f| f.0 == "known-findings.yaml"),
+            "{:?}",
+            g.files
+        );
+        assert!(g.manifest.contains("faults_file: true"), "{}", g.manifest);
+        assert!(
+            g.manifest.contains(
+                "      NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS: \"10.0.0.0/8,127.0.0.0/8\""
+            ),
+            "{}",
+            g.manifest
+        );
+        let cached = m.replace(
+            "      TZ: \"UTC\"\n",
+            "      TZ: \"UTC\"\n      NTFY_CACHE_FILE: \"/var/cache/ntfy/cache.db\"\n",
+        );
+        let g = generate(&cached, Path::new("/nonexistent")).unwrap();
+        assert!(!g.plan.contains("documented"), "{}", g.plan);
+        assert!(!g.files.iter().any(|f| f.0 == "known-findings.yaml"));
+    }
+
+    /// Milestone 445 (tentative number): Mealie as its default administrator, Linkding with a
+    /// token that a first command makes in its image, and Windmill's server (not its workers) as
+    /// its first superadmin.
+    #[test]
+    fn mealie_linkding_and_windmill_through_their_apis() {
+        let m = "format: 1\nname: ml\nservices:\n  - name: mealie\n    image_ref: \"ghcr.io/mealie-recipes/mealie:v3.33.0\"\n    port: 9000\n    addr: 10.89.0.11\nworkload:\n  steps: 20\n";
+        let g = generate(m, Path::new("/nonexistent")).unwrap();
+        assert!(g.plan.contains("  login POST /api/auth/token form username=changeme%40example.com&password=MyPassword\n  token json access_token\n  write POST /api/recipes {\"name\":\"{v}\"}\n  sid json .\n  read /api/recipes/{sid}\n"), "{}", g.plan);
+        let l = "format: 1\nname: ld\nservices:\n  - name: linkding\n    image_ref: \"sissbruecker/linkding:latest\"\n    port: 9090\n    addr: 10.89.0.11\nworkload:\n  steps: 20\n";
+        let g = generate(l, Path::new("/nonexistent")).unwrap();
+        assert!(g.plan.contains("  header Authorization: Bearer hydodrive0123456789abcdef0123456789abcde\n  write POST /api/bookmarks/ "), "{}", g.plan);
+        let first = g
+            .files
+            .iter()
+            .find(|f| f.0 == "workload/first_drive_0_linkding")
+            .expect("the token's command");
+        assert!(
+            first
+                .1
+                .contains("exec hydo-oci linkding python manage.py shell -c '"),
+            "{}",
+            first.1
+        );
+        assert!(
+            first
+                .1
+                .contains("key=\"hydodrive0123456789abcdef0123456789abcde\""),
+            "{}",
+            first.1
+        );
+        assert!(LINKDING_TOKEN.len() <= 40);
+        let w = "format: 1\nname: wm\nservices:\n  - name: db\n    image_ref: \"postgres:18\"\n    port: 5432\n    addr: 10.89.0.11\n    env:\n      POSTGRES_PASSWORD: \"changeme\"\n  - name: windmill_server\n    image_ref: \"ghcr.io/windmill-labs/windmill:main\"\n    port: 8000\n    addr: 10.89.0.12\n    env:\n      DATABASE_URL: \"postgres://postgres:changeme@db/windmill\"\n      MODE: \"server\"\n  - name: windmill_worker\n    image_ref: \"ghcr.io/windmill-labs/windmill:main\"\n    port: 8000\n    addr: 10.89.0.13\n    env:\n      DATABASE_URL: \"postgres://postgres:changeme@db/windmill\"\n      MODE: \"worker\"\nworkload:\n  steps: 20\n";
+        let g = generate(w, Path::new("/nonexistent")).unwrap();
+        assert!(g.said.iter().any(|l| l.starts_with("windmill_worker: no resource (")), "{:?}", g.said);
+        assert!(g.plan.contains("resource r0 http 10.89.0.12:8000\n  service windmill_server\n  login POST /api/auth/login {\"email\":\"admin@windmill.dev\",\"password\":\"changeme\"}\n  token json .\n"), "{}", g.plan);
+        assert_eq!(g.plan.matches("\nresource ").count(), 1, "{}", g.plan);
+    }
+
+    /// Milestone 445 (tentative number): the build's warning about a folder that holds the
+    /// program's own tree makes the service `writable: overlay`, without its tmpfs on the home;
+    /// another folder still gets a tmpfs.
+    #[test]
+    fn a_folder_of_the_programs_tree_gets_the_overlay() {
+        let m = "format: 1\nname: ff\nservices:\n  - name: app\n    image: {x86_64: images/a.tar}\n    port: 8080\n    mounts:\n      - {tmpfs: true, dst: \"~\", copy_up: true}\n      - {src: /data/vol/up, dst: /var/www/html/storage/upload, copy_up: true}\n  - name: db\n    image: {x86_64: images/b.tar}\n";
+        let check = "hydo-build: warning: services: app: its image's build gives /var/www to the user www-data that it runs as, so its programs likely write there, but ... or `writable: true`. /var/www holds the image's working directory /var/www/html, the program's own tree: a tmpfs there would copy it\nhydo-build: warning: services: db: its image's build gives /run/mysqld to the user mysql that it runs as, so ...\n";
+        let (t, said) = add_owned_mounts(m, check).unwrap();
+        assert!(
+            t.contains("\n  - name: app\n    writable: overlay   # hydo onboard --auto: "),
+            "{t}"
+        );
+        assert!(!t.contains("dst: \"~\""), "{t}");
+        assert!(t.contains("dst: /var/www/html/storage/upload"), "{t}");
+        assert!(!t.contains("dst: /var/www,"), "{t}");
+        assert!(
+            t.contains("      - {tmpfs: true, dst: /run/mysqld, copy_up: true}"),
+            "{t}"
+        );
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(
+            said[0].starts_with("app: writable: overlay, because /var/www holds"),
+            "{said:?}"
+        );
+        assert!(add_overlay(&t, "app", "x").is_none());
+    }
+
+    /// Milestone 445 (tentative number): Grafana's documented default sign-in goes with its
+    /// plan's lines; another image gets none.
+    #[test]
+    fn grafana_signs_in_with_its_default_admin() {
+        let g = Svc {
+            name: "grafana".into(),
+            image: "grafana/grafana:13.4.0".into(),
+            cmd: vec![],
+            env: vec![],
+            addr: None,
+            port: Some(3000),
+        };
+        assert_eq!(default_signin(&g).unwrap(), "  header Authorization: Basic YWRtaW46YWRtaW4=");
+        let mut h = g.clone();
+        h.env.push(("GF_SECURITY_ADMIN_PASSWORD".into(), "pw".into()));
+        assert_eq!(default_signin(&h).unwrap(), "  header Authorization: Basic YWRtaW46cHc=");
+        h.image = "gitea/gitea:1".into();
+        assert!(default_signin(&h).is_none());
+    }
+
+    /// Milestone 445 (tentative number): the services that `--auto` names when the disk does not
+    /// fit, in the shape of Windmill's: a language server that nothing waits for, a proxy, and
+    /// workers that share the server's tree, which stay.
+    #[test]
+    fn disk_advice_names_the_services_to_leave_out() {
+        let m = "format: 1\nname: wm\nservices:\n  - name: db\n    image: {x86_64: a}\n  - name: windmill_server\n    depends_on: [db]\n  - name: windmill_worker\n    depends_on: [db]\n  - name: windmill_extra\n    depends_on: [windmill_server]\n  - name: lsp\n  - name: caddy\n";
+        let plan = "settle 60\nresource r0 http 10.89.0.12:8000\n  service windmill_server\n";
+        let r = "hydo-build: the disk would be about 14913 MiB (1 MiB of partition table, the root partition of 12928 MiB (1.3 times its content of about 9943 MiB: db: 471 MiB; windmill_server and windmill_worker: one tree of 4133 MiB (root.share_images); lsp: 5142 MiB; caddy: 63 MiB, and hydo's own files of 83 MiB) and data.size_mib 1536), more than the 4096 MiB that the hvx engine maps: it refuses";
+        assert_eq!(
+            disk_advice(m, plan, r).unwrap(),
+            "no other service waits for lsp (5142 MiB), caddy (63 MiB) and the plan does not drive them: if the test does not need them, delete their entries from hydo/hydo.yaml, then run `hydo onboard --auto` again (it keeps hydo/)"
+        );
+        assert!(disk_advice(m, "", "no sizes here").is_none());
+    }
+
+    /// Milestone 445 (tentative number): an OpenAPI description whose file is not named after
+    /// OpenAPI is found by its top-level key; a JSON file that only mentions the word deeper is
+    /// not.
+    #[test]
+    fn openapi_files_by_their_key() {
+        let dir = std::env::temp_dir().join(format!("hydo-autogen-oapi-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("packages/open-api")).unwrap();
+        std::fs::write(
+            dir.join("packages/open-api/karakeep-openapi-spec.json"),
+            "{\n  \"openapi\": \"3.0.0\",\n  \"info\": {\"title\": \"x\"}\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("packages/open-api/other.json"),
+            "{\n  \"name\": {\"openapi\": 1}\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("api.yaml"),
+            "# the API\nopenapi: 3.1.0\ninfo:\n  title: x\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("swagger.json"), "{}").unwrap();
+        let f: Vec<String> = openapi_files(&dir)
+            .iter()
+            .map(|p| p.strip_prefix(&dir).unwrap().display().to_string())
+            .collect();
+        assert_eq!(
+            f,
+            [
+                "swagger.json",
+                "api.yaml",
+                "packages/open-api/karakeep-openapi-spec.json"
+            ],
+            "{f:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Milestone 437 (tentative number): a guessed write route beside a store that hydo-drive

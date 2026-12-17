@@ -319,11 +319,34 @@ pub fn read_only_root_warnings(oci: &[OciService]) -> Vec<String> {
             .iter()
             .map(|(p, _)| format!("`- {{tmpfs: true, dst: {p}, copy_up: true}}`"))
             .collect();
+        // Milestone 445 (tentative number): a folder that holds the image's working directory
+        // holds the program itself (Firefly III's /var/www, given to www-data, holds
+        // /var/www/html): a tmpfs there copies the whole program into RAM, and a power cut
+        // empties what it wrote there (Laravel's storage/), where Docker's container layer keeps it
+        let wd = cfg
+            .and_then(|c| c.get("WorkingDir"))
+            .and_then(Value::as_str)
+            .map(|w| canonical(w.trim_end_matches('/')))
+            .unwrap_or_default();
+        let holds: Vec<&String> = found
+            .iter()
+            .map(|(p, _)| p)
+            .filter(|p| !wd.is_empty() && (wd == **p || wd.starts_with(&format!("{p}/"))))
+            .collect();
+        let tree = match holds.first() {
+            Some(p) => format!(
+                ". {p} holds the image's working directory {wd}, the program's own tree: a tmpfs \
+                 there would copy it into RAM, and a power cut would empty what the program \
+                 writes there; `writable: overlay` keeps the image's tree and the program's \
+                 changes on the data disk, as Docker's container layer does"
+            ),
+            None => String::new(),
+        };
         out.push(format!(
             "services: {}: {}, so its programs likely write there, but an image service's root \
              is read-only and no mount of the service covers {}: the service would fail at its \
              first write. Give it a mount there, for example {} (or a storage directory for \
-             data that must last), or `writable: true`",
+             data that must last), or `writable: true`{tree}",
             o.svc,
             whys.join("; "),
             if found.len() == 1 { "it" } else { "them" },
@@ -517,6 +540,33 @@ mod tests {
             false,
         );
         assert!(read_only_root_warnings(&[root]).is_empty());
+    }
+
+    /// Milestone 445 (tentative number): a folder given to the service's user that holds the
+    /// image's working directory (Firefly III's /var/www and /var/www/html) says so, with
+    /// `writable: overlay`; a folder beside the working directory does not.
+    #[test]
+    fn a_folder_that_holds_the_working_directory_names_the_overlay() {
+        let cfg = json!({
+            "config": {"User": "www-data", "WorkingDir": "/var/www/html", "Env": []},
+            "history": [
+                {"created_by": "RUN /bin/sh -c chown -R www-data:www-data /var/www /composer"}
+            ]
+        });
+        let app = test_service("app", cfg, json!([]), false);
+        let w = read_only_root_warnings(&[app]);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].ends_with(". /var/www holds the image's working directory /var/www/html, the program's own tree: a tmpfs there would copy it into RAM, and a power cut would empty what the program writes there; `writable: overlay` keeps the image's tree and the program's changes on the data disk, as Docker's container layer does"),
+            "{}",
+            w[0]
+        );
+        let cfg = json!({
+            "config": {"User": "www-data", "WorkingDir": "/app", "Env": []},
+            "history": [{"created_by": "RUN chown -R www-data /var/www"}]
+        });
+        let w = read_only_root_warnings(&[test_service("app", cfg, json!([]), false)]);
+        assert!(!w[0].contains("working directory"), "{}", w[0]);
     }
 
     #[test]

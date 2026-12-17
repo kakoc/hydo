@@ -2709,7 +2709,33 @@ fn go_routes(cx: &mut Ctx) {
         if !path_like(&p) {
             continue;
         }
-        let full = join_path(&scopes_at(f, c.at), &p);
+        let mut full = join_path(&scopes_at(f, c.at), &p);
+        let mut owner = owner_of(&c.recv, line);
+        // Milestone 445 (tentative number): a route at the end of a chain of a group
+        // (`g.Group("/user").Use(mw).POST("", h)` in Gotify's router): the chain's groups give its
+        // prefix, and the chain's first receiver owns it
+        if c.recv.is_empty() {
+            let chain = chain_of(fl, k);
+            let mut pre = String::new();
+            for &j in chain.iter().take_while(|&&j| j != k) {
+                let g = &fl.calls[j];
+                if matches!(g.name.as_str(), "Group" | "PathPrefix" | "WithPrefix" | "Prefix") {
+                    if let Some(gp) = g
+                        .args
+                        .first()
+                        .and_then(|a| fl.path_arg(*a, &consts))
+                        .filter(|gp| path_like(gp))
+                    {
+                        pre = join_path(&pre, &gp);
+                    }
+                }
+            }
+            if chain.len() > 1 {
+                let first = &fl.calls[chain[0]];
+                full = join_path(&join_path(&scopes_at(f, first.at), &pre), &p);
+                owner = owner_of(&first.recv, fl.line(first.at));
+            }
+        }
         let h = fl.text(c.args[c.args.len() - 1]).to_string();
         found.push((
             m.into(),
@@ -2719,7 +2745,7 @@ fn go_routes(cx: &mut Ctx) {
             c.at,
             "a Go router",
             "a router call",
-            owner_of(&c.recv, line),
+            owner,
         ));
     }
     for (m, p, h, hl, at, src, shape, owner) in found {
@@ -3193,11 +3219,13 @@ fn python_routes(cx: &mut Ctx) {
     let mut groups: Vec<(String, String)> = Vec::new();
     for c in &fl.calls {
         let line = fl.line(c.at);
-        // router = APIRouter(prefix="/p"), bp = Blueprint("n", __name__, url_prefix="/p")
-        if matches!(c.name.as_str(), "APIRouter" | "Blueprint") {
+        // router = APIRouter(prefix="/p"), bp = Blueprint("n", __name__, url_prefix="/p");
+        // Milestone 445 (tentative number): also a subclass named after it (Mealie's
+        // `UserAPIRouter(prefix="/users")`)
+        if c.name.ends_with("APIRouter") || c.name == "Blueprint" {
             let t = &fl.s[c.open..c.close];
             let lits = fl.literals((c.open, c.close));
-            let key = if c.name == "APIRouter" {
+            let key = if c.name != "Blueprint" {
                 "prefix"
             } else {
                 "url_prefix"
@@ -3308,7 +3336,19 @@ fn django_routes(files: &[Src]) -> Vec<Cand> {
                     .take_while(|c| is_ident_char(*c))
                     .map(|c| c as char)
                     .collect();
-                let bases = rest.split_once('(').map(|x| x.1).unwrap_or("");
+                // Milestone 445 (tentative number): the bases over several lines (Linkding's
+                // `class BookmarkViewSet(\n viewsets.GenericViewSet,\n mixins...`)
+                let mut bases = rest.split_once('(').map(|x| x.1).unwrap_or("").to_string();
+                let mut k = i + 1;
+                while rest.contains('(')
+                    && bases.matches('(').count() >= bases.matches(')').count()
+                    && k < code.len()
+                    && k < i + 40
+                {
+                    bases.push(' ');
+                    bases.push_str(code[k].trim());
+                    k += 1;
+                }
                 let mut ms: Vec<&'static str> = Vec::new();
                 for (b, m) in DRF {
                     if bases.contains(b) {
@@ -3380,15 +3420,81 @@ fn django_routes(files: &[Src]) -> Vec<Cand> {
             }
         }
     }
+    // Milestone 445 (tentative number): the prefixes of `include(...)`: a module of URL patterns
+    // (`path("api/", include("app.api.urls"))`) gives its file a prefix, and a REST framework
+    // router (`path("api/bookmarks/", include(api_routes.bookmark_router.urls))`) its
+    // registrations, wherever the router is made
+    let all: HashSet<String> = files.iter().map(|f| f.rel.clone()).collect();
+    let urlfile = |f: &Src| {
+        f.lang == Lang::Python
+            && (f.rel.ends_with("urls.py") || f.code.iter().any(|l| l.contains("urlpatterns")))
+    };
+    let mut file_prefix: HashMap<String, String> = HashMap::new();
+    let mut router_prefix: HashMap<String, String> = HashMap::new();
+    // includes: (the including file, its pattern's prefix, the included file or router)
+    let mut includes: Vec<(String, String, Result<String, String>)> = Vec::new();
+    for f in files.iter().filter(|f| urlfile(f)) {
+        let fl = &f.flat;
+        let imps = py_imports(f, &all);
+        for c in &fl.calls {
+            if !matches!(c.name.as_str(), "path" | "re_path" | "url") || c.dot || c.args.len() < 2 {
+                continue;
+            }
+            let Some(p) = fl.literals(c.args[0]).into_iter().next().map(|x| x.1) else {
+                continue;
+            };
+            let view = fl.text(c.args[1]);
+            let Some(inner) = view
+                .strip_prefix("include(")
+                .and_then(|x| x.strip_suffix(')'))
+            else {
+                continue;
+            };
+            let inner = inner.trim();
+            let p = django_path(&p);
+            if let Some(q) = inner.chars().next().filter(|q| *q == '"' || *q == '\'') {
+                let m = inner[1..].split(q).next().unwrap_or("");
+                if let Some(file) = py_module(&all, &f.rel, m, 0) {
+                    includes.push((f.rel.clone(), p, Ok(file)));
+                }
+            } else if let Some(r) = inner.strip_suffix(".urls") {
+                if let Some(owner) = py_owner(f, &imps, r) {
+                    includes.push((f.rel.clone(), p, Err(owner)));
+                }
+            }
+        }
+    }
+    // the prefixes of the files that include others, a few levels deep
+    for _ in 0..4 {
+        for (from, p, to) in &includes {
+            let pre = join_path(file_prefix.get(from).map(String::as_str).unwrap_or(""), p);
+            match to {
+                Ok(file) if file != from => {
+                    file_prefix.entry(file.clone()).or_insert(pre);
+                }
+                Err(owner) => {
+                    router_prefix.insert(owner.clone(), pre);
+                }
+                _ => {}
+            }
+        }
+    }
+    let prefixed = |pre: Option<&String>, p: &str| -> String {
+        match pre {
+            Some(x) => join_path(x, p),
+            None => normalize_path(p),
+        }
+    };
     for (fi, f) in files.iter().enumerate() {
-        if f.lang != Lang::Python || !f.rel.ends_with("urls.py") {
+        if f.lang != Lang::Python {
             continue;
         }
+        let is_urls = urlfile(f);
         let fl = &f.flat;
         for c in &fl.calls {
             let drf = c.name == "register" && c.dot;
             let pattern = matches!(c.name.as_str(), "path" | "re_path" | "url") && !c.dot;
-            if !pattern && !drf {
+            if (!pattern || !is_urls) && !drf {
                 continue;
             }
             if c.args.len() < 2 {
@@ -3406,11 +3512,37 @@ fn django_routes(files: &[Src]) -> Vec<Cand> {
             let Some((vf, vl, ms)) = views.get(name) else {
                 continue;
             };
-            let p = p.trim_start_matches('^').trim_end_matches('$').to_string();
+            let p = django_path(&p);
+            // a router's registration: under the prefix of the `include` of its `.urls`, else
+            // (a router of a URL file) under the file's
+            let router = format!("{}#{}", f.rel, c.recv);
+            if drf && !is_urls && !router_prefix.contains_key(&router) {
+                continue;
+            }
+            let base = if drf {
+                router_prefix
+                    .get(&router)
+                    .or_else(|| file_prefix.get(&f.rel))
+            } else {
+                file_prefix.get(&f.rel)
+            };
+            let full = prefixed(base, &p);
             for m in ms {
+                // a REST framework router serves the item's changes at `<prefix>/{id}/`
+                let path = if drf && *m != "POST" {
+                    let slash = full.ends_with('/');
+                    let x = join_path(&full, "{id}");
+                    if slash {
+                        format!("{x}/")
+                    } else {
+                        x
+                    }
+                } else {
+                    full.clone()
+                };
                 out.push(Cand {
                     method: (*m).into(),
-                    path: normalize_path(&p),
+                    path,
                     handler: name.to_string(),
                     handler_line: Some(*vl),
                     file: fi,
@@ -3427,6 +3559,797 @@ fn django_routes(files: &[Src]) -> Vec<Cand> {
                 });
             }
         }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- mounted routers (Milestone 445)
+
+/// Milestone 445 (tentative number): the module file that a JavaScript import names, among the
+/// files of the scan: a path relative to the importing file, with or without its extension
+/// (TypeScript imports `./x.js` for `./x.ts`), or a folder's index. None for a package.
+fn js_module(all: &HashSet<String>, from: &str, spec: &str) -> Option<String> {
+    if !spec.starts_with('.') {
+        return None;
+    }
+    let dir = from.rsplit_once('/').map(|x| x.0).unwrap_or("");
+    let joined = normalize_rel(&format!("{dir}/{spec}"));
+    let stem = [".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx"]
+        .iter()
+        .find_map(|e| joined.strip_suffix(e))
+        .unwrap_or(&joined)
+        .to_string();
+    let mut cands = vec![joined.clone()];
+    for base in [&joined, &stem] {
+        for e in [".ts", ".js", ".tsx", ".mjs", ".cjs", ".jsx", ".mts"] {
+            cands.push(format!("{base}{e}"));
+        }
+        for e in ["index.ts", "index.js", "index.mjs"] {
+            cands.push(format!("{base}/{e}"));
+        }
+    }
+    cands.into_iter().find(|c| all.contains(c))
+}
+
+/// The names that a JavaScript file imports from its own modules: (local name, module file,
+/// the exported name: None for the whole module of `import * as x` or `require`).
+fn js_imports(f: &Src, all: &HashSet<String>) -> Vec<(String, String, Option<String>)> {
+    let mut out = Vec::new();
+    let text = f.code.join("\n");
+    // the statements `import ... from '...'`, over several lines
+    let mut rest = text.as_str();
+    while let Some(i) = rest.find("import ") {
+        let ok_start = i == 0 || !is_ident_char(rest.as_bytes()[i - 1]);
+        let after = &rest[i + 7..];
+        let Some(fr) = after.find(" from ") else {
+            break;
+        };
+        let what = after[..fr].trim();
+        let tail = after[fr + 6..].trim_start();
+        rest = &after[fr + 6..];
+        if !ok_start || what.contains(';') || what.len() > 2000 {
+            continue;
+        }
+        let q = tail.chars().next().unwrap_or(' ');
+        if q != '\'' && q != '"' {
+            continue;
+        }
+        let Some(spec) = tail[1..].split(q).next() else {
+            continue;
+        };
+        let Some(m) = js_module(all, &f.rel, spec) else {
+            continue;
+        };
+        let what = what.trim_start_matches("type ").trim();
+        let (default, named) = match what.find('{') {
+            Some(b) => (
+                what[..b].trim().trim_end_matches(',').trim(),
+                what[b + 1..].split('}').next().unwrap_or(""),
+            ),
+            None => (what, ""),
+        };
+        if let Some(ns) = default.strip_prefix("* as ") {
+            out.push((ns.trim().to_string(), m.clone(), None));
+        } else if !default.is_empty() && default.bytes().all(is_ident_char) {
+            out.push((default.to_string(), m.clone(), Some("default".into())));
+        }
+        for n in named.split(',') {
+            let n = n.trim().trim_start_matches("type ").trim();
+            let (orig, local) = n.split_once(" as ").unwrap_or((n, n));
+            let (orig, local) = (orig.trim(), local.trim());
+            if !local.is_empty() && local.bytes().all(is_ident_char) {
+                out.push((local.to_string(), m.clone(), Some(orig.to_string())));
+            }
+        }
+    }
+    // `const x = require('./m')` and `const { a } = require('./m')`
+    for c in &f.flat.calls {
+        if c.name != "require" || c.dot || c.args.len() != 1 {
+            continue;
+        }
+        let Some((_, spec)) = f.flat.literals(c.args[0]).into_iter().next() else {
+            continue;
+        };
+        let Some(m) = js_module(all, &f.rel, &spec) else {
+            continue;
+        };
+        let line = f.flat.line(c.at);
+        let before = f.flat.s[f.flat.starts[line]..c.at].trim();
+        let Some(left) = before.strip_suffix('=') else {
+            continue;
+        };
+        let left = left
+            .trim()
+            .trim_start_matches("const ")
+            .trim_start_matches("let ")
+            .trim_start_matches("var ")
+            .trim();
+        if let Some(names) = left.strip_prefix('{').and_then(|x| x.strip_suffix('}')) {
+            for n in names.split(',') {
+                let (orig, local) = n.split_once(':').unwrap_or((n, n));
+                let (orig, local) = (orig.trim(), local.trim());
+                if !local.is_empty() && local.bytes().all(is_ident_char) {
+                    out.push((local.to_string(), m.clone(), Some(orig.to_string())));
+                }
+            }
+        } else if !left.is_empty() && left.bytes().all(is_ident_char) {
+            out.push((left.to_string(), m.clone(), None));
+        }
+    }
+    out
+}
+
+/// The local name that a JavaScript module exports as `name` (`export { app as handlers }`,
+/// `export default router`, `module.exports = router`, `exports.handlers = app`).
+fn js_exported(f: &Src, name: &str) -> Option<String> {
+    let text = f.code.join("\n");
+    for l in text.split([';', '\n']) {
+        let t = l.trim();
+        if name == "default" {
+            if let Some(v) = t
+                .strip_prefix("export default ")
+                .or_else(|| t.strip_prefix("module.exports ="))
+                .or_else(|| t.strip_prefix("module.exports="))
+            {
+                let v = v.trim();
+                if !v.is_empty() && v.bytes().all(is_ident_char) {
+                    return Some(v.to_string());
+                }
+            }
+        }
+        if let Some(inner) = t
+            .strip_prefix("export {")
+            .or_else(|| t.strip_prefix("export{"))
+            .and_then(|x| x.split('}').next())
+        {
+            for n in inner.split(',') {
+                let (local, exp) = n.split_once(" as ").unwrap_or((n, n));
+                if exp.trim() == name && local.trim().bytes().all(is_ident_char) {
+                    return Some(local.trim().to_string());
+                }
+            }
+        }
+        for pre in ["exports.", "module.exports."] {
+            if let Some((k, v)) = t.strip_prefix(pre).and_then(|x| x.split_once('=')) {
+                let v = v.trim();
+                if k.trim() == name && !v.is_empty() && v.bytes().all(is_ident_char) {
+                    return Some(v.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Milestone 445 (tentative number): the prefixes of Express routers that another router mounts
+/// (`app.use('/admin', adminApp.handlers)` in Actual Budget's `app.ts`, with `export { app as
+/// handlers }` in `app-admin.js`): each mounted router's owner gets the prefix, with the
+/// mounting router as its parent. `owners` are the owners of the routes found.
+fn express_mounts(
+    files: &[Src],
+    owners: &HashSet<String>,
+    groups: &mut HashMap<String, (String, String)>,
+) {
+    let all: HashSet<String> = files.iter().map(|f| f.rel.clone()).collect();
+    let by_rel: HashMap<&str, &Src> = files.iter().map(|f| (f.rel.as_str(), f)).collect();
+    // the owner of a module's routes under an exported name: the exported local, else the
+    // module's one owner of routes
+    let owner_in = |m: &str, name: Option<&str>| -> Option<String> {
+        let f = by_rel.get(m)?;
+        if let Some(local) = name.and_then(|n| js_exported(f, n)) {
+            let k = format!("{m}#{local}");
+            if owners.contains(&k) {
+                return Some(k);
+            }
+        }
+        let mine: Vec<&String> = owners
+            .iter()
+            .filter(|o| o.strip_prefix(m).is_some_and(|r| r.starts_with('#')))
+            .collect();
+        match mine.as_slice() {
+            [one] => Some((*one).clone()),
+            _ => None,
+        }
+    };
+    for f in files.iter().filter(|f| f.lang == Lang::Js) {
+        let fl = &f.flat;
+        let consts = |n: &str| f.consts.get(n).cloned();
+        let mut imports: Option<Vec<(String, String, Option<String>)>> = None;
+        for c in &fl.calls {
+            if c.name != "use" || !c.dot || c.args.len() < 2 || c.recv.is_empty() {
+                continue;
+            }
+            if fl.literals(c.args[0]).is_empty() {
+                continue;
+            }
+            let Some(p) = fl.path_arg(c.args[0], &consts) else {
+                continue;
+            };
+            if !path_like(&p) || p.contains('{') {
+                continue;
+            }
+            let last = fl.text(c.args[c.args.len() - 1]);
+            if last.is_empty() || !last.bytes().all(|b| is_ident_char(b) || b == b'.') {
+                continue;
+            }
+            let imps = imports.get_or_insert_with(|| js_imports(f, &all));
+            let (head, member) = match last.split_once('.') {
+                Some((h, m)) => (h, Some(m)),
+                None => (last, None),
+            };
+            let child = match imps.iter().find(|(l, _, _)| l == head) {
+                // `ns.member` of `import * as ns`: the module's export `member`
+                Some((_, m, None)) => owner_in(m, member.or(Some("default"))),
+                // a name that the module exports
+                Some((_, m, Some(exp))) if member.is_none() => owner_in(m, Some(exp)),
+                Some(_) => None,
+                None if member.is_none() => {
+                    let k = format!("{}#{head}", f.rel);
+                    owners.contains(&k).then_some(k)
+                }
+                None => None,
+            };
+            let parent = format!("{}#{}", f.rel, c.recv);
+            let Some(child) = child.filter(|ch| *ch != parent) else {
+                continue;
+            };
+            groups.entry(child).or_insert((p, parent));
+        }
+    }
+}
+
+/// Milestone 445 (tentative number): the Python file of a module (`pkg/mod.py` or
+/// `pkg/mod/__init__.py`): relative to `from` with `level` dots (`from . import x` is level 1),
+/// else a file of the scan whose path ends with the module's.
+fn py_module(all: &HashSet<String>, from: &str, dotted: &str, level: usize) -> Option<String> {
+    let path = dotted.replace('.', "/");
+    let base = if level > 0 {
+        let mut dir: Vec<&str> = from.split('/').collect();
+        dir.pop();
+        for _ in 1..level {
+            dir.pop();
+        }
+        let d = dir.join("/");
+        match (d.is_empty(), path.is_empty()) {
+            (true, _) => path.clone(),
+            (false, true) => d,
+            (false, false) => format!("{d}/{path}"),
+        }
+    } else {
+        path.clone()
+    };
+    if base.is_empty() {
+        return None;
+    }
+    let want = [format!("{base}.py"), format!("{base}/__init__.py")];
+    if level > 0 {
+        return want.into_iter().find(|w| all.contains(w));
+    }
+    let mut hits: Vec<&String> = all
+        .iter()
+        .filter(|r| {
+            want.iter()
+                .any(|w| *r == w || r.ends_with(&format!("/{w}")))
+        })
+        .collect();
+    hits.sort_by_key(|r| (r.len(), (*r).clone()));
+    hits.first().map(|r| (*r).clone())
+}
+
+/// The names that a Python file imports from the files of the scan: name -> (module file, the
+/// attribute: None when the name is a module).
+fn py_imports(f: &Src, all: &HashSet<String>) -> HashMap<String, (String, Option<String>)> {
+    let mut out = HashMap::new();
+    // statements over several lines: `from . import (\n a,\n b,\n)`
+    let mut stmts: Vec<String> = Vec::new();
+    let mut open: Option<String> = None;
+    for l in &f.code {
+        let t = l.trim();
+        if let Some(cur) = open.as_mut() {
+            cur.push(' ');
+            cur.push_str(t);
+            if t.contains(')') {
+                stmts.push(open.take().unwrap_or_default());
+            }
+            continue;
+        }
+        if t.starts_with("from ") || t.starts_with("import ") {
+            if t.contains('(') && !t.contains(')') {
+                open = Some(t.to_string());
+            } else {
+                stmts.push(t.to_string());
+            }
+        }
+    }
+    for st in stmts {
+        let st = st.replace(['(', ')'], " ");
+        if let Some(rest) = st.strip_prefix("from ") {
+            let Some((m, names)) = rest.split_once(" import ") else {
+                continue;
+            };
+            let m = m.trim();
+            let level = m.chars().take_while(|c| *c == '.').count();
+            let dotted = &m[level..];
+            for n in names.split(',') {
+                let n = n.trim();
+                let (orig, local) = n.split_once(" as ").unwrap_or((n, n));
+                let (orig, local) = (orig.trim(), local.trim());
+                if orig.is_empty() || orig == "*" || !local.bytes().all(is_ident_char) {
+                    continue;
+                }
+                let sub = if dotted.is_empty() {
+                    orig.to_string()
+                } else {
+                    format!("{dotted}.{orig}")
+                };
+                if let Some(file) = py_module(all, &f.rel, &sub, level) {
+                    out.insert(local.to_string(), (file, None));
+                } else if let Some(file) = py_module(all, &f.rel, dotted, level) {
+                    out.insert(local.to_string(), (file, Some(orig.to_string())));
+                }
+            }
+        } else if let Some(rest) = st.strip_prefix("import ") {
+            for n in rest.split(',') {
+                let n = n.trim();
+                let (m, local) = match n.split_once(" as ") {
+                    Some((m, l)) => (m.trim(), l.trim()),
+                    None => (n, n.split('.').next().unwrap_or(n)),
+                };
+                if let Some(file) = py_module(all, &f.rel, m, 0) {
+                    out.insert(local.to_string(), (file, None));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The owner (`file#variable`) of a Python expression that names a router or a module's
+/// variable: `users.router` of `from . import users`, `user_router` of `from .crud import
+/// user_router`, or a variable of the file itself.
+fn py_owner(
+    f: &Src,
+    imports: &HashMap<String, (String, Option<String>)>,
+    expr: &str,
+) -> Option<String> {
+    let e = expr.trim();
+    if e.is_empty() || !e.bytes().all(|b| is_ident_char(b) || b == b'.') {
+        return None;
+    }
+    let parts: Vec<&str> = e.split('.').collect();
+    match parts.as_slice() {
+        [name] => Some(match imports.get(*name) {
+            Some((file, Some(attr))) => format!("{file}#{attr}"),
+            Some((_, None)) => return None,
+            None => format!("{}#{name}", f.rel),
+        }),
+        [.., m, var] => match imports.get(*m) {
+            Some((file, None)) => Some(format!("{file}#{var}")),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The value of a keyword argument of a call (`prefix="/users"` or `prefix=user_prefix`), with
+/// the file's constants.
+fn py_kwarg(f: &Src, c: &Call, key: &str) -> Option<String> {
+    let fl = &f.flat;
+    for a in &c.args {
+        let t = fl.text(*a);
+        let Some(v) = t
+            .strip_prefix(key)
+            .map(str::trim_start)
+            .and_then(|x| x.strip_prefix('='))
+        else {
+            continue;
+        };
+        let v = v.trim();
+        if let Some(q) = v.chars().next().filter(|q| *q == '"' || *q == '\'') {
+            return v[1..].split(q).next().map(str::to_string);
+        }
+        if v.bytes().all(is_ident_char) {
+            return f.consts.get(v).cloned();
+        }
+    }
+    None
+}
+
+/// Milestone 445 (tentative number): FastAPI's `parent.include_router(child, prefix="/p")`: the
+/// child's routes take the prefix (before the child's own `APIRouter(prefix=...)`) and the
+/// parent's. Mealie's `POST /api-tokens` is `/api/users/api-tokens` through
+/// `APIRouter(prefix="/api")`, `include_router(users.router)` and `UserAPIRouter(prefix="/users")`.
+fn fastapi_includes(files: &[Src], groups: &mut HashMap<String, (String, String)>) {
+    let all: HashSet<String> = files.iter().map(|f| f.rel.clone()).collect();
+    for f in files.iter().filter(|f| f.lang == Lang::Python) {
+        let fl = &f.flat;
+        let mut imports: Option<HashMap<String, (String, Option<String>)>> = None;
+        for c in &fl.calls {
+            if c.name != "include_router" || !c.dot || c.args.is_empty() || c.recv.is_empty() {
+                continue;
+            }
+            let imps = imports.get_or_insert_with(|| py_imports(f, &all));
+            let Some(child) = py_owner(f, imps, fl.text(c.args[0])) else {
+                continue;
+            };
+            let parent = format!("{}#{}", f.rel, c.recv);
+            // the first parent that includes it (a router included twice keeps one prefix)
+            if child == parent || groups.get(&child).is_some_and(|x| !x.1.is_empty()) {
+                continue;
+            }
+            let inc = py_kwarg(f, c, "prefix").unwrap_or_default();
+            let own = groups.get(&child).map(|x| x.0.clone()).unwrap_or_default();
+            let p = match (inc.is_empty(), own.is_empty()) {
+                (true, _) => own,
+                (false, true) => inc,
+                (false, false) => join_path(&inc, &own),
+            };
+            groups.insert(child, (p, parent));
+        }
+    }
+}
+
+/// Milestone 445 (tentative number): Django's path converters and regular-expression groups as
+/// `{name}` (`<int:bookmark_id>` and `(?P<pk>[^/.]+)` read as `{bookmark_id}` and `{pk}`), so
+/// that a route with a parameter reads as one.
+fn django_path(p: &str) -> String {
+    let p = p.trim_start_matches('^').trim_end_matches('$');
+    let mut out = String::new();
+    let mut rest = p;
+    while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix("(?P<") {
+            if let Some(gt) = r.find('>') {
+                let name = &r[..gt];
+                // the group's end: the parenthesis that closes it
+                let mut depth = 1i32;
+                let mut end = None;
+                let mut esc = false;
+                for (k, ch) in r[gt + 1..].char_indices() {
+                    if esc {
+                        esc = false;
+                        continue;
+                    }
+                    match ch {
+                        '\\' => esc = true,
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                end = Some(gt + 1 + k);
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(e) = end {
+                    out.push_str(&format!("{{{name}}}"));
+                    rest = &r[e + 1..];
+                    continue;
+                }
+            }
+        }
+        if let Some(r) = rest.strip_prefix('<') {
+            if let Some(gt) = r.find('>') {
+                let inner = &r[..gt];
+                let name = inner.rsplit(':').next().unwrap_or(inner);
+                if !name.is_empty() && name.bytes().all(is_ident_char) {
+                    out.push_str(&format!("{{{name}}}"));
+                    rest = &r[gt + 1..];
+                    continue;
+                }
+            }
+        }
+        let ch = rest.chars().next().unwrap_or(' ');
+        out.push(ch);
+        rest = &rest[ch.len_utf8()..];
+    }
+    out
+}
+
+// ---------------------------------------------------------------- Laravel (Milestone 445)
+
+/// Whether a file is a Laravel routes file: a PHP file in a `routes/` folder.
+fn laravel_routes_file(rel: &str) -> bool {
+    rel.ends_with(".php") && (rel.starts_with("routes/") || rel.contains("/routes/"))
+}
+
+/// A PHP text with its comments blanked (strings kept), and which bytes are inside strings.
+fn php_code(text: &str) -> (String, Vec<bool>) {
+    let b = text.as_bytes();
+    let mut out = b.to_vec();
+    let mut instr = vec![false; b.len()];
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\'' | b'"' => {
+                let q = b[i];
+                let st = i;
+                i += 1;
+                while i < b.len() && b[i] != q {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                for x in instr.iter_mut().take((i + 1).min(b.len())).skip(st) {
+                    *x = true;
+                }
+                i += 1;
+            }
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                let end = text[i + 2..]
+                    .find("*/")
+                    .map(|k| i + 4 + k)
+                    .unwrap_or(b.len());
+                for x in out.iter_mut().take(end).skip(i) {
+                    if *x != b'\n' {
+                        *x = b' ';
+                    }
+                }
+                i = end;
+            }
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    out[i] = b' ';
+                    i += 1;
+                }
+            }
+            b'#' if b.get(i + 1) != Some(&b'[') => {
+                while i < b.len() && b[i] != b'\n' {
+                    out[i] = b' ';
+                    i += 1;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    (String::from_utf8_lossy(&out).into_owned(), instr)
+}
+
+/// The end of the bracket that opens at `at` (its offset), with strings left out.
+fn php_close(s: &str, instr: &[bool], at: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    for (k, c) in s.bytes().enumerate().skip(at) {
+        if instr[k] {
+            continue;
+        }
+        match c {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(k);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The string literals of a PHP range, in order, with where each starts.
+fn php_strings(s: &str, instr: &[bool], a: usize, z: usize) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut i = a;
+    while i < z {
+        if instr[i] {
+            let st = i;
+            while i < z && instr[i] {
+                i += 1;
+            }
+            if i - st >= 2 {
+                out.push((st, s[st + 1..i - 1].to_string()));
+            }
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The value of `'key' => 'value'` in a PHP range.
+fn php_key(s: &str, instr: &[bool], a: usize, z: usize, key: &str) -> Option<String> {
+    let lits = php_strings(s, instr, a, z);
+    for (k, (st, l)) in lits.iter().enumerate() {
+        if l != key {
+            continue;
+        }
+        let after = &s[st + l.len() + 2..z];
+        if after.trim_start().starts_with("=>") {
+            return lits.get(k + 1).map(|x| x.1.clone());
+        }
+    }
+    None
+}
+
+/// The handler of a Laravel route: `'uses' => 'Controller@method'`, `[Controller::class,
+/// 'method']`, `'Controller@method'`, or `<inline>` for a closure.
+fn php_handler(s: &str, instr: &[bool], a: usize, z: usize) -> String {
+    let t = s[a..z].trim();
+    if let Some(u) = php_key(s, instr, a, z, "uses") {
+        return u;
+    }
+    if let Some(cls) = s[a..z].find("::class") {
+        let name: String = s[a..a + cls]
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let m = php_strings(s, instr, a + cls, z)
+            .into_iter()
+            .next()
+            .map(|x| x.1)
+            .unwrap_or_else(|| "__invoke".into());
+        return format!("{name}@{m}");
+    }
+    match php_strings(s, instr, a, z).first() {
+        Some((_, l)) if t.starts_with(['\'', '"']) => l.clone(),
+        _ => "<inline>".into(),
+    }
+}
+
+/// Milestone 445 (tentative number): the write routes of a Laravel routes file: `Route::post`,
+/// `put`, `patch`, `delete`, `match([...])`, `resource` and `apiResource`, inside the groups
+/// that give them prefixes (`Route::group(['prefix' => 'v1'], function () {...})`,
+/// `Route::prefix('v1')->group(...)`). `routes/api.php` serves its routes under `/api`, as
+/// Laravel does. Each route: (line from 0, method, path, handler).
+fn laravel_routes(rel: &str, text: &str) -> Vec<(usize, &'static str, String, String)> {
+    let base = if rel.ends_with("routes/api.php") {
+        "/api"
+    } else {
+        ""
+    };
+    let (s, instr) = php_code(text);
+    let b = s.as_bytes();
+    let line_of = |at: usize| s[..at].matches('\n').count();
+    // the groups around: (the depth of the group's body, its prefix)
+    let mut stack: Vec<(usize, String)> = Vec::new();
+    let mut depth = 0usize;
+    let mut pending: Option<String> = None;
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if instr[i] {
+            i += 1;
+            continue;
+        }
+        match b[i] {
+            b'{' => {
+                depth += 1;
+                if let Some(p) = pending.take() {
+                    stack.push((depth, p));
+                }
+            }
+            b'}' => {
+                if stack.last().is_some_and(|x| x.0 == depth) {
+                    stack.pop();
+                }
+                depth = depth.saturating_sub(1);
+            }
+            b'R' if s[i..].starts_with("Route::") && (i == 0 || !is_ident_char(b[i - 1])) => {
+                // the chain: Route::a(...)->b(...)->c(...)
+                let mut k = i + 7;
+                let mut calls: Vec<(String, usize, usize)> = Vec::new();
+                loop {
+                    let name: String = s[k..]
+                        .bytes()
+                        .take_while(|c| is_ident_char(*c))
+                        .map(|c| c as char)
+                        .collect();
+                    let open = k + name.len();
+                    if name.is_empty() || b.get(open) != Some(&b'(') {
+                        break;
+                    }
+                    let Some(close) = php_close(&s, &instr, open) else {
+                        break;
+                    };
+                    calls.push((name, open, close));
+                    k = close + 1;
+                    let rest = &s[k..];
+                    let t = rest.trim_start();
+                    if t.starts_with("->") {
+                        k += rest.len() - t.len() + 2;
+                    } else {
+                        break;
+                    }
+                }
+                let mut prefix = String::new();
+                let mut group = false;
+                for (name, open, close) in &calls {
+                    match name.as_str() {
+                        "prefix" => {
+                            if let Some((_, p)) = php_strings(&s, &instr, *open, *close).first() {
+                                prefix = join_path(&prefix, p);
+                            }
+                        }
+                        "group" => {
+                            group = true;
+                            if let Some(p) = php_key(&s, &instr, *open, *close, "prefix") {
+                                prefix = join_path(&prefix, &p);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if group {
+                    pending = Some(prefix);
+                    i += 7;
+                    continue;
+                }
+                let Some((name, open, close)) = calls.first().cloned() else {
+                    i += 7;
+                    continue;
+                };
+                // the arguments at the top level of the call
+                let mut args: Vec<(usize, usize)> = Vec::new();
+                let mut st = open + 1;
+                let mut d = 0i32;
+                for (q, c) in b.iter().enumerate().take(close).skip(open + 1) {
+                    if instr[q] {
+                        continue;
+                    }
+                    match c {
+                        b'(' | b'[' | b'{' => d += 1,
+                        b')' | b']' | b'}' => d -= 1,
+                        b',' if d == 0 => {
+                            args.push((st, q));
+                            st = q + 1;
+                        }
+                        _ => {}
+                    }
+                }
+                if close > st && !s[st..close].trim().is_empty() {
+                    args.push((st, close));
+                }
+                let resource = matches!(name.as_str(), "resource" | "apiResource");
+                let methods: Vec<&'static str> = match name.as_str() {
+                    "post" => vec!["POST"],
+                    "put" => vec!["PUT"],
+                    "patch" => vec!["PATCH"],
+                    "delete" => vec!["DELETE"],
+                    "match" => args
+                        .first()
+                        .map(|a| methods_in(&s[a.0..a.1].to_ascii_uppercase()))
+                        .unwrap_or_default(),
+                    _ if resource => vec!["POST", "PUT", "PATCH", "DELETE"],
+                    _ => Vec::new(),
+                };
+                let (pa, ha) = if name == "match" { (1, 2) } else { (0, 1) };
+                let lit = args
+                    .get(pa)
+                    .and_then(|a| php_strings(&s, &instr, a.0, a.1).into_iter().next())
+                    .map(|x| x.1);
+                if let (false, Some(p)) = (methods.is_empty(), lit) {
+                    let mut full = base.to_string();
+                    for (_, g) in &stack {
+                        full = join_path(&full, g);
+                    }
+                    full = join_path(&full, &prefix);
+                    let handler = args
+                        .get(ha)
+                        .map(|a| php_handler(&s, &instr, a.0, a.1))
+                        .unwrap_or_else(|| "<inline>".into());
+                    let route = join_path(&full, &p);
+                    for m in methods {
+                        // a resource: the collection's POST, the item's others
+                        let path = if resource && m != "POST" {
+                            join_path(&route, "{id}")
+                        } else {
+                            route.clone()
+                        };
+                        out.push((line_of(i), m, path, handler.clone()));
+                    }
+                }
+                i = close + 1;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
     }
     out
 }
@@ -4068,7 +4991,30 @@ fn openapi_ops(root: &Path, rel: &str, text: &str) -> Option<Vec<Op>> {
         return None;
     }
     let paths = spec.get("paths")?.as_object()?;
-    let base = spec.get("basePath").and_then(Value::as_str).unwrap_or("");
+    // Swagger's `basePath`; Milestone 445 (tentative number): OpenAPI 3's first `servers:` URL,
+    // its path part (Trilium's `/etapi`, Navidrome's `http://localhost:4533/api/v1`), which the
+    // trial writes of campaign N lacked
+    let server = spec
+        .get("servers")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(|s| s.get("url"))
+        .and_then(Value::as_str)
+        .map(|u| {
+            let p = u
+                .split("://")
+                .nth(1)
+                .map(|r| r.find('/').map(|k| &r[k..]).unwrap_or(""))
+                .unwrap_or(u);
+            p.trim_end_matches('/').to_string()
+        })
+        .filter(|p| p.starts_with('/') && !p.contains('{'))
+        .unwrap_or_default();
+    let base = spec
+        .get("basePath")
+        .and_then(Value::as_str)
+        .map(|b| b.trim_end_matches('/').to_string())
+        .unwrap_or(server);
     let dir = Path::new(rel)
         .parent()
         .map(|p| p.to_path_buf())
@@ -4689,6 +5635,8 @@ pub fn scan_writes(root: &Path) -> Writes {
     let mut ctables: Vec<(String, Vec<CmdEntry>)> = Vec::new();
     let mut c_files: Vec<(String, Vec<String>)> = Vec::new();
     let mut rails_texts: Vec<(usize, String)> = Vec::new();
+    // Milestone 445 (tentative number): Laravel's routes files, read from their own text
+    let mut php_routes: Vec<(String, String)> = Vec::new();
     for p in paths {
         let rel = p
             .strip_prefix(root)
@@ -4708,7 +5656,8 @@ pub fn scan_writes(root: &Path) -> Writes {
         let ext = low.rsplit_once('.').map(|x| x.1).unwrap_or("");
         let is_spec = matches!(ext, "yaml" | "yml" | "json");
         let lang = clockscan::lang_of(&rel);
-        if lang.is_none() && ext != "proto" && !is_spec && ext != "def" {
+        let laravel = laravel_routes_file(&low);
+        if lang.is_none() && ext != "proto" && !is_spec && ext != "def" && !laravel {
             continue;
         }
         let Ok(bytes) = std::fs::read(&p) else {
@@ -4720,6 +5669,10 @@ pub fn scan_writes(root: &Path) -> Writes {
         let text = String::from_utf8_lossy(&bytes).into_owned();
         if ext == "proto" {
             protos.push((rel, text));
+            continue;
+        }
+        if laravel {
+            php_routes.push((rel, text));
             continue;
         }
         if is_spec {
@@ -4784,7 +5737,15 @@ pub fn scan_writes(root: &Path) -> Writes {
             !ctables.iter().any(|(t, _)| t == rel) && !cpp_routes(code).is_empty()
         })
         .count();
-    let read = files.len() + protos.len() + specs.len() + ctables.len() + cpp_read;
+    let read = files.len()
+        + protos.len()
+        + specs.len()
+        + ctables.len()
+        + cpp_read
+        + php_routes
+            .iter()
+            .filter(|(r, t)| !laravel_routes(r, t).is_empty())
+            .count();
 
     // the routes of the code
     let mut cands: Vec<Cand> = Vec::new();
@@ -4814,6 +5775,11 @@ pub fn scan_writes(root: &Path) -> Writes {
         }
     }
     rocket_mounts(&files, &rust_files, &mut cands, &mut mounts);
+    // Milestone 445 (tentative number): the prefixes of routers that other routers mount, across
+    // files (Express's `app.use('/admin', ...)`, FastAPI's `include_router`)
+    let owners: HashSet<String> = cands.iter().filter_map(|c| c.owner.clone()).collect();
+    express_mounts(&files, &owners, &mut groups);
+    fastapi_includes(&files, &mut groups);
     cands.extend(django_routes(&files));
     cands.extend(rails_routes(&files, &rails_texts));
 
@@ -5164,6 +6130,25 @@ pub fn scan_writes(root: &Path) -> Writes {
                 ln + 1,
                 "C++ route registrations",
                 "a route registration",
+            );
+            add(r, &mut routes, &mut reads, read);
+        }
+    }
+
+    // Milestone 445 (tentative number): Laravel's routes
+    for (rel, text) in &php_routes {
+        for (ln, method, path, handler) in laravel_routes(rel, text) {
+            let read = method == "POST" && reads_by_name(&path, &handler);
+            let r = make_route(
+                method,
+                path,
+                Vec::new(),
+                handler,
+                None,
+                rel.clone(),
+                ln + 1,
+                "Laravel",
+                "a routes file",
             );
             add(r, &mut routes, &mut reads, read);
         }
@@ -6344,8 +7329,135 @@ func createOrder(c *gin.Context) {}
             ),
         ]);
         has_route(&w, "POST /orders/ -> OrderList");
-        has_route(&w, "POST /orders/<int:pk>/pay/ -> pay");
+        // Milestone 445 (tentative number): a path converter reads as a parameter
+        has_route(&w, "POST /orders/{pk}/pay/ -> pay");
         assert!(!found(&w).iter().any(|x| x.contains("about")));
+    }
+
+    /// Milestone 445 (tentative number): Express routers that another router mounts, in the
+    /// shape of Actual Budget's sync server: `app.use('/admin', adminApp.handlers)` with `import *
+    /// as adminApp from './app-admin'` and `export { app as handlers }` there, a default export
+    /// mounted by name, and a router of the same file.
+    #[test]
+    fn express_routes_get_the_prefix_of_their_mount() {
+        let main = "import express from 'express';\nimport * as adminApp from './app-admin';\nimport syncRouter from './sync/router.js';\nconst app = express();\nconst local = express.Router();\nlocal.post('/ping-write', (req, res) => res.send('ok'));\napp.use(express.json());\napp.use('/admin', adminApp.handlers);\napp.use('/sync', syncRouter);\napp.use('/local', local);\napp.post('/top', (req, res) => res.send('ok'));\n";
+        let admin = "import express from 'express';\nconst app = express();\nexport { app as handlers };\napp.post('/access/transfer-ownership/', (req, res) => res.send('ok'));\n";
+        let sync = "const express = require('express');\nconst router = express.Router();\nrouter.post('/upload-user-file', (req, res) => res.send('ok'));\nexport default router;\n";
+        let w = scan_texts(&[
+            ("src/app.ts", main),
+            ("src/app-admin.js", admin),
+            ("src/sync/router.ts", sync),
+        ]);
+        let f = found(&w);
+        has_route(&w, "POST /admin/access/transfer-ownership/ -> <inline>");
+        has_route(&w, "POST /sync/upload-user-file -> <inline>");
+        has_route(&w, "POST /local/ping-write -> <inline>");
+        has_route(&w, "POST /top -> <inline>");
+        assert!(!f.iter().any(|x| x.starts_with("POST /access/")), "{f:#?}");
+    }
+
+    /// Milestone 445 (tentative number): a gin route at the end of a chain of a group, as
+    /// Gotify's router has it, gets the group's prefix and the group's owner's prefix; an
+    /// OpenAPI 3 description's `servers:` path comes before its paths.
+    #[test]
+    fn gin_chains_and_openapi_servers() {
+        let router = "package router\nimport \"github.com/gin-gonic/gin\"\nfunc Create() {\n\tg := gin.New()\n\tapi := g.Group(\"/api\")\n\tapi.Group(\"/user\").Use(authentication.OptionalAdmin).POST(\"\", userHandler.CreateUser)\n\tg.Group(\"/\").Use(auth.RequireApp).POST(\"/message\", messageHandler.CreateMessage)\n}\n";
+        let spec = "openapi: 3.0.0\nservers:\n  - url: http://localhost:4533/api/v1\npaths:\n  /notes:\n    post:\n      operationId: createNote\n";
+        let w = scan_texts(&[("router/router.go", router), ("api/etapi.openapi.yaml", spec)]);
+        let f = found(&w);
+        for want in ["POST /api/user -> ", "POST /message -> ", "POST /api/v1/notes -> "] {
+            assert!(f.iter().any(|x| x.starts_with(want)), "{want} not in {f:#?}");
+        }
+        let user = w.routes.iter().find(|r| r.path == "/api/user").unwrap();
+        assert!(user.handler.contains("CreateUser"), "{}", user.handler);
+    }
+
+    /// Milestone 445 (tentative number): FastAPI's routers included in others, in the shape of
+    /// Mealie: `APIRouter(prefix="/api")` includes a package's router, which includes a module's
+    /// `UserAPIRouter(prefix="/users")` and another router with `prefix=` a constant.
+    #[test]
+    fn fastapi_routes_get_the_prefixes_of_their_includes() {
+        let root = "from fastapi import APIRouter\n\nfrom . import (\n    recipe,\n    users,\n)\n\nrouter = APIRouter(prefix=\"/api\")\n\nrouter.include_router(users.router)\nrouter.include_router(recipe.router)\n";
+        let users = "from fastapi import APIRouter\n\nfrom . import api_tokens, registration\n\nuser_prefix = \"/users\"\n\nrouter = APIRouter()\n\nrouter.include_router(registration.router, prefix=user_prefix, tags=[\"x\"])\nrouter.include_router(api_tokens.router)\n";
+        let tokens = "from mealie.routes._base.routers import UserAPIRouter\n\nrouter = UserAPIRouter(prefix=\"/users\", tags=[\"Users: Tokens\"])\n\n@router.post(\"/api-tokens\")\ndef create_api_token(self):\n    pass\n";
+        let reg = "from fastapi import APIRouter\nrouter = APIRouter()\n\n@router.post(\"/register\")\ndef register_new_user(data):\n    pass\n";
+        let recipe = "from fastapi import APIRouter\nfrom .crud import router as crud_router\nrouter = APIRouter()\nrouter.include_router(crud_router, prefix=\"/recipes\")\n";
+        let crud = "from fastapi import APIRouter\nrouter = APIRouter()\n\n@router.post(\"\")\ndef create_one(data):\n    pass\n";
+        let app = "from fastapi import FastAPI\nfrom mealie.routes import router\napp = FastAPI()\napp.include_router(router)\n";
+        let w = scan_texts(&[
+            ("mealie/routes/__init__.py", root),
+            ("mealie/routes/users/__init__.py", users),
+            ("mealie/routes/users/api_tokens.py", tokens),
+            ("mealie/routes/users/registration.py", reg),
+            ("mealie/routes/recipe/__init__.py", recipe),
+            ("mealie/routes/recipe/crud.py", crud),
+            ("mealie/app.py", app),
+        ]);
+        has_route(&w, "POST /api/users/api-tokens -> create_api_token");
+        has_route(&w, "POST /api/users/register -> register_new_user");
+        has_route(&w, "POST /api/recipes -> create_one");
+    }
+
+    /// Milestone 445 (tentative number): Django REST framework routers made outside `urls.py`
+    /// and included under a prefix, as Linkding does, with view sets whose bases span lines; the
+    /// item's changes are at `<prefix>/{id}/`. A module of URL patterns included by its name
+    /// takes the prefix too.
+    #[test]
+    fn django_rest_framework_routers_and_includes() {
+        let routes = "from rest_framework import mixins, viewsets\nfrom rest_framework.routers import SimpleRouter\n\nclass BookmarkViewSet(\n    viewsets.GenericViewSet,\n    mixins.ListModelMixin,\n    mixins.CreateModelMixin,\n    mixins.UpdateModelMixin,\n    mixins.DestroyModelMixin,\n):\n    serializer_class = BookmarkSerializer\n\nbookmark_router = SimpleRouter()\nbookmark_router.register(\"\", BookmarkViewSet, basename=\"bookmark\")\n";
+        let urls = "from django.urls import include, path\nfrom bookmarks.api import routes as api_routes\nfrom bookmarks.views import bookmarks as bookmarks_views\n\nurlpatterns = [\n    path(\"bookmarks/<int:bookmark_id>/edit\", bookmarks_views.edit, name=\"bookmarks.edit\"),\n    path(\"api/bookmarks/\", include(api_routes.bookmark_router.urls)),\n    path(\"shop/\", include(\"shop.urls\")),\n]\n";
+        let views = "from django.views.decorators.http import require_POST\n\n@require_POST\ndef edit(request, bookmark_id):\n    pass\n";
+        let shop = "from django.urls import path\nfrom . import views\nurlpatterns = [\n    path(\"orders/\", views.OrderList.as_view()),\n]\n";
+        let shop_views =
+            "class OrderList(generics.ListCreateAPIView):\n    queryset = Order.objects.all()\n";
+        let w = scan_texts(&[
+            ("bookmarks/api/routes.py", routes),
+            ("bookmarks/urls.py", urls),
+            ("bookmarks/views/bookmarks.py", views),
+            ("shop/urls.py", shop),
+            ("shop/views.py", shop_views),
+        ]);
+        has_route(&w, "POST /api/bookmarks/ -> BookmarkViewSet");
+        has_route(&w, "PUT /api/bookmarks/{id}/ -> BookmarkViewSet");
+        has_route(&w, "DELETE /api/bookmarks/{id}/ -> BookmarkViewSet");
+        has_route(&w, "POST /bookmarks/{bookmark_id}/edit -> edit");
+        has_route(&w, "POST /shop/orders/ -> OrderList");
+    }
+
+    /// Milestone 445 (tentative number): Laravel's routes files, in the shape of Firefly III's
+    /// `routes/api.php`: groups with a `prefix` key, `Route::prefix(...)->group(...)`, handlers
+    /// as `['uses' => 'C@m']` and `[C::class, 'm']`, a resource, a read and a commented route
+    /// left out; `routes/api.php` is served under `/api`.
+    #[test]
+    fn laravel_routes_with_their_groups() {
+        let api = "<?php\nuse Illuminate\\Support\\Facades\\Route;\n// Route::post('old', 'X@y');\nRoute::group(\n    [\n        'namespace' => 'FireflyIII\\Api\\V1\\Controllers\\Models\\Transaction',\n        'prefix'    => 'v1/transactions',\n        'as'        => 'api.v1.transactions.',\n    ],\n    static function (): void {\n        Route::get('{userGroupTransaction}', ['uses' => 'ShowController@show', 'as' => 'show']);\n        Route::post('', ['uses' => 'StoreController@store', 'as' => 'store']);\n        Route::put('{userGroupTransaction}', ['uses' => 'UpdateController@update', 'as' => 'update']);\n    }\n);\nRoute::prefix('v2')->middleware('auth')->group(function () {\n    Route::post('accounts/{account}/notes', [NoteController::class, 'store']);\n    Route::apiResource('tags', TagController::class);\n});\nRoute::post('webhooks/{id}/submit', 'WebhookController@submit');\n";
+        let w = scan_texts(&[("routes/api.php", api)]);
+        let mut f = found(&w);
+        f.sort();
+        assert_eq!(
+            f,
+            [
+                "DELETE /api/v2/tags/{id} -> TagController@__invoke",
+                "PATCH /api/v2/tags/{id} -> TagController@__invoke",
+                "POST /api/v1/transactions -> StoreController@store",
+                "POST /api/v2/accounts/{account}/notes -> NoteController@store",
+                "POST /api/v2/tags -> TagController@__invoke",
+                "POST /api/webhooks/{id}/submit -> WebhookController@submit",
+                "PUT /api/v1/transactions/{userGroupTransaction} -> UpdateController@update",
+                "PUT /api/v2/tags/{id} -> TagController@__invoke",
+            ],
+            "{f:#?}"
+        );
+        let r = w
+            .routes
+            .iter()
+            .find(|r| r.handler == "StoreController@store")
+            .unwrap();
+        assert_eq!(
+            (r.file.as_str(), r.line, r.source.as_str()),
+            ("routes/api.php", 12, "Laravel")
+        );
+        assert_eq!(w.read, 1);
     }
 
     #[test]
