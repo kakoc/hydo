@@ -34341,7 +34341,7 @@ on the bare-metal machine; docs/BUILD-PINS.md), and none is recorded (open item 
 ## Milestone 447 (tentative number): the fingerprint epoch 8
 
 Status: done on 2026-12-17, on hvx, with the programs built from the branch `m447-epoch8` (from
-`main` at `05aece7a`, merged with `main` at `6053de27`, `c03fc3e3` and `b9dbda3a`) over the 0.12.0 Linux release's guest
+`main` at `05aece7a`, merged with `main` at `6053de27`, `c03fc3e3`, `b9dbda3a` and `82c0d5eb`) over the 0.12.0 Linux release's guest
 files, on the bare-metal machine. The recorded values are not re-recorded: the lead re-records
 them in one pass before the 0.13.0 release (AGENTS.md, "Re-recording runs in batches").
 
@@ -34472,7 +34472,7 @@ are the values of Milestone 420.
   have the own `/dev/shm`, the own parent and the readiness check as the service's user.
 - From `main`, not from epoch 8: the answers of `hydo-manifest` and `hydo-build`, the explorer's
   `identity-quick.txt` and `corpus-full.txt`, and the controller's `corpus-quick.txt`. They hold
-  the inputs of the examples that Milestones 435 to 446 and campaigns K to O added or changed, and
+  the inputs of the examples that Milestones 435 to 451 and campaigns K to O added or changed, and
   the field lists with `pid_namespace` (Milestone 443).
 - `hydo` `cli.jsonl`: `hydo guide manifest`, which prints MANIFEST.md; `agents.jsonl`: the
   skill's sha256 in its header.
@@ -34482,7 +34482,7 @@ are the values of Milestone 420.
   `equivalence::cli_matches_golden` shows this one difference there.
 
 **Checks.** On the bare-metal machine, in a checkout of the branch after the last merge of
-`main` (`dbb26f9f`): `cargo fmt --check` and `cargo clippy --workspace --all-targets -D warnings`
+`main` (`ee142e41`): `cargo fmt --check` and `cargo clippy --workspace --all-targets -D warnings`
 pass. The tests pass: `hydo-image` 21, `hydo-manifest` 104, `hydo-build` 83, `hydo-compose` 92,
 `hydo-explore --test it` 84, `hydo --bin hydo` 307, `hydo-agents --test it` 16, `hydo-release
 --test it` 21, `hydo-kvm` 82 and `hydo-control` 192. `hydo --test it` passes 79 of 80 tests. The one that fails shows
