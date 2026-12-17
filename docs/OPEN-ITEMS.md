@@ -3497,3 +3497,24 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Milestone 453 (tentative number) did the first three parts of this list: the kept layers,
       one boot for `--auto`'s run without faults and its exploration, and the file systems made
       in the disk. It measured the Mac's build. What stays is in open item 254.
+
+254. What Milestone 453 (tentative number) left of the work on speed (open item 251 has the
+    parts before it):
+    - Only the first worker of an exploration skips its own boot in `hydo onboard --auto`. Each
+      other worker of an exploration with several workers boots and provisions the guest itself.
+      A copy of the first worker's snapshot after provisioning (S1) in the engine could start
+      them: hvx keeps S1 in memory, the Mac engine in files. No engine can copy a worker yet.
+    - `--auto` runs `hydo run` again when no worker of its exploration booted, to give the boot's
+      diagnosis. Then the guest boots twice, as before.
+    - `mke2fs -d` of the root itself took MKE2FS_S of the Chatwoot example's build. It writes
+      the root's 3.3 GB on the rotating disks of the bare-metal machine.
+    - The two `debugfs` passes (owners, then owners and modes) took 15 s of Chatwoot's build.
+      Merging them changes the bytes that `debugfs` counts in the super block, so a change there
+      needs the next fingerprint epoch.
+    - A disk with volumes (`storage:`) is still assembled from files of their own.
+    - Only x86_64 builds keep layers. The Mac's build unpacked the voting example's layers in
+      6 s. A person who edits a file of a root tree in the build folder changes the kept layer
+      too; a build notices only a kept file of another size.
+    - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at
+      level 9 on one thread, 353 MB. A faster compression changes the image's bytes, so it needs
+      the next fingerprint epoch.

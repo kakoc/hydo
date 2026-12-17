@@ -34584,7 +34584,7 @@ run without faults itself.
   booted, before any seed. Its files go to DIR under the names that `hydo run --out DIR` gives
   them (`one.log`, `control.jsonl`, `resources.json`, `logs/`, `commands/`), with the worker's boot
   transcript as `control.boot.jsonl`. `hydo explore` then writes DIR's `result.json` as `hydo run`
-  writes it: the host's checks, the contracts, the error logs, the warnings and the resources.
+  writes it: the host's checks, the contracts, the error logs, the warnings, and the resources.
 - The exploration goes on when that run passed. Else it stops before its first seed, with exit
   status 6 and no report, and `hydo explore` adds the diagnosis to DIR as `hydo run` does.
 - The run is not one of the exploration's runs: it has no event in `events.jsonl`, no statistics
@@ -34593,15 +34593,26 @@ run without faults itself.
   worker booted, nothing ran, and `--auto` runs `hydo run` as before for the boot's diagnosis.
 
 The measurement ran the two commands of steps 4 and 5 on the Chatwoot example's image (a root of
-3,328 MiB, four services): seeds 1 to 4 of the process strategy without shrinks, one worker, as
-`--auto` gives them, two rounds of each.
+3,328 MiB, four services). The exploration was seeds 1 to 4 of the process strategy without
+shrinks on one worker, as `--auto` runs it. Each form ran twice, alternately.
 
-CLEAN_TABLE
+| round | before: `hydo run`, then `hydo explore` | after: `hydo explore --first-run` | the run's result came after |
+|---|---|---|---|
+| 1 | 254.6 s + 668.2 s = 922.8 s | 823.3 s | 254.6 s before, 263 s after |
+| 2 | 244.9 s + 642.9 s = 887.8 s | 787.5 s | 244.9 s before, 257 s after |
 
-The run without faults gave the same fingerprint, `fp=d4623fb7f44bac81 wfp=af4872c8941dcd28
-ctl=f94e1aff6d613484`, from `hydo run` and from the explorer's worker, and the same verdict and
-history checks. The four seeds gave the same fingerprints in both. The worker's boot took 94 s to
-122 s in these explorations; Milestone 450 measured 237 s for Chatwoot's worker during campaign K.
+The two steps took 99.4 s and 100.4 s less. That is the boot and provisioning of the exploration's
+worker, which took 93.7 s and 89.3 s in the `before` explorations. The run's result came 8 to 12 s
+later: the explorer starts its pool and its image's hash first.
+
+The run without faults gave the same values from `hydo run` and from the explorer's worker in
+all four commands: `fp=d4623fb7f44bac81 wfp=af4872c8941dcd28 ctl=f94e1aff6d613484`, the verdict,
+and the history checks. The two `result.json` files differ only in the run's seconds and in the
+hash of the boot's control transcript. A worker's boot takes the snapshots without the run's
+schedule, so its conversation differs from the boot of `hydo run`; its sends and stops are the
+same count. The folder also has no `one.engine.err`. The four seeds gave the same fingerprints and
+verdicts in all four explorations. During campaign K, Milestone 450 measured 237 s for the boot of
+Chatwoot's worker.
 
 **2. Kept layers.** An x86_64 build unpacked every layer of every image again: it decompressed the
 layer into a tar file and wrote its files into the root tree. Now the build keeps the unpacked
@@ -34611,7 +34622,7 @@ them.
 - A kept layer is the list of its tar's members and a second name (a hard link) of each regular
   file that the build wrote into the root. It takes no room besides the root tree.
 - The next build applies the members in the same order with the same code, and links each regular
-  file instead of writing it. So the root tree has the same names, bytes, modes and owners.
+  file instead of writing it. So the root tree has the same names, bytes, modes, and owners.
 - A layer whose kept files are missing, or one of another size, is unpacked and kept again. A
   build removes the kept layers that it did not use.
 - A file of the root is then also a file of the kept layer, so no later step of the build may
@@ -34625,41 +34636,44 @@ them.
 - `HYDO_LAYER_CACHE=0` turns it off. The arm64 build (the Mac engine's images) does not keep layers.
 
 **3. The file systems made in the disk.** The build made the root file system in a file of its
-own (`mke2fs -d` of the staged tree, then two `debugfs` passes for the owners and modes), and the
-data file system in another. Then it copied both into the disk file. Now, on the Linux release
+own: `mke2fs -d` of the staged tree, then two `debugfs` passes for the owners and modes. It made
+the data file system in another file. Then it copied both into the disk file. Now, on the Linux release
 and without volumes, `mke2fs` makes each file system in its partition of the disk file (`-E
 offset=`, with the partition's block count), and `debugfs` writes it as `<disk>?offset=<bytes>`.
-The partition table comes last. The disk is then read once for the hashes of the two file systems
-and of the disk, so nothing is copied, and the root's 3.3 GB is not written twice. The files
+The partition table comes last. Then one read of the disk gives the hashes of the two file systems
+and of the disk. Nothing is copied, and the root's 3.3 GB is written once. The files
 `*-ext4.img` and `*-data.img` are no longer made; a build removes an earlier build's.
 
-A check before the change: `mke2fs -d` of Chatwoot's staged root into a file of its own and into
-a disk file at 1 MiB gave the same file system, sha256 `a8683aba…` of 3,489,660,928 bytes. The
-`debugfs` passes were not merged, because `debugfs` counts the bytes it wrote in the super block
-(`s_kbytes_written`), so another order of the same changes gives other bytes; they took 15 s of
-Chatwoot's 243 s.
+A check before the change: `mke2fs -d` of Chatwoot's staged root gave the same file system in a
+file of its own and in a disk file at 1 MiB. Both were 3,489,660,928 bytes with sha256
+`a8683aba…`. The two `debugfs` passes were not merged. `debugfs` counts the bytes it wrote in the
+super block (`s_kbytes_written`), so another order of the same changes gives other bytes. The
+passes took 15 s of Chatwoot's 243 s.
 
 The measurement: the Chatwoot example's image built with `--full` alternately with the two
 programs, three times each, in one folder. The first `after` build found no kept layers.
 
 BUILD_TABLE
 
-**4. The Mac's builds.** The arm64 build did not get Milestone 450's one-pass assembly. On the Mac,
-the 0.12.0 release built the voting example's Mac image (`hydo-mac.yaml`, five images) in 102 s.
+**4. The Mac's builds.** The arm64 build did not get Milestone 450's one-pass assembly. The 0.12.0
+release built the voting example's Mac image on the Mac in 102 s (`hydo-mac.yaml`, five images).
 Unpacking took 6 s and the data file system about 5 s. The process then ran one thread for about
 90 s: it wrote the initramfs, compressed with deflate at level 9 to 353 MB. The disk's assembly and
 the hashes took about 1 s. So the one-pass assembly would save about a second there, and it was
 not ported. The initramfs is the Mac build's cost, and another compression changes its bytes
 (open item 254). The build gave the recorded `68e52fe5…`.
 
-**Tests.** `hydo --test it explore_first_run::` (a passing first run is a run folder and the
-exploration goes on; a failing one stops it with status 6; `--first-run` needs `--first-out`),
-the scripted engine's scenario `first_run_on_the_first_worker` (the exploration with and without
-`--first-run` has the same runs, failures, re-runs, shrinks and run counts),
-`agent::tests::a_workers_run_moves_under_the_names_of_a_fresh_boots_run`,
-`oci::tests::a_kept_layer_gives_the_tree_its_tar_gives` (the tree from a kept layer is the tree
-from its tar; `root.fix_pyc` leaves the kept file as it was; a kept file of another size is not
-used), and `image::tests::the_disk_made_in_place_hashes_as_the_assembled_disk`.
+**Tests.** The new tests:
+
+- `hydo --test it explore_first_run::`: a passing first run is a run folder, and the exploration
+  goes on. A failing one stops it with status 6. `--first-run` needs `--first-out`.
+- The scripted engine's scenario `first_run_on_the_first_worker`: the exploration with and without
+  `--first-run` has the same runs, failures, re-runs, shrinks, and run counts.
+- `agent::tests::a_workers_run_moves_under_the_names_of_a_fresh_boots_run`.
+- `oci::tests::a_kept_layer_gives_the_tree_its_tar_gives`: the tree from a kept layer is the tree
+  from its tar. `root.fix_pyc` leaves the kept file as it was, and a kept file of another size is
+  not used.
+- `image::tests::the_disk_made_in_place_hashes_as_the_assembled_disk`.
 
 **Goldens.** GOLDENS
 

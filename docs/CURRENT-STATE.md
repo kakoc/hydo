@@ -2336,7 +2336,7 @@ workflow`, "One failure of each finding runs again"; the details are in `docs/HI
 DIR as `hydo run --out DIR` does; the exploration goes on only when that run passed (else exit
 status 6). The run is not one of the exploration's runs. `hydo onboard --auto` runs its run
 without faults so, and the exploration of its step 5 goes on in the same command, so the guest
-boots and provisions once for both. CLEANNUM The details are in `docs/HISTORY.md` Milestone 453.
+boots and provisions once for both. On the Chatwoot example (seeds 1 to 4, one worker) the two steps took 823 s and 787 s instead of 923 s and 888 s, with the same fingerprints. The details are in `docs/HISTORY.md` Milestone 453.
 
 **An exploration without a fault kind or a known finding (M400, tentative number).** Eight
 onboardings kept copies of their manifest for this, and their shrinks spent hours on known causes.
