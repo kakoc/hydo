@@ -142,7 +142,7 @@ fn get(r: &Resource, path: &str) -> Result<String, String> {
 }
 
 /// The words of the list's answer and its count.
-fn list_now(r: &Resource) -> Result<(BTreeSet<String>, Option<i64>), String> {
+pub fn list_now(r: &Resource) -> Result<(BTreeSet<String>, Option<i64>), String> {
     let li = r.list.as_ref().ok_or("no list")?;
     let path = tpl(&li.path, "list", "");
     let text = get(r, &path)?;

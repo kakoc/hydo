@@ -38,6 +38,11 @@ rules that matter most:
   every service at once, and hydo starts them one at a time. So a service without `depends_on`
   starts after the services that its environment, command, or entrypoint names as a host
   (`mongodb://mongodb:27017`, `DB_HOST: db`).
+- `ready_while_output: <seconds>` for a service whose first start runs migrations. Every run
+  starts from the image, so every run is a first start. Past `ready_timeout`, the check goes on
+  a minute at a time while the service's output grows, up to that many seconds more. `hydo
+  compose` writes 600 for each service with `depends_on`. Twenty's server needed 287 s of its
+  160.
 - `restart:` (Compose's words) is in force from the service's start. A service that crashes
   while it starts is started again within its `ready_timeout`, as under Docker. For example, it
   crashed because a service it depends on was not ready yet.

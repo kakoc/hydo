@@ -417,3 +417,74 @@ fn a_sign_in_into_named_headers() {
     .unwrap_err();
     assert!(e.contains("several `token` lines"), "{e}");
 }
+
+/// Milestone 437 (tentative number): a sign-in with a form body, as Vaultwarden's
+/// `POST /identity/connect/token` takes it, while the writes stay JSON.
+#[test]
+fn a_sign_in_with_a_form() {
+    // the session's folder is whichever HYDO_DRIVE_STATE another test set: setting it here too
+    // raced with them (each test reads its own resource's session file)
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let a = l.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        let mut items: HashMap<String, Vec<u8>> = HashMap::new();
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let (first, hs, body) = read_request(&mut s);
+            let h = |k: &str| {
+                hs.iter()
+                    .filter(|(x, _)| x == k)
+                    .map(|x| x.1.clone())
+                    .collect::<Vec<_>>()
+            };
+            if first.starts_with("POST /token ") {
+                if h("content-type") == ["application/x-www-form-urlencoded"]
+                    && body == b"grant_type=password&username=u%40x"
+                {
+                    answer(&mut s, "200 OK", b"{\"access_token\":\"t1\"}", "");
+                } else {
+                    answer(&mut s, "400 Bad Request", b"form?", "");
+                }
+            } else if h("authorization") != ["Bearer t1"] {
+                answer(&mut s, "401 Unauthorized", b"", "");
+            } else if first.starts_with("POST /items ") {
+                if h("content-type") != ["application/json"] {
+                    answer(&mut s, "415 Unsupported Media Type", b"", "");
+                    continue;
+                }
+                let id = format!("i{}", items.len() + 1);
+                items.insert(id.clone(), body);
+                answer(
+                    &mut s,
+                    "200 OK",
+                    format!("{{\"id\":\"{id}\"}}").as_bytes(),
+                    "",
+                );
+            } else {
+                let id = first
+                    .split(' ')
+                    .nth(1)
+                    .unwrap_or("")
+                    .trim_start_matches("/items/");
+                match items.get(id) {
+                    Some(b) => answer(&mut s, "200 OK", b, ""),
+                    None => answer(&mut s, "404 Not Found", b"", ""),
+                }
+            }
+        }
+    });
+    let p = Plan::parse(&format!(
+        "resource r5 http {a}\n  header Content-Type: application/json\n\
+         \x20 login POST /token form grant_type=password&username=u%40x\n  token json access_token\n\
+         \x20 write POST /items {{\"v\":\"{{v}}\"}}\n  sid json id\n  read /items/{{sid}}\n"
+    ))
+    .unwrap();
+    let r = &p.resources[0];
+    assert!(r.login.as_ref().unwrap().form);
+    assert_eq!(
+        r.login.as_ref().unwrap().body,
+        "grant_type=password&username=u%40x"
+    );
+    assert_eq!(write_item(r, "r5-1"), Outcome::Ack("i1".into()));
+    assert_eq!(read_item(r, &r.addr, "r5-1", "i1"), Found::Yes);
+}

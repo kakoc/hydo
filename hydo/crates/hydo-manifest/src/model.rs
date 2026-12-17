@@ -1024,6 +1024,10 @@ pub struct Service {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = 120))]
     pub ready_timeout: Option<i64>,
+    /// Seconds that the readiness check may go on past `ready_timeout` while the service's
+    /// output still grows (a first start's migrations), a minute at a time (Milestone 437).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_while_output: Option<i64>,
     /// The port network faults act on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<i64>,

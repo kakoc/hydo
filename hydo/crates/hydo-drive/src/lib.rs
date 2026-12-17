@@ -277,7 +277,7 @@ pub fn login(r: &Resource) -> Result<Vec<(String, String)>, String> {
     if r.tokens.is_empty() {
         return Err("no login".into());
     }
-    let a = match net::http(&r.addr, &q.method, &q.path, &r.headers, &q.body) {
+    let a = match net::http(&r.addr, &q.method, &q.path, &q.headers(&r.headers), &q.body) {
         Net::Answer(a) if a.status / 100 == 2 => a,
         Net::Answer(a) => {
             return Err(format!(
@@ -365,6 +365,12 @@ fn send(
             Ok(h) => h,
             Err(e) => return Net::Fail(e),
         };
+        if extra
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        {
+            h.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
+        }
         h.extend(extra.iter().cloned());
         match net::http_bytes(&r.addr, method, path, &h, body) {
             Net::Answer(a) if a.status == 401 && r.login.is_some() && !fresh => continue,
@@ -383,7 +389,7 @@ pub fn tpl(t: &str, item: &str, sid: &str) -> String {
 fn body_of(r: &Resource, item: &str) -> (Vec<u8>, Vec<(String, String)>) {
     let w = r.write.as_ref().expect("checked by the parser");
     let Some(parts) = plan::multipart_parts(&w.body) else {
-        return (tpl(&w.body, item, "").into_bytes(), Vec::new());
+        return (tpl(&w.body, item, "").into_bytes(), w.headers(&[]));
     };
     let b = format!("hydodrive{:016x}", bits::seed_of(item));
     let mut o = Vec::new();
@@ -826,10 +832,32 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
         let r = p.find(rid).expect("filtered");
         // every item is read until it is found or the deadline passes
         let mut state: Vec<Found> = vec![Found::NoAnswer("not read".into()); list.len()];
+        // Milestone 437 (tentative number): an item whose system id the plan's `sid` gives but
+        // this boot does not know (the recovery boot after a power cut carries one outcome per
+        // item, without the ids) is looked for in the resource's list, by its value: its read
+        // by id would ask for a path that never existed (Vaultwarden's items after a cut)
+        let by_list =
+            |item: &str, sid: &str| sid == item && r.sid != plan::Sid::Client && r.list.is_some();
         loop {
+            let words = if list
+                .iter()
+                .enumerate()
+                .any(|(k, (i, _, s))| state[k] != Found::Yes && by_list(i, s))
+            {
+                Some(ops::list_now(r).map(|(w, _)| w))
+            } else {
+                None
+            };
             for (k, (item, _, sid)) in list.iter().enumerate() {
                 if state[k] != Found::Yes {
-                    state[k] = read_item(r, &r.addr, item, sid);
+                    state[k] = match (&words, by_list(item, sid)) {
+                        (Some(Ok(w)), true) if ops::shows(w, item, "") => Found::Yes,
+                        (Some(Ok(_)), true) => Found::No(
+                            "not in the list (its system id was not kept: a power cut)".into(),
+                        ),
+                        (Some(Err(e)), true) => Found::NoAnswer(e.clone()),
+                        _ => read_item(r, &r.addr, item, sid),
+                    };
                 }
             }
             if state.iter().all(|s| *s == Found::Yes) || Instant::now() >= deadline {
@@ -1034,11 +1062,11 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
                 let body = tpl(&s.body, "setup", "");
                 let answer = if s.signed {
                     match session(r, false) {
-                        Ok(h) => net::http(&r.addr, &s.method, &path, &h, &body),
+                        Ok(h) => net::http(&r.addr, &s.method, &path, &s.headers(&h), &body),
                         Err(e) => Net::Fail(e),
                     }
                 } else {
-                    net::http(&r.addr, &s.method, &path, &r.headers, &body)
+                    net::http(&r.addr, &s.method, &path, &s.headers(&r.headers), &body)
                 };
                 match answer {
                     Net::Answer(a)
