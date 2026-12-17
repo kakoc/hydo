@@ -295,6 +295,9 @@ services:                      # may be empty ([] or left out): a project that i
     own_parent: true           # optional: the program starts under a parent of its own, as in a
                                #   container (default true from fingerprint epoch 8; see "The
                                #   parent of an image service's program")
+    pid_namespace: true        # optional: the program is process 1 of a PID namespace of its own,
+                               #   as in a container (s6-overlay's /init needs it; see "Process 1
+                               #   of its own PID namespace")
     ready: hydo-oci cache redis-cli ping | grep -q PONG
 
 provision: /bin/myapp-admin create-schema   # once, after all services are ready, before S1
@@ -494,6 +497,37 @@ the image's fingerprints. It is on by default for an image built at the fingerpr
 later, and `own_parent: false` turns it off. An image built before epoch 8 starts the program as
 before unless its manifest says `true`. The key is for image services only. A service of the
 guest's own root starts as its `cmd:` says, and a shell there can stay the program's parent.
+
+### Process 1 of its own PID namespace (`services[].pid_namespace`)
+
+Docker starts every container in a PID namespace of its own, where the container's program is
+process 1. hydo starts an image service's program as one more process of the guest. Some
+programs refuse that. s6-overlay's `/init`, the supervisor in Karakeep's image and in every image
+of linuxserver.io, stops at once with `s6-overlay-suexec: fatal: can only run as pid 1`. No
+variable of s6-overlay turns that check off.
+
+With `pid_namespace: true` the launcher starts the service as Docker does (Milestone 443,
+tentative number):
+
+- It runs `unshare -m -p` before the `chroot`. A parent process like the one of `own_parent:`
+  stays in the guest's PID namespace, as root. Its first child is process 1 of the new
+  namespace. That child mounts a `/proc` of the new namespace and then becomes the program,
+  as the service's user.
+- The new `/proc` is in a mount namespace of the service. The guest, the other services and
+  `hydo-oci` keep the guest's `/proc`. The service still sees every later mount of the guest.
+- The parent is the process that hydo's faults signal. A kill, a pause and a power cut reach the
+  program and every process of the namespace, as before. A graceful stop (`K=...:term`) sends
+  SIGTERM to the parent, which passes it on to process 1.
+- As in a container, process 1 gets only the signals that it handles: a program without a
+  handler for SIGTERM ends by the SIGKILL after the grace period. When process 1 ends, the
+  kernel ends every other process of the namespace, so a daemon that the program started ends
+  with it.
+
+The key is for image services. The guest kernel must have PID namespaces: the image then boots
+the Mac and KVM kernels for containers, and hvx's kernel has them. The parent brings its own
+parent process, so `own_parent: false` cannot go with it. `hydo compose` writes the key for an
+image whose entrypoint is `/init`, or whose own entrypoint runs with an `S6_` variable in its
+`Env`. `hydo build --check` warns about such an image service without the key.
 
 ### Resource limits (`services[].ulimits`)
 

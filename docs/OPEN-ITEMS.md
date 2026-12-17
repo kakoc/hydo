@@ -404,6 +404,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       into every readiness check's command. It also puts the user into the `hydo-oci` helper of
       each image service that does not run as root. So every image's fingerprints and
       control transcripts move. A run with a name that `/etc/hosts` lacks also moves in time.
+    - M443 (tentative number): nothing recorded moves. `pid_namespace:` is opt-in, and the
+      Mac's check of three recorded images gave their bytes and their 19 values. The kernel
+      choice now gives the kernels for containers to an image with `writable: overlay` on the
+      Mac and KVM, which no recorded image has. The Zulip example's image records that kernel
+      now.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -3091,14 +3096,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       KVM run tried it. The fix is the arm64 one (`record::record_of_build` in `x86.rs`). It
       changes the image record inside every x86_64 image with such a service, so the Zulip
       example's hvx values move. Until then such an image needs `guest.kernel: containers` on
-      KVM.
+      KVM. Closed by Milestone 443 (tentative number): `record::kernel_variant` reads the image
+      services on both architectures. The Zulip example's image record moved; no recorded value
+      holds it.
     - On the Mac, `hydo compose` and `hydo onboard --auto` guess `guest.ram_mib` from the services
       alone. The Mac engine's root lives in guest RAM too. So the run without faults of `--auto`
       stopped with `ERROR the root does not fit in guest RAM`. For Directus the guess was 1,024
       MiB and the root about 1,273 MiB. For Mastodon the guess was 1,536 MiB and the root about
       1,677 MiB.
       `hydo build` warned with these sizes, and a person raised the value to 3,072 and 5,120 MiB.
-      `--auto` could take the build's estimate into the guess on an arm64 build.
+      `--auto` could take the build's estimate into the guess on an arm64 build. Closed by
+      Milestone 443 (tentative number): on arm64 `--auto` takes the check's estimate of the root.
     - An image service's root has its own `/etc/hosts`, without the services' names and
       `aliases:`. A hand-written manifest reaches another service by name only with a mount
       `{src: /etc/hosts, dst: /etc/hosts}`, which `hydo compose` writes for every image service.
@@ -3106,4 +3114,30 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Three things did not run on the Mac. They are Strapi's plan of Milestone 432, whose image
       needs a Docker build, Go's resolver with `guest.resolv_conf`, and an exploration of
       Mastodon's plan.
-
+242. What Milestone 443 (tentative number) left of s6-overlay and of the guest RAM of `--auto`
+    on the Mac. The branches of campaign M and Milestone 437 use the numbers 239 to 241. So
+    this number may change at their merge.
+    - `pid_namespace: true` is opt-in. Docker gives every container a PID namespace, also an
+      image without s6-overlay. A daemon that a service's entrypoint starts outlives hydo's kill
+      without the key (Linkding's supervisord in item 241, campaign L's php-fpm), and a pid
+      file names other processes in the guest's `/proc`. The key as the default would bring the
+      kernels for containers to every image service on the Mac and KVM. That moves
+      fingerprints, so it belongs to the fingerprint epoch 8 if at all.
+    - Only the Mac engine ran the key. The kernels of hvx and KVM have PID namespaces, but no
+      run there has proved it.
+    - `hydo-oci <service> <command>` runs in the guest's PID and mount namespaces, not in the
+      service's, as `docker exec` would. A command there sees the guest's `/proc` folder.
+    - The Paperless-ngx example still runs the programs of the image's s6 scripts as services of
+      their own. With the key it could run the image's `/init` as Docker does.
+    - Milestone 434 wrote that a `writable: overlay` image boots the kernels for containers on
+      the Mac and KVM. It did not: the kernel choice read the manifest after the image services'
+      keys were taken out of it. Milestone 443 fixed the choice. Item 236's open runs of the key
+      on the Mac and KVM stay open.
+    - `--auto` raises `guest.ram_mib` only in a folder that it imported itself, and only up to
+      8,192 MiB. A root that does not fit even then needs `guest.root: disk`, which `--auto`
+      does not write. The engine's stop `the kernel or the initramfs does not fit in guest RAM`
+      still ends in "no verdict" without a diagnosis that names `guest.ram_mib` (item 241).
+    - Karakeep under `--auto` passed the start of s6-overlay and the guest RAM. Then it stopped
+      at the trial write of the route that the scan chose, the crawler sandbox's `POST
+      /archive-page` (item 241's route scan). The exploration ran with that resource taken out
+      of the plan by hand.

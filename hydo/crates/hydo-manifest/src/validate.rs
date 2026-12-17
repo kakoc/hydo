@@ -103,6 +103,7 @@ pub const KNOWN_SVC: &[&str] = &[
     "compare",
     "clock",
     "own_parent",
+    "pid_namespace",
     "ulimits",
     "aliases",
 ];
@@ -884,6 +885,25 @@ pub fn validate(m: &mut Value) -> R<()> {
                     "{wh}: own_parent: is for an image service (image:); a service of the \
                      guest's root starts as its cmd: says, which can keep a shell as the \
                      program's parent"
+                )));
+            }
+        }
+        // Milestone 443 (tentative number): the program as process 1 of its own PID namespace
+        if let Some(b) = obj_get(s, "pid_namespace") {
+            if !b.is_boolean() {
+                return Err(err(format!("{wh}: pid_namespace: must be true or false")));
+            }
+            if obj_get(s, "image").is_none() {
+                return Err(err(format!(
+                    "{wh}: pid_namespace: is for an image service (image:)"
+                )));
+            }
+            if b.as_bool() == Some(true)
+                && obj_get(s, "own_parent").and_then(Value::as_bool) == Some(false)
+            {
+                return Err(err(format!(
+                    "{wh}: pid_namespace: true starts the program under a parent of its own in \
+                     the guest's PID namespace, so own_parent: false cannot go with it"
                 )));
             }
         }
@@ -2974,5 +2994,40 @@ mod tests {
             check(project(json!([]), json!([]), json!({"drop": ["/x"]}))).unwrap_err(),
             "services[0]: drop: is for an image service (one with image:)"
         );
+    }
+
+    /// Milestone 443 (tentative number): `pid_namespace:` is a boolean of an image service, and
+    /// it brings its own parent, so `own_parent: false` cannot go with it.
+    #[test]
+    fn pid_namespace_is_a_boolean_of_an_image_service() {
+        let img = |extra: Value| {
+            let mut s = json!({"image": "img.tar"});
+            for (k, v) in extra.as_object().unwrap() {
+                s[k] = v.clone();
+            }
+            s
+        };
+        check(project(json!([]), json!([]), img(json!({"pid_namespace": true})))).unwrap();
+        check(project(
+            json!([]),
+            json!([]),
+            img(json!({"pid_namespace": true, "own_parent": true})),
+        ))
+        .unwrap();
+        assert_eq!(
+            check(project(json!([]), json!([]), img(json!({"pid_namespace": "yes"})))).unwrap_err(),
+            "services[0]: pid_namespace: must be true or false"
+        );
+        assert_eq!(
+            check(project(json!([]), json!([]), json!({"pid_namespace": true}))).unwrap_err(),
+            "services[0]: pid_namespace: is for an image service (image:)"
+        );
+        assert!(check(project(
+            json!([]),
+            json!([]),
+            img(json!({"pid_namespace": true, "own_parent": false})),
+        ))
+        .unwrap_err()
+        .contains("own_parent: false cannot go with it"));
     }
 }

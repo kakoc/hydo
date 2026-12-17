@@ -256,6 +256,28 @@ pub fn user_placeholder(u: &str) -> bool {
     }
 }
 
+/// Whether the service starts s6-overlay (Milestone 443, tentative number): its entrypoint (the
+/// Compose file's, else the image's) is `/init`, or the image's own entrypoint runs and its `Env`
+/// sets an `S6_` variable, as every image of linuxserver.io does. s6-overlay's `/init` stops
+/// with `can only run as pid 1` unless it is process 1, which a container's program is.
+fn starts_s6_overlay(cfg: &Y, ent: Option<&[String]>) -> bool {
+    let image_ent: Vec<String> = as_list(Some(cfg.getn("Entrypoint")))
+        .iter()
+        .map(pstr)
+        .collect();
+    let first = match ent {
+        Some(e) => e.first().cloned(),
+        None => image_ent.first().cloned(),
+    };
+    if first.as_deref() == Some("/init") {
+        return true;
+    }
+    let own = ent.is_none() && !image_ent.is_empty();
+    own && as_list(Some(cfg.getn("Env")))
+        .iter()
+        .any(|e| pstr(e).starts_with("S6_"))
+}
+
 /// Milestone 435: the version of a MongoDB server image that needs AVX (5.0 and later), by the
 /// repository's last part and the tag; None for an older one or another image. A tag without a
 /// version (`latest`, a digest only) is a new MongoDB.
@@ -1006,6 +1028,9 @@ struct Svc {
     versions: Vec<SvcVersion>,
     /// Compose's `ulimits:` (Milestone 428): (limit, soft, hard), as `ulimits:` of hydo.yaml.
     ulimits: Vec<hydo_manifest::ulimits::Limit>,
+    /// The image starts s6-overlay's `/init` ([`starts_s6_overlay`]): `pid_namespace: true`
+    /// (Milestone 443, tentative number).
+    pid_namespace: bool,
 }
 
 /// One other version of an imported service (`--upgrade-to`, Milestone 392).
@@ -2520,6 +2545,7 @@ impl<'a> Importer<'a> {
             port_expose: false,
             versions: Vec::new(),
             ulimits: Vec::new(),
+            pid_namespace: false,
         };
         // Milestone 392: the images of the service's other versions
         for (target, vref) in self.o.upgrade_to.clone() {
@@ -2658,6 +2684,8 @@ impl<'a> Importer<'a> {
         if let Some(wd) = s.get("working_dir").filter(|x| x.truthy()) {
             svc.workdir = Some(pstr(wd));
         }
+        // Milestone 443 (tentative number): s6-overlay's /init runs only as process 1
+        svc.pid_namespace = svc.job.is_none() && starts_s6_overlay(&cfg, ent.as_deref());
         // Milestone 428: Compose's ulimits, each limit as hydo.yaml's ulimits: takes it
         if let Some(u) = s.get("ulimits").filter(|x| x.is_map()) {
             for (k, v) in u.map_items() {
@@ -4282,6 +4310,9 @@ impl<'a> Importer<'a> {
                     words.join(", ")
                 ));
             }
+            if s.pid_namespace {
+                l.push_str("    pid_namespace: true   # the image starts s6-overlay's /init, which runs only as process 1: here, as under Docker, process 1 of a PID namespace of its own\n");
+            }
             if s.job.is_some() {
                 l.push_str("    job: true   # a one-shot job: never a fault target (MANIFEST.md \"One-shot jobs\")\n");
             }
@@ -4875,6 +4906,35 @@ mod tests {
         assert_eq!(in_out_dir("./hydo.yaml", "hydo.yaml"), "hydo.yaml");
         assert_eq!(in_out_dir("/abs/x/hydo.yaml", "hydo.yaml"), "hydo.yaml");
         assert_eq!(in_out_dir("../x/hydo.yaml", "hydo.yaml"), "hydo.yaml");
+    }
+
+    /// Milestone 443 (tentative number): an image that starts s6-overlay's /init (Karakeep's,
+    /// with no S6_ variable) or sets S6_ variables (linuxserver.io's) gets pid_namespace: true,
+    /// unless the Compose file's entrypoint starts something else.
+    #[test]
+    fn s6_overlay_images_are_found() {
+        let cfg = |ent: &[&str], env: &[&str]| {
+            Y::Map(vec![
+                (
+                    Y::s("Entrypoint"),
+                    Y::Seq(ent.iter().map(|e| Y::s(e)).collect()),
+                ),
+                (Y::s("Env"), Y::Seq(env.iter().map(|e| Y::s(e)).collect())),
+            ])
+        };
+        let karakeep = cfg(&["/init"], &["PATH=/usr/bin", "PORT=3000"]);
+        let lsio = cfg(&["/init"], &["HOME=/config", "S6_VERBOSITY=1"]);
+        let lsio_other = cfg(&["/docker-entrypoint.sh"], &["S6_VERBOSITY=1"]);
+        let redis = cfg(&["docker-entrypoint.sh"], &["PATH=/usr/bin"]);
+        assert!(starts_s6_overlay(&karakeep, None));
+        assert!(starts_s6_overlay(&lsio, None));
+        assert!(starts_s6_overlay(&lsio_other, None));
+        assert!(!starts_s6_overlay(&redis, None));
+        let sh = vec!["/bin/sh".to_string(), "-c".into(), "node server.js".into()];
+        assert!(!starts_s6_overlay(&karakeep, Some(&sh)));
+        assert!(!starts_s6_overlay(&lsio, Some(&sh)));
+        assert!(starts_s6_overlay(&redis, Some(&["/init".to_string()])));
+        assert!(!starts_s6_overlay(&Y::Map(vec![]), None));
     }
 
     /// Milestone 435: MongoDB 5.0 and later need AVX.

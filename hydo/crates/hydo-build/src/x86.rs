@@ -914,7 +914,7 @@ pub fn build(
     // Milestone 372's build and its bytes
     if uses_own_clock(&m) {
         let words =
-            crate::record::kernel_variant(&m).as_deref() == Some(hydo_image::kernels::CONTAINERS);
+            crate::record::kernel_variant(&m, &p.oci).as_deref() == Some(hydo_image::kernels::CONTAINERS);
         let (input, name) = if words {
             (&ctx.inputs.clockbin_words, "hydo-clock-words")
         } else {
@@ -1036,8 +1036,8 @@ pub fn build(
     write_compiled(ctx, p, manifest_path, &r, &tools, "x86_64")?;
     let (bin, sha) = crate::agent::binary(ctx, bdir, false, io)?;
     crate::agent::install(&bin, &sha, &r, "/sbin/init", io)?;
-    let variant = crate::record::kernel_variant(&m);
-    let record = crate::record::record_of(&m, "x86_64", false);
+    let variant = crate::record::kernel_variant(&m, &p.oci);
+    let record = crate::record::record_of(&m, &p.oci, "x86_64", false);
     crate::record::write_inside(&r, &record)?;
     let cdir = bdir.join(format!("{out}-client"));
     if client {
@@ -1337,7 +1337,7 @@ fn quick(
     for (n, h) in &shas {
         outln(io, &format!("  sha256({n})={h}"));
     }
-    let record = crate::record::record_of(m, "x86_64", false);
+    let record = crate::record::record_of(m, &p.oci, "x86_64", false);
     crate::record::write_sidecar(disk, None, record, manifest_path, &p.oci, &shas, io)?;
     crate::contracts::write_plan(m, manifest_path, disk, io)?;
     crate::stage::write_regressions(disk, &p.regressions, io)?;

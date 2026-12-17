@@ -2405,6 +2405,55 @@ pub fn fit_disk(text: &str, refusal: &str) -> Option<(String, String)> {
     ))
 }
 
+/// Milestone 443 (tentative number): on the Mac engine the root lives in the guest's RAM, and the
+/// import's `guest.ram_mib` counts only the services and the kernel. When `hydo build --check`
+/// says that the root does not fit (`On the Mac engine the root lives there`), `guest.ram_mib`
+/// becomes the larger of what the root needs to unpack at boot
+/// ([`hydo_build::oci::ram_for_initramfs`], without the sharing of `root.share_images` that the
+/// check may propose) and the import's value with the unpacked root on top, rounded up to 256 MiB
+/// and at most `hydo_manifest::RAM_MIB_MAX`. Some((the new hydo.yaml, what changed)), or None when
+/// the check says nothing of it, the root does not fit even at the most RAM, or hydo.yaml has no
+/// `ram_mib:` line under `guest:`.
+pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
+    let line = check
+        .lines()
+        .find(|l| l.contains("the Mac engine the root lives there"))?;
+    let unpacked = num_after(line, "the whole root about ")
+        .or_else(|| num_after(line, "the root takes about "))?;
+    let zipped = num_after(line, "the compressed root, about ")?;
+    // from the newline that ends `guest:`
+    let gi = text.find("\nguest:\n")? + "\nguest:".len();
+    let rel = text[gi..].find("\n  ram_mib: ")?;
+    // the line must still be inside the guest: block (indented)
+    if text[gi..gi + rel].lines().any(|l| !l.starts_with(' ') && !l.is_empty()) {
+        return None;
+    }
+    let li = gi + rel + 1;
+    let old = num_after(&text[li..], "  ram_mib: ")?;
+    let le = li + text[li..].find('\n').unwrap_or(text.len() - li);
+    let max = hydo_manifest::RAM_MIB_MAX as u64;
+    let boot = hydo_build::oci::ram_for_initramfs(unpacked, zipped);
+    if boot > max {
+        return None;
+    }
+    let total = (old + unpacked).div_ceil(256) * 256;
+    let ram = boot.max(total.min(max));
+    if ram <= old {
+        return None;
+    }
+    let out = format!(
+        "{}  ram_mib: {ram}   # the import's {old} MiB for the services and the kernel, and the root: on the Mac engine it lives in guest RAM (about {unpacked} MiB unpacked, {zipped} MiB compressed at boot; hydo build --check)\n{}",
+        &text[..li],
+        text[le..].strip_prefix('\n').unwrap_or(&text[le..])
+    );
+    Some((
+        out,
+        format!(
+            "the root takes about {unpacked} MiB of the guest's RAM on the Mac engine: guest.ram_mib {old} -> {ram} in hydo/hydo.yaml"
+        ),
+    ))
+}
+
 /// Milestone 432 (tentative number): the folders that `hydo build --check` says an image's build
 /// gives to the user that the service runs as (`services: <svc>: its image's build gives <path>
 /// to the user ...`), each without a mount, get a tmpfs with the image's content in
@@ -2668,6 +2717,14 @@ pub fn run_auto(
                     }
                 }
             }
+            if let Some((t, what)) = std::fs::read_to_string(&y)
+                .ok()
+                .and_then(|text| fit_ram(&text, &said))
+            {
+                if std::fs::write(&y, t).is_ok() {
+                    println!("hydo: auto: {what}");
+                }
+            }
             if let Some((t, lines)) = std::fs::read_to_string(&y)
                 .ok()
                 .and_then(|text| add_owned_mounts(&text, &said))
@@ -2839,6 +2896,36 @@ mod tests {
 
     /// Milestone 427: the build's refusal of a disk larger than hvx maps shrinks the data disk,
     /// then the root partition down to 1.08 times its content.
+    /// Milestone 443 (tentative number): on the Mac the root lives in guest RAM; the check's
+    /// warning raises guest.ram_mib to what the root needs at boot, or to the import's value
+    /// with the root on top, whichever is larger.
+    #[test]
+    fn a_root_larger_than_guest_ram_is_fitted() {
+        let y = "format: 1\nname: kk\nnetwork: bridge\n\nguest:\n  ram_mib: 1024   # a guess: 768 MiB for the services and the kernel; raise it if a service runs out\n  clock_start: 1797465600\n\nservices:\n  - name: web\n";
+        // the roots' warning (Karakeep's sizes in campaign M)
+        let roots = "hydo-build: warning: the image services' roots need about 2600 MiB unpacked (web 2500 MiB, meilisearch 100 MiB), and the whole root about 2712 MiB of the guest's RAM with hydo's own files. On the Mac engine the root lives there: the kernel holds the compressed root, about 962 MiB, while it unpacks it into a file system that Linux gives half of the RAM it has then, about 0 MiB of guest.ram_mib: 1024. The guest stops at boot with `Initramfs unpacking failed`. To fix it: guest.ram_mib: 6656 or more gives the roots the room (now 1024)";
+        let (t, said) = fit_ram(y, roots).unwrap();
+        let want = hydo_build::oci::ram_for_initramfs(2712, 962);
+        assert_eq!(want, 6656);
+        assert!(t.contains(&format!("\nguest:\n  ram_mib: {want}   # the import's 1024 MiB")), "{t}");
+        assert!(t.contains("\n  clock_start: 1797465600\n"), "{t}");
+        assert_eq!(t.matches("ram_mib:").count(), 1, "{t}");
+        assert_eq!(
+            said,
+            format!("the root takes about 2712 MiB of the guest's RAM on the Mac engine: guest.ram_mib 1024 -> {want} in hydo/hydo.yaml")
+        );
+        // one root (the single-root warning): the import's value with the root on top is larger
+        let one = hydo_build::oci::initramfs_warning(500, 120, 1024, "web").unwrap();
+        let y2 = y.replace("ram_mib: 1024", "ram_mib: 1280");
+        let w = format!("hydo-build: warning: {one}");
+        let (t2, _) = fit_ram(&y2, &w).unwrap_or_else(|| panic!("{w}"));
+        assert!(t2.contains("\n  ram_mib: 1792   # "), "{t2}");
+        // nothing to do: no such warning, a root beyond the most RAM, no ram_mib: under guest:
+        assert!(fit_ram(y, "hydo-build: warning: something else").is_none());
+        assert!(fit_ram(y, &roots.replace("2712 MiB of", "9000 MiB of")).is_none());
+        assert!(fit_ram(&y.replace("  ram_mib: 1024", "  cpu: v3"), roots).is_none());
+    }
+
     #[test]
     fn a_disk_larger_than_hvx_maps_is_fitted() {
         let y = "name: n8n\ndata:\n  size_mib: 1536   # the data disk: every volume lives here (the fault target)\n  dirs: [vol/a]\n\nroot:\n  text: x\n";

@@ -1232,6 +1232,13 @@
             "null"
           ]
         },
+        "pid_namespace": {
+          "description": "true: the image service's program is process 1 of a PID namespace of its own, with its\nown `/proc`, as Docker starts a container (Milestone 443, tentative number). s6-overlay's\n`/init` (Karakeep's image and the images of linuxserver.io) stops unless it is process 1.\nThe program's parent stays in the guest's PID namespace, so every fault reaches the\nservice as before, and the end of the program ends every process of the namespace, as\nthe end of a container does. The image then boots the Mac and KVM kernels for containers\n(MANIFEST.md \"Process 1 of its own PID namespace\").",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "ulimits": {
           "description": "The resource limits the service's process starts with, as Compose's `ulimits:` (Milestone\n428): each limit (`nofile`, `nproc`, `memlock`, `stack`, `core`, ...) one number for the\nsoft and the hard limit, or `soft:` and `hard:`; -1 is no limit. Sizes are in bytes, as\nDocker passes them (MANIFEST.md \"Resource limits\").",
           "type": [

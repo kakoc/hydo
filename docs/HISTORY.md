@@ -33251,3 +33251,134 @@ recorded fingerprints and control hashes, from `690ba17b113132a5` to `c394ab4c7d
 tests of `hydo-build` and `cargo test -p hydo-agents --test it` pass on this Mac.
 
 **What is left.** Open item 241.
+
+## Milestone 443 (tentative number): s6-overlay's process 1, and the Mac's guest RAM under `--auto`
+
+Status: done on 2026-12-17, on the Mac engine, with `hydo`, `hydo-hvm` and `hydo-build` built
+from the branch `m443-s6-ram` (from `main` at `5365b46b`) over the 0.12.0 Mac release's guest files.
+
+**Why.** Campaign M (Milestone 442, tentative number, open item 241) ran `hydo onboard --auto` on
+four apps on the Mac engine and met two gaps on every app. Karakeep's image starts s6-overlay's
+`/init`, which stopped with `s6-overlay-suexec: fatal: can only run as pid 1` after 6 minutes 9
+seconds of `--auto`. The images of linuxserver.io start the same `/init`. And on the Mac the root
+lives in the guest's RAM, but the import's `guest.ram_mib` counts only the services, so every
+app's first run that booted stopped because the root did not fit. Each app cost a person's edit
+and one more run of 1.5 to 6 minutes.
+
+**1. How s6-overlay checks that it is process 1.**
+
+- `/init` (s6-overlay v3, `layout/rootfs-overlay/init`) is a shell script that `exec`s
+  `s6-overlay-suexec`. Its first check is `if (getpid() != 1) strerr_dief1x(100, "can only run
+  as pid 1")` (`src/s6-overlay-suexec/s6-overlay-suexec.c:35` of
+  just-containers/s6-overlay-helpers). No `S6_` variable changes it. The README documents
+  `S6_KEEP_ENV`, `S6_READ_ONLY_ROOT`, `S6_KILL_GRACETIME`, `S6_CMD_WAIT_FOR_SERVICES_MAXTIME`,
+  `S6_BEHAVIOUR_IF_STAGE2_FAILS` and others, none for another process number.
+- After the check, `preinit` makes `/run` writable (it mounts a tmpfs there as root when it is
+  not), and `stage0` runs `s6-linux-init-maker -NC`, the container mode: at the end s6 sends every
+  process SIGKILL and exits instead of rebooting the machine. Outside a PID namespace that last
+  step would reach every process of the guest, so process 1 of a namespace of its own is the
+  only safe way to run it, as Docker does.
+- So the program must be process 1 of a PID namespace. Only the Mac and KVM kernels for
+  containers and hvx's kernel have PID namespaces (`hv/hvm/explore/hvm-containers.config`,
+  `hv/kvm/linux/hydo-kvm-containers.config`, `docs/design/k3s-in-guest.md`).
+
+**2. `pid_namespace: true`, a key of an image service.**
+
+- The design. The agent starts each service as a process of its own, and every fault signals
+  that process and its descendants (`tree::collect` over `/proc`), and a graceful stop
+  (Milestone 424) signals that process alone. A new process cannot enter a PID namespace as its
+  process 1, only its first child can. Making the agent fork into a new namespace
+  (`CLONE_NEWPID`) would change the agent, which is pinned in every image and would move every
+  fingerprint. So the launcher does it, as `own_parent:` of Milestone 428 did for the parent:
+  `exec $BB unshare -m -p --propagation slave $BB chroot $R ...` replaces the launcher with the
+  same process in new namespaces, and that process `exec`s down to busybox `hush`, which runs
+  [`PIDNS_PARENT`]. The process that the agent started stays in the guest's namespace, so a
+  kill, a pause, a freeze and a power cut reach the service as before. Its first fork, the
+  subshell `( mount -t proc proc /proc || exit 125; exec "$@" ) &`, is process 1 of the new
+  namespace, mounts a `/proc` of it in the service's own mount namespace, and becomes the
+  program, after the service user's `chpst`. The parent passes SIGTERM, SIGINT and SIGQUIT on,
+  forks nothing else (no other process may take the number 1), and ends as the program ends.
+- The mount namespace keeps the new `/proc` from the guest, the other services and `hydo-oci`,
+  which keep the guest's `/proc`. It is a slave of the guest's, so a later mount of the guest
+  still reaches the service. A program inside then sees its own process numbers in `/proc`, as
+  in a container: a pid file and `ps` agree.
+- When process 1 ends, the kernel ends every process of the namespace. A daemon that the
+  program started (Linkding's supervisord, open item 241) ends with it, as in Docker.
+- As in a container, process 1 gets from outside only the signals that it handles. A program
+  without a SIGTERM handler ends by the grace period's SIGKILL.
+- The launcher first runs `$BB unshare -p true`. A guest kernel without PID namespaces stops
+  the service with `hydo-oci: cannot start the service in a PID namespace of its own
+  (pid_namespace: true needs the guest kernel's PID namespaces)`.
+- The key brings the kernels for containers on the Mac and KVM (`record::kernel_variant`).
+  While doing it, the kernel choice turned out to read the manifest after `oci::prepare` had
+  taken the image services' keys out of it, so `writable: overlay` (Milestone 434) never chose
+  those kernels on the Mac and KVM either, against what Milestone 434 wrote. The choice now
+  reads the prepared image services. The key is opt-in: an image without it gets the launcher
+  it had, byte for byte.
+- `own_parent: false` cannot go with it (the validation says why). A version of the service
+  inherits it.
+- `hydo compose` writes `pid_namespace: true` for an image whose entrypoint (the Compose
+  file's, else the image's) is `/init`, or whose own entrypoint runs with an `S6_` variable in
+  its `Env` (`starts_s6_overlay`). Karakeep's image has `/init` and no `S6_` variable, and
+  linuxserver.io's images have both. `hydo build --check` warns about an image service that
+  starts s6-overlay without the key (`oci_warn::pid1_warnings`), and the diagnosis names the key
+  when a log says `can only run as pid 1`.
+
+**3. The guest RAM of `--auto` on the Mac.**
+
+- `hydo build --check` already says when the root does not fit, with the unpacked root, the
+  compressed root and the `guest.ram_mib` that fits. `--auto` runs the check before its build
+  (Milestone 427's disk fit), and now also applies this warning (`autogen::fit_ram`):
+  `guest.ram_mib` becomes the larger of what the root needs to unpack at boot
+  (`ram_for_initramfs`, without the sharing of `root.share_images` that the check may propose)
+  and the import's value with the unpacked root on top, in steps of 256 MiB, at most 8,192.
+  The import's value counts the services and the kernel, and on the Mac the root comes on top.
+- The warning exists only for an arm64 root in the guest's RAM, so an x86_64 import and its
+  guess do not change. The change applies only to a folder that `--auto` imported itself, as the
+  disk fit does.
+
+**What the runs showed.** On the Mac engine, one VM at a time, with `HVM_RAM_SHARE=0`:
+
+- Recorded values. `hydo-bench rebaseline --check --only
+  hvm/release-redis,hvm/redis-oci,hvm/redis-bridge` built the three images with their recorded
+  bytes and ran their 19 schedules with their recorded verdicts and fingerprints, in 93 s. These
+  are the quickstart's Redis example (`release/examples/redis`, for example `disk=none | run`
+  `fp=690ba17b113132a5`) and two images of image services whose values section 39 of
+  docs/REBASELINE.md confirmed: `redis-oci` (`fp=883c3c4ab2e15422`) and `redis-bridge`
+  (`fp=4c725b1bb225b57f`). No recorded value moved, and the fingerprint epoch stays 7.
+- Syncthing of the LinuxServer project (`ghcr.io/linuxserver/syncthing:v2.2.0-ls240`, arm64,
+  `Entrypoint ["/init"]` and `S6_VERBOSITY` in its `Env`). `hydo compose` on its documented
+  Compose file wrote `pid_namespace: true`, and the build chose `Image-explore-containers-io`. A
+  workload of 20 health requests and a check that reads `NSpid` of `s6-svscan` gave:
+  - `disk=none | run`: OK, 20 acknowledged, `s6-svscan` is process 119 of the guest and process
+    1 of its namespace, `fp=e958e02cbe2cc5cf` twice.
+  - `K=syncthing@5+3`: OK, the restarted `s6-svscan` is again process 1, `fp=8d50a25189abd21d`.
+  - `K=syncthing@5+3:term`: OK. The parent passed SIGTERM on, s6 stopped its services, and the
+    grace period's SIGKILL was not needed, `fp=8ddd8311e0d5e251`.
+  - `P=syncthing@5+3`: OK, `fp=24f44c36533ce504`. `disk=cut | run C=10`: OK,
+    `fp=c136b096210a7242`.
+- Karakeep. A copy of Karakeep's tag v0.36.0 with the `.env` of its installation guide, as in
+  campaign M. `hydo onboard --auto --compose docker/docker-compose.yml --seeds 1-10 --workers 1`
+  ran without a hand edit:
+  - The import wrote `pid_namespace: true` for `web`. Its image has `/init` and no `S6_`
+    variable.
+  - Before the build, `--auto` printed `the root takes about 2941 MiB of the guest's RAM on the
+    Mac engine: guest.ram_mib 1024 -> 7168 in hydo/hydo.yaml`. Campaign M's person had raised
+    it to the same 7,168 MiB.
+  - The build took 203 s with the kernel for containers. In the run without faults all three
+    services started and were ready: `web` with 11 processes and 453 MiB under s6, `chrome` and
+    `meilisearch`. Then the provisioning stopped at the trial write of `hydo-drive`'s resource
+    for `web`, `POST /archive-page`, which answered 404. That is the route of the crawler's
+    sandbox that the scan chose (open item 241), not this milestone's gap. `--auto` took 612 s.
+  - With that resource taken out of `hydo/workload/helper_drive.conf` by hand, `--auto` ran
+    again (1,313 s). The run without faults passed with 33 commands, `fp=4020edf12c4fc2c6`. The
+    exploration of 10 schedules of `--strategy process` took 838 s and found no failure. Four
+    schedules killed `web` and its s6 tree, six paused it, and four cut the power. Each time s6
+    started Karakeep's three services again. The error-log scan named 7 new kinds: 6 of
+    Chrome's D-Bus and Karakeep's `Failed to load adblocker`, which needs a network.
+- Tests: `cargo test` of hydo-build, hydo-manifest, hydo-compose and hydo (its unit tests and
+  `--test it`), hydo-config, and `cargo test -p hydo-agents --test it`. The answers of
+  hydo-build and hydo-manifest name the new key in their list of known keys, and the schema
+  and the CLI golden were written again.
+
+**What stays open** is in open item 242.

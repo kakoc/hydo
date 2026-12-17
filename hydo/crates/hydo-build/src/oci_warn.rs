@@ -17,7 +17,50 @@ pub fn warnings(oci: &[OciService], m: &Value, epoch: u64) -> Vec<String> {
     out.extend(dev_shm_warnings(oci, epoch));
     out.extend(read_only_root_warnings(oci));
     out.extend(wal_warnings(oci, m));
+    out.extend(pid1_warnings(oci));
     out
+}
+
+/// Whether the image service `o` starts s6-overlay (Milestone 443, tentative number): its
+/// program is `/init`, s6-overlay's, or it is the image's own entrypoint and the image's `Env`
+/// sets an `S6_` variable (the images of linuxserver.io set `S6_VERBOSITY` and others).
+pub fn starts_s6_overlay(o: &OciService) -> bool {
+    let first = o.final_cmd.split_whitespace().next().unwrap_or("");
+    let first = first.trim_matches('\'');
+    if first == "/init" {
+        return true;
+    }
+    let cfg = o.img.config.get("config");
+    let own = cfg
+        .and_then(|c| c.get("Entrypoint"))
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(Value::as_str)
+        == Some(first);
+    own && cfg
+        .and_then(|c| c.get("Env"))
+        .and_then(Value::as_array)
+        .is_some_and(|a| {
+            a.iter()
+                .any(|e| e.as_str().is_some_and(|e| e.starts_with("S6_")))
+        })
+}
+
+/// Image services that start s6-overlay's `/init` without `pid_namespace: true` (Milestone 443,
+/// tentative number): `/init` stops with `s6-overlay-suexec: fatal: can only run as pid 1`.
+pub fn pid1_warnings(oci: &[OciService]) -> Vec<String> {
+    oci.iter()
+        .filter(|o| !o.pid_namespace && starts_s6_overlay(o))
+        .map(|o| {
+            format!(
+                "services: {}: its image starts s6-overlay's /init, which stops unless it is \
+                 process 1 (`s6-overlay-suexec: fatal: can only run as pid 1`). Give the service \
+                 `pid_namespace: true`, which starts it as process 1 of a PID namespace of its \
+                 own, as Docker does",
+                o.svc
+            )
+        })
+        .collect()
 }
 
 /// The manifest's top-level `env:` reaches the workload, the checks and the services of the
@@ -413,6 +456,37 @@ pub fn wal_warnings(oci: &[OciService], m: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 443 (tentative number): an image service that starts s6-overlay's /init
+    /// without pid_namespace: true gets a warning that names the key.
+    #[test]
+    fn s6_overlay_without_a_pid_namespace_warns() {
+        use serde_json::json;
+        let svc = |cmd: &str, ent: &str, env: &[&str], pidns: bool| {
+            let mut o = crate::oci::test_service(
+                "web",
+                json!({"config": {"Entrypoint": [ent], "Env": env}}),
+                Value::Null,
+                false,
+            );
+            o.final_cmd = cmd.into();
+            o.pid_namespace = pidns;
+            o
+        };
+        let w = pid1_warnings(&[svc("'/init'", "/init", &["PORT=3000"], false)]);
+        assert_eq!(w.len(), 1);
+        assert!(w[0].starts_with("services: web: its image starts s6-overlay's /init"), "{w:?}");
+        assert!(w[0].contains("`pid_namespace: true`"), "{w:?}");
+        assert!(pid1_warnings(&[svc("'/init'", "/init", &[], true)]).is_empty());
+        // linuxserver.io: the image's own entrypoint and S6_ variables
+        assert_eq!(
+            pid1_warnings(&[svc("'/entry'", "/entry", &["S6_VERBOSITY=1"], false)]).len(),
+            1
+        );
+        // the manifest's entrypoint starts another program
+        assert!(pid1_warnings(&[svc("'/bin/sh' '-c' 'x'", "/init", &["S6_VERBOSITY=1"], false)])
+            .is_empty());
+    }
     use crate::oci::test_service;
     use serde_json::json;
 
