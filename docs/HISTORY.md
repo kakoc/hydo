@@ -33257,7 +33257,7 @@ tests of `hydo-build` and `cargo test -p hydo-agents --test it` pass on this Mac
 Status: done on 2026-12-17, on the Mac engine, with `hydo`, `hydo-hvm` and `hydo-build` built
 from the branch `m443-s6-ram` (from `main` at `5365b46b`) over the 0.12.0 Mac release's guest files.
 
-**Why.** Campaign M (Milestone 442, tentative number, open item 241) ran `hydo onboard --auto` on
+**Why.** Campaign M (Milestone 442, tentative number, open item 244) ran `hydo onboard --auto` on
 four apps on the Mac engine and met two gaps on every app. Karakeep's image starts s6-overlay's
 `/init`, which stopped with `s6-overlay-suexec: fatal: can only run as pid 1` after 6 minutes 9
 seconds of `--auto`. The images of linuxserver.io start the same `/init`. And on the Mac the root
@@ -33303,7 +33303,7 @@ and one more run of 1.5 to 6 minutes.
   still reaches the service. A program inside then sees its own process numbers in `/proc`, as
   in a container: a pid file and `ps` agree.
 - When process 1 ends, the kernel ends every process of the namespace. A daemon that the
-  program started (Linkding's supervisord, open item 241) ends with it, as in Docker.
+  program started (Linkding's supervisord, open item 244) ends with it, as in Docker.
 - As in a container, process 1 gets from outside only the signals that it handles. A program
   without a SIGTERM handler ends by the grace period's SIGKILL.
 - The launcher first runs `$BB unshare -p true`. A guest kernel without PID namespaces stops
@@ -33369,7 +33369,7 @@ and one more run of 1.5 to 6 minutes.
     services started and were ready: `web` with 11 processes and 453 MiB under s6, `chrome` and
     `meilisearch`. Then the provisioning stopped at the trial write of `hydo-drive`'s resource
     for `web`, `POST /archive-page`, which answered 404. That is the route of the crawler's
-    sandbox that the scan chose (open item 241), not this milestone's gap. `--auto` took 612 s.
+    sandbox that the scan chose (open item 244), not this milestone's gap. `--auto` took 612 s.
   - With that resource taken out of `hydo/workload/helper_drive.conf` by hand, `--auto` ran
     again (1,313 s). The run without faults passed with 33 commands, `fp=4020edf12c4fc2c6`. The
     exploration of 10 schedules of `--strategy process` took 838 s and found no failure. Four

@@ -3119,7 +3119,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     this number may change at their merge.
     - `pid_namespace: true` is opt-in. Docker gives every container a PID namespace, also an
       image without s6-overlay. A daemon that a service's entrypoint starts outlives hydo's kill
-      without the key (Linkding's supervisord in item 241, campaign L's php-fpm), and a pid
+      without the key (Linkding's supervisord in item 244, campaign L's php-fpm), and a pid
       file names other processes in the guest's `/proc`. The key as the default would bring the
       kernels for containers to every image service on the Mac and KVM. That moves
       fingerprints, so it belongs to the fingerprint epoch 8 if at all.
@@ -3136,10 +3136,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `--auto` raises `guest.ram_mib` only in a folder that it imported itself, and only up to
       8,192 MiB. A root that does not fit even then needs `guest.root: disk`, which `--auto`
       does not write. The engine's stop `the kernel or the initramfs does not fit in guest RAM`
-      still ends in "no verdict" without a diagnosis that names `guest.ram_mib` (item 241).
+      still ends in "no verdict" without a diagnosis that names `guest.ram_mib` (item 244).
     - Karakeep under `--auto` passed the start of s6-overlay and the guest RAM. Then it stopped
       at the trial write of the route that the scan chose, the crawler sandbox's `POST
-      /archive-page` (item 241's route scan). The exploration ran with that resource taken out
+      /archive-page` (item 244's route scan). The exploration ran with that resource taken out
       of the plan by hand.
 244. What `hydo onboard --auto` lacked on the four apps of campaign M (Milestone 442, tentative
     number), the first `--auto` runs on the Mac engine. Each ran in a copy of the app's newest
