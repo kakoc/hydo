@@ -163,5 +163,5 @@ current note. Two candidates, not posted:
   six retries in about six seconds, and the search misses those bookmarks for good
   (`K=meilisearch@10+2`).
 
-Every acknowledged write held, also after power cuts. Open item 241 has what `hydo onboard
+Every acknowledged write held, also after power cuts. Open item 244 has what `hydo onboard
 --auto` lacked.

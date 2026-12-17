@@ -32566,7 +32566,7 @@ Linkding sets WAL and no `synchronous`, so SQLite's default applies. The campaig
 `--auto` ran in a copy of the app's newest release tag. The candidates' facts are outside the
 repository, for the user's decision.
 
-**How far `--auto` got.** No app reached its exploration. Open item 241 lists each gap with its
+**How far `--auto` got.** No app reached its exploration. Open item 244 lists each gap with its
 evidence. On the Mac the root lives in the guest's RAM, and the first run of each app that booted
 stopped there; a person then raised `guest.ram_mib` to the build's advice.
 

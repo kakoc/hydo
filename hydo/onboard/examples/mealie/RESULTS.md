@@ -110,4 +110,4 @@ One container with SQLite, as the SQLite installation guide's Compose file runs 
 engine. A Go client saves, edits and deletes recipes and adds shared items to a shopping list,
 one at a time and two at once; the checks read every recipe back and count each item's
 quantity. No candidate: 20 schedules of the process strategy, with 7 power cuts, and 76 paired
-additions held. Open item 241 has what `hydo onboard --auto` lacked.
+additions held. Open item 244 has what `hydo onboard --auto` lacked.

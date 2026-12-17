@@ -928,7 +928,7 @@ all commands share. It checks the server's Merkle trie against the stored messag
 example runs the image's three s6-overlay services from a shell, and its search check prints what
 Meilisearch's document holds. The Linkding client makes its API token with Django's shell
 through `hydo-oci`. `hydo onboard --auto` ran on the Mac for the first time; on each app it
-stopped at step 4 or before it (open item 241).
+stopped at step 4 or before it (open item 244).
 
 ## Fixes from onboardings and trials
 

@@ -147,5 +147,5 @@ Merkle trie with its messages. One candidate, not posted:
   budget's message store without a table, and every later sync of that budget answers `500`
   (`A=ac.first_sync_sent+3:kill-now-actual_server`, `A=ac.first_sync_sent+1:cut`).
 
-Power cuts after acknowledged changes lost nothing. Open item 241 has what `hydo onboard --auto`
+Power cuts after acknowledged changes lost nothing. Open item 244 has what `hydo onboard --auto`
 lacked.

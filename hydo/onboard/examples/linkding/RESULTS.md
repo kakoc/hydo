@@ -140,5 +140,5 @@ bookmark back and count tags and URLs. One candidate, not posted:
   that a save of a known URL updates it (13 of 19 pairs without a fault; 2 of 20 exploration
   schedules after a pause).
 
-Every acknowledged write held, also after power cuts. Open item 241 has what `hydo onboard
+Every acknowledged write held, also after power cuts. Open item 244 has what `hydo onboard
 --auto` lacked.

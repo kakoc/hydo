@@ -2952,7 +2952,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     runner image with these packages installed built it byte for byte (run 49843044085). A user
     who rebuilds a release needs the same packages, which the release does not name. A pinned C
     compiler (the Nix store's static musl gcc of docs/BUILD-PINS.md) would remove the dependency.
-241. What `hydo onboard --auto` lacked on the four apps of campaign M (Milestone 442, tentative
+244. What `hydo onboard --auto` lacked on the four apps of campaign M (Milestone 442, tentative
     number), the first `--auto` runs on the Mac engine. Each ran in a copy of the app's newest
     release tag with the project's own Compose file. Open items 239 and 240 have the gaps of
     campaigns K and L, and this item names only new ones and the known ones that cost a run here.
