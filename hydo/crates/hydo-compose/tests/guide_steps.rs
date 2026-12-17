@@ -1,0 +1,172 @@
+//! Milestone 437 (tentative number): what a project's guide has a person do before
+//! `docker compose up`, which `hydo onboard --auto` stopped on (open item 239): copy
+//! `.env.example`, generate a secret, choose Uptime Kuma's database, give PostgreSQL a
+//! password, run Chatwoot's one-time `db:chatwoot_prepare`. Also a service that only holds
+//! settings for others (Chatwoot's `base`), and the readiness of a first start's migrations.
+
+use crate::tmpdir::TmpDir;
+use hydo_compose::registry::Registry;
+
+struct Refuses;
+
+impl Registry for Refuses {
+    fn manifest(&mut self, _: &str, repo: &str, r: &str) -> Result<Vec<u8>, String> {
+        Err(format!("no registry here: {repo}:{r}"))
+    }
+    fn blob(&mut self, _: &str, repo: &str, d: &str) -> Result<Vec<u8>, String> {
+        Err(format!("no registry here: {repo}@{d}"))
+    }
+}
+
+/// The written manifest of a Compose file with other files beside it.
+fn import(tag: &str, compose: &str, beside: &[(&str, &str)]) -> String {
+    let d = TmpDir::fresh(
+        std::env::temp_dir().join(format!("hydo-compose-gs-{}-{tag}", std::process::id())),
+    );
+    std::fs::write(d.join("docker-compose.yml"), compose).unwrap();
+    for (n, t) in beside {
+        std::fs::write(d.join(n), t).unwrap();
+    }
+    let a = vec![
+        d.join("docker-compose.yml").display().to_string(),
+        "--no-resolve".into(),
+    ];
+    assert_eq!(
+        hydo_compose::main_with_clock(&a, &mut Refuses, Some(1794096000)),
+        0
+    );
+    std::fs::read_to_string(d.join("hydo.yaml")).unwrap()
+}
+
+/// The lines of one service's entry in the written manifest.
+fn entry(m: &str, name: &str) -> String {
+    m.lines()
+        .skip_while(|l| *l != format!("  - name: {name}"))
+        .skip(1)
+        .take_while(|l| !l.starts_with("  - name:") && !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Chatwoot's docker-compose.production.yaml (4.20.3), shortened.
+const CHATWOOT: &str = r#"version: '3'
+
+services:
+  base: &base
+    image: chatwoot/chatwoot:latest
+    env_file: .env ## Change this file for customized env variables
+    volumes:
+      - storage_data:/app/storage
+
+  rails:
+    <<: *base
+    depends_on:
+      - postgres
+      - redis
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      - RAILS_ENV=production
+    entrypoint: docker/entrypoints/rails.sh
+    command: ['bundle', 'exec', 'rails', 's', '-p', '3000', '-b', '0.0.0.0']
+    restart: always
+
+  sidekiq:
+    <<: *base
+    depends_on:
+      - postgres
+      - redis
+    command: ['bundle', 'exec', 'sidekiq', '-C', 'config/sidekiq.yml']
+    restart: always
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: always
+    environment:
+      - POSTGRES_DB=chatwoot
+      - POSTGRES_USER=postgres
+      # Please provide your own password.
+      - POSTGRES_PASSWORD=
+
+  redis:
+    image: redis:alpine
+    restart: always
+    command: ["sh", "-c", "redis-server --requirepass \"$REDIS_PASSWORD\""]
+    env_file: .env
+
+volumes:
+  storage_data:
+"#;
+
+#[test]
+fn chatwoots_guide_steps() {
+    let m = import(
+        "chatwoot",
+        CHATWOOT,
+        &[(
+            ".env.example",
+            "SECRET_KEY_BASE=replace_with_lengthy_secure_hex\nPOSTGRES_HOST=postgres\nREDIS_PASSWORD=\n",
+        )],
+    );
+    // `base` only holds what rails and sidekiq merge
+    assert!(!m.contains("  - name: base\n"), "{m}");
+    assert!(
+        m.contains("service base only holds the settings that rails and sidekiq merge"),
+        "{m}"
+    );
+    // the env_file's values come from the example beside it
+    let rails = entry(&m, "rails");
+    assert!(
+        rails.contains("      SECRET_KEY_BASE: \"replace_with_lengthy_secure_hex\""),
+        "{rails}"
+    );
+    assert!(
+        m.contains("env_file .env does not exist: its values come from .env.example"),
+        "{m}"
+    );
+    // the guide's one-time prepare, once for the data disk
+    assert!(
+        rails.contains("[ -f /data/.hydo/first.rails.done ] || { hydo-oci rails bundle exec rails db:chatwoot_prepare && mkdir -p /data/.hydo && : > /data/.hydo/first.rails.done && sync; }"),
+        "{rails}"
+    );
+    assert!(!entry(&m, "sidekiq").contains("db:chatwoot_prepare"));
+    // a first start's migrations may outlive the readiness limit while the output grows
+    assert!(rails.contains("    ready_while_output: 600"), "{rails}");
+    assert!(!entry(&m, "postgres").contains("ready_while_output"));
+    // PostgreSQL without a password
+    assert!(
+        entry(&m, "postgres").contains("      POSTGRES_HOST_AUTH_METHOD: \"trust\""),
+        "{m}"
+    );
+}
+
+#[test]
+fn twentys_and_uptime_kumas_guide_steps() {
+    let m = import(
+        "twenty",
+        "services:\n  server:\n    image: twentycrm/twenty:latest\n    environment:\n      SERVER_URL: ${SERVER_URL}\n      ENCRYPTION_KEY: ${ENCRYPTION_KEY}\n      FALLBACK_ENCRYPTION_KEY: ${FALLBACK_ENCRYPTION_KEY}\n  kuma:\n    image: louislam/uptime-kuma:2\n    ports:\n      - \"3001:3001\"\n",
+        &[(
+            ".env.example",
+            "SERVER_URL=http://localhost:3000\n# ENCRYPTION_KEY=replace_me_with_a_random_string\n",
+        )],
+    );
+    let server = entry(&m, "server");
+    assert!(
+        server.contains("      SERVER_URL: \"http://localhost:3000\""),
+        "{server}"
+    );
+    assert!(
+        server.contains(
+            "      ENCRYPTION_KEY: \"hydo-test-secret-encryption-key-0123456789abcdef0123456789abcdef\""
+        ),
+        "{server}"
+    );
+    assert!(
+        server.contains("      FALLBACK_ENCRYPTION_KEY: \"\""),
+        "{server}"
+    );
+    assert!(
+        entry(&m, "kuma").contains("      UPTIME_KUMA_DB_TYPE: \"sqlite\""),
+        "{m}"
+    );
+}

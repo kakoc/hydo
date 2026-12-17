@@ -9,6 +9,7 @@ mod tmpdir;
 mod docker_start;
 mod equivalence;
 mod fetch_arch;
+mod guide_steps;
 mod k8s;
 mod local_build;
 mod openapi;

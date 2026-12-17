@@ -41,6 +41,7 @@ hydo-compose                             fast
 hydo-compose::docker_start               fast
 hydo-compose::equivalence                fast
 hydo-compose::fetch_arch                 fast
+hydo-compose::guide_steps                fast
 hydo-compose::k8s                        fast
 hydo-compose::local_build                fast
 hydo-compose::openapi                    fast

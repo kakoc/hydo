@@ -958,6 +958,33 @@ Each client keeps its writes' outcomes in a synced journal on the data disk, so 
 just before a power cut is judged. `hydo onboard --auto` reached no exploration on these apps
 (open item 239).
 
+**What `--auto` lacked on those four apps (M437, tentative number).** Open item 239's gaps,
+each closed in a general form:
+
+- The route scan reads Rocket's `mount` prefixes. Settings, first-start pages (`settings`),
+  credentials (`session`) and an AI model's computations (`compute`) rank after the data routes.
+- A guessed route, or an OpenAPI operation that needs a credential, is a comment of the plan
+  when other resources are there. Its refused trial write then does not stop them.
+- `hydo compose` reads an example `.env` (`.env.example`, `example.env` and the like) when the
+  `.env` or an `env_file` is missing. It gives an unset secret of the program a test value,
+  and leaves out a service that only holds settings for others (a YAML anchor). A worker gets no
+  port from its image's `EXPOSE`, and an image that works in `/data` gets a folder of its own.
+  Uptime Kuma gets `UPTIME_KUMA_DB_TYPE=sqlite`, and a PostgreSQL image without a password gets
+  `POSTGRES_HOST_AUTH_METHOD=trust`.
+- `services[].ready_while_output: <s>`: the readiness check goes on, a minute at a time, while
+  the service's output grows. The import writes 600 for each service with `depends_on`.
+- `--auto` checks the build again after it fits the disk, so it adds the tmpfs that the build's
+  warnings name. After a run whose service wrote to its read-only root, it adds a tmpfs there
+  and runs once more.
+- Vaultwarden is a known web app: `hydo-drive` signs in with a form (`form <body>`), a re-pin.
+
+On the apps' own Compose files, `--auto` reached its exploration on three of the four apps.
+Vaultwarden passed its run without faults 63 s from the start, and 6 of its 20 schedules found
+the acknowledged items that a power cut rolls back. Chatwoot passed 26 minutes from the start and
+Twenty 13 minutes from the start; 4 of 20 of Twenty's and none of Chatwoot's schedules failed.
+Uptime Kuma, whose writes go through `Socket.IO`, stops at step 1. Open item 240 has what is
+left. The details are in `docs/HISTORY.md` Milestone 437.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

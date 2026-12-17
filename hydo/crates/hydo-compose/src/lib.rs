@@ -51,7 +51,8 @@ const DEFAULT_SVC_RAM: i128 = 256;
 
 /// Known image families: (match on the repository's last path component, ram MiB, data MiB, cpu).
 const FAMILIES: &[(&str, i128, i128, Option<&str>)] = &[
-    (r"^(postgres|postgis|timescaledb)", 384, 1024, None),
+    // Milestone 437 (tentative number): pgvector's image is PostgreSQL's with the extension
+    (r"^(postgres|postgis|timescaledb|pgvector)", 384, 1024, None),
     (r"^(mysql|mariadb|percona)", 640, 1024, None),
     (r"^(redis|valkey|keydb)", 96, 256, None),
     (r"^(mongo)", 640, 1024, None),
@@ -68,6 +69,28 @@ const FAMILIES: &[(&str, i128, i128, Option<&str>)] = &[
     (r"^mattermost", 1536, 512, None),
     (r"^restate$", 512, 1024, Some("v3")), // restatedev/restate: built with target-cpu=broadwell (M68)
 ];
+
+/// Milestone 437 (tentative number): settings that a known image needs at its first start,
+/// which its guide gives and a Compose file may lack: (the repository's last part, the key, the
+/// value, why). Each is added only when the service's environment lacks the key.
+const FIRST_START: &[(&str, &str, &str, &str)] = &[(
+    "uptime-kuma",
+    "UPTIME_KUMA_DB_TYPE",
+    "sqlite",
+    "Uptime Kuma 2 serves only a page that asks a person to choose its database until this is set",
+)];
+
+/// Milestone 437 (tentative number): a known image's one-time command before its first start,
+/// which its guide has a person run and the Compose file does not: (the repository's last part,
+/// the words that the service's command has, the command, why). It runs in the service's
+/// `setup:` once for the data disk (`/data/.hydo/first.<service>.done`), as a person runs it
+/// once.
+const FIRST_COMMAND: &[(&str, &[&str], &str, &str)] = &[(
+    "chatwoot",
+    &["rails", "s"],
+    "bundle exec rails db:chatwoot_prepare",
+    "Chatwoot's guide runs it once before the first start: it makes the database and loads its schema, without which Rails stops (\"We could not find your database\")",
+)];
 
 const HANDLED: &[&str] = &[
     "image",
@@ -384,6 +407,89 @@ fn in_out_dir(out: &str, file: &str) -> String {
     } else {
         format!("{dir}/{file}")
     }
+}
+
+/// Milestone 437 (tentative number): the example of a missing environment file that a project
+/// keeps beside it (`.env.example`, `.env.sample`, `.env.dist`, `.env.template`, and Immich's
+/// `example.env` for `.env`).
+fn example_beside(p: &str) -> Option<String> {
+    let mut c: Vec<String> = ["example", "sample", "dist", "template"]
+        .iter()
+        .map(|x| format!("{p}.{x}"))
+        .collect();
+    let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
+    if name.starts_with('.') {
+        c.push(if dir.is_empty() {
+            format!("example{name}")
+        } else {
+            format!("{dir}/example{name}")
+        });
+    }
+    c.into_iter().find(|c| Path::new(c).is_file())
+}
+
+/// Milestone 437 (tentative number): the services of a Compose file's text that carry a YAML
+/// anchor (`base: &base`), with the services that merge it (`<<: *base`); only anchors that
+/// some other service merges.
+fn anchor_services(text: &str) -> Vec<(String, Vec<String>)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let Some(top) = lines.iter().position(|l| l.trim_end() == "services:") else {
+        return Vec::new();
+    };
+    // the services' indentation: that of the first key under `services:`
+    let Some(si) = lines[top + 1..]
+        .iter()
+        .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .map(|l| indent(l))
+        .filter(|i| *i > 0)
+    else {
+        return Vec::new();
+    };
+    let mut svcs: Vec<(String, Option<String>, Vec<String>)> = Vec::new();
+    for l in &lines[top + 1..] {
+        if l.trim().is_empty() || l.trim_start().starts_with('#') {
+            continue;
+        }
+        let i = indent(l);
+        if i == 0 {
+            break;
+        }
+        let t = l.trim();
+        if i == si {
+            let Some((name, rest)) = t.split_once(':') else {
+                continue;
+            };
+            let rest = rest.split('#').next().unwrap_or("").trim();
+            let anchor = rest
+                .strip_prefix('&')
+                .map(|a| a.split_whitespace().next().unwrap_or("").to_string());
+            svcs.push((
+                name.trim().trim_matches(['"', '\'']).to_string(),
+                anchor,
+                Vec::new(),
+            ));
+        } else if let Some(r) = t.strip_prefix("<<:") {
+            if let Some(last) = svcs.last_mut() {
+                for a in r.split([',', '[', ']']) {
+                    if let Some(a) = a.trim().strip_prefix('*') {
+                        last.2.push(a.trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+    svcs.iter()
+        .filter_map(|(n, a, _)| {
+            let a = a.as_ref()?;
+            let by: Vec<String> = svcs
+                .iter()
+                .filter(|(o, _, m)| o != n && m.contains(a))
+                .map(|(o, _, _)| o.clone())
+                .collect();
+            (!by.is_empty()).then(|| (n.clone(), by))
+        })
+        .collect()
 }
 
 fn relpath(path: &str, start: &str) -> String {
@@ -1006,6 +1112,9 @@ pub struct Importer<'a> {
     docker: Option<localbuild::Docker>,
     /// Milestone 435: the start order and the one-shot jobs that the Compose file does not say.
     start: start::Plan,
+    /// Milestone 437 (tentative number): the services that only hold settings for others (a
+    /// YAML anchor that other services merge), with the services that merge them.
+    anchors: Vec<(String, Vec<String>)>,
 }
 
 fn lookup<'a>(v: &'a [(String, String)], k: &str) -> Option<&'a String> {
@@ -1058,6 +1167,7 @@ impl<'a> Importer<'a> {
             peers: Vec::new(),
             docker: None,
             start: start::Plan::default(),
+            anchors: Vec::new(),
         }
     }
 
@@ -1151,6 +1261,17 @@ impl<'a> Importer<'a> {
             self.o.env_files.clone()
         } else if Path::new(&dot).is_file() {
             vec![dot]
+        } else if let Some(ex) = example_beside(&dot) {
+            // Milestone 437 (tentative number): the project's guide copies its example to .env
+            // (Twenty's and Chatwoot's do), and Compose without it leaves each ${VAR} empty
+            self.w.warn(
+                ".env",
+                format!(
+                    "no .env beside the Compose file: the variables come from {}, which the project's guide copies to .env; check its values (passwords, secrets) in hydo/hydo.yaml",
+                    relpath(&ex, &self.cdir)
+                ),
+            );
+            vec![ex]
         } else {
             Vec::new()
         };
@@ -1174,6 +1295,7 @@ impl<'a> Importer<'a> {
             .collect();
         self.interp = Interp::new(envf, shell, self.o.use_env);
         self.doc = self.interp.walk(&doc, "compose", &mut self.w)?;
+        self.anchors = anchor_services(&text);
         for k in self.doc.iter_keys() {
             let ks = pstr(&k);
             if matches!(
@@ -1864,6 +1986,38 @@ impl<'a> Importer<'a> {
                 );
                 continue;
             }
+            // Milestone 437 (tentative number): a service that only holds the settings that
+            // other services merge (`base: &base` and `<<: *base` in Chatwoot's file), without
+            // ports, a restart policy or a service that waits for it: Docker starts it once
+            // with its image's own command and it ends, which would stop hydo's run
+            if let Some((_, by)) = self.anchors.iter().find(|(a, _)| *a == ns) {
+                let waited = raw.map_items().iter().any(|(_, o)| {
+                    let d = o.getn("depends_on");
+                    as_list(Some(d)).iter().any(|x| pstr(x) == ns)
+                        || d.is_map() && d.iter_keys().iter().any(|k| pstr(k) == ns)
+                });
+                let restarts = s.get("restart").is_some_and(|r| {
+                    let r = pstr(r);
+                    !r.is_empty() && r != "no"
+                });
+                if s.is_map()
+                    && !s.has("ports")
+                    && !s.has("expose")
+                    && !s.has("command")
+                    && !s.has("healthcheck")
+                    && !restarts
+                    && !waited
+                {
+                    self.w.warn(
+                        "services",
+                        format!(
+                            "service {ns} only holds the settings that {} merge (a YAML anchor), and has no ports, command, restart policy or service that waits for it: Docker starts it once with its image's own command and it ends, so it was left out",
+                            and_words(by)
+                        ),
+                    );
+                    continue;
+                }
+            }
             order.push((n.clone(), ns));
         }
         if order.is_empty() {
@@ -2421,11 +2575,25 @@ impl<'a> Importer<'a> {
                     repr(&path)
                 ));
             };
-            let p = if isabs(&path) {
+            let mut p = if isabs(&path) {
                 path.clone()
             } else {
                 join(&self.cdir, &path)
             };
+            // Milestone 437 (tentative number): a missing env_file whose example is beside it
+            // (Chatwoot's `.env` and `.env.example`): the guide copies the example
+            if !Path::new(&p).is_file() {
+                if let Some(ex) = example_beside(&p) {
+                    self.w.warn(
+                        "env_file",
+                        format!(
+                            "{wh}: env_file {path} does not exist: its values come from {}, which the project's guide copies to {path}; check them (passwords, secrets) in hydo/hydo.yaml",
+                            relpath(&ex, &self.cdir)
+                        ),
+                    );
+                    p = ex;
+                }
+            }
             let (e, bare) = parse_env_file(&p, req.truthy())?;
             for (k, v) in e {
                 put(&mut env, k, unesc(&v));
@@ -2439,6 +2607,52 @@ impl<'a> Importer<'a> {
         }
         for (k, v) in self.env_of(s.get("environment"), &wh)? {
             put(&mut env, k, unesc(&v));
+        }
+        // Milestone 437 (tentative number): what a known image needs at its first start
+        for (img, k, v, why) in FIRST_START {
+            if base == *img && !env.iter().any(|(x, _)| x == k) {
+                env.push((k.to_string(), v.to_string()));
+                svc.comments
+                    .push(format!("env {k}={v}: {why} (hydo compose adds it)"));
+            }
+        }
+        let said: Vec<String> = as_list(s.get("command"))
+            .iter()
+            .chain(as_list(s.get("entrypoint")).iter())
+            .map(pstr)
+            .flat_map(|w| w.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+            .collect();
+        for (img, words, cmd, why) in FIRST_COMMAND {
+            if base == *img
+                && words.iter().all(|w| said.iter().any(|x| x == w))
+                && svc.setup_pre.is_none()
+            {
+                let n = svc.name.clone();
+                svc.setup_pre = Some(format!(
+                    "[ -f /data/.hydo/first.{n}.done ] || {{ hydo-oci {n} {cmd} && mkdir -p /data/.hydo && : > /data/.hydo/first.{n}.done && sync; }}"
+                ));
+                svc.comments.push(format!(
+                    "setup: `{cmd}` once for the data disk: {why} (hydo compose adds it)"
+                ));
+            }
+        }
+        // The official PostgreSQL image stops at its first start without a password (Chatwoot's
+        // file leaves POSTGRES_PASSWORD empty for the person to fill in): a test database lets
+        // every client in, as POSTGRES_HOST_AUTH_METHOD=trust does
+        let pg = re(FAMILIES[0].0).is_match(&base);
+        let has = |k: &str| env.iter().any(|(x, v)| x == k && !v.is_empty());
+        if pg
+            && !has("POSTGRES_PASSWORD")
+            && !has("POSTGRES_PASSWORD_FILE")
+            && !has("POSTGRES_HOST_AUTH_METHOD")
+        {
+            env.retain(|(x, _)| x != "POSTGRES_HOST_AUTH_METHOD");
+            env.push(("POSTGRES_HOST_AUTH_METHOD".into(), "trust".into()));
+            svc.comments.push("env POSTGRES_HOST_AUTH_METHOD=trust: POSTGRES_PASSWORD is empty, and the image stops at its first start without a password or this (hydo compose adds it)".into());
+            self.w.warn(
+                "environment",
+                format!("{wh}: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password"),
+            );
         }
         svc.env = env;
         if let Some(wd) = s.get("working_dir").filter(|x| x.truthy()) {
@@ -2539,6 +2753,12 @@ impl<'a> Importer<'a> {
             // Milestone 407: the port that the project names, before the first of EXPOSE
             svc.port = Some(f.port);
             svc.comments.push(format!("port {}: {}", f.port, f.why));
+        } else if let Some(why) = self.worker_of(n, s, &exposed) {
+            // Milestone 437 (tentative number): the image's EXPOSE belongs to its own command
+            svc.comments.push(format!(
+                "no port: {why}, so the image's EXPOSE {} is not its port",
+                int_list(&exposed)
+            ));
         } else if let Some(&e0) = exposed.first() {
             svc.port = Some(e0);
             svc.port_expose = true;
@@ -2943,6 +3163,58 @@ impl<'a> Importer<'a> {
         )
     }
 
+    /// Milestone 437 (tentative number): why a service without ports of its own does not listen
+    /// on its image's EXPOSE, or None. Chatwoot's sidekiq runs the image of rails with another
+    /// command; it got rails's port 3000 and a readiness check that never passed.
+    fn worker_of(&self, n: &str, s: &Y, exposed: &[i128]) -> Option<String> {
+        if exposed.is_empty() || s.get("command").is_none_or(Y::is_none) {
+            return None;
+        }
+        let words: String = as_list(s.get("command"))
+            .iter()
+            .chain(as_list(s.get("entrypoint")).iter())
+            .map(pstr)
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        const WORKERS: &[&str] = &[
+            "sidekiq",
+            "celery",
+            "worker",
+            "rq",
+            "resque",
+            "queue",
+            "jobs",
+            "cron",
+            "scheduler",
+            "beat",
+        ];
+        let said = words
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .find(|w| WORKERS.contains(w));
+        let image = pstr(s.getn("image"));
+        let sibling = self
+            .doc
+            .getn("services")
+            .map_items()
+            .iter()
+            .find(|(o, os)| {
+                pstr(o) != n
+                    && !image.is_empty()
+                    && pstr(os.getn("image")) == image
+                    && ports::first_port(os).is_some_and(|p| exposed.contains(&p))
+            });
+        match (said, sibling) {
+            (_, Some((o, _))) => Some(format!(
+                "it runs the image of {} with another command, and {} publishes the port",
+                pstr(o),
+                pstr(o)
+            )),
+            (Some(w), None) => Some(format!("its command is a worker's ({w})")),
+            _ => None,
+        }
+    }
+
     fn container_ports(&mut self, s: &Y, wh: &str) -> Vec<i128> {
         let mut out = Vec::new();
         for p in as_list(s.get("ports")) {
@@ -3256,7 +3528,7 @@ impl<'a> Importer<'a> {
         // over PostgreSQL's folder beside it)
         let own_other = !own_volume
             && self.data_used
-            && (what == "image VOLUME" || what.starts_with("bind "))
+            && (what == "image VOLUME" || what == "image WORKDIR" || what.starts_with("bind "))
             && on_vol;
         if d == "/data" && (own_volume || own_other) {
             // hydo-build mounts a data-disk directory over the image's /data (no copy_up: the
@@ -3374,6 +3646,18 @@ impl<'a> Importer<'a> {
         }
         let covered: Vec<String> = mts.iter().map(|m| m.dst.clone()).collect();
         let mut vols: Vec<String> = cfg.getn("Volumes").iter_keys().iter().map(pstr).collect();
+        // Milestone 437 (tentative number): an image that works in /data without declaring it a
+        // volume (redis 8: WORKDIR /data, and the entrypoint chowns everything under it) takes
+        // over the data disk's root the same way
+        if hydo_manifest::py::normpath(&pstr(cfg.getn("WorkingDir"))) == "/data"
+            && !vols
+                .iter()
+                .any(|v| hydo_manifest::py::normpath(v) == "/data")
+            && s.get("working_dir").is_none_or(Y::is_none)
+        {
+            vols.push("/data".into());
+        }
+        let declared: Vec<String> = cfg.getn("Volumes").iter_keys().iter().map(pstr).collect();
         vols.sort();
         for v in vols {
             let vv = hydo_manifest::py::normpath(&v);
@@ -3391,18 +3675,27 @@ impl<'a> Importer<'a> {
             // over its /data (Redis's entrypoint chowns everything under it) would take them
             // over too: the image's /data gets an anonymous volume of its own.
             let k = format!("anon-{n}-{}", vv.trim_matches('/').replace('/', "-"));
+            let what = if declared.contains(&v) {
+                "image VOLUME"
+            } else {
+                "image WORKDIR"
+            };
             if self.add_mount(
                 &mut mts,
                 &mut seen,
                 Mount::src(&format!("/data/vol/{k}"), &vv, true),
-                "image VOLUME",
+                what,
                 wh,
             ) {
                 self.data_dirs.push(format!("vol/{k}"));
             }
-            svc.comments.push(format!(
-                "the image declares VOLUME {vv}: an anonymous volume on the data disk"
-            ));
+            svc.comments.push(if declared.contains(&v) {
+                format!("the image declares VOLUME {vv}: an anonymous volume on the data disk")
+            } else {
+                format!(
+                    "the image works in {vv} (its WORKDIR): a folder of its own on the data disk"
+                )
+            });
         }
         // Milestone 427: a user other than root writes to its home (pm2 keeps ~/.pm2 there),
         // which Docker's writable container layer allows and the read-only root does not. The
@@ -3960,6 +4253,11 @@ impl<'a> Importer<'a> {
             l.push_str(&format!("    ready: {}\n", dumps_str(&s.ready)));
             if let Some(t) = s.ready_timeout.filter(|t| *t != 0) {
                 l.push_str(&format!("    ready_timeout: {t}\n"));
+            }
+            // Milestone 437 (tentative number): a service that waits for another runs its
+            // migrations at its first start, and in hydo every run starts from the image
+            if !s.depends_on.is_empty() && s.ready != "true" && s.job.is_none() {
+                l.push_str("    ready_while_output: 600   # the readiness check goes on, up to 600 s more, while its output grows (a first start's migrations)\n");
             }
             if s.recovery_false {
                 l.push_str("    recovery: false\n");

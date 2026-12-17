@@ -32550,6 +32550,99 @@ tap's formula names `hydo-mac-0.12.0.tar.gz` (tap commit `f9e7741`, with the pro
 (`brew install`, `brew test`, `brew audit`) did not run here, because the tap is not installed on
 this Mac, as at the earlier releases.
 
+## Milestone 436 (tentative number): Vaultwarden, Uptime Kuma, Chatwoot and Twenty from their Compose files, power cuts that roll back acknowledged SQLite writes, a reopen lost to a kill, and refused writes that took effect
+
+Status: done on 2026-12-16, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-k` (from `a287cc81`; no code of hydo changed). Four candidates, none posted; nothing
+recorded moved.
+
+Bug campaign K ran `hydo onboard --auto` on four self-hosted apps that hydo had not onboarded.
+It then wrote an example for each by hand: `hydo/onboard/examples/vaultwarden`, `uptime-kuma`,
+`chatwoot` and `twenty`, each with RESULTS.md. Each `--auto` ran in a copy of the app's newest
+release tag. The candidates' facts are outside the repository, for the user's decision.
+
+**How far `--auto` got.** No app reached its exploration. Open item 239 lists each gap with its
+evidence.
+
+| app | Compose file | where `--auto` stopped | time from the start |
+|---|---|---|---|
+| Vaultwarden 1.37.5 | the README's (one service) | step 4: the trial write of a guessed route got `404` | 1 min 24 s |
+| Uptime Kuma 2.5.13 | `compose.yaml` (one service) | step 4: the trial write of the first start's database page got `400` | 3 min 59 s |
+| Chatwoot 4.20.3 | `docker-compose.production.yaml` | the import: no `.env`; after the guide's steps, step 4: the helper service `base` exited | 1 s; 9 min 56 s |
+| Twenty 2.72.0 | `packages/twenty-docker/docker-compose.yml` | step 4: empty `SERVER_URL` and `STORAGE_TYPE`; after the guide's `.env`, step 4: the readiness check gave up during the first migrations | 9 min 52 s; 8 min 28 s |
+
+**The clients.** Each example has a client in Go with the standard library only, the workload
+commands, a messages check with `acked_outcome`, and an `eventually_serves` check. Each client
+keeps its writes' outcomes in a journal on the data disk that it syncs before the history record.
+A first run without it judged a write answered just before a power cut as having no final state,
+because the carried `$HYDO_OUTCOMES` lacked its last line. The runs without faults passed:
+Vaultwarden `54edc214eea0a38a` (129 writes), Uptime Kuma `0d1249b095e159cd` (184), Chatwoot
+`abf26ff01c48737c` (250, 27 reopened conversations), Twenty `402625fca7da9794` (131).
+
+**Vaultwarden.** The client registers a Bitwarden account with keys in the client's format,
+signs in with a form, and saves, edits and deletes login items. The blind exploration (20 seeds
+of the process strategy, 294 s) failed 14 schedules. 5 of the 7 with a power cut lost
+acknowledged writes. 9 failed `final_sync` after a backward clock step, because Vaultwarden
+dates its changes with the wall clock; the check now leaves the dates out after such a step.
+Vaultwarden runs SQLite in WAL mode with `synchronous = NORMAL` (`src/db/mod.rs:317` and `494`),
+so the commits of the last seconds before a cut roll back:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | 26 of 88 judged writes lost; 0 items after the restart | `828b04a56c1b1cc2` (twice) |
+| the same with `DATABASE_CONN_INIT` set to `synchronous = FULL` | OK | `ef5ba0a154bb833b` (twice) |
+| `K=vaultwarden@10+2`, `K=vaultwarden@20+2:term` | OK | `a047d4b27e38b2a5`, `481b6f3793159d78` |
+| `C=180` with 200 rounds, the last write 64 s before the cut | OK, 286 judged | `ed9bbe9bdb9cd6b5` (twice) |
+
+**Uptime Kuma.** The client speaks Socket.IO over its own WebSocket code. Uptime Kuma registers
+its handlers only after its first event to the client, and drops an event that comes earlier
+(issue #7710), so the client waits for that event. The blind exploration (577 s) failed 6
+schedules, all with a power cut. The cause is the same pragma (`server/database.js:460` and
+`473`):
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | 22 of 119 judged writes lost: 3 monitors, their 3 renames, 16 heartbeats | `07d1907bb1c13b39` (twice) |
+| the same with `synchronous = FULL` in a mounted `server/database.js` | OK, 119 judged | `6b1714bd1494cfd9` (twice) |
+| `K=uptime_kuma@10+2` | OK | `d3bf86c4a2d3b55a` |
+
+**Chatwoot.** The client sends a contact's messages through an API inbox's client API, and an
+agent's replies and resolves through the agent API. The first account comes from `rails
+runner`. The blind exploration (46 minutes, about 115 s a run) passed all 20 schedules: 14 kills
+or graceful stops, 9 network faults, 7 power cuts, 17 pauses and 16 clock steps. An aimed grid
+(`--reactive-at cw.reopen_sent --react-delays 0..120/8 --react-actions kill-now-rails`) found
+that a kill 16 to 32 ms after a contact writes into a resolved conversation leaves the message
+stored and the conversation resolved. The reopen is a callback after the commit
+(`app/models/message.rb:148`, `380-382`). `A=cw.reopen_sent+16:kill-now-rails` gave
+`eba71506d699d637` three times; a graceful stop at the same moment passed
+(`ff3b8aa5f65ac4e0`).
+
+**Twenty.** The image `twentycrm/twenty:latest` is 2.72.0 (`APP_VERSION`); its tags are named
+`twenty/v<version>`, and a first pair of `--auto` runs used the older plain tag `v2.9.0` by
+mistake. The client signs up through the GraphQL mutations of the sign-up page, which answer
+with a session cookie. A request must opt in to the cookie (`X-Twenty-Session-Cookie`) and send
+the server's own origin. The client then writes companies through an API key. `redis:8`
+declares `VOLUME /data`, which the Compose file does not mount. Without a mount there, Redis
+refused every write after a failed snapshot, and the first exploration was stopped. With it, the
+exploration (86 minutes, about 190 s a run) failed 2 of 20 schedules. Seed 7 showed refused writes in PostgreSQL. A database read timeout is answered 400
+(`packages/twenty-server/src/engine/api/rest/rest-api-exception.filter.ts:27-28`), although the
+statement can have committed:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run O=db-server@3-8:resp:loss,74% W=740c6cfa,p1,q1,r1000` | a rename answered 400 was in PostgreSQL (1 of 71) | `c65cf29fab5c968d` (twice) |
+| seed 7, with a pause and a clock step besides | two renames and a delete answered 400 were in PostgreSQL | `2a024e26ac62122b` (three times, the earlier client) |
+| the workload alone | OK | `1651f325226c1110` |
+
+Seed 13 ended in `ERROR TIMEOUT check`. A kill of Redis for 7 rounds made each create wait the
+client's 60 s, and the checks ran past `workload.timeout`; Twenty itself recovered.
+
+**What else.** The bare-metal machine's disk filled up during the campaign (543 MB free, from
+every session), and one `--auto` of Twenty stopped in its image fetch. The campaign deleted its
+own build trees and ran it again.
+
+**Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
+no values.
 ## Milestone 435 (tentative number): the Compose import starts what Docker starts
 
 Open item 236 recorded that `hydo onboard --auto` on `Rocket.Chat`'s own Compose files wrote a
@@ -32845,3 +32938,197 @@ passed) and `cargo test -p hydo-agents --test it` (16 passed). That machine has 
 of its list. No line has one. Vale has no
 findings in the changed sections. The one-off branch `tmp-relm439-kvm` held the runner's
 workflow and was deleted after its run.
+
+## Milestone 437 (tentative number): what `hydo onboard --auto` lacked on four apps' own Compose files
+
+Open item 239 recorded that `hydo onboard --auto` reached no exploration on Vaultwarden 1.37.5,
+Uptime Kuma 2.5.13, Chatwoot 4.20.3 and Twenty 2.72.0 (Milestone 436). Each stop came from a
+gap of hydo, not of the app. This milestone closes the gaps that apply beyond these four apps,
+cheapest first, and says for each why it was solved that way.
+
+**1. The write-route scan.**
+
+- Rocket's prefixes. Before: the scan read `#[post("/accounts/api-key")]` without the prefix of
+  `rocket.mount("/api", api::core_routes())`, so the trial write went to a path that the server
+  does not serve and got 404. Now the scan follows the functions that list routes
+  (`routes![...]`), the functions that call them (`accounts::routes()`), the `use ... as` that
+  renames them, and the `mount` that serves them. Vaultwarden's route is
+  `/api/accounts/api-key`, and the scan's test has its layout.
+- The rank. Before: the generator took the first `POST` route of class `data`. It chose an API
+  key on Vaultwarden, the first start's database page on Uptime Kuma (`POST /setup-database`), and
+  a text generator on an older Twenty (`POST /rest/ai/generate-text`). Now two classes rank after
+  the data: `settings` (settings, configuration, setup, a wizard, onboarding) and `compute` (an AI
+  model's computation: `ai`, `llm`, `completions`, `embeddings`, `prompt`). An API key, a token, a
+  password or a sign-up is `session`. The choice: a class, not a penalty, because the generator
+  takes only `data`, and the report (`hydo rules scan --kind writes`) says why each route ranks
+  where it does.
+
+**2. A write that may be refused, beside other resources.**
+
+- Before: the trial write of a guessed route, or of an OpenAPI operation that needs a token,
+  stopped the run without faults. The Redis and PostgreSQL resources beside it were never
+  driven (Chatwoot's Platform API, which only a super administrator's token opens).
+- Now such a write is a comment of the plan when other resources are there, with the line that
+  says why and how to try it. An OpenAPI operation counts as such when its `security:`, or the
+  description's, asks for a credential. Alone, it stays the plan's resource, so that its trial
+  write still says what is wrong.
+
+**3. The Compose import fills in what each guide has a person do.**
+
+- A missing `.env`, or a missing `env_file`, with an example beside it (`.env.example`,
+  `.sample`, `.dist`, `.template`, and `example.env`): the import takes the example's values, with
+  a warning to check them. Chatwoot's and Twenty's guides copy their `.env.example`.
+- An unset secret of the application without a default (`ENCRYPTION_KEY`, `SECRET_KEY_BASE`,
+  `APP_SECRET`, `JWT_SECRET` and the like) becomes a fixed test value. Twenty's server stops
+  without its `ENCRYPTION_KEY`, which its guide has a person generate. The keys of other services
+  (`STRIPE_SECRET_KEY`, `AWS_SECRET_ACCESS_KEY`) and a `FALLBACK_` key stay empty, because a
+  value there turns something on.
+- A service that only holds the settings that others merge (Chatwoot's `base: &base`, merged
+  with `<<: *base`), without ports, command, healthcheck, restart policy, or a service that
+  waits for it, is left out. Docker starts it once with the image's own command, and it ends;
+  in hydo its end stopped the run.
+- A worker without a port. A service that replaces its image's command gets no port from the
+  image's `EXPOSE` when another service of the same image publishes that port, or when its
+  command is a worker's (`sidekiq`, `celery`, `worker`, `queue`, `cron`, `scheduler`). Chatwoot's
+  Sidekiq got the port 3000 of Rails and a readiness check that never passed.
+- `/data` as a working directory. Open item 239 said that `redis:8` declares `VOLUME /data`. It
+  does not: Redis 8 dropped the `VOLUME` and kept `WORKDIR /data` and the entrypoint that chowns
+  everything under it. The import already gave an image's `VOLUME /data` a folder of its own
+  when other services keep volumes on the data disk (Milestone 427). An image whose working
+  directory is `/data` now counts the same.
+- Known first-start settings, in a table of the import: `UPTIME_KUMA_DB_TYPE=sqlite` for Uptime
+  Kuma, whose version 2 serves only a page that asks a person for its database. A PostgreSQL
+  image (also `pgvector`, `postgis`, `timescaledb`) whose `POSTGRES_PASSWORD` is empty gets
+  `POSTGRES_HOST_AUTH_METHOD=trust`: the image stops at its first start without one, and
+  Chatwoot's file leaves it for a person to fill in.
+- A known one-time command of a guide, in the same table: Chatwoot's
+  `bundle exec rails db:chatwoot_prepare` runs in the `setup:` of the service that runs
+  `rails s`, once for the data disk (`/data/.hydo/first.<service>.done`). Without it Rails stops,
+  because its database does not exist. The choice: a job service, as the hand-written example
+  has, needs a service that the Compose file does not have; a `setup:` line of the service that
+  needs it says the same with what the file has.
+- `pgvector/pgvector` is PostgreSQL for the import's RAM guess and for `--auto`'s `hydo-sql`
+  workloads.
+
+**4. The readiness of a first start.**
+
+- Before: the Compose healthcheck's budget gave Twenty's server 160 s, and its first start's
+  migrations took 194 polls under hvx. Every hydo run starts from the image, so every run is a
+  first start.
+- The choice: a longer fixed limit would also make every run whose service hangs wait longer. A
+  service whose migrations run still writes its output, and one that hangs does not. So the new
+  key `services[].ready_while_output: <s>` lets the controller go on, a minute at a time, while
+  the service's output file grows, up to that many seconds more (`busybox stat` of the output
+  before and after). The import writes `ready_while_output: 600` for each service with
+  `depends_on` and a check. The key is opt-in: a manifest without it gives the same commands and
+  fingerprints as before. Only the hydo-control engines (hvx, KVM, the Mac) read it.
+
+**5. A tmpfs where a service wrote to its read-only root.**
+
+- Before: `--auto` printed the folders that a run's logs said a program could not write to, and
+  stopped. Now, once, it adds a tmpfs with the image's content for the service that the verdict
+  names (`ERROR service start (rails)`), at the first scratch folder of each path (`tmp`,
+  `cache`, `log`: Rails writes `/app/tmp/pids` and `/app/tmp/cache`), and builds and runs again.
+- `--auto` already adds a tmpfs for a folder that the image's build gives to the service's user
+  (Milestone 432). Twenty's got none: the build check refuses a disk larger than hvx maps before
+  it gives its warnings, and `--auto` read only that first check. It now checks again after it
+  fits the disk.
+
+**6. Vaultwarden through the Bitwarden API.**
+
+- `hydo-drive` sends a request body after `form` as `application/x-www-form-urlencoded` (any
+  request line). Vaultwarden's sign-in, `POST /identity/connect/token`, is such a form. A re-pin
+  of `hydo-drive`.
+- The generator knows Vaultwarden by its image. `init` registers an account without e-mail (the
+  server answers the verification token itself when it sends no mail), signs in with the form,
+  keeps the account's id from the profile, and each item names it (`encryptedFor`). The server
+  stores a client's encrypted strings without reading them, so an item's name has their shape
+  and holds the item's value.
+
+**7. The read-back after a power cut.**
+
+- Vaultwarden's first exploration under `--auto` failed 2 of 20 schedules, both with a power cut,
+  as `ERROR check writes.acked-outcome could not be evaluated`. Its log shows why: the read-back
+  asked for each acknowledged item by its id, and Vaultwarden answered `400 Bad Request` with
+  `Cipher doesn't exist`. `hydo-drive` took a 400 for no answer, so no item had a final state.
+  These were the items that the power cut rolled back, the loss that Milestone 436's example
+  found.
+- Now the resource's `list` judges an item whose read by id answers a client error (a 4xx other
+  than 401, 403, 408 and 429): found there, the item is there, else it is lost. The list also
+  judges an item whose system id the recovery boot does not know. The plan of Vaultwarden puts
+  the item's value alone into its notes, so that the list shows it. Part of the same re-pin of
+  `hydo-drive`.
+
+**8. What was not done.**
+
+- Uptime Kuma writes through `Socket.IO`, and Twenty makes its REST API from its metadata at run
+  time. Neither got a resource of its own. Uptime Kuma now stops at step 1 with the line that
+  says what a person adds, in seconds instead of minutes.
+- A trial write before the image's build needs the services running, and only the build makes
+  them run. No cheap way was found; it stays open.
+
+**Proof.** `hydo onboard --auto` ran on each app's own Compose file in a fresh copy of the same
+release tags as Milestone 436, on hvx on the bare-metal machine, one VM at a time beside other
+agents' work. The times are from `--auto`'s own step lines:
+
+| app | before (Milestone 436) | after |
+|---|---|---|
+| Vaultwarden 1.37.5 | stopped at step 4 after 1 min 24 s: the trial write got `404` | the run without faults passed 63 s from the start; 6 of 20 schedules failed, 3 minutes from the start |
+| Uptime Kuma 2.5.13 | stopped at step 4 after 3 min 59 s: `POST /setup-database` answered `400` | stops at step 1 after 1 s: no resource, because its writes go through `Socket.IO` |
+| Chatwoot 4.20.3 | stopped in the import after 1 s: `env_file .env does not exist` | the run without faults passed 26 minutes from the start, after one retry with a tmpfs at `/app/tmp`; 0 of 20 schedules failed, 54 minutes from the start |
+| Twenty 2.72.0 | stopped at step 4 after 9 min 52 s (empty settings), or after 8 min 28 s with the guide's `.env` (readiness) | the run without faults passed 784 s (13 minutes) from the start; 4 of 20 schedules failed |
+
+- Vaultwarden: the 6 failures are `VIOLATION [writes.acked-outcome]`, each after a power cut
+  (`C=20`, seeds 1, 5, 6, 12, 17 and 20), and each reproduced: acknowledged vault items are gone
+  after the cut. They are the loss that the hand-written example of Milestone 436 found
+  (SQLite in WAL mode with `synchronous = NORMAL`), at the same seeds. Before the read-back's
+  change of part 7, the same exploration ended 2 of 20 schedules in `ERROR` and judged none of
+  the lost items. The plan registers an account, signs in with the form, and writes vault items
+  through the Bitwarden API; 33 commands, 18 acknowledged items in the run without faults.
+- Chatwoot: the plan drives Redis and PostgreSQL (`hydo-sql`'s `set` and `bank` in the database
+  `chatwoot`), not Rails, whose API needs a token. Its first run without faults stopped because
+  Rails wrote `/app/tmp/cache` on its read-only root; `--auto` added the tmpfs, built and ran
+  again (the build took 474 s). The guide's `db:chatwoot_prepare` ran in the setup of `rails`.
+- Twenty: the server got the test `ENCRYPTION_KEY` and the example's `SERVER_URL` and
+  `STORAGE_TYPE`, a tmpfs at `/app/.local-storage`, and Redis a folder of its own at `/data`.
+  Its first start was ready after about 287 s: the controller logged three extensions of 60 s
+  while the output grew from 0 to 809,513 bytes. The plan drives Redis and PostgreSQL. The
+  `--auto` stopped at 2 hours, the limit of this milestone's own job script, after 12 schedules;
+  the other 8 seeds ran with the same `hydo explore` command. The 4 failures (seeds 4, 9, 14 and
+  18, each reproduced) are `ERROR server restart failed`, and each schedule kills the server
+  (`K=server`); every schedule with such a kill failed. After the restart, the server's output
+  stays at `Running database setup and migrations...` until the limit of 160 s, so
+  `ready_while_output` does not extend it. Whether the restart only needs more time or waits for
+  something is not investigated (open item 240).
+- With this tree's `hydo` and `hydo-hvx` the pinned reproducers of m204 gave their values on hvx:
+  `a76d7fe857fdb37c` and `efbde7b57264be0f`.
+
+**The import's goldens.** 132 of 185 cases of `hydo-compose`'s equivalence test changed, each of
+one of these kinds (`hydo-compose --no-resolve` and the resolved cases alike):
+
+- 101: `ready_while_output: 600` on a service with `depends_on`;
+- 27: `POSTGRES_HOST_AUTH_METHOD: "trust"` and its warning, where `POSTGRES_PASSWORD` is empty
+  (`awesome-postgresql-pgadmin`, Immich with an empty `.env`, four unit projects);
+- 15: no port from `EXPOSE` for a worker (Mastodon's Sidekiq, Sentry's schedulers) or for a
+  service of another's image (`unit-health`);
+- 8: n8n's and Temporal's files without `.env` are imported from their `example.env`, where the
+  import stopped before;
+- 5: the voting app's Redis gets a folder of its own at `/data` (its image's `WORKDIR`).
+
+The 45 Compose files of the examples (`hydo/onboard/examples/*/docker-compose*.yaml`), imported
+again with `--no-resolve` by the program before and after this milestone: 19 written manifests
+change, each only by `ready_while_output: 600` on its services with `depends_on` (1 to 5 per
+file). With `--no-resolve` the import reads no image configuration, so the kinds that read it (a
+worker's port, a `WORKDIR`) do not show there. The examples' own `hydo.yaml` files are not
+imported again, so nothing of theirs moves.
+The Kubernetes import's golden `k8s-cluster.yaml` gets the same key on its four services with
+`depends_on`. The answers of `hydo-manifest` and `hydo-build` (`tests/golden/answers.txt`) were
+recorded again: 405 messages about an unknown key name the new key in their list of known keys,
+and both answers pick up the example manifests added since their last recording (campaign K's
+four and Milestone 435's change of `rocketchat`). The identity corpus of `hydo-control` gains
+campaign K's four manifests, each "not core"; no earlier transcript changed.
+
+**Fingerprints.** Nothing recorded moves. The controller's new wait runs only with the new key,
+which no recorded manifest has, and the import's output is not inside any recorded image. The
+images whose commands call `hydo-drive` get other bytes from its re-pin (`31ea23bb…` for
+x86_64, `739f0d3e…` for aarch64, docs/BUILD-PINS.md), and none is recorded (open item 105).

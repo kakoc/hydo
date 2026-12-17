@@ -962,6 +962,14 @@
           "format": "int64",
           "default": 120
         },
+        "ready_while_output": {
+          "description": "Seconds that the readiness check may go on past `ready_timeout` while the service's\noutput still grows (a first start's migrations), a minute at a time (Milestone 437).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
         "port": {
           "description": "The port network faults act on.",
           "type": [

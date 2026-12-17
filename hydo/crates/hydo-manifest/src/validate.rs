@@ -75,6 +75,7 @@ pub const KNOWN_SVC: &[&str] = &[
     "setup",
     "ready",
     "ready_timeout",
+    "ready_while_output",
     "port",
     "depends_on",
     "recovery",

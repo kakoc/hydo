@@ -335,5 +335,26 @@ fn lists_aggregates_jobs_and_documented_losses() {
     assert!(!h.contains("f=0") && h.contains("r0-1;o=c2;s=ok "), "{h}");
     assert!(h.contains(r#""id":"drive.r0.documented_loss""#), "{h}");
     std::env::remove_var("HYDO_FAULTS");
+    // Milestone 437 (tentative number): the outcomes without the system ids, as a recovery
+    // boot after a power cut may get them: the items are looked for in the list by their value
+    std::fs::write(&outc, "@board~b1 var\nr0-2 ack\nr0-3 ack\nr0-9 ack\n").unwrap();
+    let _ = std::fs::remove_file(&hist);
+    let (_, out) = run(&["readback"]);
+    assert!(
+        out.contains("r0-9 (system id r0-9) was acknowledged and is not there: not in the list"),
+        "{out}"
+    );
+    assert!(
+        out.contains("read back 3 of 3 items: 1 acknowledged items missing, 0 without an answer"),
+        "{out}"
+    );
+    // a read by id that the server answers with a client error (Vaultwarden's 400 for an item
+    // that does not exist) is judged by the list too
+    assert!(hydo_drive::client_error("GET /api/ciphers/x: 400"));
+    assert!(hydo_drive::client_error("GET /x: 422"));
+    assert!(!hydo_drive::client_error("GET /x: 401"));
+    assert!(!hydo_drive::client_error("GET /x: 429"));
+    assert!(!hydo_drive::client_error("GET /x: 503"));
+    assert!(!hydo_drive::client_error("connection refused"));
     let _ = std::fs::remove_dir_all(&dir);
 }

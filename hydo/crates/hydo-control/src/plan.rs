@@ -102,6 +102,10 @@ pub struct PlanService {
     pub ready: String,
     /// How many readiness polls, one per second (ready_timeout).
     pub timeout: i64,
+    /// `ready_while_output:` (Milestone 437, tentative number): seconds that the readiness check
+    /// may go on past `timeout` while the service's output still grows (a first start's
+    /// migrations), a minute at a time; 0 = none.
+    pub ready_more: i64,
     /// The service's port ("" = none).
     pub port: String,
     /// Started again in the recovery boot after a power cut (`recovery:`, default true).
@@ -633,6 +637,7 @@ impl Plan {
                     get(s, "addr").map(py::str_of).as_deref(),
                 ),
                 timeout: int_or(s, "ready_timeout", 120, "ready_timeout")?,
+                ready_more: int_or(s, "ready_while_output", 0, "ready_while_output")?,
                 port: get(s, "port").map(py::str_of).unwrap_or_default(),
                 recovery: get(s, "recovery").map(py::truthy).unwrap_or(true),
                 addr: get(s, "addr").map(py::str_of).unwrap_or_default(),

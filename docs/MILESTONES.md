@@ -1670,6 +1670,14 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac, and KVM. A KVM runner rebuilt the Linux tarball byte for byte only with
   the bare-metal machine's C compiler (open item 237). The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.12.0
+- M436 (tentative number): four examples of bug campaign K, the apps Vaultwarden, Uptime Kuma,
+  Chatwoot and Twenty. `hydo onboard --auto` on each release's own Compose file stopped at step 4
+  or before it (open item 239). A power cut rolls back acknowledged vault items in Vaultwarden
+  1.37.5, and acknowledged monitors and heartbeats in Uptime Kuma 2.5.13. Both run SQLite with
+  `synchronous = NORMAL` in WAL mode, and `FULL` passes the same schedule.
+  In Chatwoot 4.20.3 a kill between a customer's message and the reopen after its commit leaves
+  the conversation resolved. Twenty 2.72.0 answers 400 to writes whose database answer timed
+  out, and the writes took effect. Four candidates, none posted; nothing recorded moved
 - M435 (tentative number): the Compose import starts what Docker starts. A service without
   `depends_on` starts after the services that its environment or command names as a host. A
   one-shot container that no service waits for is a job that runs once for the data disk, in the
@@ -1691,3 +1699,12 @@ build machine, before 2026-10-13.
   `bin/hydo` and `bin/hydo-fetch-image`, not the host's `cc` (open item 237). Builds with
   two host compilers and on a GitHub runner gave the same tarball. The model of a release's KVM
   workflow, `hydo/dist/linux/kvm-release-check.yml`, fetches the compiler. Nothing recorded moved
+- M437 (tentative number): what `hydo onboard --auto` lacked on campaign K's four apps (open item
+  239). The route scan reads Rocket's prefixes and ranks settings, credentials and AI pages after
+  the data. The import fills in what the guides have a person do: the example `.env`, a test
+  secret, a first-start setting or command, PostgreSQL without a password. A first start may run
+  its migrations past its readiness limit while its output grows (`ready_while_output`).
+  Vaultwarden is a known web app, and `hydo-drive` signs in with a form (a re-pin).
+  `--auto` passed its run without faults on Vaultwarden, Chatwoot
+  and Twenty and explored each; 6 of Vaultwarden's 20 schedules found its power-cut loss, and
+  4 of 20 of Twenty's failed. Uptime Kuma stops at step 1 (`Socket.IO`). Nothing recorded moved
