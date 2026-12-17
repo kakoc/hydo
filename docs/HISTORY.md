@@ -8795,17 +8795,15 @@ rules that held written as checks (`--write-checks`), `hydo explore --seeds 1-15
 process --new-faults` ran 150 schedules in 410 s with the manifest's fault kinds (kills, pauses,
 network faults, power cuts and clock steps) and found no failure.
 
-**Checks.** On the bare-metal machine, in a synced copy of the tree: `cargo fmt --check`,
-`cargo clippy -D warnings` (`hydo`, `hydo-config`), `cargo test -p hydo --test it` (37 passed,
-with `docs::` and `rules::`), `cargo test -p hydo --bin hydo` (123 passed; the one failure,
-`skillupdate::tests::each_agent_gets_its_folder`, needs the repository's git and passes in a
-checkout), `cargo test -p hydo-agents` (with `skill_check::` and `public_content::`),
-`cargo test -p hydo-config` (with the inventory), and `hydo-release`'s `test_tiers::`. On this
-Mac: `sh ci/consolidate-tests.sh --check` and `sh ci/vale.sh`. Re-recorded goldens: the CLI's
-help (`tests/golden/cli.jsonl`: the line for `hydo rules`), the agents' answers
-(`tests/golden/agents.jsonl`: the guide's topic list has `rules`, the skill is 2.1.0) and
-`INVENTORY.md` (`HYDO_SCRIPTED_RULES`). No recorded value of an example moved; no example
-changed.
+**Checks.** On the bare-metal machine, in a checkout of the branch after the last merge of
+`main` (`ee142e41`, with the two fixes below): `cargo fmt --check` and `cargo clippy --workspace
+--all-targets -D warnings` pass. The tests pass: `hydo-image` 21, `hydo-manifest` 104,
+`hydo-build` 85, `hydo-compose` 93, `hydo-explore --test it` 84, `hydo --test it` 80, `hydo --bin
+hydo` 320, `hydo-agents --test it` 16, `hydo-release --test it` 21, `hydo-kvm` 82 and
+`hydo-control` 192. The merges of `main` needed three fixes of code that this milestone did not
+write: `cargo fmt` of four files, `is_multiple_of` in Milestone 451's `hydo-hvx/src/engine.rs` for
+clippy, and Milestone 445's `autogen.rs`, which the merge had joined with this branch's
+formatting of the function that Milestone 445 renamed.
 
 ### Milestone 233 (tentative number) - DONE (River, a job queue for Go on PostgreSQL, onboarded with `hydo onboard` and hunted on hvx; after a crash of PostgreSQL two River clients act as leader for seconds and insert one run of a periodic job twice, because River's leader table is unlogged; reproduced without hydo, no upstream report found; four fixes of the messages check across clock steps and power cuts, and one of `hydo onboard`; nothing recorded moved; 2026-11-14)
 
@@ -34478,8 +34476,7 @@ are the values of Milestone 420.
   skill's sha256 in its header.
 - Not taken: the stack example's `hydo build --check` printed `error: path
   '/nix/store/…-iproute2-6.8.0' is not valid` on the bare-metal machine, whose Nix store does not
-  hold that path (AGENTS.md says to keep it out). The golden keeps the empty output, so
-  `equivalence::cli_matches_golden` shows this one difference there.
+  hold that path (AGENTS.md says to keep it out). The golden keeps the empty output.
 
 **Checks.** On the bare-metal machine, in a checkout of the branch after the last merge of
 `main` (`ee142e41`): `cargo fmt --check` and `cargo clippy --workspace --all-targets -D warnings`
