@@ -1670,3 +1670,9 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac, and KVM. A KVM runner rebuilt the Linux tarball byte for byte only with
   the bare-metal machine's C compiler (open item 237). The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.12.0
+- M440 (tentative number): the Mac engine runs what only hvx ran. The keys of Milestones 428 and
+  431 work there. `writable: overlay` needed a fix: the Mac's image booted the default kernel,
+  which has no overlayfs. The arm64 build now picks the kernel for containers. `hydo onboard
+  --auto` ran Directus and Mastodon with the arm64 `hydo-drive`, after a person raised
+  `guest.ram_mib`, because the import's guess leaves out the Mac's root in RAM (open item 240).
+  Nothing recorded moved
