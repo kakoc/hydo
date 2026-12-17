@@ -34707,7 +34707,15 @@ engine's scenarios gave their goldens, and the new scenario compares two explora
 a golden. `hydo explore`'s usage names `--first-run S --first-out DIR`, and hydo-config's
 inventory has `HYDO_LAYER_CACHE`.
 
-**Checks.** CHECKS
+**Checks.** On the bare-metal machine, on the tree after the merge of `main` (`4f52cdbd`):
+`cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+and the tests of hydo-build (35 and 53), hydo-config, hydo-explore (`--lib` 68, `--test it` 84,
+`--test fake_engine` 41 scenarios), `hydo` (`--test it` 83), hydo-agents (`--test it` 16),
+hydo-control (138 and 55), and hydo-hvx (22 and 6) passed. Clippy of the merged tree stopped on Milestone
+451's `p2_off % 4096 != 0` in hydo-hvx (`manual_is_multiple_of`); this branch writes it as
+`!p2_off.is_multiple_of(4096)`, the same test. The copy of the tree there has no `.git`, so `git
+init` and `git add -A` gave the tests that read the index what they need. Vale has no findings in
+its default scope and in this section.
 
 **Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The engines, the
 host controller, the agent and the guest files did not change. The explorer runs one more run,
