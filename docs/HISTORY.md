@@ -33654,9 +33654,209 @@ clock (`scheduled_for <= now()`). Both end when the clock catches up. Kills of t
 memory gate held runs back. The disk had 46 GB free at its lowest; the campaign deleted its own
 build trees.
 
+## Milestone 444 (tentative number): Gotify, Trilium, Navidrome and Grafana from their Compose files, power cuts that roll back acknowledged SQLite writes, and two dashboard saves from one version
+
+Status: done on 2026-12-17, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-n` (from `05aece7a`; no code of hydo changed). Three candidates, none posted; nothing
+recorded moved.
+
+Bug campaign N ran `hydo onboard --auto` on four famous apps that keep their data in SQLite or
+take concurrent writes. It then wrote an example for each by hand:
+`hydo/onboard/examples/gotify`, `trilium`, `navidrome` and `grafana`, each with RESULTS.md. Each
+`--auto` ran in a copy of the app's newest release tag. The candidates' facts are outside the
+repository, for the user's decision.
+
+**The projects' rules.** Before any work, the campaign read each project's contribution guide,
+issue forms, code of conduct and policy on AI-written text. Five projects were left out:
+
+- PocketBase: its `CONTRIBUTING.md` says that LLM contributions are not welcome.
+- Jellyfin: its LLM policy forbids LLM output in issues and comments.
+- Audiobookshelf: it does not accept issues that are fully AI-generated.
+- Kavita: its `AI_POLICY.md` forbids AI text in issue descriptions.
+- Homebox: its `CONTRIBUTING.md` asks for issue text in the reporter's own words.
+
+Mealie was left out because campaign M had onboarded it. Grafana's `AI_POLICY.md`, Navidrome's
+"AI Disclosure" and Trilium's "AI-assisted contributions" allow reviewed AI-assisted reports, and
+Gotify has no rule about it.
+
+**How far `--auto` got.** No app reached its exploration. Open item 243 lists each new gap with
+its evidence.
+
+| app | Compose file | where `--auto` stopped | time from the start |
+|---|---|---|---|
+| Gotify 3.2.0 | the documentation's (one service) | step 4: `hydo-drive` refused a plan line without a path | 1 min 15 s |
+| Trilium 0.108.1 | `docker-compose.yml` | step 4: the trial write of an OpenAPI route without its base path `/etapi` got `404` | 2 min 23 s |
+| Navidrome 0.65.0 | `contrib/docker-compose/docker-compose.yml` | step 4: the trial write of an OpenAPI route without its base path `/api/v1` got `404` | 2 min 29 s |
+| Grafana 13.4.0 | the documentation's "Use Docker volumes" | step 4: the plan's setup write got `401`, without the documented default password | 5 min 45 s |
+
+**The clients.** Each example has a client in Go with the standard library only, the workload
+commands, a messages check with `acked_outcome` and `effects: at-most-one`, a final check, and an
+`eventually_serves` check. Each client keeps its writes' outcomes in a journal on the data disk
+that it syncs before the history record. The runs without faults:
+
+- Gotify passed with 203 writes (`3013ea5faa58cef3`).
+- Trilium passed with 129 writes (`a9f09d5d7f126e64`).
+- Navidrome passed with 63 playlist writes, 21 adds, and 14 plays (`b1725a0a04b223ef`).
+- Grafana failed its counter check (`1c48daca25de46fe`, section "Grafana" below).
+
+**Trilium.** Trilium opens SQLite in WAL mode (`apps/server/src/sql_provider.ts:34-35`), and
+better-sqlite3 13.2.0 builds SQLite with `SQLITE_DEFAULT_WAL_SYNCHRONOUS=1`, so the database runs
+with `synchronous = NORMAL`. The blind exploration (20 seeds of the process strategy, 238 s)
+failed 4 of the 7 schedules with a power cut and nothing else:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | 3 of 88 judged writes lost: a new note, a content change, and a delete | `4b97f335248cf7ac` (twice) |
+| the same with `synchronous = FULL` in a mounted `main.mjs` | OK, 88 judged | `1a30068937cff9c9` (twice) |
+| `K=trilium@20+2` | OK, 118 judged | `6875634c99db6b71` |
+
+**Navidrome.** The default database path asks for `synchronous=normal`, which the driver
+`mattn/go-sqlite3` does not read; the driver itself runs `PRAGMA synchronous = NORMAL` on each
+connection (`sqlite3.go:1404`, `2068-2069`), and the path asks for WAL. The blind exploration
+(138 s) failed 5 of the 7 schedules with a power cut and nothing else:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | the play count 4 after 7 acknowledged plays, 12 of 14 adds, 4 of 45 playlist writes lost | `533fb58b2eb74b13` (twice) |
+| the same with `_synchronous=FULL` in the path, from a configuration file | OK, 45 judged | `6408b86899822ddc` (twice) |
+| `K=navidrome@20+2` | OK, 61 judged | `44dfc7480bb6994b` |
+
+`ND_DBPATH` does not change the path, because viper reads `ND_*` variables only for keys with a
+default; a first contrast with it ran the default path and lost plays (`8b04dfe3fce824d9`). Eight
+adds and plays at once every 100 ms lost nothing: 98 of 98 adds and 91 of 91 plays counted
+(`6b4df6e633d4e6fe`).
+
+**Grafana.** `postDashboard` checks the version that a save names (`pkg/api/dashboard.go:540`)
+and then updates without a resource version (`:484`, `:559`). Four commands at once read a shared
+dashboard, raise a counter in it, and save it with the version they read:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run` | two saves from version 21 both got `200`; the counter is 24 after 25 acknowledged saves | `1c48daca25de46fe` (twice) |
+| the same workload with one command at a time | OK, 13 of 13 | `9ea22444624b9635` (twice) |
+
+The blind exploration also met a known bug. After a backward clock step of more than a minute,
+the dashboards' API answers `500` ("token issued in the future"). It does so for about the
+length of the step, also after a restart (issue #121015). A step of 30 s passed, 90 s gave 3 errors, and
+600 s failed the 300 s deadline of `eventually_serves`. A blind exploration without the counter
+workload and without clock steps (20 seeds, 1722 s) passed, with 7 power cuts among its faults.
+
+**Gotify.** Nothing was found. The blind exploration (244 s) and a reactive grid of a power cut
+or a kill 0 to 120 ms after the twentieth acknowledged create (32 schedules, 423 s) passed. Gotify keeps
+SQLite in its rollback-journal mode and writes through one connection.
+
+**The regressions.** `hydo repro --regressions` replayed the saved schedules of Trilium,
+Navidrome and Grafana with the fingerprints of their tables, each as expected. Before the record's commit,
+`cargo test -p hydo-agents --test it` (16 tests) and the `every_example_reads` tests of
+`hydo-manifest` and `hydo-image` passed on the bare-metal machine.
+
+**What else.** Two exploration options need what these manifests lack: `--concurrency` needs a
+knob `Q`, and `--storage-faults` needs a service with `storage:`. A first blind exploration of
+Grafana was stopped after 7 seeds, because each backward clock step waited out the 300 s
+deadline. The exploration ran again without the clock faults and the counter workload.
+
 **Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
 no values.
 
+## Milestone 446 (tentative number): Wiki.js, FreshRSS and Nextcloud from the LinuxServer images, a page that a stop leaves unrendered, and an upload that a power cut empties
+
+Status: done on 2026-12-17, on the Mac engine (an M2 Pro), with `hydo`, `hydo-hvm` and
+`hydo-build` built from the branch `campaign-o` (from `m443-s6-ram` at `d378fda0`; no code of
+hydo changed). Two candidates, none posted; nothing recorded moved.
+
+Bug campaign O ran `hydo onboard --auto` on apps that ship images of the LinuxServer project,
+whose `/init` is s6-overlay's and must be process 1. Milestone 443 made such images runnable with
+`pid_namespace: true` and made `--auto` fit the Mac's guest RAM. The campaign then wrote an
+example for each app by hand: `hydo/onboard/examples/wikijs`, `freshrss` and `nextcloud`, each
+with a client in Go with the standard library only, RESULTS.md, a parallel-writes composition or
+a power-cut schedule, and regression schedules. The candidates' facts are outside the
+repository, for the user's decision.
+
+**The rules of each project.** Before any work, each project's contributing guide, issue forms,
+code of conduct and policy on AI tools were read:
+
+- BookStack, the first target, was skipped. Its community rules forbid AI tools for "idea
+  generation" and for "issue and PR form/description writing". Wiki.js, whose rules have no such
+  ban, took its place: a wiki with pages and revisions, and the LinuxServer image
+  `lscr.io/linuxserver/wikijs`.
+- FreshRSS allows AI tools (`AGENTS.md` is written for agents and people), and Nextcloud allows
+  them under its AI Contribution Policy: disclosure, a person who reviews and posts, and
+  security findings through HackerOne.
+- Firefly III's bug form has a required box "I'm a real person and wrote this bug without
+  assistance from AI". The campaign ran only the `--auto` check that the lead asked for, without
+  a bug hunt.
+
+**How far `--auto` got.** Open item 246 lists each new gap. The import wrote `pid_namespace:
+true` for every LinuxServer image and for Firefly III's, and `--auto` raised `guest.ram_mib` by
+itself each time. No app needed a hand edit for either.
+
+| app | Compose file | where `--auto` stopped | time |
+|---|---|---|---|
+| Wiki.js 2.5.317 | the LinuxServer README's, alone in a folder | step 1: no source to scan | 5 s |
+| Wiki.js 2.5.317 | the same, in a copy of the tag `v2.5.317` of Requarks/wiki-v2 | step 4: s6-overlay started Wiki.js (1,024 -> 2,048 MiB); the scan's route was the setup page `POST /finalize` | 2 min 24 s |
+| FreshRSS 1.31.0 | the LinuxServer README's, in a copy of the tag | step 1: no route of FreshRSS's own router or of its Google Reader API | 2 s |
+| Nextcloud 35.0.4 | the LinuxServer READMEs' Nextcloud and MariaDB with Redis | step 4: both s6-overlay images started (1,280 -> 4,352 MiB); the trial write sent plain HTTP to port 443 | 6 min 13 s |
+| Firefly III 6.7.21 | `docker-compose.yml` of firefly-iii/docker, with the guide's `.env` | step 4: past `can only run as pid 1`, where campaign L stopped (1,536 -> 3,072 MiB); then `ERROR boot: exit budget exhausted` while the app's readiness probe waited | 5 min 33 s |
+
+**Wiki.js.** The client sets up the wiki with `POST /finalize`, signs in through GraphQL, and
+creates, edits and deletes pages, its own and three shared ones. It reads each page three ways
+at the end: the source, the stored render, and the view that a guest gets. The run without
+faults passed (`f71a80cebf25c243`). The exploration ran 9 of the seeds 1 to 10 (seed 2 is below),
+and 3 failed, all of one cause: Wiki.js saves a page's source (`server/models/pages.js:426`, `:299` for a create) and
+then renders it in a child process (`:446`, `:333`), and neither a crash nor a graceful stop
+(`server/core/kernel.js:109`) waits for the render. Nothing renders the page again at the next
+start:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run K=wikijs@4+2 W=3e71cf9e,p2,q2,r1000` | the source is `v3`, the render and the view `v2` | `df561946fea0e0aa` (twice) |
+| the same without `K=` | OK | `a84bf75b2226cbcb` |
+| seed 6, `K=wikijs@27+2:term` 8 ms after a create | the page has no render, and every view answers `500` | `ce88200ccf9cb09e` (three times) |
+| seed 6 without `K=` | OK | `e85324127862e2c3` |
+| seed 10, `K=wikijs@21+9:term` 287 ms after an edit | the view shows the edit before | `5f5aca6c01a5e03d` (twice) |
+
+The discussions of Requarks/wiki hold the symptoms without a cause (#3883 and #7986). No
+acknowledged write was lost. The parallel-writes composition, 24 commands that edit the three
+shared pages three at once, held with and without a pause (`30bd33971ffbf6d6`,
+`9f9b6d0e9255e8d4`): every acknowledged edit stayed in its page or its history.
+
+**FreshRSS.** FreshRSS fetches three feeds of 20 articles from a fake feed server (`fakes:`), and
+`INTERNAL_HOST_ALLOWLIST` lets it fetch from an internal address. The client installs FreshRSS
+with its CLI through `hydo-oci`, as `docker exec` does, and marks articles read, unread, starred
+and unstarred through the Google Reader API, one id at a time and 6 to 9 at once. The run without
+faults passed (`b3585aa7551b86bf`, 146 marks), and so did 16 schedules of the process strategy in
+71 s, the parallel-writes composition (`0e1e423b9584961f`) and the same with a power cut
+(`6c9adbedff6e5b88`). The answer of `edit-tag` is `OK` whatever the database's update returned
+(`p/api/greader.php:916-996`), but under `disk=ioerr` FreshRSS answered `500` to the marks that
+the errors reached.
+
+**Nextcloud.** The image's first start copies Nextcloud, about 700 MiB, into `/app/www/public`.
+On the Mac the root lives in RAM, and the copy stopped with `No space left on device`, also in
+`--auto`'s run. The example gives the service `writable: overlay` and a data disk of 3,072 MiB.
+The client installs Nextcloud with `occ maintenance:install` through `hydo-oci`, sets Redis for
+the file locks, and uploads, overwrites and deletes files of its own and three shared ones over
+WebDAV, each with a first line that names the upload. The run without faults passed
+(`84ecc1d433a6144c`, 60 writes). A power cut aimed at the first acknowledged upload found
+finding 1: Nextcloud answers `201` before the file's bytes are on the disk. It writes the part
+file with `file_put_contents` and renames it (`apps/dav/lib/Connector/Sabre/File.php:232` and
+`:328`; `lib/private/Files/Storage/Local.php:331`), and nothing calls `fsync`:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=cut \| run A=nc.upload_acked+200:cut` | the file holds 0 bytes, and Nextcloud lists it with 0 bytes | `7ba79fc4c0376a63` (twice), `43f7d5725d2bc36e` (twice, with the final client) |
+| `disk=none \| run A=nc.upload_acked+200:cut` | the same: the bytes were still in the guest's page cache | `0d183d3c8cfac747` |
+| cuts 3 s and 40 s after the `201` | OK | `7f917e17789f4c67`, `0bd6ec5ea12524b1` |
+
+Issue #63071 has a related case, a chunked upload's `MOVE` that is interrupted. The exploration of 10 schedules of the process strategy passed, and so did the
+parallel-writes composition, 18 commands that upload three shared files three at once, with and
+without a power cut (`ef1f38d462d345f2`, `64ace36ad49d2e8c`). Those uploads replace existing
+files, which ext4 writes back before the rename.
+
+**The Mac engine.** Seed 2 of Wiki.js's first exploration printed `hvm: SPIN: no VM exit and no
+provable loop for 10 s` and then ran on at 100% of a CPU for 11 minutes. Killing the engine
+ended the whole exploration, so seeds 3 to 10 ran again in a second exploration (open item 246).
+
+**What stays open** is in open item 246.
 ## Milestone 447 (tentative number): the fingerprint epoch 8
 
 Status: done on 2026-12-17, on hvx, with the programs built from the branch `m447-epoch8` (from

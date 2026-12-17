@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=400
+# the installation (FreshRSS's CLI in its image, as docker exec runs it), the API sign-in, and the three feeds
+exec /bin/frc init

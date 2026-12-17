@@ -1,0 +1,100 @@
+# Navidrome 0.65.0 (the newest release, 2026-11), the music server for Subsonic clients, as its
+# repository's contrib/docker-compose/docker-compose.yml deploys it: one container with SQLite in
+# /data, and the music folder that the file's comment names. RESULTS.md has the promises under
+# test and what was found.
+#
+#   sh ../build.sh            # bin/ndc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 444, tentative number), with
+# these changes by hand:
+# - The plan of hydo-drive is replaced by the client ndc: Navidrome needs a first administrator,
+#   songs in its music folder and a scan, and its playlists and plays are Subsonic API calls.
+# - The music folder: the Compose file's commented line `/mnt/music:/music:ro`, here a folder of
+#   the data disk that ndc fills with eight short WAV files.
+# - The readiness probe is ndc's GET /ping.
+format: 1
+name: navidrome
+description: "Navidrome 0.65.0 with SQLite: every playlist that the Subsonic API acknowledged stays with the songs that acknowledged adds put there, an acknowledged delete stays, and acknowledged plays are counted, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the image's (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 1024
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: Navidrome's /data (SQLite), the music folder and the client's files
+  dirs: [vol/navidrome_data, vol/music, ndc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/ndc-{{arch}}", dst: /bin/ndc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 navidrome
+
+services:
+  # image deluan/navidrome:latest = docker.io/deluan/navidrome@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
+  #   linux/amd64: sha256:318fc74c90d9483804c937c1e7c3481430f5e55f737026677413dc2f9183c975 (0.65.0)
+  - name: navidrome
+    image: {x86_64: images/deluan-navidrome-latest-amd64.docker.tar}
+    image_ref: "deluan/navidrome:latest"
+    port: 4533
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/ndc ready"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/navidrome_data, dst: /data}   # the Compose file's volume navidrome_data
+      - {src: /data/vol/music, dst: /music}           # the commented /mnt/music:/music:ro
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every playlist
+  # write that Navidrome acknowledged is there at the end as acknowledged (its number of songs),
+  # unless a later write of the same playlist replaced it; no write that Navidrome refused took
+  # effect; and no create left more than one playlist. `ndc readback` reads every playlist.
+  - id: writes
+    type: messages
+    history: w
+    msg: every playlist write that Navidrome acknowledged ends as Navidrome acknowledged it
+    final: /bin/ndc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a Subsonic error other than code 0: Navidrome refused the request
+        effect: recorded
+      effects: at-most-one

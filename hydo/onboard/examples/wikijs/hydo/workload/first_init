@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=400
+# the setup (the administrator), the sign-in, and the shared pages hydo/s1 to hydo/s3
+exec /bin/wjc init

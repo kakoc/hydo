@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=300 after=heal poll=10
+# hydo-msg: within 300 s of the heal Nextcloud takes a new file and gives it back
+exec /bin/ncc check serves

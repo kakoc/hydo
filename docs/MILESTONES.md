@@ -1743,6 +1743,18 @@ build machine, before 2026-10-13.
   legs. No write there runs in a database transaction, and the API shows the transfer deleted.
   ntfy's streams and cache held under 220 schedules. One candidate, not posted; nothing
   recorded moved
+- M444 (tentative number): four examples of bug campaign N, the apps Gotify, Trilium, Navidrome
+  and Grafana. `hydo onboard --auto` on each release's own Compose file stopped at step 4 (open
+  item 243). A power cut rolls back acknowledged notes in Trilium 0.108.1, and acknowledged
+  playlists, adds, and plays in Navidrome 0.65.0. Both run SQLite in WAL mode with `synchronous =
+  NORMAL`, and `FULL` passes the same schedule. Grafana 13.4.0 accepts two saves of a dashboard
+  from the same version, without any fault, and one acknowledged change is lost. Gotify 3.2.0
+  held. Three candidates, none posted; nothing recorded moved
+- M446 (tentative number): three apps from the LinuxServer images on the Mac engine, namely
+  Wiki.js, FreshRSS, and Nextcloud. `--auto` started s6-overlay and fit the guest RAM without a
+  hand edit, also for Firefly III's image. A stop of Wiki.js during a save leaves the page
+  unrendered for good. Nextcloud answers `201` before an upload's bytes are on the disk, so a
+  power cut empties the file. FreshRSS held. Two candidates, none posted; nothing recorded moved
 - M447 (tentative number): the fingerprint epoch 8. It turns on the defaults that M424 to M443
   kept waiting for it. These are an image service's own `/dev/shm` and parent process, the
   guest's `/etc/resolv.conf`, the checks as the service's user, and the logs of a failed run. It

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# the application hydo, whose token sends the workload's messages
+exec /bin/gtc init

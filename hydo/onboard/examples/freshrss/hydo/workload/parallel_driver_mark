@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# two articles of its own: two to four read, unread, star or unstar marks each, one id at a time
+exec /bin/frc op mark

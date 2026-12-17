@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# eight short songs in the music folder, the first administrator, a scan, and the shared playlist
+exec /bin/ndc init

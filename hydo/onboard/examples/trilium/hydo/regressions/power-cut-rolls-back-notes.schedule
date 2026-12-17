@@ -1,0 +1,8 @@
+# A candidate in Trilium 0.108.1 (RESULTS.md, finding 1). A power cut before round 20 rolls back
+# notes, content changes and deletes that ETAPI had answered 201 or 204: SQLite runs in WAL mode
+# (apps/server/src/sql_provider.ts:34-35 at the tag) with better-sqlite3's build default
+# synchronous = NORMAL, so the commits are not on the disk when the answer goes out.
+# writes.acked-outcome: "3 of 88 judged operations did not end as the system answered them"
+# (fp=4b97f335248cf7ac on hvx).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run C=20
