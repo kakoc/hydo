@@ -34717,8 +34717,10 @@ passed:
   `--test fake_engine` 41 scenarios), `hydo` (`--test it` 83), hydo-agents (`--test it` 16),
   hydo-control (138 and 55), and hydo-hvx (22 and 6).
 
-The copy of the tree there has no `.git`, so `git init` and `git add -A` gave the tests that read
-the index what they need. Vale has no findings in its default scope and in this section.
+After the merge of `main`'s merge of Milestone 450 (`fa9a66fc`), the tests of hydo-config,
+hydo-build, `hydo` (`--test it`) and hydo-agents (`--test it`) passed again. The copy of the tree
+there has no `.git`, so `git init` and `git add -A` gave the tests that read the index what they
+need. Vale has no findings in its default scope and in this section.
 
 **Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The engines, the
 host controller, the agent and the guest files did not change. The explorer runs one more run,
