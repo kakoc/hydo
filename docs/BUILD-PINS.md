@@ -405,6 +405,42 @@ the `hydo` command of both releases. The pins:
 The SDK crates (`sdk/rust`, `sdk/rust-test`) and the Rust examples are not workspace members:
 they keep their own workspaces and lock files, because their bytes are inside recorded images.
 
+## The C compiler of the Linux release's programs (Milestone 439, tentative number)
+
+`bin/hydo` and `bin/hydo-fetch-image` of the Linux release contain TLS code from the crate ring
+0.17.14. Its build script compiles C files and assembly files with the cc crate. Until Milestone
+439, `hydo/dist/linux/build-release.sh` gave the cc crate the host's `cc`, so these two programs
+changed with the host's gcc and binutils (open item 237). The pins:
+
+- **Compiler:** the pinned nixpkgs's (`89c49874fb15`) `pkgsStatic.stdenv.cc`,
+  `/nix/store/w6aac5il2yinx893h5fglj3sish8g2i9-x86_64-unknown-linux-musl-gcc-wrapper-13.2.0`.
+  It is the Nix wrapper around GCC 13.2.0 for `x86_64-unknown-linux-musl`, with its own binutils
+  2.41 (`j3wxnw44…-x86_64-unknown-linux-musl-binutils-wrapper-2.41`) and musl headers. Its
+  closure is 29 store paths of 319 MB, all in cache.nixos.org, so `nix-store -r` of the path
+  fetches it on any x86_64 Linux machine with Nix. The closure has neither `iproute2-6.8.0` nor
+  `iptables-1.8.10`.
+- **How the script uses it:** on Linux it sets `CC_x86_64_unknown_linux_musl` and
+  `AR_x86_64_unknown_linux_musl` to the wrapper's `x86_64-unknown-linux-musl-gcc` and
+  `x86_64-unknown-linux-musl-ar`. For the Cargo build it drops the environment's C flags and
+  include paths, the cc crate's variable names with dashes, and the wrapper's `NIX_` variables.
+  When the path is missing, the script runs `nix-store -r` if Nix is on `PATH`. Otherwise it stops
+  and prints that command. A caller's own `CC_x86_64_unknown_linux_musl` still wins. The script
+  then says that the TLS code is not the release's.
+- **Why not the static GCC of the image builds:** `aa1jsl19…-gcc-static-x86_64-unknown-linux-musl-13.2.0`
+  is not in cache.nixos.org, so a GitHub runner would have to build it. The bare-metal machine
+  took about half an hour on its 8 threads to build it. It also runs the `as` of `PATH`, so the host's
+  binutils would still assemble the code.
+- **The host's `cc` still links** the build scripts and procedural macros of the build, which run
+  on the building machine and are not in the release.
+
+**Proof** (Milestone 439, on the commit `eb8cdf28`). The bare-metal machine built the Linux
+release twice. The host's `cc` was Ubuntu's gcc 13.3.0 with binutils 2.42 in the first build. It
+was the pinned nixpkgs's glibc gcc 13.2.0 with binutils 2.41 in the second. A GitHub runner with Ubuntu's older
+gcc package built it a third time (run 49988608120). All three gave
+`hydo-linux-0.12.0.tar.gz` `f35c9c2c5c20f8aa4f46af0d9819b9bf97d3cfd38b2114878f8eafbb57e6f475`.
+With the host's `cc` as before, `bin/hydo` is `3ce498e9…` instead of `d8ddb9f4…`, and
+`bin/hydo-fetch-image` is `a02ae7fc…` instead of `30186ce9…`.
+
 ## The gRPC client and generator (Milestone 113)
 
 `hydo-grpc`, the static client that generated gRPC drivers put in a guest image, and the

@@ -168,6 +168,15 @@ one-off branch, now deleted, because the build machine cannot be reached. It pas
 AMD EPYC models and on Intel Xeon 6975P-C hosts. On Intel a KVM fingerprint holds for one CPU
 model only (open item 102).
 
+**The Linux release's C compiler (M439, tentative number).** `hydo/dist/linux/build-release.sh`
+compiles the C and assembly of the TLS code in `bin/hydo` and `bin/hydo-fetch-image` with the
+pinned nixpkgs's `pkgsStatic.stdenv.cc` (`w6aac5il…`, GCC 13.2.0 with binutils 2.41), never with
+the host's `cc`. The store path is in cache.nixos.org, and the script fetches it with
+`nix-store -r` when it is missing. Two host compilers on the bare-metal machine and a GitHub
+runner built the same tarball. A release's KVM check on GitHub's runners starts from the model
+`hydo/dist/linux/kvm-release-check.yml` (docs/RELEASING.md step 4). The details are in
+the section "The C compiler of the Linux release's programs" of docs/BUILD-PINS.md.
+
 **Registry publishing from GitHub Actions.** A tag `v<major>.<minor>.<patch>` starts
 `.github/workflows/release.yml`. It publishes the crates, the PyPI and npm packages, and the Go tag
 with each registry's trusted publishing, so no token is stored. 0.3.0 and 0.3.1 were published

@@ -1686,3 +1686,8 @@ build machine, before 2026-10-13.
   In Chatwoot 4.20.3 a kill between a customer's message and the reopen after its commit leaves
   the conversation resolved. Twenty 2.72.0 answers 400 to writes whose database answer timed
   out, and the writes took effect. Four candidates, none posted; nothing recorded moved
+- Milestone 439 (tentative number): the pinned C compiler of the Linux release. The pinned
+  nixpkgs's `pkgsStatic.stdenv.cc` from cache.nixos.org compiles ring's C and assembly in
+  `bin/hydo` and `bin/hydo-fetch-image`, not the host's `cc` (open item 237). Builds with
+  two host compilers and on a GitHub runner gave the same tarball. The model of a release's KVM
+  workflow, `hydo/dist/linux/kvm-release-check.yml`, fetches the compiler. Nothing recorded moved
