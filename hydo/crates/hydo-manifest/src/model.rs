@@ -1141,6 +1141,15 @@ pub struct Service {
     /// fingerprint epoch 8 and later (MANIFEST.md "The parent of an image service's program").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_parent: Option<bool>,
+    /// true: the image service's program is process 1 of a PID namespace of its own, with its
+    /// own `/proc`, as Docker starts a container (Milestone 443, tentative number). s6-overlay's
+    /// `/init` (Karakeep's image and the images of linuxserver.io) stops unless it is process 1.
+    /// The program's parent stays in the guest's PID namespace, so every fault reaches the
+    /// service as before, and the end of the program ends every process of the namespace, as
+    /// the end of a container does. The image then boots the Mac and KVM kernels for containers
+    /// (MANIFEST.md "Process 1 of its own PID namespace").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid_namespace: Option<bool>,
     /// The resource limits the service's process starts with, as Compose's `ulimits:` (Milestone
     /// 428): each limit (`nofile`, `nproc`, `memlock`, `stack`, `core`, ...) one number for the
     /// soft and the hard limit, or `soft:` and `hard:`; -1 is no limit. Sizes are in bytes, as

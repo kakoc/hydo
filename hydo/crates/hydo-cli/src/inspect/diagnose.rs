@@ -1373,6 +1373,12 @@ const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
          give the image service `own_parent: true` (MANIFEST.md, \"The parent of an image \
          service's program\"), the default for images built at the fingerprint epoch 8",
     ),
+    (
+        &["can only run as pid 1"],
+        "the image starts s6-overlay's /init, which stops unless it is process 1, as a \
+         container's program is; give the image service `pid_namespace: true` (MANIFEST.md, \
+         \"Process 1 of its own PID namespace\"), which `hydo compose` sets for such an image",
+    ),
 ];
 
 /// What [`KNOWN_HAZARDS`] says about a log's text, the first entry whose words are all in it.
@@ -2290,6 +2296,10 @@ mod tests {
                 .contains("GODEBUG")
         );
         assert!(known_hazard(parent).unwrap().contains("own_parent: true"));
+        // Milestone 443 (tentative number): s6-overlay's /init outside a PID namespace
+        assert!(known_hazard("s6-overlay-suexec: fatal: can only run as pid 1")
+            .unwrap()
+            .contains("pid_namespace: true"));
         assert_eq!(known_hazard("Operation not permitted"), None);
         // Milestone 434: Rocket.Chat's air-gapped restriction, in hydo-drive's trial write
         let rc = "hydo-drive: r0: write POST /api/v1/chat.sendMessage answered 400: {\"success\":false,\"error\":\"restricted-workspace\"}";
