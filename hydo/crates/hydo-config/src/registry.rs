@@ -124,7 +124,7 @@ variables! {
     /// release's `libexec/hvx-run` reads it too; `hydo doctor` reports it).
     HYDO_SUDO: Engine, User, "flag: exactly `1`", "", "hydo-engine, hydo-cli, libexec/hvx-run";
     /// The hvx device (another name: a side module). An empty value means the default.
-    HVX_DEV: Engine, User, "path", "/dev/hvx", "hydo-engine, hydo-hvx, hydo-cli, libexec/hvx-run";
+    HVX_DEV: Engine, User, "path", "/dev/hvx", "hydo-engine, hydo-hvx, hydo-cli, hydo-build, libexec/hvx-run";
     /// The module lock file every run holds shared (a reload holds it exclusively). An empty
     /// value means the default (in `$SUDO_USER`'s home under sudo).
     HYDO_LOCK: Engine, User, "path", "~/.hvx-module.lock", "hydo-engine, hydo-cli, libexec/hvx-run";
@@ -158,6 +158,9 @@ variables! {
     HYDO_HVX_HOSTCALL: HvxEngine, User, "flag: not `0`", "on", "hydo-hvx";
     /// `1` (not `0`): keep a used VM and reset it in place for the next run (M138).
     HYDO_HVX_REUSE: HvxEngine, User, "flag: set and not `0`", "off", "hydo-hvx";
+    /// Set and not `0`: give every VM a sparse disk, whose pages take memory when they are
+    /// first written (`HVX_DISK_SPARSE`, Milestone 451). A disk above 4 GiB is sparse anyway.
+    HYDO_HVX_SPARSE: HvxEngine, Developer, "flag: set and not `0`", "off", "hydo-hvx";
     /// Set and not `0`: write `<tag>.work.jsonl` into the run's directory, one record per stop
     /// with the guest's retired conditional branches (the PMU counter), its virtual TSC and the
     /// instruction clock there; `hydo run` sets it for an image with `perf:` (Milestone 237).

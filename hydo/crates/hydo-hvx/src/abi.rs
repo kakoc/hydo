@@ -69,6 +69,13 @@ pub const HVX_CONSOLE_SZ: usize = 65536;
 pub const HVX_INPUT_MAX: usize = 256;
 pub const HVX_DISK_MMAP_PGOFF: u64 = 1 << 32;
 pub const HVX_DISK_NO_IDMAP: u64 = 1 << 0;
+/// M451: a sparse disk image (pages take memory when first written), up to
+/// [`HVX_DISK_MAX_SPARSE`].
+pub const HVX_DISK_SPARSE: u64 = 1 << 1;
+/// The largest disk image without [`HVX_DISK_SPARSE`] (M28).
+pub const HVX_DISK_MAX: u64 = 4 << 30;
+/// The largest disk image with [`HVX_DISK_SPARSE`] (M451).
+pub const HVX_DISK_MAX_SPARSE: u64 = 32 << 30;
 pub const HVX_FAULT_ERROR: u32 = 1 << 1;
 pub const HVX_FAULT_DROP: u32 = 1 << 2;
 pub const HVX_FAULT_DROP_UNFLUSHED: u32 = 1 << 5;
@@ -595,7 +602,22 @@ pub const HVX_GET_CAPS: u64 = ior::<hvx_caps>(70);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct hvx_caps {
     pub vm_flags: u32,
-    pub reserved: [u32; 7],
+    /// M451: the `HVX_DISK_*` flags HVX_SET_DISK acts on (0 before).
+    pub disk_flags: u32,
+    /// M451: the largest disk image in MiB (0 before: [`HVX_DISK_MAX`]).
+    pub disk_max_mib: u32,
+    pub reserved: [u32; 5],
+}
+
+pub const HVX_GET_DISK_MAP: u64 = iowr::<hvx_disk_map>(71);
+
+/// `struct hvx_disk_map` (M451).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct hvx_disk_map {
+    pub bitmap: u64,
+    pub n_pages: u64,
+    pub present: u64,
 }
 
 /// `struct hvx_hc_io` (M138).
@@ -702,7 +724,8 @@ pod!(
     hvx_hc_io,
     hvx_hc_state,
     hvx_dirty,
-    hvx_caps
+    hvx_caps,
+    hvx_disk_map
 );
 
 /// The bytes of a field of a Pod struct (for the fingerprint's field-by-field hashing).

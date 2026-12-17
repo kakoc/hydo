@@ -825,8 +825,47 @@ pub fn assemble_disk(
     Ok(())
 }
 
-/// The largest disk an engine maps (hvx's page-array disk; the other engines follow it).
+/// The largest disk an engine maps without hvx's sparse disks (hvx's page-array disk,
+/// `HVX_DISK_MAX`; the other engines follow it): 4 GiB.
 pub const DISK_MAX_BYTES: u64 = 4 << 30;
+
+/// Milestone 451: the largest disk the build makes. A module with the sparse disks of Milestone
+/// 451 says what it maps in `/sys/module/<module>/parameters/disk_max_mib` (32768 MiB), which any
+/// user can read; the module is the one of `HVX_DEV` (`/dev/hvx`: `hvx`). Without such a module
+/// (an older one, none, the Mac) the limit stays [`DISK_MAX_BYTES`].
+pub fn disk_max_bytes() -> u64 {
+    static MAX: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MAX.get_or_init(|| {
+        let dev = HVX_DEV
+            .get()
+            .map_or(hydo_config::engine::DEFAULT_DEV, String::as_str);
+        let name = Path::new(dev)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "hvx".into());
+        let param = fs::read_to_string(format!("/sys/module/{name}/parameters/disk_max_mib")).ok();
+        disk_max_of(param.as_deref())
+    })
+}
+
+/// The hvx device whose module [`disk_max_bytes`] asks (`HVX_DEV`, set by the program's main
+/// from its configuration; unset: `/dev/hvx`).
+static HVX_DEV: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Name the hvx device (the configuration's `HVX_DEV`) before the first build.
+pub fn set_hvx_dev(dev: &str) {
+    let _ = HVX_DEV.set(dev.to_string());
+}
+
+/// [`disk_max_bytes`] from the parameter's text: its MiB when it says more than
+/// [`DISK_MAX_BYTES`], else [`DISK_MAX_BYTES`].
+pub fn disk_max_of(param: Option<&str>) -> u64 {
+    param
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|mib| mib << 20)
+        .filter(|&b| b > DISK_MAX_BYTES)
+        .unwrap_or(DISK_MAX_BYTES)
+}
 
 /// The services' own file systems (`services[].storage.size_mib`) on the disk, in MiB, as
 /// [`assemble_disk_volumes`] lays them out: each one and the 1 MiB before it. 0 without any.
@@ -840,7 +879,7 @@ pub fn volumes_mib(m: &serde_json::Value) -> u64 {
 /// Milestone 367: the disk that [`assemble_disk_volumes`] refuses, known from the manifest
 /// alone. Its smallest size is the 1 MiB before the root partition, a root of at least 1 MiB,
 /// `data.size_mib`, and the services' own file systems ([`volumes_mib`]). When that already
-/// passes [`DISK_MAX_BYTES`], `--check` and the build stop before any image is unpacked, with
+/// passes [`disk_max_bytes`], `--check` and the build stop before any image is unpacked, with
 /// the words the disk's assembly would use. The SeaweedFS onboarding's manifest gave the data
 /// disk 1,792 MiB beside eight file systems: `--check` printed `OK`, and the build stopped only
 /// after it had unpacked the images.
@@ -855,7 +894,7 @@ pub fn disk_refusal(m: &serde_json::Value) -> Option<String> {
         .and_then(serde_json::Value::as_u64)
         .unwrap_or(512);
     let least = 2 + data + vols;
-    let max = DISK_MAX_BYTES >> 20;
+    let max = disk_max_bytes() >> 20;
     (least > max).then(|| {
         format!(
             "hydo-build: the disk with the services' own file systems is at least {least} MiB \
@@ -893,11 +932,11 @@ pub fn assemble_disk_volumes(
         at += 2048 + n;
     }
     let total = at;
-    if total * 512 > DISK_MAX_BYTES {
+    if total * 512 > disk_max_bytes() {
         return Err(Fail::Exit(format!(
             "hydo-build: the disk with the services' own file systems is {} MiB, more than the {} MiB an engine maps; make data.size_mib or the storage size_mib values smaller",
             total / 2048,
-            DISK_MAX_BYTES >> 20
+            disk_max_bytes() >> 20
         )));
     }
     let u32_of = |v: u64| -> Result<u32, Fail> {
@@ -992,6 +1031,15 @@ pub fn print_shas(io: &mut Io, paths: &[&Path]) -> Result<Vec<(String, String)>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_disk_limit_follows_the_module() {
+        // Milestone 451: a module with sparse disks says 32768; anything else keeps 4 GiB
+        assert_eq!(disk_max_of(Some("32768\n")), 32 << 30);
+        assert_eq!(disk_max_of(None), DISK_MAX_BYTES);
+        assert_eq!(disk_max_of(Some("1024")), DISK_MAX_BYTES);
+        assert_eq!(disk_max_of(Some("x")), DISK_MAX_BYTES);
+    }
 
     /// A host tool from PATH or the usual sbin directories.
     fn tool(n: &str) -> Option<String> {

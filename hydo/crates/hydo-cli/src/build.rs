@@ -136,6 +136,8 @@ pub fn cmd_build(ctx: &Ctx, argv: &[String]) -> i32 {
         release,
         inputs,
     };
+    // Milestone 451: the disk limit follows the hvx module of HVX_DEV
+    hydo_build::image::set_hvx_dev(ctx.config.engine.dev());
     let rc = hydo_build::main(&bctx, &hb_argv);
     // every image is an agent image (M136): hydo run, repro and explore drive it through the host
     // controller (the image's /etc/hydo/control decides; older shell images still run)

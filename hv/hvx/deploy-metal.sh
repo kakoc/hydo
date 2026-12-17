@@ -43,7 +43,7 @@ TESTS="hvx_test hvx_rdtsc_test hvx_step_test hvx_tscclock_test hvx_snapshot_test
 hvx_verify hvx_console_test hvx_bigmem_test hvx_scale_test hvx_cpuid_test hvx_sregs_test
 hvx_input_test hvx_smp_test hvx_virtio_iso_test hvx_virtio_pci_test hvx_fault_test hvx_net_test
 hvx_net_fault_test hvx_bug_f0_test hvx_fuzzresume_test hvx_pmu_test hvx_bigram_test hvx_avx_test
-hvx_cpucache_test"
+hvx_cpucache_test hvx_sparse_test"
 # several vCPUs (CLAUDE.md M66/M69): hand-written tests, run with a longer timeout below
 SMPTESTS="hvx_sched_pmu_test hvx_sched_race_test hvx_sipi_test hvx_sched_sweep_test"
 # guest RAM above 4 GiB (M179; in the main module since 2026-11-08): an 8 GiB guest, three rounds
@@ -64,7 +64,7 @@ on_bare_metal "mkdir -p $TREE/hv/hvx"
 # M170; every crate's LICENSE; hydo-cli/pins: the four pin files since M154; hydo-image/pins: the
 # release index since M162)
 (cd "$HERE/../.." && rsync -azR --exclude target Cargo.toml Cargo.lock rust-toolchain.toml .cargo hydo/crates \
-    LICENSE hydo/guide hydo/onboard/MANIFEST.md plugin hydo/dist/releases.txt \
+    LICENSE hydo/guide hydo/onboard/MANIFEST.md hydo/stack/hydoassert/hydo_assert.sh plugin hydo/dist/releases.txt \
     hydo/dist/linux/assets.sha256 hydo/dist/linux/guest-programs.sha256 \
     hydo/dist/mac/assets.sha256 hydo/dist/mac/guest-programs.sha256 "$BOX:$TREE/")
 

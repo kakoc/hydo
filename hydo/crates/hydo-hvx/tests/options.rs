@@ -21,3 +21,11 @@ fn reuse_stays_opt_in() {
     assert!(opts(&[("HYDO_HVX_REUSE", "1")]).reuse);
     assert!(!opts(&[]).check_reset);
 }
+
+#[test]
+fn sparse_disks_stay_opt_in() {
+    // Milestone 451: HYDO_HVX_SPARSE asks for a sparse disk at any size
+    assert!(!opts(&[]).sparse);
+    assert!(!opts(&[("HYDO_HVX_SPARSE", "0")]).sparse);
+    assert!(opts(&[("HYDO_HVX_SPARSE", "1")]).sparse);
+}

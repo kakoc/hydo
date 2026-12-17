@@ -699,12 +699,12 @@ pub fn append_x86(disk: &Path, client: &Path, mib: u64) -> Result<Last, Fail> {
 }
 
 fn check_size(total: u64) -> Result<(), Fail> {
-    if total > image::DISK_MAX_BYTES {
+    if total > image::disk_max_bytes() {
         return Err(Fail::Exit(format!(
             "hydo-build: the disk with the client partition is {} MiB, more than the {} MiB an \
              engine maps; make data.size_mib or the services' images smaller",
             total >> 20,
-            image::DISK_MAX_BYTES >> 20
+            image::disk_max_bytes() >> 20
         )));
     }
     Ok(())

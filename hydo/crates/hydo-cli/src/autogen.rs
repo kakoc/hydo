@@ -2411,9 +2411,10 @@ pub fn fit_disk(text: &str, refusal: &str) -> Option<(String, String)> {
 /// becomes the larger of what the root needs to unpack at boot
 /// ([`hydo_build::oci::ram_for_initramfs`], without the sharing of `root.share_images` that the
 /// check may propose) and the import's value with the unpacked root on top, rounded up to 256 MiB
-/// and at most `hydo_manifest::RAM_MIB_MAX`. Some((the new hydo.yaml, what changed)), or None when
-/// the check says nothing of it, the root does not fit even at the most RAM, or hydo.yaml has no
-/// `ram_mib:` line under `guest:`.
+/// and at most `hydo_manifest::RAM_MIB_MAX`. Milestone 451 (tentative number): a root that does
+/// not fit even at the most RAM goes on the image's disk (`guest.root: disk`, Milestone 284) and
+/// `guest.ram_mib` stays. Some((the new hydo.yaml, what changed)), or None when the check says
+/// nothing of it, `guest.root` is set already, or hydo.yaml has no `ram_mib:` line under `guest:`.
 pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
     let line = check
         .lines()
@@ -2425,7 +2426,10 @@ pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
     let gi = text.find("\nguest:\n")? + "\nguest:".len();
     let rel = text[gi..].find("\n  ram_mib: ")?;
     // the line must still be inside the guest: block (indented)
-    if text[gi..gi + rel].lines().any(|l| !l.starts_with(' ') && !l.is_empty()) {
+    if text[gi..gi + rel]
+        .lines()
+        .any(|l| !l.starts_with(' ') && !l.is_empty())
+    {
         return None;
     }
     let li = gi + rel + 1;
@@ -2434,7 +2438,18 @@ pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
     let max = hydo_manifest::RAM_MIB_MAX as u64;
     let boot = hydo_build::oci::ram_for_initramfs(unpacked, zipped);
     if boot > max {
-        return None;
+        // Milestone 451 (tentative number): the root does not fit even at the most RAM; the
+        // Mac engine then keeps it on the image's disk, as the x86_64 engines always do
+        let out = with_root_disk(
+            text,
+            &format!("about {unpacked} MiB unpacked, more than guest RAM holds even at {max} MiB (hydo build --check)"),
+        )?;
+        return Some((
+            out,
+            format!(
+                "the root takes about {unpacked} MiB, more than the Mac engine's guest RAM holds even at {max} MiB: guest.root: disk in hydo/hydo.yaml"
+            ),
+        ));
     }
     let total = (old + unpacked).div_ceil(256) * 256;
     let ram = boot.max(total.min(max));
@@ -2451,6 +2466,25 @@ pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
         format!(
             "the root takes about {unpacked} MiB of the guest's RAM on the Mac engine: guest.ram_mib {old} -> {ram} in hydo/hydo.yaml"
         ),
+    ))
+}
+
+/// Milestone 451 (tentative number): `guest.root: disk` (the root on the image's disk, Milestone
+/// 284) under `guest:` of a manifest's text, with `why` in its comment. None without a `guest:`
+/// block or with `guest.root` set already.
+pub fn with_root_disk(text: &str, why: &str) -> Option<String> {
+    let gi = text.find("\nguest:\n")? + "\nguest:".len();
+    if text[gi + 1..]
+        .lines()
+        .take_while(|l| l.starts_with(' ') || l.is_empty())
+        .any(|l| l.trim_start().starts_with("root:"))
+    {
+        return None;
+    }
+    Some(format!(
+        "{}  root: disk   # the root on the image's disk: {why}\n{}",
+        &text[..gi + 1],
+        &text[gi + 1..]
     ))
 }
 
@@ -2537,6 +2571,82 @@ pub fn add_tmpfs(text: &str, svc: &str, paths: &[&str], why: &str) -> Option<Str
         }
     }
     Some(out)
+}
+
+/// Milestone 451 (tentative number): the logs say that a program found no room
+/// (`No space left on device`, ENOSPC).
+pub fn no_space(logs: &str) -> bool {
+    logs.lines()
+        .any(|l| l.to_ascii_lowercase().contains("no space left on device"))
+}
+
+/// The services of `names` whose log in the run directory `out` (`logs/<service>.log`) says that
+/// a program found no room ([`no_space`]).
+fn no_space_services(out: &Path, names: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .filter(|n| {
+            std::fs::read(out.join("logs").join(format!("{n}.log")))
+                .is_ok_and(|b| no_space(&String::from_utf8_lossy(&b)))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The data disk that [`add_overlay`] adds to an image service's writes: 2,048 MiB more (the
+/// first start of Nextcloud's LinuxServer image copies about 700 MiB into its root).
+pub const OVERLAY_DATA_MIB: u64 = 2048;
+
+/// Milestone 451 (tentative number): on the Mac engine an image service's root lives in the
+/// guest's RAM, and a first start that copies much into the image's own folders fills it (`No
+/// space left on device`: Nextcloud's copy of about 700 MiB into `/app/www/public` in campaign
+/// O). The service `svc` gets `writable: overlay` (its writes go to an overlay on the data disk,
+/// as Docker's container layer, Milestone 434), and `data.size_mib` grows by
+/// [`OVERLAY_DATA_MIB`]. Some((the new hydo.yaml, what changed)); None when the service is not
+/// there, is not an image service, or has `writable:` already.
+pub fn add_overlay(text: &str, svc: &str) -> Option<(String, String)> {
+    let head = format!("\n  - name: {svc}\n");
+    let start = text.find(&head)?;
+    let body = start + head.len();
+    let end = text[body..]
+        .find("\n  - ")
+        .map(|i| body + i)
+        .unwrap_or(text.len());
+    let keys: Vec<&str> = text[body..end]
+        .lines()
+        .take_while(|l| l.starts_with("    ") || l.is_empty())
+        .filter(|l| !l.starts_with("     "))
+        .map(str::trim_start)
+        .collect();
+    let image = keys
+        .iter()
+        .any(|l| l.starts_with("image:") || l.starts_with("image_ref:"));
+    if !image || keys.iter().any(|l| l.starts_with("writable:")) {
+        return None;
+    }
+    let mut out = format!(
+        "{}    writable: overlay   # hydo onboard --auto: its first start found no room in its root, which the Mac engine keeps in guest RAM; its writes go to an overlay on the data disk\n{}",
+        &text[..body],
+        &text[body..]
+    );
+    let mut said = format!("{svc}: writable: overlay");
+    if let Some(di) = out.find("\ndata:\n").map(|i| i + "\ndata:\n".len()) {
+        if let Some(old) = out[di..]
+            .strip_prefix("  size_mib: ")
+            .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next())
+            .and_then(|n| n.parse::<u64>().ok())
+        {
+            let le = di + out[di..].find('\n').unwrap_or(out.len() - di);
+            let new = old + OVERLAY_DATA_MIB;
+            out = format!(
+                "{}  size_mib: {new}   # the data disk: every volume lives here (the fault target); {OVERLAY_DATA_MIB} MiB more than the import's {old} for the overlay of {svc}{}",
+                &out[..di],
+                &out[le..]
+            );
+            said.push_str(&format!(", data.size_mib {old} -> {new}"));
+        }
+    }
+    Some((out, said))
 }
 
 /// Milestone 432 (tentative number): the folders that a run's logs say a program could not write
@@ -2812,8 +2922,61 @@ pub fn run_auto(
                 }
             }
         }
+        // Milestone 451 (tentative number): on the Mac engine a service's root in guest RAM that
+        // its first start filled gets an overlay on the data disk, and the image and the run go
+        // once more (a root on the disk, guest.root: disk, is read-only: no room is not the cause)
+        let ram_root = cfg!(target_os = "macos")
+            && !manifest
+                .lines()
+                .any(|l| l.trim_start().starts_with("root: disk"));
+        // ... and an image whose kernel and compressed root do not fit in guest RAM at all gets
+        // its root on the disk (the build's check foresees most such roots: fit_ram)
+        if !had_hydo
+            && ram_root
+            && tries == 1
+            && logs.contains(crate::inspect::diagnose::ROOT_TOO_BIG)
+        {
+            if let Some(t) = with_root_disk(
+                &manifest,
+                "the Mac engine could not load the root into guest RAM (hydo onboard --auto)",
+            ) {
+                if std::fs::write(&y, t).is_ok() {
+                    println!(
+                        "hydo: auto: the run without faults did not pass: the kernel and the compressed root do not fit in guest RAM; guest.root: disk in hydo/hydo.yaml, and the image and the run once more"
+                    );
+                    continue;
+                }
+            }
+        }
+        if !had_hydo && ram_root && tries == 1 && no_space(&logs) {
+            let names: Vec<String> = services(&manifest)
+                .map(|v| v.into_iter().map(|s| s.name).collect())
+                .unwrap_or_default();
+            let mut full = no_space_services(&clean, &names);
+            if full.is_empty() {
+                full.extend(svc.clone());
+            }
+            let mut t = manifest.clone();
+            let mut said = Vec::new();
+            for s in &full {
+                if let Some((t2, what)) = add_overlay(&t, s) {
+                    t = t2;
+                    said.push(what);
+                }
+            }
+            if !said.is_empty() && std::fs::write(&y, t).is_ok() {
+                println!(
+                    "hydo: auto: the run without faults did not pass ({text}): a program found no room (No space left on device), and on the Mac engine an image service's root lives in guest RAM; {} in hydo/hydo.yaml, and the image and the run once more",
+                    said.join("; ")
+                );
+                continue;
+            }
+        }
         for l in plan_lines(&clean) {
             println!("hydo: auto: {l}");
+        }
+        if logs.contains(crate::inspect::diagnose::ROOT_TOO_BIG) {
+            println!("hydo: auto: {}", crate::inspect::diagnose::ROOT_TOO_BIG_WHY);
         }
         for l in read_only_hints(&logs) {
             println!("hydo: auto: {l}");
@@ -2907,7 +3070,12 @@ mod tests {
         let (t, said) = fit_ram(y, roots).unwrap();
         let want = hydo_build::oci::ram_for_initramfs(2712, 962);
         assert_eq!(want, 6656);
-        assert!(t.contains(&format!("\nguest:\n  ram_mib: {want}   # the import's 1024 MiB")), "{t}");
+        assert!(
+            t.contains(&format!(
+                "\nguest:\n  ram_mib: {want}   # the import's 1024 MiB"
+            )),
+            "{t}"
+        );
         assert!(t.contains("\n  clock_start: 1797465600\n"), "{t}");
         assert_eq!(t.matches("ram_mib:").count(), 1, "{t}");
         assert_eq!(
@@ -2920,10 +3088,60 @@ mod tests {
         let w = format!("hydo-build: warning: {one}");
         let (t2, _) = fit_ram(&y2, &w).unwrap_or_else(|| panic!("{w}"));
         assert!(t2.contains("\n  ram_mib: 1792   # "), "{t2}");
-        // nothing to do: no such warning, a root beyond the most RAM, no ram_mib: under guest:
+        // Milestone 451 (tentative number): a root beyond the most RAM goes on the disk
+        let (t3, said3) = fit_ram(y, &roots.replace("2712 MiB of", "9000 MiB of")).unwrap();
+        assert!(
+            t3.contains("\nguest:\n  root: disk   # the root on the image's disk: about 9000 MiB"),
+            "{t3}"
+        );
+        assert!(t3.contains("\n  ram_mib: 1024   # a guess"), "{t3}");
+        assert!(
+            said3.ends_with("guest.root: disk in hydo/hydo.yaml"),
+            "{said3}"
+        );
+        // ... once
+        assert!(fit_ram(&t3, &roots.replace("2712 MiB of", "9000 MiB of")).is_none());
+        assert_eq!(
+            with_root_disk("name: a\nguest:\n  ram_mib: 512\nservices: []\n", "why"),
+            Some("name: a\nguest:\n  root: disk   # the root on the image's disk: why\n  ram_mib: 512\nservices: []\n".into())
+        );
+        assert!(with_root_disk("name: a\nservices: []\n", "why").is_none());
+        // nothing to do: no such warning, no ram_mib: under guest:
         assert!(fit_ram(y, "hydo-build: warning: something else").is_none());
-        assert!(fit_ram(y, &roots.replace("2712 MiB of", "9000 MiB of")).is_none());
         assert!(fit_ram(&y.replace("  ram_mib: 1024", "  cpu: v3"), roots).is_none());
+    }
+
+    /// Milestone 451 (tentative number): a first start that fills a root in guest RAM gets an
+    /// overlay on the data disk, and a larger data disk.
+    #[test]
+    fn a_full_root_in_ram_gets_an_overlay() {
+        let y = "name: nc\ndata:\n  size_mib: 1024   # the data disk: every volume lives here (the fault target)\n  dirs: [vol/a]\n\nservices:\n  - name: db\n    image_ref: x\n  - name: nextcloud\n    image_ref: y\n    port: 80\n";
+        assert!(no_space("nextcloud | rsync: write failed on \"/app/www/public/x\": No space left on device (28)"));
+        assert!(!no_space("all good"));
+        let (t, said) = add_overlay(y, "nextcloud").unwrap();
+        assert!(
+            t.contains("\n  - name: nextcloud\n    writable: overlay   # hydo onboard --auto"),
+            "{t}"
+        );
+        assert!(
+            t.contains("\ndata:\n  size_mib: 3072   # the data disk"),
+            "{t}"
+        );
+        assert!(t.contains("\n  dirs: [vol/a]\n"), "{t}");
+        assert!(!t.contains("name: db\n    writable"), "{t}");
+        assert_eq!(
+            said,
+            "nextcloud: writable: overlay, data.size_mib 1024 -> 3072"
+        );
+        // once, and only for a service that is there
+        assert!(add_overlay(&t, "nextcloud").is_none());
+        assert!(add_overlay(y, "nope").is_none());
+        // the last service, and a manifest without data:
+        let (t2, said2) = add_overlay("services:\n  - name: a\n    image: x.tar\n", "a").unwrap();
+        assert_eq!(t2, "services:\n  - name: a\n    writable: overlay   # hydo onboard --auto: its first start found no room in its root, which the Mac engine keeps in guest RAM; its writes go to an overlay on the data disk\n    image: x.tar\n");
+        assert_eq!(said2, "a: writable: overlay");
+        // a service that is not an image service
+        assert!(add_overlay("services:\n  - name: a\n    cmd: x\n", "a").is_none());
     }
 
     #[test]

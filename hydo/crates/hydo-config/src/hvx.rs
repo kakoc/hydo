@@ -98,6 +98,9 @@ pub struct Options {
     /// place (HVX_RESET_VM and the dirty-page log of a module that has them) instead of making
     /// a fresh VM.
     pub reuse: bool,
+    /// `HYDO_HVX_SPARSE=1` (M451): every VM's disk is sparse (HVX_DISK_SPARSE), as a disk
+    /// above 4 GiB always is.
+    pub sparse: bool,
     /// `HYDO_HVX_CHECK_RESET=1`: after every in-place restore, compare all of RAM and the disk
     /// with what a fresh VM would hold, and end the run with an error on a difference.
     pub check_reset: bool,
@@ -173,6 +176,7 @@ impl Options {
             hostcall: e.not_0(HYDO_HVX_HOSTCALL),
             reuse: e.set_not_0(HYDO_HVX_REUSE),
             check_reset: e.set_not_0(HYDO_HVX_CHECK_RESET),
+            sparse: e.set_not_0(HYDO_HVX_SPARSE),
             work_record: e.set_not_0(HYDO_WORK_RECORD),
         }
     }

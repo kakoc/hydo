@@ -514,6 +514,19 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
     } else if core.starts_with("ERROR vm") || core.starts_with("ERROR harness") {
         d.failure = "vm".into();
         d.summary = format!("{core}: the guest or the engine stopped (see engine.log)");
+        // Milestone 451 (tentative number): the Mac engine could not load the image's root
+        // (open items 242 and 244: the run ended without a word of guest.ram_mib)
+        let log = std::fs::read(rec.dir.join("engine.log"))
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        if log.contains(ROOT_TOO_BIG) {
+            d.summary = format!("{core}: {ROOT_TOO_BIG_WHY}");
+            d.likely.insert(0, ROOT_TOO_BIG_WHY.into());
+        } else if let Some(l) = log.lines().find(|l| l.contains(DISK_TOO_BIG)) {
+            // ... and hvx's module could not map the image's disk
+            d.summary = format!("{core}: {}", l.trim());
+            d.likely.insert(0, l.trim().to_string());
+        }
     } else if core.contains("ERROR control") || core.contains("diverged") {
         d.failure = "control".into();
         d.summary = core.clone();
@@ -1374,12 +1387,37 @@ const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
          service's program\"), the default for images built at the fingerprint epoch 8",
     ),
     (
+        &["No space left on device"],
+        "a program found no room where it wrote (ENOSPC). On the Mac engine an image service's \
+         root lives in guest RAM, and a first start that copies files into the image's own \
+         folders fills it: give the service `writable: overlay` (its writes go to an overlay on \
+         the data disk, as Docker's container layer) with a data disk large enough, or put the \
+         whole root on the disk with `guest.root: disk` (MANIFEST.md, \"The root on the disk\"); \
+         when the data disk itself is full, raise `data.size_mib`",
+    ),
+    (
         &["can only run as pid 1"],
         "the image starts s6-overlay's /init, which stops unless it is process 1, as a \
          container's program is; give the image service `pid_namespace: true` (MANIFEST.md, \
          \"Process 1 of its own PID namespace\"), which `hydo compose` sets for such an image",
     ),
 ];
+
+/// What the Mac engine prints when the kernel and the image's compressed root do not fit in
+/// guest RAM at all (`hydo_hvm`'s boot), before the guest starts.
+pub const ROOT_TOO_BIG: &str = "the kernel or the initramfs does not fit in guest RAM";
+
+/// What the hvx engine prints when the module cannot map the image's disk (Milestone 451,
+/// tentative number: a disk above 4 GiB on a module without sparse disks).
+pub const DISK_TOO_BIG: &str = "HVX_SET_DISK: the image's disk is";
+
+/// What the diagnosis and `hydo onboard --auto` say of [`ROOT_TOO_BIG`] (Milestone 451,
+/// tentative number).
+pub const ROOT_TOO_BIG_WHY: &str = "the Mac engine could not load the image: the kernel and the \
+    compressed root do not fit in guest RAM (the engine says `the kernel or the initramfs does not \
+    fit in guest RAM`). Raise guest.ram_mib (`hydo build --check` says how much the root needs), \
+    or put the root on the image's disk with guest.root: disk (MANIFEST.md, \"The root on the \
+    disk\")";
 
 /// What [`KNOWN_HAZARDS`] says about a log's text, the first entry whose words are all in it.
 fn known_hazard(text: &str) -> Option<&'static str> {
@@ -2296,10 +2334,17 @@ mod tests {
                 .contains("GODEBUG")
         );
         assert!(known_hazard(parent).unwrap().contains("own_parent: true"));
+        // Milestone 451 (tentative number): a root in the Mac's guest RAM that a first start filled
+        assert!(known_hazard(
+            "rsync: write failed on \"/app/www/public/index.php\": No space left on device (28)"
+        )
+        .is_some_and(|h| h.contains("writable: overlay") && h.contains("guest.root: disk")));
         // Milestone 443 (tentative number): s6-overlay's /init outside a PID namespace
-        assert!(known_hazard("s6-overlay-suexec: fatal: can only run as pid 1")
-            .unwrap()
-            .contains("pid_namespace: true"));
+        assert!(
+            known_hazard("s6-overlay-suexec: fatal: can only run as pid 1")
+                .unwrap()
+                .contains("pid_namespace: true")
+        );
         assert_eq!(known_hazard("Operation not permitted"), None);
         // Milestone 434: Rocket.Chat's air-gapped restriction, in hydo-drive's trial write
         let rc = "hydo-drive: r0: write POST /api/v1/chat.sendMessage answered 400: {\"success\":false,\"error\":\"restricted-workspace\"}";
