@@ -3059,7 +3059,7 @@ fn no_space_services(out: &Path, names: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The data disk that [`add_overlay`] adds to an image service's writes: 2,048 MiB more (the
+/// The data disk that [`add_overlay_on_full_root`] adds to an image service's writes: 2,048 MiB more (the
 /// first start of Nextcloud's LinuxServer image copies about 700 MiB into its root).
 pub const OVERLAY_DATA_MIB: u64 = 2048;
 
@@ -3070,7 +3070,7 @@ pub const OVERLAY_DATA_MIB: u64 = 2048;
 /// as Docker's container layer, Milestone 434), and `data.size_mib` grows by
 /// [`OVERLAY_DATA_MIB`]. Some((the new hydo.yaml, what changed)); None when the service is not
 /// there, is not an image service, or has `writable:` already.
-pub fn add_overlay(text: &str, svc: &str) -> Option<(String, String)> {
+pub fn add_overlay_on_full_root(text: &str, svc: &str) -> Option<(String, String)> {
     let head = format!("\n  - name: {svc}\n");
     let start = text.find(&head)?;
     let body = start + head.len();
@@ -3435,7 +3435,7 @@ pub fn run_auto(
             let mut t = manifest.clone();
             let mut said = Vec::new();
             for s in &full {
-                if let Some((t2, what)) = add_overlay(&t, s) {
+                if let Some((t2, what)) = add_overlay_on_full_root(&t, s) {
                     t = t2;
                     said.push(what);
                 }
@@ -3633,7 +3633,7 @@ mod tests {
         let y = "name: nc\ndata:\n  size_mib: 1024   # the data disk: every volume lives here (the fault target)\n  dirs: [vol/a]\n\nservices:\n  - name: db\n    image_ref: x\n  - name: nextcloud\n    image_ref: y\n    port: 80\n";
         assert!(no_space("nextcloud | rsync: write failed on \"/app/www/public/x\": No space left on device (28)"));
         assert!(!no_space("all good"));
-        let (t, said) = add_overlay(y, "nextcloud").unwrap();
+        let (t, said) = add_overlay_on_full_root(y, "nextcloud").unwrap();
         assert!(
             t.contains("\n  - name: nextcloud\n    writable: overlay   # hydo onboard --auto"),
             "{t}"
@@ -3649,14 +3649,15 @@ mod tests {
             "nextcloud: writable: overlay, data.size_mib 1024 -> 3072"
         );
         // once, and only for a service that is there
-        assert!(add_overlay(&t, "nextcloud").is_none());
-        assert!(add_overlay(y, "nope").is_none());
+        assert!(add_overlay_on_full_root(&t, "nextcloud").is_none());
+        assert!(add_overlay_on_full_root(y, "nope").is_none());
         // the last service, and a manifest without data:
-        let (t2, said2) = add_overlay("services:\n  - name: a\n    image: x.tar\n", "a").unwrap();
+        let (t2, said2) =
+            add_overlay_on_full_root("services:\n  - name: a\n    image: x.tar\n", "a").unwrap();
         assert_eq!(t2, "services:\n  - name: a\n    writable: overlay   # hydo onboard --auto: its first start found no room in its root, which the Mac engine keeps in guest RAM; its writes go to an overlay on the data disk\n    image: x.tar\n");
         assert_eq!(said2, "a: writable: overlay");
         // a service that is not an image service
-        assert!(add_overlay("services:\n  - name: a\n    cmd: x\n", "a").is_none());
+        assert!(add_overlay_on_full_root("services:\n  - name: a\n    cmd: x\n", "a").is_none());
     }
 
     #[test]
