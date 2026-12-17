@@ -2952,3 +2952,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     runner image with these packages installed built it byte for byte (run 49843044085). A user
     who rebuilds a release needs the same packages, which the release does not name. A pinned C
     compiler (the Nix store's static musl gcc of docs/BUILD-PINS.md) would remove the dependency.
+    Closed by Milestone 439 (tentative number). The script compiles this code with the pinned
+    nixpkgs's `pkgsStatic.stdenv.cc` (GCC 13.2.0 with binutils 2.41, `w6aac5il…`), never with
+    the host's `cc`. The compiler is in cache.nixos.org. The bare-metal machine built the release
+    twice, with Ubuntu's compiler and with another gcc and binutils as the host's. A GitHub runner
+    with the older packages of run 49839808485 built it once more (run 49988608120). All three
+    builds gave the same tarball (`f35c9c2c…`).

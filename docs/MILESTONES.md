@@ -1670,3 +1670,8 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac, and KVM. A KVM runner rebuilt the Linux tarball byte for byte only with
   the bare-metal machine's C compiler (open item 237). The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.12.0
+- Milestone 439 (tentative number): the pinned C compiler of the Linux release. The pinned
+  nixpkgs's `pkgsStatic.stdenv.cc` from cache.nixos.org compiles ring's C and assembly in
+  `bin/hydo` and `bin/hydo-fetch-image`, not the host's `cc` (open item 237). Builds with
+  two host compilers and on a GitHub runner gave the same tarball. The model of a release's KVM
+  workflow, `hydo/dist/linux/kvm-release-check.yml`, fetches the compiler. Nothing recorded moved

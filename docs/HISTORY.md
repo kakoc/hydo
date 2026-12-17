@@ -32549,3 +32549,80 @@ tap's formula names `hydo-mac-0.12.0.tar.gz` (tap commit `f9e7741`, with the pro
 20 guest-file lines, which equal 0.11.0's guest files. The Homebrew install check of step 8
 (`brew install`, `brew test`, `brew audit`) did not run here, because the tap is not installed on
 this Mac, as at the earlier releases.
+
+## Milestone 439 (tentative number): the Linux release's TLS code compiled by a pinned C compiler
+
+Open item 237 found that the Linux release's bytes depended on the C compiler of the machine that
+built it. `bin/hydo` and `bin/hydo-fetch-image` contain TLS code from the crate ring 0.17.14. Its
+build script compiles C files and assembly files with the cc crate.
+`hydo/dist/linux/build-release.sh` gave the cc crate `musl-gcc` or else the host's `cc`. The
+bare-metal machine has no `musl-gcc`, so Ubuntu's gcc and binutils compiled this code. At the
+0.12.0 release, a GitHub runner with older Ubuntu packages built other bytes in these two programs
+(run 49839808485).
+
+**The change.**
+
+- `hydo/dist/linux/build-release.sh` names a pinned compiler, `MUSL_CC`: the pinned nixpkgs's
+  `pkgsStatic.stdenv.cc`,
+  `/nix/store/w6aac5il2yinx893h5fglj3sish8g2i9-x86_64-unknown-linux-musl-gcc-wrapper-13.2.0`.
+  It is GCC 13.2.0 for `x86_64-unknown-linux-musl` with its own binutils 2.41 and musl headers.
+  Its closure of 29 store paths (319 MB) is in cache.nixos.org.
+- On Linux the script sets `CC_x86_64_unknown_linux_musl` and `AR_x86_64_unknown_linux_musl` to
+  that compiler. When the store path is missing, it runs `nix-store -r` if Nix is on `PATH`, and
+  otherwise stops with that command. A caller's own `CC_x86_64_unknown_linux_musl` still wins,
+  and the script says that the TLS code is then not the release's.
+- For the Cargo build, the script drops the variables that would change the compiler's flags:
+  `CFLAGS` and its target forms, `CPATH`, `C_INCLUDE_PATH`, `LIBRARY_PATH`, `COMPILER_PATH`,
+  `GCC_EXEC_PREFIX` and `CRATE_CC_NO_DEFAULTS`. It also drops the names with dashes that the cc
+  crate reads, and every variable that starts with `NIX_`, which the Nix wrapper reads.
+- The static GCC of the image builds (`aa1jsl19…`, docs/BUILD-PINS.md) was not chosen. It is not
+  in cache.nixos.org, so a runner would have to build it; the bare-metal machine took about half an
+  hour on its 8 threads. It also runs the `as` of `PATH`, so the host's binutils would still
+  assemble the code.
+- `hydo/dist/linux/kvm-release-check.yml` is the model of the one-off KVM workflow of a release
+  (docs/RELEASING.md step 4). It installs Nix 2.18.9 (installer sha256 checked) on the runner and
+  fetches the release commit's `MUSL_CC` before the build. It takes the assets and the sources
+  cache from the published tarball of a base release, with `tmp-syms/` only for a new asset. For
+  the next release, the base 0.12.0 already holds Milestone 434's overlayfs module. The model
+  takes the repository's name from the runner, so it names no account.
+
+**The proof**, on the code commit `eb8cdf28` of the branch `m439-pinned-cc`, with the assets of
+0.12.0 and the sources cache `~/hydo-m159-sources`:
+
+| Build | Where | Host's `cc` and `as` | Seconds | `hydo-linux-0.12.0.tar.gz` |
+|---|---|---|---|---|
+| b1 | the bare-metal machine | Ubuntu gcc 13.3.0-6ubuntu2~24.04.2, binutils 2.42 | 1,057 | `f35c9c2c…` |
+| b2 | the bare-metal machine | the pinned nixpkgs's glibc gcc 13.2.0, binutils 2.41 | 1,010 | `f35c9c2c…` |
+| runner | GitHub's ubuntu-24.04 (run 49988608120) | Ubuntu gcc 13.3.0-6ubuntu2~24.04.1, binutils 2.42 | 585, with the downloads | `f35c9c2c…` |
+
+- The tarball is `f35c9c2c5c20f8aa4f46af0d9819b9bf97d3cfd38b2114878f8eafbb57e6f475` (113,500,909
+  bytes) in all three builds. The sources archive is
+  `25a5c227dba664a7e31a527bb661ef24d43b5b35b32ff1798d8c635224a018e9` (482,585,125 bytes) and the
+  skill's archive 0.12.0's `644de811…` in all three.
+- The runner has the gcc package that gave other bytes at 0.12.0. It fetched the pinned compiler
+  from cache.nixos.org in about 4 seconds.
+- `bin/hydo` is `d8ddb9f4…` (35,868,264 bytes) and `bin/hydo-fetch-image` `30186ce9…`
+  (3,198,008 bytes) in b1 and b2.
+- Logging wrappers around the host's `cc`, `gcc`, `as`, `ld` and `ar` recorded every call. In b1
+  and b2 they link the build scripts and procedural macros, which run on the building machine.
+  Only libz-sys compiled C with them, for a build tool that the release does not ship. In b1 it
+  probed the system's zlib. In b2 it compiled its bundled zlib, because the Nix compiler has no
+  system zlib. The bytes were the same anyway.
+- The way before this milestone, for comparison: in b1's tree, Cargo built the programs again
+  with `CC_x86_64_unknown_linux_musl=/usr/bin/cc` (Ubuntu's gcc). `bin/hydo` became `3ce498e9…`
+  and `bin/hydo-fetch-image` `a02ae7fc…`, which is 0.12.0's published file. The other programs
+  kept their bytes. The pinned compiler thus changes these two programs once, and the host's
+  compiler no longer changes them.
+- Against 0.12.0's tarball, b1's release tree differs in `SHA256SUMS`, `bin/hydo`,
+  `bin/hydo-build` and `bin/hydo-fetch-image`. `bin/hydo-build` holds the commit, as at every
+  release. No guest file and no pinned asset changed.
+
+**Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The release's
+programs are not inside guest images, and no guest file changed. The pinned reproducers ran
+with b2's `bin/hydo` and `bin/hydo-hvx`, each VM through `~/bin/hvx-run`. They gave their
+recorded values on hvx:
+
+- `~/hydo/build/m204`: `a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK).
+- `~/hydo/build/rel080`: `db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK).
+
+**Checks.** __CHECKS__
