@@ -2749,6 +2749,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 231. What the operations of `hydo onboard --auto` left (M429, tentative number):
     - Only hvx ran them. The Mac engine and KVM did not, and the arm64 `hydo-drive` was built
       but not run.
+      Proved on the Mac by Milestone 440 (tentative number): `--auto` on the Directus example's
+      Compose file ran the arm64 `hydo-drive` (`8b1669d5…`). The run without faults passed with
+      18 acknowledged items read back, and none of 20 schedules failed, as on hvx. The run
+      without faults first stopped, because the import's `guest.ram_mib` leaves out the Mac's
+      root in RAM (open item 241). KVM did not run them.
     - Directus's stale lists were not reached: 0 of 20 schedules, and four directed runs with a
       restart of Redis or a power cut passed. In one of them Directus acknowledged an item while
       Redis was down, after Redis's last `SAVE`, and the list after Redis's restart showed it.
@@ -2845,8 +2850,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       writes `f=<count>` itself.
     - Only hvx ran the new keys. The Mac engine and KVM did not, and nothing ran glibc's or Go's
       resolver with `timeout:0`; their waits of at most 1 s come from their sources.
+      Proved on the Mac by Milestone 440 (tentative number). Redis from its Debian image and its
+      Alpine image ran with `own_parent:`, `ulimits:`, `aliases:`, a tmpfs on `/tmp`, `guest.ready_as_user`,
+      `guest.resolv_conf`, `guest.faults_file` and `guest.violation_logs`. With
+      `guest.resolv_conf` a lookup of a missing name took 0 s in musl's and in glibc's
+      resolver. Without it musl's took 20 s. Go's resolver and KVM did not run.
 234. What the fixes of campaign I's gaps left (M432, tentative number):
     - Only hvx ran the new plans. The Mac engine and KVM did not.
+      Proved on the Mac by Milestone 440 (tentative number) for Mastodon's plan: the user made
+      through `rails runner`, the replies and the thread's count. The run without faults, a kill
+      of the web service and a power cut passed, each twice with one fingerprint, after a person
+      raised `guest.ram_mib` (open item 241). Strapi's plan and an exploration did not run on
+      the Mac, and KVM ran neither.
     - Mastodon's favourite findings were not reached: the plan has no favourite, unfavourite or
       second user. Its run found a `replies_count` of 18 with 22 replies after a power cut
       (seed 12), which was not judged further. The example found that `Status#increment_count!`
@@ -2926,6 +2941,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `writable: overlay` ran only on hvx. On the Mac and KVM engines such an image boots the
       kernels for containers, and no run there has proved it. A service with `versions:` cannot
       have it yet, as with `writable: true`.
+      Proved on the Mac by Milestone 440 (tentative number), after a fix. Before it, the Mac's
+      image booted the default kernel, which has no overlayfs. The service's start stopped with
+      status 125. With the fix, Redis kept its data in its overlay root through a kill and a power
+      cut, and `drop:` left out two folders. KVM keeps the bug (open item 241).
     - The room for an overlay's changes is a fixed 256 MiB for each service. A service that
       writes more into its root needs a volume, or a larger `data.size_mib`.
     - The Zulip example with `writable: overlay` failed `eventually_hooks` in the run `disk=none |
@@ -3064,3 +3083,27 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       an item still has no final state, and the check ends in `ERROR`.
     - The aarch64 `hydo-drive` (`739f0d3e…`) was built on the bare-metal machine only. Its
       second build on the Mac, which must give the same bytes, is to do before the release.
+241. What Milestone 440 (tentative number) left of the Mac engine's proofs:
+    - The x86_64 build records the KVM engine's default kernel for an image with a `writable:
+      overlay` service. The arm64 build did the same before this milestone. `oci::prepare` takes
+      `writable:` out of the manifest, and `record::kernel_variant` reads the manifest after it.
+      By the code, KVM then boots a kernel without overlayfs, and the service does not start; no
+      KVM run tried it. The fix is the arm64 one (`record::record_of_build` in `x86.rs`). It
+      changes the image record inside every x86_64 image with such a service, so the Zulip
+      example's hvx values move. Until then such an image needs `guest.kernel: containers` on
+      KVM.
+    - On the Mac, `hydo compose` and `hydo onboard --auto` guess `guest.ram_mib` from the services
+      alone. The Mac engine's root lives in guest RAM too. So the run without faults of `--auto`
+      stopped with `ERROR the root does not fit in guest RAM`. For Directus the guess was 1,024
+      MiB and the root about 1,273 MiB. For Mastodon the guess was 1,536 MiB and the root about
+      1,677 MiB.
+      `hydo build` warned with these sizes, and a person raised the value to 3,072 and 5,120 MiB.
+      `--auto` could take the build's estimate into the guess on an arm64 build.
+    - An image service's root has its own `/etc/hosts`, without the services' names and
+      `aliases:`. A hand-written manifest reaches another service by name only with a mount
+      `{src: /etc/hosts, dst: /etc/hosts}`, which `hydo compose` writes for every image service.
+      MANIFEST.md's section "Service names" does not say so.
+    - Three things did not run on the Mac. They are Strapi's plan of Milestone 432, whose image
+      needs a Docker build, Go's resolver with `guest.resolv_conf`, and an exploration of
+      Mastodon's plan.
+

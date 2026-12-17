@@ -33132,3 +33132,122 @@ campaign K's four manifests, each "not core"; no earlier transcript changed.
 which no recorded manifest has, and the import's output is not inside any recorded image. The
 images whose commands call `hydo-drive` get other bytes from its re-pin (`31ea23bb…` for
 x86_64, `739f0d3e…` for aarch64, docs/BUILD-PINS.md), and none is recorded (open item 105).
+
+## Milestone 440 (tentative number): the Mac engine runs the keys, the overlay roots and the plans that only hvx ran
+
+Status: done on 2026-12-17, on the Mac engine of an M2 Pro, one VM at a time, with
+`HVM_RAM_SHARE=0`. The runs used the signed 0.12.0 Mac release. The fix's runs used `hydo` and
+`hydo-build` built from the branch `m440-mac-proofs` (from `main` at `7c53f885`).
+
+**Why.** Milestones 428, 429, 431, 432 and 434 (tentative numbers) ran their new keys, plans and
+`hydo-drive` on hvx only. The open items 231, 233, 234, and 236 said so. This milestone runs each of
+them on the Mac engine. Each folder below has a run without faults, a kill and a power cut, and
+each run gave the same fingerprint twice.
+
+**The keys of Milestones 428 and 431.** A folder of two image services runs Redis 7.2.4 from its
+Debian image (glibc, `sha256:4da694ba…`) and its Alpine image (musl, `sha256:642805a6…`). The
+Debian one has `user: redis`, `own_parent: true`, `ulimits: {nofile: {soft: 12345, hard: 23456}}`,
+`aliases: [redis-main]` and a tmpfs on `/tmp`. The guest has `guest.faults_file`,
+`guest.violation_logs`, `guest.resolv_conf` and `guest.ready_as_user`. The workload sends each
+`SET` from the Alpine image to the name `redis-main`. A second check prints what each key did:
+
+```text
+parent=busybox parent_uid=999 nofile=12345/23456 ready_uid=999 tmp=tmpfs resolv=1 musl_lookup_s=0 glibc_lookup_s=0 alias=127.0.0.1 redis-main redis-main; faults=2:kill,redis,boot=1,step=10;restart,redis,boot=1,step=12;
+```
+
+- The program's parent is busybox's `hush` as the user 999, and the limits are the key's.
+- The readiness check wrote its user id, 999, into the service's own `/tmp`, which is a tmpfs.
+- A lookup of a name that `/etc/hosts` lacks took 0 s in both images. The same folder built with
+  `guest.resolv_conf: false` took 20.03 s in musl's resolver and 0 s in glibc's.
+- `$HYDO_FAULTS` had the kill and the restart. In the recovery boot after a power cut it had the
+  cut (`cut guest boot=1 step=12`).
+- `disk=cut | run C=12 R=everysec` lost `k:1`, and the run kept `logs/recovery-redis.log` and
+  `logs/recovery-cache.log`, which the controller read in the recovery boot. `logs/redis.log`
+  beside them is the diagnosis's copy at the verdict (Milestone 367).
+- An alias resolves inside an image service's root only when the service mounts the guest's
+  `/etc/hosts` (`{src: /etc/hosts, dst: /etc/hosts}`), as `hydo compose` writes for every image
+  service. The first build had no such mount, and every `SET` to `redis-main` failed with `Try
+  again`.
+
+| schedule | verdict | fingerprint, twice |
+|---|---|---|
+| `disk=none \| run` | OK, 20 acknowledged | `8fb7b77c346270ab` |
+| `disk=none \| run K=redis@10+2` | OK, 18 acknowledged | `72fee87b6e12858c` |
+| `disk=cut \| run C=12` | OK, 12 acknowledged | `bd02582db0db3274` |
+| `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `8cf6811190f3ae21` |
+
+**`writable: overlay` and `drop:`.** A folder runs the Debian Redis image with `writable:
+overlay` and `drop: [/usr/share/doc, /usr/share/man]`, and Redis keeps its append-only file in
+`/var/lib/r` of its root. The first build recorded the default kernel `Image-explore-io`, and
+the service's start stopped with status 125: `mounting overlay on /oci/redis failed: No such
+device`. The cause is in `hydo-build`. `oci::prepare` takes the image keys out of the manifest,
+so `record::kernel_variant` never saw `writable: overlay` after it. The same folder with
+`guest.kernel: containers` passed (`1e2d7acdea5eddf4`).
+
+The fix: the arm64 build takes the kernel variant from the prepared image services too
+(`record::kernel_variant_of` and `record::record_of_build`). The x86_64 build keeps the bug, so
+KVM boots its default kernel for such an image too (open item 241). Fixing it there changes the
+image record inside every x86_64 image with such a service, the Zulip example's among them. With
+the fix the build recorded `Image-explore-containers-io` (`81fb1b5c…`), and every run printed
+`root=overlay upper=appendonlydir, doc=0 lib=2 kernel=6.6.35-hydo-hvm overlayfs=1`:
+
+| schedule | verdict | fingerprint, twice |
+|---|---|---|
+| `disk=none \| run` | OK, 20 acknowledged | `a452d100713837e2` |
+| `disk=none \| run K=redis@10+2` | OK, 18 acknowledged | `b8bcd56e7f4f8006` |
+| `disk=cut \| run C=12` | OK, 12 acknowledged | `411fbf441955444f` |
+
+**`hydo onboard --auto` with the arm64 `hydo-drive`.** A folder with only the Directus example's
+Compose file (Directus 12.7.0, PostgreSQL 17 and Redis 7) ran `hydo onboard --auto --workers 1`.
+
+- The first try stopped at the run without faults after 252 s: `ERROR the root does not fit in
+  guest RAM`. The import guesses `guest.ram_mib: 1024` for the services and the kernel. On the
+  Mac the root lives in guest RAM too, and the build had warned that it needs about 1,273 MiB
+  there. `--auto` does not raise the guess (open item 241).
+- With `ram_mib: 3072` written by hand, the second try built the image in 116 s with `hydo-drive`
+  `8b1669d5…`. The run without faults passed in 98 s (`05c5e82d18f30a8a`): 33 commands and 18
+  acknowledged items, each read back. The exploration of 20 seeds of the process strategy took
+  506 s, and none failed. That is 12 minutes from the start of the second try. On hvx Milestone
+  429's run had the same result: none of 20 failed.
+
+**Mastodon's plan of Milestone 432.** A folder with only the Compose file and `.env.production`
+of Milestone 430's `--auto` folder (Mastodon 5.0.2, PostgreSQL 14 and Redis 7) ran `hydo onboard
+--auto --no-explore --workers 1`. `--auto` wrote the plan of Milestone 432: a user with a fixed
+token made through `rails runner`, replies to one thread, the thread's `replies_count` against its
+replies, and tmpfs mounts on `/opt/mastodon/tmp` and `/opt/mastodon/public/system`.
+
+- The first try stopped as Directus's did: a guess of 1,536 MiB, and a root of about 1,677 MiB
+  in guest RAM.
+- With `ram_mib: 5120` written by hand, the image took 148 s, and the run without faults passed
+  194 s later (`fe2b1bb319aa3338`): 33 commands and 33 acknowledged replies, each read back. On
+  hvx Milestone 432's run had 18 acknowledged replies and 15 of unknown outcome, because the web
+  service answered slowly.
+
+| schedule | verdict | fingerprint, twice |
+|---|---|---|
+| `disk=none \| run` | OK, 33 acknowledged | `fe2b1bb319aa3338` |
+| `disk=none \| run K=web@10+2` | OK, 29 acknowledged; 4 writes failed while the web service was down | `c02548b7ab509262` |
+| `disk=cut \| run C=12` | OK, 20 acknowledged, read back in the recovery boot | `75afa1614e72e6c8` |
+
+The exploration of Mastodon's plan did not run here. On hvx it took 102 minutes.
+
+**Directus's generated image with faults.** The image that `--auto` built for Directus ran the
+run without faults again, a kill of Directus and a power cut:
+
+| schedule | verdict | fingerprint, twice |
+|---|---|---|
+| `disk=none \| run` | OK, 18 acknowledged | `05c5e82d18f30a8a`, the value of `--auto`'s own run |
+| `disk=none \| run K=directus@10+2` | OK, 16 acknowledged; 4 writes failed while Directus was down | `3ed21c26ba0d2a70` |
+| `disk=cut \| run C=12` | OK, 14 acknowledged, read back in the recovery boot | `c0d382fc6726d3ff` |
+
+**Fingerprints.** The fix changes only an arm64 image with a `writable: overlay` service, and no
+such image is recorded. With the fixed `hydo` and `hydo-build`, the Mac quickstart's Redis image
+built twice with its recorded bytes (`efcacb4a…`). Its seven recorded schedules gave their
+recorded fingerprints and control hashes, from `690ba17b113132a5` to `c394ab4c7d978835`
+(docs/REBASELINE.md section 39). Open item 105: no value to re-record.
+
+**Tests.** `hydo-build`'s `overlay_root_and_dropped_paths` checks that the manifest after
+`oci::prepare` gives no variant and that the image services give the kernel for containers. The
+tests of `hydo-build` and `cargo test -p hydo-agents --test it` pass on this Mac.
+
+**What is left.** Open item 241.

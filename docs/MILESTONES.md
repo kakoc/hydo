@@ -1708,3 +1708,9 @@ build machine, before 2026-10-13.
   `--auto` passed its run without faults on Vaultwarden, Chatwoot
   and Twenty and explored each; 6 of Vaultwarden's 20 schedules found its power-cut loss, and
   4 of 20 of Twenty's failed. Uptime Kuma stops at step 1 (`Socket.IO`). Nothing recorded moved
+- M440 (tentative number): the Mac engine runs what only hvx ran. The keys of Milestones 428 and
+  431 work there. `writable: overlay` needed a fix: the Mac's image booted the default kernel,
+  which has no overlayfs. The arm64 build now picks the kernel for containers. `hydo onboard
+  --auto` ran Directus and Mastodon with the arm64 `hydo-drive`, after a person raised
+  `guest.ram_mib`, because the import's guess leaves out the Mac's root in RAM (open item 241).
+  Nothing recorded moved

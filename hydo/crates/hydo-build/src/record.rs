@@ -25,6 +25,35 @@ pub fn uses_overlay(m: &serde_json::Value) -> bool {
         })
 }
 
+/// The kernel variant of a prepared build: [`kernel_variant`] of its manifest `m`, or the kernels
+/// for containers when one of its image services `oci` has `writable: overlay`.
+/// `oci::prepare` takes the image keys out of the manifest, so after it only `oci` knows them.
+/// Before Milestone 440 (tentative number) the Mac's image of such a service booted the default
+/// kernel, which has no overlayfs, and the service's start stopped with status 125.
+pub fn kernel_variant_of(m: &serde_json::Value, oci: &[OciService]) -> Option<String> {
+    kernel_variant(m).or_else(|| {
+        oci.iter()
+            .any(|o| o.overlay)
+            .then(|| hydo_image::kernels::CONTAINERS.to_string())
+    })
+}
+
+/// [`record_of`] of a prepared build, whose image services `oci` decide the kernel variant too
+/// ([`kernel_variant_of`]).
+pub fn record_of_build(
+    m: &serde_json::Value,
+    arch: &str,
+    netns_kernel: bool,
+    oci: &[OciService],
+) -> hydo_image::ImageRecord {
+    hydo_image::kernels::record_opts(
+        arch,
+        netns_kernel,
+        kernel_variant_of(m, oci).as_deref(),
+        proc_io(m),
+    )
+}
+
 /// Whether the manifest `m` keeps the Mac and KVM guest kernels with `/proc/<pid>/io`
 /// (`guest.proc_io`, Milestone 376; true unless it says false).
 pub fn proc_io(m: &serde_json::Value) -> bool {
