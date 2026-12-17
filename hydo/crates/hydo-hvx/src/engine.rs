@@ -162,7 +162,7 @@ impl Boot {
     /// page (a full disk, a partition that does not start on a page, or a failed request).
     fn p2_present(&self) -> Option<Vec<bool>> {
         let vm = self.vm();
-        if !vm.sparse || self.p2_off % 4096 != 0 {
+        if !vm.sparse || !self.p2_off.is_multiple_of(4096) {
             return None;
         }
         let (bits, _) = vm.disk_map().ok()?;
