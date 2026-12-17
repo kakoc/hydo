@@ -1,0 +1,238 @@
+# Firefly III 6.7.21 (the newest release, 2026-12-17), the personal finance manager, as its
+# Docker guide deploys it: the repository firefly-iii/docker's docker-compose.yml with the .env
+# from Firefly III's .env.example and the .db.env from database.env (APP_KEY and
+# STATIC_CRON_TOKEN set to 32 characters). MariaDB keeps the ledger. RESULTS.md has the promises
+# under test and what was found.
+#
+#   sh ../build.sh            # bin/ffc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that docker-compose.yml (Milestone 438, tentative
+# number), with these changes by hand:
+# - The app's root is `writable: overlay`, as Docker gives a container a layer of its own.
+#   --auto gave /var/www a tmpfs, which a power cut empties: Laravel's storage/ there holds the
+#   OAuth keys of the personal access tokens and the sessions. The entrypoint writes
+#   /etc/nginx/nginx.conf, which the overlay holds too.
+# - No service cron: its command runs `apk add tzdata`, which needs the network, and its one job
+#   is a request at 03:00.
+# - The plan of hydo-drive is replaced by the client ffc: Firefly III's API needs a personal
+#   access token, which a signed-in user makes on the profile page, and its routes are Laravel's
+#   arrays, which the scan does not read.
+# - The image's supervisor, s6-overlay's /init, must be process 1, and refuses to start
+#   otherwise (`s6-overlay-suexec: fatal: can only run as pid 1`). The service runs the image's
+#   entrypoint, then php-fpm and nginx, the two programs that s6 starts.
+# - php-fpm runs as www-data and opens /proc/self/fd/2 for its error log. The service's log is
+#   a file of root's, so it stopped with `failed to open error_log (/proc/self/fd/2): Permission
+#   denied`. The setup lets every user write the log.
+# - TZ is UTC, so that the dates of the transfers do not depend on the guest's zone.
+# - The readiness probe is ffc's GET /health, with 600 s for the first start's migrations.
+format: 1
+name: firefly-iii
+description: "Firefly III 6.7.21 with MariaDB: every transfer that the API acknowledged stays with its last acknowledged amount, an acknowledged delete stays, and every journal keeps two legs that sum to zero, so the two accounts keep the money that they opened with, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 2048
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1024   # the data disk: MariaDB's /var/lib/mysql, the uploads and the client's files
+  dirs: [vol/firefly_iii_upload, vol/firefly_iii_db, ffc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/ffc-{{arch}}", dst: /bin/ffc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 app firefly_iii_core
+      10.89.0.12 db firefly_iii_db
+
+services:
+  # image mariadb:lts = docker.io/library/mariadb@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
+  #   linux/amd64: sha256:535cf0cf5ce7a526af8f544d8ec92f75c4ca349e40fa9ef6a3d69cee7d7c098c
+  - name: db
+    image: {x86_64: images/mariadb-lts-amd64.docker.tar}
+    image_ref: "mariadb:lts"
+    env:   # the .db.env (database.env of firefly-iii/docker)
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_USER: "firefly"
+      MYSQL_PASSWORD: "secret_firefly_password"
+      MYSQL_DATABASE: "firefly"
+    port: 3306
+    addr: 10.89.0.12
+    ready: "nc -z -w 2 10.89.0.12 3306"
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/firefly_iii_db, dst: /var/lib/mysql, copy_up: true}
+  # image fireflyiii/core:latest = docker.io/fireflyiii/core@sha256:0fa6bd5e135d23f2f272822a9322fcf4cd4b7f986a3865532d20b6ee9073fb74
+  #   linux/amd64: sha256:500265b5f9e5ee887dac4c06fabab46ae33436aa4abf0031ba591b9b387107f1 (v6.7.21)
+  - name: app
+    image: {x86_64: images/fireflyiii-core-latest-amd64.docker.tar}
+    image_ref: "fireflyiii/core:latest"
+    writable: overlay   # by hand: the container's own layer (see above)
+    # by hand: the image's /init is s6-overlay's supervisor, which must be process 1. The image's
+    # entrypoint runs its setup scripts (/etc/entrypoint.d: the web server's configuration,
+    # Firefly III's migrations and keys) and then its command, here php-fpm's test of its
+    # configuration. Then php-fpm runs in the foreground as a child, and nginx, which s6 would
+    # start beside it, is the service's process. (With `php-fpm --daemonize` the restart after a
+    # kill of the app failed.)
+    entrypoint: [/bin/sh, -c, "docker-php-serversideup-entrypoint php-fpm -t && { php-fpm -F & exec nginx; }"]
+    env:   # the .env (Firefly III's .env.example)
+      APP_ENV: "production"
+      APP_DEBUG: "false"
+      SITE_OWNER: "mail@example.com"
+      APP_KEY: "HydoFireflyKey0123456789abcdefgh"
+      DEFAULT_LANGUAGE: "en_US"
+      DEFAULT_LOCALE: "equal"
+      TZ: "UTC"                                  # by hand: the .env says Europe/Amsterdam
+      TRUSTED_PROXIES: ""
+      LOG_CHANNEL: "stack"
+      APP_LOG_LEVEL: "notice"
+      AUDIT_LOG_LEVEL: "emergency"
+      AUDIT_LOG_CHANNEL: ""
+      PAPERTRAIL_HOST: ""
+      PAPERTRAIL_PORT: ""
+      DB_CONNECTION: "mysql"
+      DB_HOST: "db"
+      DB_PORT: "3306"
+      DB_DATABASE: "firefly"
+      DB_USERNAME: "firefly"
+      DB_PASSWORD: "secret_firefly_password"
+      DB_SOCKET: ""
+      MYSQL_USE_SSL: "false"
+      MYSQL_SSL_VERIFY_SERVER_CERT: "true"
+      MYSQL_SSL_CAPATH: "/etc/ssl/certs/"
+      MYSQL_SSL_CA: ""
+      MYSQL_SSL_CERT: ""
+      MYSQL_SSL_KEY: ""
+      MYSQL_SSL_CIPHER: ""
+      PGSQL_SSL_MODE: "prefer"
+      PGSQL_SSL_ROOT_CERT: "null"
+      PGSQL_SSL_CERT: "null"
+      PGSQL_SSL_KEY: "null"
+      PGSQL_SSL_CRL_FILE: "null"
+      PGSQL_SCHEMA: "public"
+      CACHE_STORE: "file"
+      SESSION_DRIVER: "file"
+      REDIS_SCHEME: "tcp"
+      REDIS_PATH: ""
+      REDIS_HOST: "127.0.0.1"
+      REDIS_PORT: "6379"
+      REDIS_USERNAME: ""
+      REDIS_PASSWORD: ""
+      REDIS_DB: "0"
+      REDIS_CACHE_DB: "1"
+      COOKIE_PATH: "/"
+      COOKIE_DOMAIN: ""
+      COOKIE_SECURE: "false"
+      COOKIE_SAMESITE: "lax"
+      MAIL_MAILER: "log"
+      MAIL_HOST: "null"
+      MAIL_PORT: "2525"
+      MAIL_FROM: "changeme@example.com"
+      MAIL_USERNAME: "null"
+      MAIL_PASSWORD: "null"
+      MAIL_ENCRYPTION: "null"
+      MAIL_SENDMAIL_COMMAND: ""
+      MAIL_ALLOW_SELF_SIGNED: "false"
+      MAIL_VERIFY_PEER: "true"
+      MAIL_VERIFY_PEER_NAME: "true"
+      MAILGUN_DOMAIN: ""
+      MAILGUN_SECRET: ""
+      MAILGUN_ENDPOINT: "api.mailgun.net"
+      MANDRILL_SECRET: ""
+      SPARKPOST_SECRET: ""
+      MAILERSEND_API_KEY: ""
+      SEND_ERROR_MESSAGE: "true"
+      MAP_DEFAULT_LAT: "51.983333"
+      MAP_DEFAULT_LONG: "5.916667"
+      MAP_DEFAULT_ZOOM: "6"
+      AUTHENTICATION_GUARD: "web"
+      AUTHENTICATION_GUARD_HEADER: "REMOTE_USER"
+      AUTHENTICATION_GUARD_EMAIL: ""
+      PASSPORT_PRIVATE_KEY: ""
+      PASSPORT_PUBLIC_KEY: ""
+      CUSTOM_LOGOUT_URL: ""
+      DISABLE_FRAME_HEADER: "false"
+      DISABLE_CSP_HEADER: "false"
+      TRACKER_SITE_ID: ""
+      TRACKER_URL: ""
+      STATIC_CRON_TOKEN: "HydoCronToken0123456789abcdefghi"
+      DKR_CHECK_SQLITE: "true"
+      APP_NAME: "FireflyIII"
+      BROADCAST_DRIVER: "log"
+      QUEUE_DRIVER: "sync"
+      CACHE_PREFIX: "firefly"
+      PUSHER_KEY: ""
+      PUSHER_SECRET: ""
+      PUSHER_ID: ""
+      DEMO_USERNAME: ""
+      DEMO_PASSWORD: ""
+      PHP_MEMORY_LIMIT: "512M"
+      APP_URL: "http://localhost"
+    port: 8080
+    addr: 10.89.0.11
+    depends_on: [db]
+    start_after: started   # Compose's service_started: no wait for readiness
+    # by hand: php-fpm (as www-data) opens /proc/self/fd/2 for its error log, and the service's
+    # log is a file of root's (Docker gives a pipe): without this it stops with EACCES
+    setup: "touch $HYDO_LOG && chmod 0666 $HYDO_LOG"
+    ready: "timeout 5 /bin/ffc ready"
+    ready_timeout: 600
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/firefly_iii_upload, dst: /var/www/html/storage/upload, copy_up: true}
+
+workload:
+  steps: 30
+  timeout: 1200
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Firefly III acknowledged is there at the end with its last acknowledged amount, unless a later
+  # write of the same transfer replaced it; no write that it refused took effect; and no create
+  # left more than one journal. `ffc readback` reads the journals of the run from MariaDB.
+  - id: writes
+    type: messages
+    history: w
+    msg: every transfer that Firefly III acknowledged ends as Firefly III acknowledged it
+    final: /bin/ffc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx answer: Firefly III refused the request
+        effect: recorded

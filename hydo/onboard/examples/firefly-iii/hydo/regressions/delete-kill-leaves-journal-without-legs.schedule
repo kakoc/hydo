@@ -1,0 +1,10 @@
+# A candidate in Firefly III 6.7.21 (RESULTS.md, finding 1). A kill of the app 60 ms after the
+# client sends its first DELETE of a transfer comes after the journal's deleting observer
+# soft-deleted both legs and before the journal's own delete: the journal and its group stay
+# without legs (app/Handlers/Observer/DeletedTransactionJournalObserver.php:46-48 at the tag).
+# ledger: "journal 3 (hydo-0-t1) has 0 legs that sum to 0" (fp=6b06aaf06f106fdf on hvx with this
+# folder's client; a graceful stop at the same moment passes). The moment moves with the
+# client's bytes: rerun the grid `hydo explore --reactive-at ff.delete_sent --react-delays
+# 0..300/10 --react-actions kill-now-app` after a change of the client.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run A=ff.delete_sent+60:kill-now-app

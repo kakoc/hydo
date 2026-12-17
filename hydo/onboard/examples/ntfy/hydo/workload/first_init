@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# the run's seed, which names the topics
+exec /bin/ntc init

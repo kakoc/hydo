@@ -1,0 +1,111 @@
+# ntfy 2.38.4 (the newest release, 2026-12-08), the push notification server, as its
+# docker-compose.yml deploys it, with the message cache in SQLite that its install guide's
+# `docker run` gives it (`serve --cache-file /var/cache/ntfy/cache.db`). RESULTS.md has the
+# promises under test and what was found.
+#
+#   sh ../build.sh            # bin/ntc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on docker-compose.yml (Milestone 438, tentative number),
+# with these changes by hand:
+# - NTFY_CACHE_FILE: without it ntfy keeps its messages in memory, and a restart loses them, as
+#   its documentation says. The guide's `docker run` sets the file in the mounted /var/cache/ntfy.
+# - NTFY_CACHE_DURATION of ten years: the explorer steps the clock forward by up to a year, and ntfy
+#   deletes the messages that are older than the duration (12 hours by default).
+# - NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS: the client is one visitor, and its hundreds of
+#   requests passed ntfy's limit of 60 at once (`429 limit reached: too many requests`).
+# - The plan of hydo-drive is replaced by the client ntc: subscribers that read a topic's stream
+#   and catch up after a broken stream with since=, besides the publishes. --auto's run found
+#   no ntfy route, and the plan that `hydo-drive` got by hand (PUT /<topic>, a poll of the
+#   topic) tests the cache only.
+# - The readiness probe is ntc's GET /v1/health, as the guide's healthcheck.
+format: 1
+name: ntfy
+description: "ntfy 2.38.4 with its SQLite message cache: every message that ntfy acknowledged stays in the cache, and a subscriber's stream, opened again with since= after a break, delivers every acknowledged message of its topic, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the image's (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 1024
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: ntfy's /var/cache/ntfy (SQLite) and /etc/ntfy, and the client's files
+  dirs: [vol/bind-var_cache_ntfy, vol/bind-etc_ntfy, ntc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/ntc-{{arch}}", dst: /bin/ntc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 ntfy
+
+services:
+  # image binwiederhier/ntfy = docker.io/binwiederhier/ntfy@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559
+  #   linux/amd64: sha256:109bdc09ada118b9664f1c768b005501ba35a40d7989f26b51751ef5f16e542f (2.38.4)
+  # user "UID:GID" of the Compose file is a placeholder: the service runs as its image's user
+  - name: ntfy
+    image: {x86_64: images/binwiederhier-ntfy-latest-amd64.docker.tar}
+    image_ref: "binwiederhier/ntfy:latest"
+    cmd: [serve]
+    env:
+      TZ: "UTC"
+      NTFY_CACHE_FILE: "/var/cache/ntfy/cache.db"   # by hand: the guide's --cache-file (see above)
+      NTFY_CACHE_DURATION: "87600h"                 # by hand: longer than the explorer's clock steps
+      NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS: "10.89.0.0/16"   # by hand: the client is one visitor
+    port: 80
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/ntc ready"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-var_cache_ntfy, dst: /var/cache/ntfy}   # the Compose file's /var/cache/ntfy
+      - {src: /data/vol/bind-etc_ntfy, dst: /etc/ntfy}               # the Compose file's /etc/ntfy
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every message
+  # that ntfy acknowledged is in its cache at the end, no publish that it refused took effect,
+  # and no publish left two messages. `ntc readback` polls each topic with since=all.
+  - id: writes
+    type: messages
+    history: w
+    msg: every message that ntfy acknowledged is in its cache at the end
+    final: /bin/ntc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx answer: ntfy refused the publish
+        effect: recorded
