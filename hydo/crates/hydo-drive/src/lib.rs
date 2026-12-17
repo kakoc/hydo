@@ -832,33 +832,43 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
         let r = p.find(rid).expect("filtered");
         // every item is read until it is found or the deadline passes
         let mut state: Vec<Found> = vec![Found::NoAnswer("not read".into()); list.len()];
-        // Milestone 437 (tentative number): an item whose system id the plan's `sid` gives but
-        // this boot does not know (the recovery boot after a power cut carries one outcome per
-        // item, without the ids) is looked for in the resource's list, by its value: its read
-        // by id would ask for a path that never existed (Vaultwarden's items after a cut)
-        let by_list =
+        // Milestone 437 (tentative number): the resource's list, by the item's value, judges an
+        // item that its read by id cannot: one whose system id this boot does not know (the
+        // recovery boot after a power cut may carry one outcome per item, without the ids), and
+        // one whose read the server answers with a client error, as Vaultwarden answers 400 to
+        // an item that does not exist (after a power cut that lost it)
+        let unknown_sid =
             |item: &str, sid: &str| sid == item && r.sid != plan::Sid::Client && r.list.is_some();
         loop {
-            let words = if list
-                .iter()
-                .enumerate()
-                .any(|(k, (i, _, s))| state[k] != Found::Yes && by_list(i, s))
-            {
-                Some(ops::list_now(r).map(|(w, _)| w))
-            } else {
-                None
-            };
+            let mut words: Option<Result<std::collections::BTreeSet<String>, String>> = None;
             for (k, (item, _, sid)) in list.iter().enumerate() {
-                if state[k] != Found::Yes {
-                    state[k] = match (&words, by_list(item, sid)) {
-                        (Some(Ok(w)), true) if ops::shows(w, item, "") => Found::Yes,
-                        (Some(Ok(_)), true) => Found::No(
-                            "not in the list (its system id was not kept: a power cut)".into(),
-                        ),
-                        (Some(Err(e)), true) => Found::NoAnswer(e.clone()),
-                        _ => read_item(r, &r.addr, item, sid),
-                    };
+                if state[k] == Found::Yes {
+                    continue;
                 }
+                let read = if unknown_sid(item, sid) {
+                    None
+                } else {
+                    Some(read_item(r, &r.addr, item, sid))
+                };
+                let refused = match &read {
+                    None => Some("its system id was not kept: a power cut".to_string()),
+                    Some(Found::NoAnswer(m)) if r.list.is_some() && client_error(m) => Some(
+                        format!("its read answered {}", m.rsplit(": ").next().unwrap_or(m)),
+                    ),
+                    _ => None,
+                };
+                state[k] = match (read, refused) {
+                    (Some(f), None) => f,
+                    (_, Some(why)) => {
+                        let w = words.get_or_insert_with(|| ops::list_now(r).map(|(w, _)| w));
+                        match w {
+                            Ok(w) if ops::shows(w, item, "") => Found::Yes,
+                            Ok(_) => Found::No(format!("not in the list ({why})")),
+                            Err(e) => Found::NoAnswer(e.clone()),
+                        }
+                    }
+                    (None, None) => unreachable!(),
+                };
             }
             if state.iter().all(|s| *s == Found::Yes) || Instant::now() >= deadline {
                 break;
@@ -953,6 +963,15 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
         ops::judge_end(p, r, present.get(&r.id).unwrap_or(&empty), out);
     }
     0
+}
+
+/// Whether a read's failure (`GET <path>: <status>`) is a client error that says the item is
+/// not there or not valid: a 4xx other than 401, 403, 408 and 429.
+pub fn client_error(m: &str) -> bool {
+    m.rsplit(": ")
+        .next()
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .is_some_and(|s| (400..500).contains(&s) && ![401, 403, 408, 429].contains(&s))
 }
 
 fn cmd_replicas(p: &Plan, out: &mut dyn Write) -> i32 {

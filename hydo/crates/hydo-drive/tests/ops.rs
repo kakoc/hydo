@@ -348,5 +348,13 @@ fn lists_aggregates_jobs_and_documented_losses() {
         out.contains("read back 3 of 3 items: 1 acknowledged items missing, 0 without an answer"),
         "{out}"
     );
+    // a read by id that the server answers with a client error (Vaultwarden's 400 for an item
+    // that does not exist) is judged by the list too
+    assert!(hydo_drive::client_error("GET /api/ciphers/x: 400"));
+    assert!(hydo_drive::client_error("GET /x: 422"));
+    assert!(!hydo_drive::client_error("GET /x: 401"));
+    assert!(!hydo_drive::client_error("GET /x: 429"));
+    assert!(!hydo_drive::client_error("GET /x: 503"));
+    assert!(!hydo_drive::client_error("connection refused"));
     let _ = std::fs::remove_dir_all(&dir);
 }
