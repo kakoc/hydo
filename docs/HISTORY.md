@@ -34653,7 +34653,32 @@ passes took 15 s of Chatwoot's 243 s.
 The measurement: the Chatwoot example's image built with `--full` alternately with the two
 programs, three times each, in one folder. The first `after` build found no kept layers.
 
-BUILD_TABLE
+| round | before | after | after: the layers |
+|---|---|---|---|
+| 1 | 311.0 s | 297.4 s | 30 unpacked and kept |
+| 2 | 296.2 s | 164.7 s | 30 linked |
+| 3 | 257.6 s | 173.7 s | 30 linked |
+
+Every build gave the disk `9c6c43833d87b011…`. The steps, from `HYDO_BUILD_TIMES`:
+
+| step | before (three builds) | after (three builds) |
+|---|---|---|
+| the images unpacked | 94.1, 109.4, 64.0 s | 55.7 s (kept), 8.1 s, 7.3 s (linked) |
+| `mke2fs` of the root, and the owners pass of `debugfs` | 122.4, 133.7, 148.7 s | 173.8, 91.6, 100.1 s |
+| the owners and modes of the images (`debugfs`) | 8.4, 5.7, 6.9 s | 6.5, 5.7, 5.8 s |
+| the disk assembled and hashed (before), the disk hashed (after) | 45.3, 31.7, 30.5 s | 30.9, 30.9, 30.0 s |
+
+So the kept layers save the unpacking, 64 to 109 s of these builds. Making the file systems in the
+disk saves little time here: the time of `mke2fs` varied by a factor of two between builds of
+either kind, and the read of the disk for its hashes takes about 30 s, as the assembly with its
+hashes did. The hashes run at about 130 MB/s, so they, not the copy, set that step's time. It
+saves room: the build folder held 5.2 GB after a build, where the files of their own took 3.8 GB
+more. On the voting example the folder of a rebaseline's build took 2.2 GB instead of 3.3 GB.
+
+The rebaseline's tree of the voting example (`hydo.yaml` and `hydo-loopback.yaml`, five images
+each) was built three times in one folder: the first build unpacked and kept 43 layers, and the
+next two linked them. `hydo.yaml` took 64.4, 67.4 and 44.0 s, and `hydo-loopback.yaml` 73.4, 41.8
+and 42.9 s. Each gave the same bytes all three times.
 
 **4. The Mac's builds.** The arm64 build did not get Milestone 450's one-pass assembly. The 0.12.0
 release built the voting example's Mac image on the Mac in 102 s (`hydo-mac.yaml`, five images).

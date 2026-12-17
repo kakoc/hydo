@@ -484,7 +484,7 @@ each file in the root tree) and links them in the next build; `HYDO_LAYER_CACHE=
 `root.fix_pyc` and `tls:` write new files, so no step rewrites a kept file. On the Linux release and
 without volumes, `mke2fs` and `debugfs` make the root and data file systems in their partitions of
 the disk file (`-E offset=`, `<disk>?offset=`), and the disk is read once for its hashes; the
-`*-ext4.img` and `*-data.img` files are gone. The images keep their bytes. BUILDNUM On the Mac,
+`*-ext4.img` and `*-data.img` files are gone. The images keep their bytes. The Chatwoot example's builds with kept layers took 164.7 s and 173.7 s, where three builds of the branch before took 257.6 s to 311.0 s; unpacking went from 64 to 109 s to 8 s. On the Mac,
 the voting example's build took 102 s, 90 s of it the initramfs's deflate at level 9 on one thread
 (open item 254). The details are in `docs/HISTORY.md` Milestone 453.
 

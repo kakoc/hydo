@@ -3506,8 +3506,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       them: hvx keeps S1 in memory, the Mac engine in files. No engine can copy a worker yet.
     - `--auto` runs `hydo run` again when no worker of its exploration booted, to give the boot's
       diagnosis. Then the guest boots twice, as before.
-    - `mke2fs -d` of the root itself took MKE2FS_S of the Chatwoot example's build. It writes
-      the root's 3.3 GB on the rotating disks of the bare-metal machine.
+    - `mke2fs -d` of the root itself took 86 s to 166 s of the Chatwoot example's builds. It
+      writes the root's 3.3 GB on the rotating disks of the bare-metal machine.
+    - The disk's hashes take about 30 s of Chatwoot's build: about 130 MB/s for 3.9 GB. The
+      bare-metal machine's CPU has no SHA instructions. The hash of the whole disk is one stream,
+      so more threads do not shorten it.
     - The two `debugfs` passes (owners, then owners and modes) took 15 s of Chatwoot's build.
       Merging them changes the bytes that `debugfs` counts in the super block, so a change there
       needs the next fingerprint epoch.
