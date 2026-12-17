@@ -4346,3 +4346,35 @@ stack images that need one and the Qdrant images staged at once.
 **KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
 workflow `tmp-rel0110-kvm` checks it with the final Linux tarball (docs/HISTORY.md "The 0.11.0
 release").
+
+## 39. hydo 0.12.0 (2026-12-16)
+
+Made with `hydo-bench rebaseline --write --thorough --changed-only` on the bare-metal machine and
+on a Mac, with the quick 0.12.0 candidates as `--release` (docs/HISTORY.md "The 0.12.0 release"),
+as in section 38. The values are in `hydo/onboard/recorded.json`, and this section records only
+the decisions.
+
+**The fingerprint epoch stays 7.** Milestones 423 to 434 moved no value of `recorded.json`. Their
+lines in docs/OPEN-ITEMS.md open item 105 say so, and the passes below confirm it. The version
+moves the same programs as at 0.6.0 to 0.11.0. `guest/hydo-world`, `guest/hydo-world-tls` and
+`guest/hydo-grpc` have new pins (docs/BUILD-PINS.md). The SDK versions are in rust-kv's program,
+node-kv's `package.json` and python-kv's `__init__.py`. The
+re-pins of `guest/hydo-drive` (Milestones 427, 429 and 434) move no recorded image, because no
+example's commands call it. The Linux release's new overlayfs module (Milestone 434) is in no
+recorded image.
+
+**What moved.** hvx ran on the bare-metal machine, in a git checkout, with the module
+`91D86B693F4D4035C368F9B`. A first pass ran at the version commit before the rebase onto
+Milestones 433 and 434 (5,554 s). It found 9 of 43 images with new bytes and 30 of 141 runs with
+new values. The images are redis-proxy, redis-bridge, rust-kv, the shop's two, the three gRPC
+stack images and the generated-driver stack. A second pass ran after the rebase, with the Linux
+candidate `304b041a…` and those values in the list (6,982 s). It built all 43 images with the
+listed bytes, so no run moved. The Mac pass used the unsigned Mac candidate `b986f543…`, one VM
+at a time and `HVM_RAM_SHARE=0` (952 s). It moved 9 of 21 images and 36 of 76 runs: redis-bridge,
+node-kv, python-kv, python-kv-hist, rust-kv, the shop's two images and the gRPC demo's two images.
+These are the images and runs that moved at 0.6.0 to 0.11.0. Every verdict is unchanged. Every
+image built twice with the same bytes, and every moved run gave the same values twice.
+
+**KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
+workflow `tmp-rel0120-kvm` checks it with the final Linux tarball (docs/HISTORY.md "The 0.12.0
+release").

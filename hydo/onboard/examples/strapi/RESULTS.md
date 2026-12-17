@@ -186,8 +186,8 @@ network loss, delay and one-way loss on every link, power cuts (apart from the u
 clock steps from 30 s back to a year forward. The 60 schedules took 13 minutes.
 
 Two directed runs wrote only `h1` and `h2`, with new published titles and publishes from up to 4
-commands at once in rounds of 250 ms: `disk=none | run W=00000001,p4,q4,r250,o<every command but
-hot and hotpub>` (`fp=33bddbf981f2b5ed`, 30 commands) and the same with `W=00000002`
+commands at once in rounds of 250 ms: `disk=none | run
+W=00000001,p4,q4,r250,o<all-but-hot-and-hotpub>` (`fp=33bddbf981f2b5ed`, 30 commands) and the same with `W=00000002`
 (`fp=69aafb2fabe5fb57`, 23 commands). Both held: one draft and one published version of each.
 
 ## How far `hydo onboard --auto` got

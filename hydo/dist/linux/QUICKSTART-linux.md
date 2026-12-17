@@ -65,17 +65,19 @@ For the kernel module:
 
 ## 1. Install
 
-Download the tarball and check it as [docs/INSTALL.md](https://github.com/kakoc/hydo/blob/main/docs/INSTALL.md)
-shows (`curl` and `sha256sum -c`), then:
+Download the tarball, check it, and install it:
 
 ```sh
-tar xzf hydo-linux-0.11.0.tar.gz
-./hydo-linux-0.11.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.12.0/hydo-linux-0.12.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.12.0/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+tar xzf hydo-linux-0.12.0.tar.gz
+./hydo-linux-0.12.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
 The installer copies the release into `~/.hydo` (with `--prefix DIR`, read `DIR` wherever this
-page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.11.0`)
+page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.12.0`)
 and runs the steps below; you do not run them yourself after it. They are
 the `hydo` program's own commands, so you can run them again:
 
@@ -97,9 +99,12 @@ The run engine needs no compiling: it runs inside `hydo` itself when you can ope
 `/dev/hvx` (as root, or after `hydo module udev install`), or as the program `bin/hydo-hvx` under
 `sudo` when you cannot. Outside `~/.hydo` the installer writes only three files: your shell
 startup file (only with `--add-to-path`), the udev rule (only with `--udev`), and the module lock
-`~/.hvx-module.lock` ("The module lock" below). Without `--no-module` it also builds and loads the
+`~/.hvx-module.lock` ("The module lock" below). The `hydo doctor` that it runs asks GitHub's
+release list for a newer hydo once a day (`HYDO_UPDATE_CHECK=0` turns that off). When `gh` is on
+your PATH, that check uses its GitHub login (`gh auth token`), and `gh` can write its own state
+files under `~/.local/state/gh`. Without `--no-module` it also builds and loads the
 kernel module. If the module is already
-loaded (a machine where someone else manages it), `./hydo-linux-0.11.0/install.sh --no-module`
+loaded (a machine where someone else manages it), `./hydo-linux-0.12.0/install.sh --no-module`
 skips `hydo module install`; `hydo doctor` then warns that `hvx.ko` was not built by this
 release. In that case run `hydo module build`, not `hydo module install`: it builds this
 release's module without loading it, and `hydo module status` then says whether the loaded module
@@ -359,7 +364,7 @@ without skills, tell it to run `hydo guide skill` and follow it. To write the fo
 start with `hydo guide workflow`.
 
 `hydo init` writes `hydo/hydo.yaml`, `hydo/workload/parallel_driver_todo`,
-`hydo/checks/final_todo` and `hydo/regressions/README.md`. It adds three lines to `.gitignore`
+`hydo/checks/final_todo` and `hydo/regressions/README.md`. It adds three entries to `.gitignore`
 and a hydo section to `AGENTS.md`, which it creates when it is missing. The folder uses the test
 composer: each client operation is one command in `hydo/workload/`, and each check is one
 program in `hydo/checks/` (`hydo guide composer`). The Redis example is older: its `hydo.yaml`
@@ -395,7 +400,7 @@ and AMD CPUs. Its fingerprints differ between Intel and AMD CPUs; its
 verdicts do not.
 
 ```sh
-./hydo-linux-0.11.0/install.sh --no-module     # nothing to build or load
+./hydo-linux-0.12.0/install.sh --no-module     # nothing to build or load
 export PATH="$HOME/.hydo/bin:$PATH"
 hydo doctor --backend kvm
 cp -R ~/.hydo/examples/redis ~/hydo-redis && cd ~/hydo-redis
@@ -478,7 +483,7 @@ this third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-linux-0.11.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-linux-0.12.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and

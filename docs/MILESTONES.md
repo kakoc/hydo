@@ -1598,7 +1598,6 @@ build machine, before 2026-10-13.
   `--auto` fits the disk to hvx, and Kafka's members start together. On hvx, Directus, n8n,
   Mattermost and Kafka reached a clean run 3 to 5 minutes after the start, from the Compose file
   alone; Paperless-ngx stopped at its supervisor. `hydo-drive` is re-pinned (open item 105)
-  names a regression saved after the build. The runs with a graceful stop can move
 - M426 (tentative number): campaign H, with the examples `plausible` and `authentik`. One
   candidate, not posted. Plausible answers 202 for an event and keeps it in memory. It loses the
   event when the flush to ClickHouse fails: a restart or a stall of ClickHouse, or a pause of
@@ -1662,3 +1661,12 @@ build machine, before 2026-10-13.
   `API.v1.addRoute` and `API.v1.post`. The Mac's size estimate reads the layers' members near the
   room, and the diagnosis names `Rocket.Chat`'s air-gapped restriction. A re-pin of `hydo-drive`;
   nothing recorded moved
+- The 0.12.0 release (no milestone number): published from `d9daf22b` on 2026-12-17. It raises the
+  version in the skill too and re-pins `hydo-world`, `hydo-world-tls` and `hydo-grpc`, which moved
+  9 hvx and 9 Mac images (docs/REBASELINE.md section 39) and no KVM image. The Linux release ships
+  the overlayfs module of Milestone 434. Release step 6a fixed both quickstarts, and three
+  directed schedules of Mastodon's and Strapi's results that failed `main`'s full CI tier. Both
+  releases were built twice to the same bytes, and the Mac one is signed and notarized. They were
+  verified on hvx, the Mac, and KVM. A KVM runner rebuilt the Linux tarball byte for byte only with
+  the bare-metal machine's C compiler (open item 237). The tag's workflow published the crates,
+  `hydo-assert` and the Go tag, and the Homebrew tap names 0.12.0
