@@ -3494,3 +3494,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       problem after every first run and re-run, as before.
     - In Grafana's second exploration of campaign N, the job of seed 14 took 657 s, and its run
       68.5 s. Where the other 590 s went is not known.
+    - Milestone 453 (tentative number) did the first three parts of this list: the kept layers,
+      one boot for `--auto`'s run without faults and its exploration, and the file systems made
+      in the disk. It measured the Mac's build. What stays is in open item 254.

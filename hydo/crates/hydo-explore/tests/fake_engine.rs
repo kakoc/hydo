@@ -1189,8 +1189,9 @@ fn first_run_scenario() {
             .collect()
     };
     assert_eq!(firsts(&plain), firsts(&first));
+    // no event of the first run (the start record names the options, `--first-run` among them)
     let events = std::fs::read_to_string(first.join("events.jsonl")).unwrap();
-    assert!(!events.contains("first-run"));
+    assert!(!events.contains(r#""tag":"first-run""#), "{events}");
     let stats = std::fs::read_to_string(first.join("stats.json")).unwrap();
     let st: serde_json::Value = serde_json::from_str(&stats).unwrap();
     let pst: serde_json::Value =
