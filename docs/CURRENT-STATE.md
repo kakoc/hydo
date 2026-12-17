@@ -275,8 +275,13 @@ host-call port by default (M140), also with several vCPUs since M205. An image b
 fingerprint epoch 5 boots with `tsc=reliable` and a virtual TSC step of 1 µs, so the guest's
 clocks follow the virtual TSC exactly (M323). Since M261 a `cf=` power
 cut comes at the first stop after the k-th flush, not at the workload's end. The run engine is the Rust
-crate `hydo-hvx`, which runs inside `hydo` when the process can open `/dev/hvx`. Details:
-`docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156 and 179; the module's safety net is
+crate `hydo-hvx`, which runs inside `hydo` when the process can open `/dev/hvx`. The loaded
+module maps a disk of at most 4 GiB. Since M451 (tentative number) a module built from `main`
+takes a sparse disk of up to 32 GiB (`HVX_DISK_SPARSE`), whose pages take host memory at their
+first write. The engine asks for one for a disk larger than 4 GiB, and `hydo build` allows such a disk
+when the module of `HVX_DEV` says so. Only the side module `hvxbd` has it until the main module
+is reloaded (open item 252). Details:
+`docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179 and 451; the module's safety net is
 `hv/hvx/SAFETY.md`.
 
 **The Mac engine.** `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 through Hypervisor.framework,
@@ -326,7 +331,11 @@ vCPU state and a dirty-page compare (M194; `hydo/explore/RESEARCH-kvm-exit-free.
 TigerBeetle's single replica gives one fingerprint per schedule on Intel and on three AMD EPYC
 models. Since the fingerprint epoch 2 (M204) they are on by default. Every KVM fingerprint now
 leaves out what KVM keeps of a finished event. `HYDO_KVM_SPIN_STATE=0` turns the cycles off. An
-image built at epoch 1 runs as it did then (`hydo-kvm --image-epoch 1`).
+image built at epoch 1 runs as it did then (`hydo-kvm --image-epoch 1`). Since M451 (tentative
+number) KVM has run the image-service keys of M428 and M431, `writable: overlay` (M434) and
+`pid_namespace: true` (M443) with Redis, and `hydo onboard --auto` on Directus, on GitHub's AMD
+and Intel runners. An s6-overlay image under `pid_namespace: true` did not finish its boot there
+(open item 252).
 
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the

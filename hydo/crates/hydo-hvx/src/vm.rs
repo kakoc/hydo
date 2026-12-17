@@ -18,6 +18,9 @@ pub struct Vm {
     pub hc: bool,
     /// M138: the VM keeps the dirty-page log (HVX_VM_DIRTY_LOG by a module that has it).
     pub dl: bool,
+    /// M451: the disk is sparse (HVX_DISK_SPARSE): its pages take memory when first written or
+    /// touched through the disk window.
+    pub sparse: bool,
 }
 
 // SAFETY: the mappings belong to this value only; the module serialises ioctls per VM.
@@ -49,6 +52,7 @@ impl Vm {
             disk_len: 0,
             hc: false,
             dl: false,
+            sparse: false,
         })
     }
 
@@ -109,7 +113,8 @@ impl Vm {
             if !self.mem.is_null() {
                 libc::madvise(self.mem as *mut _, self.mem_size, MADV_POPULATE_WRITE);
             }
-            if !self.disk.is_null() && disk_off + disk_len <= self.disk_len {
+            // M451: touching a sparse disk's pages would give every one of them memory
+            if !self.disk.is_null() && !self.sparse && disk_off + disk_len <= self.disk_len {
                 let page = disk_off & !4095;
                 let len = disk_off + disk_len - page;
                 libc::madvise(self.disk.add(page) as *mut _, len, MADV_POPULATE_WRITE);
@@ -203,12 +208,32 @@ impl Vm {
     /// older than Milestone 203, which refuses the request (ENOTTY) and ignores flags above
     /// `HVX_VM_DIRTY_LOG`.
     pub fn caps(&self) -> io::Result<Option<u32>> {
+        Ok(self.caps_all()?.map(|c| c.vm_flags))
+    }
+
+    /// HVX_GET_CAPS with every field (M451: `disk_flags`, `disk_max_mib`). `Ok(None)` for a
+    /// module older than Milestone 203.
+    pub fn caps_all(&self) -> io::Result<Option<hvx_caps>> {
         let mut c = hvx_caps::default();
         match self.io(HVX_GET_CAPS, &mut c) {
-            Ok(()) => Ok(Some(c.vm_flags)),
+            Ok(()) => Ok(Some(c)),
             Err(e) if e.raw_os_error() == Some(libc::ENOTTY) => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// HVX_GET_DISK_MAP (M451): one bit per disk page, set when the page holds memory (a page
+    /// of a sparse disk that was never written reads as zero), and the count of such pages.
+    pub fn disk_map(&self) -> io::Result<(Vec<u64>, u64)> {
+        let n = self.disk_len.div_ceil(4096) as u64;
+        let mut bits = vec![0u64; n.div_ceil(64) as usize];
+        let mut m = hvx_disk_map {
+            bitmap: bits.as_mut_ptr() as u64,
+            n_pages: n,
+            present: 0,
+        };
+        self.io(HVX_GET_DISK_MAP, &mut m)?;
+        Ok((bits, m.present))
     }
 
     /// HVX_RESET_VM (M138): the VM as HVX_CREATE_VM left it, RAM and disk contents aside.

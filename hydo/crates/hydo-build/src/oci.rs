@@ -2768,7 +2768,7 @@ pub fn initramfs_warning(unpacked: u64, zipped: u64, ram: u64, what: &str) -> Op
 ///   more for their files' whole pages, and hydo's own files ([`ROOT_BASE_MIB`]); the archive
 ///   is the layers as stored and hydo's own files compressed ([`ROOT_BASE_GZ_MIB`]).
 /// - x86_64, and arm64 with `guest.root: disk`: the root partition (1.3 times its content, as
-///   the build sizes it) and the data disk must fit in [`crate::image::DISK_MAX_BYTES`]. Since
+///   the build sizes it) and the data disk must fit in [`crate::image::disk_max_bytes`]. Since
 ///   Milestone 367 the services' own file systems (`storage.size_mib`) count too: the build
 ///   puts them on the disk after the data partition.
 ///
@@ -2979,7 +2979,7 @@ fn root_fit_with(oci: &[OciService], m: &Value, arch: &str, exact: bool) -> Vec<
             + uppers
             + vols
     };
-    let max = crate::image::DISK_MAX_BYTES >> 20;
+    let max = crate::image::disk_max_bytes() >> 20;
     let disk = disk_of(root_now);
     if disk * 100 <= max * full {
         return Vec::new();
@@ -3028,7 +3028,7 @@ fn root_fit_with(oci: &[OciService], m: &Value, arch: &str, exact: bool) -> Vec<
 /// partition (`root.size_mib`, else 1.3 times the root's content in steps of 64 MiB, at least
 /// 64), the data partition (`data.size_mib` and the `writable: true` services' layers at 1.3
 /// times their content), and the services' own file systems. The hvx engine refuses a disk of
-/// more than [`crate::image::DISK_MAX_BYTES`] at the boot (`HVX_SET_DISK: Invalid argument`).
+/// more than [`crate::image::disk_max_bytes`] at the boot (`HVX_SET_DISK: Invalid argument`).
 ///
 /// Gitea's root of 3,584 MiB and data disk of 512 MiB made a disk 1 MiB over, and RocketMQ's
 /// root of 640 MiB beside 1,792 MiB of data and 1,668 MiB of own file systems one 5 MiB over:
@@ -3038,7 +3038,7 @@ fn root_fit_with(oci: &[OciService], m: &Value, arch: &str, exact: bool) -> Vec<
 /// members ([`Image::tree_bytes`]), so that `--check` stays fast for the others. Some(the
 /// refusal) when the disk is larger than the engine maps.
 pub fn x86_disk_refusal(oci: &[OciService], m: &Value, base: u64) -> Option<String> {
-    let max = crate::image::DISK_MAX_BYTES >> 20;
+    let max = crate::image::disk_max_bytes() >> 20;
     let cheap = x86_disk(oci, m, base, false)?;
     if cheap.total * 10 <= max * 9 {
         return None;

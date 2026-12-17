@@ -33991,3 +33991,162 @@ did `cargo test -p hydo-agents --test it` (16 passed) and `cargo test -p hydo-re
 --locked --workspace --all-targets -- -D warnings` have no findings, and Vale has none in the
 changed sections.
 `hydo/guide` and `MANIFEST.md` did not change.
+
+## Milestone 451 (tentative number): disks up to 32 GiB on hvx, the image-service keys on KVM, and a root that the Mac's guest RAM cannot hold
+
+Status: done on 2026-12-17 on the branch `m451-engine-limits` (from `main` at `c03fc3e3`, with
+`main` at `226678d0` merged). hvx ran
+on the side module `hvxbd` on the bare-metal machine; the main module was not reloaded. KVM ran on
+GitHub's runners (AMD EPYC) from the one-off branch `tmp-m451-kvm`, deleted after the runs. The
+Mac engine ran on an M2 Pro. Nothing recorded moved, and the fingerprint epoch stays 7.
+
+**Why.** Three engine limits stopped real projects. hvx took a disk of at most 4 GiB:
+Windmill's image of 4,133 MiB did not fit (Milestone 438), and Zulip needed `drop:` and a slimmed
+image (Milestone 434). The keys `writable: overlay` (Milestone 434), `pid_namespace: true`
+(Milestone 443) and the keys of Milestones 428 and 431 had never run on KVM (open items 233, 236,
+241 and 242). And on the Mac an image service's root lives in guest RAM: Nextcloud's first start
+copies about 700 MiB into its root and stopped with `No space left on device` (open item 246).
+
+**1. Disks up to 32 GiB on hvx.**
+
+- What held the limit. `HVX_SET_DISK` allocated every page of the image at once (the page array
+  of Milestone 28), so a disk cost its whole size in host RAM, and `HVX_DISK_MAX` refused more
+  than 4 GiB. Nothing else depends on the size: the disk is not in guest-physical memory (the
+  device copies between the image and guest RAM), the page count fits the module's 32-bit
+  count up to 16 TiB, and the mmap window of the disk starts far above any RAM page.
+- The change, opt-in. `HVX_SET_DISK` with the new flag `HVX_DISK_SPARSE` allocates only the
+  page array. A page that was never written has no memory and reads as zero. A guest write
+  takes a page from a pool of 1,024 zeroed pages that each run call fills before it enters the
+  guest (the run loop runs with interrupts off and cannot sleep), else from `GFP_ATOMIC`. A
+  write that finds no page fails, and the run call ends with `ENOMEM`, as every later one of
+  that VM until `HVX_SET_DISK` or `HVX_RESET_VM`: a run is lost, never silently different. A
+  sparse image may be up to 32 GiB (`HVX_DISK_MAX_SPARSE`). Without the flag nothing changes.
+- `HVX_GET_DISK_MAP` (ioctl 71) gives a bitmap of the pages that hold memory. `HVX_GET_CAPS`
+  names the flag in `disk_flags` and the limit in `disk_max_mib`. The module parameter
+  `disk_max_mib` (read-only) says the same in `/sys/module/<module>/parameters/` to a program
+  that cannot open the device.
+- The engine (`hydo-hvx`) asks for a sparse disk when the image's disk is larger than 4 GiB,
+  and for any disk with `HYDO_HVX_SPARSE=1`. It hashes and saves the data partition through the
+  map, so the fingerprint and the snapshots read no page that the guest never wrote. On a
+  module without the flag a disk above 4 GiB stops with `HVX_SET_DISK: the image's disk is N
+  MiB, more than the 4096 MiB that this hvx.ko (/dev/hvx) maps; ...`.
+- `hydo build` and `--auto`'s disk fit read the limit from the module of `HVX_DEV`: 32,768 MiB
+  with a module that has sparse disks, else 4,096 MiB as before.
+
+The proof, on the side module `hvxbd` (`/dev/hvxbd`, srcversion `98DC846AA82DD7C668A0958`,
+built with `SIDE_DIR=hydo-m451/mod hv/hvx/m156/side.sh hvxbd hv/hvx/hvx.c load`):
+
+- The whole suite with the flag off: `HVX_DEV=/dev/hvxbd hv/hvx/gc/side-suite.sh off tests smp
+  boots repro` printed `ALL PASS (35 checks)`. These are the 26 hand-written tests with their
+  recorded values (`hvx_sparse_test` among them), the 4 several-vCPU tests (the sweep
+  `39971eed9c2f35fe`), the 3 boots (`7a5559028ffbf52c`, `36583d533d7c989b`,
+  `6584c954c2839491`), and both pinned reproducers twice each (`a76d7fe857fdb37c`,
+  `efbde7b57264be0f`). `hvx_hugeram_test 8192` gave `b71aaf1096f96f02`.
+- `hvx_sparse_test`: a sparse image of 16 GiB holds no page after `HVX_SET_DISK`, three pages
+  after writes at 0, past 5 GiB and at the end, and a read of a page never written gives zeros
+  and no page. A full image of 8 GiB and a sparse one above 32 GiB are refused. On the main
+  module the test prints `SKIP`.
+- The pinned reproducers with `HYDO_HVX_SPARSE=1`, so with a sparse disk: `a76d7fe857fdb37c`
+  (VIOLATION) and `efbde7b57264be0f` (OK), each twice in two separate series. A sparse disk
+  gives the guest the same bytes as a full one.
+- A disk larger than 4 GiB: the quickstart's Redis example with `data.size_mib: 6144`, a disk of
+  6,209 MiB. `hydo build --check` refused it with `HVX_DEV=/dev/hvx` (`more than the 4096 MiB
+  that the hvx engine maps`) and built it with `HVX_DEV=/dev/hvxbd`. Each schedule twice on
+  `hvxbd`, with the same fingerprint each time:
+
+  | schedule | verdict | fingerprint |
+  |---|---|---|
+  | `disk=none \| run` | OK, 20 acknowledged | `4e9535307a18e37d` |
+  | `disk=cut \| run C=12` | OK, 12 acknowledged | `f79e3135dcaa4e1e` |
+  | `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `6d5533139cec285f` |
+
+  On the main module the run ended with `ERROR harness boot vm`, and the diagnosis printed the
+  engine's line: `HVX_SET_DISK: the image's disk is 6209 MiB, more than the 4096 MiB that this
+  hvx.ko (/dev/hvx) maps`.
+
+**2. The image-service keys on KVM.** `hydo`, `hydo-kvm` and `hydo-build` from the branch over
+the published 0.12.0 Linux release's guest files, each schedule twice:
+
+The proof manifests are those of Milestones 440 and 443 with the images of `x86_64`. The
+fingerprints of an AMD and an Intel host differ, as always on KVM; the verdicts are the same.
+
+| folder, key | schedule | verdict | AMD EPYC 7763 | Intel Xeon 6975P-C |
+|---|---|---|---|---|
+| overlay: `writable: overlay`, `drop:` | `disk=none \| run` | OK, 20 acknowledged | `3e527cb943399d06` | `74888e6ad5245f63` |
+| | `disk=none \| run K=redis@10+2` | OK, 18 | `ed4e52a6f286817e` | `b6db31bd07699de5` |
+| | `disk=cut \| run C=12` | OK, 12 | `81eb87e114ba5155` | `1858f693739bf6df` |
+| | `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `58d715c5acf60402` | `a5d7196920d4b927` |
+| keys of Milestones 428 and 431 | `disk=none \| run` | OK, 20 | `ae72b1f936348be3` | `feafaa4c56fd2188` |
+| | `disk=none \| run K=redis@10+2` | OK, 18 | `352ad3621fb9dfe9` | `29e047f80e5648e6` |
+| | `disk=cut \| run C=12` | OK, 12 | `acfc50974f1fcf35` | `70b2e17b9e99b7c1` |
+| | `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `d7d2076835b8e6cc` | `a35da66cbcf4c135` |
+| pidns: Redis with `pid_namespace: true` | `disk=none \| run` | OK, 20 | | `88ea200c66ff9689` |
+| | `disk=none \| run K=redis@10+2` | OK, 18 | | `d4c745d18611c96a` |
+| | `disk=cut \| run C=12` | OK, 12 | | `b1e2fa94e26e5928` |
+
+- The overlay image booted the kernel for containers (`bzImage-kvm-containers-io`), as
+  Milestone 443's fix of the kernel choice says. Its check printed `root=overlay
+  upper=appendonlydir, doc=0 lib=2 overlayfs=1`: Redis's append-only file is in the overlay's
+  upper folder, and `drop:` left out both folders.
+- The keys' check printed `parent=busybox parent_uid=999 nofile=12345/23456 ready_uid=999
+  tmp=tmpfs resolv=1 musl_lookup_s=0 glibc_lookup_s=0` and the alias in `/etc/hosts`.
+- `pid_namespace: true`: `redis-server` was process 78 of the guest and process 1 of its own
+  namespace (`NSpid: 78 1`).
+- `hydo onboard --auto --compose docker-compose.yaml --seeds 1-10 --workers 2` on the Directus
+  example's Compose file (AMD EPYC 9V45) passed its run without faults with 18 acknowledged
+  items read back, and none of 10 schedules failed, 7 minutes from the start.
+
+`pid_namespace: true` with s6-overlay did not pass on KVM. Syncthing's LinuxServer image, which
+ran on the Mac in Milestone 443, built with the kernel for containers and then never finished its
+boot: no verdict within 1,800 s, then 420 s and 240 s of host time, on an AMD EPYC 9V74 and an
+Intel Xeon 6975P-C. Three runs narrowed it down:
+
+- Redis with `pid_namespace: true` and `network: bridge` passed (`3409d89c7d6da578`, twice).
+- The Syncthing image without the key stopped at once with `s6-overlay-suexec: fatal: can only
+  run as pid 1`, as expected. The boot itself works.
+- The Syncthing image with the key and without `network: bridge` did not finish.
+  `HYDO_KVM_GAPS=5` logged no stretch of 5 s without a VM exit, so the guest was not in a loop
+  without exits. The run left no console and no engine log.
+
+The cause is not known (open item 252). The manifests and the workflow are outside the
+repository; the one-off branch `tmp-m451-kvm` that ran them was deleted.
+
+**3. A root that the Mac's guest RAM cannot hold.** `guest.root: disk` (Milestone 284) puts an
+arm64 image's root on its disk, read-only, as the x86_64 images have it.
+
+- `hydo onboard --auto` wrote `guest.root` only by hand before. When `hydo build --check` says
+  that the root does not fit even at the most guest RAM (8,192 MiB), `--auto` now writes
+  `guest.root: disk` instead of giving up (`autogen::fit_ram`).
+- When the run without faults stops and a service's log says `No space left on device`, on the
+  Mac with the root in guest RAM, `--auto` gives that image service `writable: overlay` and
+  2,048 MiB more data disk, and builds and runs once more (`autogen::add_overlay`). An overlay,
+  not `guest.root: disk`, fits this case: a root on the disk is read-only, and the service's
+  writes would go to a tmpfs in guest RAM again.
+- When the Mac engine cannot load the kernel and the compressed root at all (`the kernel or the
+  initramfs does not fit in guest RAM`), `--auto` writes `guest.root: disk` and runs once more,
+  and the diagnosis of such a run names `guest.ram_mib` and `guest.root: disk`.
+- The diagnosis names the cause of `No space left on device` in a service's log (a known
+  hazard): the root in guest RAM, `writable: overlay`, `guest.root: disk`, or `data.size_mib`.
+
+The proof on the Mac engine (`hydo` and `hydo-build` from the branch over the 0.12.0 Mac
+release's files, `HVM_RAM_SHARE=0`): a Compose file whose one service, `redis:7.2.4`, writes
+1,200 MiB into `/opt` at its start before it starts Redis. `hydo onboard --auto --no-explore`
+took 95 s:
+
+- The first run without faults ended `ERROR service start (cache)` (`f01b7ba729b45493`), and the
+  diagnosis named the full file system.
+- `--auto` printed `cache: writable: overlay, data.size_mib 512 -> 2560 in hydo/hydo.yaml, and
+  the image and the run once more`. The build chose the kernel for containers.
+- The second run passed with 33 acknowledged writes read back (`94d8a589fbb405aa`), and the data
+  disk held the 1,200 MiB.
+
+**Tests.** `cargo test` of hydo-hvx (on the Mac and on the bare-metal machine, where the ABI test
+compares every struct, field and ioctl number with `hvx_abi.h`), hydo-config, hydo-build, `hydo`
+(its unit tests and `--test it`) and `cargo test -p hydo-agents --test it`; `cargo clippy` of the
+four crates. The CLI golden and the agents golden were written again (`hydo guide services`
+names the larger limit). The merge of `main` at `226678d0` (Milestone 449) left the inventory
+test of hydo-config failing on two variables of the scripted engine; they are in the registry
+now. The safety net of `hv/hvx/SAFETY.md` did not run, because the build machine did not
+answer: open item 252.
+
+**What stays open** is in open item 252.

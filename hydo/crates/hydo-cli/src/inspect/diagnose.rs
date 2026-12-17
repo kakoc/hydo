@@ -514,6 +514,19 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
     } else if core.starts_with("ERROR vm") || core.starts_with("ERROR harness") {
         d.failure = "vm".into();
         d.summary = format!("{core}: the guest or the engine stopped (see engine.log)");
+        // Milestone 451 (tentative number): the Mac engine could not load the image's root
+        // (open items 242 and 244: the run ended without a word of guest.ram_mib)
+        let log = std::fs::read(rec.dir.join("engine.log"))
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        if log.contains(ROOT_TOO_BIG) {
+            d.summary = format!("{core}: {ROOT_TOO_BIG_WHY}");
+            d.likely.insert(0, ROOT_TOO_BIG_WHY.into());
+        } else if let Some(l) = log.lines().find(|l| l.contains(DISK_TOO_BIG)) {
+            // ... and hvx's module could not map the image's disk
+            d.summary = format!("{core}: {}", l.trim());
+            d.likely.insert(0, l.trim().to_string());
+        }
     } else if core.contains("ERROR control") || core.contains("diverged") {
         d.failure = "control".into();
         d.summary = core.clone();
@@ -1384,6 +1397,22 @@ const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
     (&["No space left on device"], FULL_DISK),
     (&["ENOSPC"], FULL_DISK),
 ];
+
+/// What the Mac engine prints when the kernel and the image's compressed root do not fit in
+/// guest RAM at all (`hydo_hvm`'s boot), before the guest starts.
+pub const ROOT_TOO_BIG: &str = "the kernel or the initramfs does not fit in guest RAM";
+
+/// What the hvx engine prints when the module cannot map the image's disk (Milestone 451,
+/// tentative number: a disk above 4 GiB on a module without sparse disks).
+pub const DISK_TOO_BIG: &str = "HVX_SET_DISK: the image's disk is";
+
+/// What the diagnosis and `hydo onboard --auto` say of [`ROOT_TOO_BIG`] (Milestone 451,
+/// tentative number).
+pub const ROOT_TOO_BIG_WHY: &str = "the Mac engine could not load the image: the kernel and the \
+    compressed root do not fit in guest RAM (the engine says `the kernel or the initramfs does not \
+    fit in guest RAM`). Raise guest.ram_mib (`hydo build --check` says how much the root needs), \
+    or put the root on the image's disk with guest.root: disk (MANIFEST.md, \"The root on the \
+    disk\")";
 
 /// Milestone 449: what a service's output that says `No space left on device` (ENOSPC) means.
 const FULL_DISK: &str = "a file system that it writes is full (`No space left on device`): an \

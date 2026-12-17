@@ -166,6 +166,12 @@ module_param(chaos_preempt, uint, 0644);
  * (first 20) and answered with a deterministic value, CF=1. Diagnostic only. */
 static unsigned int probe_rand;
 module_param(probe_rand, uint, 0644);
+/* disk_max_mib (milestone 451, read-only): the largest disk image this module takes, in MiB
+ * (HVX_DISK_MAX_SPARSE with HVX_DISK_SPARSE), as HVX_GET_CAPS says. It is here so a program that
+ * cannot open the device (hydo-build as a user) can read it from
+ * /sys/module/<module>/parameters/disk_max_mib. Changing it changes nothing. */
+static unsigned int disk_max_mib = HVX_DISK_MAX_SPARSE >> 20;
+module_param(disk_max_mib, uint, 0444);
 /* ft_opt: the cost cuts of hv/hvx/FASTTURN.md, as bits, for A/B timing on one module
  * (none changes any guest-visible result): bit 0 = a landing step keeps PMC0 running
  * instead of re-programming it, bit 1 = no PERF_GLOBAL_STATUS read after a landing step,
@@ -606,6 +612,13 @@ struct hvx_vblk {
 	unsigned long *disk_pages;	/* host-virt of each disk page [n_disk_pages]; NULL => absent */
 	unsigned int   n_disk_pages;	/* pages backing the image (ceil(disk_size/PAGE)) */
 	u64   disk_size;		/* image size in bytes */
+	/* A sparse image (HVX_DISK_SPARSE, milestone 451): disk_pages[i] == 0 is a page that was
+	 * never written and reads as zero; it gets memory on its first write. 0 (the default):
+	 * every page is allocated by HVX_SET_DISK, as before, and none of this is used. */
+	u32   sparse;
+	u32   sparse_oom;		/* a guest write found no page: the run call ends with ENOMEM */
+	unsigned long *pool;		/* zeroed pages for guest writes, filled before each run call */
+	u32   pool_n;			/* pages in pool */
 
 	/* one split virtqueue (queue 0) */
 	u64 desc_gpa, avail_gpa, used_gpa;
@@ -2945,20 +2958,111 @@ static bool hvx_guest_rw(struct hvx_vm *vm, u64 gpa, void *buf, u64 len, bool to
 	return true;
 }
 
+/* ---- the sparse image (HVX_DISK_SPARSE, milestone 451) ----
+ * A page of a sparse image that was never written has no memory (disk_pages[pg] == 0) and reads
+ * as zero. The run loop runs with interrupts off and cannot sleep, so a guest write takes its
+ * page from a small pool that each run call fills first (vblk_pool_fill, which may sleep), else
+ * from GFP_ATOMIC. When both fail the write fails, sparse_oom is set, and the run call ends with
+ * ENOMEM at the next loop top: the run is lost, never silently different. A page is published
+ * under map_lock, because the disk-mmap fault handler may install the same page meanwhile. An
+ * image without the flag has every page and never reaches the slow paths. */
+#define HVX_SPARSE_POOL	1024	/* pages (4 MiB) ready for the guest's writes in one run call */
+
+static inline u8 *vblk_rpage(struct hvx_vblk *d, unsigned long pg)
+{
+	unsigned long p = READ_ONCE(d->disk_pages[pg]);
+
+	return p ? (u8 *)p : (u8 *)page_address(ZERO_PAGE(0));
+}
+
+/* Publish page `p` as disk page `pg` unless another path did first; returns the page in place. */
+static unsigned long vblk_install(struct hvx_vm *vm, unsigned long *pages, unsigned long pg,
+				  unsigned long p)
+{
+	unsigned long cur;
+
+	spin_lock(&vm->map_lock);
+	if (vm->vblk.disk_pages != pages)	/* HVX_SET_DISK replaced the image (M97) */
+		cur = 0;
+	else if (pages[pg])
+		cur = pages[pg];
+	else
+		WRITE_ONCE(pages[pg], cur = p);
+	spin_unlock(&vm->map_lock);
+	if (cur != p)
+		free_page(p);
+	return cur;
+}
+
+/* The page to write in the run loop (interrupts off). NULL: no memory (sparse_oom is set). */
+static u8 *vblk_wpage(struct hvx_vm *vm, unsigned long pg)
+{
+	struct hvx_vblk *d = &vm->vblk;
+	unsigned long p = READ_ONCE(d->disk_pages[pg]);
+
+	if (likely(p))
+		return (u8 *)p;
+	if (d->pool_n)
+		p = d->pool[--d->pool_n];
+	else
+		p = __get_free_page(GFP_ATOMIC | __GFP_ZERO | __GFP_NOWARN);
+	if (p)
+		p = vblk_install(vm, d->disk_pages, pg, p);
+	if (!p)
+		d->sparse_oom = 1;
+	return (u8 *)p;
+}
+
+/* Fill the pool before a run call (process context). A failure leaves it short: the run loop
+ * then tries GFP_ATOMIC. sparse_oom stays set until HVX_SET_DISK or HVX_RESET_VM: the disk lost
+ * a write, so every later run call of the VM ends with ENOMEM too. */
+static void vblk_pool_fill(struct hvx_vblk *d)
+{
+	if (!d->pool)
+		return;
+	while (d->pool_n < HVX_SPARSE_POOL) {
+		unsigned long p = __get_free_page(GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL |
+						  __GFP_NOWARN | __GFP_ZERO);
+
+		if (!p)
+			break;
+		d->pool[d->pool_n++] = p;
+	}
+}
+
+/* The page to write from an ioctl or a fault (process context). NULL: no memory. */
+static u8 *vblk_page_get(struct hvx_vm *vm, unsigned long pg)
+{
+	unsigned long *pages = vm->vblk.disk_pages;
+	unsigned long p = READ_ONCE(pages[pg]);
+
+	if (p)
+		return (u8 *)p;
+	p = __get_free_page(GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL | __GFP_NOWARN | __GFP_ZERO);
+	if (!p)
+		return NULL;
+	return (u8 *)vblk_install(vm, pages, pg, p);
+}
+
 /* Write `len` bytes from a contiguous host buffer into the page-array disk image at
  * [doff, doff+len) (milestone 28). Caller bounds-checks against disk_size. */
-static void disk_write_bytes(struct hvx_vblk *d, u64 doff, const void *src, u64 len)
+static void disk_write_bytes(struct hvx_vm *vm, u64 doff, const void *src, u64 len)
 {
+	struct hvx_vblk *d = &vm->vblk;
 	const u8 *b = src;
 
 	while (len) {
 		unsigned long pg = doff >> PAGE_SHIFT;
 		u64 off = doff & (PAGE_SIZE - 1);
 		u64 chunk = PAGE_SIZE - off;
+		u8 *pp;
 
 		if (chunk > len)
 			chunk = len;
-		memcpy((u8 *)d->disk_pages[pg] + off, b, chunk);
+		pp = d->sparse ? vblk_wpage(vm, pg) : (u8 *)d->disk_pages[pg];
+		if (!pp)
+			return;		/* sparse_oom: the run call ends with ENOMEM */
+		memcpy(pp + off, b, chunk);
 		if (d->dl && pg < d->dl_pages)	/* dirty log (M138) */
 			__set_bit(pg, d->dl);
 		doff += chunk; b += chunk; len -= chunk;
@@ -2981,9 +3085,17 @@ static bool vblk_disk_rw(struct hvx_vm *vm, u64 gpa, u64 doff, u32 len, bool dis
 		u64 off = doff & (PAGE_SIZE - 1);
 		u64 chunk = PAGE_SIZE - off;
 
+		u8 *pp;
+
 		if (chunk > remaining)
 			chunk = remaining;
-		if (!hvx_guest_rw(vm, gpa, (u8 *)d->disk_pages[pg] + off, chunk, disk_to_guest))
+		if (!d->sparse)
+			pp = (u8 *)d->disk_pages[pg];
+		else if (disk_to_guest)
+			pp = vblk_rpage(d, pg);
+		else if (!(pp = vblk_wpage(vm, pg)))
+			return false;	/* sparse_oom: the run call ends with ENOMEM */
+		if (!hvx_guest_rw(vm, gpa, pp + off, chunk, disk_to_guest))
 			return false;
 		if (!disk_to_guest && d->dl && pg < d->dl_pages)	/* dirty log (M138) */
 			__set_bit(pg, d->dl);
@@ -3083,7 +3195,7 @@ static void vblk_unsync_commit(struct hvx_vm *vm)
 		/* overflow-safe: doff comes from HVX_SET_UNSYNC and may be near 2^64 (M97) */
 		if (d->unsync[i].doff <= d->disk_size &&
 		    d->unsync[i].len <= d->disk_size - d->unsync[i].doff)
-			disk_write_bytes(d, d->unsync[i].doff,
+			disk_write_bytes(vm, d->unsync[i].doff,
 			       d->unsync_data + (size_t)i * HVX_UNSYNC_ENTBYTES,
 			       d->unsync[i].len);
 	}
@@ -5284,6 +5396,11 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 
 	*(u32 *)vcpu->vmxon_page = hvx_rev;
 	*(u32 *)vcpu->vmcs_page = hvx_rev;
+	if (vm->vblk.sparse) {	/* M451: pages for the guest's writes, while this may sleep */
+		if (vm->vblk.sparse_oom)
+			return -ENOMEM;
+		vblk_pool_fill(&vm->vblk);
+	}
 
 	/*
 	 * Milestone 14: a real guest (Linux) uses SSE/FPU very early. The guest
@@ -5396,6 +5513,12 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 	for (;;) {
 		u32 reason, basic;
 		long ok;
+
+		/* M451: a guest write to a sparse image found no memory: the run is lost */
+		if (unlikely(vm->vblk.sparse_oom)) {
+			ret = -ENOMEM;
+			goto out_clear;
+		}
 
 		/*
 		 * PMU branch clock tick. Done HERE, at the loop top, before the timer
@@ -6204,6 +6327,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 
 out_clear:
 	ft_c = rdtsc();			/* DIAGNOSTIC */
+	if (unlikely(vm->vblk.sparse_oom) && !ret)
+		ret = -ENOMEM;	/* M451: this call's guest write found no memory */
 	if (sched) {
 		/* the scheduler carries the cadence and step count across turns */
 		vcpu->carry_guard = guard;
@@ -6636,6 +6761,14 @@ static void vblk_disk_free(struct hvx_vblk *d, spinlock_t *map_lock)
 			if (pages[i]) free_page(pages[i]);
 		kvfree(pages);
 	}
+	/* the sparse image's pool (M451) */
+	if (d->pool) {
+		while (d->pool_n)
+			free_page(d->pool[--d->pool_n]);
+		kfree(d->pool);
+		d->pool = NULL;
+	}
+	d->sparse = 0;
 }
 
 /* Allocate a page-array backing disk image of `len` bytes (milestone 28): a
@@ -6654,7 +6787,7 @@ static void vblk_disk_free(struct hvx_vblk *d, spinlock_t *map_lock)
  */
 #define HVX_GFP_BULK (GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL | __GFP_NOWARN | __GFP_ZERO)
 
-static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock)
+static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock, bool sparse)
 {
 	unsigned long np = DIV_ROUND_UP(len, PAGE_SIZE), i;
 	unsigned long *pages, *old_pages;
@@ -6663,7 +6796,15 @@ static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock)
 	pages = kvmalloc_array(np, sizeof(*pages), GFP_KERNEL | __GFP_ZERO);
 	if (!pages)
 		return -ENOMEM;
-	for (i = 0; i < np; i++) {
+	/* M451: a sparse image starts with no page; its pool is filled before each run call */
+	if (sparse && !d->pool) {
+		d->pool = kcalloc(HVX_SPARSE_POOL, sizeof(*d->pool), GFP_KERNEL);
+		if (!d->pool) {
+			kvfree(pages);
+			return -ENOMEM;
+		}
+	}
+	for (i = 0; !sparse && i < np; i++) {
 		pages[i] = __get_free_page(HVX_GFP_BULK);
 		if (!(i & 511))
 			cond_resched();
@@ -6684,6 +6825,7 @@ static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock)
 	d->disk_pages = pages;
 	d->n_disk_pages = np;
 	d->disk_size = len;
+	d->sparse = sparse;
 	spin_unlock(map_lock);
 	if (old_pages) {
 		for (i = 0; i < old_n; i++)
@@ -6696,8 +6838,9 @@ static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock)
 /* Page-wise copy of `len` bytes from a userspace buffer INTO the page-array disk
  * image (milestone 28; replaces the pre-M28 one contiguous copy_from_user). Caller
  * ensures len <= disk_size. Returns 0 or -EFAULT. */
-static int vblk_disk_from_user(struct hvx_vblk *d, const void __user *usrc, u64 len)
+static int vblk_disk_from_user(struct hvx_vm *vm, const void __user *usrc, u64 len)
 {
+	struct hvx_vblk *d = &vm->vblk;
 	const u8 __user *src = usrc;
 	u64 off = 0;
 
@@ -6705,10 +6848,14 @@ static int vblk_disk_from_user(struct hvx_vblk *d, const void __user *usrc, u64 
 		unsigned long pg = off >> PAGE_SHIFT;
 		u64 poff = off & (PAGE_SIZE - 1);
 		u64 chunk = PAGE_SIZE - poff;
+		u8 *pp;
 
 		if (chunk > len)
 			chunk = len;
-		if (copy_from_user((u8 *)d->disk_pages[pg] + poff, src + off, chunk))
+		pp = d->sparse ? vblk_page_get(vm, pg) : (u8 *)d->disk_pages[pg];
+		if (!pp)
+			return -ENOMEM;
+		if (copy_from_user(pp + poff, src + off, chunk))
 			return -EFAULT;
 		off += chunk; len -= chunk;
 	}
@@ -6729,8 +6876,12 @@ static int vblk_disk_to_user(struct hvx_vblk *d, void __user *udst, u64 len)
 
 		if (chunk > len)
 			chunk = len;
-		if (copy_to_user(dst + off, (u8 *)d->disk_pages[pg] + poff, chunk))
+		if (d->sparse && !READ_ONCE(d->disk_pages[pg])) {	/* never written: zero (M451) */
+			if (clear_user(dst + off, chunk))
+				return -EFAULT;
+		} else if (copy_to_user(dst + off, (u8 *)d->disk_pages[pg] + poff, chunk)) {
 			return -EFAULT;
+		}
 		off += chunk; len -= chunk;
 	}
 	return 0;
@@ -7160,6 +7311,28 @@ static vm_fault_t hvx_disk_fault(struct vm_fault *vmf)
 		get_page(page);
 	}
 	spin_unlock(&vm->map_lock);
+	if (!page && vm->vblk.sparse) {
+		/* M451: a page of a sparse image that was never written gets its memory now, zero;
+		 * userspace reads HVX_GET_DISK_MAP first to leave such pages alone */
+		unsigned long *pages = READ_ONCE(vm->vblk.disk_pages);
+		unsigned long p = __get_free_page(GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL |
+						  __GFP_NOWARN | __GFP_ZERO);
+
+		if (!p)
+			return VM_FAULT_OOM;
+		spin_lock(&vm->map_lock);
+		if (vm->vblk.disk_pages == pages && pages && idx < vm->vblk.n_disk_pages) {
+			if (!pages[idx])
+				WRITE_ONCE(pages[idx], p);
+			else
+				free_page(p);
+			page = virt_to_page(pages[idx]);
+			get_page(page);
+		} else {
+			free_page(p);
+		}
+		spin_unlock(&vm->map_lock);
+	}
 	if (!page)
 		return VM_FAULT_SIGBUS;
 	vmf->page = page;
@@ -7308,11 +7481,16 @@ static void hvx_reset_vm(struct hvx_vm *vm)
 		unsigned int np = d->n_disk_pages, dlp = d->dl_pages;
 		u64 size = d->disk_size;
 		u8 *unsync = d->unsync_data;
+		unsigned long *pool = d->pool;
+		u32 pool_n = d->pool_n, sparse = d->sparse;
 
 		memset(d, 0, sizeof(*d));
 		d->disk_pages = pages;
 		d->n_disk_pages = np;
 		d->disk_size = size;
+		d->sparse = sparse;	/* M451 */
+		d->pool = pool;
+		d->pool_n = pool_n;
 		d->unsync_data = unsync;
 		d->dl = dl;
 		d->dl_pages = dlp;
@@ -7360,6 +7538,8 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 		memset(&caps, 0, sizeof(caps));
 		caps.vm_flags = HVX_VM_KNOWN_FLAGS;
+		caps.disk_flags = HVX_DISK_KNOWN_FLAGS;	/* M451 */
+		caps.disk_max_mib = HVX_DISK_MAX_SPARSE >> 20;
 		ret = copy_to_user(uarg, &caps, sizeof(caps)) ? -EFAULT : 0;
 		break;
 	}
@@ -7839,16 +8019,22 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 		if (!vm->n_guest_pages) { ret = -EINVAL; break; }
 		if (copy_from_user(&dk, uarg, sizeof(dk))) { ret = -EFAULT; break; }
-		if (dk.len == 0 || dk.len > HVX_DISK_MAX) { ret = -EINVAL; break; }
+		if (dk.len == 0 ||
+		    dk.len > ((dk.flags & HVX_DISK_SPARSE) ? HVX_DISK_MAX_SPARSE : HVX_DISK_MAX)) {
+			ret = -EINVAL;
+			break;
+		}
 		/* Restoring/replacing the durable image resets the volatile write cache
 		 * (M26): the backing bytes ARE the durable truth on a branch/replay. */
 		vblk_unsync_clear(&vm->vblk);
+		vm->vblk.sparse_oom = 0;	/* M451: the image is set again */
 		if (vm->vblk.disk_pages && vm->vblk.disk_size == dk.len) {
 			/* same size: reuse the existing page array (restore path) */
 		} else {
 			/* (re)allocate the page-array backing image (M28, the M11 recipe);
 			 * any prior image is freed inside vblk_disk_alloc. */
-			if (vblk_disk_alloc(&vm->vblk, dk.len, &vm->map_lock) < 0) { ret = -ENOMEM; break; }
+			if (vblk_disk_alloc(&vm->vblk, dk.len, &vm->map_lock,
+					    !!(dk.flags & HVX_DISK_SPARSE)) < 0) { ret = -ENOMEM; break; }
 			if (vm->dl_on) {	/* M138: the disk part of the dirty log */
 				kvfree(vm->vblk.dl);
 				vm->vblk.dl_pages = 0;
@@ -7879,7 +8065,7 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		 * == 0 loads a ZEROED image (freshly-allocated pages are __GFP_ZERO), for the
 		 * M28 zero-copy path where userspace fills the disk through the mmap window. */
 		if (dk.data) {
-			ret = vblk_disk_from_user(&vm->vblk,
+			ret = vblk_disk_from_user(vm,
 						  (void __user *)(unsigned long)dk.data, dk.len);
 			if (ret)
 				break;
@@ -7932,6 +8118,40 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		}
 		dk.len = vm->vblk.disk_size;	/* report the true image size back */
 		ret = copy_to_user(uarg, &dk, sizeof(dk)) ? -EFAULT : 0;
+		break;
+	}
+	case HVX_GET_DISK_MAP: {
+		/* M451: which pages of the image hold memory (all of a full image) */
+		struct hvx_disk_map dm;
+		u64 __user *ub;
+		u64 n, i, w, present = 0;
+
+		if (!vm->n_guest_pages || !vm->vblk.disk_pages) { ret = -EINVAL; break; }
+		if (copy_from_user(&dm, uarg, sizeof(dm))) { ret = -EFAULT; break; }
+		ub = (u64 __user *)(unsigned long)dm.bitmap;
+		n = min_t(u64, dm.n_pages, vm->vblk.n_disk_pages);
+		ret = 0;
+		for (i = 0; i < vm->vblk.n_disk_pages; i += 64) {
+			u64 j, end = min_t(u64, i + 64, vm->vblk.n_disk_pages);
+
+			w = 0;
+			for (j = i; j < end; j++)
+				if (READ_ONCE(vm->vblk.disk_pages[j]))
+					w |= 1ULL << (j - i);
+			present += hweight64(w);
+			if (i < n) {
+				if (n - i < 64)
+					w &= (1ULL << (n - i)) - 1;
+				if (put_user(w, ub + i / 64)) { ret = -EFAULT; break; }
+			}
+			if (!(i & ((64ULL << 12) - 1)))
+				cond_resched();
+		}
+		if (ret)
+			break;
+		dm.n_pages = vm->vblk.n_disk_pages;
+		dm.present = present;
+		ret = copy_to_user(uarg, &dm, sizeof(dm)) ? -EFAULT : 0;
 		break;
 	}
 	case HVX_SET_FAULT: {

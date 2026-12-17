@@ -1761,3 +1761,11 @@ build machine, before 2026-10-13.
   no SIGPIPE on macOS. A run that the engine ended keeps its services' logs, read from the page
   cache of its last stop's state, and the diagnosis names them and a full file system. `--auto`
   names `hydo-drive`'s stop once. Nothing recorded moved (open item 250).
+- Milestone 451 (tentative number): engine limits that stopped real projects. hvx maps a sparse
+  disk of up to 32 GiB, whose pages take memory at their first write (`HVX_DISK_SPARSE`, on the
+  side module `hvxbd`; the main module's reload needs the user). The engine asks for one past
+  4 GiB, and `hydo build` reads the module's limit. KVM ran `writable: overlay`, the keys of
+  Milestones 428 and 431, `pid_namespace: true` with Redis, and `--auto` on Directus. On the
+  Mac `--auto` gives a service whose first start fills its root an overlay on the data disk, and
+  writes `guest.root: disk` for a root that guest RAM cannot hold. Nothing recorded moved (open
+  item 252).

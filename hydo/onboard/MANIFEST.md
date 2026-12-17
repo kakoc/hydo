@@ -3809,7 +3809,7 @@ image keeps working after hydo is upgraded").
   bytes). `hydo build` and `hydo build
   --check` estimate each image's unpacked size from its layers and warn, with the estimate in
   MiB, when the root partition and the data disk exceed the 4,096 MiB that hvx takes
-  (Milestone 324). On the Mac they warn when the whole root does not fit in the guest's RAM:
+  (Milestone 324; 32,768 MiB with a module that has the sparse disks of Milestone 451). On the Mac they warn when the whole root does not fit in the guest's RAM:
   the image services' trees, hydo's own files, and the compressed root, which the kernel holds
   while it unpacks the root into a tmpfs of half the RAM left (Milestone 338). `hydo build`
   also measures the staged root itself. No xattrs/capabilities or devices from layers (FIFOs

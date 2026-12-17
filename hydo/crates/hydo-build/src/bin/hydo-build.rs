@@ -5,6 +5,8 @@
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    let ctx = hydo_build::Ctx::standalone(hydo_config::Config::process().build);
+    let cfg = hydo_config::Config::process();
+    hydo_build::image::set_hvx_dev(cfg.engine.dev());
+    let ctx = hydo_build::Ctx::standalone(cfg.build);
     std::process::exit(hydo_build::main(&ctx, &argv));
 }
