@@ -1670,3 +1670,11 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac, and KVM. A KVM runner rebuilt the Linux tarball byte for byte only with
   the bare-metal machine's C compiler (open item 237). The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.12.0
+- M435 (tentative number): the Compose import starts what Docker starts. A service without
+  `depends_on` starts after the services that its environment or command names as a host. A
+  one-shot container that no service waits for is a job that runs once for the data disk, in the
+  setup of the service that needs it. MongoDB 5.0 and later get `guest.cpu: v3`. `--auto` on `Rocket.Chat`'s
+  own Compose files passed its run without faults and found an uncounted message in 1 of 20
+  schedules, 41 minutes from the start. The
+  `Rocket.Chat` checks leave out their comparisons by time after a clock step back. Nothing
+  recorded moved

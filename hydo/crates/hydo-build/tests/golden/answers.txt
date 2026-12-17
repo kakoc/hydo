@@ -363,7 +363,7 @@ I	hydo/onboard/examples/restate/native/q.json	6801ab44200b5d55b3b9e92c87c757495a
 I	hydo/onboard/examples/river/docker-compose.yaml	e30180ac0ce1f4721cc7bcf9e4c4d169d492a83bf2460bf40743ccfe68e9c245
 I	hydo/onboard/examples/river/hydo/hydo-compose.lock.json	27af714dc2257a66a4759eed15d8ee78cef2f7132ed24b0f03d1354c55777656
 I	hydo/onboard/examples/river/hydo/hydo.yaml	d9dd5e1fb5bda7d931bf81d3cb38ac1d878524a841fe243aad55ab9220b45779
-I	hydo/onboard/examples/rocketchat/hydo/hydo.yaml	b9400232b67067593a06718dcd4cf7b4742479bdb10f6e312bad6f695d2c72e5
+I	hydo/onboard/examples/rocketchat/hydo/hydo.yaml	7c913f0834c1144573b93779c947dd5e9f9a489f2f1008f99672f90c2d8525fa
 I	hydo/onboard/examples/rocketmq/docker-compose.yaml	50ee8801bbd08ec5b1067707c7ef1575058f5cbcc0b881c2b46a0bfc99eb72be
 I	hydo/onboard/examples/rocketmq/hydo/hydo-compose.lock.json	f78b614f91b6a063aeefd564f151e8b3fb4bc46ea39d2cae30824e3a0fc18aa9
 I	hydo/onboard/examples/rocketmq/hydo/hydo-offsets.yaml	70d0863ec06e4be962e9de52c478518e75aeafdcc2e3db2a2d23b2d6a3c27f05

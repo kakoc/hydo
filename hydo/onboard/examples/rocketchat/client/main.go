@@ -826,11 +826,31 @@ func readBack() int {
 
 // ---- the checks ----
 
+// backwardStep says which clock step of the run set the clock back ($HYDO_FAULTS,
+// guest.faults_file): "clock guest ... change_ms=-30000". After it, a message sent later can have
+// an older time ts than one sent before, and a member's last read time ls can lie after messages
+// sent later, so the comparisons by time do not hold without a bug (open item 235, Milestone 435).
+func backwardStep() string {
+	for _, l := range readLines(os.Getenv("HYDO_FAULTS")) {
+		f := strings.Fields(l)
+		if len(f) < 2 || f[0] != "clock" {
+			continue
+		}
+		for _, kv := range f[2:] {
+			if v, ok := strings.CutPrefix(kv, "change_ms="); ok && atoiDef(v, 0) < 0 {
+				return fmt.Sprintf("the clock of %s was set back %s ms", f[1], strings.TrimPrefix(v, "-"))
+			}
+		}
+	}
+	return ""
+}
+
 // checkCounters: Rocket.Chat keeps counters beside the messages. A room's msgs grows by one for
 // each message saved and shrinks by one for each delete; init records the difference between
 // msgs and the room's visible messages (the system messages of the room's creation), and it
 // must stay. A room's lastMessage must be its newest visible message outside threads, and a
-// thread's tcount the number of its visible replies.
+// thread's tcount the number of its visible replies. After a clock step back, lastMessage is not
+// judged (backwardStep).
 func checkCounters() int {
 	if !waitServing(time.Now().Add(300 * time.Second)) {
 		fmt.Println("counters: not judged: Rocket.Chat did not answer within 300 s")
@@ -841,6 +861,10 @@ func checkCounters() int {
 		if f := strings.Fields(l); len(f) == 2 {
 			base[f[0]] = atoiDef(f[1], 0)
 		}
+	}
+	back := backwardStep()
+	if back != "" {
+		fmt.Printf("counters: lastMessage not judged: %s, so the newest message by its time ts need not be the last one sent\n", back)
 	}
 	bad := 0
 	for name, rid := range rooms() {
@@ -858,7 +882,7 @@ print(EJSON.stringify({msgs: r.msgs, n: n, last: r.lastMessage ? r.lastMessage._
 			fmt.Printf("counters: room %s: msgs is %d, with %d visible messages (difference %d, %d at init)\n", name, num(m, "msgs"), num(m, "n"), d, base[rid])
 			bad++
 		}
-		if tie, _ := m["tie"].(bool); !tie && str(m, "last") != str(m, "newest") {
+		if tie, _ := m["tie"].(bool); back == "" && !tie && str(m, "last") != str(m, "newest") {
 			fmt.Printf("counters: room %s: lastMessage is %s %q, the newest message is %s %q\n", name, str(m, "last"), str(m, "lastText"), str(m, "newest"), str(m, "newestText"))
 			bad++
 		}
@@ -890,14 +914,22 @@ print(EJSON.stringify({msgs: r.msgs, n: n, last: r.lastMessage ? r.lastMessage._
 	if bad > 0 {
 		return 1
 	}
+	if back != "" {
+		fmt.Println("counters: every room's msgs and every thread's tcount match the messages")
+		return 0
+	}
 	fmt.Println("counters: every room's msgs and lastMessage, and every thread's tcount, match the messages")
 	return 0
 }
 
 // checkUnread: in a direct room every message counts as unread (Unread_Count_DM is
 // all_messages). A member's unread must be the number of the other member's messages after the
-// member's last read (ls).
+// member's last read (ls). A run with a clock step back is not judged (backwardStep).
 func checkUnread() int {
+	if back := backwardStep(); back != "" {
+		fmt.Printf("unread: not judged: %s, so the messages after a member's last read time ls are not the messages after the read\n", back)
+		return 0
+	}
 	if !waitServing(time.Now().Add(300 * time.Second)) {
 		fmt.Println("unread: not judged: Rocket.Chat did not answer within 300 s")
 		return 0

@@ -38,6 +38,7 @@ hydo-build::regressions_beside           fast
 hydo-build::root_fit                     fast
 hydo-build::world_objects                fast
 hydo-compose                             fast
+hydo-compose::docker_start               fast
 hydo-compose::equivalence                fast
 hydo-compose::fetch_arch                 fast
 hydo-compose::k8s                        fast

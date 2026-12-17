@@ -812,6 +812,24 @@ real registry. Since M347 an image with only a linux/arm64 build is imported wit
 the Mac engine only, and fetch-images.sh stops on an x86_64 machine with that reason. `hydo compose
 --help` names `--from-docker`. Reference: `hydo guide workflow`.
 
+**What Docker starts without being told (M435, tentative number).** Docker Compose starts every
+service at once, and hydo starts them one at a time. `hydo compose` now writes what a Compose file
+leaves to Docker:
+
+- A service without `depends_on` gets `depends_on` on the services that its environment, command
+  or entrypoint names as a host (`mongodb://mongodb:27017`, `DB_HOST: db`, `--host=db`). Services
+  of one image, such as a cluster's nodes, get no order from their words.
+- A one-shot container that no service waits for is a job (`job: true`). It has no port, no
+  healthcheck, and a restart policy that lets it end. Its name has a word such as `init`,
+  `setup`, `migrate`, `seed`, or `fix`. Its command runs in the `setup:` of the services that need what it
+  makes, else in `provision:`. It runs once for the data disk, as Docker never runs a finished
+  one-shot container again.
+- MongoDB 5.0 and later get `guest.cpu: v3`, because they stop with SIGILL without AVX.
+
+With one bind mount for its air-gapped restriction, `hydo onboard --auto` on `Rocket.Chat`'s own
+Compose files passed its run without faults (33 commands). Its 20 schedules found the example's
+uncounted message once, 41 minutes from the start. The details are in `docs/HISTORY.md` Milestone 435.
+
 **The s3 emulator and the shell assertion SDK (M329, tentative number).** Three gaps of a
 user's onboarding with 0.4.1, each fix its own commit; none moves a recorded value:
 - An `http` proxy keeps the service's `Content-Length` and forwards whole request bodies (up to
