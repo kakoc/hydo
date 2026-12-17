@@ -976,6 +976,42 @@ Twenty 13 minutes from the start; 4 of 20 of Twenty's and none of Chatwoot's sch
 Uptime Kuma, whose writes go through `Socket.IO`, stops at step 1. Open item 240 has what is
 left. The details are in `docs/HISTORY.md` Milestone 437.
 
+**What `--auto` lacked on campaigns L and M (M445, tentative number).** The gaps of open items
+248, 244 and 243, each closed in a general form:
+
+- The route scan reads more routers and their prefixes:
+  - the Express routers that another router mounts (`app.use('/p', router)`);
+  - FastAPI's `include_router(..., prefix=...)`, and routers named after `APIRouter`;
+  - Django's path converters (`<int:id>` reads as `{id}`), and REST framework routers with
+    their `include`;
+  - Laravel's `routes/*.php` with their groups (`/api` for `routes/api.php`);
+  - a gin route at the end of a group's chain.
+
+  An OpenAPI 3 description's routes start with its `servers:` path.
+- `--auto` reads an OpenAPI description from any JSON or YAML file whose top level has the
+  `openapi` or `swagger` key.
+- Listmonk, Mealie, Linkding, ntfy and Windmill are known web apps with a sign-in that `--auto`
+  makes. `--auto` fills Listmonk's empty administrator variables, and Linkding's token comes
+  from a first command with Django's shell. ntfy's loss at a restart without a cache file is a
+  documented loss, a known finding. Grafana's plan signs in as its documented default
+  administrator.
+- `hydo-drive` takes a login that answers a redirect with its cookie, and a `documented` line
+  with `kill`, `stop` and `restart` of the resource's service. The re-pin is `abe63d48…`
+  (x86_64) and `2678b450…` (arm64).
+- `hydo compose` leaves out a service with `deploy.replicas: 0`, warns about a command that
+  installs packages at each start, and starts the `setup:` of a service that runs as a user
+  other than root with `touch "$HYDO_LOG" && chmod 0666 "$HYDO_LOG"`.
+- A folder that the image gives to its user and that holds the working directory gets
+  `writable: overlay` from `--auto`, not a tmpfs that copies the program into RAM.
+- When an image alone does not fit hvx's disk, the build names it and its largest folders for
+  `drop:`, and `--auto` names the services that the test may leave out.
+
+On the apps' own Compose files, `--auto` now reaches its exploration on four of campaigns L and
+M's eight apps, through each app's own API. ntfy passed its run without faults 52 s from the
+start, and its documented loss showed as known in 18 of 20 schedules. Listmonk, Mealie, and
+Linkding found nothing in 20 schedules each. Actual Budget, Firefly III, Windmill, and Karakeep
+still stop before it (open item 245). The details are in `docs/HISTORY.md` Milestone 445.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

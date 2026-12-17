@@ -1695,3 +1695,12 @@ build machine, before 2026-10-13.
   `--auto` passed its run without faults on Vaultwarden, Chatwoot
   and Twenty and explored each; 6 of Vaultwarden's 20 schedules found its power-cut loss, and
   4 of 20 of Twenty's failed. Uptime Kuma stops at step 1 (`Socket.IO`). Nothing recorded moved
+- M445 (tentative number): what `hydo onboard --auto` lacked on campaigns L, M and N (open
+  items 248, 244 and 243). The route scan reads mounted Express routers, FastAPI's includes,
+  Django's converters and REST framework routers, Laravel's routes, gin chains and OpenAPI's
+  `servers:`. Listmonk, Mealie, Linkding, ntfy, Windmill and Grafana are known web apps with a
+  sign-in, and ntfy's documented loss is a known finding (a `hydo-drive` re-pin). The import
+  leaves out `deploy.replicas: 0` and makes a non-root service's output writable; `--auto` uses
+  `writable: overlay` for a program's own tree and says what to leave out of a disk too large.
+  ntfy, Listmonk, Mealie, and Linkding now reach their exploration. Twenty's restarted server reached no
+  connection to Redis (not a lock of its migrations). Nothing recorded moved
