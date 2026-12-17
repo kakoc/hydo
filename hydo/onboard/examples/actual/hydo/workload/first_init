@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# the server's password, a sign-in, and the shared budget hydo (its upload and its first sync)
+exec /bin/acc init

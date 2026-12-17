@@ -1720,3 +1720,11 @@ build machine, before 2026-10-13.
   an image boots the Mac and KVM kernels for containers. `--auto` raises `guest.ram_mib` when the
   Mac's root does not fit. Karakeep's own Compose file passed both under `--auto`, and Syncthing
   of the LinuxServer project ran under kills, stops, pauses, and power cuts. Nothing recorded moved
+- M442 (tentative number): four examples of bug campaign M on the Mac engine. The apps Actual
+  Budget, Karakeep, Mealie and Linkding keep their data in SQLite. `hydo onboard --auto` on
+  each release's own Compose file stopped at step 4 or before it, first for the guest's RAM
+  (open item 244). A kill or a power cut in the first milliseconds of a budget's first sync
+  leaves Actual Budget 26.12.0's message store without a table. The budget never syncs again. Karakeep 0.36.0's search index keeps a bookmark's old text when the change comes while
+  the bookmark's index job runs, and loses the changes made while Meilisearch restarts. Two
+  saves of one new URL at once make two bookmarks in Linkding 1.47.0. Mealie 3.33.0 held. Four
+  candidates, none posted; nothing recorded moved

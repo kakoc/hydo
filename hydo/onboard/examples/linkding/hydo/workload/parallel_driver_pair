@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# two saves at the same moment with one new tag, and two saves at the same moment of one new page
+exec /bin/ldc op pair

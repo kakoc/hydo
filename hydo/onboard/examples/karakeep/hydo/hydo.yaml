@@ -1,0 +1,137 @@
+# Karakeep 0.36.0 (formerly Hoarder), the bookmark manager, with Meilisearch 1.55.0 as its search
+# index, as its Compose file (docker/docker-compose.yml) runs it, without the headless Chrome of
+# its crawler: the test saves text bookmarks, which need no crawl. Karakeep keeps the bookmarks in
+# SQLite and its job queue in a second SQLite file, both under /data, and runs its workers in the
+# web process. RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/kkc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink --workers 1
+#
+# Started from `hydo onboard --auto` on that Compose file with the .env of the installation guide
+# (Milestone 442, tentative number), with these changes by hand:
+# - No service chrome, and no BROWSER_WEB_URL: the root then fits a smaller guest.
+# - The service web runs the image's three s6-overlay services by a shell: s6-overlay's /init
+#   must be process 1.
+# - guest.ram_mib 5120: on the Mac the root lives in the guest's RAM.
+# - NEXTAUTH_URL is the address the client uses: the sign-up checks the request's Origin.
+# - The plan of hydo-drive is replaced by the client kkc: the scan chose a route of the
+#   crawler's sandbox, and the API needs a sign-up and an API key.
+format: 1
+name: karakeep
+description: "Karakeep 0.36.0 with SQLite and Meilisearch: every bookmark that the API acknowledged stays with its last acknowledged note, an acknowledged delete stays, and every bookmark is found by its search with the words of its current note, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: arm64     # arm64: the client's architecture, the same as the images' (amd64 on hvx and KVM)
+  edit_pause_ms: "-1"   # the client's pause before each edit; -1: 200 to 999 ms (the contrast of finding 1 sets 5000)
+
+env:
+  KKC_EDIT_PAUSE_MS: "{{edit_pause_ms}}"
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 5120   # hand: on the Mac the roots live in RAM (the build asked for 4608 or more)
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1024   # the data disk: Karakeep's /data (SQLite, the queue, assets), Meilisearch's index and the client's files
+  dirs: [vol/data, vol/meilisearch, kkc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/kkc-{{arch}}", dst: /bin/kkc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 web
+      10.89.0.13 meilisearch
+
+services:
+  # image ghcr.io/karakeep-app/karakeep:release = ghcr.io/karakeep-app/karakeep@sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2
+  #   linux/amd64: sha256:a3f1385e1daab45a2d2c1b63a5d8bd0ed5764e3d6ecfb59b8ac0b5b4845a4ca5
+  #   linux/arm64: sha256:8bac73fe91e91eed31e3b4680882571f6c0a097294fe38446b1f69cee4708567 (0.36.0)
+  - name: web
+    image: {x86_64: images/ghcr.io-karakeep-app-karakeep-release-amd64.docker.tar, arm64: images/ghcr.io-karakeep-app-karakeep-release-arm64-oci}
+    image_ref: "ghcr.io/karakeep-app/karakeep:release"
+    env:
+      NEXTAUTH_SECRET: "hydo0nextauth0secret0abcdefghijklmnopqrstuv"   # the guide's .env
+      MEILI_MASTER_KEY: "hydo0meili0master0key0abcdefghijklmnop"
+      NEXTAUTH_URL: "http://10.89.0.11:3000"   # hand: the address the client uses
+      MEILI_ADDR: "http://meilisearch:7700"
+      DATA_DIR: "/data"
+    # hand: the image starts s6-overlay's /init, which must be process 1. These are its three
+    # services (/etc/s6-overlay/s6-rc.d): the migration, then the workers and the web server.
+    entrypoint: ["/bin/sh", "-c", "cd /db_migrations && node index.js && cd /app/apps/workers && { node dist/index.js & } && cd /app/apps/web && exec node server.js"]
+    port: 3000
+    addr: 10.89.0.11
+    depends_on: [meilisearch]
+    ready: "timeout 5 /bin/kkc ready"
+    ready_timeout: 300
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/data, dst: /data}   # the Compose file's volume data
+  # image getmeili/meilisearch:v1.55.0 = docker.io/getmeili/meilisearch@sha256:ff546679970126f8822e15d1b6a06bfbff1f2ce2e43f810cfb5258012f92de5c
+  #   linux/amd64: sha256:cad32322d74319f2076f41828094774fbbacacff6bda32e317933293b76db616
+  #   linux/arm64: sha256:3369dcba3e34085d880adf63a1eea2acac828554fe3a82e0a380c7f6af923149
+  - name: meilisearch
+    image: {x86_64: images/getmeili-meilisearch-v1.55.0-amd64.docker.tar, arm64: images/getmeili-meilisearch-v1.55.0-arm64-oci}
+    image_ref: "getmeili/meilisearch:v1.55.0"
+    env:
+      MEILI_MASTER_KEY: "hydo0meili0master0key0abcdefghijklmnop"   # the guide's .env
+      MEILI_NO_ANALYTICS: "true"
+    port: 7700
+    addr: 10.89.0.13
+    ready: "wget -q -T 5 -O /dev/null http://10.89.0.13:7700/health"
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/meilisearch, dst: /meili_data, copy_up: true}   # the Compose file's volume meilisearch
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every bookmark
+  # write that Karakeep acknowledged is there at the end with its last acknowledged note, unless
+  # a later write of the same bookmark replaced it; no write that Karakeep refused took effect;
+  # and no save left more than one bookmark. `kkc readback` lists the user's bookmarks.
+  - id: writes
+    type: messages
+    history: w
+    msg: every bookmark write that Karakeep acknowledged ends as Karakeep acknowledged it
+    final: /bin/kkc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Karakeep refused the request
+        effect: recorded
+      effects: at-most-one

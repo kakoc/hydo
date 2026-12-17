@@ -1,0 +1,7 @@
+# A candidate in Actual Budget 26.12.0 (RESULTS.md, finding 1). A kill of the sync server 3 ms
+# after a new budget's first sync leaves the budget's message store with one table of two: the
+# server creates the file, then the tables in two commits, and creates them only when the file
+# does not exist (packages/sync-server/src/sync-simple.js:17-28 at the tag). Every later sync of
+# that budget answers 500 "no such table: messages_merkles" (fp=a6556305aff82f90 on the Mac).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run A=ac.first_sync_sent+3:kill-now-actual_server

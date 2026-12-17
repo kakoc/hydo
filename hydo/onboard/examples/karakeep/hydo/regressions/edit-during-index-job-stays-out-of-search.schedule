@@ -1,0 +1,8 @@
+# A candidate in Karakeep 0.36.0 (RESULTS.md, finding 1), with no fault. Bookmarks edited 200 to
+# 999 ms after their save keep their first note in Meilisearch: the edit's index job is dropped
+# while the save's job runs, because both use the idempotency key index:<id>
+# (packages/shared-server/src/queues.ts:283-296 at the tag). eventually_search: "20 of 37
+# bookmarks are not found by their current note" (fp=f1503abae78a4b38 on the Mac). Build the
+# image with the default edit_pause_ms; with 5000 the run passes.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run

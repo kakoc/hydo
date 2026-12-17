@@ -1,0 +1,109 @@
+# Linkding 1.47.0, the bookmark manager, with SQLite, as its Compose file (docker-compose.yml, with
+# the .env of .env.sample) runs it: one container with uWSGI (2 processes of 2 threads) and the
+# background tasks, SQLite in WAL mode under /etc/linkding/data. RESULTS.md has the promises under
+# test and what was found.
+#
+#   sh ../build.sh            # bin/ldc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink --workers 1
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 442, tentative number), with
+# these changes by hand:
+# - LD_SUPERUSER_NAME and LD_SUPERUSER_PASSWORD set (the installation guide's option): without
+#   them no user exists until a person runs createsuperuser.
+# - Only the settings that the guide's .env.sample sets to a value are kept; the empty ones are
+#   Linkding's defaults.
+# - The plan of hydo-drive is replaced by the client ldc: the API needs a token, which the
+#   client makes with Django's shell in the service.
+# - The readiness probe is ldc's GET /health.
+format: 1
+name: linkding
+description: "Linkding 1.47.0 with SQLite: every bookmark that the API acknowledged stays with its last acknowledged notes, an acknowledged delete stays, each tag name is one tag and each URL one bookmark, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: arm64     # arm64: the client's architecture, the same as the image's (amd64 on hvx and KVM)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 2048   # hand: on the Mac the root lives in RAM
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: Linkding's data folder (SQLite, favicons, previews) and the client's files
+  dirs: [vol/bind-data, ldc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/ldc-{{arch}}", dst: /bin/ldc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 linkding
+
+services:
+  # image sissbruecker/linkding:latest = docker.io/sissbruecker/linkding@sha256:e35cb50e0581178f245125ffaa909c565416c94c9f22ace305a7d234a4345522
+  #   linux/amd64: sha256:b44256a4ff37e4cb1a39c40d3a5b560337f1477a55428b3320e813d6004d8001
+  #   linux/arm64: sha256:36318731b9be48b516c0d27cbebd0d98588e4d4a849cbf5cc7cbdcb9a41ea02e
+  - name: linkding
+    image: {x86_64: images/sissbruecker-linkding-latest-amd64.docker.tar, arm64: images/sissbruecker-linkding-latest-arm64-oci}
+    image_ref: "sissbruecker/linkding:latest"
+    env:
+      LD_SUPERUSER_NAME: "hydo"                  # hand: the initial superuser (installation guide)
+      LD_SUPERUSER_PASSWORD: "hydo-linkding-password"
+      LD_DISABLE_BACKGROUND_TASKS: "False"
+      LD_DISABLE_URL_VALIDATION: "False"
+      LD_ENABLE_AUTH_PROXY: "False"
+      LD_DISABLE_LOGIN_FORM: "False"
+    port: 9090
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/ldc ready"
+    ready_timeout: 300
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-data, dst: /etc/linkding/data}   # the Compose file's ./data
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every bookmark
+  # write that Linkding acknowledged is there at the end with its last acknowledged notes, unless
+  # a later write of the same bookmark replaced it; no write that Linkding refused took effect;
+  # and no save left more than one bookmark. `ldc readback` lists the bookmarks.
+  - id: writes
+    type: messages
+    history: w
+    msg: every bookmark write that Linkding acknowledged ends as Linkding acknowledged it
+    final: /bin/ldc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Linkding refused the request
+        effect: recorded
+      effects: at-most-one

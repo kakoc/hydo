@@ -33382,3 +33382,103 @@ and one more run of 1.5 to 6 minutes.
   and the CLI golden were written again.
 
 **What stays open** is in open item 242.
+
+## Milestone 442 (tentative number): Actual Budget, Karakeep, Mealie and Linkding on the Mac engine, a budget whose sync store a crash leaves half made, and a search index that misses changes
+
+Status: done on 2026-12-17, on the Mac engine (an M2 Pro), with hydo built from the branch
+`campaign-m` (from `7c53f885`; no code of hydo changed). Four candidates, none posted;
+nothing recorded moved.
+
+Bug campaign M ran `hydo onboard --auto` on four self-hosted apps that keep their data in SQLite,
+the first `--auto` runs on the Mac engine. Campaign K had found that Vaultwarden and Uptime Kuma
+lose acknowledged writes in a power cut, because SQLite runs in WAL mode with `synchronous =
+NORMAL`. None of these four runs so by default: Actual Budget's sync server and Mealie keep
+SQLite's default journal; Karakeep sets WAL with `NORMAL` only when `DB_WAL_MODE` is true; and
+Linkding sets WAL and no `synchronous`, so SQLite's default applies. The campaign then wrote an example for each by hand:
+`hydo/onboard/examples/actual`, `karakeep`, `mealie` and `linkding`, each with RESULTS.md. Each
+`--auto` ran in a copy of the app's newest release tag. The candidates' facts are outside the
+repository, for the user's decision.
+
+**How far `--auto` got.** No app reached its exploration. Open item 244 lists each gap with its
+evidence. On the Mac the root lives in the guest's RAM, and the first run of each app that booted
+stopped there; a person then raised `guest.ram_mib` to the build's advice.
+
+| app | Compose file | where `--auto` stopped | time of each run |
+|---|---|---|---|
+| Actual Budget 26.12.0 | `packages/sync-server/docker-compose.yml` | step 4: the root did not fit 1,024 MiB; with 1,536, step 4: the trial write of an admin route without its prefix got `404` | 1 min 32 s; 1 min 28 s |
+| Karakeep 0.36.0 | `docker/docker-compose.yml` | the import: no `.env`; with the guide's `.env`, step 4: no verdict, the root did not fit 1,024 MiB; with 7,168, step 4: s6-overlay's `/init` must be process 1 | 1 s; 5 min 46 s; 9 min 34 s |
+| Mealie 3.33.0 | the SQLite installation guide's | step 4: the root did not fit 1,280 MiB; with 3,072, step 4: the trial write of a route without its prefixes got `405` | 4 min 19 s; 4 min 50 s |
+| Linkding 1.47.0 | `docker-compose.yml` | the import: no `.env`; with `.env.sample`, step 4: the root did not fit 1,024 MiB; with 1,536, step 4: a path with a Django converter got `404` | 2 s; 1 min 44 s; 1 min 53 s |
+
+**The clients.** Each example has a client in Go with the standard library only, the workload
+commands, a messages check with `acked_outcome`, an `eventually_serves` check, and a check of the
+app's own promise. Each client keeps its writes' outcomes in a synced journal on the data disk,
+as in campaign K. The runs without faults: Actual Budget
+`861acbeaa44e7c83` (131 writes, 27 budgets), Karakeep `9c1fa68131197ec4` with 5 s before each
+edit (finding 1 without it), Mealie `24e511250ff4edf3` and, with two additions at once,
+`458532bdce568a0e`, Linkding `626cc1bf348e2141` (finding 1 with two saves at once).
+
+**Actual Budget.** The client sends a budget's changes as Actual's clients do: protobuf messages
+(`POST /sync/sync`) with the timestamps of a hybrid logical clock that all commands share, and
+budget file uploads. `final_merkle` compares the Merkle trie that the server sends with the XOR
+of its messages' timestamp hashes. The blind exploration (20 seeds of the process strategy,
+220 s) failed 8 schedules, all `eventually_serves` with `400 clock-drift` after a backward clock
+step of an hour or more: the server refuses timestamps more than 5 minutes ahead of its clock, by
+design, and the shared clock of the run was ahead. The check now uses the server's time. Power
+cuts after acknowledged uploads and changes (26 schedules of two grids) lost nothing. An aimed
+grid of kills after the client's event `ac.first_sync_sent` found that the server creates a
+budget's message store file, then its two tables in two commits, and makes the tables only when
+the file is missing (`packages/sync-server/src/sync-simple.js:17-28`):
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run A=ac.first_sync_sent+3:kill-now-actual_server` | every sync of the budget answers 500, `no such table: messages_merkles` | `a6556305aff82f90` (four times) |
+| `disk=none \| run A=ac.first_sync_sent+1:cut` | the same, `no such table: messages_binary` | `cc49ba44b0eb7c7e` (twice) |
+| cuts at +2, +3 and +4 ms | `no such table: messages_merkles` | `62694355de51defc`, `0fea8cd572307a97`, `14c10c2576dae0e8` |
+| a cut at +5 ms; kills at +0 and +6 to +60 ms | OK | `cd0a7fc9248401d1` |
+
+**Karakeep.** The client signs up as the web page does and gets an API key as the browser
+extension does, then saves, edits and deletes text bookmarks. The example leaves Chrome out and
+runs the image's three s6-overlay services from a shell. `eventually_search` searches each
+bookmark by a word of its current note and of its older notes, and prints the note that
+Meilisearch's document holds. The run without faults failed it: an edit 200 to 999 ms after the
+save never reached the index, because every index job of a bookmark has the idempotency key
+`index:<id>`, and liteque drops an enqueue whose key a running job holds
+(`packages/shared-server/src/queues.ts:283-296`; liteque `src/queue.ts:37-62`). With 5 s before
+each edit (`hydo build --set edit_pause_ms=5000`) the run passed, and the explorations use that
+build. The blind exploration was stopped after 8 schedules (16 minutes): 7 failed the search
+check, and the acknowledged writes held in all 8, also after 4 power cuts. Kills of Meilisearch
+showed a second cause: liteque retries a failed job at once, 5 times, and keeps no failed job, so
+the index jobs of the changes made while Meilisearch is down are deleted within seconds:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run`, edits 200 to 999 ms after the save | 20 of 37 bookmarks keep their first note in the index | `f1503abae78a4b38` (twice) |
+| the same with 5 s before each edit | OK | `9c1fa68131197ec4` (twice) |
+| `disk=none \| run K=meilisearch@10+2`, 5 s before each edit | 4 of 37 not found by their current note, one without a document | `a66a784b9c012b9a` (twice) |
+| `K=meilisearch@10+20`, `K=meilisearch@10+40` | 25 of 37; the worker's log holds 53 index jobs that failed six times within 4.4 s | `a244fe5c041a8c07`, `c7a2a80ff8deabad` |
+
+**Mealie.** The client signs in as the default admin with a form, saves, edits and deletes
+recipes, and adds one of three shared items to a shopping list, one at a time and two at once.
+`final_quantities` asks that each item is one row whose quantity counts every acknowledged
+addition. `bulk_create_items` reads the list and writes the merged quantity in a later
+statement, but 76 additions in pairs all counted, and the blind exploration (20 seeds, 891 s,
+with 7 power cuts) passed every schedule. No candidate.
+
+**Linkding.** The client makes an API token with Django's shell in the service and saves bookmarks
+with shared tags, saves of shared pages, and two saves at once. Linkding looks a URL up and
+inserts a new bookmark in two statements without a lock, and the table has no unique constraint
+(`bookmarks/services/bookmarks.py:12-37`), although the API says that a save of a known URL
+updates it. The blind exploration (20 seeds, 315 s) failed 2 schedules, both with a pause of
+Linkding after which queued saves of one URL ran at once. A supervisord that `bootstrap.sh`
+starts as a daemon outlived hydo's kills, so its successor logged an error in 14 runs; the
+example lists it in `known-errors.yaml`:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run` with two saves of one new URL at once | 13 of 19 pairs made two bookmarks | `026f2d76eaead724` (twice) |
+| exploration seeds 1 and 6, each with a pause of Linkding | a shared URL is 2 bookmarks | `00beff8cc6c2b973`, `2e8a602676600f2f` (each twice) |
+
+**What the Mac engine showed.** The four examples ran on the Mac engine only, with guests of
+1,536 to 5,120 MiB. `hydo inspect logs` read a worker's whole log in the guest at the end of a
+run, where the run's own log kept only its tail. `--max-bytes` takes at most 1,048,576.
