@@ -30,6 +30,8 @@
 //	burst      five users send to the channel at the same moment, then each replies in the
 //	           thread of the first message at the same moment
 //	dmrace     a send into a direct room while its other member marks the room read
+//	threadrace a thread's reply is deleted or a second reply comes, and 0 to 60 ms later the
+//	           thread's parent is edited
 //	read       a member marks a direct room read (POST /api/v1/subscriptions.read)
 //
 // Outcomes ($HYDO_ACKED, $HYDO_OUTCOMES "<id> ack|failed|unknown"): a 2xx acknowledges; a 4xx
@@ -475,9 +477,16 @@ func parseID(id string) (op, bool) {
 	return op{p[0], p[1], atoiDef(p[2], 0), p[3]}, true
 }
 
+// opProc is the history's process token of one write: the command's number, and after `#` the
+// key. A burst sends five writes of one command at once, and the history pairs each completion
+// with the open invocation of its process token: with the command's number alone, each new
+// invocation replaced the one before, and the first answer of the burst completed the last
+// invocation (hydo guide messages: a client with several operations in flight).
+func opProc(o op) string { return fmt.Sprintf("%d#%s", cmdID(), o.key) }
+
 func begin(o op) {
 	appendLine(os.Getenv("HYDO_OUTCOMES"), o.id()+" unknown")
-	hrec("w", cmdID(), "invoke", "send", "w", o.id())
+	hrec("w", opProc(o), "invoke", "send", "w", o.id())
 }
 
 func finish(o op, oc, why string) {
@@ -489,7 +498,7 @@ func finish(o op, oc, why string) {
 		retire(o.key)
 	}
 	t := map[string]string{"ack": "ok", "failed": "fail", "unknown": "info"}[oc]
-	hrec("w", cmdID(), t, "send", "w", o.id())
+	hrec("w", opProc(o), t, "send", "w", o.id())
 	if oc == "ack" {
 		event("rc.write_acked")
 		if o.kind == "p" {
@@ -557,6 +566,26 @@ func send(u int, key, rid, tmid string) string {
 	return oc
 }
 
+// change edits (kind "edit") or deletes message m as its author; the caller holds m's lock.
+func change(kind string, m msg) string {
+	var o op
+	var a answer
+	if kind == "edit" {
+		o = op{"e", m.key, nextSeq(m.key), ""}
+		o.val = "v" + strconv.Itoa(o.seq)
+		begin(o)
+		a = call(m.author, "POST", "/api/v1/chat.update", map[string]any{"roomId": m.rid, "msgId": msgID(m.key), "text": msgText(m.key, o.seq)}, 30*time.Second)
+	} else {
+		appendSynced(filepath.Join(keyDir, "gone"), m.key)
+		o = op{"x", m.key, nextSeq(m.key), "x"}
+		begin(o)
+		a = call(m.author, "POST", "/api/v1/chat.delete", map[string]any{"roomId": m.rid, "msgId": msgID(m.key)}, 30*time.Second)
+	}
+	oc, why := outcome(a)
+	finish(o, oc, why)
+	return oc
+}
+
 func runOp(kind string) int {
 	r := rng()
 	n := cmdID()
@@ -588,23 +617,42 @@ func runOp(kind string) int {
 			if inFile("gone", m.key) || retired(m.key) {
 				return 0
 			}
-			var o op
-			var a answer
-			if kind == "edit" {
-				o = op{"e", m.key, nextSeq(m.key), ""}
-				o.val = "v" + strconv.Itoa(o.seq)
-				begin(o)
-				a = call(m.author, "POST", "/api/v1/chat.update", map[string]any{"roomId": m.rid, "msgId": msgID(m.key), "text": msgText(m.key, o.seq)}, 30*time.Second)
-			} else {
-				appendSynced(filepath.Join(keyDir, "gone"), m.key)
-				o = op{"x", m.key, nextSeq(m.key), "x"}
-				begin(o)
-				a = call(m.author, "POST", "/api/v1/chat.delete", map[string]any{"roomId": m.rid, "msgId": msgID(m.key)}, 30*time.Second)
-			}
-			oc, why := outcome(a)
-			finish(o, oc, why)
+			change(kind, m)
 			return 0
 		}
+	case "threadrace":
+		// a thread's parent is edited by its author while the reply in its thread is deleted, or
+		// while a second reply comes: chat.update writes back every field of the message that it
+		// read before, the thread's tcount among them. The delete or the reply starts first, and
+		// the edit 0 to 60 ms later, because both change tcount only some 10 to 50 ms after
+		// their start
+		c := rs["c"]
+		a := 1 + r.IntN(nUsers)
+		b := 1 + (a+r.IntN(nUsers-1))%nUsers
+		del := r.IntN(2) == 0
+		wait := time.Duration(r.IntN(61)) * time.Millisecond
+		pk, rk, sk := fmt.Sprintf("m%dp", n), fmt.Sprintf("m%dr", n), fmt.Sprintf("m%ds", n)
+		// the locks keep the commands edit and delete away from the two messages
+		if !lock(pk) || !lock(rk) {
+			return 0
+		}
+		defer unlock(pk)
+		defer unlock(rk)
+		if send(a, pk, c, "") != "ack" || send(b, rk, c, msgID(pk)) != "ack" {
+			return 0
+		}
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if del {
+				change("delete", msg{rk, c, b})
+			} else {
+				send(b, sk, c, msgID(pk))
+			}
+		}()
+		go func() { defer wg.Done(); time.Sleep(wait); change("edit", msg{pk, c, a}) }()
+		wg.Wait()
 	case "read":
 		d := r.IntN(len(dms))
 		u := dms[d][r.IntN(2)]
