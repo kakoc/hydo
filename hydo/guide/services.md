@@ -120,7 +120,7 @@ Guest settings:
   import's guess with the root on top. Services of one image share one root with `root.share_images: true`, which `hydo
   compose` writes for them. Each service keeps its own `/tmp`. On hvx the whole disk takes at most 4,096 MiB:
   the 1 MiB partition table, the root, the data disk, and the services' own file systems. A
-  module with the sparse disks of Milestone 451 takes 32,768 MiB, and the build reads its limit.
+  module with sparse disks takes 32,768 MiB, and the build reads its limit from the module.
   `hydo build --check` refuses a larger x86_64 disk before anything is unpacked and names each
   part. The root is `root.size_mib`, or else 1.3 times its content, in steps of 64 MiB: the
   image trees and about 80 to 100 MiB of hydo's own files.
