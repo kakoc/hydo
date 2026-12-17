@@ -1481,6 +1481,15 @@ impl Hashing {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_disk_limit_follows_the_module() {
+        // Milestone 451: a module with sparse disks says 32768; anything else keeps 4 GiB
+        assert_eq!(disk_max_of(Some("32768\n")), 32 << 30);
+        assert_eq!(disk_max_of(None), DISK_MAX_BYTES);
+        assert_eq!(disk_max_of(Some("1024")), DISK_MAX_BYTES);
+        assert_eq!(disk_max_of(Some("x")), DISK_MAX_BYTES);
+    }
+
     /// Milestone 450 (tentative number): the disk made by the sparse copy has the bytes of the
     /// plain copy (the parts at their offsets, zeros elsewhere), with data across chunk ends.
     #[test]
@@ -1580,15 +1589,6 @@ mod tests {
             format!("{}?offset=4096", placed.display())
         );
         let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn the_disk_limit_follows_the_module() {
-        // Milestone 451: a module with sparse disks says 32768; anything else keeps 4 GiB
-        assert_eq!(disk_max_of(Some("32768\n")), 32 << 30);
-        assert_eq!(disk_max_of(None), DISK_MAX_BYTES);
-        assert_eq!(disk_max_of(Some("1024")), DISK_MAX_BYTES);
-        assert_eq!(disk_max_of(Some("x")), DISK_MAX_BYTES);
     }
 
     /// A host tool from PATH or the usual sbin directories.

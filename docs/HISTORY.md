@@ -34707,22 +34707,25 @@ engine's scenarios gave their goldens, and the new scenario compares two explora
 a golden. `hydo explore`'s usage names `--first-run S --first-out DIR`, and hydo-config's
 inventory has `HYDO_LAYER_CACHE`.
 
-**Checks.** On the bare-metal machine, on the tree after the merge of `main` (`4f52cdbd`):
-`cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
-and the tests of hydo-build (35 and 53), hydo-config, hydo-explore (`--lib` 68, `--test it` 84,
-`--test fake_engine` 41 scenarios), `hydo` (`--test it` 83), hydo-agents (`--test it` 16),
-hydo-control (138 and 55), and hydo-hvx (22 and 6) passed. Clippy of the merged tree stopped on Milestone
-451's `p2_off % 4096 != 0` in hydo-hvx (`manual_is_multiple_of`); this branch writes it as
-`!p2_off.is_multiple_of(4096)`, the same test. The copy of the tree there has no `.git`, so `git
-init` and `git add -A` gave the tests that read the index what they need. Vale has no findings in
-its default scope and in this section.
+**Checks.** On the bare-metal machine, on the tree after the merge of `main` (`4f52cdbd`), these
+passed:
+
+- `cargo fmt --all -- --check` and `cargo clippy --locked --workspace --all-targets -- -D
+  warnings`. Clippy stopped first on Milestone 451's `p2_off % 4096 != 0` in hydo-hvx
+  (`manual_is_multiple_of`); `main` then wrote it as `is_multiple_of(4096)`, as this branch did.
+- The tests of hydo-build (35 and 53), hydo-config, hydo-explore (`--lib` 68, `--test it` 84,
+  `--test fake_engine` 41 scenarios), `hydo` (`--test it` 83), hydo-agents (`--test it` 16),
+  hydo-control (138 and 55), and hydo-hvx (22 and 6).
+
+The copy of the tree there has no `.git`, so `git init` and `git add -A` gave the tests that read
+the index what they need. Vale has no findings in its default scope and in this section.
 
 **Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The engines, the
 host controller, the agent and the guest files did not change. The explorer runs one more run,
 and the image builder writes the same bytes.
 
-- The pinned reproducers, with the programs of the tree after the merge of `main` through
-  `~/bin/hvx-run` on the bare-metal machine, gave their recorded values: `a76d7fe857fdb37c`
+- The pinned reproducers gave their recorded values with the programs of the merged tree, through
+  `~/bin/hvx-run` on the bare-metal machine: `a76d7fe857fdb37c`
   (VIOLATION) and `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and `db33d71069816103`
   (VIOLATION) and `c421af1ccb714225` (OK) on `~/hydo/build/rel080`.
 - `hydo-bench rebaseline --check --jobs 1` with the 0.12.0 Linux release as `--release` built

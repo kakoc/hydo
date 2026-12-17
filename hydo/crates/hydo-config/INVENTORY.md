@@ -255,13 +255,13 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_FAKE_EXPLORER` | test | command | hydo-explore | hydo-explore tests | Another explorer to run on the scripted engine. |
 | `HYDO_FAKE_NO_BOOT` | test | flag | - | hydo-explore tests | `1`: every boot of the scripted engine fails before its snapshot, as on a part of a sharded exploration that never ran a schedule (M405). |
 | `HYDO_FAKE_GUARD` | test | flag: not empty | - | hydo-explore tests | Not empty: the scripted engine plays the `guard_` scenarios (a reaction's delay whose cause changes below 20 ms, and storage faults the failure does not need, M368). |
+| `HYDO_FAKE_STOP_AT` | test | run tag | - | hydo-explore tests | The scripted engine stops itself (SIGTERM) once, during the run of this tag (Milestone 449: an engine that a person stops during a run). |
+| `HYDO_FAKE_STOP_ONCE` | test | path | - | hydo-explore tests | The file that records that the scripted engine stopped itself (`HYDO_FAKE_STOP_AT`), so that it stops once. |
 | `HYDO_FAKE_HIST` | test | flag: not empty | - | hydo-explore tests | Not empty: the scripted engine prints history records. |
 | `HYDO_FAKE_KVM_TURNS` | test | flag | - | hydo-explore tests | `1`: the scripted engine answers turn tokens in KVM's unit, VM exits, with the shape of nats-server's flaky test on 2 vCPUs (M227). |
 | `HYDO_FAKE_RESTART` | test | flag: not empty | - | hydo-explore tests | The scripted engine: a `restart_` scenario's service does not start again after a kill (Milestone 339, the shrinks of ERROR runs). |
 | `HYDO_FAKE_SLOW_SHRINKS` | test | flag | - | hydo-explore tests | `1`: the scripted engine answers the shrinks' runs slowly, so a test can stop the explorer after its first report (M387). |
 | `HYDO_FAKE_STEER` | test | flag: not empty | - | hydo-explore tests | Not empty: the scripted engine prints a steered distance and fails only at distance 0 (M209). |
-| `HYDO_FAKE_STOP_AT` | test | text | - | hydo-explore tests | The scripted engine stops itself at the run of this tag, as an engine that died (M449). |
-| `HYDO_FAKE_STOP_ONCE` | test | path | - | hydo-explore tests | The scripted engine stops itself once: the file it makes when it does (M449). |
 | `HYDO_HIST_DUMP` | test | path | - | hydo-history tests | The history checker's dump directory. |
 | `HYDO_HIST_FULL` | test | flag: set | off | hydo-history tests | Set: the history checker's full corpus. |
 | `HYDO_HVX_C_SRC` | test | path | - | hydo-hvx tests | The deleted C engine's source, to re-record the parser's answers. |

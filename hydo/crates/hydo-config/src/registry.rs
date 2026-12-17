@@ -654,6 +654,12 @@ variables! {
     /// Not empty: the scripted engine plays the `guard_` scenarios (a reaction's delay whose
     /// cause changes below 20 ms, and storage faults the failure does not need, M368).
     HYDO_FAKE_GUARD: Tests, Test, "flag: not empty", "", "hydo-explore tests";
+    /// The scripted engine stops itself (SIGTERM) once, during the run of this tag (Milestone
+    /// 449: an engine that a person stops during a run).
+    HYDO_FAKE_STOP_AT: Tests, Test, "run tag", "", "hydo-explore tests";
+    /// The file that records that the scripted engine stopped itself (`HYDO_FAKE_STOP_AT`), so
+    /// that it stops once.
+    HYDO_FAKE_STOP_ONCE: Tests, Test, "path", "", "hydo-explore tests";
     /// Not empty: the scripted engine prints history records.
     HYDO_FAKE_HIST: Tests, Test, "flag: not empty", "", "hydo-explore tests";
     /// `1`: the scripted engine answers turn tokens in KVM's unit, VM exits, with the shape of
@@ -667,10 +673,6 @@ variables! {
     HYDO_FAKE_SLOW_SHRINKS: Tests, Test, "flag", "", "hydo-explore tests";
     /// Not empty: the scripted engine prints a steered distance and fails only at distance 0 (M209).
     HYDO_FAKE_STEER: Tests, Test, "flag: not empty", "", "hydo-explore tests";
-    /// The scripted engine stops itself at the run of this tag, as an engine that died (M449).
-    HYDO_FAKE_STOP_AT: Tests, Test, "text", "", "hydo-explore tests";
-    /// The scripted engine stops itself once: the file it makes when it does (M449).
-    HYDO_FAKE_STOP_ONCE: Tests, Test, "path", "", "hydo-explore tests";
     /// The history checker's dump directory.
     HYDO_HIST_DUMP: Tests, Test, "path", "", "hydo-history tests";
     /// Set: the history checker's full corpus.
