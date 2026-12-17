@@ -32625,4 +32625,10 @@ recorded values on hvx:
 - `~/hydo/build/m204`: `a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK).
 - `~/hydo/build/rel080`: `db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK).
 
-**Checks.** __CHECKS__
+**Checks.** On the bare-metal machine, at `362dffac`: `cargo fmt --all -- --check`, `cargo clippy
+--locked --workspace --all-targets -- -D warnings`, `cargo test -p hydo-release --test it` (21
+passed) and `cargo test -p hydo-agents --test it` (16 passed). That machine has no
+`AGENTS.local.md`, so the lines that this milestone adds were searched on the Mac for the values
+of its list. No line has one. Vale has no
+findings in the changed sections. The one-off branch `tmp-relm439-kvm` held the runner's
+workflow and was deleted after its run.
