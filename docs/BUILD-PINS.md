@@ -553,6 +553,17 @@ still to do before the release:
 | x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine) | 912,880 | `813a5a64d58ae85a5d03da956594a8c427b95b3323147c0d28c98c5bb5a965c5` |
 | aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine); the Mac's build is to do | 769,096 | `8b1669d582727fcda410673d62ca3cb59deeec1f924c022fdd6a2ced23826108` |
 
+Milestone 437 (tentative number) added the request body after `form`, sent as
+`application/x-www-form-urlencoded` (Vaultwarden's sign-in), and the read-back through the list
+of an item that its read by id cannot judge, which changed both programs again.
+`guest-programs.sha256` of both releases pins the new values. The bare-metal machine built both
+(`build.sh all`); the Mac's second build of the aarch64 one is to do before the release:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine) | 920,592 | `31ea23bb8be34b84f46ca9da0cfd510ae91de0b54731d27b72b70d07c7cf5db8` |
+| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine); the Mac's build is to do | 774,080 | `739f0d3e69c6d410a287d2835076b41654622922131e69d9901e1b295473bfbf` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is

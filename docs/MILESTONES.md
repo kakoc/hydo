@@ -1686,3 +1686,12 @@ build machine, before 2026-10-13.
   schedules, 41 minutes from the start. The
   `Rocket.Chat` checks leave out their comparisons by time after a clock step back. Nothing
   recorded moved
+- M437 (tentative number): what `hydo onboard --auto` lacked on campaign K's four apps (open item
+  239). The route scan reads Rocket's prefixes and ranks settings, credentials and AI pages after
+  the data. The import fills in what the guides have a person do: the example `.env`, a test
+  secret, a first-start setting or command, PostgreSQL without a password. A first start may run
+  its migrations past its readiness limit while its output grows (`ready_while_output`).
+  Vaultwarden is a known web app, and `hydo-drive` signs in with a form (a re-pin).
+  `--auto` passed its run without faults on Vaultwarden, Chatwoot
+  and Twenty and explored each; 6 of Vaultwarden's 20 schedules found its power-cut loss, and
+  4 of 20 of Twenty's failed. Uptime Kuma stops at step 1 (`Socket.IO`). Nothing recorded moved

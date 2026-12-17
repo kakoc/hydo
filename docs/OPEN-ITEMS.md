@@ -2973,6 +2973,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 239. What `hydo onboard --auto` lacked on the four apps of campaign K (M436, tentative number). Each
     `--auto` ran in a copy of the app's newest release tag, on hvx. None reached its
     exploration, and each example's RESULTS.md has the run.
+
+    Closed by Milestone 437 (tentative number), for the gaps that apply to more than one app:
+    - the scan reads Rocket's prefixes, and it ranks settings, credentials, and AI pages after
+      the data;
+    - the import reads an example `.env` and fills in what the guides have a person do;
+    - a first start may run its migrations past its limit while its output grows;
+    - Vaultwarden is a known web app.
+
+    `--auto` then passed the run without faults on Vaultwarden (63 s), Chatwoot (26 minutes) and
+    Twenty (13 minutes), and explored each. What stays open is item 240. The gaps as they were:
     - The write-route scan reads Rocket's attribute routes without the prefix of their `mount`
       call. On Vaultwarden 1.37.5 it chose `POST /accounts/api-key`
       (`src/api/core/accounts.rs:1520`), which Rocket serves at `/api/accounts/api-key`
@@ -3021,3 +3031,30 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Each stop came minutes after the start. The build of a large image (132 to 576 s on a busy
       machine) and a boot come before the plan's trial write. A trial against the running
       Compose services, or a cheaper first boot, would report the stop sooner.
+240. What Milestone 437 (tentative number) left of `hydo onboard --auto` on campaign K's apps:
+    - Uptime Kuma writes through `Socket.IO`, which `hydo-drive` does not speak. Its `--auto`
+      stops at step 1 with the line that says what a person adds.
+    - Twenty makes its REST API from its metadata at run time. Its sign-up is a chain of
+      GraphQL requests with a session cookie, a header and the server's own origin. Its
+      `--auto` drives Redis and the PostgreSQL database beside the server, not the server.
+    - Chatwoot's API needs a user's token, and its Platform API a super administrator's.
+      Its `--auto` drives Redis and PostgreSQL. Its first run without faults stops on Rails's
+      write to `/app/tmp`, and the retry rebuilds the image.
+    - Every schedule of Twenty's exploration that kills the server (4 of 20: seeds 4, 9, 14 and
+      18) ended in `ERROR server restart failed`. After the restart the server's output stays at
+      `Running database setup and migrations...` for the whole limit of 160 s, so
+      `ready_while_output` does not extend it. Not investigated: a restart that needs more time
+      without output, or one that waits for something.
+    - A trial write before the image's build needs the services to run, and only the build
+      makes them run. No cheap way was found.
+    - The retry after a write to a read-only root builds the whole image again (322 s for
+      Chatwoot), although only `hydo.yaml` changed.
+    - `ready_while_output` is read by the engines that the host controller drives (hvx, KVM,
+      the Mac). The import writes it only for a service with `depends_on`.
+    - The table of first-start settings and commands, and the names of a program's own secrets,
+      are lists of names. A new app needs a line there.
+    - `hydo-drive` judges an item that its read by id cannot judge (a client error, or a system
+      id that the recovery boot lacks) only through the resource's `list`. Without a list such
+      an item still has no final state, and the check ends in `ERROR`.
+    - The aarch64 `hydo-drive` (`739f0d3e…`) was built on the bare-metal machine only. Its
+      second build on the Mac, which must give the same bytes, is to do before the release.
