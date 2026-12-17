@@ -404,6 +404,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       into every readiness check's command. It also puts the user into the `hydo-oci` helper of
       each image service that does not run as root. So every image's fingerprints and
       control transcripts move. A run with a name that `/etc/hosts` lacks also moves in time.
+    - M441 (tentative number): no value of `hydo/onboard/recorded.json` moves. The clients of the
+      examples `zulip` and `rocketchat` write other history records, and `rocketchat` has the new
+      command `threadrace`. So every fingerprint in the two examples' RESULTS.md moves. The
+      milestone recorded the new values of the runs without faults and of the saved
+      regressions. The values of the explorations and of the other single runs there are the
+      older client's.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2908,10 +2914,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       last read time `ls`. They fail after a backward clock step without a bug (6 of 24 schedules
       of `--strategy process`) and should leave such runs out through `$HYDO_FAULTS`.
     - `Rocket.Chat`'s exploration seed 52 (a power cut and NATS faults) ended with a thread parent
-      whose `tcount` is 1 and which has no reply, `fp=3f779f9c2f478184`. Not explained.
+      whose `tcount` is 1 and which has no reply, `fp=3f779f9c2f478184`. Explained by Milestone 441
+      (tentative number) as a new candidate (`rocketchat/RESULTS.md`, finding 3). The parent's
+      edit overlapped the delete of its one reply. `chat.update` writes back the whole message
+      that it read before, with the old `tcount`.
     - Zulip's test client: in exploration seeds 1 and 9 an acknowledged send of a `burst` had no
       final state in the read-back, because the client's outcome file did not say `ack`. The
-      messages were stored. Not explained (seed 9 gives `fp=5d6273b1fe708e3a`).
+      messages were stored. Not explained (seed 9 gives `fp=5d6273b1fe708e3a`). Closed by
+      Milestone 441: the outcome file was right. The client's history records gave the five
+      sends of a burst one process, so the first answer completed the last invocation. The client now writes
+      `<command>#<key>`, and so does `Rocket.Chat`'s client.
     - Zulip's exploration covered 24 schedules of `--strategy process` in 95 minutes. They did not
       reach the publish to RabbitMQ after a commit without publisher confirms
       (`zerver/lib/queue.py:126-145`). The 7 schedules that stopped RabbitMQ gracefully, paused
@@ -2929,7 +2941,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The Zulip example with `writable: overlay` failed `eventually_hooks` in the run `disk=none |
       run K=zulip@11+1 C=24`: three acknowledged mentions of the webhook bot never reached it
       (`fp=f0e04cbdbab8eaa3`). Zulip came back after the kill and the power cut. So the overlay
-      is not the likely cause, but the run is not explained.
+      is not the likely cause, but the run is not explained. Explained by Milestone 441
+      (tentative number). The three events waited in RabbitMQ's classic queue, because the
+      restarted worker was not consuming yet. The power cut lost the queue's unsynced file. It is
+      RabbitMQ's documented behaviour without publisher confirms (`zulip/RESULTS.md`, section "A
+      power cut soon after a restart of Zulip").
     - The Zulip example's sections about runs and explorations describe the campaign's setup
       with the slimmed image and tmpfs mounts; they were not run again on the new setup.
     - `hydo onboard --auto` on `Rocket.Chat`'s Compose files wrote a plan that signs in and
@@ -2952,3 +2968,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     runner image with these packages installed built it byte for byte (run 49843044085). A user
     who rebuilds a release needs the same packages, which the release does not name. A pinned C
     compiler (the Nix store's static musl gcc of docs/BUILD-PINS.md) would remove the dependency.
+240. Two saved regressions of campaign J pass since Milestone 441 (tentative number). The bugs
+    stay, but each schedule caught its moment by chance, and the clients' longer history records
+    moved the moment.
+    - `rocketchat`'s `send-failed-after-insert-mongodb-restart.schedule` (a kill of MongoDB in
+      round 12) passes with `fp=9473aa2863c31140`, and so do kills from other rounds. The
+      example's other regression of the finding, `send-failed-after-insert-retry-refused`,
+      still fails.
+    - `zulip`'s `webhook-dropped-on-worker-timeout.schedule` (PostgreSQL paused in round 27)
+      passes with `fp=2da924d6f0a06fd5`. The mention of round 25 reaches the webhook before the
+      pause. Pauses from rounds 25 and 26 pass too.
+    - A regression that needs a fault inside one request would hold with a fault at an event of
+      the program (`A=`), not at a round. An example is the worker's first query of the mention.
+      Each needs a new schedule from an exploration of the folder as it is now.

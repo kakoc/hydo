@@ -1670,3 +1670,11 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac, and KVM. A KVM runner rebuilt the Linux tarball byte for byte only with
   the bare-metal machine's C compiler (open item 237). The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.12.0
+- M441 (tentative number): campaign J's three unexplained results. `Rocket.Chat`'s thread parent
+  with a reply count of 1 and no reply is a new candidate. An edit of a thread's first message
+  writes back the reply count that it read, so a concurrent reply or delete is lost from the
+  count. The new command `threadrace` stages it, and a saved regression keeps it. Zulip's burst sends without a final state
+  were a mistake of the client's history records: five writes in flight had one process. Both
+  chat clients now write `<command>#<key>`. Zulip's three webhook calls lost at a power cut soon after
+  a restart are RabbitMQ's documented behaviour: classic queues never `fsync`, and Zulip
+  publishes without confirms. Nothing recorded moved
