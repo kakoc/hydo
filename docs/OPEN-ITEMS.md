@@ -3514,7 +3514,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Merging them changes the bytes that `debugfs` counts in the super block, so a change there
       needs the next fingerprint epoch.
     - A disk with volumes (`storage:`) is still assembled from files of their own.
-    - Only x86_64 builds keep layers. The Mac's build unpacked the voting example's layers in
+    - Only the Linux release's x86_64 builds keep layers. The Mac's build unpacked the voting example's layers in
       6 s. A person who edits a file of a root tree in the build folder changes the kept layer
       too; a build notices only a kept file of another size.
     - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at

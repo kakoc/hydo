@@ -478,8 +478,8 @@ seconds; two builds of `main` in the same folder took 558 and 254 seconds. Unpac
 seconds) and `mke2fs` (56 seconds) are now most of the time. The details are in `docs/HISTORY.md`
 Milestone 450 (open item 251).
 
-**Kept layers and file systems made in the disk (M453, tentative number).** An x86_64 build keeps
-the unpacked layers in its folder (`layers/<the layer's uncompressed digest>/`, a second name of
+**Kept layers and file systems made in the disk (M453, tentative number).** An x86_64 build of the
+Linux release keeps the unpacked layers in its folder (`layers/<the layer's uncompressed digest>/`, a second name of
 each file in the root tree) and links them in the next build; `HYDO_LAYER_CACHE=0` turns that off.
 `root.fix_pyc` and `tls:` write new files, so no step rewrites a kept file. On the Linux release and
 without volumes, `mke2fs` and `debugfs` make the root and data file systems in their partitions of

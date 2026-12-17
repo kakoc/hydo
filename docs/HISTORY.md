@@ -34633,7 +34633,8 @@ them.
 - A layer that one build applies twice, in two images that do not share their tree, is linked
   once and unpacked the second time. Two names of one file in the root become a hard link in the
   image, so each tree keeps files of its own, as before.
-- `HYDO_LAYER_CACHE=0` turns it off. The arm64 build (the Mac engine's images) does not keep layers.
+- `HYDO_LAYER_CACHE=0` turns it off. Only the Linux release's x86_64 builds keep layers: the
+  arm64 build (the Mac engine's images) and the Mac release's x86_64 build do not.
 
 **3. The file systems made in the disk.** The build made the root file system in a file of its
 own: `mke2fs -d` of the staged tree, then two `debugfs` passes for the owners and modes. It made
@@ -34708,4 +34709,26 @@ not ported. The initramfs is the Mac build's cost, and another compression chang
 host controller, the agent and the guest files did not change. The explorer runs one more run,
 and the image builder writes the same bytes.
 
-RECORDED
+- The pinned reproducers, with the programs of the tree after the merge of `main` through
+  `~/bin/hvx-run` on the bare-metal machine, gave their recorded values: `a76d7fe857fdb37c`
+  (VIOLATION) and `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and `db33d71069816103`
+  (VIOLATION) and `c421af1ccb714225` (OK) on `~/hydo/build/rel080`.
+- `hydo-bench rebaseline --check --jobs 1` with the 0.12.0 Linux release as `--release` built
+  `hvx/voting` and `hvx/voting-loopback` to their recorded bytes (`ec96fab8…`, `0bcaba64…`), and
+  their 6 schedules gave their recorded fingerprints, exit status 0. The vote service is a Python
+  image, so its build passes through `root.fix_pyc` with kept layers. The same check with this
+  milestone's 0.11.0 install as `--release` built `hvx/redis-oci` and `hvx/restate-oci` to their
+  recorded bytes (`0d6c9cbf…`, `7cd3e8d0…`), and their 6 schedules gave their recorded values.
+  With those 0.11.0 guest files, the voting images came out as `10f11017…` and `505c960b…`. The
+  base branch's programs gave the same bytes, on this tree and on the base branch's tree, so the
+  guest files and not this milestone made the difference. `hvx/qdrant-flaky-buggy` was not
+  checked, because its staged test program is not on the bare-metal machine.
+- Builds again in one folder, with the kept layers: the rebaseline's trees of `hvx/voting` and
+  `hvx/voting-loopback`, with the 0.12.0 release, built three times each in one folder. The first
+  build unpacked and kept 43 layers, the next two linked them, and all six builds gave the
+  recorded bytes.
+- The Chatwoot image built to `9c6c43833d87b011…` with the base branch's programs and with this
+  milestone's, with and without kept layers (section 3). The run without faults and the four
+  seeds gave the same fingerprints both ways (section 1).
+- Open item 105: no value to re-record. The Mac engine was not run. The Mac's builds keep no
+  layers and make no file system in the disk, so they run as before.

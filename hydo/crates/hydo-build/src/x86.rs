@@ -1056,8 +1056,10 @@ pub fn build(
     if any_layer {
         fsx::makedirs(&dstage)?;
     }
-    // Milestone 453 (tentative number): the unpacked layers kept in the build folder
-    let mut cache = if ctx.inputs.layer_cache && !p.oci.is_empty() {
+    // Milestone 453 (tentative number): the unpacked layers kept in the build folder (the Linux
+    // release's builds, where they were proved)
+    let linux = matches!(ctx.release, Release::Linux { .. });
+    let mut cache = if ctx.inputs.layer_cache && linux && !p.oci.is_empty() {
         crate::oci::LayerCache::new(&bdir.join("layers"), &r)
     } else {
         None
