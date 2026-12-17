@@ -1,0 +1,51 @@
+# Known error kinds: lines a service writes to its log that are expected (hydo/onboard/MANIFEST.md,
+# "Error logs as findings"). Each entry needs a reason; `hydo errors accept` appends them.
+#   sig:    the kind's signature (or match: a regular expression on its template)
+#   with:   only in runs whose schedule has one of these faults (K=mysql, C, disk, R=everysec)
+#   during: only for lines written while one of these faults was on
+format: 1
+unknown: report       # report: a new kind is a finding; fail: it also fails the run
+known:
+  - sig: 7a92b15533d9
+    service: db
+    tpl: "<time> UTC [#] FATAL: the database system is shutting down"
+    example: "2026-12-17 00:00:06.142 UTC [235] FATAL:  the database system is shutting down"
+    reason: "the image entrypoint starts PostgreSQL once to create the database and stops it, and Listmonk connects while it starts or stops"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 58fbf43d5dad
+    service: db
+    tpl: ".<time> UTC [#] FATAL: the database system is shutting down"
+    example: ".2026-12-17 00:00:07.142 UTC [239] FATAL:  the database system is shutting down"
+    reason: "the image entrypoint starts PostgreSQL once to create the database and stops it, and Listmonk connects while it starts or stops"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 068c28d2d969
+    service: db
+    tpl: "<time> UTC [#] FATAL: the database system is starting up"
+    example: "2026-12-17 00:00:09.143 UTC [251] FATAL:  the database system is starting up"
+    reason: "the image entrypoint starts PostgreSQL once to create the database and stops it, and Listmonk connects while it starts or stops"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: eae84955be37
+    service: db
+    tpl: "<time> UTC [#] ERROR: relation 'settings' does not exist at character #"
+    example: "2026-12-17 00:00:11.088 UTC [327] ERROR:  relation 'settings' does not exist at character 22"
+    reason: "listmonk --install --idempotent asks for the table settings to learn whether the database is installed, before it installs it"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 056cf79b8540
+    service: db
+    tpl: "<time> UTC [#] FATAL: the database system is not yet accepting connections"
+    example: "2026-12-17 00:10:24.953 UTC [210] FATAL:  the database system is not yet accepting connections"
+    with: [C]
+    reason: "after a power cut PostgreSQL replays its WAL, and Listmonk connects before it accepts connections"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 8cc502591229
+    service: db
+    tpl: "<time> UTC [#] FATAL: canceling authentication due to timeout"
+    example: "2026-12-17 00:01:27.431 UTC [420] FATAL:  canceling authentication due to timeout"
+    reason: "a client connection whose packets the network fault delayed past the authentication timeout"
+    by: "onboarding"
+    date: "2026-12-17"

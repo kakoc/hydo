@@ -1,0 +1,144 @@
+# Listmonk 6.2.0 (the newest stable release, 2026-06; 7.0.0 is in beta), the newsletter and
+# mailing list manager, as its docker-compose.yml deploys it: PostgreSQL 17 keeps the
+# subscribers and the campaigns. RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/lmc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on docker-compose.yml (Milestone 438, tentative number),
+# with these changes by hand:
+# - LISTMONK_ADMIN_USER and LISTMONK_ADMIN_PASSWORD, which the Compose file leaves empty: with
+#   them the first start creates the admin, as the file's comment says. Without them Listmonk
+#   waits for a person to make the admin on its login page.
+# - The service smtp, the client's SMTP server, which keeps a line for each e-mail. init points
+#   Listmonk's SMTP settings at it.
+# - The plan of hydo-drive is replaced by the client lmc: Listmonk's API takes the admin's session
+#   or an API user's token, which only a signed-in admin makes. --auto's guess, POST
+#   /api/campaigns without a session, got `403 invalid session`.
+# - The readiness probe is lmc's GET /health.
+format: 1
+name: listmonk
+description: "Listmonk 6.2.0 with PostgreSQL 17: every subscriber that the API acknowledged stays with its last acknowledged name, an acknowledged delete stays, and every campaign that Listmonk finished reached each subscriber of its list once and counts them, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 1536
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1024   # the data disk: PostgreSQL's data, the uploads, and the client's files and e-mails
+  dirs: [vol/bind-uploads, vol/listmonk-data, lmc]
+
+root:
+  files:
+    - {src: "../bin/lmc-{{arch}}", dst: /bin/lmc, mode: "0755"}
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 app listmonk_app listmonk.example.com
+      10.89.0.12 db listmonk_db
+      10.89.0.13 smtp
+
+services:
+  # image postgres:17-alpine = docker.io/library/postgres@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
+  #   linux/amd64: sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006
+  - name: db
+    image: {x86_64: images/postgres-17-alpine-amd64.docker.tar}
+    image_ref: "postgres:17-alpine"
+    env:
+      POSTGRES_USER: "listmonk"
+      POSTGRES_PASSWORD: "listmonk"
+      POSTGRES_DB: "listmonk"
+    port: 5432
+    addr: 10.89.0.12
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -U listmonk'"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/listmonk-data, dst: /var/lib/postgresql/data, copy_up: true}
+  # by hand: the client's SMTP server (see above)
+  - name: smtp
+    cmd: /bin/lmc smtp
+    port: 25
+    addr: 10.89.0.13
+    ready: "nc -z -w 2 10.89.0.13 25"
+    restart: "always"
+  # image listmonk/listmonk:latest = docker.io/listmonk/listmonk@sha256:f535d59e14991337a9f2d570273685378ae86b0d7698c3e00da444e3bc205286
+  #   linux/amd64: sha256:3089042a786beddb096410da3818b98ce9fe35bdc0a4ad4550f92be674b17291 (6.2.0)
+  - name: app
+    image: {x86_64: images/listmonk-listmonk-latest-amd64.docker.tar}
+    image_ref: "listmonk/listmonk:latest"
+    cmd: [sh, "-c", "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && ./listmonk --config ''"]
+    env:
+      LISTMONK_app__address: "0.0.0.0:9000"
+      LISTMONK_db__user: "listmonk"
+      LISTMONK_db__password: "listmonk"
+      LISTMONK_db__database: "listmonk"
+      LISTMONK_db__host: "db"
+      LISTMONK_db__port: "5432"
+      LISTMONK_db__ssl_mode: "disable"
+      LISTMONK_db__max_open: "25"
+      LISTMONK_db__max_idle: "25"
+      LISTMONK_db__max_lifetime: "300s"
+      TZ: "Etc/UTC"
+      LISTMONK_ADMIN_USER: "hydoadmin"              # by hand (see above)
+      LISTMONK_ADMIN_PASSWORD: "Hydo-admin-pass-1"  # by hand (see above)
+    port: 9000
+    addr: 10.89.0.11
+    depends_on: [db, smtp]
+    start_after: started   # Compose's service_started: no wait for readiness
+    ready: "timeout 5 /bin/lmc ready"
+    ready_timeout: 300
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-uploads, dst: /listmonk/uploads}
+
+workload:
+  steps: 30
+  timeout: 1200
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every subscriber
+  # write that Listmonk acknowledged is there at the end with its last acknowledged name, unless
+  # a later write of the same subscriber replaced it; no write that it refused took effect; and
+  # no create left two subscribers. `lmc readback` reads the subscribers from PostgreSQL.
+  - id: writes
+    type: messages
+    history: w
+    msg: every subscriber that Listmonk acknowledged ends as Listmonk acknowledged it
+    final: /bin/lmc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx answer: Listmonk refused the request
+        effect: recorded

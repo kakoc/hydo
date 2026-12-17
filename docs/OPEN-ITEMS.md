@@ -3220,3 +3220,61 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A regression that needs a fault inside one request would hold with a fault at an event of
       the program (`A=`), not at a round. An example is the worker's first query of the mention.
       Each needs a new schedule from an exploration of the folder as it is now.
+248. What `hydo onboard --auto` lacked on the four apps of campaign L (M438, tentative number). Each
+    `--auto` ran on hvx, in a copy of the app's newest release tag with the project's own Compose
+    file. Open item 239 has the gaps of campaign K, and this item names only new ones. Each
+    example's RESULTS.md has the runs.
+    - The write-route scan reads no route of two more kinds of router:
+      - Laravel's route groups with arrays (`Route::post('transactions', ['uses' => ...])` in
+        Firefly III's `routes/api.php`). Firefly III's OpenAPI description is in another
+        repository.
+      - ntfy's own router, where a regular expression matches every topic
+        (`PUT /<topic>` publishes). The app got no resource, and `--auto` stopped at step 1, 5
+        seconds after the start.
+    - On Windmill the OpenAPI description gave a settings route, `POST
+      /settings/email_domain_test`, as the first `POST` with a `GET` (item 239 has the same for
+      the scan's routes).
+    - Windmill's Compose file needs a disk of 14,913 MiB, and hvx maps 4,096 MiB. The image
+      `windmill:main` alone is a tree of 4,133 MiB. `--auto` stopped at step 3, 4 minutes 16
+      seconds after the start, and changed nothing in the plan. It does not leave out the
+      optional services (`windmill_extra`, the editor's language server; `windmill_indexer`,
+      whose `deploy.replicas` is 0) and does not propose `drop:` for the language runtimes that
+      the job does not use. The example's `drop:` list makes the tree about 1,200 MiB.
+    - The import starts a service with `deploy.replicas: 0` (Windmill's `windmill_indexer`),
+      which Docker does not start.
+    - Firefly III's image (serversideup's PHP base) starts s6-overlay's `/init`, which must be
+      process 1 (open item 18 and the guide). `--auto` does not know such an image and
+      stopped at step 4 after 10 minutes 22 seconds with `s6-overlay-suexec: fatal: can only
+      run as pid 1`. The example runs the image's entrypoint with `php-fpm --daemonize` and
+      then nginx.
+    - A program that runs as a user other than root and opens `/proc/self/fd/2` cannot write
+      its log. php-fpm as `www-data` stopped with `failed to open error_log (/proc/self/fd/2):
+      Permission denied`, because a service's log is a file of root's. Docker gives a pipe. The
+      example makes the log writable in the service's `setup:`.
+    - The import gives the home folder of the service's user a tmpfs that copies the image's
+      content (`dst: "~"`). The home of `www-data` is `/var/www`, which holds all of Firefly
+      III, and `--auto` added a second tmpfs there. Laravel's `storage/`, with the keys that sign the
+      access tokens, then lives in RAM, and a power cut empties it. Docker keeps a
+      container's layer. The example uses `writable: overlay`.
+    - The entrypoint of Firefly III writes `/etc/nginx/nginx.conf` at each start. The build's
+      check of folders that the image's user owns does not see it, so the first run without
+      faults stopped at step 4 after 4 minutes 50 seconds. `--auto` then printed the fix.
+    - Firefly III's service `cron` runs `apk add tzdata` at each start, which needs the
+      network.
+    - Three APIs need a sign-in that `--auto` does not make:
+      - Listmonk creates its administrator only when `LISTMONK_ADMIN_USER` and
+        `LISTMONK_ADMIN_PASSWORD` are set, and the Compose file leaves them empty. Until a person
+        opens the login page, no user exists (item 239 has Uptime Kuma's first start). The API
+        takes the administrator's session or an API user's token, which only an administrator
+        makes. The trial write got `403 invalid session` after 2 minutes 46 seconds.
+      - Windmill's API needs the token of a sign-in. Its first superadmin has a password that the
+        documentation gives.
+      - Firefly III's API needs a personal access token, which a signed-in user makes on the
+        profile page.
+    - A documented loss is not in `known-findings.yaml`. ntfy keeps its messages in memory
+      unless `cache-file` is set, and its documentation says that a restart loses them. With a
+      plan written by hand, `--auto` reached its exploration after 3 minutes 43 seconds: 12 of
+      20 schedules failed on that loss.
+    - ntfy answers `429` after 60 requests at once from one address. `hydo-drive` and a client
+      are one visitor, so their writes fail under load unless
+      `NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS` names the guest's network.

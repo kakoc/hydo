@@ -1011,6 +1011,17 @@ Meilisearch's document holds. The Linkding client makes its API token with Djang
 through `hydo-oci`. `hydo onboard --auto` ran on the Mac for the first time; on each app it
 stopped at step 4 or before it (open item 244).
 
+**Four self-hosted apps from their Compose files, campaign L (M438, tentative number).** The
+examples `firefly-iii`, `listmonk`, `ntfy` and `windmill` (`hydo/onboard/examples/`) each have a
+client in Go with the standard library only. Firefly III's image starts s6-overlay's `/init`.
+So its service runs the image's entrypoint, php-fpm and nginx, with a writable root
+(`writable: overlay`). Its client registers on the page `/register` and makes a personal access
+token, and a final check reads the ledger's legs from MariaDB. Listmonk's example has a service
+of the client itself, an SMTP server that keeps each email. ntfy's client holds a subscriber's
+stream open and judges what it delivers. Windmill runs its server and one worker with `drop:`
+lists, so that the image fits hvx's disk. `hydo onboard --auto` reached its exploration on
+Firefly III and ntfy only after fixes by hand (open item 248).
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

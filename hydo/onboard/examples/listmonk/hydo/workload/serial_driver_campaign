@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one campaign to the 40 subscribers of hydo-camp, started and waited for until it ends
+exec /bin/lmc op campaign

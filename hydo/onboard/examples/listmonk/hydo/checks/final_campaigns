@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every campaign that Listmonk finished reached each of its 40 subscribers when the SMTP server had no fault, and counts no more sent emails than the SMTP server took for it
+exec /bin/lmc check campaigns

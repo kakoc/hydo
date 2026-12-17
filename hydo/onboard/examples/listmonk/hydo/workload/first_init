@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=400
+# the SMTP settings, the lists hydo-sub and hydo-camp, and the 40 subscribers of hydo-camp
+exec /bin/lmc init

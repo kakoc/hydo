@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one transfer between the two accounts, and in some commands an edit of its amount or its delete
+exec /bin/ffc op transfer
