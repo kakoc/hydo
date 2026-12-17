@@ -2941,5 +2941,14 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       restarts `rocketchat` until MongoDB answers.
     - `--auto` cannot pass `Rocket.Chat`'s air-gapped restriction by itself: the diagnosis names
       it, and a person mounts a changed file or gives a license.
-    - The aarch64 `hydo-drive` (`8b1669d5…`) was built on the bare-metal machine only. Its second
-      build on the Mac, which must give the same bytes, is to do before the release.
+    - Done in 0.12.0: both Mac release builds made the aarch64 `hydo-drive` with its pinned bytes
+      (`8b1669d5…`), and the bare-metal machine built it again with the same bytes.
+237. The Linux release's bytes depend on the C compiler of the machine that builds it (the 0.12.0
+    release). The TLS code in `bin/hydo` and `bin/hydo-fetch-image` is C, which
+    `hydo/dist/linux/build-release.sh` compiles with the host's `cc` when the host has no
+    `musl-gcc`. The bare-metal machine took Ubuntu's `gcc-13` 13.3.0-6ubuntu2~24.04.2 on
+    2026-12-13 and `binutils` 2.42-4ubuntu2.12 on 2026-12-16. A GitHub runner with older packages
+    built 0.12.0's tarball with other bytes in these two programs (run 49839808485). The same
+    runner image with these packages installed built it byte for byte (run 49843044085). A user
+    who rebuilds a release needs the same packages, which the release does not name. A pinned C
+    compiler (the Nix store's static musl gcc of docs/BUILD-PINS.md) would remove the dependency.
