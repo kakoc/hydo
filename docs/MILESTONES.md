@@ -1691,3 +1691,11 @@ build machine, before 2026-10-13.
   `bin/hydo` and `bin/hydo-fetch-image`, not the host's `cc` (open item 237). Builds with
   two host compilers and on a GitHub runner gave the same tarball. The model of a release's KVM
   workflow, `hydo/dist/linux/kvm-release-check.yml`, fetches the compiler. Nothing recorded moved
+- M448 (tentative number): four examples of bug campaign P, the apps Metabase, Baserow, Payload
+  and Appsmith. `hydo onboard --auto` on each release's own Compose file stopped at step 4, or at
+  step 1 for Payload (open item 249). Without any fault, two requests at once on one object break a
+  promise in each app. Metabase 0.66.1 hands out two public links for one dashboard, and one is
+  dead. Baserow 3.0.1 leaves a count field one short. Payload 3.97.0 loses one of two changes of
+  one document, and Appsmith 2.8.2 saves two queries of one name. A power cut loses Payload's
+  acknowledged writes, because MongoDB keeps its default write concern. Five candidates, none
+  posted; nothing recorded moved
