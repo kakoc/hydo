@@ -34701,7 +34701,11 @@ not ported. The initramfs is the Mac build's cost, and another compression chang
   not used.
 - `image::tests::the_disk_made_in_place_hashes_as_the_assembled_disk`.
 
-**Goldens.** GOLDENS
+**Goldens.** The agents golden's hash of the skill's archive changed (`HYDO_BLESS=1`), because
+the guide's paragraph on `--auto` is in the archive. No other golden changed: the scripted
+engine's scenarios gave their goldens, and the new scenario compares two explorations instead of
+a golden. `hydo explore`'s usage names `--first-run S --first-out DIR`, and hydo-config's
+inventory has `HYDO_LAYER_CACHE`.
 
 **Checks.** CHECKS
 
@@ -34730,5 +34734,9 @@ and the image builder writes the same bytes.
 - The Chatwoot image built to `9c6c43833d87b011…` with the base branch's programs and with this
   milestone's, with and without kept layers (section 3). The run without faults and the four
   seeds gave the same fingerprints both ways (section 1).
-- Open item 105: no value to re-record. The Mac engine was not run. The Mac's builds keep no
-  layers and make no file system in the disk, so they run as before.
+- On the Mac, this milestone's `hydo` and `hydo-build` over the 0.12.0 release built the voting
+  example's Mac image to its recorded `68e52fe5…`. With `HVM_RAM_SHARE=0`, one VM at a time,
+  `disk=none | run` gave `5c8cb2c9421677b2` and `disk=none | run K=worker@5+5` gave
+  `c9c0b6aeb17dba2a`, the recorded values of `hvm/voting` (docs/REBASELINE.md section 39). The
+  Mac's builds keep no layers and make no file system in the disk.
+- Open item 105: no value to re-record.

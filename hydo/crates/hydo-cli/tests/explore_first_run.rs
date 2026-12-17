@@ -115,8 +115,9 @@ fn a_passing_first_run_is_a_run_folder_and_the_exploration_goes_on() {
     assert!(out.contains("hydo: run directory clean"), "{out}");
     let doc = json(&t.dir.join("out/exploration.json"));
     assert_eq!(doc["summary"]["schedules"], 3, "{doc}");
+    // no event of the first run (the start record names the options, `--first-run` among them)
     let events = std::fs::read_to_string(t.dir.join("out/events.jsonl")).unwrap();
-    assert!(!events.contains("first-run"), "{events}");
+    assert!(!events.contains(r#""tag":"first-run""#), "{events}");
     let left: Vec<String> = std::fs::read_dir(t.dir.join("out/consoles"))
         .unwrap()
         .flatten()
