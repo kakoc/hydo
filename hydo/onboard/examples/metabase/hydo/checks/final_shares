@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every public link that Metabase handed out opens its dashboard, and all answers for one dashboard name one link
+exec /bin/mbc check shares

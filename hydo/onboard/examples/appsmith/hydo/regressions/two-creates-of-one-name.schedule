@@ -1,0 +1,6 @@
+# A candidate in Appsmith 2.8.2 (RESULTS.md, finding 1). Without any fault, two creates of a query
+# with one new name on one page overlap, and Appsmith saves both: the name check is a read before
+# the save (LayoutActionServiceCEImpl.java:513, :445 at the tag). names: "2 queries of the page
+# are named H0d31", 18 names in all (fp=166e270a5a62b1a8 on hvx, twice).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run

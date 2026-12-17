@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# the first user, the collection hydo and the shared dashboards s0 to s29
+exec /bin/mbc init

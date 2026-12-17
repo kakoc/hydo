@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# a note, then two clients at once each change one of its fields
+exec /bin/pyc op pair
