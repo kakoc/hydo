@@ -846,7 +846,8 @@ fn stop_name(s: i32) -> &'static str {
         STOP_HALT => "guest halted",
         STOP_IDLE => "guest idle with no timer",
         STOP_LIMIT => "exit budget exhausted",
-        STOP_SPIN => "SPIN (guest loops without exits; run invalid)",
+        STOP_SPIN => hydo_engine_proto::SPIN_WORDS,
+        STOP_SPIN_COUNTER => hydo_engine_proto::SPIN_COUNTER_WORDS,
         STOP_HUNG => crate::virtio::HUNG_WORDS,
         _ => "?",
     }
@@ -1448,7 +1449,7 @@ impl Engine {
         let verdict: String;
         'out: {
             if r < 0 && r != -3 {
-                self.h.spin_hit |= why == STOP_SPIN;
+                self.h.spin_hit |= why == STOP_SPIN || why == STOP_SPIN_COUNTER;
                 verdict = format!("ERROR workload: {}", stop_name(why));
                 break 'out;
             }
@@ -1472,7 +1473,7 @@ impl Engine {
                 }
                 r = self.run_to(&mut why);
                 if r < 0 && r != -3 {
-                    self.h.spin_hit |= why == STOP_SPIN;
+                    self.h.spin_hit |= why == STOP_SPIN || why == STOP_SPIN_COUNTER;
                     verdict = format!("ERROR check: {}", stop_name(why));
                     break 'out;
                 }
@@ -1516,7 +1517,7 @@ impl Engine {
             let (r2, rc) = self.reboots(r, &mut why, &mut from, &tag, (0, 0, 0));
             r = r2;
             if r < 0 && r != -3 {
-                self.h.spin_hit |= why == STOP_SPIN;
+                self.h.spin_hit |= why == STOP_SPIN || why == STOP_SPIN_COUNTER;
                 verdict = format!("ERROR recovery: {}", stop_name(why));
             } else {
                 ffp = self.vm.xfp();

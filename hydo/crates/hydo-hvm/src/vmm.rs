@@ -1478,7 +1478,7 @@ impl Vmm {
                                  (HVM_SPIN_REWIND=1) resolves it; this run is invalid",
                                 self.m.exits
                             ));
-                            return STOP_SPIN;
+                            return STOP_SPIN_COUNTER;
                         }
                         Ob::Deadlock => {
                             let pc = self.rd(HV_REG_PC);

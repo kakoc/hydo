@@ -81,6 +81,23 @@ impl Collector {
         self.svc_logs.extend(logs);
     }
 
+    /// Milestone 449: the services' log files this conversation knows.
+    pub(crate) fn log_paths(&self) -> Vec<String> {
+        self.svc_logs.keys().cloned().collect()
+    }
+
+    /// Milestone 449: the ends of the services' logs read from the state of the stop where the
+    /// engine ended the run ((path, size, last bytes)). They are newer than any read before.
+    pub(crate) fn engine_logs(&mut self, got: Vec<(String, u64, Vec<u8>)>) {
+        for (path, size, data) in got {
+            if data.is_empty() {
+                continue;
+            }
+            let base = size.saturating_sub(data.len() as u64);
+            self.logs.insert(path, (base, data));
+        }
+    }
+
     /// A command the controller sent (before it is typed).
     pub(crate) fn sent(&mut self, id: u64, cmd: &Command) {
         match cmd {

@@ -92,6 +92,7 @@ hydo-control::workload_pause             fast
 hydo-engine                              fast
 hydo-engine-proto                        fast
 hydo-engine::lockstep                    fast
+hydo-engine::sigpipe                     fast
 hydo-contracts                           fast
 hydo-contracts::compile                  fast
 hydo-contracts::eval                     fast

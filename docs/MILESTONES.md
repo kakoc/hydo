@@ -1755,6 +1755,12 @@ build machine, before 2026-10-13.
   hand edit, also for Firefly III's image. A stop of Wiki.js during a save leaves the page
   unrendered for good. Nextcloud answers `201` before an upload's bytes are on the disk, so a
   power cut empties the file. FreshRSS held. Two candidates, none posted; nothing recorded moved
+- Milestone 449 (tentative number): four faults of hydo itself from campaign O on the Mac. A SPIN
+  with no proven loop is not run again in the rewind mode; only a counter loop's own verdict is.
+  A person's `kill` of an engine ends one run, not the exploration, and the engine's pipe sends
+  no SIGPIPE on macOS. A run that the engine ended keeps its services' logs, read from the page
+  cache of its last stop's state, and the diagnosis names them and a full file system. `--auto`
+  names `hydo-drive`'s stop once. Nothing recorded moved (open item 250).
 - M447 (tentative number): the fingerprint epoch 8. It turns on the defaults that M424 to M443
   kept waiting for it. These are an image service's own `/dev/shm` and parent process, the
   guest's `/etc/resolv.conf`, the checks as the service's user, and the logs of a failed run. It

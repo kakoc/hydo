@@ -3385,3 +3385,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - ntfy answers `429` after 60 requests at once from one address. `hydo-drive` and a client
       are one visitor, so their writes fail under load unless
       `NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS` names the guest's network.
+250. What Milestone 449 (tentative number) left of the faults of hydo itself in open item 246. Open
+    items 240 to 249 are on other branches, so this number may change at their merge.
+    - The logs at the engine's end need the guest kernel's `System.map` beside the kernel, as
+      the resource account does, and `HYDO_RESOURCES` not `0`. They come only from file systems
+      in RAM, so a service's `logs:` on the data disk is not read there. A log keeps its last
+      16 KiB, so a `No space left on device` line before them is lost.
+    - Only the Mac engine ran it. The hvx and KVM engines take the same `DUMP`, and the reading
+      is the same code for x86_64, but no hvx or KVM run read logs at an engine's end yet.
+    - An exploration whose worker's boot the engine ends keeps the logs in
+      `<worker>.logs/`, and its report does not name them.
+    - A person's `kill -9` of an engine looks like the kernel's out-of-memory killer, so the
+      explorer still runs that schedule once more. `kill <pid>` (SIGTERM), as `engines.txt` says,
+      does not.
+    - The resource account does not measure a root in guest RAM. So the diagnosis cannot tell a
+      full root from a full data disk, and it names both places.

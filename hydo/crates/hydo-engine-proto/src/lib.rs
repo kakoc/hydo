@@ -709,6 +709,18 @@ pub fn is_host_error(verdict: &str) -> bool {
     verdict.starts_with(HOST_OOM)
 }
 
+/// The words of a verdict (after `ERROR <phase>: `) of a run that the Mac or the KVM engine ended
+/// because the guest ran without a VM exit for too long and no loop could be proven. The rewind
+/// mode does not change such a run, so the host does not run it again (Milestone 449).
+pub const SPIN_WORDS: &str = "SPIN (guest loops without exits; run invalid)";
+
+/// Milestone 449: the words of a verdict of a run that ended at a counter loop that the engine
+/// proved infinite outside its rewind mode. Only such a run goes again in the rewind mode
+/// (`spin=rewind`, hydo-control's `rewind_again`). The words start as [`SPIN_WORDS`] do, so
+/// every reader of a SPIN verdict reads both.
+pub const SPIN_COUNTER_WORDS: &str =
+    "SPIN (guest loops without exits; run invalid; a counter loop, which the rewind mode resolves)";
+
 /// `<word> <rest>` with exactly one space between (the engines print single spaces).
 fn split_word(s: &str) -> Option<(&str, &str)> {
     let i = s.find(' ')?;
