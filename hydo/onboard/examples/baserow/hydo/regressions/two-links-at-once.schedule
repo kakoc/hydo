@@ -1,0 +1,7 @@
+# A candidate in Baserow 3.0.1 (RESULTS.md, finding 1). Without any fault, two tasks that are
+# linked to one project in two requests at once leave the project's count field one short: the
+# count is a stored formula that each create's transaction recomputes from its own snapshot
+# (fields/dependencies/update_collector.py:987 at the tag). links: "p1's count field is 3, but 4
+# tasks link to it" (fp=53e483dae642a29b on hvx, twice).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run

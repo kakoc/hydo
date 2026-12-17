@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: each project's count field counts its linked tasks, and every acknowledged task is linked
+exec /bin/brc check links
