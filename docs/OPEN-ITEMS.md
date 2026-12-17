@@ -3241,9 +3241,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 246. What `hydo onboard --auto` and the Mac engine lacked in campaign O (Milestone 446,
     tentative number), the first `--auto` runs on images of the LinuxServer project. Each ran on
     the Mac engine, in a copy of the app's newest release tag with the image's documented Compose
-    file. Open items 239 to 242 have the earlier gaps, and this item names only new ones. Items
-    239 to 241 are on other branches, so this number may change at their merge. Each example's
-    RESULTS.md has the runs.
+    file. Open items 239, 240, 243, 244 and 248 have the earlier gaps, and this item names only new
+    ones. Each example's RESULTS.md has the runs.
     - A LinuxServer user has a Compose file and no source. In a folder with only the Compose
       file of Wiki.js, `--auto` stopped at step 1 after 5 seconds, because the scan had no
       source to read.
