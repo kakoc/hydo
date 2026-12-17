@@ -436,7 +436,10 @@ What the build does:
   (Docker semantics: `cmd:` replaces `CMD`; `entrypoint:` replaces `ENTRYPOINT` and drops
   `CMD`), `Env` (`env:` adds or overrides by name; `HOME` is the user's home from the image's
   `/etc/passwd`; `PATH` defaults to Docker's), `WorkingDir` (`workdir:`), `User` (`user:`,
-  name or uid[:gid], switched with busybox `chpst`). The manifest's top-level `env:` and
+  name or uid[:gid], switched with busybox `chpst`). A uid without a group that the image's
+  `/etc/passwd` does not name runs with the group 0, as Docker runs it (Bitnami's images run as
+  1001), in an image built at the fingerprint epoch 8 or later (Milestone 447, tentative number).
+  Before epoch 8 such a user got the group of its own number. The manifest's top-level `env:` and
   `shell:` are NOT exported into the image (they belong to the hydo side); the `HYDO_*`
   variables are. `hydo build --check` names the keys of the top-level `env:` that an image
   service lacks (Milestone 424).
@@ -444,8 +447,9 @@ What the build does:
   gets one when its `mounts:` has it (`- {tmpfs: true, dst: /dev/shm, size: 64m}`; `hydo compose`
   writes it). Without it, the service sees the guest's `/dev/shm`, which its user may not write:
   Celery's pool stopped with `PermissionError`. `hydo build --check` names the image services
-  without one. From the next fingerprint epoch (8), the launcher mounts Docker's tmpfs for every
-  image service without its own (Milestone 424).
+  without one. In an image built at the fingerprint epoch 8 or later (Milestone 447, tentative
+  number), the launcher mounts Docker's tmpfs for every image service without its own, and the
+  check has nothing to name (Milestone 424). An image built before keeps its launcher.
 - **Warnings before the build (Milestone 424):** `hydo build --check` also names a folder that an
   image declares as a volume, or that its build makes writable for every user (`chmod 1777
   /etc/postgresql` in Immich's database image), when no mount of the service covers it: the root
@@ -3881,7 +3885,12 @@ service's launcher before every start and every `hydo-oci` call (once per boot, 
 
 `src:` is a path of the guest (the hydo root, or under `/data`); `copy_up: true` on a `src:` fills
 an EMPTY directory from the image's `dst` (content, owner, mode) before mounting it; on a tmpfs it
-copies the image's directory in. A `dst` the image lacks is created in the image root at build time
+copies the image's directory in. In an image built at the fingerprint epoch 8 or later (Milestone
+447, tentative number) a `src:` is filled once, as Docker fills a named volume once: the first
+mount that finds the image's `dst` fills it if it is empty and leaves a mark beside it
+(`/data/vol/.pgdata.hydo-filled` for `/data/vol/pgdata`), and later mounts, of any service at any
+boot, leave it as it is. Before epoch 8 every first mount of a boot filled an empty directory
+again, so a folder whose owner a one-shot job had changed got the image's owner back. A `dst` the image lacks is created in the image root at build time
 (below `/proc`, `/sys`, `/dev`, `/tmp`, `/data` at run time); a `dst` that is a symlink in the image
 is resolved inside the image root, never through to the guest's own directory. Paths use
 `[A-Za-z0-9._@+=,:/-]` only. From the fingerprint epoch 5 (Milestone 317) the launcher binds the
