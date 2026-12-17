@@ -7,12 +7,15 @@ use crate::{fsx, oci::OciService, outln, Fail, Io};
 use std::path::Path;
 
 /// The kernel variant the manifest `m` asks for (`guest.kernel`, Milestone 256), if any. An
-/// image service with `writable: overlay` (Milestone 434) needs overlayfs, which only the Mac and
-/// KVM kernels for containers have, so such a manifest boots them without `guest.kernel`.
-pub fn kernel_variant(m: &serde_json::Value) -> Option<String> {
-    hydo_manifest::Guest::from_value(m)
-        .kernel
-        .or_else(|| uses_overlay(m).then(|| hydo_image::kernels::CONTAINERS.to_string()))
+/// image service with `writable: overlay` (Milestone 434) needs overlayfs, and one with
+/// `pid_namespace: true` (Milestone 443, tentative number) PID namespaces, which only the Mac and
+/// KVM kernels for containers have, so such a manifest boots them without `guest.kernel`. `oci`
+/// are the image services as [`crate::oci::prepare`] read them: it takes their keys out of `m`.
+pub fn kernel_variant(m: &serde_json::Value, oci: &[OciService]) -> Option<String> {
+    hydo_manifest::Guest::from_value(m).kernel.or_else(|| {
+        (uses_overlay(m) || oci.iter().any(|o| o.overlay || o.pid_namespace))
+            .then(|| hydo_image::kernels::CONTAINERS.to_string())
+    })
 }
 
 /// Whether a service of the manifest `m` has `writable: overlay` (Milestone 434).
@@ -33,8 +36,18 @@ pub fn proc_io(m: &serde_json::Value) -> bool {
 
 /// The image record of the manifest `m` for `arch` (`netns_kernel`: an arm64 image that needs the
 /// second kernel): its kernel variant and `guest.proc_io` (`hydo_image::kernels::record_opts`).
-pub fn record_of(m: &serde_json::Value, arch: &str, netns_kernel: bool) -> hydo_image::ImageRecord {
-    hydo_image::kernels::record_opts(arch, netns_kernel, kernel_variant(m).as_deref(), proc_io(m))
+pub fn record_of(
+    m: &serde_json::Value,
+    oci: &[OciService],
+    arch: &str,
+    netns_kernel: bool,
+) -> hydo_image::ImageRecord {
+    hydo_image::kernels::record_opts(
+        arch,
+        netns_kernel,
+        kernel_variant(m, oci).as_deref(),
+        proc_io(m),
+    )
 }
 
 /// Write `/etc/hydo/image.json` into the staged root `r` (the record [`record_of`] gives).
@@ -126,4 +139,37 @@ pub fn write_sidecar(
         ),
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Milestone 443 (tentative number): a service with `pid_namespace: true` boots the kernels
+    /// for containers, as `writable: overlay` does, also when `oci::prepare` took the keys out
+    /// of the manifest; `guest.kernel` still decides when it is set, and a manifest without
+    /// either keeps the default kernel.
+    #[test]
+    fn a_pid_namespace_boots_the_kernels_for_containers() {
+        let c = Some(hydo_image::kernels::CONTAINERS.to_string());
+        let m = json!({"services": [{"name": "web"}]});
+        let svc = |pidns: bool, overlay: bool| {
+            let mut o = crate::oci::test_service("web", json!({}), serde_json::Value::Null, false);
+            o.pid_namespace = pidns;
+            o.overlay = overlay;
+            o
+        };
+        assert_eq!(kernel_variant(&m, &[svc(true, false)]), c);
+        assert_eq!(kernel_variant(&m, &[svc(false, true)]), c);
+        assert_eq!(kernel_variant(&m, &[svc(false, false)]), None);
+        assert_eq!(kernel_variant(&m, &[]), None);
+        let overlay = json!({"services": [{"name": "web", "writable": "overlay"}]});
+        assert_eq!(kernel_variant(&overlay, &[]), c);
+        let named = json!({"guest": {"kernel": "default"}, "services": []});
+        assert_eq!(
+            kernel_variant(&named, &[svc(true, false)]).as_deref(),
+            Some("default")
+        );
+    }
 }

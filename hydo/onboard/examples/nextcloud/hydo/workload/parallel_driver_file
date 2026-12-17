@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# one file of its own: an upload, one or two overwrites, and in one command of four a delete
+exec /bin/ncc op file

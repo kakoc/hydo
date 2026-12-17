@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: no subscriber's stream skipped a message that ntfy acknowledged: a stream that delivered a later message of its topic delivered the earlier ones too, or an earlier opening did
+exec /bin/ntc check live

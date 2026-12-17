@@ -404,6 +404,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       into every readiness check's command. It also puts the user into the `hydo-oci` helper of
       each image service that does not run as root. So every image's fingerprints and
       control transcripts move. A run with a name that `/etc/hosts` lacks also moves in time.
+    - M443 (tentative number): nothing recorded moves. `pid_namespace:` is opt-in, and the
+      Mac's check of three recorded images gave their bytes and their 19 values. The kernel
+      choice now gives the kernels for containers to an image with `writable: overlay` on the
+      Mac and KVM, which no recorded image has. The Zulip example's image records that kernel
+      now.
+    - M441 (tentative number): no value of `hydo/onboard/recorded.json` moves. The clients of the
+      examples `zulip` and `rocketchat` write other history records, and `rocketchat` has the new
+      command `threadrace`. So every fingerprint in the two examples' RESULTS.md moves. The
+      milestone recorded the new values of the runs without faults and of the saved
+      regressions. The values of the explorations and of the other single runs there are the
+      older client's.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2749,6 +2760,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 231. What the operations of `hydo onboard --auto` left (M429, tentative number):
     - Only hvx ran them. The Mac engine and KVM did not, and the arm64 `hydo-drive` was built
       but not run.
+      Proved on the Mac by Milestone 440 (tentative number): `--auto` on the Directus example's
+      Compose file ran the arm64 `hydo-drive` (`8b1669d5…`). The run without faults passed with
+      18 acknowledged items read back, and none of 20 schedules failed, as on hvx. The run
+      without faults first stopped, because the import's `guest.ram_mib` leaves out the Mac's
+      root in RAM (open item 241). KVM did not run them.
     - Directus's stale lists were not reached: 0 of 20 schedules, and four directed runs with a
       restart of Redis or a power cut passed. In one of them Directus acknowledged an item while
       Redis was down, after Redis's last `SAVE`, and the list after Redis's restart showed it.
@@ -2845,8 +2861,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       writes `f=<count>` itself.
     - Only hvx ran the new keys. The Mac engine and KVM did not, and nothing ran glibc's or Go's
       resolver with `timeout:0`; their waits of at most 1 s come from their sources.
+      Proved on the Mac by Milestone 440 (tentative number). Redis from its Debian image and its
+      Alpine image ran with `own_parent:`, `ulimits:`, `aliases:`, a tmpfs on `/tmp`, `guest.ready_as_user`,
+      `guest.resolv_conf`, `guest.faults_file` and `guest.violation_logs`. With
+      `guest.resolv_conf` a lookup of a missing name took 0 s in musl's and in glibc's
+      resolver. Without it musl's took 20 s. Go's resolver and KVM did not run.
 234. What the fixes of campaign I's gaps left (M432, tentative number):
     - Only hvx ran the new plans. The Mac engine and KVM did not.
+      Proved on the Mac by Milestone 440 (tentative number) for Mastodon's plan: the user made
+      through `rails runner`, the replies and the thread's count. The run without faults, a kill
+      of the web service and a power cut passed, each twice with one fingerprint, after a person
+      raised `guest.ram_mib` (open item 241). Strapi's plan and an exploration did not run on
+      the Mac, and KVM ran neither.
     - Mastodon's favourite findings were not reached: the plan has no favourite, unfavourite or
       second user. Its run found a `replies_count` of 18 with 22 replies after a power cut
       (seed 12), which was not judged further. The example found that `Status#increment_count!`
@@ -2910,10 +2936,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Milestone 435 (tentative number): after a clock step back, `counters` leaves out only
       `lastMessage` and `unread` is not judged.
     - `Rocket.Chat`'s exploration seed 52 (a power cut and NATS faults) ended with a thread parent
-      whose `tcount` is 1 and which has no reply, `fp=3f779f9c2f478184`. Not explained.
+      whose `tcount` is 1 and which has no reply, `fp=3f779f9c2f478184`. Explained by Milestone 441
+      (tentative number) as a new candidate (`rocketchat/RESULTS.md`, finding 3). The parent's
+      edit overlapped the delete of its one reply. `chat.update` writes back the whole message
+      that it read before, with the old `tcount`.
     - Zulip's test client: in exploration seeds 1 and 9 an acknowledged send of a `burst` had no
       final state in the read-back, because the client's outcome file did not say `ack`. The
-      messages were stored. Not explained (seed 9 gives `fp=5d6273b1fe708e3a`).
+      messages were stored. Not explained (seed 9 gives `fp=5d6273b1fe708e3a`). Closed by
+      Milestone 441: the outcome file was right. The client's history records gave the five
+      sends of a burst one process, so the first answer completed the last invocation. The client now writes
+      `<command>#<key>`, and so does `Rocket.Chat`'s client.
     - Zulip's exploration covered 24 schedules of `--strategy process` in 95 minutes. They did not
       reach the publish to RabbitMQ after a commit without publisher confirms
       (`zerver/lib/queue.py:126-145`). The 7 schedules that stopped RabbitMQ gracefully, paused
@@ -2926,12 +2958,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `writable: overlay` ran only on hvx. On the Mac and KVM engines such an image boots the
       kernels for containers, and no run there has proved it. A service with `versions:` cannot
       have it yet, as with `writable: true`.
+      Proved on the Mac by Milestone 440 (tentative number), after a fix. Before it, the Mac's
+      image booted the default kernel, which has no overlayfs. The service's start stopped with
+      status 125. With the fix, Redis kept its data in its overlay root through a kill and a power
+      cut, and `drop:` left out two folders. KVM keeps the bug (open item 241).
     - The room for an overlay's changes is a fixed 256 MiB for each service. A service that
       writes more into its root needs a volume, or a larger `data.size_mib`.
     - The Zulip example with `writable: overlay` failed `eventually_hooks` in the run `disk=none |
       run K=zulip@11+1 C=24`: three acknowledged mentions of the webhook bot never reached it
       (`fp=f0e04cbdbab8eaa3`). Zulip came back after the kill and the power cut. So the overlay
-      is not the likely cause, but the run is not explained.
+      is not the likely cause, but the run is not explained. Explained by Milestone 441
+      (tentative number). The three events waited in RabbitMQ's classic queue, because the
+      restarted worker was not consuming yet. The power cut lost the queue's unsynced file. It is
+      RabbitMQ's documented behaviour without publisher confirms (`zulip/RESULTS.md`, section "A
+      power cut soon after a restart of Zulip").
     - The Zulip example's sections about runs and explorations describe the campaign's setup
       with the slimmed image and tmpfs mounts; they were not run again on the new setup.
     - `hydo onboard --auto` on `Rocket.Chat`'s Compose files wrote a plan that signs in and
@@ -2979,6 +3019,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 239. What `hydo onboard --auto` lacked on the four apps of campaign K (M436, tentative number). Each
     `--auto` ran in a copy of the app's newest release tag, on hvx. None reached its
     exploration, and each example's RESULTS.md has the run.
+
+    Closed by Milestone 437 (tentative number), for the gaps that apply to more than one app:
+    - the scan reads Rocket's prefixes, and it ranks settings, credentials, and AI pages after
+      the data;
+    - the import reads an example `.env` and fills in what the guides have a person do;
+    - a first start may run its migrations past its limit while its output grows;
+    - Vaultwarden is a known web app.
+
+    `--auto` then passed the run without faults on Vaultwarden (63 s), Chatwoot (26 minutes) and
+    Twenty (13 minutes), and explored each. What stays open is item 240. The gaps as they were:
     - The write-route scan reads Rocket's attribute routes without the prefix of their `mount`
       call. On Vaultwarden 1.37.5 it chose `POST /accounts/api-key`
       (`src/api/core/accounts.rs:1520`), which Rocket serves at `/api/accounts/api-key`
@@ -3027,6 +3077,295 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Each stop came minutes after the start. The build of a large image (132 to 576 s on a busy
       machine) and a boot come before the plan's trial write. A trial against the running
       Compose services, or a cheaper first boot, would report the stop sooner.
+240. What Milestone 437 (tentative number) left of `hydo onboard --auto` on campaign K's apps:
+    - Uptime Kuma writes through `Socket.IO`, which `hydo-drive` does not speak. Its `--auto`
+      stops at step 1 with the line that says what a person adds.
+    - Twenty makes its REST API from its metadata at run time. Its sign-up is a chain of
+      GraphQL requests with a session cookie, a header and the server's own origin. Its
+      `--auto` drives Redis and the PostgreSQL database beside the server, not the server.
+    - Chatwoot's API needs a user's token, and its Platform API a super administrator's.
+      Its `--auto` drives Redis and PostgreSQL. Its first run without faults stops on Rails's
+      write to `/app/tmp`, and the retry rebuilds the image.
+    - Every schedule of Twenty's exploration that kills the server (4 of 20: seeds 4, 9, 14 and
+      18) ended in `ERROR server restart failed`. After the restart the server's output stays at
+      `Running database setup and migrations...` for the whole limit of 160 s, so
+      `ready_while_output` does not extend it. Not investigated: a restart that needs more time
+      without output, or one that waits for something.
+    - A trial write before the image's build needs the services to run, and only the build
+      makes them run. No cheap way was found.
+    - The retry after a write to a read-only root builds the whole image again (322 s for
+      Chatwoot), although only `hydo.yaml` changed.
+    - `ready_while_output` is read by the engines that the host controller drives (hvx, KVM,
+      the Mac). The import writes it only for a service with `depends_on`.
+    - The table of first-start settings and commands, and the names of a program's own secrets,
+      are lists of names. A new app needs a line there.
+    - `hydo-drive` judges an item that its read by id cannot judge (a client error, or a system
+      id that the recovery boot lacks) only through the resource's `list`. Without a list such
+      an item still has no final state, and the check ends in `ERROR`.
+    - The aarch64 `hydo-drive` (`739f0d3e…`) was built on the bare-metal machine only. Its
+      second build on the Mac, which must give the same bytes, is to do before the release.
+241. What Milestone 440 (tentative number) left of the Mac engine's proofs:
+    - The x86_64 build records the KVM engine's default kernel for an image with a `writable:
+      overlay` service. The arm64 build did the same before this milestone. `oci::prepare` takes
+      `writable:` out of the manifest, and `record::kernel_variant` reads the manifest after it.
+      By the code, KVM then boots a kernel without overlayfs, and the service does not start; no
+      KVM run tried it. The fix is the arm64 one (`record::record_of_build` in `x86.rs`). It
+      changes the image record inside every x86_64 image with such a service, so the Zulip
+      example's hvx values move. Until then such an image needs `guest.kernel: containers` on
+      KVM. Closed by Milestone 443 (tentative number): `record::kernel_variant` reads the image
+      services on both architectures. The Zulip example's image record moved; no recorded value
+      holds it.
+    - On the Mac, `hydo compose` and `hydo onboard --auto` guess `guest.ram_mib` from the services
+      alone. The Mac engine's root lives in guest RAM too. So the run without faults of `--auto`
+      stopped with `ERROR the root does not fit in guest RAM`. For Directus the guess was 1,024
+      MiB and the root about 1,273 MiB. For Mastodon the guess was 1,536 MiB and the root about
+      1,677 MiB.
+      `hydo build` warned with these sizes, and a person raised the value to 3,072 and 5,120 MiB.
+      `--auto` could take the build's estimate into the guess on an arm64 build. Closed by
+      Milestone 443 (tentative number): on arm64 `--auto` takes the check's estimate of the root.
+    - An image service's root has its own `/etc/hosts`, without the services' names and
+      `aliases:`. A hand-written manifest reaches another service by name only with a mount
+      `{src: /etc/hosts, dst: /etc/hosts}`, which `hydo compose` writes for every image service.
+      MANIFEST.md's section "Service names" does not say so.
+    - Three things did not run on the Mac. They are Strapi's plan of Milestone 432, whose image
+      needs a Docker build, Go's resolver with `guest.resolv_conf`, and an exploration of
+      Mastodon's plan.
+242. What Milestone 443 (tentative number) left of s6-overlay and of the guest RAM of `--auto`
+    on the Mac. The branches of campaign M and Milestone 437 use the numbers 239 to 241. So
+    this number may change at their merge.
+    - `pid_namespace: true` is opt-in. Docker gives every container a PID namespace, also an
+      image without s6-overlay. A daemon that a service's entrypoint starts outlives hydo's kill
+      without the key (Linkding's supervisord in item 244, campaign L's php-fpm), and a pid
+      file names other processes in the guest's `/proc`. The key as the default would bring the
+      kernels for containers to every image service on the Mac and KVM. That moves
+      fingerprints, so it belongs to the fingerprint epoch 8 if at all.
+    - Only the Mac engine ran the key. The kernels of hvx and KVM have PID namespaces, but no
+      run there has proved it.
+    - `hydo-oci <service> <command>` runs in the guest's PID and mount namespaces, not in the
+      service's, as `docker exec` would. A command there sees the guest's `/proc` folder.
+    - The Paperless-ngx example still runs the programs of the image's s6 scripts as services of
+      their own. With the key it could run the image's `/init` as Docker does.
+    - Milestone 434 wrote that a `writable: overlay` image boots the kernels for containers on
+      the Mac and KVM. It did not: the kernel choice read the manifest after the image services'
+      keys were taken out of it. Milestone 443 fixed the choice. Item 236's open runs of the key
+      on the Mac and KVM stay open.
+    - `--auto` raises `guest.ram_mib` only in a folder that it imported itself, and only up to
+      8,192 MiB. A root that does not fit even then needs `guest.root: disk`, which `--auto`
+      does not write. The engine's stop `the kernel or the initramfs does not fit in guest RAM`
+      still ends in "no verdict" without a diagnosis that names `guest.ram_mib` (item 244).
+    - Karakeep under `--auto` passed the start of s6-overlay and the guest RAM. Then it stopped
+      at the trial write of the route that the scan chose, the crawler sandbox's `POST
+      /archive-page` (item 244's route scan). The exploration ran with that resource taken out
+      of the plan by hand.
+243. What `hydo onboard --auto` lacked on the four apps of campaign N (Milestone 444, tentative
+    number; the number can change when the campaigns' branches are merged). Each `--auto` ran on
+    hvx, in a copy of the app's newest release tag with the project's own Compose file. Open
+    items 239, 240 and 241 have the gaps of campaigns K, L and M, and this item names only new
+    ones. Each example's RESULTS.md has the runs.
+    - The route scan wrote a plan line without a path. Gotify 3.2.0 chains its route after a
+      middleware, `g.Group("/user").Use(...).POST("", ...)` (`router/router.go:168`). The scan
+      took the empty path, and `hydo-drive init` refused the line `write POST  {...}` when the run
+      started, 1 minute 15 seconds after the start. A check of the plan when `--auto` writes it
+      would stop at step 1.
+    - The scan ignored the base path of an OpenAPI description's `servers:` in two of three apps:
+      - Trilium 0.108.1 gives `http://localhost:8080/etapi`, and the trial write of
+        `POST /attachments` got `404` after 2 minutes 23 seconds.
+      - Navidrome 0.65.0 gives `/api/v1`, and the trial write of `POST /auth/password` got `404`
+        after 2 minutes 29 seconds.
+      - For Grafana 13.4.0 the scan used its `/api`.
+    - Credentials that the Compose file or the documentation gives are not used. Gotify's
+      Compose file sets the administrator's password (`GOTIFY_DEFAULTUSER_PASS`). Grafana's first
+      administrator is `admin` with the password `admin`, as its documentation says. Grafana's
+      plan wrote to `POST /api/teams` without them and got `401` after 5 minutes 45 seconds.
+      `hydo-drive` has no basic authentication.
+    - Two first starts that need a request before the API works (item 239 has Uptime Kuma's page
+      and item 240 Listmonk's administrator):
+      - Trilium asks for a new document (`POST /api/setup/new-document`) and a password, and
+        ETAPI then needs a token from `POST /etapi/auth/login`.
+      - Navidrome makes its first administrator through `POST /auth/createAdmin`.
+    - Navidrome needs songs before a playlist can hold one. Its Compose file names the music
+      folder only in a comment. The example writes eight WAV files there.
+    - The Compose import ignores `read_only: true` (Navidrome) and says so. The named volume
+      `navidrome_data` on `/data` was not mounted, because the image's `/data` is the data
+      disk's root. The image's `VOLUME /data` got an anonymous folder in its place.
+244. What `hydo onboard --auto` lacked on the four apps of campaign M (Milestone 442, tentative
+    number), the first `--auto` runs on the Mac engine. Each ran in a copy of the app's newest
+    release tag with the project's own Compose file. Open items 239 and 240 have the gaps of
+    campaigns K and L, and this item names only new ones and the known ones that cost a run here.
+    Each example's RESULTS.md has the runs.
+    - On the Mac the image's root lives in the guest's RAM, and `--auto` keeps the import's
+      `guest.ram_mib` although the build says how much the root needs (item 240 has it). Every
+      app stopped there in its first run that booted. Actual Budget had 1,024 MiB and needed
+      1,280. Karakeep had 1,024 and needed 7,168 with its Chrome. Mealie had 1,280 and needed
+      3,072. Linkding had 1,024 and needed 1,280. A person raised the value and ran `--auto`
+      again, which cost each app one run of 1.5 to 6 minutes.
+    - Karakeep's compressed root alone, 962 MiB, did not fit its 1,024 MiB. The run then gives
+      no verdict. The engine prints `the kernel or the initramfs does not fit in guest RAM`, and
+      `--auto` stops with "no verdict" and without the diagnosis that names `guest.ram_mib`.
+    - The route scan reads routes without the prefixes that mount their routers (item 239 has
+      Rocket's `mount`):
+      - In Express, Actual Budget's `POST /access/transfer-ownership/` is served at
+        `/admin/access/transfer-ownership/` (`app.use('/admin', ...)`,
+        `packages/sync-server/src/app.ts:79`). The trial write got `404`.
+      - In FastAPI, Mealie's `POST /api-tokens` is served at `/api/users/api-tokens`. Its
+        `APIRouter(prefix="/users")` is included in `APIRouter(prefix="/api")`
+        (`mealie/routes/users/api_tokens.py:17`, `mealie/routes/__init__.py:20`). The trial write
+        got `405` from the web app's catch-all route.
+    - Again the scan chose a route of the account's settings or of the server's administration,
+      not one that writes the user's data. Actual Budget's was the ownership transfer of a
+      budget, and Mealie's makes API tokens (item 239 has Vaultwarden's API key).
+    - `--auto` reads an OpenAPI description only from a file whose name starts with `openapi` or
+      `swagger` (`hydo/crates/hydo-cli/src/autogen.rs:749`). Karakeep's is
+      `packages/open-api/karakeep-openapi-spec.json`, so the scan chose `POST /archive-page`, a
+      route of the crawler's internal sandbox server (`apps/workers/workers/sandbox/server.ts`).
+    - An image that starts s6-overlay's `/init` (Karakeep's) stopped at step 4 after 6 minutes 9
+      seconds with `s6-overlay-suexec: fatal: can only run as pid 1` (item 240 has Firefly III's).
+      The example runs the image's three s6 services from a shell.
+    - Karakeep's and Linkding's Compose files name an `env_file` that the repository lacks, and
+      the import stopped after 1 and 2 seconds (item 239 has it for Chatwoot and Twenty). Their
+      guides say to copy a sample or to write four lines.
+    - The route scan keeps Django's path converters in the path. Linkding's plan wrote to
+      `POST /bookmarks/<int:bookmark_id>/edit` (`bookmarks/urls.py:43`), the web page's edit
+      form, and got `404`. It does not read Django REST framework's routers
+      (`bookmarks/api/routes.py`), which serve the API.
+    - Linkding's first start needs a person. It has no user until `LD_SUPERUSER_NAME` is set,
+      which the sample leaves empty. Its API takes only a token that the settings page or
+      Django's shell makes. The example's client makes the token with `hydo-oci`.
+    - A daemon that a service's entrypoint starts outlives hydo's kill of the service. Linkding's
+      `bootstrap.sh` starts supervisord as a daemon; after a kill the new one could not start,
+      because the old one still answered on its socket (14 of 20 exploration runs logged it).
+      Docker stops a whole container. Campaign L met the same with php-fpm's `--daemonize`.
+    - `--auto`'s client `hydo-drive` ran on the Mac for the first time, in the trial writes of
+      step 4 (Actual Budget, Mealie, Linkding). `hydo guide capabilities` still says "not run on
+      the Mac yet" for it.
+246. What `hydo onboard --auto` and the Mac engine lacked in campaign O (Milestone 446,
+    tentative number), the first `--auto` runs on images of the LinuxServer project. Each ran on
+    the Mac engine, in a copy of the app's newest release tag with the image's documented Compose
+    file. Open items 239, 240, 243, 244 and 248 have the earlier gaps, and this item names only new
+    ones. Each example's RESULTS.md has the runs.
+    - A LinuxServer user has a Compose file and no source. In a folder with only the Compose
+      file of Wiki.js, `--auto` stopped at step 1 after 5 seconds, because the scan had no
+      source to read.
+    - Three kinds of API that no scan or plan reaches:
+      - GraphQL. Wiki.js writes its pages through mutations at `POST /graphql`, and the scan
+        chose the setup page of a new wiki, `POST /finalize` (`server/setup.js:76`).
+      - A PHP app's own router. FreshRSS's routes are `?c=<controller>&a=<action>`, and its
+        Google Reader API parses its paths in `p/api/greader.php`. The app got no resource, and
+        `--auto` stopped at step 1 after 2 seconds.
+      - WebDAV. Nextcloud's files go through `PUT /remote.php/dav/files/<user>/<path>`, which no
+        OpenAPI description lists. The plan took a route that changes a share from
+        `apps/files_sharing/openapi.json`, which needs a share that exists and a signed-in user.
+    - `hydo-drive` speaks plain HTTP. Nextcloud's Compose file publishes only port 443, and the
+      trial write got `400 The plain HTTP request was sent to HTTPS port` after 6 minutes 13
+      seconds. The same nginx serves port 80.
+    - Apps that are installed with their own command-line tool in the container: `occ maintenance:install`
+      for Nextcloud, `cli/do-install.php` and `cli/create-user.php` for FreshRSS. Their
+      documentation runs them with `docker exec`. `--auto` runs no such step.
+    - A feed reader needs feeds. `--auto` makes no fake server for the URLs that an app fetches,
+      and FreshRSS refuses internal addresses until `INTERNAL_HOST_ALLOWLIST` names them.
+    - Nextcloud's first start copies about 700 MiB into `/app/www/public`, Docker's container
+      layer. On the Mac the root lives in RAM, and the copy stopped with `No space left on
+      device`. The readiness probe of `--auto` passed on nginx's answer, so the run went on to
+      the trial write. Neither the import nor `hydo build --check` proposed `writable: overlay`.
+      The example uses it with a data disk of 3,072 MiB.
+    - Firefly III's image now starts under `pid_namespace: true` (campaign L stopped at `can only
+      run as pid 1`). The run then stopped at step 4 after 5 minutes 33 seconds with `ERROR
+      boot: exit budget exhausted` while the readiness probe of `app` waited. A run that stops in
+      its boot saves no service logs, so the cause was not found.
+    - `--auto` printed its stop four times, and three of the lines ended in raw JSON of the
+      agent's protocol (`...needs a person","n":38819,"t":"note"}`).
+    - On the Mac engine, seed 2 of Wiki.js's exploration printed `hvm: SPIN: no VM exit and no
+      provable loop for 10 s ... this run is invalid`, and the engine went on at 100% of a CPU for
+      11 minutes while the explorer waited. Killing the engine, as `engines.txt` says, ended the
+      whole exploration (exit status 141) instead of that schedule.
+    - `disk=ioerr:<p>` also reaches the client's own files on the data disk. FreshRSS's client
+      lost its list of articles, so `eventually_serves` failed in every such run.
+247. Two saved regressions of campaign J pass since Milestone 441 (tentative number). The bugs
+    stay, but each schedule caught its moment by chance, and the clients' longer history records
+    moved the moment.
+    - `rocketchat`'s `send-failed-after-insert-mongodb-restart.schedule` (a kill of MongoDB in
+      round 12) passes with `fp=9473aa2863c31140`, and so do kills from other rounds. The
+      example's other regression of the finding, `send-failed-after-insert-retry-refused`,
+      still fails.
+    - `zulip`'s `webhook-dropped-on-worker-timeout.schedule` (PostgreSQL paused in round 27)
+      passes with `fp=2da924d6f0a06fd5`. The mention of round 25 reaches the webhook before the
+      pause. Pauses from rounds 25 and 26 pass too.
+    - A regression that needs a fault inside one request would hold with a fault at an event of
+      the program (`A=`), not at a round. An example is the worker's first query of the mention.
+      Each needs a new schedule from an exploration of the folder as it is now.
+248. What `hydo onboard --auto` lacked on the four apps of campaign L (M438, tentative number). Each
+    `--auto` ran on hvx, in a copy of the app's newest release tag with the project's own Compose
+    file. Open item 239 has the gaps of campaign K, and this item names only new ones. Each
+    example's RESULTS.md has the runs.
+    - The write-route scan reads no route of two more kinds of router:
+      - Laravel's route groups with arrays (`Route::post('transactions', ['uses' => ...])` in
+        Firefly III's `routes/api.php`). Firefly III's OpenAPI description is in another
+        repository.
+      - ntfy's own router, where a regular expression matches every topic
+        (`PUT /<topic>` publishes). The app got no resource, and `--auto` stopped at step 1, 5
+        seconds after the start.
+    - On Windmill the OpenAPI description gave a settings route, `POST
+      /settings/email_domain_test`, as the first `POST` with a `GET` (item 239 has the same for
+      the scan's routes).
+    - Windmill's Compose file needs a disk of 14,913 MiB, and hvx maps 4,096 MiB. The image
+      `windmill:main` alone is a tree of 4,133 MiB. `--auto` stopped at step 3, 4 minutes 16
+      seconds after the start, and changed nothing in the plan. It does not leave out the
+      optional services (`windmill_extra`, the editor's language server; `windmill_indexer`,
+      whose `deploy.replicas` is 0) and does not propose `drop:` for the language runtimes that
+      the job does not use. The example's `drop:` list makes the tree about 1,200 MiB.
+    - The import starts a service with `deploy.replicas: 0` (Windmill's `windmill_indexer`),
+      which Docker does not start.
+    - Firefly III's image (serversideup's PHP base) starts s6-overlay's `/init`, which must be
+      process 1 (open item 18 and the guide). `--auto` does not know such an image and
+      stopped at step 4 after 10 minutes 22 seconds with `s6-overlay-suexec: fatal: can only
+      run as pid 1`. The example runs the image's entrypoint with `php-fpm --daemonize` and
+      then nginx.
+    - A program that runs as a user other than root and opens `/proc/self/fd/2` cannot write
+      its log. php-fpm as `www-data` stopped with `failed to open error_log (/proc/self/fd/2):
+      Permission denied`, because a service's log is a file of root's. Docker gives a pipe. The
+      example makes the log writable in the service's `setup:`.
+    - The import gives the home folder of the service's user a tmpfs that copies the image's
+      content (`dst: "~"`). The home of `www-data` is `/var/www`, which holds all of Firefly
+      III, and `--auto` added a second tmpfs there. Laravel's `storage/`, with the keys that sign the
+      access tokens, then lives in RAM, and a power cut empties it. Docker keeps a
+      container's layer. The example uses `writable: overlay`.
+    - The entrypoint of Firefly III writes `/etc/nginx/nginx.conf` at each start. The build's
+      check of folders that the image's user owns does not see it, so the first run without
+      faults stopped at step 4 after 4 minutes 50 seconds. `--auto` then printed the fix.
+    - Firefly III's service `cron` runs `apk add tzdata` at each start, which needs the
+      network.
+    - Three APIs need a sign-in that `--auto` does not make:
+      - Listmonk creates its administrator only when `LISTMONK_ADMIN_USER` and
+        `LISTMONK_ADMIN_PASSWORD` are set, and the Compose file leaves them empty. Until a person
+        opens the login page, no user exists (item 239 has Uptime Kuma's first start). The API
+        takes the administrator's session or an API user's token, which only an administrator
+        makes. The trial write got `403 invalid session` after 2 minutes 46 seconds.
+      - Windmill's API needs the token of a sign-in. Its first superadmin has a password that the
+        documentation gives.
+      - Firefly III's API needs a personal access token, which a signed-in user makes on the
+        profile page.
+    - A documented loss is not in `known-findings.yaml`. ntfy keeps its messages in memory
+      unless `cache-file` is set, and its documentation says that a restart loses them. With a
+      plan written by hand, `--auto` reached its exploration after 3 minutes 43 seconds: 12 of
+      20 schedules failed on that loss.
+    - ntfy answers `429` after 60 requests at once from one address. `hydo-drive` and a client
+      are one visitor, so their writes fail under load unless
+      `NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS` names the guest's network.
+250. What Milestone 449 (tentative number) left of the faults of hydo itself in open item 246. Open
+    items 240 to 249 are on other branches, so this number may change at their merge.
+    - The logs at the engine's end need the guest kernel's `System.map` beside the kernel, as
+      the resource account does, and `HYDO_RESOURCES` not `0`. They come only from file systems
+      in RAM, so a service's `logs:` on the data disk is not read there. A log keeps its last
+      16 KiB, so a `No space left on device` line before them is lost.
+    - Only the Mac engine ran it. The hvx and KVM engines take the same `DUMP`, and the reading
+      is the same code for x86_64, but no hvx or KVM run read logs at an engine's end yet.
+    - An exploration whose worker's boot the engine ends keeps the logs in
+      `<worker>.logs/`, and its report does not name them.
+    - A person's `kill -9` of an engine looks like the kernel's out-of-memory killer, so the
+      explorer still runs that schedule once more. `kill <pid>` (SIGTERM), as `engines.txt` says,
+      does not.
+    - The resource account does not measure a root in guest RAM. So the diagnosis cannot tell a
+      full root from a full data disk, and it names both places.
 
 251. What Milestone 450 (tentative number) left of the work on speed:
     - The unpacked layers are not kept between builds. Unpacking took 45 s of the Chatwoot

@@ -850,6 +850,22 @@ With one bind mount for its air-gapped restriction, `hydo onboard --auto` on `Ro
 Compose files passed its run without faults (33 commands). Its 20 schedules found the example's
 uncounted message once, 41 minutes from the start. The details are in `docs/HISTORY.md` Milestone 435.
 
+**Process 1 of a PID namespace, and the Mac's guest RAM under `--auto` (M443, tentative
+number).** `pid_namespace: true` starts an image service as Docker starts a container. The
+program is process 1 of a PID namespace of its own and sees a `/proc` of its own. Its parent stays
+in the guest's namespace, where the faults reach it. So s6-overlay's `/init` starts, which stops
+unless it is process 1. Karakeep's image and the images of the LinuxServer project start it.
+`hydo compose` writes the key for an image that starts `/init` or sets `S6_` variables. `hydo
+build --check` warns about such an image without the key. Such an image boots the Mac and KVM
+kernels for containers. An image with `writable: overlay` now does too, which M434 meant and the
+kernel choice missed. On the Mac, `hydo onboard --auto` raises `guest.ram_mib` by itself when the
+check says that the root does not fit. The new value is what the root needs at boot, or the
+import's value with the root on top. On Karakeep's own Compose file `--auto` passed both and
+booted all three services. Its run then stopped at the trial write of the route that the scan
+chose. With that resource taken out of the plan, 10 schedules of `--strategy process` found no
+failure, and 4 of them killed Karakeep's s6 tree. The details are in `docs/HISTORY.md` Milestone
+443, and open item 242 has what is left.
+
 **The s3 emulator and the shell assertion SDK (M329, tentative number).** Three gaps of a
 user's onboarding with 0.4.1, each fix its own commit; none moves a recorded value:
 - An `http` proxy keeps the service's `Content-Length` and forwards whole request bodies (up to
@@ -968,6 +984,62 @@ Twenty's client signs up through GraphQL with a session cookie and writes throug
 Each client keeps its writes' outcomes in a synced journal on the data disk, so a write answered
 just before a power cut is judged. `hydo onboard --auto` reached no exploration on these apps
 (open item 239).
+
+**What `--auto` lacked on those four apps (M437, tentative number).** Open item 239's gaps,
+each closed in a general form:
+
+- The route scan reads Rocket's `mount` prefixes. Settings, first-start pages (`settings`),
+  credentials (`session`) and an AI model's computations (`compute`) rank after the data routes.
+- A guessed route, or an OpenAPI operation that needs a credential, is a comment of the plan
+  when other resources are there. Its refused trial write then does not stop them.
+- `hydo compose` reads an example `.env` (`.env.example`, `example.env` and the like) when the
+  `.env` or an `env_file` is missing. It gives an unset secret of the program a test value,
+  and leaves out a service that only holds settings for others (a YAML anchor). A worker gets no
+  port from its image's `EXPOSE`, and an image that works in `/data` gets a folder of its own.
+  Uptime Kuma gets `UPTIME_KUMA_DB_TYPE=sqlite`, and a PostgreSQL image without a password gets
+  `POSTGRES_HOST_AUTH_METHOD=trust`.
+- `services[].ready_while_output: <s>`: the readiness check goes on, a minute at a time, while
+  the service's output grows. The import writes 600 for each service with `depends_on`.
+- `--auto` checks the build again after it fits the disk, so it adds the tmpfs that the build's
+  warnings name. After a run whose service wrote to its read-only root, it adds a tmpfs there
+  and runs once more.
+- Vaultwarden is a known web app: `hydo-drive` signs in with a form (`form <body>`), a re-pin.
+
+On the apps' own Compose files, `--auto` reached its exploration on three of the four apps.
+Vaultwarden passed its run without faults 63 s from the start, and 6 of its 20 schedules found
+the acknowledged items that a power cut rolls back. Chatwoot passed 26 minutes from the start and
+Twenty 13 minutes from the start; 4 of 20 of Twenty's and none of Chatwoot's schedules failed.
+Uptime Kuma, whose writes go through `Socket.IO`, stops at step 1. Open item 240 has what is
+left. The details are in `docs/HISTORY.md` Milestone 437.
+
+**Four SQLite apps on the Mac engine (M442, tentative number).** The examples `actual`,
+`karakeep`, `mealie` and `linkding` (`hydo/onboard/examples/`) run on the Mac engine. Each has a
+client in Go with the standard library only, which keeps a synced journal of outcomes. The Actual
+Budget client writes the sync server's protobuf messages by hand, with a hybrid logical clock that
+all commands share. It checks the server's Merkle trie against the stored messages. The Karakeep
+example runs the image's three s6-overlay services from a shell, and its search check prints what
+Meilisearch's document holds. The Linkding client makes its API token with Django's shell
+through `hydo-oci`. `hydo onboard --auto` ran on the Mac for the first time; on each app it
+stopped at step 4 or before it (open item 244).
+
+**Four self-hosted apps from their Compose files, campaign L (M438, tentative number).** The
+examples `firefly-iii`, `listmonk`, `ntfy` and `windmill` (`hydo/onboard/examples/`) each have a
+client in Go with the standard library only. Firefly III's image starts s6-overlay's `/init`.
+So its service runs the image's entrypoint, php-fpm and nginx, with a writable root
+(`writable: overlay`). Its client registers on the page `/register` and makes a personal access
+token, and a final check reads the ledger's legs from MariaDB. Listmonk's example has a service
+of the client itself, an SMTP server that keeps each email. ntfy's client holds a subscriber's
+stream open and judges what it delivers. Windmill runs its server and one worker with `drop:`
+lists, so that the image fits hvx's disk. `hydo onboard --auto` reached its exploration on
+Firefly III and ntfy only after fixes by hand (open item 248).
+
+**Four more apps from their Compose files (M444, tentative number).** The examples `gotify`,
+`trilium`, `navidrome` and `grafana` (`hydo/onboard/examples/`) each have a client in Go with
+the standard library only and a synced journal of outcomes. The Trilium client makes the new
+document and the password of the first start and signs in to ETAPI. The Navidrome client writes
+eight WAV files into the music folder and makes the first administrator. The Grafana client saves
+dashboards with the version that it read, and a final check finds two acknowledged saves from one
+version. `hydo onboard --auto` reached no exploration on these apps (open item 243).
 
 ## Fixes from onboardings and trials
 
@@ -1431,6 +1503,23 @@ The details are in `docs/HISTORY.md` Milestone 428; open item 230 has what is le
   more records of one request id (`f=<count>`).
 
 The details are in `docs/HISTORY.md` Milestone 431; open item 233 has what is left.
+
+**Faults of hydo itself on the Mac engine (M449, tentative number).** Four faults of hydo itself
+that campaign O met (open item 246). The epoch stays 7:
+- A SPIN at which the engine proved no loop ends its run, and the host does not run the
+  schedule again. The Mac and KVM engines give a counter loop its own verdict words, and only
+  such a run goes again in the rewind mode, with a line that says so.
+- An exploration goes on when a person stops an engine with `kill <pid>`. That run counts as
+  the engine's error, and a new engine takes the next schedule. On macOS the engine's input pipe
+  sends no SIGPIPE (`F_SETNOSIGPIPE`), so a write to a stopped engine no longer ends `hydo`
+  with exit status 141.
+- A run that the engine ends keeps the end of each service's log in `logs/`, also in its boot.
+  The host reads the logs from the page cache in the state of the engine's last stop. The
+  diagnosis names the files, and a log with `No space left on device` names a full file
+  system.
+- `hydo onboard --auto` names `hydo-drive`'s stop once, as one line of words.
+
+The details are in `docs/HISTORY.md` Milestone 449; open item 250 has what is left.
 
 ## Rules and audits
 
@@ -2546,6 +2635,16 @@ and no tmpfs mounts now.
 size estimate reads the layers' members near the room. The diagnosis names
 `restricted-workspace`, also in a command's output. `hydo-drive` is `813a5a64…` (x86_64) and
 `8b1669d5…` (arm64).
+
+**Keys and plans that only hvx ran, on the Mac engine (M440, tentative number).** `own_parent:`,
+`ulimits:`, `aliases:`, a tmpfs on `/tmp`, `guest.ready_as_user`, `guest.resolv_conf`,
+`guest.faults_file` and `guest.violation_logs` work on the Mac engine. An arm64 image with a
+`writable: overlay` service boots the kernel for containers (`Image-explore-containers-io`), which
+has overlayfs. Before the fix it booted the default kernel, and the service did not start. The
+x86_64 build still records KVM's default kernel for such an image (open item 241). `hydo onboard
+--auto` ran Directus's and Mastodon's plans with the arm64 `hydo-drive` (`8b1669d5…`). On the
+Mac the import's `guest.ram_mib` leaves out the root, which lives in guest RAM, so a person raises
+it (open item 241).
 
 **Documentation.** `docs/STYLE.md` is the writing standard. `sh ci/vale.sh` checks 70 documents
 (`sh ci/vale.sh --list`), and `cargo test -p hydo --test it docs::` checks their links and the

@@ -184,6 +184,13 @@ impl Link for LockstepLink<'_, '_> {
         Ok(())
     }
 
+    fn engine_ended(&mut self, _stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
+        match self.account.as_mut() {
+            Some(t) => t.logs_at_engine_end(self.ls, paths),
+            None => Vec::new(),
+        }
+    }
+
     fn end(&mut self, e: &Ending) -> Result<String, LinkError> {
         // Milestone 406: the resources at the stop where the verdict is given
         if let (Ending::Verdict(_), Some(t)) = (e, self.account.as_mut()) {

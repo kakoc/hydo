@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=200
+# one record of the shared budget (a transaction or a budgeted amount): a create, one or two
+# edits, and in one command of four a delete
+exec /bin/acc op change

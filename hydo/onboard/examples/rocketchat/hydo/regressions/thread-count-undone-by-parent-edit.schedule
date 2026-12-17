@@ -1,0 +1,9 @@
+# A new candidate in Rocket.Chat 9.0.1 (RESULTS.md, finding 3), without faults. Twelve rounds,
+# each with one threadrace command: a parent and a reply in its thread, then the reply's delete or
+# a second reply, and 0 to 60 ms later the parent's edit. chat.update reads the whole message
+# (apps/meteor/server/meteor-methods/messages/updateMessage.ts:19) and writes every field back
+# with $set (apps/meteor/server/lib/messages/updateMessage.ts:79-87), so the delete's or the
+# reply's change of tcount in between is undone. counters: "the thread of "hydo-m10p-0 v2 harbour
+# garden window" has tcount 1 and 0 visible replies".
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run W=:p1,r1000,cparallel_driver_threadrace,0.0.0.201,1.1.0.202,2.2.0.203,3.3.0.204,4.4.0.205,5.5.0.206,6.6.0.207,7.7.0.208,8.8.0.209,9.9.0.210,10.10.0.211,11.11.0.212

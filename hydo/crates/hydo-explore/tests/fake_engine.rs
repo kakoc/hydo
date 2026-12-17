@@ -324,6 +324,9 @@ fn scenario(name: &str, args: &[&str]) {
     if name == UNRUN_PART_SCENARIO {
         return unrun_part_scenario();
     }
+    if name == STOPPED_ENGINE_SCENARIO {
+        return stopped_engine_scenario();
+    }
     if name == REPEATS_SCENARIO {
         return repeats_scenario();
     }
@@ -716,6 +719,8 @@ const SCENARIOS: &[(&str, &[&str])] = &[
     (MERGED_SHRINK_SCENARIO, &[]),
     // no golden: unrun_part_scenario() merges a part whose engine ran nothing (Milestone 405)
     (UNRUN_PART_SCENARIO, &[]),
+    // no golden: stopped_engine_scenario() stops an engine during a run (Milestone 449)
+    (STOPPED_ENGINE_SCENARIO, &[]),
     // no golden: repeats_scenario() compares an exploration with the same one in VMs only
     (REPEATS_SCENARIO, &[]),
     // no golden: restart_scenario() checks which errors are shrunk
@@ -859,6 +864,7 @@ const TIME_LIMIT_SCENARIO: &str = "time_limit_cuts_at_a_seed_boundary";
 const MERGE_SCENARIO: &str = "merge_equals_one_exploration";
 const MERGED_SHRINK_SCENARIO: &str = "merged_shrinks_equal_one_exploration";
 const UNRUN_PART_SCENARIO: &str = "a_part_that_could_not_run_is_no_failure";
+const STOPPED_ENGINE_SCENARIO: &str = "a_stopped_engine_ends_one_run_only";
 const REPEATS_SCENARIO: &str = "repeats_take_the_earlier_result";
 const RESTART_SCENARIO: &str = "restart_errors_are_shrunk";
 const SHRINK_LATER_SCENARIO: &str = "shrink_later_equals_shrinking_as_it_goes";
@@ -2033,6 +2039,51 @@ fn unrun_part_scenario() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Milestone 449: a person stops an engine during a run (`kill <pid>`, as `engines.txt` says).
+/// The exploration goes on: that run counts as the engine's error and does not go again, and a
+/// new engine runs the other seeds. In campaign O such a stop ended the whole exploration of
+/// Wiki.js on the Mac with exit status 141. The scripted engine stops itself with SIGTERM at
+/// seed 3 once (`HYDO_FAKE_STOP_AT`, its marker file `HYDO_FAKE_STOP_ONCE`): a run of seed 3
+/// again would pass, so the test also shows that it did not go again.
+fn stopped_engine_scenario() {
+    let dir = scratch(STOPPED_ENGINE_SCENARIO);
+    let out = dir.join("out");
+    let mut c = Command::new(env!("CARGO_BIN_EXE_hydo-explore"));
+    c.args(["--seeds", "1-6", "--new-faults", "--no-shrink"])
+        .args(IMAGE)
+        .args(["--workers", "1", "--out"])
+        .arg(&out)
+        .env("HYDO_FAKE_STOP_AT", "seed-3")
+        .env("HYDO_FAKE_STOP_ONCE", dir.join("stopped"));
+    run(&mut c, &dir, &out);
+    assert!(dir.join("stopped").exists(), "the engine stopped itself");
+    let d: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("exploration.json")).unwrap())
+            .unwrap();
+    let verdicts: Vec<(i64, String)> = d["failures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["run"]["seed"].as_i64().unwrap_or(0),
+                f["run"]["verdict"]["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string(),
+            )
+        })
+        .collect();
+    assert!(
+        verdicts
+            .iter()
+            .any(|(sd, v)| *sd == 3 && v.contains("the engine was stopped by signal 15")),
+        "{verdicts:?}"
+    );
+    assert_eq!(d["summary"]["schedules"], 6, "{}", d["summary"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The statistics (Milestone 336): one exploration's `stats.json` counts its first runs, their
 /// cost and the faults they drew; the merge of its parts gives the same curve, the same first
 /// runs with what each showed first, and the same faults drawn, and records its parts' workers.
@@ -2723,6 +2774,20 @@ mod engine {
             }
             let line = buf.strip_suffix('\n').unwrap_or(&buf);
             let (tag, sched) = line.split_once(' ').unwrap();
+            // Milestone 449: an engine that a person stops during a run, once
+            if let (Some(at), Some(once)) = (
+                std::env::var_os("HYDO_FAKE_STOP_AT"),
+                std::env::var_os("HYDO_FAKE_STOP_ONCE"),
+            ) {
+                if at == tag && !Path::new(&once).exists() {
+                    std::fs::write(&once, "").unwrap();
+                    // SAFETY: a signal to this process itself
+                    unsafe {
+                        libc::kill(libc::getpid(), libc::SIGTERM);
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                }
+            }
             // Milestone 387: shrinks that take their time, so that a test stops the explorer
             // during them (the answer stays a function of the schedule)
             if std::env::var_os("HYDO_FAKE_SLOW_SHRINKS").is_some_and(|v| v == "1")

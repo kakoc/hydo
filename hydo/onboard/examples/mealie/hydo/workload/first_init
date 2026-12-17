@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# a sign-in as Mealie's default admin and the shopping list hydo
+exec /bin/mlc init

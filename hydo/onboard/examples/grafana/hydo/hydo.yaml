@@ -1,0 +1,99 @@
+# Grafana 13.4.0 (the newest release, 2026-12), the dashboards and alerting server, as its
+# documentation's Compose file deploys it ("Run Grafana Docker image", "Use Docker volumes
+# (recommended)"): one container with the embedded SQLite in /var/lib/grafana. RESULTS.md has the
+# promises under test and what was found.
+#
+#   sh ../build.sh            # bin/gfc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 444, tentative number), with
+# these changes by hand:
+# - The plan of hydo-drive is replaced by the client gfc: Grafana's API needs the administrator's
+#   password (admin, the documented default), and a dashboard edit names the version it read.
+# - The readiness probe is gfc's GET /api/health.
+format: 1
+name: grafana
+description: "Grafana 13.4.0 with SQLite: every dashboard that the API acknowledged stays with its last acknowledged content, an acknowledged delete stays, and an edit saved with a version that another edit already replaced is refused, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the image's (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 2048
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: Grafana's /var/lib/grafana (SQLite) and the client's files
+  dirs: [vol/grafana-storage, gfc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/gfc-{{arch}}", dst: /bin/gfc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 grafana
+
+services:
+  # image grafana/grafana-enterprise = docker.io/grafana/grafana-enterprise@sha256:a57df624913e2ac2895b5dc7106064a17f3641a4dd410941e3696000a6583f9e
+  #   linux/amd64: sha256:7e0a86a7ee54e4f6c748b01c639f769f1b977cc435ea61f7e3d8fe0912f067b8 (13.4.0)
+  # the service runs as the user 472: a writable tmpfs on its home, as Docker's writable container layer gives
+  - name: grafana
+    image: {x86_64: images/grafana-grafana-enterprise-latest-amd64.docker.tar}
+    image_ref: "grafana/grafana-enterprise:latest"
+    port: 3000
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/gfc ready"
+    ready_timeout: 240
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+      - {src: /data/vol/grafana-storage, dst: /var/lib/grafana, copy_up: true}   # the Compose file's volume grafana-storage
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every dashboard
+  # write that Grafana acknowledged is there at the end as acknowledged, unless a later write of
+  # the same dashboard replaced it; no write that Grafana refused took effect; and no create left
+  # more than one dashboard. `gfc readback` reads each dashboard of the run by its uid.
+  - id: writes
+    type: messages
+    history: w
+    msg: every dashboard write that Grafana acknowledged ends as Grafana acknowledged it
+    final: /bin/gfc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Grafana refused the request
+        effect: recorded
+      effects: at-most-one

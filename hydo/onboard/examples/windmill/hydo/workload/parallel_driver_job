@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# one to three jobs of the script, each waited for
+exec /bin/wmc op job

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# the user hydo@example.test (the web app's sign-up) and its API key
+exec /bin/kkc init

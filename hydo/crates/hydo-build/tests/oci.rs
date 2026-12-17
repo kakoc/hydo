@@ -429,6 +429,19 @@ fn overlay_root_and_dropped_paths() {
     let mut svcs =
         hydo_build::oci::prepare(&mut m, &mpath.to_string_lossy(), "x86_64", &mut io).unwrap();
     assert!(svcs[0].overlay && !svcs[0].writable);
+    // Milestones 440 and 443 (tentative numbers): `prepare` took `writable:` out of the
+    // manifest, so the kernel for containers, which has overlayfs, comes from the image services
+    assert_eq!(hydo_build::record::kernel_variant(&m, &[]), None);
+    assert_eq!(
+        hydo_build::record::kernel_variant(&m, &svcs).as_deref(),
+        Some(hydo_image::kernels::CONTAINERS)
+    );
+    assert_eq!(
+        hydo_build::record::record_of(&m, &svcs, "arm64", false)
+            .kernel
+            .file,
+        "Image-explore-containers-io"
+    );
     let exact = svcs[0].img.tree_bytes().unwrap();
     let without = svcs[0].img.tree_bytes_without(&svcs[0].drop).unwrap();
     assert!(without < exact, "{without} < {exact}");

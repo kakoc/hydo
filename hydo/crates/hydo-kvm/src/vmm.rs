@@ -1350,7 +1350,7 @@ impl Vmm {
                                 "hydo-kvm: SPIN: a counter loop (proven infinite) at rip {rip:#x}, exit {ex} -- \
                                  only the rewind mode (spin=rewind) resolves it; this run is invalid"
                             ));
-                            return STOP_SPIN;
+                            return STOP_SPIN_COUNTER;
                         }
                         if self.rw.replay_to.is_some() {
                             // a replay found a loop the first run did not: never expected

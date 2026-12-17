@@ -1,0 +1,7 @@
+# A candidate in Linkding 1.47.0 (RESULTS.md, finding 1), with no fault. parallel_driver_pair sends
+# two saves of one new URL at the same moment, and both make a bookmark: create_bookmark looks up
+# the URL and inserts in two statements, without a lock and without a unique constraint
+# (bookmarks/services/bookmarks.py:12-37 at the tag). final_unique: 13 URLs are 2 bookmarks each
+# (fp=026f2d76eaead724 on the Mac).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run

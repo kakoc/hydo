@@ -1373,7 +1373,23 @@ const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
          give the image service `own_parent: true` (MANIFEST.md, \"The parent of an image \
          service's program\"), the default for images built at the fingerprint epoch 8",
     ),
+    (
+        &["can only run as pid 1"],
+        "the image starts s6-overlay's /init, which stops unless it is process 1, as a \
+         container's program is; give the image service `pid_namespace: true` (MANIFEST.md, \
+         \"Process 1 of its own PID namespace\"), which `hydo compose` sets for such an image",
+    ),
+    // Milestone 449: Nextcloud's first start copied about 700 MiB into the image's root, which
+    // lives in guest RAM on the Mac, and stopped; the readiness check passed on nginx's answer
+    (&["No space left on device"], FULL_DISK),
+    (&["ENOSPC"], FULL_DISK),
 ];
+
+/// Milestone 449: what a service's output that says `No space left on device` (ENOSPC) means.
+const FULL_DISK: &str = "a file system that it writes is full (`No space left on device`): an \
+     image service writes its root in guest RAM unless it has `writable: overlay` with a data \
+     disk (MANIFEST.md, \"A writable root that keeps only the changes\"), and its other writes go \
+     to the data disk (`data.size_mib`) or its own `storage:`; give the full one more room";
 
 /// What [`KNOWN_HAZARDS`] says about a log's text, the first entry whose words are all in it.
 fn known_hazard(text: &str) -> Option<&'static str> {
@@ -1794,6 +1810,20 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
     // scan's reads), without a replay
     let kept = kept_logs(dir);
     add_hazards(&mut d, kept.iter().map(|(s, t)| (s.as_str(), t.as_str())));
+    // Milestone 449: a run that the engine ended (its exit budget, a SPIN) has no stop where a
+    // replay could read in the guest; the logs read from the guest's memory at the engine's end
+    // are what it has, and the diagnosis names them (Firefly III's boot in campaign O had none)
+    if rec.end().is_none() && rec.doc.verdict.kind == "error" && !kept.is_empty() {
+        let names: Vec<String> = kept
+            .iter()
+            .map(|(s, _)| format!("{LOGS_DIR}/{s}.log"))
+            .collect();
+        d.summary.push_str(&format!(
+            "; what the services wrote last, read from the guest's memory where the engine \
+             ended the run: {} in the run directory",
+            names.join(", ")
+        ));
+    }
     // a violation in the recovery boot whose consoles carry no agent lines (hvx): only the
     // replay can tell a service that did not come back from lost data (Milestone 192)
     let blind_recovery = rec.doc.verdict.kind == "violation"
@@ -2290,6 +2320,12 @@ mod tests {
                 .contains("GODEBUG")
         );
         assert!(known_hazard(parent).unwrap().contains("own_parent: true"));
+        // Milestone 443 (tentative number): s6-overlay's /init outside a PID namespace
+        assert!(
+            known_hazard("s6-overlay-suexec: fatal: can only run as pid 1")
+                .unwrap()
+                .contains("pid_namespace: true")
+        );
         assert_eq!(known_hazard("Operation not permitted"), None);
         // Milestone 434: Rocket.Chat's air-gapped restriction, in hydo-drive's trial write
         let rc = "hydo-drive: r0: write POST /api/v1/chat.sendMessage answered 400: {\"success\":false,\"error\":\"restricted-workspace\"}";

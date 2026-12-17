@@ -277,7 +277,7 @@ pub fn login(r: &Resource) -> Result<Vec<(String, String)>, String> {
     if r.tokens.is_empty() {
         return Err("no login".into());
     }
-    let a = match net::http(&r.addr, &q.method, &q.path, &r.headers, &q.body) {
+    let a = match net::http(&r.addr, &q.method, &q.path, &q.headers(&r.headers), &q.body) {
         Net::Answer(a) if a.status / 100 == 2 => a,
         Net::Answer(a) => {
             return Err(format!(
@@ -365,6 +365,12 @@ fn send(
             Ok(h) => h,
             Err(e) => return Net::Fail(e),
         };
+        if extra
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        {
+            h.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
+        }
         h.extend(extra.iter().cloned());
         match net::http_bytes(&r.addr, method, path, &h, body) {
             Net::Answer(a) if a.status == 401 && r.login.is_some() && !fresh => continue,
@@ -383,7 +389,7 @@ pub fn tpl(t: &str, item: &str, sid: &str) -> String {
 fn body_of(r: &Resource, item: &str) -> (Vec<u8>, Vec<(String, String)>) {
     let w = r.write.as_ref().expect("checked by the parser");
     let Some(parts) = plan::multipart_parts(&w.body) else {
-        return (tpl(&w.body, item, "").into_bytes(), Vec::new());
+        return (tpl(&w.body, item, "").into_bytes(), w.headers(&[]));
     };
     let b = format!("hydodrive{:016x}", bits::seed_of(item));
     let mut o = Vec::new();
@@ -826,11 +832,43 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
         let r = p.find(rid).expect("filtered");
         // every item is read until it is found or the deadline passes
         let mut state: Vec<Found> = vec![Found::NoAnswer("not read".into()); list.len()];
+        // Milestone 437 (tentative number): the resource's list, by the item's value, judges an
+        // item that its read by id cannot: one whose system id this boot does not know (the
+        // recovery boot after a power cut may carry one outcome per item, without the ids), and
+        // one whose read the server answers with a client error, as Vaultwarden answers 400 to
+        // an item that does not exist (after a power cut that lost it)
+        let unknown_sid =
+            |item: &str, sid: &str| sid == item && r.sid != plan::Sid::Client && r.list.is_some();
         loop {
+            let mut words: Option<Result<std::collections::BTreeSet<String>, String>> = None;
             for (k, (item, _, sid)) in list.iter().enumerate() {
-                if state[k] != Found::Yes {
-                    state[k] = read_item(r, &r.addr, item, sid);
+                if state[k] == Found::Yes {
+                    continue;
                 }
+                let read = if unknown_sid(item, sid) {
+                    None
+                } else {
+                    Some(read_item(r, &r.addr, item, sid))
+                };
+                let refused = match &read {
+                    None => Some("its system id was not kept: a power cut".to_string()),
+                    Some(Found::NoAnswer(m)) if r.list.is_some() && client_error(m) => Some(
+                        format!("its read answered {}", m.rsplit(": ").next().unwrap_or(m)),
+                    ),
+                    _ => None,
+                };
+                state[k] = match (read, refused) {
+                    (Some(f), None) => f,
+                    (_, Some(why)) => {
+                        let w = words.get_or_insert_with(|| ops::list_now(r).map(|(w, _)| w));
+                        match w {
+                            Ok(w) if ops::shows(w, item, "") => Found::Yes,
+                            Ok(_) => Found::No(format!("not in the list ({why})")),
+                            Err(e) => Found::NoAnswer(e.clone()),
+                        }
+                    }
+                    (None, None) => unreachable!(),
+                };
             }
             if state.iter().all(|s| *s == Found::Yes) || Instant::now() >= deadline {
                 break;
@@ -925,6 +963,15 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
         ops::judge_end(p, r, present.get(&r.id).unwrap_or(&empty), out);
     }
     0
+}
+
+/// Whether a read's failure (`GET <path>: <status>`) is a client error that says the item is
+/// not there or not valid: a 4xx other than 401, 403, 408 and 429.
+pub fn client_error(m: &str) -> bool {
+    m.rsplit(": ")
+        .next()
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .is_some_and(|s| (400..500).contains(&s) && ![401, 403, 408, 429].contains(&s))
 }
 
 fn cmd_replicas(p: &Plan, out: &mut dyn Write) -> i32 {
@@ -1034,11 +1081,11 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
                 let body = tpl(&s.body, "setup", "");
                 let answer = if s.signed {
                     match session(r, false) {
-                        Ok(h) => net::http(&r.addr, &s.method, &path, &h, &body),
+                        Ok(h) => net::http(&r.addr, &s.method, &path, &s.headers(&h), &body),
                         Err(e) => Net::Fail(e),
                     }
                 } else {
-                    net::http(&r.addr, &s.method, &path, &r.headers, &body)
+                    net::http(&r.addr, &s.method, &path, &s.headers(&r.headers), &body)
                 };
                 match answer {
                     Net::Answer(a)

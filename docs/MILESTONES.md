@@ -1670,6 +1670,14 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac, and KVM. A KVM runner rebuilt the Linux tarball byte for byte only with
   the bare-metal machine's C compiler (open item 237). The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.12.0
+- M436 (tentative number): four examples of bug campaign K, the apps Vaultwarden, Uptime Kuma,
+  Chatwoot and Twenty. `hydo onboard --auto` on each release's own Compose file stopped at step 4
+  or before it (open item 239). A power cut rolls back acknowledged vault items in Vaultwarden
+  1.37.5, and acknowledged monitors and heartbeats in Uptime Kuma 2.5.13. Both run SQLite with
+  `synchronous = NORMAL` in WAL mode, and `FULL` passes the same schedule.
+  In Chatwoot 4.20.3 a kill between a customer's message and the reopen after its commit leaves
+  the conversation resolved. Twenty 2.72.0 answers 400 to writes whose database answer timed
+  out, and the writes took effect. Four candidates, none posted; nothing recorded moved
 - M435 (tentative number): the Compose import starts what Docker starts. A service without
   `depends_on` starts after the services that its environment or command names as a host. A
   one-shot container that no service waits for is a job that runs once for the data disk, in the
@@ -1691,6 +1699,68 @@ build machine, before 2026-10-13.
   `bin/hydo` and `bin/hydo-fetch-image`, not the host's `cc` (open item 237). Builds with
   two host compilers and on a GitHub runner gave the same tarball. The model of a release's KVM
   workflow, `hydo/dist/linux/kvm-release-check.yml`, fetches the compiler. Nothing recorded moved
+- M437 (tentative number): what `hydo onboard --auto` lacked on campaign K's four apps (open item
+  239). The route scan reads Rocket's prefixes and ranks settings, credentials and AI pages after
+  the data. The import fills in what the guides have a person do: the example `.env`, a test
+  secret, a first-start setting or command, PostgreSQL without a password. A first start may run
+  its migrations past its readiness limit while its output grows (`ready_while_output`).
+  Vaultwarden is a known web app, and `hydo-drive` signs in with a form (a re-pin).
+  `--auto` passed its run without faults on Vaultwarden, Chatwoot
+  and Twenty and explored each; 6 of Vaultwarden's 20 schedules found its power-cut loss, and
+  4 of 20 of Twenty's failed. Uptime Kuma stops at step 1 (`Socket.IO`). Nothing recorded moved
+- M440 (tentative number): the Mac engine runs what only hvx ran. The keys of Milestones 428 and
+  431 work there. `writable: overlay` needed a fix: the Mac's image booted the default kernel,
+  which has no overlayfs. The arm64 build now picks the kernel for containers. `hydo onboard
+  --auto` ran Directus and Mastodon with the arm64 `hydo-drive`, after a person raised
+  `guest.ram_mib`, because the import's guess leaves out the Mac's root in RAM (open item 241).
+  Nothing recorded moved
+- M443 (tentative number): s6-overlay's process 1, and the Mac's guest RAM under `--auto`.
+  `pid_namespace: true` starts an image service as process 1 of a PID namespace of its own, as
+  Docker does, so s6-overlay's `/init` starts. `hydo compose` writes it for such images, and such
+  an image boots the Mac and KVM kernels for containers. `--auto` raises `guest.ram_mib` when the
+  Mac's root does not fit. Karakeep's own Compose file passed both under `--auto`, and Syncthing
+  of the LinuxServer project ran under kills, stops, pauses, and power cuts. Nothing recorded moved
+- M442 (tentative number): four examples of bug campaign M on the Mac engine. The apps Actual
+  Budget, Karakeep, Mealie and Linkding keep their data in SQLite. `hydo onboard --auto` on
+  each release's own Compose file stopped at step 4 or before it, first for the guest's RAM
+  (open item 244). A kill or a power cut in the first milliseconds of a budget's first sync
+  leaves Actual Budget 26.12.0's message store without a table. The budget never syncs again. Karakeep 0.36.0's search index keeps a bookmark's old text when the change comes while
+  the bookmark's index job runs, and loses the changes made while Meilisearch restarts. Two
+  saves of one new URL at once make two bookmarks in Linkding 1.47.0. Mealie 3.33.0 held. Four
+  candidates, none posted; nothing recorded moved
+- M441 (tentative number): campaign J's three unexplained results. `Rocket.Chat`'s thread parent
+  with a reply count of 1 and no reply is a new candidate. An edit of a thread's first message
+  writes back the reply count that it read, so a concurrent reply or delete is lost from the
+  count. The new command `threadrace` stages it, and a saved regression keeps it. Zulip's burst sends without a final state
+  were a mistake of the client's history records: five writes in flight had one process. Both
+  chat clients now write `<command>#<key>`. Zulip's three webhook calls lost at a power cut soon after
+  a restart are RabbitMQ's documented behaviour: classic queues never `fsync`, and Zulip
+  publishes without confirms. Nothing recorded moved
+- M438 (tentative number): four examples of bug campaign L, the apps Firefly III, Listmonk, ntfy
+  and Windmill. `hydo onboard --auto` on each release's own Compose file stopped at step 4 or
+  before it. Firefly III and ntfy reached the exploration after fixes by hand (open item 248).
+  In Firefly III 6.7.21 a kill during a delete leaves the transfer's journal and group without
+  legs. No write there runs in a database transaction, and the API shows the transfer deleted.
+  ntfy's streams and cache held under 220 schedules. One candidate, not posted; nothing
+  recorded moved
+- M444 (tentative number): four examples of bug campaign N, the apps Gotify, Trilium, Navidrome
+  and Grafana. `hydo onboard --auto` on each release's own Compose file stopped at step 4 (open
+  item 243). A power cut rolls back acknowledged notes in Trilium 0.108.1, and acknowledged
+  playlists, adds, and plays in Navidrome 0.65.0. Both run SQLite in WAL mode with `synchronous =
+  NORMAL`, and `FULL` passes the same schedule. Grafana 13.4.0 accepts two saves of a dashboard
+  from the same version, without any fault, and one acknowledged change is lost. Gotify 3.2.0
+  held. Three candidates, none posted; nothing recorded moved
+- M446 (tentative number): three apps from the LinuxServer images on the Mac engine, namely
+  Wiki.js, FreshRSS, and Nextcloud. `--auto` started s6-overlay and fit the guest RAM without a
+  hand edit, also for Firefly III's image. A stop of Wiki.js during a save leaves the page
+  unrendered for good. Nextcloud answers `201` before an upload's bytes are on the disk, so a
+  power cut empties the file. FreshRSS held. Two candidates, none posted; nothing recorded moved
+- Milestone 449 (tentative number): four faults of hydo itself from campaign O on the Mac. A SPIN
+  with no proven loop is not run again in the rewind mode; only a counter loop's own verdict is.
+  A person's `kill` of an engine ends one run, not the exploration, and the engine's pipe sends
+  no SIGPIPE on macOS. A run that the engine ended keeps its services' logs, read from the page
+  cache of its last stop's state, and the diagnosis names them and a full file system. `--auto`
+  names `hydo-drive`'s stop once. Nothing recorded moved (open item 250).
 - Milestone 450 (tentative number): speed. The logs of campaigns K to O showed where the time
   went. Re-runs of failures of an already repeated finding took up to 40% of an exploration. The
   first answer waited for the whole exploration. Image builds read and wrote the disk several

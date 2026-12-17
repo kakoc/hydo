@@ -241,6 +241,9 @@ impl Link for RecLink<'_> {
     fn disk_dark(&self) -> bool {
         self.inner.disk_dark()
     }
+    fn engine_ended(&mut self, stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
+        self.inner.engine_ended(stop, paths)
+    }
     fn timing(&mut self, tokens: &str) -> Result<(), LinkError> {
         self.inner.timing(tokens)?;
         self.call(Call::Timing(tokens.to_string()));
@@ -504,6 +507,12 @@ impl Link for BranchLink<'_> {
         }
         Ok(())
     }
+    fn engine_ended(&mut self, stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
+        if self.is_live {
+            return self.live().engine_ended(stop, paths);
+        }
+        Vec::new()
+    }
     fn end(&mut self, e: &Ending) -> Result<String, LinkError> {
         if self.is_live {
             return self.live().end(e);
@@ -623,6 +632,9 @@ impl Link for SwitchLink<'_> {
     }
     fn disk_dark(&self) -> bool {
         self.inner.disk_dark()
+    }
+    fn engine_ended(&mut self, stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
+        self.inner.engine_ended(stop, paths)
     }
     fn timing(&mut self, tokens: &str) -> Result<(), LinkError> {
         self.inner.timing(tokens)

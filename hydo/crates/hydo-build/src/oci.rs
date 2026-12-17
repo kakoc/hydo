@@ -32,6 +32,7 @@ const OCI_KEYS: &[&str] = &[
     "writable",
     "drop",
     "own_parent",
+    "pid_namespace",
 ];
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const BINDS: &[&str] = &["proc", "sys", "dev", "tmp", "data"];
@@ -1354,6 +1355,9 @@ pub struct OciService {
     /// ([`PARENT`]); None: the image's fingerprint epoch decides
     /// ([`hydo_image::EpochDefaults::oci_own_parent`]).
     pub own_parent: Option<bool>,
+    /// `pid_namespace: true` (Milestone 443, tentative number): the program is process 1 of a
+    /// PID namespace of its own, with its own `/proc`, as in a container ([`PIDNS_PARENT`]).
+    pub pid_namespace: bool,
     /// `guest.resolv_conf` (Milestone 431): the tree gets the guest's /etc/resolv.conf
     /// ([`crate::shell::RESOLV_CONF`]); None: the epoch this hydo builds at decides
     /// ([`hydo_image::EpochDefaults::resolv_conf`]).
@@ -1375,6 +1379,21 @@ pub const PARENT: &str =
     "trap 'kill -TERM $p 2>/dev/null' TERM; trap 'kill -INT $p 2>/dev/null' INT; \
 trap 'kill -QUIT $p 2>/dev/null' QUIT; trap : HUP USR1 USR2 ALRM PIPE WINCH TSTP TTIN TTOU; \
 \"$@\" & p=$!; while kill -0 $p 2>/dev/null; do wait $p; done; wait $p; c=$?; \
+if [ $c -gt 128 ] && [ $c -lt 193 ]; then trap - $((c - 128)); kill -$((c - 128)) $$; fi; exit $c";
+
+/// The parent of the program of a service with `pid_namespace: true` (Milestone 443, tentative
+/// number): [`PARENT`], run as root by the launcher after `unshare -m -p`, so that it stays in the
+/// guest's PID namespace (the process the agent started, which the faults signal) while its first
+/// child is process 1 of the new one. That child mounts a `/proc` of the new namespace in the
+/// service's own mount namespace and then becomes the program, with the user's `chpst` before it:
+/// s6-overlay's `/init` refuses to run unless it is process 1. The parent forks nothing else, so
+/// that no other process takes the number 1, and nothing after the program ended: a namespace
+/// whose process 1 ended takes no new process.
+pub const PIDNS_PARENT: &str =
+    "trap 'kill -TERM $p 2>/dev/null' TERM; trap 'kill -INT $p 2>/dev/null' INT; \
+trap 'kill -QUIT $p 2>/dev/null' QUIT; trap : HUP USR1 USR2 ALRM PIPE WINCH TSTP TTIN TTOU; \
+( /.hydo/busybox mount -t proc proc /proc || exit 125; exec \"$@\" ) & p=$!; \
+while kill -0 $p 2>/dev/null; do wait $p; done; wait $p; c=$?; \
 if [ $c -gt 128 ] && [ $c -lt 193 ]; then trap - $((c - 128)); kill -$((c - 128)) $$; fi; exit $c";
 
 /// Where the writable layer of an image service lives on the data disk (the guest path; on the
@@ -1819,6 +1838,7 @@ const VERSION_INHERITS: &[&str] = &[
     "user",
     "mounts",
     "own_parent",
+    "pid_namespace",
 ];
 
 /// The tree key of a version of an image service (Milestone 392): its root is `/oci/<key>` and
@@ -1962,6 +1982,15 @@ fn one(
         Some(Value::Bool(b)) => Some(b),
         Some(_) => return Err(Fail::Manifest(format!("{wh}: own_parent: true or false"))),
     };
+    let pid_namespace = match s.shift_remove("pid_namespace") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => b,
+        Some(_) => {
+            return Err(Fail::Manifest(format!(
+                "{wh}: pid_namespace: true or false"
+            )))
+        }
+    };
     let (writable, overlay) = match s.shift_remove("writable") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => (false, false),
         Some(Value::Bool(true)) => (true, false),
@@ -2031,6 +2060,7 @@ fn one(
         overlay,
         drop,
         own_parent,
+        pid_namespace,
         resolv_conf: None,
         ready_as_user: None,
     })
@@ -2296,6 +2326,27 @@ fn overlay_lines(svc: &str) -> String {
         + "\n"
 }
 
+/// The launcher's last lines for a service with `pid_namespace: true` (Milestone 443, tentative
+/// number), as Docker starts a container: a check that the guest kernel has PID namespaces (the
+/// Mac and KVM kernels for containers and hvx's kernel), then `unshare -m -p` before the `chroot`,
+/// and [`PIDNS_PARENT`] as root with the user's `chpst` and the program as its arguments. The
+/// mount namespace keeps the new `/proc` from the guest and the other services; it is a slave of
+/// the guest's, so a mount that the guest makes later reaches it.
+fn pidns_tail(chroot: &str, workdir: &str, user: &str, cmd: &str) -> String {
+    let chroot = chroot.replacen(
+        "exec $BB chroot",
+        "exec $BB unshare -m -p --propagation slave $BB chroot",
+        1,
+    );
+    format!(
+        "$BB unshare -p true 2>/dev/null || {{ echo \"hydo-oci: cannot start the service in a PID namespace of its own (pid_namespace: true needs the guest kernel's PID namespaces)\" >&2; exit 125; }}\n{chroot} {}\n",
+        shq(&format!(
+            "cd {workdir} || exit 127; exec /.hydo/busybox hush -c {} hydo-parent {user}{cmd}",
+            shq(PIDNS_PARENT)
+        ))
+    )
+}
+
 /// `_scripts(o, home)`: the launcher (run) and `hydo-oci`'s helper (exec). `shares`: the service
 /// whose tree this one uses (`root.share_images`): it is bind-mounted on this service's root first.
 /// `epoch`: the fingerprint epoch whose launcher to write: from epoch 5 [`once_lines`] (with the
@@ -2354,14 +2405,18 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
     } else {
         String::new()
     };
-    let run_tail = format!(
-        "{chroot} {}\n",
-        shq(&format!(
-            "cd {} || exit 127; exec {user}{parent}{}",
-            shq(&o.workdir),
-            o.final_cmd
-        ))
-    );
+    let run_tail = if o.pid_namespace {
+        pidns_tail(&chroot, &shq(&o.workdir), &user, &o.final_cmd)
+    } else {
+        format!(
+            "{chroot} {}\n",
+            shq(&format!(
+                "cd {} || exit 127; exec {user}{parent}{}",
+                shq(&o.workdir),
+                o.final_cmd
+            ))
+        )
+    };
     let mut ex_tail = format!(
         "{chroot} {} {} \"$@\"\n",
         shq("cd \"$0\" || exit 127; exec \"$@\""),
@@ -2449,6 +2504,7 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
         overlay: false,
         drop: Vec::new(),
         own_parent: None,
+        pid_namespace: false,
         resolv_conf: None,
         ready_as_user: None,
     }
@@ -4154,6 +4210,7 @@ mod tests {
             overlay: false,
             drop: Vec::new(),
             own_parent: None,
+            pid_namespace: false,
             resolv_conf: None,
             ready_as_user: None,
         }
@@ -4203,6 +4260,50 @@ mod tests {
             "exit $c",
         ] {
             assert!(PARENT.contains(part), "{part}");
+        }
+    }
+
+    /// Milestone 443 (tentative number): `pid_namespace: true` starts the program as process 1 of
+    /// a PID namespace of its own: the launcher checks the kernel, runs `unshare -m -p` before
+    /// the chroot, and the parent runs as root with the user's `chpst` after its `/proc` mount;
+    /// without the key the launcher is the one it was, at every epoch.
+    #[test]
+    fn pid_namespace_makes_the_program_process_1() {
+        let mut o = postgres_like();
+        o.user = "abc".into();
+        o.final_cmd = "'/init'".into();
+        for epoch in [5, 7, 8] {
+            o.pid_namespace = false;
+            let (plain, plain_ex) = scripts(&o, "/root", None, epoch);
+            assert!(!plain.contains("unshare"), "{plain}");
+            o.pid_namespace = true;
+            let (run, ex) = scripts(&o, "/root", None, epoch);
+            assert_eq!(ex, plain_ex, "the helper runs in the guest's namespaces");
+            assert!(
+                run.contains("$BB unshare -p true 2>/dev/null || {"),
+                "{run}"
+            );
+            assert!(
+                run.contains("exec $BB unshare -m -p --propagation slave $BB chroot $R "),
+                "{run}"
+            );
+            let tail = shq(&format!(
+                "cd '/' || exit 127; exec /.hydo/busybox hush -c {} hydo-parent /.hydo/busybox chpst -u 'abc' '/init'",
+                shq(PIDNS_PARENT)
+            ));
+            assert!(run.ends_with(&format!(" {tail}\n")), "{run}");
+            // the lines before the tail are the plain launcher's
+            let head = |r: &str| r[..r.rfind("exec $BB").unwrap()].to_string();
+            let ph = head(&plain);
+            assert!(head(&run).starts_with(&ph), "{run}");
+        }
+        for part in [
+            "( /.hydo/busybox mount -t proc proc /proc || exit 125; exec \"$@\" ) & p=$!",
+            "trap 'kill -TERM $p 2>/dev/null' TERM",
+            "kill -$((c - 128)) $$",
+            "exit $c",
+        ] {
+            assert!(PIDNS_PARENT.contains(part), "{part}");
         }
     }
 

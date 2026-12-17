@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# a save of a page that other commands save too
+exec /bin/ldc op same

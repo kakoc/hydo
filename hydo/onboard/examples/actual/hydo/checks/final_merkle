@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: the Merkle trie that the sync server sends agrees with the messages that it stores, for every budget
+exec /bin/acc check merkle

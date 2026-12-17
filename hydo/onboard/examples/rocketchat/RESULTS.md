@@ -8,7 +8,7 @@ the bare-metal machine, and looks for bugs that nobody reported.
 
 ## The short answers
 
-- **What was found?** Two candidates, not posted.
+- **What was found?** Three candidates, not posted.
   1. **New: a send that fails after its insert is answered as refused, stays in the room, and
      is never counted.** When MongoDB fails between the message's insert and the updates of the
      room and the subscriptions, the API answers 400, but every member sees the message. The
@@ -19,6 +19,10 @@ the bare-metal machine, and looks for bugs that nobody reported.
      unread.** The send raises the other members' unread counts after the insert, with no test
      of their last read. A read between the two steps is undone. No fault is needed
      (`regressions/unread-after-a-concurrent-read.schedule`).
+  3. **New: an edit of a thread's first message undoes a concurrent change of the thread's reply
+     count.** The edit writes back every field that it read before, the reply count among them.
+     A reply deleted, or a reply sent, during the edit is lost from the count. No fault is
+     needed (`regressions/thread-count-undone-by-parent-edit.schedule`, Milestone 441).
 - **What held?** Every acknowledged send, edit and delete, and no send stored twice, under
   kills, graceful stops, pauses, network faults, power cuts and clock steps (section "The
   explorations").
@@ -91,6 +95,12 @@ users, the channel `hydo` and three direct rooms. The parallel drivers:
 | `read` | a member marks a direct room read |
 | `burst` | five users send at the same moment, then reply in one thread at the same moment |
 | `dmrace` | a send into a direct room while its other member marks the room read 0 to 40 ms later |
+| `threadrace` | a parent and one reply in its thread; then the reply's delete or a second reply, and 0 to 60 ms later the parent's edit |
+
+Each write's history records name the process `<command>#<key>`, because `burst`, `dmrace` and
+`threadrace` have several writes of one command in flight. Before Milestone 441 (tentative
+number) they named the command alone, and the history paired an answer with the last invocation
+of the command (`hydo guide messages`).
 
 ## The checks
 
@@ -105,21 +115,29 @@ users, the channel `hydo` and three direct rooms. The parallel drivers:
 
 ## Without faults, and the regressions
 
-`disk=none | run` fails the `unread` check on finding 2: `u1 in d3` and `u2 in d1` have
-`unread: 1` with no message after their last read, `fp=395fbc6b7099931c` twice. The same folder
-without `dmrace` passes twice with `fp=5b544ddb499adf6d` (81 commands, 4 checks held). The
+`disk=none | run` fails the `counters` check on finding 3 and the `unread` check on finding 2,
+twice with `fp=002cb01c3b75944a` (81 commands; Milestone 441's client and folder). The thread
+of `m6p` has `tcount` 1 and 2 replies, the thread of `m23p` has `tcount` 1 and none, and `u2 in
+d1` has `unread: 2` with 1 message after the last read. Before `threadrace` and the client's
+new records, it failed `unread` only (`fp=395fbc6b7099931c` twice), and the folder without
+`dmrace` passed twice with `fp=5b544ddb499adf6d` (81 commands, 4 checks held). The
 explorations used that folder.
 
 The saved regressions, each `# expect: violation`:
 
 - `send-failed-after-insert-mongodb-restart.schedule`: finding 1, a kill of MongoDB in round 12,
   with the composition of the folder without `dmrace` (a `# commands:` line). On the example's
-  image it gives `msgs is 167, with 169 visible messages` (`fp=111ea0727e5243fc`); there the kill
-  in round 13 passes.
+  image it gave `msgs is 167, with 169 visible messages` (`fp=111ea0727e5243fc`); there the kill
+  in round 13 passed. With the client of Milestone 441 (tentative number) it passes
+  (`fp=9473aa2863c31140`), and so do kills in rounds 11 to 17 and kills of 1 and 3 rounds in
+  round 12. The regression needs a new moment (open item 247).
 - `send-failed-after-insert-retry-refused.schedule`: finding 1, the loss of answers, with the
-  refused resends (`fp=2cf0b592193ffe54` on the example's image).
+  refused resends (`fp=2cf0b592193ffe54` on the example's image, `fp=ae8b6ac48de2e72c` with
+  Milestone 441's client).
 - `unread-after-a-concurrent-read.schedule`: finding 2, twelve `dmrace` commands, one at a time
-  (`fp=883dc987e2c527d1`).
+  (`fp=883dc987e2c527d1`, `fp=f350a456c0bb74c1` with Milestone 441's client).
+- `thread-count-undone-by-parent-edit.schedule`: finding 3, twelve `threadrace` commands, one at
+  a time (`fp=df045f4037fe3b1d`).
 
 ## What was found
 
@@ -173,6 +191,45 @@ person's client marks the room read at the same moment, for example because the 
 
 It is held back: the count is wrong by one, and only until the member reads the room again.
 
+### 3. New: an edit of a thread's first message undoes a concurrent change of the thread's reply count
+
+A thread's first message, its parent, keeps the reply count `tcount`, the time of the last reply
+`tlm` and the followers `replies`. The edit reads the whole message
+(`apps/meteor/server/meteor-methods/messages/updateMessage.ts:19`), copies it
+(`apps/meteor/server/lib/messages/updateMessage.ts:27`), and writes every field back with
+`$set` (lines 79-87). A reply's delete in between lowers `tcount` with `$inc`
+(`apps/meteor/server/lib/messages/deleteMessage.ts:109`), and the edit's write puts the old
+value back: the thread shows 1 reply and has none. A new reply in between is lost from `tcount`
+and `replies` the same way (`apps/meteor/server/lib/messaging/threads/functions.ts:26`). The
+default branch `develop` (`2a65dc6a`, 2026-12-17) has the same steps.
+
+This was exploration seed 52 (open item 235). Its thread parent `m1b4` with `tcount` 1 and no
+reply had a reply `m8`, which a `delete` command removed while an `edit` command edited `m1b4`.
+The two requests started 10 ms apart, and their answers came 120 ms and 170 ms later. On the
+example's folder without `dmrace` and with the client of Milestone 433, the seed's schedule fails
+twice with `fp=eae37d3fb1cddf27` (`the thread of "hydo-m1b4-0 v2 harbour garden window" has
+tcount 1 and 0 visible replies`). Campaign J's build gave `fp=3f779f9c2f478184`. The same composition without the faults passes
+(`fp=ed31a6b03f237253`): the race needs the two requests within some 30 ms of each other, and
+the clock step of round 4 moves the requests of round 6.
+
+The command `threadrace` stages the race without faults. It sends a parent and a reply in its
+thread. Then it deletes the reply or sends a second one, and edits the parent 0 to 60 ms later. Twelve of them, one
+at a time:
+
+    disk=none | run W=:p1,r1000,cparallel_driver_threadrace,0.0.0.201,1.1.0.202,2.2.0.203,3.3.0.204,4.4.0.205,5.5.0.206,6.6.0.207,7.7.0.208,8.8.0.209,9.9.0.210,10.10.0.211,11.11.0.212
+
+The run fails twice with `fp=df045f4037fe3b1d` and three broken threads: `m1p` and `m10p` have
+`tcount` 1 and no reply (an undone delete), and `m8p` has `tcount` 1 and 2 replies (an uncounted
+reply). With the edit first and the delete or the reply 0 to 40 ms later, the same twelve rounds
+passed (`fp=c44ab8833c5dfc25`). The delete and the reply change `tcount` some 10 to 50 ms after
+their start, after the edit's write.
+
+A realistic trigger needs no fault: one person corrects the first message of a thread while
+another deletes a reply or replies. The count stays wrong by one from then on, because later
+replies and deletes change it with `$inc`, and an uncounted reply's author does not follow the
+thread. It is a candidate
+(`regressions/thread-count-undone-by-parent-edit.schedule`).
+
 ## The duplicate searches
 
 `gh search issues` in RocketChat/Rocket.Chat on 2026-12-15:
@@ -195,17 +252,19 @@ On hvx, the folder without `dmrace`, `--workers 2 --no-shrink`, 72 schedules in 
 |---|---|---|---|
 | 1-24 | random | 1 | finding 2 (seed 15: a `send` and a `read` of one direct room overlapped) |
 | 25-48 | swarm | 1 | finding 1 (seed 44: a kill of MongoDB) |
-| 49-72 | process | 9, each reproduced | finding 1 (seeds 55 and 63), 6 check limits, 1 not explained |
+| 49-72 | process | 9, each reproduced | finding 1 (seeds 55 and 63), 6 check limits, finding 3 (seed 52) |
 
 - The check limits: seeds 49, 54, 56, 59, 64 and 72 each step the clock back (30 s to 30
   days). `counters` takes the newest message by its time `ts`, and `unread` counts the messages
   after the last read time `ls`. After a step back, the last message sent has an older `ts`
   than earlier ones, so both checks fail without a bug. They should leave out runs with a
   backward step (open item 235).
-- Not explained: seed 52 (`disk=cut dseed=0 | run K=nats@22+5 C=40 P=nats@31+8 T=4:300
+- Seed 52 (`disk=cut dseed=0 | run K=nats@22+5 C=40 P=nats@31+8 T=4:300
   O=nats@11-18:resp:delay,924ms W=adbbc231,p4,q3,r500`, `fp=3f779f9c2f478184`) ends with a
   thread parent whose `tcount` is 1 and which has no reply. Its `tlm` equals the time of a reply
-  that is stored under another parent.
+  that is stored under another parent. Milestone 441 (tentative number) explained it as finding
+  3: the parent's only reply was sent in the same millisecond as that other reply, and its
+  delete overlapped the parent's edit.
 
 The 61 other schedules held every check: kills, graceful stops and pauses of each service, loss,
 delay and one-way loss on every link, power cuts, and clock steps forward.
@@ -278,12 +337,15 @@ as its Compose files deploy it, in one hvx guest of 4,096 MiB with `guest.cpu: v
 `hydo/onboard/examples/rocketchat` (RESULTS.md). One file of the image is replaced, because an
 unlicensed workspace without network access refuses every message. A Go client sends, retries,
 replies, edits and deletes messages, and marks direct rooms read; the checks read every message
-back and compare the rooms' counters and the members' unread counts. Two candidates, not posted:
+back and compare the rooms' counters and the members' unread counts. Three candidates, not posted:
 
 - New: a send that fails after its insert is answered 400 but stays in the room, the room's and
   thread's counters and the unread counts never include it, and a resend with the same `_id` is
   refused (`K=mongodb@13+2`).
 - Held back: a read of a direct room between a message's insert and its counter update leaves
   an unread count of 1 for a read message, without any fault.
+- New (Milestone 441, tentative number): an edit of a thread's first message writes back the
+  reply count that it read. A reply's delete or a new reply during the edit is lost from the
+  count, without any fault.
 
 Open item 235 has what is left.

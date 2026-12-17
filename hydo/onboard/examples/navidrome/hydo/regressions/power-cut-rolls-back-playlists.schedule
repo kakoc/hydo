@@ -1,0 +1,7 @@
+# A candidate in Navidrome 0.65.0 (RESULTS.md, finding 1). A power cut before round 20 rolls back
+# playlists, songs added to playlists and plays that the Subsonic API had answered status ok:
+# SQLite runs in WAL mode with the driver's default synchronous = NORMAL (consts/consts.go:14 asks
+# for "synchronous=normal", which mattn/go-sqlite3 does not read; sqlite3.go:1404, 2068-2069).
+# plays: "4 counted, but 7 were acknowledged" (fp=533fb58b2eb74b13 on hvx, twice).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run C=20

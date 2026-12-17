@@ -1,0 +1,72 @@
+# Known error kinds: lines a service writes to its log that are expected (hydo/onboard/MANIFEST.md,
+# "Error logs as findings"). Each entry needs a reason; `hydo errors accept` appends them.
+#   sig:    the kind's signature (or match: a regular expression on its template)
+#   with:   only in runs whose schedule has one of these faults (K=mysql, C, disk, R=everysec)
+#   during: only for lines written while one of these faults was on
+format: 1
+unknown: report       # report: a new kind is a finding; fail: it also fails the run
+known:
+  - sig: 7a92b15533d9
+    service: db
+    tpl: "<time> UTC [#] FATAL: the database system is shutting down"
+    example: "2026-12-17 00:00:06.249 UTC [259] FATAL:  the database system is shutting down"
+    reason: "the image entrypoint starts PostgreSQL once to create the database and stops it, and Windmill connects while it starts or stops"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 58fbf43d5dad
+    service: db
+    tpl: ".<time> UTC [#] FATAL: the database system is shutting down"
+    example: ".2026-12-17 00:00:08.214 UTC [269] FATAL:  the database system is shutting down"
+    reason: "the image entrypoint starts PostgreSQL once to create the database and stops it, and Windmill connects while it starts or stops"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 068c28d2d969
+    service: db
+    tpl: "<time> UTC [#] FATAL: the database system is starting up"
+    example: "2026-12-17 00:00:09.221 UTC [281] FATAL:  the database system is starting up"
+    reason: "the image entrypoint starts PostgreSQL once to create the database and stops it, and Windmill connects while it starts or stops"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 90bd840de8a9
+    service: db
+    tpl: "<time> UTC [#] ERROR: relation 'global_settings' does not exist at character #"
+    example: "2026-12-17 00:00:14.844 UTC [408] ERROR:  relation 'global_settings' does not exist at character 19"
+    reason: "Windmill reads global_settings and _sqlx_migrations at its first start, before its migrations make them"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: e1818cf59171
+    service: db
+    tpl: "<time> UTC [#] ERROR: relation '_sqlx_migrations' does not exist at character #"
+    example: "2026-12-17 00:00:15.060 UTC [408] ERROR:  relation '_sqlx_migrations' does not exist at character 13"
+    reason: "Windmill reads global_settings and _sqlx_migrations at its first start, before its migrations make them"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 056cf79b8540
+    service: db
+    tpl: "<time> UTC [#] FATAL: the database system is not yet accepting connections"
+    example: "2026-12-17 00:10:41.043 UTC [223] FATAL:  the database system is not yet accepting connections"
+    with: [C]
+    reason: "after a power cut PostgreSQL replays its WAL, and Windmill connects before it accepts connections"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 8cc502591229
+    service: db
+    tpl: "<time> UTC [#] FATAL: canceling authentication due to timeout"
+    example: "2026-12-17 00:05:41.866 UTC [1844] FATAL:  canceling authentication due to timeout"
+    reason: "a client connection that a network fault or a kill of PostgreSQL cut"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: e9693a0edf12
+    service: db
+    tpl: "<time> UTC [#] FATAL: connection to client lost"
+    example: "2026-12-17 00:06:20.679 UTC [1891] FATAL:  connection to client lost"
+    reason: "a client connection that a network fault or a kill of PostgreSQL cut"
+    by: "onboarding"
+    date: "2026-12-17"
+  - sig: 48f6093c2f2c
+    service: db
+    tpl: "<time> UTC [#] FATAL: terminating connection due to unexpected postmaster exit"
+    example: "2026-12-17 00:01:15.027 UTC [901] FATAL:  terminating connection due to unexpected postmaster exit"
+    reason: "a client connection that a network fault or a kill of PostgreSQL cut"
+    by: "onboarding"
+    date: "2026-12-17"

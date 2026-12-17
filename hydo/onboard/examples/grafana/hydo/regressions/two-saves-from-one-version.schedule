@@ -1,0 +1,7 @@
+# A candidate in Grafana 13.4.0 (RESULTS.md, finding 1). Without any fault, two saves of the
+# shared dashboard that both name version 21 overlap, and Grafana accepts both: postDashboard
+# checks the version (pkg/api/dashboard.go:540 at the tag) and then updates without a resource
+# version (:484, :559), so the second save overwrites the first. bumps: "the counter is 24, but 25
+# edits were acknowledged" (fp=1c48daca25de46fe on hvx, twice).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run

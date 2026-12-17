@@ -38,6 +38,11 @@ rules that matter most:
   every service at once, and hydo starts them one at a time. So a service without `depends_on`
   starts after the services that its environment, command, or entrypoint names as a host
   (`mongodb://mongodb:27017`, `DB_HOST: db`).
+- `ready_while_output: <seconds>` for a service whose first start runs migrations. Every run
+  starts from the image, so every run is a first start. Past `ready_timeout`, the check goes on
+  a minute at a time while the service's output grows, up to that many seconds more. `hydo
+  compose` writes 600 for each service with `depends_on`. Twenty's server needed 287 s of its
+  160.
 - `restart:` (Compose's words) is in force from the service's start. A service that crashes
   while it starts is started again within its `ready_timeout`, as under Docker. For example, it
   crashed because a service it depends on was not ready yet.
@@ -86,16 +91,13 @@ rules that matter most:
     user, needs a mount. Immich's database image writes `/etc/postgresql` at every start.
   - A PostgreSQL storage smaller than `max_wal_size` (1 GiB by default) fills up. Immich's
     database stopped with `PANIC: could not write to file "pg_wal/xlogtemp..."` on 384 MiB.
-- An image whose supervisor must be process 1, for example s6-overlay's `/init` (Paperless-ngx),
-  does not run as one service. hydo starts a service as a process of the guest, not as process
-  1 of a PID namespace of its own. Only the guest kernels for containers have PID namespaces
-  (open item 18), and `/init` refuses to start. Run each program
-  that the supervisor would start as a service of its own, with the same `image:`, and with the
-  `entrypoint:` and `env:` from the image's s6 scripts
-  (`/etc/s6-overlay/s6-rc.d/<name>/run`). Put the setup steps of those scripts into the first
-  service's `entrypoint:` or `setup:`. The Paperless-ngx example has three such services:
-  `webserver`, `worker` and `scheduler`. A later image can change its scripts without a sign, so
-  compare them again after an update of the image.
+- An image whose supervisor must be process 1, for example s6-overlay's `/init` (Karakeep and
+  every image of `linuxserver.io`), needs `pid_namespace: true`. The service then starts as Docker
+  starts a container, as process 1 of a PID namespace of its own, with its own `/proc`. Without
+  the key `/init` stops with `s6-overlay-suexec: fatal: can only run as pid 1`. `hydo compose`
+  sets the key for such an image, and `hydo build --check` warns when it is missing. The image
+  then boots the Mac and KVM kernels for containers. The Paperless-ngx example was written
+  before the key: it runs the programs of the image's s6 scripts as services of their own.
 - `K=<service>@<step>+<n>:term` stops a service as `docker stop` does. Its main process alone
   gets SIGTERM, and SIGKILL after 10 s of guest time. When the main process ends, its other
   processes are killed, as in a container.
@@ -113,7 +115,9 @@ Guest settings:
 - On the Mac the image services' roots live in the guest's RAM too. The kernel unpacks the
   compressed root into a file system of half the RAM it has left. So a root of 467 MiB with an
   archive of 142 MiB needs 1,280 MiB. `hydo build --check` warns with the estimate in MiB when
-  the root does not fit, and says which `guest.ram_mib` does. Services of one image share one root with `root.share_images: true`, which `hydo
+  the root does not fit, and says which `guest.ram_mib` does. `hydo onboard --auto` then raises
+  `guest.ram_mib` in the folder it imported by itself, to the larger of that value and the
+  import's guess with the root on top. Services of one image share one root with `root.share_images: true`, which `hydo
   compose` writes for them. Each service keeps its own `/tmp`. On hvx the whole disk takes at most 4,096 MiB:
   the 1 MiB partition table, the root, the data disk, and the services' own file systems.
   `hydo build --check` refuses a larger x86_64 disk before anything is unpacked and names each

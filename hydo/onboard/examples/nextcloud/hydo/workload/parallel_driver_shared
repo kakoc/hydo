@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# two uploads of one of the three shared files: other commands upload the same files at the same time
+exec /bin/ncc op shared

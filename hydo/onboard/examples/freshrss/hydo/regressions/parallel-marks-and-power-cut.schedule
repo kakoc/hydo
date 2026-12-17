@@ -1,0 +1,6 @@
+# The parallel-writes composition with a power cut (RESULTS.md, "Parallel marks"): 30 commands,
+# three at once, of parallel_driver_mark and parallel_driver_bulk, and a power cut before round 8
+# on a disk with a volatile write cache. Every acknowledged mark held, and the unread counts were
+# right: fp=6c9adbedff6e5b88 on the Mac engine.
+# expect: ok
+disk=cut dseed=0 | run C=8 W=:p3,r250,cparallel_driver_mark+parallel_driver_bulk,0.0.0.2000,1.0.1.2001,2.0.0.2002,3.1.1.2003,4.1.0.2004,5.1.1.2005,6.2.0.2006,7.2.1.2007,8.2.0.2008,9.3.1.2009,10.3.0.2010,11.3.1.2011,12.4.0.2012,13.4.1.2013,14.4.0.2014,15.5.1.2015,16.5.0.2016,17.5.1.2017,18.6.0.2018,19.6.1.2019,20.6.0.2020,21.7.1.2021,22.7.0.2022,23.7.1.2023,24.8.0.2024,25.8.1.2025,26.8.0.2026,27.9.1.2027,28.9.0.2028,29.9.1.2029

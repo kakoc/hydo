@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# one song added to the shared playlist, which every command of this kind changes
+exec /bin/ndc op add

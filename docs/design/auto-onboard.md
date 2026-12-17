@@ -70,6 +70,16 @@ acknowledges with the answer of `SAVE`.
   compared with its replies. Strapi is known by its `package.json`: the plan reads its content
   types from the repository and writes through the admin's content manager and upload route.
   `--auto` also adds a tmpfs for a folder that the image's build gives to the service's user.
+- Milestone 437 (tentative number) closed the gaps of four apps' own Compose files (open item
+  239). The scan reads the prefix of Rocket's `mount`, and it ranks settings, first-start pages,
+  credentials and a model's computations after the data routes. A guessed route, or an OpenAPI
+  operation that needs a credential, is a comment of the plan when other resources are there,
+  because its refused trial write stopped the run of all of them. Vaultwarden is known by its
+  image, and `hydo-drive` signs in with a form. The import fills in what each project's guide
+  has a person do: the example `.env`, a test secret, a first-start setting, a PostgreSQL
+  without a password. A service that waits for another may run its migrations past its
+  `ready_timeout` while its output grows, and a run whose service wrote to its read-only root
+  gets a tmpfs there and runs once more.
 - `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
   without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
   step prints its time, and a step that needs a person stops with one line.

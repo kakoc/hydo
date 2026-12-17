@@ -21,6 +21,9 @@
 //!                                 `expect file`: the answer is the uploaded file's bytes
 //!   guess                         the generator guessed the write: init says so plainly
 //! resource r2 http app:8055       an API behind a sign-in
+//!   login POST /token form grant_type=password&username=a   (Milestone 437) a body after
+//!                                 `form` is a URL-encoded form, sent as
+//!                                 application/x-www-form-urlencoded (any request line)
 //!   setup POST /auth/signup {...} a setup line before `login` carries no session
 //!   login POST /auth/login {"email":"a@b.c","password":"pw"}
 //!   token json data.access_token  the session: `json <path>` or `header <Name>` (sent as
@@ -125,6 +128,24 @@ pub struct Req {
     /// `keep <name> <path>` lines after a setup line: the answer's fields that later lines
     /// name as `{name}`.
     pub keep: Vec<(String, String)>,
+    /// `form <body>` (Milestone 437, tentative number): the body is a URL-encoded form, sent
+    /// as `application/x-www-form-urlencoded` (Vaultwarden's sign-in, an OAuth token request).
+    pub form: bool,
+}
+
+impl Req {
+    /// The headers of this request: `h`, with the form's `Content-Type` in place of any other.
+    pub fn headers(&self, h: &[(String, String)]) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = h.to_vec();
+        if self.form {
+            out.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
+            out.push((
+                "Content-Type".into(),
+                "application/x-www-form-urlencoded".into(),
+            ));
+        }
+        out
+    }
 }
 
 /// A collection's list (`list`, `count`).
@@ -233,12 +254,17 @@ fn req(rest: &str, line: usize) -> Result<Req, String> {
             "line {line}: a request is `<METHOD> /<path> [<body>]`, not `{rest}`"
         ));
     }
+    let (body, form) = match body.strip_prefix("form ") {
+        Some(b) => (b.trim().to_string(), true),
+        None => (body, false),
+    };
     Ok(Req {
         method,
         path,
         body,
         signed: false,
         keep: Vec::new(),
+        form,
     })
 }
 

@@ -104,6 +104,10 @@ pub const STOP_SPIN: i32 = 5;
 /// Milestone 313: a data disk request of `hang=` without a release waited `HANG_LIMIT_S` of
 /// guest time.
 pub const STOP_HUNG: i32 = 6;
+/// Milestone 449: a counter loop proven infinite outside the rewind mode. It ends the run as a
+/// SPIN that only the rewind mode resolves, so the host runs the schedule again in that mode; a
+/// plain [`STOP_SPIN`] (no loop proven) it does not run again.
+pub const STOP_SPIN_COUNTER: i32 = 7;
 
 // the low block never reaches the devices, the devices never reach KVM's pages, and those stay
 // below the high block
