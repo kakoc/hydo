@@ -34119,7 +34119,7 @@ arm64 image's root on its disk, read-only, as the x86_64 images have it.
   `guest.root: disk` instead of giving up (`autogen::fit_ram`).
 - When the run without faults stops and a service's log says `No space left on device`, on the
   Mac with the root in guest RAM, `--auto` gives that image service `writable: overlay` and
-  2,048 MiB more data disk, and builds and runs once more (`autogen::add_overlay`). An overlay,
+  2,048 MiB more data disk, and builds and runs once more (`autogen::add_overlay_on_full_root`). An overlay,
   not `guest.root: disk`, fits this case: a root on the disk is read-only, and the service's
   writes would go to a tmpfs in guest RAM again.
 - When the Mac engine cannot load the kernel and the compressed root at all (`the kernel or the
