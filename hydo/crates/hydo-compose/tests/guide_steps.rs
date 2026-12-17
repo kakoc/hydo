@@ -170,3 +170,64 @@ fn twentys_and_uptime_kumas_guide_steps() {
         "{m}"
     );
 }
+
+/// Milestone 445 (tentative number): what campaigns L and M met in the import. Windmill's
+/// indexer has `deploy.replicas: 0`, which Docker does not start; Firefly III's cron installs a
+/// package at each start (a warning names it); a service that runs as a user other than root
+/// gets its output file writable for that user in `setup:` (php-fpm as www-data opens
+/// `/proc/self/fd/2`), before its own setup.
+#[test]
+fn campaign_l_and_m_import_steps() {
+    let m = import(
+        "lm",
+        r#"services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: changeme
+  windmill_server:
+    image: ghcr.io/windmill-labs/windmill:main
+    expose: [8000]
+    depends_on: [db]
+  windmill_indexer:
+    image: ghcr.io/windmill-labs/windmill:main
+    deploy:
+      replicas: 0 # set to 1 to enable full-text job and log search
+    depends_on: [db]
+  cron:
+    image: alpine
+    command: ["sh", "-c", "apk add tzdata && (ln -s /usr/share/zoneinfo/$$TZ /etc/localtime || true) && exec crond -f"]
+  app:
+    image: fireflyiii/core:latest
+    user: www-data
+    ports: ["80:8080"]
+  web:
+    image: nginx:alpine
+    user: "101"
+    command: ["sh", "-c", "apt-get update && apt-get install -y --no-install-recommends curl ca-certificates; nginx -g 'daemon off;'"]
+"#,
+        &[],
+    );
+    assert!(!m.contains("  - name: windmill_indexer\n"), "{m}");
+    assert!(
+        m.contains("service windmill_indexer has deploy.replicas 0, so `docker compose up` starts none of it; it was left out"),
+        "{m}"
+    );
+    assert!(m.contains("  - name: windmill_server\n"), "{m}");
+    assert!(
+        m.contains("cron: its command installs tzdata with `apk add` at each start, which needs a package mirror"),
+        "{m}"
+    );
+    assert!(
+        m.contains("web: its command installs curl and ca-certificates with `apt-get install` at each start"),
+        "{m}"
+    );
+    let app = entry(&m, "app");
+    assert!(
+        app.contains("    setup: \"touch \\\"$HYDO_LOG\\\" && chmod 0666 \\\"$HYDO_LOG\\\"\""),
+        "{app}"
+    );
+    assert!(entry(&m, "web").contains("chmod 0666"), "{m}");
+    assert!(!entry(&m, "db").contains("chmod 0666"), "{m}");
+    assert!(!entry(&m, "cron").contains("chmod 0666"), "{m}");
+}

@@ -3809,7 +3809,7 @@ image keeps working after hydo is upgraded").
   bytes). `hydo build` and `hydo build
   --check` estimate each image's unpacked size from its layers and warn, with the estimate in
   MiB, when the root partition and the data disk exceed the 4,096 MiB that hvx takes
-  (Milestone 324). On the Mac they warn when the whole root does not fit in the guest's RAM:
+  (Milestone 324; 32,768 MiB with a module that has the sparse disks of Milestone 451). On the Mac they warn when the whole root does not fit in the guest's RAM:
   the image services' trees, hydo's own files, and the compressed root, which the kernel holds
   while it unpacks the root into a tmpfs of half the RAM left (Milestone 338). `hydo build`
   also measures the staged root itself. No xattrs/capabilities or devices from layers (FIFOs
@@ -3880,6 +3880,9 @@ validator before it is written. Example: `examples/compose-voting/` (Docker's ex
 | (every image service) | `mounts:` also gives it a writable `/run` (a tmpfs with a copy of the image's `/run`), a 64 MiB `/dev/shm`, and since Milestone 427 a writable `/var/tmp` (a tmpfs with a copy of the image's `/var/tmp`; Mattermost removes its old socket there at every start): a container has a writable layer and its own `/dev/shm`, the hydo image root is read-only. |
 | `restart:`, `deploy.restart_policy` | `restart:` with the same words (see "Restart policies"; `deploy.restart_policy.condition` `none` -> `no`, `any` -> `always`, `on-failure` with `max_attempts` -> `on-failure:<max>`, and it wins over `restart:` as in Compose; its `delay` and `window` are ignored with a warning, hydo waits Docker's own delays); a value that is not a policy is left out with a warning. `restart: "no"` also gives `recovery: false` (not started again after a power cut, as Docker does not restart it after a reboot); every other policy -> started in crash recovery. hydo's kill faults keep their own restart points whatever the policy. |
 | `profiles:` | services in a profile are left out unless `--profile <p>` (as `docker compose up`) |
+| `deploy.replicas: 0` (Milestone 445) | the service is left out with a warning, as `docker compose up` starts none of it (Windmill's `windmill_indexer`, "set to 1 to enable"). A service that depends on it gets a warning. |
+| a command that installs packages at each start (Milestone 445) | a warning that names the packages and the tool (`apk add`, `apt-get install`, `apt install`, `yum install`, `dnf install`): the guest reaches no package mirror, so the step fails. Firefly III's `cron` runs `apk add tzdata` at each start. |
+| a service that runs as a user other than root (Milestone 445) | besides the tmpfs on the user's home, `setup:` starts with `touch "$HYDO_LOG" && chmod 0666 "$HYDO_LOG"`: the service's output file is writable for that user, as runc gives a container's output to its user. php-fpm as `www-data` opens `/proc/self/fd/2` for its log, which a file of root's refused. |
 | `mem_limit:`, `deploy.resources.limits.memory` | counted in the `guest.ram_mib` guess |
 | several services of one image | `root.share_images: true`, with a comment that names the services of each image (by its digest for each architecture, else by its file) and says what the key does: one unpacked copy of the image in the root, each service with its own `/tmp` and mounts. Without it, each service gets its own copy of the image's root, and on the Mac the root lives in the guest's RAM (Milestones 324 and 331). From Milestone 324 to 331 the line was commented out. The examples' manifests made before keep their own setting. |
 | (images) | `guest.ram_mib`: 256 MiB + a per-image guess (PostgreSQL 384, MySQL/MongoDB 640, Redis 96, JVM services 1024, others 256), at least 1024, at most 8192. `guest.cpu: v3` when an image's linux/amd64 manifest has variant v3/v4, the image is known to need AVX2 (restatedev/restate), or it is MongoDB 5.0 or later (`mongo`, `mongodb-community-server`, `mongodb-enterprise-server`, by the tag's first number; a tag without one counts as new), which stops with SIGILL without AVX (Milestone 435); otherwise a commented line to uncomment if a service stops with "invalid opcode". `data.size_mib` from the volumes. |
@@ -4176,6 +4179,12 @@ images:
 | Immich | PNG photos uploaded by an admin that `init` creates, read back as the original's bytes | the `2xx` answer with the asset's id |
 | n8n | workflows written by an owner that `init` creates | the `2xx` answer with the workflow's id |
 | Mattermost | teams created by a first user that `init` creates | the `2xx` answer with the team's id |
+| Listmonk (Milestone 445) | subscribers added by the administrator of `LISTMONK_ADMIN_USER` and `LISTMONK_ADMIN_PASSWORD`, which `--auto` sets where the Compose file leaves them empty; the sign-in is the login page's form, whose redirect carries the `session` cookie. The subscribers' list and its `data.total` are compared with the items | the `2xx` answer with the subscriber's id |
+| Mealie (Milestone 445) | recipes saved by the default administrator of a new Mealie (`changeme@example.com`), signed in with the token form of `POST /api/auth/token`, read by their slug and in the recipes' list | the `2xx` answer with the slug |
+| Linkding (Milestone 445) | bookmarks saved through the REST API with a token that `workload/first_drive_0_linkding` makes with Django's shell in the image (the superuser `hydo-drive`), read by id and in the list with its `count` | the `2xx` answer with the bookmark's id |
+| ntfy (Milestone 445) | messages published to a topic of their own (`PUT /hydo-<id>`) and read back with a poll of the topic; without a cache file its documented loss at a restart (above). `--auto` adds `NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS` for the guest's addresses: ntfy answers `429` after 60 requests at once from one visitor | the `2xx` answer of the publication |
+| Windmill (Milestone 445) | variables in the workspace `admins`, saved by the first superadmin of a new Windmill (`admin@windmill.dev`), whose sign-in answers the token as its whole text; the server only (`MODE=server`) | the `2xx` answer of the creation |
+| Grafana (Milestone 445) | whatever the plan's lines come from (its OpenAPI description), with the image's documented default administrator by basic authentication (`admin` and `admin`, or `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD`) | as the plan's lines say |
 | Rocket.Chat (Milestone 434) | messages in the room `GENERAL`, each with the item's id as its `_id`, sent by the admin of `ADMIN_USERNAME` and `ADMIN_PASS`; the sign-in's `data.userId` and `data.authToken` go into the headers `X-User-Id` and `X-Auth-Token`. The room's `msgs` is compared with its messages. `--auto` adds the admin, the finished setup wizard, no request limits, no sign-in code by e-mail and lists of 1000 to the service's `env:` when they are missing. An unlicensed Rocket.Chat 7 or later refuses every message in a guest without network (`hydo guide hazards`, "Programs that need their vendor") | the `2xx` answer of `chat.sendMessage` |
 
 The plan's lines for these drivers:
@@ -4185,7 +4194,8 @@ resource r2 http 10.89.0.5:8055
   setup POST /users {...}           # before `login`: without the session (an admin to create)
   login POST /auth/login {"email":"admin@example.com","password":"pw"}
   token json data.access_token      # json <path> or header <Name>: Authorization: Bearer;
-                                    # cookie <name>: sent as a cookie; json <path> as <Header>
+                                    # cookie <name>: sent as a cookie (a login that answers
+                                    # a redirect with it counts, Milestone 445); json <path> as <Header>
                                     # (Milestone 434): the field as it is in that header, and
                                     # several such lines send several headers
   setup POST /collections {...}     # after `login`: with the session
@@ -4262,7 +4272,7 @@ What each line adds:
 | `patch <METHOD> <path> <body>` | `workload/parallel_driver_drive_patch` sends it with the command's own `{v}`, while other commands write | the trial patch of `init`, when the server refuses it |
 | `aggregate <path> <field>`, `children <path> <list>` | `init` keeps the field minus the number of children. At the end the read-back reads both until the difference is the same, or `settle` passes | the assertion `drive.<id>.aggregate_matches_children` |
 | `job`, `jid`, `status`, `done`, `ends` | `workload/parallel_driver_drive_job` starts one job and keeps its id as `^<item>~<job id> job`; `checks/eventually_drive_jobs` (`within=<ends> after=heal`) reads every kept job's state | the check, when a job has not ended by then; a job whose record is gone (404) has not ended |
-| `documented <faults> <reason>` | the read-back reads `$HYDO_FAULTS` (the manifest gets `guest.faults_file: true`). After one of the faults (`cut`: a power cut of the whole guest; `power-loss`: a power loss of the resource's service) an acknowledged item that is gone is not a lost write: its status record is `s=ok` without `f=`, so the messages check does not judge its effect | the assertion `drive.<id>.documented_loss`, with the reason. `hydo onboard --auto` writes its finding key into `hydo/known-findings.yaml` and passes `--known-findings` to its exploration, so the exploration reports it as known and neither runs it again nor shrinks it |
+| `documented <faults> <reason>` | the read-back reads `$HYDO_FAULTS` (the manifest gets `guest.faults_file: true`). After one of the faults (`cut`: a power cut of the whole guest; `power-loss`: a power loss of the resource's service; since Milestone 445 also `kill`, `stop` and `restart` of the resource's service, for a store that keeps its data in memory) an acknowledged item that is gone is not a lost write: its status record is `s=ok` without `f=`, so the messages check does not judge its effect | the assertion `drive.<id>.documented_loss`, with the reason. `hydo onboard --auto` writes its finding key into `hydo/known-findings.yaml` and passes `--known-findings` to its exploration, so the exploration reports it as known and neither runs it again nor shrinks it |
 
 The assertions are `HYDO-ASSERT` records of the type `always_or_unreachable`
 (hydo/ASSERTIONS.md). An exploration names a run whose only failure is one of them
@@ -4282,6 +4292,9 @@ The plan writer gives these lines from the images and from the repository's Open
 - Redis with the append-only file and its default `appendfsync everysec`: `ack reply` and
   `documented cut,power-loss`. Without the append-only file the acknowledgement stays the answer
   of `SAVE`.
+- ntfy without a cache file (no `NTFY_CACHE_FILE`, no `--cache-file`): `documented
+  kill,stop,restart,cut,power-loss`, because it keeps its messages in memory and its
+  documentation says that a restart loses them (Milestone 445).
 - An OpenAPI description: `list` when the collection has a `GET`, with `count` when its answer
   has an integer field such as `total` or `count`. A parent `<col>/{x}` whose answer has such a
   count and whose children `<col>/{x}/<sub>` have a `POST` and a `GET` gives the parent made by

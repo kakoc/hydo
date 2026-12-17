@@ -124,7 +124,7 @@ variables! {
     /// release's `libexec/hvx-run` reads it too; `hydo doctor` reports it).
     HYDO_SUDO: Engine, User, "flag: exactly `1`", "", "hydo-engine, hydo-cli, libexec/hvx-run";
     /// The hvx device (another name: a side module). An empty value means the default.
-    HVX_DEV: Engine, User, "path", "/dev/hvx", "hydo-engine, hydo-hvx, hydo-cli, libexec/hvx-run";
+    HVX_DEV: Engine, User, "path", "/dev/hvx", "hydo-engine, hydo-hvx, hydo-cli, hydo-build, libexec/hvx-run";
     /// The module lock file every run holds shared (a reload holds it exclusively). An empty
     /// value means the default (in `$SUDO_USER`'s home under sudo).
     HYDO_LOCK: Engine, User, "path", "~/.hvx-module.lock", "hydo-engine, hydo-cli, libexec/hvx-run";
@@ -158,6 +158,9 @@ variables! {
     HYDO_HVX_HOSTCALL: HvxEngine, User, "flag: not `0`", "on", "hydo-hvx";
     /// `1` (not `0`): keep a used VM and reset it in place for the next run (M138).
     HYDO_HVX_REUSE: HvxEngine, User, "flag: set and not `0`", "off", "hydo-hvx";
+    /// Set and not `0`: give every VM a sparse disk, whose pages take memory when they are
+    /// first written (`HVX_DISK_SPARSE`, Milestone 451). A disk above 4 GiB is sparse anyway.
+    HYDO_HVX_SPARSE: HvxEngine, Developer, "flag: set and not `0`", "off", "hydo-hvx";
     /// Set and not `0`: write `<tag>.work.jsonl` into the run's directory, one record per stop
     /// with the guest's retired conditional branches (the PMU counter), its virtual TSC and the
     /// instruction clock there; `hydo run` sets it for an image with `perf:` (Milestone 237).
@@ -651,12 +654,6 @@ variables! {
     /// Not empty: the scripted engine plays the `guard_` scenarios (a reaction's delay whose
     /// cause changes below 20 ms, and storage faults the failure does not need, M368).
     HYDO_FAKE_GUARD: Tests, Test, "flag: not empty", "", "hydo-explore tests";
-    /// The scripted engine stops itself (SIGTERM) once, during the run of this tag (Milestone
-    /// 449: an engine that a person stops during a run).
-    HYDO_FAKE_STOP_AT: Tests, Test, "run tag", "", "hydo-explore tests";
-    /// The file that records that the scripted engine stopped itself (`HYDO_FAKE_STOP_AT`), so
-    /// that it stops once.
-    HYDO_FAKE_STOP_ONCE: Tests, Test, "path", "", "hydo-explore tests";
     /// Not empty: the scripted engine prints history records.
     HYDO_FAKE_HIST: Tests, Test, "flag: not empty", "", "hydo-explore tests";
     /// `1`: the scripted engine answers turn tokens in KVM's unit, VM exits, with the shape of
@@ -670,6 +667,10 @@ variables! {
     HYDO_FAKE_SLOW_SHRINKS: Tests, Test, "flag", "", "hydo-explore tests";
     /// Not empty: the scripted engine prints a steered distance and fails only at distance 0 (M209).
     HYDO_FAKE_STEER: Tests, Test, "flag: not empty", "", "hydo-explore tests";
+    /// The scripted engine stops itself at the run of this tag, as an engine that died (M449).
+    HYDO_FAKE_STOP_AT: Tests, Test, "text", "", "hydo-explore tests";
+    /// The scripted engine stops itself once: the file it makes when it does (M449).
+    HYDO_FAKE_STOP_ONCE: Tests, Test, "path", "", "hydo-explore tests";
     /// The history checker's dump directory.
     HYDO_HIST_DUMP: Tests, Test, "path", "", "hydo-history tests";
     /// Set: the history checker's full corpus.

@@ -618,6 +618,7 @@ struct hvx_input {
  * than one contiguous kvmalloc, so a GB-scale disk is a robust per-page allocation
  * and can be loaded / fingerprinted zero-copy through the disk mmap window below.
  */
+/* M451: a sparse image (HVX_DISK_SPARSE below) may be up to HVX_DISK_MAX_SPARSE. */
 #define HVX_DISK_MAX (4UL << 30)	/* 4 GiB backing-image cap (M28: multi-GB disk) */
 
 /*
@@ -647,6 +648,24 @@ struct hvx_disk {
  * the OS's PML4) -- pass HVX_DISK_NO_IDMAP for a real-Linux boot (milestone 21).
  */
 #define HVX_DISK_NO_IDMAP	(1ULL << 0)
+/*
+ * A sparse backing image (milestone 451, opt-in). Without the flag HVX_SET_DISK allocates every
+ * page of the image at once, so the image costs its whole size in host RAM, and the image is at
+ * most HVX_DISK_MAX. With it the module allocates only the page array and gives a page its memory
+ * on the first write: a write of the guest (from a small pool of pages that each run call fills
+ * first, then GFP_ATOMIC), of HVX_SET_DISK's data, of the unsync commit, or a fault of the disk
+ * mmap window. A page that was never written reads as zero, so the guest sees the same bytes as
+ * with a full image. The image may then be up to HVX_DISK_MAX_SPARSE. A run call that cannot get
+ * a page for a guest write ends with ENOMEM (the guest's request has failed; the run is lost, as
+ * when HVX_SET_DISK finds no memory). HVX_GET_DISK_MAP says which pages hold memory, so userspace
+ * can hash and save the image without touching (and so allocating) the others. The flag counts
+ * only when HVX_SET_DISK allocates the image (a new size); a reuse of the same size keeps the
+ * image's kind. HVX_GET_CAPS says whether the module knows the flag (disk_flags).
+ */
+#define HVX_DISK_SPARSE		(1ULL << 1)
+#define HVX_DISK_MAX_SPARSE	(32UL << 30)	/* 32 GiB with HVX_DISK_SPARSE (M451) */
+/* every HVX_DISK_* flag this module knows (HVX_GET_CAPS) */
+#define HVX_DISK_KNOWN_FLAGS	(HVX_DISK_NO_IDMAP | HVX_DISK_SPARSE)
 #define HVX_SET_DISK	 _IOW(HVX_IOC_MAGIC, 16, struct hvx_disk)
 #define HVX_GET_DISK	 _IOWR(HVX_IOC_MAGIC, 17, struct hvx_disk)
 
@@ -1307,8 +1326,25 @@ struct hvx_dirty {
  */
 struct hvx_caps {
 	__u32 vm_flags;		/* [out] the HVX_VM_* flags HVX_CREATE_VM acts on */
-	__u32 reserved[7];	/* [out] 0 */
+	__u32 disk_flags;	/* [out] the HVX_DISK_* flags HVX_SET_DISK acts on (M451; 0 before) */
+	__u32 disk_max_mib;	/* [out] the largest image HVX_SET_DISK takes, in MiB, with any of
+				 * disk_flags (M451; 0 before: HVX_DISK_MAX, 4096 MiB) */
+	__u32 reserved[5];	/* [out] 0 */
 };
 #define HVX_GET_CAPS	_IOR(HVX_IOC_MAGIC, 70, struct hvx_caps)
+
+/*
+ * HVX_GET_DISK_MAP (milestone 451): which pages of the backing image hold memory. bitmap points
+ * to n_pages bits (u64 words, bit i of word i/64 = page i); the module writes min(n_pages, the
+ * image's pages) bits and returns the image's page count in n_pages and the pages that hold
+ * memory in present. A page whose bit is 0 reads as zero. An image without HVX_DISK_SPARSE has
+ * every bit set. EINVAL without a disk.
+ */
+struct hvx_disk_map {
+	__u64 bitmap;		/* userspace pointer to the bitmap (u64 words) */
+	__u64 n_pages;		/* in: the bitmap's capacity in pages; out: the image's pages */
+	__u64 present;		/* out: the pages that hold memory */
+};
+#define HVX_GET_DISK_MAP _IOWR(HVX_IOC_MAGIC, 71, struct hvx_disk_map)
 
 #endif /* _HVX_ABI_H */

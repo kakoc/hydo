@@ -29,6 +29,27 @@ impl Pages {
         p
     }
 
+    /// [`Pages::store`] that leaves out, without reading them, the blocks that `present` marks
+    /// absent (M451: a sparse disk's pages that were never written, which read as zero). `None`:
+    /// every block is read. The result is [`Pages::store`]'s.
+    pub fn store_present(src: &[u8], present: Option<&[bool]>) -> Pages {
+        let Some(present) = present else {
+            return Pages::store(src);
+        };
+        let mut p = Pages {
+            len: src.len(),
+            idx: Vec::new(),
+            data: Vec::new(),
+        };
+        for (i, b) in src.chunks(BLOCK).enumerate() {
+            if present.get(i).copied().unwrap_or(true) && !crate::fnv::is_zero(b) {
+                p.idx.push(i as u32);
+                p.data.extend_from_slice(b);
+            }
+        }
+        p
+    }
+
     /// The saved length in bytes.
     pub fn len(&self) -> usize {
         self.len
@@ -148,6 +169,21 @@ impl Pages {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_present_skips_absent_blocks() {
+        // M451: the blocks of a sparse disk that were never written read as zero
+        let mut src = vec![0u8; 3 * BLOCK + 10];
+        src[1] = 1;
+        src[2 * BLOCK] = 2;
+        let p = Pages::store_present(&src, Some(&[true, false, true, true]));
+        assert_eq!(p.to_vec(), Pages::store(&src).to_vec());
+        assert_eq!(p.idx(), &[0, 2]);
+        let mut junk = src.clone();
+        junk[BLOCK + 3] = 9;
+        let q = Pages::store_present(&junk, Some(&[true, false, true, true]));
+        assert_eq!(q.to_vec(), src);
+    }
 
     #[test]
     fn round_trip() {

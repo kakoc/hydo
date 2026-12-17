@@ -279,6 +279,14 @@ pub fn login(r: &Resource) -> Result<Vec<(String, String)>, String> {
     }
     let a = match net::http(&r.addr, &q.method, &q.path, &q.headers(&r.headers), &q.body) {
         Net::Answer(a) if a.status / 100 == 2 => a,
+        // Milestone 445 (tentative number): a sign-in form that answers with a redirect and
+        // its session cookie (Listmonk's `POST /admin/login`: 302 to the next page); the
+        // redirect is not followed
+        Net::Answer(a)
+            if a.status / 100 == 3 && r.tokens.iter().all(|t| matches!(t, Token::Cookie(_))) =>
+        {
+            a
+        }
         Net::Answer(a) => {
             return Err(format!(
                 "login {} {} answered {}: {}",

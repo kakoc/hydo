@@ -600,6 +600,17 @@ of an item that its read by id cannot judge, which changed both programs again.
 | x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine) | 920,592 | `31ea23bb8be34b84f46ca9da0cfd510ae91de0b54731d27b72b70d07c7cf5db8` |
 | aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine); the Mac's build is to do | 774,080 | `739f0d3e69c6d410a287d2835076b41654622922131e69d9901e1b295473bfbf` |
 
+Milestone 445 (tentative number) added a login that answers a redirect with its cookie
+(Listmonk's form) and `kill`, `stop` and `restart` in a `documented` line (ntfy), which changed
+both programs again. `guest-programs.sha256` of both releases pins the new values. The bare-metal
+machine built both (`build.sh all`); the Mac's second build of the aarch64 one is to do before
+the release:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine) | 922,768 | `abe63d48c9d0dc69854c5e1a415f67038b053acb5762cacac5274dd41eceb19d` |
+| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine); the Mac's build is to do | 775,408 | `2678b4500cab905f3c3fd3ebe8dd080521ba29795782d90e7cd2d87a430fb15e` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is

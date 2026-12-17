@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-76 user-facing and 97 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 43 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+77 user-facing and 98 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 43 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -10,7 +10,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 |---|---|---|---|---|---|
 | `HYDO_ENGINE` | user | word: inproc \| process \| c | auto | hydo-engine | Where the hvx engine runs: `inproc` on a thread of this process, `process` (or `c`) as the program `hydo-hvx`; anything else: in this process exactly when this is Linux, `HYDO_SUDO` is not `1` and this process can read and write the device. |
 | `HYDO_SUDO` | user | flag: exactly `1` | - | hydo-engine, hydo-cli, libexec/hvx-run | `1`: the engine program runs under sudo even when the user can open the device (the release's `libexec/hvx-run` reads it too; `hydo doctor` reports it). |
-| `HVX_DEV` | user | path | /dev/hvx | hydo-engine, hydo-hvx, hydo-cli, libexec/hvx-run | The hvx device (another name: a side module). An empty value means the default. |
+| `HVX_DEV` | user | path | /dev/hvx | hydo-engine, hydo-hvx, hydo-cli, hydo-build, libexec/hvx-run | The hvx device (another name: a side module). An empty value means the default. |
 | `HYDO_LOCK` | user | path | ~/.hvx-module.lock | hydo-engine, hydo-cli, libexec/hvx-run | The module lock file every run holds shared (a reload holds it exclusively). An empty value means the default (in `$SUDO_USER`'s home under sudo). |
 | `HYDO_HVX_EXPLORE` | user | path | <root>/target/release/hydo-hvx, else <root>/bin/hydo-hvx | hydo-engine | The engine program started when the engine does not run in this process (the name is the C engine's, deleted in M137). |
 | `HYDO_PREEMPT_RECORD` | user | flag: set and not `0` | off | hydo-kvm, hydo-hvm | Set and not `0`: a run with forced preemption points (`pct=`) writes `<tag>.preempt.jsonl` into its directory, one record per point (its exit count, what it did, and the guest's instruction pointer, mode, page tables, thread pointer and stack pointer there); `hydo inspect events` and `hydo diff` read it (Milestone 208; the KVM and Mac engines). Only registers are read: no fingerprint moves. |
@@ -24,6 +24,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 |---|---|---|---|---|---|
 | `HYDO_HVX_HOSTCALL` | user | flag: not `0` | on | hydo-hvx | `0` turns the host-call port off (M138; on by default since M140). |
 | `HYDO_HVX_REUSE` | user | flag: set and not `0` | off | hydo-hvx | `1` (not `0`): keep a used VM and reset it in place for the next run (M138). |
+| `HYDO_HVX_SPARSE` | developer | flag: set and not `0` | off | hydo-hvx | Set and not `0`: give every VM a sparse disk, whose pages take memory when they are first written (`HVX_DISK_SPARSE`, Milestone 451). A disk above 4 GiB is sparse anyway. |
 | `HYDO_WORK_RECORD` | user | flag: set and not `0` | off | hydo-hvx, hydo-cli | Set and not `0`: write `<tag>.work.jsonl` into the run's directory, one record per stop with the guest's retired conditional branches (the PMU counter), its virtual TSC and the instruction clock there; `hydo run` sets it for an image with `perf:` (Milestone 237). Counters are only read: no fingerprint moves. |
 | `HYDO_HVX_CHECK_RESET` | developer | flag: set and not `0` | off | hydo-hvx | Not `0`: after every in-place reset, compare RAM and disk with a fresh VM's. |
 | `HYDO_HVX_CHECK_ZERO` | developer | flag: set and not `0` | off | hydo-hvx | Not `0`: check that a fresh VM's RAM and disk are zero before a restore. |
@@ -254,13 +255,13 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_FAKE_EXPLORER` | test | command | hydo-explore | hydo-explore tests | Another explorer to run on the scripted engine. |
 | `HYDO_FAKE_NO_BOOT` | test | flag | - | hydo-explore tests | `1`: every boot of the scripted engine fails before its snapshot, as on a part of a sharded exploration that never ran a schedule (M405). |
 | `HYDO_FAKE_GUARD` | test | flag: not empty | - | hydo-explore tests | Not empty: the scripted engine plays the `guard_` scenarios (a reaction's delay whose cause changes below 20 ms, and storage faults the failure does not need, M368). |
-| `HYDO_FAKE_STOP_AT` | test | run tag | - | hydo-explore tests | The scripted engine stops itself (SIGTERM) once, during the run of this tag (Milestone 449: an engine that a person stops during a run). |
-| `HYDO_FAKE_STOP_ONCE` | test | path | - | hydo-explore tests | The file that records that the scripted engine stopped itself (`HYDO_FAKE_STOP_AT`), so that it stops once. |
 | `HYDO_FAKE_HIST` | test | flag: not empty | - | hydo-explore tests | Not empty: the scripted engine prints history records. |
 | `HYDO_FAKE_KVM_TURNS` | test | flag | - | hydo-explore tests | `1`: the scripted engine answers turn tokens in KVM's unit, VM exits, with the shape of nats-server's flaky test on 2 vCPUs (M227). |
 | `HYDO_FAKE_RESTART` | test | flag: not empty | - | hydo-explore tests | The scripted engine: a `restart_` scenario's service does not start again after a kill (Milestone 339, the shrinks of ERROR runs). |
 | `HYDO_FAKE_SLOW_SHRINKS` | test | flag | - | hydo-explore tests | `1`: the scripted engine answers the shrinks' runs slowly, so a test can stop the explorer after its first report (M387). |
 | `HYDO_FAKE_STEER` | test | flag: not empty | - | hydo-explore tests | Not empty: the scripted engine prints a steered distance and fails only at distance 0 (M209). |
+| `HYDO_FAKE_STOP_AT` | test | text | - | hydo-explore tests | The scripted engine stops itself at the run of this tag, as an engine that died (M449). |
+| `HYDO_FAKE_STOP_ONCE` | test | path | - | hydo-explore tests | The scripted engine stops itself once: the file it makes when it does (M449). |
 | `HYDO_HIST_DUMP` | test | path | - | hydo-history tests | The history checker's dump directory. |
 | `HYDO_HIST_FULL` | test | flag: set | off | hydo-history tests | Set: the history checker's full corpus. |
 | `HYDO_HVX_C_SRC` | test | path | - | hydo-hvx tests | The deleted C engine's source, to re-record the parser's answers. |

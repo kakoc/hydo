@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # M156: build an hvx.c as a side module NAME.ko (device /dev/NAME) on the bare-metal machine in
-# ~/hydo-m156/mod/NAME, next to the shared hvx.ko, which is never touched.
+# ~/hydo-m156/mod/NAME (~/$SIDE_DIR/NAME with SIDE_DIR set, M451), next to the shared hvx.ko,
+# which is never touched.
 #   side.sh NAME SRC build     SRC = a git revision (its hv/hvx/hvx.c and hvx_abi.h) or a file
 #   side.sh NAME SRC load      build, then (re)load NAME next to hvx.ko
 #   side.sh NAME - unload      remove NAME
@@ -10,6 +11,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 . "$ROOT/tools/machines.sh"; need_bare_metal; BOX="$BARE_METAL"
 NAME=${1:?name}; SRC=${2:?src}; what=${3:-build}
+D=${SIDE_DIR:-hydo-m156/mod}
 case "$NAME" in hvx) echo "refusing: hvx is the shared main module" >&2; exit 2;; esac
 case "$what" in
   unload)
@@ -25,9 +27,9 @@ else
   git -C "$ROOT" show "$SRC:hv/hvx/hvx.c" > "$TMP/hvx.c"
   git -C "$ROOT" show "$SRC:hv/hvx/hvx_abi.h" > "$TMP/hvx_abi.h"
 fi
-on_bare_metal "mkdir -p ~/hydo-m156/mod/$NAME"
-rsync -a "$TMP/hvx.c" "$TMP/hvx_abi.h" "$BOX:hydo-m156/mod/$NAME/"
-on_bare_metal "cd ~/hydo-m156/mod/$NAME && cp -f hvx.c $NAME.c && printf '%s\n' \
+on_bare_metal "mkdir -p ~/$D/$NAME"
+rsync -a "$TMP/hvx.c" "$TMP/hvx_abi.h" "$BOX:$D/$NAME/"
+on_bare_metal "cd ~/$D/$NAME && cp -f hvx.c $NAME.c && printf '%s\n' \
   'obj-m := $NAME.o' \
   'ccflags-y := -DHVX_DEVNAME=\\\"$NAME\\\"' \
   'OBJECT_FILES_NON_STANDARD_$NAME.o := y' \
@@ -42,7 +44,7 @@ if [ "$what" = load ]; then
       n=0; while sudo fuser -s /dev/$NAME 2>/dev/null && [ \$n -lt 120 ]; do sleep 5; n=\$((n+1)); done
       sudo rmmod $NAME
     fi
-    sudo insmod ~/hydo-m156/mod/$NAME/$NAME.ko && ls -la /dev/$NAME && cat /sys/module/$NAME/srcversion
+    sudo insmod ~/$D/$NAME/$NAME.ko && ls -la /dev/$NAME && cat /sys/module/$NAME/srcversion
     sudo dmesg | grep -a '/dev/$NAME' | tail -1
     rm -f ~/m156-side-loading"
 fi
