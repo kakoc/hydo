@@ -2008,7 +2008,11 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         let found = match (found, default_signin(s)) {
             (Some((mut lines, why, _)), Some(h)) => {
                 lines.insert(0, h);
-                Some((lines, format!("{why}, with the image's documented default sign-in"), false))
+                Some((
+                    lines,
+                    format!("{why}, with the image's documented default sign-in"),
+                    false,
+                ))
             }
             (f, _) => f,
         };
@@ -3982,7 +3986,13 @@ mod tests {
         assert!(LINKDING_TOKEN.len() <= 40);
         let w = "format: 1\nname: wm\nservices:\n  - name: db\n    image_ref: \"postgres:18\"\n    port: 5432\n    addr: 10.89.0.11\n    env:\n      POSTGRES_PASSWORD: \"changeme\"\n  - name: windmill_server\n    image_ref: \"ghcr.io/windmill-labs/windmill:main\"\n    port: 8000\n    addr: 10.89.0.12\n    env:\n      DATABASE_URL: \"postgres://postgres:changeme@db/windmill\"\n      MODE: \"server\"\n  - name: windmill_worker\n    image_ref: \"ghcr.io/windmill-labs/windmill:main\"\n    port: 8000\n    addr: 10.89.0.13\n    env:\n      DATABASE_URL: \"postgres://postgres:changeme@db/windmill\"\n      MODE: \"worker\"\nworkload:\n  steps: 20\n";
         let g = generate(w, Path::new("/nonexistent")).unwrap();
-        assert!(g.said.iter().any(|l| l.starts_with("windmill_worker: no resource (")), "{:?}", g.said);
+        assert!(
+            g.said
+                .iter()
+                .any(|l| l.starts_with("windmill_worker: no resource (")),
+            "{:?}",
+            g.said
+        );
         assert!(g.plan.contains("resource r0 http 10.89.0.12:8000\n  service windmill_server\n  login POST /api/auth/login {\"email\":\"admin@windmill.dev\",\"password\":\"changeme\"}\n  token json .\n"), "{}", g.plan);
         assert_eq!(g.plan.matches("\nresource ").count(), 1, "{}", g.plan);
     }
@@ -4026,10 +4036,17 @@ mod tests {
             addr: None,
             port: Some(3000),
         };
-        assert_eq!(default_signin(&g).unwrap(), "  header Authorization: Basic YWRtaW46YWRtaW4=");
+        assert_eq!(
+            default_signin(&g).unwrap(),
+            "  header Authorization: Basic YWRtaW46YWRtaW4="
+        );
         let mut h = g.clone();
-        h.env.push(("GF_SECURITY_ADMIN_PASSWORD".into(), "pw".into()));
-        assert_eq!(default_signin(&h).unwrap(), "  header Authorization: Basic YWRtaW46cHc=");
+        h.env
+            .push(("GF_SECURITY_ADMIN_PASSWORD".into(), "pw".into()));
+        assert_eq!(
+            default_signin(&h).unwrap(),
+            "  header Authorization: Basic YWRtaW46cHc="
+        );
         h.image = "gitea/gitea:1".into();
         assert!(default_signin(&h).is_none());
     }

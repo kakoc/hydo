@@ -2719,7 +2719,10 @@ fn go_routes(cx: &mut Ctx) {
             let mut pre = String::new();
             for &j in chain.iter().take_while(|&&j| j != k) {
                 let g = &fl.calls[j];
-                if matches!(g.name.as_str(), "Group" | "PathPrefix" | "WithPrefix" | "Prefix") {
+                if matches!(
+                    g.name.as_str(),
+                    "Group" | "PathPrefix" | "WithPrefix" | "Prefix"
+                ) {
                     if let Some(gp) = g
                         .args
                         .first()
@@ -7363,10 +7366,20 @@ func createOrder(c *gin.Context) {}
     fn gin_chains_and_openapi_servers() {
         let router = "package router\nimport \"github.com/gin-gonic/gin\"\nfunc Create() {\n\tg := gin.New()\n\tapi := g.Group(\"/api\")\n\tapi.Group(\"/user\").Use(authentication.OptionalAdmin).POST(\"\", userHandler.CreateUser)\n\tg.Group(\"/\").Use(auth.RequireApp).POST(\"/message\", messageHandler.CreateMessage)\n}\n";
         let spec = "openapi: 3.0.0\nservers:\n  - url: http://localhost:4533/api/v1\npaths:\n  /notes:\n    post:\n      operationId: createNote\n";
-        let w = scan_texts(&[("router/router.go", router), ("api/etapi.openapi.yaml", spec)]);
+        let w = scan_texts(&[
+            ("router/router.go", router),
+            ("api/etapi.openapi.yaml", spec),
+        ]);
         let f = found(&w);
-        for want in ["POST /api/user -> ", "POST /message -> ", "POST /api/v1/notes -> "] {
-            assert!(f.iter().any(|x| x.starts_with(want)), "{want} not in {f:#?}");
+        for want in [
+            "POST /api/user -> ",
+            "POST /message -> ",
+            "POST /api/v1/notes -> ",
+        ] {
+            assert!(
+                f.iter().any(|x| x.starts_with(want)),
+                "{want} not in {f:#?}"
+            );
         }
         let user = w.routes.iter().find(|r| r.path == "/api/user").unwrap();
         assert!(user.handler.contains("CreateUser"), "{}", user.handler);
