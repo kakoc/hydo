@@ -273,6 +273,30 @@ pub fn report(doc: &Exploration) -> String {
             fs.len()
         ));
     }
+    // Milestone 450 (tentative number): the failures that were not run again
+    let same: Vec<&Failure> = doc
+        .failures
+        .iter()
+        .filter(|f| f.same_as.is_some())
+        .collect();
+    if !same.is_empty() {
+        l.push(String::new());
+        l.push(format!(
+            "{} of these failures {} not run again, because an earlier failure of the same finding \
+             was run again and repeated (seed {}); `hydo explore --repro-each` runs every failure \
+             again.",
+            same.len(),
+            if same.len() == 1 { "was" } else { "were" },
+            same.iter()
+                .map(|f| format!(
+                    "{} as {}",
+                    f.run.seed.map(|s| s.to_string()).unwrap_or_default(),
+                    f.same_as.map(|s| s.to_string()).unwrap_or_default()
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     l.extend(failure_outputs(&by));
     l.extend(["", "## Minimal reproducers", ""].map(String::from));
     let turns_re = regex::Regex::new(r"(?:^|\s)(?:qs?|qb)=").expect("p");

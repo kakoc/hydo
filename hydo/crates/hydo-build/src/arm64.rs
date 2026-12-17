@@ -684,6 +684,7 @@ pub fn build(
             [(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
             &parts,
             &v,
+            false,
         )?;
     }
     match &rootfs {

@@ -594,6 +594,8 @@ variables! {
     HYDO_DEBUGFS: Build, User, "path; empty = default", "next to mke2fs", "hydo-build";
     /// Set (not empty): keep the build user's file owners in a Linux release build.
     HYDO_KEEP_OWNERS: Build, User, "flag: set and not empty", "off", "hydo-build";
+    /// Set (not empty): print the seconds of each step of a build on standard error.
+    HYDO_BUILD_TIMES: Build, User, "flag: set and not empty", "off", "hydo-build";
 
     // ------------------------------------------------------------------ Tools
     /// The binary cache `hydo-nix-fetch` reads.

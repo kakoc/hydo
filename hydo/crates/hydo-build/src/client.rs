@@ -652,8 +652,10 @@ fn feed_prefix(h: &mut Sha256, at: u64, b: &[u8]) {
 }
 
 /// A full build's end: the client file system appended to the assembled `disk` as partition 4.
-/// Returns the record of the part before it.
-pub fn append_x86(disk: &Path, client: &Path, mib: u64) -> Result<Last, Fail> {
+/// Returns the record of the part before it, and the whole disk's sha256 (Milestone 450,
+/// tentative number: from the SHA-256 state of the part before the client, as the quick build
+/// makes it, so the disk is not read a second time for its hash).
+pub fn append_x86(disk: &Path, client: &Path, mib: u64) -> Result<(Last, String), Fail> {
     let mut f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -665,37 +667,206 @@ pub fn append_x86(disk: &Path, client: &Path, mib: u64) -> Result<Last, Fail> {
         .len();
     check_size(prefix + (mib << 20))?;
     let e = entry(prefix / 512, mib * 2048)?;
-    let mut h = prefix_hasher();
-    let mut state = H0;
-    let mut buf = vec![0u8; 1 << 20];
-    let mut at = 0u64;
-    while at < prefix {
-        let n = (buf.len() as u64).min(prefix - at) as usize;
-        f.read_exact(&mut buf[..n])
-            .map_err(|e| io_fail("cannot read", disk, e))?;
-        feed_prefix(&mut h, at, &buf[..n]);
-        if at == 0 {
-            buf[MBR_ENTRY..MBR_ENTRY + 16].copy_from_slice(&e);
-        }
-        blocks(&mut state, &buf[..n]);
-        at += n as u64;
-    }
+    // Milestone 450 (tentative number): the two hashes of the part before the client (without
+    // and with the client's MBR entry) run in two threads while this one reads
+    type Chunk = (u64, std::sync::Arc<Vec<u8>>);
+    let (h, state) = std::thread::scope(|sc| -> Result<(Sha256, [u32; 8]), Fail> {
+        let (ta, ra) = std::sync::mpsc::sync_channel::<Chunk>(8);
+        let (tb, rb) = std::sync::mpsc::sync_channel::<Chunk>(8);
+        let ja = sc.spawn(move || {
+            let mut h = prefix_hasher();
+            for (at, b) in ra {
+                feed_prefix(&mut h, at, &b);
+            }
+            h
+        });
+        let jb = sc.spawn(move || {
+            let mut state = H0;
+            for (_, b) in rb {
+                blocks(&mut state, &b);
+            }
+            state
+        });
+        let mut at = 0u64;
+        let read = (|| -> Result<(), Fail> {
+            while at < prefix {
+                let n = (1u64 << 20).min(prefix - at) as usize;
+                let mut buf = vec![0u8; n];
+                f.read_exact(&mut buf)
+                    .map_err(|e| io_fail("cannot read", disk, e))?;
+                let b = std::sync::Arc::new(buf);
+                let with = if at == 0 {
+                    let mut m = (*b).clone();
+                    m[MBR_ENTRY..MBR_ENTRY + 16].copy_from_slice(&e);
+                    std::sync::Arc::new(m)
+                } else {
+                    b.clone()
+                };
+                if ta.send((at, b)).is_err() || tb.send((at, with)).is_err() {
+                    return Err(Fail::Crash("a hash thread of the disk ended".into()));
+                }
+                at += n as u64;
+            }
+            Ok(())
+        })();
+        drop(ta);
+        drop(tb);
+        let h = ja
+            .join()
+            .map_err(|_| Fail::Crash("a hash thread of the disk failed".into()))?;
+        let state = jb
+            .join()
+            .map_err(|_| Fail::Crash("a hash thread of the disk failed".into()))?;
+        read.map(|()| (h, state))
+    })?;
     f.seek(SeekFrom::Start(MBR_ENTRY as u64))
         .and_then(|_| f.write_all(&e))
         .map_err(|e| io_fail("cannot write", disk, e))?;
     f.seek(SeekFrom::Start(prefix))
         .map_err(|e| io_fail("cannot seek", disk, e))?;
-    let mut ci = std::fs::File::open(client).map_err(|e| io_fail("cannot read", client, e))?;
-    std::io::copy(&mut ci, &mut f).map_err(|e| io_fail("cannot copy into", disk, e))?;
-    f.set_len(prefix + (mib << 20))
+    let mut c = std::fs::read(client).map_err(|er| io_fail("cannot read", client, er))?;
+    let size = mib << 20;
+    if c.len() as u64 > size {
+        return Err(Fail::Crash(format!(
+            "{}: larger than its partition",
+            client.display()
+        )));
+    }
+    f.write_all(&c)
+        .map_err(|er| io_fail("cannot copy into", disk, er))?;
+    f.set_len(prefix + size)
         .map_err(|e| io_fail("cannot size", disk, e))?;
     drop(f);
-    Ok(Last {
-        prefix,
-        prefix_sha256: fsx::hex(&h.finalize()),
-        shas: Vec::new(),
-        mid: file_id(disk).map(|file| Mid { mib, state, file }),
-    })
+    // the file system's own size is the partition's; a shorter file ends in zeros
+    c.resize(size as usize, 0);
+    let sha = finish(state, prefix, &c);
+    Ok((
+        Last {
+            prefix,
+            prefix_sha256: fsx::hex(&h.finalize()),
+            shas: Vec::new(),
+            mid: file_id(disk).map(|file| Mid { mib, state, file }),
+        },
+        sha,
+    ))
+}
+
+/// Milestone 450 (tentative number): the record of the part before the client partition, from
+/// the disk's bytes as [`image::assemble_disk_observed`] writes them: the sha256 without the
+/// client's MBR entry ...
+pub struct PrefixSha(Sha256);
+
+impl image::DiskObserver for PrefixSha {
+    fn feed(&mut self, at: u64, b: &[u8]) {
+        feed_prefix(&mut self.0, at, b);
+    }
+    fn finish(self: Box<Self>) -> Vec<String> {
+        vec![fsx::hex(&self.0.finalize())]
+    }
+}
+
+/// ... and the SHA-256 state with the client's MBR entry `entry` (in a second thread).
+pub struct MidState {
+    entry: [u8; 16],
+    state: [u32; 8],
+    carry: Vec<u8>,
+}
+
+impl image::DiskObserver for MidState {
+    fn feed(&mut self, at: u64, b: &[u8]) {
+        let mut v = std::mem::take(&mut self.carry);
+        v.extend_from_slice(b);
+        let lo = MBR_ENTRY as u64;
+        let start = at - (v.len() - b.len()) as u64;
+        if start <= lo && lo + 16 <= start + v.len() as u64 {
+            let i = (lo - start) as usize;
+            v[i..i + 16].copy_from_slice(&self.entry);
+        }
+        let full = v.len() / 64 * 64;
+        blocks(&mut self.state, &v[..full]);
+        self.carry = v[full..].to_vec();
+    }
+    fn finish(self: Box<Self>) -> Vec<String> {
+        vec![state_hex(&self.state), self.carry.len().to_string()]
+    }
+}
+
+/// The two observers of a disk whose part before the client ends at byte `prefix`, for a
+/// client of `mib` MiB.
+pub fn prefix_observers(prefix: u64, mib: u64) -> Result<Vec<Box<dyn image::DiskObserver>>, Fail> {
+    check_size(prefix + (mib << 20))?;
+    let e = entry(prefix / 512, mib * 2048)?;
+    Ok(vec![
+        Box::new(PrefixSha(prefix_hasher())),
+        Box::new(MidState {
+            entry: e,
+            state: H0,
+            carry: Vec::new(),
+        }),
+    ])
+}
+
+/// [`append_x86`] after [`prefix_observers`] read the part before the client (Milestone 450,
+/// tentative number): the disk is not read again. `outs` are the two observers' results.
+pub fn append_x86_observed(
+    disk: &Path,
+    client: &Path,
+    mib: u64,
+    outs: &[Vec<String>],
+) -> Result<(Last, String), Fail> {
+    let bad = || Fail::Crash("the disk's hash threads gave no result".into());
+    let prefix_sha256 = outs
+        .first()
+        .and_then(|o| o.first())
+        .ok_or_else(bad)?
+        .clone();
+    let mid = outs.get(1).ok_or_else(bad)?;
+    let state = mid.first().and_then(|h| state_of(h)).ok_or_else(bad)?;
+    if mid.get(1).map(String::as_str) != Some("0") {
+        return Err(Fail::Crash(
+            "the disk's part before the client is not whole 64-byte blocks".into(),
+        ));
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(disk)
+        .map_err(|e| io_fail("cannot open", disk, e))?;
+    let prefix = f
+        .metadata()
+        .map_err(|e| io_fail("cannot stat", disk, e))?
+        .len();
+    check_size(prefix + (mib << 20))?;
+    let e = entry(prefix / 512, mib * 2048)?;
+    f.seek(SeekFrom::Start(MBR_ENTRY as u64))
+        .and_then(|_| f.write_all(&e))
+        .map_err(|e| io_fail("cannot write", disk, e))?;
+    f.seek(SeekFrom::Start(prefix))
+        .map_err(|e| io_fail("cannot seek", disk, e))?;
+    let mut c = std::fs::read(client).map_err(|er| io_fail("cannot read", client, er))?;
+    let size = mib << 20;
+    if c.len() as u64 > size {
+        return Err(Fail::Crash(format!(
+            "{}: larger than its partition",
+            client.display()
+        )));
+    }
+    f.write_all(&c)
+        .map_err(|er| io_fail("cannot copy into", disk, er))?;
+    f.set_len(prefix + size)
+        .map_err(|e| io_fail("cannot size", disk, e))?;
+    drop(f);
+    c.resize(size as usize, 0);
+    let sha = finish(state, prefix, &c);
+    Ok((
+        Last {
+            prefix,
+            prefix_sha256,
+            shas: Vec::new(),
+            mid: file_id(disk).map(|file| Mid { mib, state, file }),
+        },
+        sha,
+    ))
 }
 
 fn check_size(total: u64) -> Result<(), Fail> {
@@ -913,6 +1084,87 @@ mod tests {
     }
 
     /// The sha256 from a kept state and the rest is the sha256 of the whole.
+    /// Milestone 450 (tentative number): appending the client gives the whole disk's sha256
+    /// from its state (no second read), the same as hashing the file, and the prefix records of
+    /// the two hash threads are those of one pass.
+    #[test]
+    fn the_appended_disk_hashes_as_its_file() {
+        let d = std::env::temp_dir().join(format!("hydo-append-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let disk = d.join("disk.img");
+        let client = d.join("client.img");
+        // a prefix of 3 MiB and a bit (whole sectors), with data in its first and last MiB
+        let mut pre: Vec<u8> = vec![0u8; (3 << 20) + 4096];
+        for (i, b) in pre.iter_mut().enumerate().take(5000) {
+            *b = (i % 251) as u8;
+        }
+        let n = pre.len();
+        pre[n - 10] = 9;
+        std::fs::write(&disk, &pre).unwrap();
+        std::fs::write(&client, b"client bytes").unwrap();
+        let (last, sha) = append_x86(&disk, &client, 1).unwrap();
+        assert_eq!(sha, fsx::sha(&disk).unwrap());
+        let mut check = prefix_hasher();
+        feed_prefix(&mut check, 0, &pre);
+        assert_eq!(last.prefix_sha256, fsx::hex(&check.finalize()));
+        assert_eq!(last.prefix, n as u64);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 450 (tentative number): the disk assembled in one pass with the observers of
+    /// the part before the client has the bytes, hashes and record of the assembly with the
+    /// disk read back (`assemble_disk` and `append_x86`), and without a client the whole
+    /// disk's hash is the file's.
+    #[test]
+    fn the_one_pass_disk_is_the_two_pass_disk() {
+        let d = std::env::temp_dir().join(format!("hydo-onepass-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b, c) = (d.join("a.img"), d.join("b.img"), d.join("c.img"));
+        let mut av = vec![0u8; 2 << 20];
+        av[1024] = 5;
+        av[(1 << 20) + 3] = 6;
+        let mut bv = vec![0u8; 1 << 20];
+        bv[77] = 7;
+        std::fs::write(&a, &av).unwrap();
+        std::fs::write(&b, &bv).unwrap();
+        std::fs::write(&c, b"the client").unwrap();
+        let (p1, n1) = (2048u64, 4096u64);
+        let (p2, n2) = (p1 + n1, 2048u64);
+        let parts = [(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)];
+        let imgs: [(&Path, u64); 2] = [(&a, p1), (&b, p2)];
+        let old = d.join("old.img");
+        image::assemble_disk(&old, p2 + n2, &parts, &imgs).unwrap();
+        let (last0, sha0) = append_x86(&old, &c, 1).unwrap();
+        let new = d.join("new.img");
+        let obs = prefix_observers((p2 + n2) * 512, 1).unwrap();
+        let (shas, outs) =
+            image::assemble_disk_observed(&new, p2 + n2, &parts, &imgs, obs).unwrap();
+        assert_eq!(shas, vec![fsx::sha(&a).unwrap(), fsx::sha(&b).unwrap()]);
+        let (last1, sha1) = append_x86_observed(&new, &c, 1, &outs).unwrap();
+        assert_eq!(std::fs::read(&old).unwrap(), std::fs::read(&new).unwrap());
+        assert_eq!(sha0, sha1);
+        assert_eq!(sha1, fsx::sha(&new).unwrap());
+        assert_eq!(
+            (last0.prefix, &last0.prefix_sha256),
+            (last1.prefix, &last1.prefix_sha256)
+        );
+        assert_eq!(
+            last0.mid.as_ref().map(|m| m.state),
+            last1.mid.as_ref().map(|m| m.state)
+        );
+        let whole = d.join("whole.img");
+        let (_, outs) = image::assemble_disk_observed(
+            &whole,
+            p2 + n2,
+            &parts,
+            &imgs,
+            vec![image::WholeSha::boxed()],
+        )
+        .unwrap();
+        assert_eq!(outs[0][0], fsx::sha(&whole).unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn a_kept_state_finishes_the_whole_digest() {
         let data: Vec<u8> = (0..300_000u32).map(|i| (i * 7 % 251) as u8).collect();

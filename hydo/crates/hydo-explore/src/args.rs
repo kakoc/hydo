@@ -10,7 +10,7 @@ pub const USAGE: &str = "usage: hydo explore [--seeds A-B] [--strategy random|sw
        [--no-faults] [--live [--port N] [--live-against DIR] [--showcase] [--live-entries FILE]]
        [--vcpus N --sweep turns [--sweep-with S] [--turn-range LO-HI] [--turn-points N] [--turn-resolution N]]
        [--without KIND[,KIND...]] [--known-findings FILE] [--ram-mib N] [--known-errors FILE] [--errors report|fail] [--shrink-causes N]
-       [--shrink-detected-damage] [--rerun-repeats] [--shrink-later]
+       [--shrink-detected-damage] [--rerun-repeats] [--repro-each] [--shrink-later]
        [--shrink-from-snapshots | --shrink-from-s1] [--check-continued]
        [--reactive fault|heal|both [--react-events ID,...] [--heal-events ID,...] [--kill-now]]
        [--reactive-at EVENT[#K][@STEP][,...] [--react-delays A..B[/STEP]] [--react-actions kill-now,kill,cut,...]]
@@ -180,6 +180,8 @@ pub struct Args {
     /// the exploration already ran in a VM again, instead of answering it with the earlier
     /// result ([`crate::repeats`]).
     pub rerun_repeats: bool,
+    /// Milestone 450 (tentative number): run every failure again, not one of each finding.
+    pub repro_each: bool,
     /// `--shrink-detected-damage` (Milestone 339): shrink also a service that does not start
     /// again after hydo damaged its files or its disk's blocks, the system's detection of the
     /// damage ([`crate::report::shrinks`]).
@@ -329,6 +331,7 @@ impl Default for Args {
             react_actions: None,
             seeds_given: false,
             rerun_repeats: false,
+            repro_each: false,
             shrink_detected_damage: false,
             shrink_later: false,
             shrink_snapshots: None,
@@ -352,7 +355,7 @@ impl Default for Args {
     }
 }
 
-const FLAGS: [&str; 39] = [
+const FLAGS: [&str; 40] = [
     "setup-faults",
     "no-shrink",
     "timing",
@@ -387,6 +390,7 @@ const FLAGS: [&str; 39] = [
     "state-stop",
     "kill-now",
     "rerun-repeats",
+    "repro-each",
     "shrink-detected-damage",
     "shrink-later",
     "shrink-from-snapshots",
@@ -548,6 +552,7 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             "durable-only" => a.durable_only = true,
             "kill-now" => a.kill_now = true,
             "rerun-repeats" => a.rerun_repeats = true,
+            "repro-each" => a.repro_each = true,
             "shrink-detected-damage" => a.shrink_detected_damage = true,
             "shrink-later" => a.shrink_later = true,
             "shrink-from-snapshots" => a.shrink_snapshots = Some(true),

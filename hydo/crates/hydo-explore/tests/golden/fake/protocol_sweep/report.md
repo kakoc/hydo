@@ -22,6 +22,8 @@
 |---|---|---|---|---|
 | protocol | `VIOLATION charged twice` | 36 | 37 38 39 40 41 42 43 44 | 36/36 |
 
+35 of these failures were not run again, because an earlier failure of the same finding was run again and repeated (seed 38 as 37, 39 as 37, 40 as 37, 41 as 37, 42 as 37, 43 as 37, 44 as 37, 45 as 37, 46 as 37, 47 as 37, 48 as 37, 145 as 37, 146 as 37, 147 as 37, 148 as 37, 149 as 37, 150 as 37, 151 as 37, 152 as 37, 153 as 37, 154 as 37, 155 as 37, 156 as 37, 205 as 37, 206 as 37, 207 as 37, 208 as 37, 209 as 37, 210 as 37, 211 as 37, 212 as 37, 213 as 37, 214 as 37, 215 as 37, 216 as 37); `hydo explore --repro-each` runs every failure again.
+
 ## Minimal reproducers
 
 ### protocol: `VIOLATION charged twice`

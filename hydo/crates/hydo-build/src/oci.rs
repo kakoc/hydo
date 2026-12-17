@@ -325,6 +325,50 @@ fn opt_str(v: Option<&Value>) -> Option<String> {
     }
 }
 
+/// Milestone 450 (tentative number): the folder that keeps [`Image::tree_bytes_without`]'s
+/// counts (`<build folder>/tree-bytes`), set once by the build; none: nothing is kept.
+static TREE_CACHE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Keep [`Image::tree_bytes_without`]'s counts in `dir`.
+pub fn keep_tree_bytes_in(dir: &Path) {
+    let _ = TREE_CACHE.set(dir.to_path_buf());
+}
+
+/// The cache key of a tree's count: the layers' uncompressed digests in order, and the paths
+/// left out. None when a layer has no digest.
+fn tree_cache_key(diff_ids: &[Value], drop: &[String]) -> Option<String> {
+    let mut h = Sha256::new();
+    h.update(b"tree-bytes v1\n");
+    for d in diff_ids {
+        let d = d.as_str().filter(|d| d.starts_with("sha256:"))?;
+        h.update(d.as_bytes());
+        h.update(b"\n");
+    }
+    h.update(b"drop\n");
+    for p in drop {
+        h.update(p.as_bytes());
+        h.update(b"\n");
+    }
+    Some(fsx::hex(&h.finalize()))
+}
+
+fn tree_cache_get(key: &str) -> Option<u64> {
+    let d = TREE_CACHE.get()?;
+    fs::read_to_string(d.join(key)).ok()?.trim().parse().ok()
+}
+
+fn tree_cache_put(key: &str, n: u64) {
+    let Some(d) = TREE_CACHE.get() else { return };
+    if fs::create_dir_all(d).is_err() {
+        return;
+    }
+    // written whole, then renamed: a reader never sees a part
+    let tmp = d.join(format!("{key}.{}", std::process::id()));
+    if fs::write(&tmp, format!("{n}\n")).is_ok() {
+        let _ = fs::rename(&tmp, d.join(key));
+    }
+}
+
 /// The selected image: config, layers, digests.
 pub struct Image {
     pub path: String,
@@ -657,6 +701,22 @@ impl Image {
     /// [`Image::tree_bytes`] without the paths `drop` (relative to the root, Milestone 434's
     /// `drop:`), as the build leaves them out after the last layer.
     pub fn tree_bytes_without(&self, drop: &[String]) -> R<u64> {
+        // Milestone 450 (tentative number): the count of the same layers (by their diff_ids) and
+        // the same `drop:` is kept in the build folder, so `hydo build --check` and the build
+        // after it, or a build again, do not read every layer for it
+        let key = tree_cache_key(&self.diff_ids, drop);
+        if let Some(n) = key.as_deref().and_then(tree_cache_get) {
+            return Ok(n);
+        }
+        let n = self.tree_bytes_counted(drop)?;
+        if let Some(k) = key.as_deref() {
+            tree_cache_put(k, n);
+        }
+        Ok(n)
+    }
+
+    /// [`Image::tree_bytes_without`] counted from the layers' members.
+    fn tree_bytes_counted(&self, drop: &[String]) -> R<u64> {
         // path -> blocks of 4 KiB
         let mut tree: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         let norm = |n: &str| -> String {
