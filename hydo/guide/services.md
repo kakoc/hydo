@@ -34,7 +34,10 @@ rules that matter most:
   workload (`hydo guide manifest`, section `Starting services together`). Alternatively, keep
   `ready` local (the member's own port or health page) and wait for the cluster in a `first_`
   command. `hydo compose` writes the key where Compose's `depends_on` means it: its short form,
-  and `condition: service_started`. It prints how each service starts, and why.
+  and `condition: service_started`. It prints how each service starts, and why. Docker starts
+  every service at once, and hydo starts them one at a time. So a service without `depends_on`
+  starts after the services that its environment, command, or entrypoint names as a host
+  (`mongodb://mongodb:27017`, `DB_HOST: db`).
 - `restart:` (Compose's words) is in force from the service's start. A service that crashes
   while it starts is started again within its `ready_timeout`, as under Docker. For example, it
   crashed because a service it depends on was not ready yet.
@@ -53,7 +56,11 @@ rules that matter most:
 - `job: true` for a one-shot job, such as a database migration, whose command the services that
   wait for it run in their `setup:`. Its own service only idles, so the explorer never draws a
   fault on it. `hydo compose` writes the key for Compose's `condition:
-  service_completed_successfully` (`hydo guide manifest`, section `One-shot jobs`).
+  service_completed_successfully` (`hydo guide manifest`, section `One-shot jobs`). It also writes
+  it for a one-shot container that no service waits for, such as `mongodb-init-container`. Such a
+  container has no port, no healthcheck, a restart policy that lets it end, and `init`, `setup`,
+  `migrate`, `seed`, or `fix` in its name. Such a job runs once for the data disk, also across a
+  power cut.
 - `provision`: schemas, topics, users: what must exist before the window under test. Seed data
   that belongs to the test is a `first_<name>` command instead.
 - Images: `image:` plus `mounts:` (bind, volume, tmpfs) and `user:`; tools inside an image run as

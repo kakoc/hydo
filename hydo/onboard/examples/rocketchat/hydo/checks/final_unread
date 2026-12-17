@@ -1,3 +1,5 @@
 #!/bin/sh
 # hydo-msg: every member's unread count of a direct room is the number of the other member's messages after the member's last read
+# A run with a clock step back ($HYDO_FAULTS) is not judged: the messages after a member's last
+# read time ls are not the messages after the read then (Milestone 435, tentative number).
 exec /bin/rcc check unread

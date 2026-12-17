@@ -1,3 +1,5 @@
 #!/bin/sh
 # hydo-msg: every room's msgs, lastMessage and thread counts match the messages that MongoDB holds
+# After a clock step back ($HYDO_FAULTS), rcc leaves lastMessage out: the newest message by its
+# time ts need not be the last one sent then (Milestone 435, tentative number).
 exec /bin/rcc check counters

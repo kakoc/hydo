@@ -32643,3 +32643,121 @@ own build trees and ran it again.
 
 **Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
 no values.
+## Milestone 435 (tentative number): the Compose import starts what Docker starts
+
+Open item 236 recorded that `hydo onboard --auto` on `Rocket.Chat`'s own Compose files wrote a
+plan that signs in and writes, but its run without faults stopped. Docker Compose starts every
+service at once and starts a crashed service again until its database answers. hydo starts the
+services one at a time, each after the services before it are ready. This milestone makes the
+import write the order and the one-shot jobs that Docker does not need to be told.
+
+**1. The start order without `depends_on`.**
+
+- Before: the Compose files have no `depends_on`, so the import kept the file's order. It started
+  `rocketchat` first and MongoDB only after `rocketchat` was ready, which never happened
+  (`ERROR service start (rocketchat)`).
+- The choice: hydo could also start every service without waiting for readiness, as Docker does,
+  and leave the rest to `restart:`. That needs every service to have a restart policy, and a
+  service that crashes before its database is up loses its whole `ready_timeout` to restarts.
+  Most Compose files name the services a service needs in its environment, so the import reads
+  the order from there and keeps hydo's readiness wait.
+- Now: a service without `depends_on` gets `depends_on` on the services that its environment,
+  command or entrypoint names as a host. A host is a name after `//` or `@`, before `:<port>`,
+  after a key or a flag that names a host and `=` (`--host=db`), or the whole value of such a
+  key (`DB_HOST: db`) or the item after such a flag (`--retry-join db`). A scheme
+  (`mongodb://`) and a path (`/etc/symbolicator/config.yml`) are not hosts, and
+  `MYSQL_DATABASE: wordpress` names a database. A comment names the words, and the printed start
+  order says why (`its environment (MONGO_URL, TRANSPORTER) names mongodb and nats`).
+- Services of one image get no order from their words: the nodes of a cluster name each other
+  in their join lists, and their Compose order stays. An order that would close a cycle is left
+  out. The code is `hydo/crates/hydo-compose/src/start.rs`.
+
+**2. One-shot containers.**
+
+- Before: `mongodb-init-container` (it runs `rs.initiate`) and
+  `mongodb-fix-permission-container` (it runs `chown` on the volume) became services with a port
+  check on the image's `EXPOSE` 27017.
+- Now: a service that no service waits for or names, with no `ports:`, `expose:` or
+  `healthcheck:`, with a restart policy that lets it end (`on-failure`, `no`, or none), and with a
+  word of its name from `init`, `setup`, `migrate`, `seed`, `fix`, `create`, `bootstrap`,
+  `provision` and `prepare`, is a job (`job: true`). The name is the deciding sign: the other
+  signs also fit cluster nodes without ports (Consul's `c2`, Weaviate's `w2`).
+- Where its command runs: in the `setup:` of each service that names a service the job names,
+  after those services are ready (`mongodb-init-container` names `mongodb`, so it runs in the
+  setup of `rocketchat`). Else in the `setup:` of each service that shares a named volume with it,
+  before that service starts (`mongodb-fix-permission-container` in the setup of `mongodb`). Else
+  in `provision:` (CockroachDB's `init`, which the example's hand-written manifest runs once in
+  provisioning too).
+- Docker never runs a one-shot container again after it ended with 0, also not after a reboot.
+  A second `rs.initiate` fails. So such a job runs once for the data disk: its mark is
+  `/data/.hydo/job.<name>.done`, written and synced after the command, and a recovery boot finds
+  it. A job that another service waits for with `service_completed_successfully` keeps its mark
+  in `/tmp`, once per boot, as before.
+- The first `--auto` run with this stopped with `ERROR service start (mongodb)`. The job made the
+  empty volume `mongodb_data` belong to 1001 in MongoDB's setup. Then MongoDB's own mount, with
+  `copy_up`, found the volume still empty and gave it the image folder's owner back. MongoDB's
+  entrypoint waited 300 s for the owner 1001 and exited. Docker fills a new volume once, for the
+  first container that mounts it. So the service that runs such a job mounts the shared volume
+  without `copy_up`, and the job's own mount fills it.
+
+**3. The CPU level of MongoDB.** MongoDB 5.0 and later are built for AVX on x86_64 and stop with
+SIGILL on hydo's default x86-64-v2. The import now writes `guest.cpu: v3` for `mongo`,
+`mongodb-community-server` and `mongodb-enterprise-server` with a tag from 5 on, or a tag without
+a version, with a comment on each such service. `mongo:4.4` and `mongo-express` keep the default.
+
+**4. The `Rocket.Chat` checks after a clock step back.** The checks `counters` and `unread` of
+the example compared messages by their time `ts` and the last read time `ls`. They failed after a
+step back in 6 of 24 schedules of `--strategy process` without a bug (open item 235). The client
+`rcc` now reads `$HYDO_FAULTS`: after a `clock` line with a negative `change_ms`, `counters`
+leaves out only the comparison of `lastMessage`, and still compares `msgs` and the threads'
+`tcount`, the counters of finding 1. `unread` is not judged in such a run.
+
+**Proof on hvx.** A copy of campaign J's Compose folder for `Rocket.Chat` (`compose.yml`,
+`compose.database.yml` and `compose.nats.yml` in one file) got one change: a bind mount of the
+changed `AirGappedRestriction.js`, the file that the diagnosis of Milestone 434 names. `--auto`
+cannot pass that restriction by itself (open item 236). `hydo onboard --auto --workers 1` then
+ran on the bare-metal machine with this tree's hydo and `hydo-drive` (`813a5a64…`):
+
+- The import printed the order `mongodb_fix_permission_container`, `mongodb`, `nats`,
+  `mongodb_init_container`, `rocketchat`, wrote both MongoDB containers as jobs, and wrote
+  `guest.cpu: v3`, with 0 warnings.
+- The build took 465 s. The run without faults passed with 33 commands in 154 s
+  (`fp=bc8978b9831e32b2`).
+- The exploration `--seeds 1-20 --strategy process --no-shrink --workers 1` took 1,791 s. 7 of
+  the 20 schedules cut the power, and each recovery boot started every service again. In seed
+  5's recovery boot the setup of `rocketchat` ended about 2,800 times sooner than in the first
+  boot of the run without faults: it found the mark and did not run `rs.initiate` again. 1
+  schedule failed `drive.r0.aggregate_matches_children`: the room
+  `GENERAL` counted 23 messages and held 24. That is seed 1 (`disk=cut dseed=0 | run
+  K=mongodb@2+2 N=mongodb@18-19:loss,72% C=20 P=rocketchat@5+4 T=13:30 W=3e71cf9e,p1,q2,r600`,
+  its repeat `fp=3ed1bc670455d3e7`), the symptom of the example's finding 1 after a kill of
+  MongoDB.
+- `--auto` took 41 minutes from its start to the report, and ended with 0.
+
+The first try stopped at the run without faults with `ERROR service start (mongodb)`, which item
+2 explains. The goldens of `hydo-compose` changed in 23 of 185 cases, each as intended:
+
+- `depends_on` on the database for Gitea (`DB_HOST`), Nextcloud (`REDIS_HOST`, `MYSQL_HOST`),
+  WordPress (`WORDPRESS_DB_HOST`) and the unit fixture `envfiles` (`DB_URL`), with the comment
+  and the printed reason. For WordPress the workload's placeholder now names `wordpress`, the
+  service that takes the writes, instead of `db`.
+- The `seed` service of the fixtures `restart` and `unsupported` is a job in `provision:`, and its
+  `restart: "no"` and `recovery: false` are gone.
+
+`hydo compose --no-resolve --no-build` on the 49 Compose files of `hydo/onboard/examples` changed
+only CockroachDB's output: its `init` service is a job in `provision:`, as the example's
+hand-written manifest runs `cockroach init`. The clusters of Consul, rqlite, SeaweedFS, TiKV,
+Weaviate and YugabyteDB keep their order, because their nodes run one image.
+
+The checks' change ran on campaign J's folder without `dmrace`, with the new client and checks,
+on seed 49 of its process exploration (`disk=cut dseed=0 | run K=rocketchat@4+2 C=40 T=22:-30
+W=757a66d9,p4,q1,r500`). Before, it failed `unread` after the step back of 30 s. Now `unread`
+printed `not judged: the clock of guest was set back 30000 ms`, and `counters` left out
+`lastMessage` and still compared the counts. The counts failed: the room `c` counted 71 of its 73
+messages (`fp=0036a53a29a27f18`), the symptom of finding 1. The run before had held `counters`.
+The image's bytes changed with the client, so the run is another run of the same schedule.
+
+**Fingerprints.** Nothing recorded moves. The import's output changes, and no recorded image
+comes from a new import. The example `rocketchat` gets other bytes from its changed client and
+checks, and it has no recorded value. With this tree's hydo and `hydo-hvx` the pinned
+reproducers of m204 gave their values on hvx: `a76d7fe857fdb37c` and `efbde7b57264be0f`.

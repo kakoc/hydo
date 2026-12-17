@@ -27,6 +27,7 @@ pub mod ports;
 pub mod pyval;
 pub mod registry;
 pub mod shlex;
+pub mod start;
 pub mod yaml;
 
 use interp::{parse_env_file, read_text, Interp};
@@ -229,6 +230,24 @@ pub fn user_placeholder(u: &str) -> bool {
     match u.split_once(':') {
         Some((a, b)) => place(a) || place(b),
         None => place(u),
+    }
+}
+
+/// Milestone 435: the version of a MongoDB server image that needs AVX (5.0 and later), by the
+/// repository's last part and the tag; None for an older one or another image. A tag without a
+/// version (`latest`, a digest only) is a new MongoDB.
+fn mongo_avx(base: &str, tag: Option<&str>) -> Option<String> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = R.get_or_init(|| re(r"^mongo(db)?(-community-server|-enterprise-server)?$"));
+    if !r.is_match(base) {
+        return None;
+    }
+    let tag = tag.filter(|t| !t.is_empty()).unwrap_or("latest");
+    let digits: String = tag.chars().take_while(|c| c.is_ascii_digit()).collect();
+    match digits.parse::<u32>() {
+        Ok(major) if major >= 5 => Some(tag.to_string()),
+        Ok(_) => None,
+        Err(_) => Some(tag.to_string()),
     }
 }
 
@@ -860,6 +879,9 @@ struct Svc {
     setup_pre: Option<String>,
     /// `x-hydo-job` (M243): `init`, `provision` or `cron`.
     job_kind: Option<String>,
+    /// Milestone 435: a one-shot container that no service waits for ([`start`]): why it is one
+    /// and where its command runs. Its command runs once, with a mark on the data disk.
+    once: Option<String>,
     /// Built locally (`build:`, not a published image of the registry or the lock): the
     /// arguments of `docker build` after `-t <tag>`, relative to the output's folder, where
     /// fetch-images.sh runs (M214).
@@ -982,6 +1004,8 @@ pub struct Importer<'a> {
     peers: Vec<ports::Peer>,
     /// The Docker CLI found for local builds, looked for once (M214).
     docker: Option<localbuild::Docker>,
+    /// Milestone 435: the start order and the one-shot jobs that the Compose file does not say.
+    start: start::Plan,
 }
 
 fn lookup<'a>(v: &'a [(String, String)], k: &str) -> Option<&'a String> {
@@ -1033,6 +1057,7 @@ impl<'a> Importer<'a> {
             svcs: Vec::new(),
             peers: Vec::new(),
             docker: None,
+            start: start::Plan::default(),
         }
     }
 
@@ -1052,6 +1077,12 @@ impl<'a> Importer<'a> {
             .filter_map(|n| self.svcs.iter().find(|s| s.name == *n))
             .enumerate()
             .map(|(i, s)| {
+                if let Some(o) = self.start.once_of(&s.compose) {
+                    return format!(
+                        "{}: a one-shot job (Milestone 435: {}): it idles, and its command runs {}",
+                        s.name, o.why, o.where_
+                    );
+                }
                 let how = if i == 0 {
                     "starts first".to_string()
                 } else if s.start_started {
@@ -1907,7 +1938,14 @@ impl<'a> Importer<'a> {
             };
             self.addr.push((ns.clone(), a));
         }
-        let jobs = self.find_jobs(&order, &raw);
+        let mut jobs = self.find_jobs(&order, &raw);
+        // Milestone 435: what Docker starts at once, in an order, and the one-shot containers
+        // (a converted Kubernetes document says its own order and jobs)
+        if self.o.origin.is_none() {
+            let names: Vec<String> = order.iter().map(|(_, n)| n.clone()).collect();
+            self.start = start::plan(&names, &raw, &jobs);
+            jobs.extend(self.start.once.iter().map(|o| o.job.clone()));
+        }
         // Milestone 407: what each service says of the others' ports, before any is imported
         for (_, ns) in &order {
             let s = raw.get(ns).cloned().unwrap_or(Y::Null);
@@ -2281,6 +2319,14 @@ impl<'a> Importer<'a> {
                 comments.push(format!("{base} is known to need AVX2 (guest.cpu: v3)"));
             }
         }
+        // Milestone 435: MongoDB 5.0 and later are built for AVX on x86_64, and mongod stops
+        // with SIGILL on the default x86-64-v2 (Rocket.Chat's MongoDB 8.2 under --auto)
+        if !comments.iter().any(|c| c.contains("guest.cpu: v3")) {
+            if let Some(v) = mongo_avx(&base, tag.as_deref()) {
+                self.cpu = Some("v3".into());
+                comments.push(format!("MongoDB {v} needs AVX (guest.cpu: v3): MongoDB 5.0 and later stop with SIGILL (illegal instruction) on the default x86-64-v2"));
+            }
+        }
         let ent = words(s.get("entrypoint"), &format!("{wh} entrypoint"))?;
         let cmd = words(s.get("command"), &format!("{wh} command"))?;
         let mut svc = Svc {
@@ -2313,6 +2359,7 @@ impl<'a> Importer<'a> {
             env_file: None,
             setup_pre: None,
             job_kind: None,
+            once: None,
             build: local_build.clone(),
             from_docker,
             keeps_data: false,
@@ -2336,6 +2383,15 @@ impl<'a> Importer<'a> {
             svc.env_file = one("x-hydo-env-file");
             svc.setup_pre = one("x-hydo-setup");
             svc.job_kind = one("x-hydo-job");
+        }
+        if let Some(o) = self.start.once_of(n) {
+            svc.once = Some(format!(
+                "a one-shot container ({}): Docker runs it once and never again after it ended with 0, also not after a reboot. It idles here, its command runs {}, and a mark on the data disk keeps a recovery boot from running it again (Milestone 435). job: true keeps the explorer's faults off it",
+                o.why, o.where_
+            ));
+            if o.runners.is_empty() {
+                svc.job_kind = Some("provision".into());
+            }
         }
         let is_job = jobs.iter().any(|j| j == n);
         if is_job {
@@ -2636,6 +2692,54 @@ impl<'a> Importer<'a> {
             }
             _ => {}
         }
+        // Milestone 435: no depends_on in the Compose file: the services it names start first
+        let named = self.start.named_of(n).to_vec();
+        if deps.is_empty() && !named.is_empty() {
+            let ts: Vec<String> = named.iter().map(|(t, _)| t.clone()).collect();
+            // where the names are: its environment (by the keys), its command, its entrypoint
+            let mut keys: Vec<String> = Vec::new();
+            let mut words: Vec<String> = Vec::new();
+            for (_, w) in &named {
+                let into = if matches!(w.as_str(), "command" | "entrypoint") {
+                    &mut words
+                } else {
+                    &mut keys
+                };
+                if !into.contains(w) {
+                    into.push(w.clone());
+                }
+            }
+            let mut wh: Vec<String> = Vec::new();
+            if !keys.is_empty() {
+                wh.push(format!("its environment ({})", keys.join(", ")));
+            }
+            wh.extend(words.iter().map(|w| format!("its {w}")));
+            let tw = start::and_words(&ts);
+            let says = format!(
+                "{} {}",
+                start::and_words(&wh),
+                if wh.len() > 1 { "name" } else { "names" }
+            );
+            svc.start_why = format!("the Compose file has no depends_on, and {says} {tw}");
+            svc.comments.push(format!("depends_on {}: the Compose file has no depends_on, and {says} {tw}. Docker starts every service at once and starts this one again until they answer; hydo starts them first and waits for their readiness (Milestone 435)", ts.iter().map(|x| self.name_of(x).cloned().unwrap_or_else(|| x.clone())).collect::<Vec<_>>().join(", ")));
+            deps = ts;
+        }
+        if let Some(o) = self.start.once_of(n) {
+            for t in &o.needs {
+                if !deps.contains(t) {
+                    deps.push(t.clone());
+                }
+            }
+        }
+        for j in self.start.runs_of(n).to_vec() {
+            if !deps.contains(&j) {
+                let h = self.name_of(&j).cloned().unwrap_or_else(|| j.clone());
+                svc.comments.push(format!(
+                    "depends_on {h}: the one-shot job {h} runs once in its setup: (Milestone 435)"
+                ));
+                deps.push(j);
+            }
+        }
         let mut deps2 = Vec::new();
         for d in deps {
             match self.name_of(&d) {
@@ -2667,6 +2771,7 @@ impl<'a> Importer<'a> {
         }
         // restart (or deploy.restart_policy) -> restart: and recovery (M134)
         let (rs, from) = self.restart_of(s, &wh);
+        let rs = if svc.once.is_some() { None } else { rs };
         if let Some(r) = rs {
             // where it came from, unless that is restart: with the same words
             let src = if from.starts_with("restart: ") {
@@ -2684,6 +2789,29 @@ impl<'a> Importer<'a> {
         }
         // volumes, secrets, tmpfs, writable /run + /dev/shm
         self.mounts(&mut svc, s, &cfg, n, &wh)?;
+        // Milestone 435: a one-shot job that runs in this service's setup and shares a named
+        // volume with it uses the volume first, so its mount fills an empty volume from its image,
+        // as Docker fills a new volume for the first container. This service's mount must not do
+        // it again: a volume that is still empty would get the image folder's owner back, after
+        // the job changed it (MongoDB's /data/db is 1000 in the image, and the job makes it 1001)
+        let mut shared: Vec<String> = Vec::new();
+        for j in self.start.runs_of(n) {
+            let jv = start::volumes(self.doc.getn("services").getn(j));
+            for v in start::volumes(s) {
+                if jv.contains(&v) && !shared.contains(&v) {
+                    shared.push(v);
+                }
+            }
+        }
+        for v in &shared {
+            let src = format!("/data/vol/{}", safe_name(v));
+            for m in svc.mounts.iter_mut() {
+                if m.src.as_deref() == Some(src.as_str()) && m.copy_up {
+                    m.copy_up = false;
+                    svc.comments.push(format!("the volume {v} without copy_up: the one-shot job in its setup: fills it from the image first, as Docker fills a new volume once (Milestone 435)"));
+                }
+            }
+        }
         // RAM, data disk
         let deploy = s.getn("deploy").clone();
         let lim = match mem_mib(s.get("mem_limit"))? {
@@ -2919,6 +3047,10 @@ impl<'a> Importer<'a> {
             "2147483647".into(),
         ]);
         svc.cmd = None;
+        if let Some(o) = svc.once.clone() {
+            svc.comments.push(o);
+            return;
+        }
         let text = match svc.job_kind.as_deref() {
             None => "a one-shot job (others depend on it with service_completed_successfully): it idles here, its command runs in the setup: of each service that waits for it, and job: true keeps the explorer's faults off it",
             Some("provision") => "a one-shot job: it idles here, its command runs once in provision: (after every service is ready, before the snapshot every schedule starts from), and job: true keeps the explorer's faults off it",
@@ -3586,7 +3718,13 @@ impl<'a> Importer<'a> {
                         argv.extend(jc);
                     }
                     let q: Vec<String> = argv.iter().map(|x| shlex::quote(x)).collect();
-                    pre.push(format!("[ -f /tmp/hydo/job.{d}.done ] || {{ hydo-oci {d} {} && : > /tmp/hydo/job.{d}.done; }}", q.join(" ")));
+                    if j.once.is_some() {
+                        // Milestone 435: once for the data disk, as Docker never runs a finished
+                        // one-shot container again (a recovery boot finds the mark)
+                        pre.push(format!("[ -f /data/.hydo/job.{d}.done ] || {{ hydo-oci {d} {} && mkdir -p /data/.hydo && : > /data/.hydo/job.{d}.done && sync; }}", q.join(" ")));
+                    } else {
+                        pre.push(format!("[ -f /tmp/hydo/job.{d}.done ] || {{ hydo-oci {d} {} && : > /tmp/hydo/job.{d}.done; }}", q.join(" ")));
+                    }
                 }
             }
             let jobs_text = (!pre.is_empty()).then(|| pre.join(" && "));
@@ -4439,6 +4577,21 @@ mod tests {
         assert_eq!(in_out_dir("./hydo.yaml", "hydo.yaml"), "hydo.yaml");
         assert_eq!(in_out_dir("/abs/x/hydo.yaml", "hydo.yaml"), "hydo.yaml");
         assert_eq!(in_out_dir("../x/hydo.yaml", "hydo.yaml"), "hydo.yaml");
+    }
+
+    /// Milestone 435: MongoDB 5.0 and later need AVX.
+    #[test]
+    fn mongodb_versions_that_need_avx() {
+        let v = |b: &str, t: Option<&str>| mongo_avx(b, t);
+        assert_eq!(
+            v("mongodb-community-server", Some("8.2-ubi8")).as_deref(),
+            Some("8.2-ubi8")
+        );
+        assert_eq!(v("mongo", Some("5.0.31")).as_deref(), Some("5.0.31"));
+        assert_eq!(v("mongo", None).as_deref(), Some("latest"));
+        assert_eq!(v("mongo", Some("4.4.29")), None);
+        assert_eq!(v("mongo-express", Some("1.0")), None);
+        assert_eq!(v("postgres", Some("16")), None);
     }
 
     #[test]

@@ -1678,3 +1678,11 @@ build machine, before 2026-10-13.
   In Chatwoot 4.20.3 a kill between a customer's message and the reopen after its commit leaves
   the conversation resolved. Twenty 2.72.0 answers 400 to writes whose database answer timed
   out, and the writes took effect. Four candidates, none posted; nothing recorded moved
+- M435 (tentative number): the Compose import starts what Docker starts. A service without
+  `depends_on` starts after the services that its environment or command names as a host. A
+  one-shot container that no service waits for is a job that runs once for the data disk, in the
+  setup of the service that needs it. MongoDB 5.0 and later get `guest.cpu: v3`. `--auto` on `Rocket.Chat`'s
+  own Compose files passed its run without faults and found an uncounted message in 1 of 20
+  schedules, 41 minutes from the start. The
+  `Rocket.Chat` checks leave out their comparisons by time after a clock step back. Nothing
+  recorded moved
