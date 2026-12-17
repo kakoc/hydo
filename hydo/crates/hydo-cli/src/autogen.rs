@@ -2425,7 +2425,10 @@ pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
     let gi = text.find("\nguest:\n")? + "\nguest:".len();
     let rel = text[gi..].find("\n  ram_mib: ")?;
     // the line must still be inside the guest: block (indented)
-    if text[gi..gi + rel].lines().any(|l| !l.starts_with(' ') && !l.is_empty()) {
+    if text[gi..gi + rel]
+        .lines()
+        .any(|l| !l.starts_with(' ') && !l.is_empty())
+    {
         return None;
     }
     let li = gi + rel + 1;
@@ -2907,7 +2910,12 @@ mod tests {
         let (t, said) = fit_ram(y, roots).unwrap();
         let want = hydo_build::oci::ram_for_initramfs(2712, 962);
         assert_eq!(want, 6656);
-        assert!(t.contains(&format!("\nguest:\n  ram_mib: {want}   # the import's 1024 MiB")), "{t}");
+        assert!(
+            t.contains(&format!(
+                "\nguest:\n  ram_mib: {want}   # the import's 1024 MiB"
+            )),
+            "{t}"
+        );
         assert!(t.contains("\n  clock_start: 1797465600\n"), "{t}");
         assert_eq!(t.matches("ram_mib:").count(), 1, "{t}");
         assert_eq!(
