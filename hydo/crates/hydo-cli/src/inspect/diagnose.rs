@@ -2297,9 +2297,11 @@ mod tests {
         );
         assert!(known_hazard(parent).unwrap().contains("own_parent: true"));
         // Milestone 443 (tentative number): s6-overlay's /init outside a PID namespace
-        assert!(known_hazard("s6-overlay-suexec: fatal: can only run as pid 1")
-            .unwrap()
-            .contains("pid_namespace: true"));
+        assert!(
+            known_hazard("s6-overlay-suexec: fatal: can only run as pid 1")
+                .unwrap()
+                .contains("pid_namespace: true")
+        );
         assert_eq!(known_hazard("Operation not permitted"), None);
         // Milestone 434: Rocket.Chat's air-gapped restriction, in hydo-drive's trial write
         let rc = "hydo-drive: r0: write POST /api/v1/chat.sendMessage answered 400: {\"success\":false,\"error\":\"restricted-workspace\"}";
