@@ -34182,7 +34182,8 @@ failed` (open item 245 on the branch of Milestone 445). Syncthing's LinuxServer 
   guest had 10 MiB free and 38 MiB available. The server (608 MiB) and the worker (388 MiB, in
   the state `D`) waited for pages. After the kill at step 11 the run ended `ERROR workload: SPIN`
   in a kernel loop without VM exits. On hvx, whose clock counts the guest's branches, such a
-  guest pages slowly instead, which Milestone 445 saw. On KVM the run without faults at 1,280 MiB
+  guest goes on paging slowly. Milestone 445's runs there match that: a node process at a tenth
+  of a CPU, and no connection made for minutes. On KVM the run without faults at 1,280 MiB
   ended `ERROR workload: SPIN` after 2,024 s.
 - The fix, in `hydo onboard --auto` (`autogen::fit_services_ram`, `autogen::ram_after_spin`):
   - After a run without faults that passed, `--auto` reads the largest sum of the services'
@@ -34195,8 +34196,21 @@ failed` (open item 245 on the branch of Milestone 445). Syncthing's LinuxServer 
   - The choice: a measure of the system itself, not a table of images. A table guesses again,
     and Twenty's two Node services share one image with different needs.
 
-The proof on KVM (AMD EPYC, the branch's programs over the 0.12.0 release):
-TWENTY_KVM_PROOF
+The proof on KVM (AMD EPYC 7763, the branch's programs over the 0.12.0 release): `hydo onboard
+--auto --compose docker-compose.yml --no-explore` on Twenty's own Compose file of the tag
+`twenty/v2.72.0`, with the guide's `.env` and an `ENCRYPTION_KEY`, took 4,726 s:
+
+| run without faults | `guest.ram_mib` | result | what `--auto` did |
+|---|---|---|---|
+| 1 | 1,280 (the import's guess) | `ERROR workload: SPIN` after 2,268 s | doubled the services' room: 2,560 |
+| 2 | 2,560 | passed in 1,136 s, the services at 2,069 MiB | half again and 256 MiB: 3,584 |
+| 3 | 3,584 | passed in 1,089 s, 10 acknowledged writes read back | went on |
+
+Then `disk=none | run K=server@11+1`, with a check that printed the guest's memory and Redis's
+clients every 15th call, passed (`451a9cc82773d179`, 1,913 s). Two minutes after the boot the
+guest had 1,563 MiB available, and Redis listed the worker's eight BullMQ connections from
+`10.89.0.12`. Before the fix the same kill ended `ERROR server restart failed` on hvx in every
+schedule (Milestones 437 and 445), and on KVM the run without faults did not pass at all.
 
 **2. Syncthing on KVM: a benchmark under a clock that moves only at exits.**
 
@@ -34282,6 +34296,15 @@ the 0.12.0 Mac release's files:
   anyway, and ends only a run that crawled for 300 s. The bind-mount change touches only images
   with the root on the disk and a bind mount; no recorded image has both.
 
-**Tests.** TESTS_LINE
+**Tests.** New unit tests: `crawl::tests` (hydo-kvm: a crawl gives the note and then the stop,
+a moving clock or a stretch without kicks says nothing, off is inert),
+`autogen::tests::services_that_need_more_ram_get_it` (the import's guess, the Mac's share, the
+second measure, the SPIN rule, the limit of 8,192 MiB),
+`diagnose::tests::the_crawl_line_of_the_kvm_engine`, and a line in hydo-build's test of the root
+on the disk. On the Mac: `cargo test` of hydo-kvm, hydo-engine, hydo-build (its library), `hydo`
+(its unit tests and `--test it`, with the CLI golden), `cargo test -p hydo-agents --test it` and
+`cargo test -p hydo-config` (its inventory written again for `HYDO_KVM_CRAWL_SECS`). `cargo
+clippy -D warnings` of the five crates on the Mac, and of hydo-kvm, hydo-engine and hydo-hvx for
+`x86_64-unknown-linux-musl`, where a line of Milestone 451 in hydo-hvx needed `is_multiple_of`.
 
 **What stays open** is in open item 253.

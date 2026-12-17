@@ -868,7 +868,8 @@ resident memory after its run without faults passed (`resources.json`). When the
 their room, half again and 256 MiB for the kernel, it raises `guest.ram_mib`. Then it builds, and
 it runs once more. A run without faults that ended as a SPIN at the import's guess doubles the services'
 room once. Twenty's server and worker took about 2,000 MiB beside the import's 1,280 MiB, and
-every restart after a kill then ran out of memory (open item 253). On the Mac a root on the disk
+every restart after a kill then ran out of memory. On KVM `--auto` went from 1,280 to 3,584 MiB
+in three runs, and the kill of the server then passed (open item 253). On the Mac a root on the disk
 no longer carries a Compose file's bind mounts in its initramfs, so `--auto`'s switch to
 `guest.root: disk` after the engine's `the kernel or the initramfs does not fit` helps. On Karakeep's own Compose file `--auto` passed both and
 booted all three services. Its run then stopped at the trial write of the route that the scan
