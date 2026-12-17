@@ -818,7 +818,8 @@ fn stop_name(s: i32) -> &'static str {
         STOP_HALT => "guest halted",
         STOP_IDLE => "guest idle with no timer",
         STOP_LIMIT => "exit budget exhausted",
-        STOP_SPIN => "SPIN (guest loops without exits; run invalid)",
+        STOP_SPIN => hydo_engine_proto::SPIN_WORDS,
+        STOP_SPIN_COUNTER => hydo_engine_proto::SPIN_COUNTER_WORDS,
         STOP_HUNG => hydo_hvm::virtio::HUNG_WORDS,
         _ => "?",
     }

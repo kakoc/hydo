@@ -2294,10 +2294,27 @@ fn step(n: usize, of: usize, what: &str, dir: &Path, prog: &str, args: &[String]
 }
 
 /// The `hydo-drive: plan:` lines that a run's files hold: what a person must fix in the plan.
+///
+/// Milestone 449: each once, as one line of words. The same line is in several files: the
+/// console, the control transcript's note (a JSON string), the agent's answer to a read of the
+/// driver's output (a JSON string with `\r\n`), and the console's text cut at the first line
+/// break of the server's answer. Before, `--auto` printed all four, three with the JSON around
+/// them (campaign O, Wiki.js and Nextcloud). A JSON file's strings are read as text, every line
+/// break inside the line becomes ` | `, and a line that only begins another is left out.
 fn plan_lines(out: &Path) -> Vec<String> {
+    const MARK: &str = "hydo-drive: plan: ";
     let mut files = Vec::new();
     files_under(out, 3, &mut files);
-    let mut v: Vec<String> = Vec::new();
+    files.sort();
+    let mut texts: Vec<String> = Vec::new();
+    fn strings(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.push(s.clone()),
+            Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+            Value::Object(m) => m.values().for_each(|x| strings(x, out)),
+            _ => {}
+        }
+    }
     for f in files {
         if std::fs::metadata(&f)
             .map(|m| m.len() > 64 << 20)
@@ -2306,15 +2323,38 @@ fn plan_lines(out: &Path) -> Vec<String> {
             continue;
         }
         let Ok(b) = std::fs::read(&f) else { continue };
-        for l in String::from_utf8_lossy(&b).lines() {
-            if let Some(k) = l.find("hydo-drive: plan: ") {
-                let t = l[k..].trim().to_string();
-                if !v.contains(&t) {
-                    v.push(t);
-                }
+        let text = String::from_utf8_lossy(&b);
+        if !text.contains(MARK) {
+            continue;
+        }
+        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            strings(&v, &mut texts);
+            continue;
+        }
+        for l in text.lines() {
+            match serde_json::from_str::<Value>(l) {
+                Ok(v) if v.is_object() || v.is_array() => strings(&v, &mut texts),
+                _ => texts.push(l.to_string()),
             }
         }
     }
+    let mut v: Vec<String> = Vec::new();
+    for t in texts {
+        let Some(k) = t.find(MARK) else { continue };
+        let one = t[k..]
+            .replace("\r\n", "\n")
+            .split(['\n', '\r'])
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        if !v.contains(&one) {
+            v.push(one);
+        }
+    }
+    // a line cut at a line break is the start of the whole one
+    let all = v.clone();
+    v.retain(|a| !all.iter().any(|b| b != a && b.starts_with(a.as_str())));
     v
 }
 
@@ -2894,6 +2934,45 @@ pub fn run_auto(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 449: the driver's stop note is in four files of a run, three of them JSON, and
+    /// one cut at the server's first line break. `--auto` names it once, as one line of words.
+    #[test]
+    fn a_plan_line_is_named_once_in_words() {
+        let dir = std::env::temp_dir().join(format!("hydo-plan-lines-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("commands")).unwrap();
+        let line = "hydo-drive: plan: resource r1 (10.89.0.11:443): the write failed: PUT /s/r1-trial: \
+                    400 <html>\r\n<head><title>400 The plain HTTP request was sent to HTTPS port</title></head>\r\n</html>; \
+                    `write`, `sid` or `read` line of hydo/workload/helper_drive.conf needs a person";
+        let words = line.replace("\r\n", " | ");
+        // the console: the driver's output, cut by the answer's line breaks
+        std::fs::write(
+            dir.join("one.log"),
+            format!("boot\n{}\nmore\n", line.replace("\r\n", "\n")),
+        )
+        .unwrap();
+        // the transcript's note, with the breaks as the controller writes them
+        let note = serde_json::json!({"by": "cmd:3", "line": words, "n": 38819, "t": "note"});
+        std::fs::write(
+            dir.join("control.jsonl"),
+            format!("{{\"control\":1}}\n{note}\n"),
+        )
+        .unwrap();
+        // the agent's answer to a read of the driver's output
+        let read =
+            serde_json::json!({"data": format!("{line}\n"), "eof": true, "op": "read", "v": 1});
+        std::fs::write(dir.join("one.agent.log"), format!("{read}\n")).unwrap();
+        // a whole JSON document with the string in it
+        let doc = serde_json::json!({"outputs": [{"text": format!("{line}\n")}]});
+        std::fs::write(
+            dir.join("commands/result.json"),
+            serde_json::to_string_pretty(&doc).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(plan_lines(&dir), vec![words]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     const IMPORTED: &str = "format: 1\nname: df\ndescription: \"imported from docker-compose.yaml (3 services); TODO: what is tested\"\nnetwork: bridge\nguest:\n  ram_mib: 1024\nservices:\n  - name: df1\n    image_ref: \"ghcr.io/dragonflydb/dragonfly:v2.1.0\"\n    cmd: [dragonfly, \"--dir=/data\"]\n    addr: 10.89.0.11\n    ready: \"true\"\n    restart: \"always\"\n  - name: df2\n    image_ref: \"ghcr.io/dragonflydb/dragonfly:v2.1.0\"\n    cmd: [dragonfly, \"--replicaof=df1:6379\"]\n    addr: 10.89.0.12\n    ready: \"true\"\n  - name: db\n    image_ref: \"postgres:16\"\n    port: 5432\n    ready: \"pg_isready\"\nworkload:\n  steps: 20\n  run: |\n    echo TODO\n    exit 1\n  timeout: 300\ninvariants:\n  - id: todo\n    cmd: |\n      exit 2\nfaults: [kill, cut]\n";
 

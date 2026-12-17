@@ -880,11 +880,10 @@ fn a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time() {
     .unwrap();
     let r = h.drive(|_, _, _, _| false);
     h.quit();
-    assert!(
-        r.verdict
-            .starts_with("ERROR workload: SPIN (guest loops without exits"),
-        "{}",
-        r.verdict
+    // Milestone 449: no loop proven, so the words that the host does not run again
+    assert_eq!(
+        r.verdict,
+        format!("ERROR workload: {}", hydo_engine_proto::SPIN_WORDS)
     );
     let text = diag.text();
     let line_of = |what: &str| {
@@ -927,12 +926,10 @@ fn a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time() {
 fn a_counter_loop_is_a_spin_without_the_rewind_mode_and_resolved_with_it() {
     let p = counter_program();
     let spin = runs_of_with(&p, &["rb=4 | run"], true);
-    assert!(
-        spin[0]
-            .verdict
-            .starts_with("ERROR workload: SPIN (guest loops without exits"),
-        "{}",
-        spin[0].verdict
+    // Milestone 449: the counter loop's own words, which the host runs again in the rewind mode
+    assert_eq!(
+        spin[0].verdict,
+        format!("ERROR workload: {}", hydo_engine_proto::SPIN_COUNTER_WORDS)
     );
     let r = runs_of(
         &p,

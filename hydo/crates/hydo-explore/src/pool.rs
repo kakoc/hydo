@@ -1106,26 +1106,44 @@ fn worker_main(
                     res = Some(got);
                     break;
                 }
-                Err(EngineError::Protocol(line)) if line != "the engine exited" => {
+                Err(EngineError::Protocol(line))
+                    if !EngineError::Protocol(line.clone()).engine_gone() =>
+                {
                     res = Some(parse_result(&line, i));
                     break;
                 }
                 Err(e) => {
-                    if attempt == 1 {
-                        break;
-                    }
-                    attempt += 1;
-                    eprintln!(
-                        "worker {i}: engine exited during {} ({e}); restarting it",
-                        job.tag
-                    );
+                    // Milestone 449: the engine's end first, which says whether a person stopped
+                    // it (`kill <pid>` of engines.txt): then the run counts as the engine's
+                    // error and does not go again, and a new engine takes the next schedule
                     let t = Instant::now();
                     if let Some(old) = w.take() {
                         let _ = old.close();
                     }
+                    let stopped = hydo_engine::children::take_stopped_by();
+                    if let Some(sig) = stopped {
+                        eprintln!(
+                            "worker {i}: the engine of {} was stopped (signal {sig}); the run \
+                             counts as the engine's error, and a new engine takes the next schedule",
+                            job.tag
+                        );
+                        res = Some(error_result(
+                            &format!("the engine was stopped by signal {sig}"),
+                            i,
+                        ));
+                    } else if attempt == 0 {
+                        eprintln!(
+                            "worker {i}: engine exited during {} ({e}); restarting it",
+                            job.tag
+                        );
+                    }
                     w = start(i, engine.as_ref(), &spec, &h);
                     restart_s += t.elapsed().as_secs_f64();
                     tm.restarts += 1;
+                    if attempt == 1 || stopped.is_some() {
+                        break;
+                    }
+                    attempt += 1;
                 }
             }
         }
