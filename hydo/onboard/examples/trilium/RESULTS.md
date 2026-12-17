@@ -114,3 +114,16 @@ example has that tmpfs.
   `--auto` does neither, and a plan of fixed requests cannot carry the token.
 - The scan took an attachment, which needs a note that exists; the note itself
   (`POST /etapi/create-note`) would have been the resource.
+
+## Summary
+
+Trilium Notes 0.108.1 (Milestone 444, tentative number): `hydo/onboard/examples/trilium`
+(RESULTS.md). One container with SQLite, as the repository's `docker-compose.yml` runs it. A Go
+client does the first start's setup and makes, changes, and deletes notes through ETAPI; the
+checks read every note back. One candidate, not posted:
+
+- New: a power cut rolls back notes, content changes, and deletes that ETAPI acknowledged,
+  because SQLite runs in WAL mode with better-sqlite3's default `synchronous = NORMAL` (`C=20`;
+  `FULL` passes).
+
+Open item 243 has what `hydo onboard --auto` lacked.

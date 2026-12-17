@@ -1686,3 +1686,10 @@ build machine, before 2026-10-13.
   In Chatwoot 4.20.3 a kill between a customer's message and the reopen after its commit leaves
   the conversation resolved. Twenty 2.72.0 answers 400 to writes whose database answer timed
   out, and the writes took effect. Four candidates, none posted; nothing recorded moved
+- M444 (tentative number): four examples of bug campaign N, the apps Gotify, Trilium, Navidrome
+  and Grafana. `hydo onboard --auto` on each release's own Compose file stopped at step 4 (open
+  item 243). A power cut rolls back acknowledged notes in Trilium 0.108.1, and acknowledged
+  playlists, adds, and plays in Navidrome 0.65.0. Both run SQLite in WAL mode with `synchronous =
+  NORMAL`, and `FULL` passes the same schedule. Grafana 13.4.0 accepts two saves of a dashboard
+  from the same version, without any fault, and one acknowledged change is lost. Gotify 3.2.0
+  held. Three candidates, none posted; nothing recorded moved

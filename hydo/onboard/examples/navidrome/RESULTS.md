@@ -97,7 +97,22 @@ goes on (`core/scrobbler/play_tracker.go:493-495`).
 
 ## The explorations
 
-(filled in below)
+`hydo explore --seeds 1-20 --strategy process --no-shrink` took 138 s with one worker. 5 of 20
+schedules failed, all of them with a power cut: the seeds 1, 5, 12, 17, and 20. 7 of the 20
+schedules had a power cut. This is finding 1. The 20 schedules also had these faults, and no
+schedule without a power cut lost a write:
+
+- 9 kills and 5 graceful stops.
+- 17 pauses and 16 clock steps.
+- 9 network faults and 4 one-way faults.
+
+A kill is the contrast of the power cut, and a run of many parallel writes looks for the races
+that other servers had:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run K=navidrome@20+2`, a kill at the round of the cut | OK, 61 acknowledged playlist writes | `44dfc7480bb6994b` |
+| `disk=none \| run` with only `parallel_driver_add` and `parallel_driver_play`, eight at once every 100 ms | OK: 189 commands, and 98 of 98 adds and 91 of 91 plays counted | `6b4df6e633d4e6fe` |
 
 ## How far `hydo onboard --auto` got
 
@@ -123,3 +138,17 @@ minutes 29 seconds after the start:
   first administrator comes from a page (`POST /auth/createAdmin`). Navidrome's playlists and
   plays are calls of the Subsonic API, which takes the password in the query; `--auto` reaches
   none of it.
+
+## Summary
+
+Navidrome 0.65.0 (Milestone 444, tentative number): `hydo/onboard/examples/navidrome`
+(RESULTS.md). One container with SQLite, as `contrib/docker-compose/docker-compose.yml` runs it,
+with eight WAV files in the music folder. A Go client makes playlists, adds songs, and reports
+plays through the Subsonic API; the checks read every playlist back and count the plays. One
+candidate, not posted:
+
+- New: a power cut rolls back playlists, added songs, and plays that the API acknowledged. SQLite
+  runs in WAL mode with the Go driver's default `synchronous = NORMAL`, and the path's
+  `synchronous=normal` has no effect (`C=20`; `_synchronous=FULL` passes).
+
+Open item 243 has what `hydo onboard --auto` lacked.

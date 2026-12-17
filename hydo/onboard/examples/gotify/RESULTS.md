@@ -8,8 +8,8 @@ in one guest of hvx on the bare-metal machine, and looks for bugs that nobody re
 ## The short answers
 
 - **What was found?** Nothing. Every acknowledged application, rename, message, and delete was
-  there after kills, graceful stops, pauses, network faults, power cuts, clock steps, and storage
-  faults (section "The explorations").
+  there after kills, graceful stops, pauses, network faults, power cuts, and clock steps
+  (section "The explorations").
 - **Why did it hold?** Gotify keeps SQLite in its default rollback-journal mode and lets one
   connection write at a time (section "Why it held").
 - **How far did `hydo onboard --auto` get?** Step 4 of 5, in 1 minute 15 seconds. The route scan
@@ -93,3 +93,11 @@ administrator's password, and a message needs an application's token.
   (`GOTIFY_DEFAULTUSER_PASS`), and `hydo-drive` has no way to use it as basic authentication.
 - A message needs the token that `POST /application` answers. A plan of fixed requests cannot
   carry a token from an earlier write (open item 239 has the same for Vaultwarden).
+
+## Summary
+
+Gotify 3.2.0 (Milestone 444, tentative number): `hydo/onboard/examples/gotify` (RESULTS.md). One
+container with SQLite, as the documentation's Compose file runs it. A Go client makes
+applications, changes their descriptions, and sends and deletes messages; the checks read every
+write back and page through the messages. Nothing was found: 20 blind schedules and 32 aimed
+power cuts and kills held. Open item 243 has what `hydo onboard --auto` lacked.

@@ -3021,3 +3021,34 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Each stop came minutes after the start. The build of a large image (132 to 576 s on a busy
       machine) and a boot come before the plan's trial write. A trial against the running
       Compose services, or a cheaper first boot, would report the stop sooner.
+243. What `hydo onboard --auto` lacked on the four apps of campaign N (Milestone 444, tentative
+    number; the number can change when the campaigns' branches are merged). Each `--auto` ran on
+    hvx, in a copy of the app's newest release tag with the project's own Compose file. Open
+    items 239, 240 and 241 have the gaps of campaigns K, L and M, and this item names only new
+    ones. Each example's RESULTS.md has the runs.
+    - The route scan wrote a plan line without a path. Gotify 3.2.0 chains its route after a
+      middleware, `g.Group("/user").Use(...).POST("", ...)` (`router/router.go:168`). The scan
+      took the empty path, and `hydo-drive init` refused the line `write POST  {...}` when the run
+      started, 1 minute 15 seconds after the start. A check of the plan when `--auto` writes it
+      would stop at step 1.
+    - The scan ignored the base path of an OpenAPI description's `servers:` in two of three apps:
+      - Trilium 0.108.1 gives `http://localhost:8080/etapi`, and the trial write of
+        `POST /attachments` got `404` after 2 minutes 23 seconds.
+      - Navidrome 0.65.0 gives `/api/v1`, and the trial write of `POST /auth/password` got `404`
+        after 2 minutes 29 seconds.
+      - For Grafana 13.4.0 the scan used its `/api`.
+    - Credentials that the Compose file or the documentation gives are not used. Gotify's
+      Compose file sets the administrator's password (`GOTIFY_DEFAULTUSER_PASS`). Grafana's first
+      administrator is `admin` with the password `admin`, as its documentation says. Grafana's
+      plan wrote to `POST /api/teams` without them and got `401` after 5 minutes 45 seconds.
+      `hydo-drive` has no basic authentication.
+    - Two first starts that need a request before the API works (item 239 has Uptime Kuma's page
+      and item 240 Listmonk's administrator):
+      - Trilium asks for a new document (`POST /api/setup/new-document`) and a password, and
+        ETAPI then needs a token from `POST /etapi/auth/login`.
+      - Navidrome makes its first administrator through `POST /auth/createAdmin`.
+    - Navidrome needs songs before a playlist can hold one. Its Compose file names the music
+      folder only in a comment. The example writes eight WAV files there.
+    - The Compose import ignores `read_only: true` (Navidrome) and says so. The named volume
+      `navidrome_data` on `/data` was not mounted, because the image's `/data` is the data
+      disk's root. The image's `VOLUME /data` got an anonymous folder in its place.
