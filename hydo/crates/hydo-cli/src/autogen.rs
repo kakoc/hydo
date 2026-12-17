@@ -2614,7 +2614,12 @@ fn grow_services_ram(text: &str, rss: Option<u64>, first: bool) -> Option<(Strin
                 1,
             );
             let head = head.replace("the import's ", "");
-            format!("{head}{why}{}", &line[e + SHARE.len()..])
+            // an earlier raise's reason goes: the new one names the value it replaces
+            let mut tail = &line[e + SHARE.len()..];
+            if let Some(rest) = tail.strip_prefix(" (hydo onboard --auto: ") {
+                tail = rest.find(')').map(|i| &rest[i + 1..]).unwrap_or("");
+            }
+            format!("{head}{why}{tail}")
         }
         None => format!("  ram_mib: {new_ram}   # {why}"),
     };
@@ -3396,6 +3401,9 @@ mod tests {
         assert!(sp.contains("\n  ram_mib: 2560   # 2560 MiB for the services and the kernel (hydo onboard --auto: the run without faults ended as a SPIN"), "{sp}");
         assert!(said.starts_with("the run ended as a SPIN"), "{said}");
         assert!(ram_after_spin(&sp).is_none());
+        // ... and a measure after it replaces its reason
+        let (sp2, _) = fit_services_ram(&sp, &res(&[945_372, 1_172_988]), false).unwrap();
+        assert!(sp2.contains("\n  ram_mib: 3584   # 3584 MiB for the services and the kernel (hydo onboard --auto: the services used about 2069 MiB in the run without faults, and a restart needs that room again; it was 2560)\n"), "{sp2}");
         let (ms, _) = ram_after_spin(mac).unwrap();
         assert!(
             ms.contains("\n  ram_mib: 6656   # 2560 MiB for the services"),

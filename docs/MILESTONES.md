@@ -1769,3 +1769,10 @@ build machine, before 2026-10-13.
   Mac `--auto` gives a service whose first start fills its root an overlay on the data disk, and
   writes `guest.root: disk` for a root that guest RAM cannot hold. Nothing recorded moved (open
   item 252).
+- Milestone 452 (tentative number): three engine follow-ups. Twenty's restart under `--auto`
+  failed because the guest ran out of memory at the import's guess. `--auto` now sizes guest
+  RAM from the run without faults, and doubles it after a SPIN at the guess. Syncthing on KVM
+  waited for its hashing benchmark under a clock that moves only at exits; the KVM engine now
+  names a crawling clock and ends such a run. `--auto` reached `guest.root: disk` on the Mac
+  both ways, and a root on the disk no longer carries the bind mounts in its initramfs. Nothing
+  recorded moved (open item 253).
