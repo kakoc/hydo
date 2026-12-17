@@ -33726,4 +33726,64 @@ and checks the launcher and the helper at epochs 7 and 8.
 `a_pid_namespace_boots_the_kernels_for_containers` checks the kernel choice at every epoch on
 both architectures.
 
-PASSC_PROOF
+**The proof on hvx.** The bare-metal machine ran three passes of `hydo-bench rebaseline
+--check --jobs 1 --only hvx/release-redis,hvx/redis-oci,hvx/voting`, one VM at a time, with the
+module `91D86B693F4D4035C368F9B`. These are the quickstart's Redis example, an image service and
+the Compose voting app with a volume with `copy_up`: 13 schedules, 6 of them with a violation.
+
+1. The 0.12.0 release's `hydo`, `hydo-hvx` and `hydo-build` built the three images at epoch 7
+   (`--build-only`). Each had its recorded bytes: `245920356063c32a`, `0d6c9cbf6998ead0` and
+   `ec96fab86ac4e2b7`.
+2. This branch's programs (`hydo` `0aab24f9…`, `hydo-hvx` `20ed1cd8…`) ran those epoch-7 builds
+   (`--no-build`). All 13 schedules gave their recorded verdicts, fingerprints and `ctl=` values,
+   in 156 s.
+3. This branch's programs built the three examples at epoch 8 and ran them. The images had new
+   bytes (`09bf06a4…`, `14c1dd3e…` and `227b503a…`), and every schedule ran twice from a fresh
+   boot with one result. Every verdict is the recorded one, and all 13 fingerprints and `ctl=`
+   values moved (exit status 3: values moved only). The violation of `votes.counted_soon` came
+   0.66 s later: `not satisfied 60.90s after heal` instead of `60.24s`. The epoch-8 defaults
+   were on: the boot transcript exports `HYDO_PROBE=<service>` in the readiness check of each of
+   the voting app's five services, and only the runs that did not end OK have a `logs/` folder
+   with each service's log.
+
+| image | schedule | verdict | epoch 7 fp | epoch 8 fp |
+|---|---|---|---|---|
+| `release-redis` | `disk=none \| run` | OK | `2f5a6dc34e0c8ba6` | `261998c039e68075` |
+| `release-redis` | `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `f2715295eae4d5a2` | `4194e81dfbd21d78` |
+| `release-redis` | `disk=cut \| run C=12` | OK | `47ae607ed0a15c48` | `334197db0abc05be` |
+| `release-redis` | `disk=lying:3 dseed=eac0b527c5ac67d9 \| run C=20` | VIOLATION, `k:15` lost | `9a775395f011243c` | `9b0d7c3328fa76c1` |
+| `release-redis` | `disk=cut dseed=1f16055b6d41c6d9 \| run C=9 R=no` | VIOLATION, `k:0` lost | `6113ab681187041b` | `7d2968d3fbf9341a` |
+| `release-redis` | `disk=lying:2 dseed=17144527b62d669c \| run C=17` | VIOLATION, `k:2` lost | `ac9baef50ca34043` | `af4e0b5a58bf61fb` |
+| `redis-oci` | `disk=none \| run` | OK | `d561cecdb0a4532c` | `d264476fc3ec6b7f` |
+| `redis-oci` | `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `7489c6a3904b3a33` | `10b755df54504add` |
+| `redis-oci` | `disk=none \| run K=redis@5+2` | OK | `d8337641bf16308c` | `d15439875e5a5b2e` |
+| `voting` | `disk=none dseed=1 \| run` | OK | `138d6a3d5d653c44` | `f4a9352e6481618a` |
+| `voting` | `disk=none dseed=1 \| run K=worker@5+5` | OK | `d3d5e086683ac6e2` | `1c1ac5817cd19c0e` |
+| `voting` | `disk=none dseed=1 \| run C=12` | VIOLATION, `votes.counted_soon` | `c77e311cf125e55a` | `b728994c24ec7483` |
+| `voting` | `disk=none dseed=1 \| run N=vote-redis@5-12:loss,100%` | OK | `3b3b6bdfb72c5a64` | `dadac3865097f6ef` |
+
+The epoch-8 values are not recorded: the re-recording pass makes them again from its own builds.
+
+**The pinned reproducers.** `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` ran with
+this branch's `hydo` through `~/bin/hvx-run`. The images in `~/hydo/build/m204` (epoch 2) gave
+`a76d7fe857fdb37c` (VIOLATION, order 11, `ctl=84a3f0619a00b9e2`) and `efbde7b57264be0f` (OK,
+`ctl=087df49b7b36b10a`). The images in `~/hydo/build/rel080` (epoch 7) gave `db33d71069816103`
+(VIOLATION, `ctl=774dbc79de8ff21e`) and `c421af1ccb714225` (OK, `ctl=c6f8396f04784be8`). These
+are the values of Milestone 420.
+
+**What moves at the re-recording pass.** Every value of `hydo/onboard/recorded.json`:
+
+- hvx: all 43 images and 141 runs. Every image has a new record and `/etc/resolv.conf`. The
+  images with image services also get the new launchers and one more process per service:
+  `redis-oci`, `restate-oci`, `voting`, `voting-generated` and `voting-loopback`. The 37 runs that
+  do not end OK also read the services' logs after the verdict.
+- The Mac: all 21 images and 76 runs, for the same reasons. The images with image services are
+  `redis-oci` and `voting`, and 22 runs do not end OK.
+- KVM: all 6 images and 19 runs, of which 7 do not end OK. No KVM image has an image service.
+- The pinned reproducers keep their images and values.
+- Outside `recorded.json`, every fingerprint that an example's RESULTS.md gives moves when the
+  example is built again, the Zulip example's because of its kernel too (open item 105).
+
+**Goldens.** HYDO_BLESS_PLACEHOLDER
+
+**Checks.** CHECKS_PLACEHOLDER

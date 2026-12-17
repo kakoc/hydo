@@ -415,6 +415,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M447 (tentative number): the fingerprint epoch 8. Every value of
+      `hydo/onboard/recorded.json` moves, and its `epoch` becomes 8 at the pass before 0.13.0
+      (docs/REBASELINE.md section 40):
+      - hvx: all 43 images and 141 runs. The images `redis-oci`, `restate-oci`, `voting`,
+        `voting-generated` and `voting-loopback` also get the new launchers of their image
+        services.
+      - The Mac: all 21 images and 76 runs, with `redis-oci` and `voting` as the images with image
+        services.
+      - KVM: all 6 images and 19 runs.
+
+      Every image has a new record and `/etc/resolv.conf`, and every run that does not end OK
+      reads the services' logs (hvx 37, the Mac 22, KVM 7). On hvx the three examples that the
+      milestone built at epoch 8 kept their 13 verdicts. The pinned reproducers keep their images
+      and values. Every fingerprint of the examples' RESULTS.md files moves when an example is
+      built again, and the Zulip example's x86_64 image also records the kernels for containers.
+      AGENTS.md "Current state" changes to the epoch 8 with the pass.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
