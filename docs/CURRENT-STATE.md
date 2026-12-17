@@ -830,6 +830,22 @@ With one bind mount for its air-gapped restriction, `hydo onboard --auto` on `Ro
 Compose files passed its run without faults (33 commands). Its 20 schedules found the example's
 uncounted message once, 41 minutes from the start. The details are in `docs/HISTORY.md` Milestone 435.
 
+**Process 1 of a PID namespace, and the Mac's guest RAM under `--auto` (M443, tentative
+number).** `pid_namespace: true` starts an image service as Docker starts a container. The
+program is process 1 of a PID namespace of its own and sees a `/proc` of its own. Its parent stays
+in the guest's namespace, where the faults reach it. So s6-overlay's `/init` starts, which stops
+unless it is process 1. Karakeep's image and the images of the LinuxServer project start it.
+`hydo compose` writes the key for an image that starts `/init` or sets `S6_` variables. `hydo
+build --check` warns about such an image without the key. Such an image boots the Mac and KVM
+kernels for containers. An image with `writable: overlay` now does too, which M434 meant and the
+kernel choice missed. On the Mac, `hydo onboard --auto` raises `guest.ram_mib` by itself when the
+check says that the root does not fit. The new value is what the root needs at boot, or the
+import's value with the root on top. On Karakeep's own Compose file `--auto` passed both and
+booted all three services. Its run then stopped at the trial write of the route that the scan
+chose. With that resource taken out of the plan, 10 schedules of `--strategy process` found no
+failure, and 4 of them killed Karakeep's s6 tree. The details are in `docs/HISTORY.md` Milestone
+443, and open item 242 has what is left.
+
 **The s3 emulator and the shell assertion SDK (M329, tentative number).** Three gaps of a
 user's onboarding with 0.4.1, each fix its own commit; none moves a recorded value:
 - An `http` proxy keeps the service's `Content-Length` and forwards whole request bodies (up to
