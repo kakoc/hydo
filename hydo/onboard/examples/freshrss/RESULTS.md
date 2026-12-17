@@ -12,7 +12,6 @@ s6-overlay's `/init`, which Milestone 443 made runnable.
 - **What was found?** No candidate. Every acknowledged mark held, and every feed's unread count
   was right, in 16 schedules of the process strategy, in the parallel-writes composition, and with
   a power cut in it (section "The explorations").
-
 - **How far did `hydo onboard --auto` get?** Step 1 of 5, in 2 seconds. The route scan found no
   route of FreshRSS (section "How far `hydo onboard --auto` got").
 - **What did hydo lack?** A reader of FreshRSS's routes and of its Google Reader API, a feed

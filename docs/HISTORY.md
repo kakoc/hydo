@@ -32889,7 +32889,10 @@ file with `file_put_contents` and renames it (`apps/dav/lib/Connector/Sabre/File
 | `disk=none \| run A=nc.upload_acked+200:cut` | the same: the bytes were still in the guest's page cache | `0d183d3c8cfac747` |
 | cuts 3 s and 40 s after the `201` | OK | `7f917e17789f4c67`, `0bd6ec5ea12524b1` |
 
-Issue #63071 has a related case, a chunked upload's `MOVE` that is interrupted. NCEXPLORE
+Issue #63071 has a related case, a chunked upload's `MOVE` that is interrupted. The exploration of 10 schedules of the process strategy passed, and so did the
+parallel-writes composition, 18 commands that upload three shared files three at once, with and
+without a power cut (`ef1f38d462d345f2`, `64ace36ad49d2e8c`). Those uploads replace existing
+files, which ext4 writes back before the rename.
 
 **The Mac engine.** Seed 2 of Wiki.js's first exploration printed `hvm: SPIN: no VM exit and no
 provable loop for 10 s` and then ran on at 100% of a CPU for 11 minutes. Killing the engine

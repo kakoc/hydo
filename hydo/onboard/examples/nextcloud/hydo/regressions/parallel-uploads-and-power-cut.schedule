@@ -1,0 +1,6 @@
+# The parallel-writes composition with a power cut (RESULTS.md, "Parallel uploads"): 18 commands
+# of parallel_driver_shared, three at once, upload the three shared files, and the power is cut
+# before round 5 on a disk with a volatile write cache. Each shared file held one upload whole:
+# fp=64ace36ad49d2e8c on the Mac engine (25 acknowledged uploads).
+# expect: ok
+disk=cut dseed=0 | run C=5 W=:p3,r300,cparallel_driver_shared,0.0.0.3000,1.0.0.3001,2.0.0.3002,3.1.0.3003,4.1.0.3004,5.1.0.3005,6.2.0.3006,7.2.0.3007,8.2.0.3008,9.3.0.3009,10.3.0.3010,11.3.0.3011,12.4.0.3012,13.4.0.3013,14.4.0.3014,15.5.0.3015,16.5.0.3016,17.5.0.3017

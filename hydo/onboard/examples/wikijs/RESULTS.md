@@ -14,7 +14,6 @@ nobody reported. The image starts s6-overlay's `/init`, which Milestone 443 made
 - **What held?** Every acknowledged create, edit and delete, and every acknowledged edit in the
   page or its history, under kills, graceful stops, pauses, network faults, power cuts and clock
   steps (section "The explorations").
-
 - **How far did `hydo onboard --auto` get?** Step 4 of 5, in 2 minutes 24 seconds, without a
   hand edit for s6-overlay or the guest RAM. Its plan wrote to the setup page of a new wiki
   (section "How far `hydo onboard --auto` got").

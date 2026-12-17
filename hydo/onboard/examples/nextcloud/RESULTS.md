@@ -12,8 +12,10 @@ engine, and looks for bugs that nobody reported. Both LinuxServer images start s
 - **What was found?** One candidate, not posted: Nextcloud answers `201` to an upload before the
   file's bytes are on the disk, so a power cut in the next moments leaves an empty file, which
   Nextcloud then lists and serves (section "What was found").
-- **What held?** NCHELD
-
+- **What held?** Every acknowledged upload, overwrite and delete under kills of each service, graceful
+  stops, pauses, network faults, clock steps, and power cuts that came 3 s or more after the
+  upload, and every shared file whole when three commands uploaded it at once (section "The
+  explorations").
 - **How far did `hydo onboard --auto` get?** Step 4 of 5, in 6 minutes 13 seconds, without a
   hand edit for s6-overlay or the guest RAM. Its plan sent plain HTTP to the HTTPS port of the
   Compose file (section "How far `hydo onboard --auto` got").
@@ -112,7 +114,27 @@ gets that file replaces the user's copy with an empty one. MariaDB keeps InnoDB'
 chunked upload that is interrupted leaves a 0-byte file. The searches are in the candidate's file,
 outside the repository. `regressions/power-cut-empties-acknowledged-upload.schedule` replays it.
 
-NCEXPLORE
+## The explorations
+
+`hydo explore --seeds 1-10 --strategy process --no-shrink --workers 1` ran 10 schedules in 13
+minutes, and all passed. They killed and paused Nextcloud, MariaDB and Redis, delayed and dropped
+their packets, stepped the clock, and cut the power in 4 schedules, each at the end of the
+workload, after the kernel had written the files back.
+
+### Parallel uploads
+
+The composition in `regressions/parallel-uploads-and-power-cut.schedule` runs 18 commands of
+`parallel_driver_shared`, three at once, on the three shared files. Redis holds Nextcloud's file
+locks:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| the composition | OK: 35 acknowledged uploads, each shared file one upload whole | `ef1f38d462d345f2` |
+| the same with `C=5` on `disk=cut` | OK: 25 acknowledged uploads | `64ace36ad49d2e8c` |
+
+The shared files exist before the composition, so each upload replaces a file. ext4 writes a
+file's data back before a rename that replaces another file (`auto_da_alloc`), which is why these
+cuts lost nothing, while finding 1 empties a new file.
 
 ## How far `hydo onboard --auto` got
 
