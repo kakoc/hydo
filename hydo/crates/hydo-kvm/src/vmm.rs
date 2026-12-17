@@ -1716,6 +1716,11 @@ impl Vmm {
         self.look_secs = 0.0;
         let cur = self.cur;
         if let Some(bt) = self.bt.as_mut() {
+            if self.wc_ns.is_some() {
+                // the work clock: the branches of this stretch that no exit took (a spin
+                // observer's look, whose length the host's timing decides) stay out of the next
+                bt.account(cur);
+            }
             bt.reset(cur);
         }
     }
@@ -1804,9 +1809,15 @@ impl Vmm {
         let Some(ns) = self.wc_ns else { return };
         let cur = self.cur;
         let Some(bt) = self.bt.as_mut() else { return };
-        let n = bt.since.get(cur).copied().unwrap_or(0);
+        // the counter now: a spin observer's steps since the last KVM_RUN of the loop ran guest
+        // code too, and the exit may have come during them
+        let n = bt.account(cur);
         self.wc_branches += n;
         self.m.vtime = self.m.vtime.wrapping_add(n.wrapping_mul(ns));
+        if self.trace.is_some() {
+            let line = format!("{} wc {n}", self.m.exits);
+            self.trace_line(&line);
+        }
     }
 
     /// The counter's value now, with the running vCPU's count brought up to date (0: no tick).
