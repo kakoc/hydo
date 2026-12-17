@@ -1421,6 +1421,23 @@ The details are in `docs/HISTORY.md` Milestone 428; open item 230 has what is le
 
 The details are in `docs/HISTORY.md` Milestone 431; open item 233 has what is left.
 
+**Faults of hydo itself on the Mac engine (M449, tentative number).** Four faults of hydo itself
+that campaign O met (open item 246). The epoch stays 7:
+- A SPIN at which the engine proved no loop ends its run, and the host does not run the
+  schedule again. The Mac and KVM engines give a counter loop its own verdict words, and only
+  such a run goes again in the rewind mode, with a line that says so.
+- An exploration goes on when a person stops an engine with `kill <pid>`. That run counts as
+  the engine's error, and a new engine takes the next schedule. On macOS the engine's input pipe
+  sends no SIGPIPE (`F_SETNOSIGPIPE`), so a write to a stopped engine no longer ends `hydo`
+  with exit status 141.
+- A run that the engine ends keeps the end of each service's log in `logs/`, also in its boot.
+  The host reads the logs from the page cache in the state of the engine's last stop. The
+  diagnosis names the files, and a log with `No space left on device` names a full file
+  system.
+- `hydo onboard --auto` names `hydo-drive`'s stop once, as one line of words.
+
+The details are in `docs/HISTORY.md` Milestone 449; open item 250 has what is left.
+
 ## Rules and audits
 
 **Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from

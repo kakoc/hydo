@@ -1691,3 +1691,9 @@ build machine, before 2026-10-13.
   `bin/hydo` and `bin/hydo-fetch-image`, not the host's `cc` (open item 237). Builds with
   two host compilers and on a GitHub runner gave the same tarball. The model of a release's KVM
   workflow, `hydo/dist/linux/kvm-release-check.yml`, fetches the compiler. Nothing recorded moved
+- Milestone 449 (tentative number): four faults of hydo itself from campaign O on the Mac. A SPIN
+  with no proven loop is not run again in the rewind mode; only a counter loop's own verdict is.
+  A person's `kill` of an engine ends one run, not the exploration, and the engine's pipe sends
+  no SIGPIPE on macOS. A run that the engine ended keeps its services' logs, read from the page
+  cache of its last stop's state, and the diagnosis names them and a full file system. `--auto`
+  names `hydo-drive`'s stop once. Nothing recorded moved (open item 250).
