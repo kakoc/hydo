@@ -2753,7 +2753,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Compose file ran the arm64 `hydo-drive` (`8b1669d5…`). The run without faults passed with
       18 acknowledged items read back, and none of 20 schedules failed, as on hvx. The run
       without faults first stopped, because the import's `guest.ram_mib` leaves out the Mac's
-      root in RAM (open item 240). KVM did not run them.
+      root in RAM (open item 241). KVM did not run them.
     - Directus's stale lists were not reached: 0 of 20 schedules, and four directed runs with a
       restart of Redis or a power cut passed. In one of them Directus acknowledged an item while
       Redis was down, after Redis's last `SAVE`, and the list after Redis's restart showed it.
@@ -2860,7 +2860,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Proved on the Mac by Milestone 440 (tentative number) for Mastodon's plan: the user made
       through `rails runner`, the replies and the thread's count. The run without faults, a kill
       of the web service and a power cut passed, each twice with one fingerprint, after a person
-      raised `guest.ram_mib` (open item 240). Strapi's plan and an exploration did not run on
+      raised `guest.ram_mib` (open item 241). Strapi's plan and an exploration did not run on
       the Mac, and KVM ran neither.
     - Mastodon's favourite findings were not reached: the plan has no favourite, unfavourite or
       second user. Its run found a `replies_count` of 18 with 22 replies after a power cut
@@ -2942,7 +2942,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Proved on the Mac by Milestone 440 (tentative number), after a fix. Before it, the Mac's
       image booted the default kernel, which has no overlayfs. The service's start stopped with
       status 125. With the fix, Redis kept its data in its overlay root through a kill and a power
-      cut, and `drop:` left out two folders. KVM keeps the bug (open item 240).
+      cut, and `drop:` left out two folders. KVM keeps the bug (open item 241).
     - The room for an overlay's changes is a fixed 256 MiB for each service. A service that
       writes more into its root needs a volume, or a larger `data.size_mib`.
     - The Zulip example with `writable: overlay` failed `eventually_hooks` in the run `disk=none |
@@ -2971,7 +2971,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     runner image with these packages installed built it byte for byte (run 49843044085). A user
     who rebuilds a release needs the same packages, which the release does not name. A pinned C
     compiler (the Nix store's static musl gcc of docs/BUILD-PINS.md) would remove the dependency.
-240. What Milestone 440 (tentative number) left of the Mac engine's proofs:
+241. What Milestone 440 (tentative number) left of the Mac engine's proofs:
     - The x86_64 build records the KVM engine's default kernel for an image with a `writable:
       overlay` service. The arm64 build did the same before this milestone. `oci::prepare` takes
       `writable:` out of the manifest, and `record::kernel_variant` reads the manifest after it.

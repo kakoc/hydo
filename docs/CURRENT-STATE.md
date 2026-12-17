@@ -2488,10 +2488,10 @@ size estimate reads the layers' members near the room. The diagnosis names
 `guest.faults_file` and `guest.violation_logs` work on the Mac engine. An arm64 image with a
 `writable: overlay` service boots the kernel for containers (`Image-explore-containers-io`), which
 has overlayfs. Before the fix it booted the default kernel, and the service did not start. The
-x86_64 build still records KVM's default kernel for such an image (open item 240). `hydo onboard
+x86_64 build still records KVM's default kernel for such an image (open item 241). `hydo onboard
 --auto` ran Directus's and Mastodon's plans with the arm64 `hydo-drive` (`8b1669d5…`). On the
 Mac the import's `guest.ram_mib` leaves out the root, which lives in guest RAM, so a person raises
-it (open item 240).
+it (open item 241).
 
 **Documentation.** `docs/STYLE.md` is the writing standard. `sh ci/vale.sh` checks 70 documents
 (`sh ci/vale.sh --list`), and `cargo test -p hydo --test it docs::` checks their links and the

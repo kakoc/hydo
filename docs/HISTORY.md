@@ -32603,7 +32603,7 @@ so `record::kernel_variant` never saw `writable: overlay` after it. The same fol
 
 The fix: the arm64 build takes the kernel variant from the prepared image services too
 (`record::kernel_variant_of` and `record::record_of_build`). The x86_64 build keeps the bug, so
-KVM boots its default kernel for such an image too (open item 240). Fixing it there changes the
+KVM boots its default kernel for such an image too (open item 241). Fixing it there changes the
 image record inside every x86_64 image with such a service, the Zulip example's among them. With
 the fix the build recorded `Image-explore-containers-io` (`81fb1b5c…`), and every run printed
 `root=overlay upper=appendonlydir, doc=0 lib=2 kernel=6.6.35-hydo-hvm overlayfs=1`:
@@ -32620,7 +32620,7 @@ Compose file (Directus 12.7.0, PostgreSQL 17 and Redis 7) ran `hydo onboard --au
 - The first try stopped at the run without faults after 252 s: `ERROR the root does not fit in
   guest RAM`. The import guesses `guest.ram_mib: 1024` for the services and the kernel. On the
   Mac the root lives in guest RAM too, and the build had warned that it needs about 1,273 MiB
-  there. `--auto` does not raise the guess (open item 240).
+  there. `--auto` does not raise the guess (open item 241).
 - With `ram_mib: 3072` written by hand, the second try built the image in 116 s with `hydo-drive`
   `8b1669d5…`. The run without faults passed in 98 s (`05c5e82d18f30a8a`): 33 commands and 18
   acknowledged items, each read back. The exploration of 20 seeds of the process strategy took
@@ -32667,4 +32667,4 @@ recorded fingerprints and control hashes, from `690ba17b113132a5` to `c394ab4c7d
 `oci::prepare` gives no variant and that the image services give the kernel for containers. The
 tests of `hydo-build` and `cargo test -p hydo-agents --test it` pass on this Mac.
 
-**What is left.** Open item 240.
+**What is left.** Open item 241.

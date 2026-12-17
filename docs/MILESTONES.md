@@ -1674,5 +1674,5 @@ build machine, before 2026-10-13.
   431 work there. `writable: overlay` needed a fix: the Mac's image booted the default kernel,
   which has no overlayfs. The arm64 build now picks the kernel for containers. `hydo onboard
   --auto` ran Directus and Mastodon with the arm64 `hydo-drive`, after a person raised
-  `guest.ram_mib`, because the import's guess leaves out the Mac's root in RAM (open item 240).
+  `guest.ram_mib`, because the import's guess leaves out the Mac's root in RAM (open item 241).
   Nothing recorded moved
