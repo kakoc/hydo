@@ -32855,7 +32855,7 @@ or a kill 0 to 120 ms after the twentieth acknowledged create (32 schedules, 423
 SQLite in its rollback-journal mode and writes through one connection.
 
 **The regressions.** `hydo repro --regressions` replayed the saved schedules of Trilium,
-Navidrome and Grafana with the fingerprints above, each as expected. Before the record's commit,
+Navidrome and Grafana with the fingerprints of their tables, each as expected. Before the record's commit,
 `cargo test -p hydo-agents --test it` (16 tests) and the `every_example_reads` tests of
 `hydo-manifest` and `hydo-image` passed on the bare-metal machine.
 
