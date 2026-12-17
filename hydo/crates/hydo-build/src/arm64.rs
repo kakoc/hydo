@@ -359,11 +359,12 @@ pub fn build(
     let netns_k = needs_netns_kernel(&m);
     let netns = shell::has_netns(&m);
     // guest.kernel (Milestone 256): the variant's kernel, which serves service networks too
-    let variant = crate::record::kernel_variant(&m);
+    // Milestone 440 (tentative number): `writable: overlay` is known from the image services
+    let variant = crate::record::kernel_variant_of(&m, &p.oci);
     let containers = variant.as_deref() == Some(hydo_image::kernels::CONTAINERS);
     // the record names the kernel the image boots: with cgroups since the fingerprint epoch 3
     // (Milestone 234), with /proc/<pid>/io since epoch 7 unless guest.proc_io: false (M376)
-    let record = crate::record::record_of(&m, "arm64", netns_k);
+    let record = crate::record::record_of_build(&m, "arm64", netns_k, &p.oci);
     let default_kernel = hydo_image::kernels::arm64_kernel_of(false, record.proc_io());
     let mut fcbin = None;
     let mut fc = None;
@@ -762,7 +763,7 @@ pub fn build(
         outln(
             io,
             &format!(
-                "hydo-build: this image boots the guest kernel variant containers (guest.kernel), {} (sha256 {}); recorded in the image as /etc/hydo/kernel",
+                "hydo-build: this image boots the guest kernel variant containers (guest.kernel, or a service with writable: overlay), {} (sha256 {}); recorded in the image as /etc/hydo/kernel",
                 kfile,
                 &ksha[..16]
             ),
@@ -830,7 +831,7 @@ fn quick(
     for (n, h) in &shas {
         outln(io, &format!("  sha256({n})={h}"));
     }
-    let record = crate::record::record_of(m, "arm64", needs_netns_kernel(m));
+    let record = crate::record::record_of_build(m, "arm64", needs_netns_kernel(m), &p.oci);
     crate::record::write_sidecar(cpio, Some(disk), record, manifest_path, &p.oci, &shas, io)?;
     crate::contracts::write_plan(m, manifest_path, cpio, io)?;
     crate::stage::write_regressions(cpio, &p.regressions, io)?;
