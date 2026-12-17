@@ -1728,3 +1728,11 @@ build machine, before 2026-10-13.
   the bookmark's index job runs, and loses the changes made while Meilisearch restarts. Two
   saves of one new URL at once make two bookmarks in Linkding 1.47.0. Mealie 3.33.0 held. Four
   candidates, none posted; nothing recorded moved
+- M441 (tentative number): campaign J's three unexplained results. `Rocket.Chat`'s thread parent
+  with a reply count of 1 and no reply is a new candidate. An edit of a thread's first message
+  writes back the reply count that it read, so a concurrent reply or delete is lost from the
+  count. The new command `threadrace` stages it, and a saved regression keeps it. Zulip's burst sends without a final state
+  were a mistake of the client's history records: five writes in flight had one process. Both
+  chat clients now write `<command>#<key>`. Zulip's three webhook calls lost at a power cut soon after
+  a restart are RabbitMQ's documented behaviour: classic queues never `fsync`, and Zulip
+  publishes without confirms. Nothing recorded moved

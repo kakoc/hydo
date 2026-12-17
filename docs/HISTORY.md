@@ -33482,3 +33482,79 @@ example lists it in `known-errors.yaml`:
 **What the Mac engine showed.** The four examples ran on the Mac engine only, with guests of
 1,536 to 5,120 MiB. `hydo inspect logs` read a worker's whole log in the guest at the end of a
 run, where the run's own log kept only its tail. `--max-bytes` takes at most 1,048,576.
+
+## Milestone 441 (tentative number): campaign J's three unexplained results
+
+Status: done on 2026-12-17, on hvx on the bare-metal machine, with hydo built from `main` at
+`7c53f885` (the 0.12.0 release). One new candidate in `Rocket.Chat`, not posted; a fix of the
+two examples' test clients; nothing recorded moved.
+
+Open items 235 and 236 named three results of bug campaign J that nobody had explained. Each is
+now a bug in the upstream project, a mistake of the example's client, or expected behaviour.
+
+**1. Zulip: three acknowledged mentions of the webhook bot lost at a power cut (expected).**
+
+- `disk=none | run K=zulip@11+1 C=24` on the example with `writable: overlay` fails
+  `eventually_hooks` twice with `fp=f0e04cbdbab8eaa3`, the value of Milestone 434: `m29`, `m30`
+  and `m39` never reached the webhook.
+- Zulip answers again 82.6 s after the kill, the three mentions are acknowledged 3.6 s to 8.6 s
+  after that, and the power is cut 3.5 s after the last one. At the stop before the cut,
+  `rabbitmqctl list_queues` shows `outgoing_webhooks` with 3 messages ready and no consumer:
+  the restarted worker was not consuming yet.
+- In the recovery boot RabbitMQ deletes the queue's file (`Deleting invalid v2 segment file ...
+  (file has invalid header)`), and the events are gone. RabbitMQ 4.2.9's classic queues never
+  call `fsync` while running, and Zulip publishes without publisher confirms
+  (`zerver/lib/queue.py:126-145`). RabbitMQ's documentation says that persistence without
+  confirms is no promise.
+- The kill alone passes (`fp=c0938aee9afb8ee3`), and the cut alone passes
+  (`fp=408fa5e0f2d6b564`). The same schedule with RabbitMQ's `default_queue_type = quorum`
+  passes twice (`fp=a16bb0668398c949`). So it is not a bug of Zulip's code or of hydo: an event
+  that waits in a classic queue at a power cut is lost. Zulip's RESULTS.md has the section "A
+  power cut soon after a restart of Zulip", and the check stays as it is.
+
+**2. Zulip's test client: an acknowledged send of a burst without a final state (the client's
+mistake, fixed).**
+
+- A `burst` sends five messages from one command at once, and `zc` wrote the records of all
+  five with the command's number as the process. `hydo-history` keeps one open operation per
+  process token (`messages/hist.rs`), so each invocation replaced the one before, and the first
+  answer of the five completed the last invocation. In seed 9 the send `m29b4`, invoked last,
+  timed out, and the answer of `m29b2` made it acknowledged.
+- `zc` and `Rocket.Chat`'s client `rcc`, which bursts the same way, now write the process as
+  `<command>#<key>`, the form for several operations in flight (`hydo guide messages`).
+- `hydo check-history` on campaign J's saved consoles, with only the process tokens changed in this
+  way, gives `OK` for seed 9 (both runs) and for seed 1 with its recovery console; the unchanged
+  consoles give the three violations.
+
+**3. `Rocket.Chat`: a thread parent with `tcount` 1 and no reply (a new candidate).**
+
+- Exploration seed 52 (`disk=cut dseed=0 | run K=nats@22+5 C=40 P=nats@31+8 T=4:300
+  O=nats@11-18:resp:delay,924ms W=adbbc231,p4,q3,r500`) on the example's folder without
+  `dmrace` fails twice with `fp=eae37d3fb1cddf27` (campaign J's build gave
+  `fp=3f779f9c2f478184`): the thread of `m1b4` has `tcount` 1 and no reply.
+- In round 6 an `edit` command edited `m1b4` while a `delete` command deleted its only reply
+  `m8`. `chat.update` reads the whole message and writes every field back with `$set`
+  (`apps/meteor/server/lib/messages/updateMessage.ts:27` and `:79-87` in 9.0.1), so the old
+  `tcount` replaced the delete's `$inc` (`deleteMessage.ts:109`). A new reply is lost from the
+  count the same way. The default branch `develop` has the same code.
+- The same composition without the faults passes twice (`fp=ed31a6b03f237253`): the race
+  needs the two requests within some 30 ms of each other, and the clock step of round 4 moves
+  the requests of round 6.
+- The new command `threadrace` stages it without faults: a parent and a reply, then the
+  reply's delete or a second reply, and 0 to 60 ms later the parent's edit. Twelve of them, one
+  at a time, fail twice with `fp=df045f4037fe3b1d` and three broken threads (two undone deletes, one
+  uncounted reply). With the edit first, the twelve rounds passed (`fp=c44ab8833c5dfc25`). Saved
+  as `regressions/thread-count-undone-by-parent-edit.schedule`; the candidate is outside the
+  repository, for the user's decision. No duplicate in RocketChat/Rocket.Chat's issues; #43175
+  and its pull request #43177 change the counts for a message moved by `updateMessage` and keep
+  the whole-message `$set`.
+
+**The examples with the new clients.** Both clients' records changed, so every fingerprint of
+the two examples moved (open item 105). `rocketchat`'s run without faults fails `counters`
+(finding 3) and `unread` (finding 2) twice with `fp=002cb01c3b75944a`; Zulip's passes twice with
+`fp=605ae3538380fccc`. Seed 9's schedule passes on Zulip (`fp=8db58a9a48b42e1f`). `hydo repro
+--regressions` keeps 3 of `rocketchat`'s 4 and 1 of Zulip's 2: the MongoDB restart and the
+webhook drop caught their moments by chance, and the moments moved (open item 247).
+
+Open items 235 and 236 have the explanations, and open item 247 the two regressions.
+Re-recording: no value of `hydo/onboard/recorded.json` moved.

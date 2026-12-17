@@ -94,6 +94,9 @@ The parallel drivers:
 | `read` | a user marks a topic read |
 | `hook` | a message that mentions `@**hookbot**` |
 
+Each write's history records name the process `<command>#<key>`, because a `burst` has five
+writes of one command in flight (Milestone 441, tentative number; section "The explorations").
+
 ## The checks
 
 - `writes` (`type: messages`): `zc readback` reads every message of the run from PostgreSQL.
@@ -110,15 +113,21 @@ The parallel drivers:
 
 ## Without faults, and the regressions
 
-`disk=none | run` passes twice with `fp=0976f3092f44c7f1` on the final folder (81 commands; every
-check judged). Before the read-back's fix it passed twice with `fp=83758072ad0b40f5`.
+`disk=none | run` passes twice with `fp=605ae3538380fccc` on the folder of Milestone 441
+(tentative number), with `writable: overlay` and the client's new history records (81
+commands; every check judged). The campaign's folder passed twice with `fp=0976f3092f44c7f1`,
+and before the read-back's fix with `fp=83758072ad0b40f5`.
 
-The saved regressions, each `# expect: violation`, fail as expected on the final folder:
+The saved regressions, each `# expect: violation`, failed as expected on the campaign's folder:
 
 - `rate-limited-after-a-clock-step-back.schedule`: finding 1, exploration seed 15
-  (`fp=0886461ff0c72621`).
+  (`fp=0886461ff0c72621`). On the folder of Milestone 441 it still fails
+  (`fp=8b262df7e65e0778`).
 - `webhook-dropped-on-worker-timeout.schedule`: finding 2, exploration seed 2
-  (`fp=6dc6d72367849bc5`).
+  (`fp=6dc6d72367849bc5`). On the folder of Milestone 441 it passes (`fp=2da924d6f0a06fd5`):
+  the mention of round 25 is acknowledged 1.9 s before PostgreSQL's pause in round 27 and
+  reaches the webhook, and pauses from round 25 or 26 pass too (`fp=9493a3516f15214f`,
+  `fp=27320468d9216d2f`). The regression needs a new moment (open item 247).
 
 ## What was found
 
@@ -179,19 +188,70 @@ reproduced by the explorer:
 | 3, 15, 18 | finding 1 (steps back of one day, one hour and 30 days) |
 | 2 | finding 2 (PostgreSQL paused for about 30 s) |
 | 16 | the webhook receiver `hookd` killed and paused: its own outage |
-| 1, 9 | the test client's mistake (below) |
+| 1, 9 | the test client's history records (below) |
 
 Seeds 1 and 9 failed `writes.acked-outcome`: an acknowledged send of a `burst` "has no final
-state". The client's read-back takes each send's outcome from its own outcome file, and for
-these sends that file did not say `ack` while the run's history did. The messages were in
-PostgreSQL. The read-back now also gives the final state of a send without an answer, but seed
-9 still fails the same way for another send of a `burst` (`fp=5d6273b1fe708e3a`), so the
-mismatch is not explained (open item 235).
+state". It was the client's mistake, in its history records. A `burst` sends five messages from
+one command at once, and the client wrote every record of the five with the command's number as
+the process. The history (hydo-history's `messages/hist.rs`) keeps one open operation for each
+process. Each new invocation replaced the one before, so only the last of the five stayed open.
+The first answer of any of the five then completed it. In seed 9 the send `m29b4` was invoked
+last and its own answer was a timeout (`info`), but the answer of `m29b2` completed it as `ok`.
+The read-back correctly gave it as unknown and stored, and the claim judged an acknowledged send
+without a final state. Since Milestone 441 (tentative number) the client writes each write's
+process as `<command>#<key>` (`hydo guide messages`), so each answer completes its own
+invocation. Copies of the campaign's saved consoles got only the process tokens changed in this
+way. On them `hydo check-history` gives `OK` for seed 9, its first run (`m33b4`), and seed 1
+with its recovery console (`m76b3`). The unchanged consoles give the three violations. Seed
+9's schedule on the folder of Milestone 441 passes (`fp=8db58a9a48b42e1f`): three sends of one
+`burst` timed out, and the claim judged all 62 writes.
 
 The 17 other schedules held every check. None of the 7 schedules that stopped RabbitMQ
 gracefully, paused it or cut its link lost a webhook call. No schedule killed RabbitMQ with
 SIGKILL during a mention, so the publish after a commit without publisher confirms
-(`zerver/lib/queue.py:126-145`) was not tested by a crash.
+(`zerver/lib/queue.py:126-145`) was not tested by a crash. The section "A power cut soon after
+a restart of Zulip" has a power cut while events wait in the queue.
+
+## A power cut soon after a restart of Zulip
+
+With `writable: overlay` (Milestone 434), `disk=none | run K=zulip@11+1 C=24` fails
+`eventually_hooks` twice with `fp=f0e04cbdbab8eaa3`: `3 acknowledged mentions of hookbot never
+reached the webhook: m29 (id 27) m30 (id 28) m39 (id 33)`. It is RabbitMQ's documented
+behaviour, not a bug of Zulip's code or of hydo. The runs of this section used the client of
+Milestone 434.
+
+- The timeline, in the guest's uptime. Zulip is killed at 236.9 s (round 11), and it answers
+  again at 319.5 s. The three mentions are acknowledged at 323.1 s, 323.7 s and 328.1 s. The
+  power is cut at 331.6 s (round 24).
+- At the stop just before the cut (`hydo inspect start <run> --at run:1573929`), `rabbitmqctl
+  list_queues` shows `outgoing_webhooks` with 3 messages ready and 0 consumers, and
+  `missedmessage_emails` with 47 and 0. The worker `zulip_events_outgoing_webhooks` had run for
+  58 s and had logged `Worker 0 connecting to queue outgoing_webhooks`, but it had no consumer on
+  the queue yet. The webhook's receiver had the calls of the two mentions before the kill only.
+- In the recovery boot, RabbitMQ deletes the queue file of `outgoing_webhooks`:
+  `Deleting invalid v2 segment file .../queues/339DASK936FPD7J6KFFOWC3QJ/0.qi (file has invalid
+  header)`, from the process that then reports `Queue outgoing_webhooks ... dropped 0/0/0
+  persistent messages`. The file existed, but its bytes had not reached the disk. The files of
+  `notify_tornado` and `missedmessage_emails` are deleted the same way.
+- Zulip publishes each event after the commit (`queue_event_on_commit`,
+  `zerver/lib/queue.py:493-494`) to a durable queue as a persistent message, without publisher
+  confirms (lines 126-145). RabbitMQ 4.2.9's classic queues keep new entries in a write buffer,
+  write it out when it fills or the queue goes idle, and never call `fsync` while running
+  (`deps/rabbit/src/rabbit_classic_queue_index_v2.erl:108-116`, `:678-690`, `:1059-1074`;
+  `rabbit_variable_queue.erl:733-746`;
+  `rabbit_classic_queue_store_v2.erl:188-192`). RabbitMQ's documentation says that a persistent
+  message is not certain to be on disk without publisher confirms.
+- The variants isolate it. The kill alone, `K=zulip@11+1`, passes (`fp=c0938aee9afb8ee3`): the
+  three mentions reach the webhook once the worker consumes. The cut alone, `C=24`, passes
+  (`fp=408fa5e0f2d6b564`). The same schedule
+  with RabbitMQ's `default_queue_type = quorum`, so that Zulip's queues are quorum queues, which
+  write to a log that RabbitMQ syncs, passes twice (`fp=a16bb0668398c949`). At its stop before
+  the cut, `outgoing_webhooks` is a quorum queue with the same 3 messages and 0 consumers, and
+  the three mentions reach the webhook in the recovery boot.
+
+So an event that waits in a classic queue when the power goes is lost, and the window is the time
+that the consumer is not running. The check stays as it is: the run shows what a user of this
+deployment loses at a power cut, and the explanation is here.
 
 ## How far `hydo onboard --auto` got
 
@@ -236,5 +296,8 @@ client sends, edits, moves and deletes messages and mentions an outgoing webhook
 read every message back and compare deliveries, topics, the search index and the webhook's
 calls. Two candidates, held back: a backward clock step locks active users out of the API with
 429 for the step's length, and a 30 s database stall drops a bot's outgoing webhook.
+Milestone 441 (tentative number) explained the two results that were left. The client's records
+of a `burst` were wrong (fixed). Three mentions lost at a power cut soon after a restart of Zulip
+are RabbitMQ's documented behaviour.
 
 Open item 235 has what is left.
