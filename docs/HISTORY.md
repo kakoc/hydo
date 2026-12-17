@@ -33784,6 +33784,20 @@ are the values of Milestone 420.
 - Outside `recorded.json`, every fingerprint that an example's RESULTS.md gives moves when the
   example is built again, the Zulip example's because of its kernel too (open item 105).
 
-**Goldens.** HYDO_BLESS_PLACEHOLDER
+**Goldens.** `HYDO_BLESS=1` recorded these again, each change read and classified:
+
+- `hydo-build` `tests/golden/oci/answers.json`, from epoch 8: each image service's tree has
+  `/etc/resolv.conf`, one entry more, and its launcher and `hydo-oci` helper are longer. They
+  have the own `/dev/shm`, the own parent and the readiness check as the service's user.
+- From `main`, not from epoch 8: the answers of `hydo-manifest` and `hydo-build`, the explorer's
+  `identity-quick.txt` and `corpus-full.txt`, and the controller's `corpus-quick.txt`. They hold
+  the inputs of the examples that Milestones 435 to 443 and campaigns K to M added or changed, and
+  the field lists with `pid_namespace` (Milestone 443).
+- `hydo` `cli.jsonl`: `hydo guide manifest`, which prints MANIFEST.md; `agents.jsonl`: the
+  skill's sha256 in its header.
+- Not taken: the stack example's `hydo build --check` printed `error: path
+  '/nix/store/…-iproute2-6.8.0' is not valid` on the bare-metal machine, whose Nix store does not
+  hold that path (AGENTS.md says to keep it out). The golden keeps the empty output, so
+  `equivalence::cli_matches_golden` shows this one difference there.
 
 **Checks.** CHECKS_PLACEHOLDER
