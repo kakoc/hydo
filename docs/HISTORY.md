@@ -33860,7 +33860,7 @@ ended the whole exploration, so seeds 3 to 10 ran again in a second exploration 
 ## Milestone 447 (tentative number): the fingerprint epoch 8
 
 Status: done on 2026-12-17, on hvx, with the programs built from the branch `m447-epoch8` (from
-`main` at `05aece7a`, merged with `main` at `6053de27`) over the 0.12.0 Linux release's guest
+`main` at `05aece7a`, merged with `main` at `6053de27` and `c03fc3e3`) over the 0.12.0 Linux release's guest
 files, on the bare-metal machine. The recorded values are not re-recorded: the lead re-records
 them in one pass before the 0.13.0 release (AGENTS.md, "Re-recording runs in batches").
 
@@ -33991,7 +33991,7 @@ are the values of Milestone 420.
   have the own `/dev/shm`, the own parent and the readiness check as the service's user.
 - From `main`, not from epoch 8: the answers of `hydo-manifest` and `hydo-build`, the explorer's
   `identity-quick.txt` and `corpus-full.txt`, and the controller's `corpus-quick.txt`. They hold
-  the inputs of the examples that Milestones 435 to 443 and campaigns K to M added or changed, and
+  the inputs of the examples that Milestones 435 to 446 and campaigns K to O added or changed, and
   the field lists with `pid_namespace` (Milestone 443).
 - `hydo` `cli.jsonl`: `hydo guide manifest`, which prints MANIFEST.md; `agents.jsonl`: the
   skill's sha256 in its header.
