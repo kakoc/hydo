@@ -2958,8 +2958,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     runner image with these packages installed built it byte for byte (run 49843044085). A user
     who rebuilds a release needs the same packages, which the release does not name. A pinned C
     compiler (the Nix store's static musl gcc of docs/BUILD-PINS.md) would remove the dependency.
-    - The aarch64 `hydo-drive` (`8b1669d5…`) was built on the bare-metal machine only. Its second
-      build on the Mac, which must give the same bytes, is to do before the release.
 238. What Milestone 435 (tentative number) left of the Compose import:
     - A one-shot container is known by a word of its name (`init`, `setup`, `migrate`, `seed`,
       `fix`, `create`, `bootstrap`, `provision`, `prepare`). One without such a word, or one
