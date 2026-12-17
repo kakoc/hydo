@@ -8796,7 +8796,7 @@ process --new-faults` ran 150 schedules in 410 s with the manifest's fault kinds
 network faults, power cuts and clock steps) and found no failure.
 
 **Checks.** On the bare-metal machine, in a checkout of the branch after the last merge of
-`main` (`ee142e41`, with the two fixes below): `cargo fmt --check` and `cargo clippy --workspace
+`main` (`ee142e41`, with the fixes below): `cargo fmt --check` and `cargo clippy --workspace
 --all-targets -D warnings` pass. The tests pass: `hydo-image` 21, `hydo-manifest` 104,
 `hydo-build` 85, `hydo-compose` 93, `hydo-explore --test it` 84, `hydo --test it` 80, `hydo --bin
 hydo` 320, `hydo-agents --test it` 16, `hydo-release --test it` 21, `hydo-kvm` 82 and
