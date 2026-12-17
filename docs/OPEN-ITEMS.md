@@ -3477,7 +3477,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 251. What Milestone 450 (tentative number) left of the work on speed:
     - The unpacked layers are not kept between builds. Unpacking took 45 s of the Chatwoot
-      example's build of 302 s, and a build after a change of the manifest unpacks them again.
+      example's build of 302 s. A build after a change of the manifest unpacks them again.
       A kept tree could share its files with the next root through hard links. Then every later
       step must replace a file instead of rewriting it, and `root.fix_pyc` rewrites the Python
       bytecode caches in place. A copy takes the root's size again on the build machine's disk.
@@ -3494,12 +3494,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       problem after every first run and re-run, as before.
     - In Grafana's second exploration of campaign N, the job of seed 14 took 657 s, and its run
       68.5 s. Where the other 590 s went is not known.
-    - Milestone 453 (tentative number) did the first three parts of this list: the kept layers,
-      one boot for `--auto`'s run without faults and its exploration, and the file systems made
-      in the disk. It measured the Mac's build. What stays is in open item 254.
+    - Milestone 453 (tentative number) did the first three parts of this list. They are the
+      kept layers, one boot for `--auto`'s run and its exploration, and the file systems made in
+      the disk. It measured the Mac's build. What stays is in open item 254.
 
-254. What Milestone 453 (tentative number) left of the work on speed (open item 251 has the
-    parts before it):
+254. What Milestone 453 (tentative number) left of the work on speed after open item 251:
     - Only the first worker of an exploration skips its own boot in `hydo onboard --auto`. Each
       other worker of an exploration with several workers boots and provisions the guest itself.
       A copy of the first worker's snapshot after provisioning (S1) in the engine could start

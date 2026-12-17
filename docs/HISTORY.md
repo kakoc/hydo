@@ -34669,14 +34669,14 @@ Every build gave the disk `9c6c43833d87b011…`. The steps, from `HYDO_BUILD_TIM
 | the disk assembled and hashed (before), the disk hashed (after) | 45.3, 31.7, 30.5 s | 30.9, 30.9, 30.0 s |
 
 So the kept layers save the unpacking, 64 to 109 s of these builds. Making the file systems in the
-disk saves little time here: the time of `mke2fs` varied by a factor of two between builds of
-either kind, and the read of the disk for its hashes takes about 30 s, as the assembly with its
-hashes did. The hashes run at about 130 MB/s, so they, not the copy, set that step's time. It
+disk saves little time here. The time of `mke2fs` varied by a factor of two between builds of
+either kind. The read of the disk for its hashes takes about 30 s, as the assembly with its hashes
+did. The hashes run at about 130 MB/s, so they, not the copy, set that step's time. It
 saves room: the build folder held 5.2 GB after a build, where the files of their own took 3.8 GB
 more. On the voting example the folder of a rebaseline's build took 2.2 GB instead of 3.3 GB.
 
 The rebaseline's tree of the voting example (`hydo.yaml` and `hydo-loopback.yaml`, five images
-each) was built three times in one folder: the first build unpacked and kept 43 layers, and the
+each) was built three times in one folder. The first build unpacked and kept 43 layers, and the
 next two linked them. `hydo.yaml` took 64.4, 67.4 and 44.0 s, and `hydo-loopback.yaml` 73.4, 41.8
 and 42.9 s. Each gave the same bytes all three times.
 
