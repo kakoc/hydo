@@ -34186,7 +34186,16 @@ classify the change, the scenarios ran once with `--repro-each` as the default: 
 scenarios then gave their old goldens byte for byte, the two merges too. So the re-runs are the
 only change. hydo-results' committed schema has the new field, and hydo-config's inventory has
 `HYDO_BUILD_TIMES`. The golden of the `hydo` command was re-recorded for the guide's new section.
-CHECKS
+
+**Checks.** On the bare-metal machine, on the tree after the merge of `main` (`8e8ed8dd`):
+`cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+and the tests of hydo-build, hydo-results, hydo-config, hydo-explore (`--lib`, `--test it` and
+`--test fake_engine`), `hydo` (`--test it`), hydo-agents (`--test it`) and hydo-control passed.
+The copy of the tree there has no `.git`, so `git init` and `git add -A` gave the two tests that
+read the repository's ignore rules and tracked files what they need. hydo-config's inventory test
+failed after the merge on two test switches of Milestone 449 (`HYDO_FAKE_STOP_AT`,
+`HYDO_FAKE_STOP_ONCE`), which this branch registers. Vale has no findings in its default scope
+and in this section.
 
 **Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The engines, the
 host controller, the agent, and the guest files did not change. The explorer changes which runs
@@ -34195,7 +34204,8 @@ it makes again, not a run, and the image builder writes the same bytes.
 - The pinned reproducers, with this branch's `hydo` and `hydo-hvx` through `~/bin/hvx-run` on the
   bare-metal machine, gave their recorded values: `a76d7fe857fdb37c` (VIOLATION) and
   `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and `db33d71069816103` (VIOLATION) and
-  `c421af1ccb714225` (OK) on `~/hydo/build/rel080`.
+  `c421af1ccb714225` (OK) on `~/hydo/build/rel080`. They gave the same values again with the
+  programs of the tree after the merge of `main`.
 - `hydo-bench rebaseline --check --only hvx/redis,redis-oci,restate-oci --jobs 1` built the three
   images to their recorded bytes (`1ec31ea8…`, `0d6c9cbf…`, `7cd3e8d0…`) and gave the recorded
   fingerprints of all 13 schedules, exit status 0. Two of the images have image services, so
