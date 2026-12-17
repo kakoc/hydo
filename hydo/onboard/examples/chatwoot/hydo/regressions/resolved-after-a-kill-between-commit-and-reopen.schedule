@@ -1,0 +1,7 @@
+# A candidate in Chatwoot 4.20.3 (RESULTS.md, finding 1). rails is killed 16 ms after a contact
+# writes into a resolved conversation: the message is committed, and the reopen, a callback
+# after the commit (app/models/message.rb:148 and 380-382 at the tag), never runs. reopen:
+# "conversation 2 (k1) is resolved, but its contact's message k1m3 after the acknowledged
+# resolve is stored" (fp=eba71506d699d637 on hvx). A graceful stop at the same moment passes.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run A=cw.reopen_sent+16:kill-now-rails

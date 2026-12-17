@@ -938,6 +938,17 @@ tools with `slim-image.py` and mounts each folder that the entrypoint writes as 
 `copy_up: true`, so that the disk fits hvx's 4,096 MiB. RabbitMQ blocks every publisher while
 its volume has less than 50 MB free, so its volume has 128 MiB. Open item 235 has what is left.
 
+**Four self-hosted apps from their Compose files (M436, tentative number).** The examples
+`vaultwarden`, `uptime-kuma`, `chatwoot` and `twenty` (`hydo/onboard/examples/`) each have a
+client in Go with the standard library only. The Vaultwarden client registers a Bitwarden
+account with keys in the client's format. The Uptime Kuma client speaks `Socket.IO` over its own
+WebSocket code, and it waits for the server's first event before it sends one. Chatwoot's first
+account comes from `rails runner`, and its one-time `rails db:chatwoot_prepare` is a job service.
+Twenty's client signs up through GraphQL with a session cookie and writes through an API key.
+Each client keeps its writes' outcomes in a synced journal on the data disk, so a write answered
+just before a power cut is judged. `hydo onboard --auto` reached no exploration on these apps
+(open item 239).
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

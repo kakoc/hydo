@@ -32668,3 +32668,97 @@ The image's bytes changed with the client, so the run is another run of the same
 comes from a new import. The example `rocketchat` gets other bytes from its changed client and
 checks, and it has no recorded value. With this tree's hydo and `hydo-hvx` the pinned
 reproducers of m204 gave their values on hvx: `a76d7fe857fdb37c` and `efbde7b57264be0f`.
+
+## Milestone 436 (tentative number): Vaultwarden, Uptime Kuma, Chatwoot and Twenty from their Compose files, power cuts that roll back acknowledged SQLite writes, a reopen lost to a kill, and refused writes that took effect
+
+Status: done on 2026-12-16, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-k` (from `a287cc81`; no code of hydo changed). Four candidates, none posted; nothing
+recorded moved.
+
+Bug campaign K ran `hydo onboard --auto` on four self-hosted apps that hydo had not onboarded.
+It then wrote an example for each by hand: `hydo/onboard/examples/vaultwarden`, `uptime-kuma`,
+`chatwoot` and `twenty`, each with RESULTS.md. Each `--auto` ran in a copy of the app's newest
+release tag. The candidates' facts are outside the repository, for the user's decision.
+
+**How far `--auto` got.** No app reached its exploration. Open item 239 lists each gap with its
+evidence.
+
+| app | Compose file | where `--auto` stopped | time from the start |
+|---|---|---|---|
+| Vaultwarden 1.37.5 | the README's (one service) | step 4: the trial write of a guessed route got `404` | 1 min 24 s |
+| Uptime Kuma 2.5.13 | `compose.yaml` (one service) | step 4: the trial write of the first start's database page got `400` | 3 min 59 s |
+| Chatwoot 4.20.3 | `docker-compose.production.yaml` | the import: no `.env`; after the guide's steps, step 4: the helper service `base` exited | 1 s; 9 min 56 s |
+| Twenty 2.72.0 | `packages/twenty-docker/docker-compose.yml` | step 4: empty `SERVER_URL` and `STORAGE_TYPE`; after the guide's `.env`, step 4: the readiness check gave up during the first migrations | 9 min 52 s; 8 min 28 s |
+
+**The clients.** Each example has a client in Go with the standard library only, the workload
+commands, a messages check with `acked_outcome`, and an `eventually_serves` check. Each client
+keeps its writes' outcomes in a journal on the data disk that it syncs before the history record.
+A first run without it judged a write answered just before a power cut as having no final state,
+because the carried `$HYDO_OUTCOMES` lacked its last line. The runs without faults passed:
+Vaultwarden `54edc214eea0a38a` (129 writes), Uptime Kuma `0d1249b095e159cd` (184), Chatwoot
+`abf26ff01c48737c` (250, 27 reopened conversations), Twenty `402625fca7da9794` (131).
+
+**Vaultwarden.** The client registers a Bitwarden account with keys in the client's format,
+signs in with a form, and saves, edits and deletes login items. The blind exploration (20 seeds
+of the process strategy, 294 s) failed 14 schedules. 5 of the 7 with a power cut lost
+acknowledged writes. 9 failed `final_sync` after a backward clock step, because Vaultwarden
+dates its changes with the wall clock; the check now leaves the dates out after such a step.
+Vaultwarden runs SQLite in WAL mode with `synchronous = NORMAL` (`src/db/mod.rs:317` and `494`),
+so the commits of the last seconds before a cut roll back:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | 26 of 88 judged writes lost; 0 items after the restart | `828b04a56c1b1cc2` (twice) |
+| the same with `DATABASE_CONN_INIT` set to `synchronous = FULL` | OK | `ef5ba0a154bb833b` (twice) |
+| `K=vaultwarden@10+2`, `K=vaultwarden@20+2:term` | OK | `a047d4b27e38b2a5`, `481b6f3793159d78` |
+| `C=180` with 200 rounds, the last write 64 s before the cut | OK, 286 judged | `ed9bbe9bdb9cd6b5` (twice) |
+
+**Uptime Kuma.** The client speaks Socket.IO over its own WebSocket code. Uptime Kuma registers
+its handlers only after its first event to the client, and drops an event that comes earlier
+(issue #7710), so the client waits for that event. The blind exploration (577 s) failed 6
+schedules, all with a power cut. The cause is the same pragma (`server/database.js:460` and
+`473`):
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | 22 of 119 judged writes lost: 3 monitors, their 3 renames, 16 heartbeats | `07d1907bb1c13b39` (twice) |
+| the same with `synchronous = FULL` in a mounted `server/database.js` | OK, 119 judged | `6b1714bd1494cfd9` (twice) |
+| `K=uptime_kuma@10+2` | OK | `d3bf86c4a2d3b55a` |
+
+**Chatwoot.** The client sends a contact's messages through an API inbox's client API, and an
+agent's replies and resolves through the agent API. The first account comes from `rails
+runner`. The blind exploration (46 minutes, about 115 s a run) passed all 20 schedules: 14 kills
+or graceful stops, 9 network faults, 7 power cuts, 17 pauses and 16 clock steps. An aimed grid
+(`--reactive-at cw.reopen_sent --react-delays 0..120/8 --react-actions kill-now-rails`) found
+that a kill 16 to 32 ms after a contact writes into a resolved conversation leaves the message
+stored and the conversation resolved. The reopen is a callback after the commit
+(`app/models/message.rb:148`, `380-382`). `A=cw.reopen_sent+16:kill-now-rails` gave
+`eba71506d699d637` three times; a graceful stop at the same moment passed
+(`ff3b8aa5f65ac4e0`).
+
+**Twenty.** The image `twentycrm/twenty:latest` is 2.72.0 (`APP_VERSION`); its tags are named
+`twenty/v<version>`, and a first pair of `--auto` runs used the older plain tag `v2.9.0` by
+mistake. The client signs up through the GraphQL mutations of the sign-up page, which answer
+with a session cookie. A request must opt in to the cookie (`X-Twenty-Session-Cookie`) and send
+the server's own origin. The client then writes companies through an API key. `redis:8`
+declares `VOLUME /data`, which the Compose file does not mount. Without a mount there, Redis
+refused every write after a failed snapshot, and the first exploration was stopped. With it, the
+exploration (86 minutes, about 190 s a run) failed 2 of 20 schedules. Seed 7 showed refused writes in PostgreSQL. A database read timeout is answered 400
+(`packages/twenty-server/src/engine/api/rest/rest-api-exception.filter.ts:27-28`), although the
+statement can have committed:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run O=db-server@3-8:resp:loss,74% W=740c6cfa,p1,q1,r1000` | a rename answered 400 was in PostgreSQL (1 of 71) | `c65cf29fab5c968d` (twice) |
+| seed 7, with a pause and a clock step besides | two renames and a delete answered 400 were in PostgreSQL | `2a024e26ac62122b` (three times, the earlier client) |
+| the workload alone | OK | `1651f325226c1110` |
+
+Seed 13 ended in `ERROR TIMEOUT check`. A kill of Redis for 7 rounds made each create wait the
+client's 60 s, and the checks ran past `workload.timeout`; Twenty itself recovered.
+
+**What else.** The bare-metal machine's disk filled up during the campaign (543 MB free, from
+every session), and one `--auto` of Twenty stopped in its image fetch. The campaign deleted its
+own build trees and ran it again.
+
+**Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
+no values.

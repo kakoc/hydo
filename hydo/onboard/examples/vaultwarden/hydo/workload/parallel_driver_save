@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one vault item: a save, one or two edits of its password, and in one command of four a delete
+exec /bin/vwc op save

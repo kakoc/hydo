@@ -1,0 +1,7 @@
+# A candidate in Uptime Kuma 2.5.13 (RESULTS.md, finding 1). A power cut before round 20 rolls
+# back monitors that the event add acknowledged, their renames, and pushed heartbeats: SQLite
+# runs in WAL mode with synchronous = NORMAL (server/database.js:460 and 473 at the tag).
+# writes.acked-outcome: "22 of 119 judged operations did not end as the system answered them"
+# (fp=07d1907bb1c13b39 on hvx; with synchronous = FULL the same schedule passes).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run C=20

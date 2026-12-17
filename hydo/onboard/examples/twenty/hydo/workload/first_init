@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# a user and its workspace, as the sign-up page makes them, and the workspace's activation
+exec /bin/twc init

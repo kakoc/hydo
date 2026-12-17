@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=240
+# one company: its create, one or two renames, and in one command of four its delete
+exec /bin/twc op company

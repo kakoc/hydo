@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# the account (registered as a Bitwarden client registers it, without e-mail), its sign-in, and the folder hydo
+exec /bin/vwc init

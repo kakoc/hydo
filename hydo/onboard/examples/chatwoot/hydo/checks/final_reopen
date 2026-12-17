@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: a conversation that the agent resolved and whose contact then wrote a message that Chatwoot holds is open again
+exec /bin/cwc check reopen

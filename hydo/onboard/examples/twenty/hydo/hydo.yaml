@@ -1,0 +1,175 @@
+# Twenty 2.72.0 (the newest release tag, `twenty/v2.72.0`, 2026-12), the open CRM, as packages/twenty-docker's Compose
+# file deploys it: the server, the worker, PostgreSQL 16 and Redis. RESULTS.md has the promises
+# under test and what was found.
+#
+#   sh ../build.sh            # bin/twc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on packages/twenty-docker/docker-compose.yml (Milestone 436,
+# tentative number), after the step of Twenty's guide (a .env from .env.example with an
+# ENCRYPTION_KEY), with these changes by hand:
+# - A tmpfs at /app/.local-storage, which the image's build gives to its user (hydo build warns).
+# - Redis's /data on the data disk: the image declares VOLUME /data, and Docker makes an
+#   anonymous volume there.
+# - The plan of hydo-drive is replaced by the client twc: a workspace comes from the sign-up's
+#   GraphQL mutations, and Twenty's REST API for records is made from its metadata at run time,
+#   which no scan of the repository finds.
+# - The readiness probe is twc's GET /healthz (the Compose file's healthcheck), with 900 s for
+#   the first start's migrations.
+format: 1
+name: twenty
+description: "Twenty 2.72.0 with PostgreSQL 16 and Redis: every company that the REST API acknowledged stays with its last acknowledged name, an acknowledged delete stays, and the API's count is the number of companies it lists, under kills, pauses, network faults, one service's power loss, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1797379200   # 2026-12-16 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1024   # the data disk: PostgreSQL, the local storage and the client's files
+  dirs: [vol/server-local-data, vol/db-data, vol/redis-data, twc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/twc-{{arch}}", dst: /bin/twc, mode: "0755"}
+
+root:
+  share_images: true   # server and worker run one image
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 server
+      10.89.0.12 worker
+      10.89.0.13 db
+      10.89.0.14 redis
+
+services:
+  # image postgres:16 (linux/amd64 sha256:93ae0bbaa24901043cb60b584589bc6b899e162bce714b9a78b2d4db5bbce11a)
+  - name: db
+    image: {x86_64: images/postgres-16-amd64.docker.tar}
+    image_ref: "postgres:16"
+    env:
+      POSTGRES_DB: "default"
+      POSTGRES_PASSWORD: "postgres"
+      POSTGRES_USER: "postgres"
+    port: 5432
+    addr: 10.89.0.13
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -U postgres -h localhost -d postgres'"
+    ready_timeout: 120
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/db-data, dst: /var/lib/postgresql/data}
+  # image redis:latest (linux/amd64 sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177)
+  - name: redis
+    image: {x86_64: images/redis-latest-amd64.docker.tar}
+    image_ref: "redis:latest"
+    cmd: ["--maxmemory-policy", noeviction]
+    port: 6379
+    addr: 10.89.0.14
+    ready: "nc -z -w 2 10.89.0.14 6379"
+    ready_timeout: 120
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      # the image's VOLUME /data, which Docker gives an anonymous volume: without it Redis
+      # cannot write its snapshot, and then refuses every write (MISCONF)
+      - {src: /data/vol/redis-data, dst: /data}
+  # image twentycrm/twenty:latest (linux/amd64 sha256:c3df1f29c61b62958e31c806f1e735cc9891455e01194cd05ce45c2060780fa6, APP_VERSION v2.72.0)
+  - name: server
+    image: {x86_64: images/twentycrm-twenty-latest-amd64.docker.tar}
+    image_ref: "twentycrm/twenty:latest"
+    env:
+      NODE_PORT: "3000"
+      PG_DATABASE_URL: "postgres://postgres:postgres@db:5432/default"
+      SERVER_URL: "http://localhost:3000"
+      REDIS_URL: "redis://redis:6379"
+      STORAGE_TYPE: "local"
+      ENCRYPTION_KEY: "aHlkby1lbmNyeXB0aW9uLWtleS1vZi10aGUtdHdlbnR5LWV4"
+    port: 3000
+    addr: 10.89.0.11
+    depends_on: [db, redis]
+    ready: "timeout 5 /bin/twc ready"
+    ready_timeout: 900
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+      - {tmpfs: true, dst: /app/.local-storage, copy_up: true}
+      - {src: /data/vol/server-local-data, dst: /app/packages/twenty-server/.local-storage, copy_up: true}
+  - name: worker
+    image: {x86_64: images/twentycrm-twenty-latest-amd64.docker.tar}
+    image_ref: "twentycrm/twenty:latest"
+    cmd: [yarn, "worker:prod"]
+    env:
+      PG_DATABASE_URL: "postgres://postgres:postgres@db:5432/default"
+      SERVER_URL: "http://localhost:3000"
+      REDIS_URL: "redis://redis:6379"
+      DISABLE_DB_MIGRATIONS: "true"
+      DISABLE_CRON_JOBS_REGISTRATION: "true"
+      STORAGE_TYPE: "local"
+      ENCRYPTION_KEY: "aHlkby1lbmNyeXB0aW9uLWtleS1vZi10aGUtdHdlbnR5LWV4"
+    addr: 10.89.0.12
+    depends_on: [db, server]
+    ready: "true"
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+      - {tmpfs: true, dst: /app/.local-storage, copy_up: true}
+      - {src: /data/vol/server-local-data, dst: /app/packages/twenty-server/.local-storage, copy_up: true}
+
+workload:
+  steps: 30
+  timeout: 1200
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 1000
+  command_timeout: 240
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk, powerloss]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every company
+  # that Twenty acknowledged is there at the end with its last acknowledged name, unless a later
+  # write of unknown outcome changed it; no write that Twenty refused took effect; and no create
+  # left two companies. `twc readback` reads PostgreSQL.
+  - id: writes
+    type: messages
+    history: w
+    msg: every company write that Twenty acknowledged ends as Twenty acknowledged it
+    final: /bin/twc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Twenty refused the request
+        effect: recorded
+      effects: at-most-one

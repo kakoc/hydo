@@ -2970,3 +2970,54 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       changed gets the image folder's owner back at the next mount of another service. The
       import avoids it only for a one-shot job and the service that runs it. A change in the
       launcher moves fingerprints, so it belongs to the fingerprint epoch 8.
+239. What `hydo onboard --auto` lacked on the four apps of campaign K (M436, tentative number). Each
+    `--auto` ran in a copy of the app's newest release tag, on hvx. None reached its
+    exploration, and each example's RESULTS.md has the run.
+    - The write-route scan reads Rocket's attribute routes without the prefix of their `mount`
+      call. On Vaultwarden 1.37.5 it chose `POST /accounts/api-key`
+      (`src/api/core/accounts.rs:1520`), which Rocket serves at `/api/accounts/api-key`
+      (`src/main.rs:584`). The trial write got `404` 1 minute 24 seconds after the start.
+    - The scan takes the first `POST` route. It does not tell data routes from the routes of
+      settings and first-start pages. It chose an API key on Vaultwarden, and the first start's
+      database page on Uptime Kuma 2.5.13 (`POST /setup-database`). In a copy of Twenty's older tag
+      `v2.9.0` it chose a text generator (`POST /rest/ai/generate-text`).
+    - Three kinds of API that no scan or plan reaches:
+      - The Bitwarden API. An account needs keys that a client makes, the sign-in is a form, and
+        each item names the account's id.
+      - `Socket.IO` events, which carry every write of Uptime Kuma but the push of a heartbeat.
+      - Twenty's REST API, which the server makes from its metadata at run time.
+
+      `hydo-drive` speaks neither forms nor `Socket.IO`, and a write's body cannot carry a field
+      of an earlier answer.
+    - A first start that waits for a person. Uptime Kuma 2 serves only its database page until
+      someone chooses. `UPTIME_KUMA_DB_TYPE=sqlite` skips the page, and `--auto` does not know it.
+    - A missing `env_file` stops the import (Chatwoot's `.env`). An unset `${VAR}` becomes an
+      empty string, and Twenty's server stops with `Config variables validation failed`
+      (`SERVER_URL`, `STORAGE_TYPE`). Both projects' guides copy `.env.example`, which the
+      repository has. The import does not offer it.
+    - Chatwoot's `docker-compose.production.yaml`:
+      - The service `base` only holds settings that rails and sidekiq share (a YAML anchor).
+        Docker starts it, and it exits. The import makes it a service whose exit stops the run
+        (`ERROR service start (base)`, 9 minutes 56 seconds after the start).
+      - sidekiq got the image's port 3000 and a readiness check of it, but it listens on no port.
+      - `pgvector/pgvector:pg16` is not known as PostgreSQL, so the database got no `hydo-sql`
+        workload.
+      - The Platform API of the OpenAPI description went to `base`, which has no port. That API
+        needs a token that only a super administrator makes.
+      - The guide's one-time `rails db:chatwoot_prepare` is not run.
+    - Twenty's image gives `/app/.local-storage` to its user, and `hydo build` warned about it.
+      `--auto` added no tmpfs there, although Milestone 432 says it does. The readiness wait of
+      160 s came from the Compose healthcheck, and it ended during the first start's
+      migrations. `--auto` stopped there 8 minutes 28 seconds after the start, after the
+      guide's `.env`. Without it, the server stopped on its empty settings after 9 minutes 52
+      seconds. The server got no resource, because Twenty makes its records' REST API from its
+      metadata at run time.
+    - An image's `VOLUME` that the Compose file does not mount gets no mount, where Docker makes
+      an anonymous volume. `redis:8` declares `VOLUME /data`, and Twenty's Compose file mounts
+      nothing there. In hydo, Redis could not write its snapshot to the read-only root and then
+      refused every write (`MISCONF`). Twenty's server and worker logged each refusal. Two runs of
+      the first exploration ended in `ERROR agent lines full`, because hvx keeps at most 16 MiB
+      of the agent's lines. The example mounts a folder of the data disk there.
+    - Each stop came minutes after the start. The build of a large image (132 to 576 s on a busy
+      machine) and a boot come before the plan's trial write. A trial against the running
+      Compose services, or a cheaper first boot, would report the stop sooner.
