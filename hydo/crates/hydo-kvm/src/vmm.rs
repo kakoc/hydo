@@ -3002,6 +3002,27 @@ impl Drop for Vmm {
 mod tests {
     use super::*;
 
+    /// Milestone 454: a seeded clock read's amount is a pure function of the vCPU and the clock,
+    /// at most JITTER_MASK, and it varies from one value of the clock to the next (Go's FIPS
+    /// entropy test fails on 41 equal low bytes in a row).
+    #[test]
+    fn clock_read_amounts_are_seeded_bounded_and_varied() {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut t = 1_000_000u64;
+        for _ in 0..1024 {
+            let j = jitter(0, t);
+            assert!(j <= JITTER_MASK);
+            assert_eq!(j, jitter(0, t));
+            seen.insert(j);
+            t += 2500 + j;
+        }
+        assert!(seen.len() > 600, "{} distinct amounts", seen.len());
+        assert_ne!(
+            (0..64).map(|k| jitter(0, k)).collect::<Vec<_>>(),
+            (0..64).map(|k| jitter(1, k)).collect::<Vec<_>>()
+        );
+    }
+
     fn put(ram: &mut [u8], gpa: u64, v: u64) {
         let o = crate::layout::ram_offset(ram.len() as u64, gpa, 8).unwrap();
         ram[o..o + 8].copy_from_slice(&v.to_le_bytes());

@@ -1362,13 +1362,15 @@ const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
         "its crypto library runs in FIPS mode (AWS-LC, as Rust's aws-lc-rs with its fips \
          feature builds it), whose CPU jitter entropy source cannot start in the guest: each \
          read of the clock moves the guest's clock by the same step, so the source's health \
-         test finds no jitter (`hydo guide hazards`, \"Programs in FIPS mode\"); run a build \
-         without FIPS mode, or the program the entrypoint starts",
+         test finds no jitter (`hydo guide hazards`, \"Programs in FIPS mode\"); set \
+         guest.clock_jitter: true (hvx and KVM), run a build without FIPS mode, or run the \
+         program the entrypoint starts",
     ),
     (
         &["fips140/drbg: failed to obtain initial entropy"],
         "Go's FIPS mode (GODEBUG=fips140=on) cannot gather its first entropy in the guest \
-         (`hydo guide hazards`, \"Programs in FIPS mode\"); turn the mode off",
+         (`hydo guide hazards`, \"Programs in FIPS mode\"); set guest.clock_jitter: true \
+         (hvx and KVM), or turn the mode off",
     ),
     (
         &["restricted-workspace"],

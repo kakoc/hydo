@@ -1777,4 +1777,11 @@ build machine, before 2026-10-13.
   leaves out `deploy.replicas: 0` and makes a non-root service's output writable; `--auto` uses
   `writable: overlay` for a program's own tree and says what to leave out of a disk too large.
   ntfy, Listmonk, Mealie, and Linkding now reach their exploration. Twenty's restarted server reached no
-  connection to Redis (not a lock of its migrations). Nothing recorded moved
+  connection to Redis (not a lock of its migrations). Nothing recorded moved.
+- Milestone 454 (tentative number): programs that time their own work. With
+  `guest.clock_jitter` each read of the guest's clock moves it by a seeded amount. The hvx
+  engine does it with `HVX_VM_TSC_JITTER` (on the side module `hvxcj`), KVM at its clock port.
+  Go's and AWS-LC's FIPS modes then start (the example `fips-entropy`). With `guest.work_clock`
+  the KVM engine's clock moves 2 ns per user-mode conditional branch between exits, on hosts
+  with a counter of the guest's branches. Syncthing then starts in seconds instead of hours.
+  Nothing recorded moved (open item 255).

@@ -1859,9 +1859,9 @@ and the measurements are in `docs/design/exit-free-loops.md`.
 
 ### Programs that time their own work (`guest.clock_jitter`, `guest.work_clock`)
 
-hydo's engines move the guest's clock by fixed steps: hvx at each read of the TSC (the CPU's
-time-stamp counter) and at each counted exit, the KVM engine by 2.5 µs at each VM exit. Two
-kinds of programs fail under such a clock:
+hydo's engines move the guest's clock by fixed steps. hvx moves it at each read of the TSC (the
+CPU's time-stamp counter) and at each counted exit. The KVM engine moves it by 2.5 µs at each VM
+exit. Two kinds of programs fail under such a clock:
 
 - **Entropy sources that time short work.** Go's FIPS mode (`GODEBUG=fips140=on`) and AWS-LC's
   (Rust's `aws-lc-rs` with its `fips` feature) time short pieces of work and test the

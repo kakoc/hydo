@@ -1384,6 +1384,24 @@ mod guest_clock_tests {
     use super::guest_clock;
     use serde_json::json;
 
+    /// Milestone 454: `guest.clock_jitter` and `guest.work_clock` are on only with `true`, so an
+    /// image without them keeps its bytes.
+    #[test]
+    fn the_clock_keys_are_on_only_when_true() {
+        use super::{clock_jitter, work_clock};
+        for (k, f) in [
+            (
+                "clock_jitter",
+                clock_jitter as fn(&serde_json::Value) -> bool,
+            ),
+            ("work_clock", work_clock),
+        ] {
+            assert!(!f(&json!({})));
+            assert!(!f(&json!({"guest": {k: false}})));
+            assert!(f(&json!({"guest": {k: true}})));
+        }
+    }
+
     /// Milestone 323: from the fingerprint epoch 5 an x86_64 image keeps time with its TSC
     /// unless `guest.exact_tick: false` says otherwise; the key itself writes `tsc` on any
     /// architecture, and an arm64 image without it writes nothing (hvx runs x86_64 only).

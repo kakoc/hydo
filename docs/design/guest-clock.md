@@ -97,9 +97,9 @@ Two deterministic answers were possible:
   accesses retire the same branches every time, so the differences stay equal, and the test fails.
 - A read moves the clock by a seeded amount first. The differences then vary as the amounts do.
 
-hydo takes the second (`HVX_VM_TSC_JITTER`, `guest.clock_jitter`). The amount of the k-th read of
-vCPU i is `splitmix64(KEY ^ (i << 56) ^ k) & 1023` units of the TSC, at most 640 ns, with k the
-vCPU's count of reads. That count is in the snapshot, so a restored snapshot reads the same
+hydo takes the second (`HVX_VM_TSC_JITTER`, `guest.clock_jitter`). The amount of a read is
+`splitmix64(KEY ^ (vcpu << 56) ^ k) & 1023` units of the TSC, at most 640 ns, with k the vCPU's
+count of reads before it. That count is in the snapshot, so a restored snapshot reads the same
 values, and the module keeps no new state. A read then costs 2 µs and 320 ns of guest time on
 average. The KVM engine adds 0 to 1,023 ns at each read of its clock port, with the clock itself
 in place of k.
