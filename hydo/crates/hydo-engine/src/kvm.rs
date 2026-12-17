@@ -222,6 +222,13 @@ impl Kvm {
         if let Some(p) = crate::image::branch_tick(&spec.image) {
             c.env(hydo_config::registry::HYDO_BRANCH_TICK, p);
         }
+        // Milestone 454: seeded clock reads and the clock that counts the guest's work
+        if crate::image::clock_jitter(&spec.image) {
+            c.env(hydo_config::registry::HYDO_CLOCK_JITTER, "1");
+        }
+        if let Some(n) = crate::image::work_clock(&spec.image) {
+            c.env(hydo_config::registry::HYDO_WORK_CLOCK, n);
+        }
         c
     }
 
@@ -258,6 +265,13 @@ fn spawn(
     // Milestone 274: the image's branch tick (guest.branch_tick)
     if let Some(p) = crate::image::branch_tick(&spec.image) {
         e = e.with([(hydo_config::registry::HYDO_BRANCH_TICK, p)]);
+    }
+    // Milestone 454: seeded clock reads and the clock that counts the guest's work
+    if crate::image::clock_jitter(&spec.image) {
+        e = e.with([(hydo_config::registry::HYDO_CLOCK_JITTER, "1".to_string())]);
+    }
+    if let Some(n) = crate::image::work_clock(&spec.image) {
+        e = e.with([(hydo_config::registry::HYDO_WORK_CLOCK, n)]);
     }
     let o = hydo_config::kvm::Options::from_env(&e);
     let dev = hydo_config::kvm::Engine::from_env(&e).dev();

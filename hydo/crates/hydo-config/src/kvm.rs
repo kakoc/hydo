@@ -119,6 +119,10 @@ pub struct Options {
     pub branch_tick: Option<u64>,
     /// `HYDO_KVM_BRANCH_MARGIN`: where the branch tick's overflow is set (Milestone 274).
     pub branch_margin: Option<String>,
+    /// `HYDO_CLOCK_JITTER`, set: seeded clock reads (Milestone 454).
+    pub clock_jitter: bool,
+    /// `HYDO_WORK_CLOCK`: nanoseconds per user-mode conditional branch (Milestone 454).
+    pub work_clock: Option<u64>,
 }
 
 impl Options {
@@ -143,6 +147,10 @@ impl Options {
             guest_disks: t(HYDO_GUEST_DISKS).filter(|p| !p.is_empty()),
             branch_tick: t(HYDO_BRANCH_TICK).and_then(|p| p.trim().parse().ok()),
             branch_margin: t(HYDO_KVM_BRANCH_MARGIN),
+            clock_jitter: e.is_set(HYDO_CLOCK_JITTER),
+            work_clock: t(HYDO_WORK_CLOCK)
+                .and_then(|p| p.trim().parse().ok())
+                .filter(|&n| n > 0),
         }
     }
 }

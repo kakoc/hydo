@@ -1,0 +1,53 @@
+# Go's and AWS-LC's FIPS modes start in the guest (Milestone 454). Their entropy sources time
+# short pieces of work with the clock and test the differences. Without guest.clock_jitter every
+# read of the guest's clock moves it by the same step, so the tests find no variation: the Go
+# program panics with "fips140/drbg: failed to obtain initial entropy", and the AWS-LC program
+# aborts with "CPU Jitter entropy RNG initialization failed". hydo-nojitter.yaml is the same
+# project without the key.
+#   sh build.sh                   # fipsgo.bin (Go 1.26 or later) and fipsawslc (AWS-LC-FIPS-3.0.0)
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"    # OK: 4 of 4 steps, each program in FIPS mode
+# On hvx the key needs a module of Milestone 454 or later (HVX_VM_TSC_JITTER).
+format: 1
+name: fips-entropy-nojitter
+description: Go's and AWS-LC's FIPS modes start in the guest with seeded clock reads
+
+guest:
+  clock_jitter: false  # every read moves the clock by the same step: both programs stop
+
+root:
+  files:
+    - {src: fipsgo.bin, dst: /bin/fipsgo, mode: "0755"}
+    - {src: fipsawslc, dst: /bin/fipsawslc, mode: "0755"}
+
+data:
+  size_mib: 64
+  dirs: [fips]
+
+# one step = one start of each program; the step is acknowledged when both start in FIPS mode
+# and draw random bytes. Each step's output goes to the console.
+workload:
+  steps: 4
+  run: |
+    i=$HYDO_FROM
+    while [ $i -lt $HYDO_TO ]; do
+      g=$(GODEBUG=fips140=on /bin/fipsgo 2>&1 | head -n 1)
+      /bin/fipsawslc > /tmp/fipsawslc.out 2>&1; as=$?
+      a=$(head -n 2 /tmp/fipsawslc.out | tr "\n" " ")
+      echo "fips-entropy: step $i: go: $g" > /dev/ttyS0
+      echo "fips-entropy: step $i: aws-lc status $as: $a" > /dev/ttyS0
+      case "$g" in *"fips140=true"*) gs=0 ;; *) gs=1 ;; esac
+      if [ "$gs" = 0 ] && [ "$as" = 0 ]; then
+        echo "$i $g $a" >> /data/fips/out; sync; echo $i >> $HYDO_ACKED
+      fi
+      i=$((i + 1))
+    done
+  timeout: 300
+
+invariants:
+  - id: fips.programs_start
+    msg: every step's Go and AWS-LC programs started in FIPS mode and drew random bytes
+    cmd: |
+      n=$(wc -l < $HYDO_ACKED)
+      if [ "$n" = 4 ]; then echo "steps=$n, both programs in FIPS mode"; exit 0; fi
+      echo "acked=$n of 4"; tail -n 2 /data/fips/out 2>/dev/null; exit 1

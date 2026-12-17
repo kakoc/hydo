@@ -1515,6 +1515,8 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
             .map(|v| cstr::strtoull0(v.as_bytes()))
             .filter(|&m| m > 0)
             .unwrap_or(crate::branches::MARGIN),
+        clock_jitter: o.clock_jitter,
+        work_clock: o.work_clock,
     }
 }
 

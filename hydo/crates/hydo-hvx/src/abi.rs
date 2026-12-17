@@ -38,8 +38,14 @@ pub const HVX_VM_HOSTCALL: u32 = 1 << 8;
 pub const HVX_VM_DIRTY_LOG: u32 = 1 << 9;
 /// M203: CPUID describes a fixed cache hierarchy (leaves 2, 4 and 0x8000_0006; hvx_abi.h).
 pub const HVX_VM_CPU_CACHE: u32 = 1 << 10;
+/// Milestone 454: each RDTSC/RDTSCP first moves the virtual TSC by a seeded amount (hvx_abi.h).
+pub const HVX_VM_TSC_JITTER: u32 = 1 << 11;
+/// Milestone 454: the key of the seeded amounts (`HVX_TSC_JITTER_KEY`, "jitterts").
+pub const HVX_TSC_JITTER_KEY: u64 = 0x6a69_7474_6572_7473;
+/// Milestone 454: the largest seeded amount, in TSC units (`HVX_TSC_JITTER_MASK`).
+pub const HVX_TSC_JITTER_MASK: u64 = 1023;
 /// M203: every flag a module of this ABI knows (`HVX_GET_CAPS`).
-pub const HVX_VM_KNOWN_FLAGS: u32 = (1 << 11) - 1;
+pub const HVX_VM_KNOWN_FLAGS: u32 = (1 << 12) - 1;
 /// M203: CPUID leaf 2 EAX with `HVX_VM_CPU_CACHE`: one round, descriptor 0xff ("see leaf 4").
 pub const HVX_CPUID2_EAX: u32 = 0x0000_ff01;
 /// M203: CPUID leaf 4, sub-leaves 0..3 (L1 data, L1 instruction, L2, L3), `[EAX, EBX, ECX,
