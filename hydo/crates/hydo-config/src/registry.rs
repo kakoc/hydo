@@ -663,6 +663,10 @@ variables! {
     HYDO_FAKE_SLOW_SHRINKS: Tests, Test, "flag", "", "hydo-explore tests";
     /// Not empty: the scripted engine prints a steered distance and fails only at distance 0 (M209).
     HYDO_FAKE_STEER: Tests, Test, "flag: not empty", "", "hydo-explore tests";
+    /// The scripted engine stops itself at the run of this tag, as an engine that died (M449).
+    HYDO_FAKE_STOP_AT: Tests, Test, "text", "", "hydo-explore tests";
+    /// The scripted engine stops itself once: the file it makes when it does (M449).
+    HYDO_FAKE_STOP_ONCE: Tests, Test, "path", "", "hydo-explore tests";
     /// The history checker's dump directory.
     HYDO_HIST_DUMP: Tests, Test, "path", "", "hydo-history tests";
     /// Set: the history checker's full corpus.
