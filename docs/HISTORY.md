@@ -33757,3 +33757,103 @@ deadline. The exploration ran again without the clock faults and the counter wor
 
 **Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
 no values.
+
+## Milestone 446 (tentative number): Wiki.js, FreshRSS and Nextcloud from the LinuxServer images, a page that a stop leaves unrendered, and an upload that a power cut empties
+
+Status: done on 2026-12-17, on the Mac engine (an M2 Pro), with `hydo`, `hydo-hvm` and
+`hydo-build` built from the branch `campaign-o` (from `m443-s6-ram` at `d378fda0`; no code of
+hydo changed). Two candidates, none posted; nothing recorded moved.
+
+Bug campaign O ran `hydo onboard --auto` on apps that ship images of the LinuxServer project,
+whose `/init` is s6-overlay's and must be process 1. Milestone 443 made such images runnable with
+`pid_namespace: true` and made `--auto` fit the Mac's guest RAM. The campaign then wrote an
+example for each app by hand: `hydo/onboard/examples/wikijs`, `freshrss` and `nextcloud`, each
+with a client in Go with the standard library only, RESULTS.md, a parallel-writes composition or
+a power-cut schedule, and regression schedules. The candidates' facts are outside the
+repository, for the user's decision.
+
+**The rules of each project.** Before any work, each project's contributing guide, issue forms,
+code of conduct and policy on AI tools were read:
+
+- BookStack, the first target, was skipped. Its community rules forbid AI tools for "idea
+  generation" and for "issue and PR form/description writing". Wiki.js, whose rules have no such
+  ban, took its place: a wiki with pages and revisions, and the LinuxServer image
+  `lscr.io/linuxserver/wikijs`.
+- FreshRSS allows AI tools (`AGENTS.md` is written for agents and people), and Nextcloud allows
+  them under its AI Contribution Policy: disclosure, a person who reviews and posts, and
+  security findings through HackerOne.
+- Firefly III's bug form has a required box "I'm a real person and wrote this bug without
+  assistance from AI". The campaign ran only the `--auto` check that the lead asked for, without
+  a bug hunt.
+
+**How far `--auto` got.** Open item 246 lists each new gap. The import wrote `pid_namespace:
+true` for every LinuxServer image and for Firefly III's, and `--auto` raised `guest.ram_mib` by
+itself each time. No app needed a hand edit for either.
+
+| app | Compose file | where `--auto` stopped | time |
+|---|---|---|---|
+| Wiki.js 2.5.317 | the LinuxServer README's, alone in a folder | step 1: no source to scan | 5 s |
+| Wiki.js 2.5.317 | the same, in a copy of the tag `v2.5.317` of Requarks/wiki-v2 | step 4: s6-overlay started Wiki.js (1,024 -> 2,048 MiB); the scan's route was the setup page `POST /finalize` | 2 min 24 s |
+| FreshRSS 1.31.0 | the LinuxServer README's, in a copy of the tag | step 1: no route of FreshRSS's own router or of its Google Reader API | 2 s |
+| Nextcloud 35.0.4 | the LinuxServer READMEs' Nextcloud and MariaDB with Redis | step 4: both s6-overlay images started (1,280 -> 4,352 MiB); the trial write sent plain HTTP to port 443 | 6 min 13 s |
+| Firefly III 6.7.21 | `docker-compose.yml` of firefly-iii/docker, with the guide's `.env` | step 4: past `can only run as pid 1`, where campaign L stopped (1,536 -> 3,072 MiB); then `ERROR boot: exit budget exhausted` while the app's readiness probe waited | 5 min 33 s |
+
+**Wiki.js.** The client sets up the wiki with `POST /finalize`, signs in through GraphQL, and
+creates, edits and deletes pages, its own and three shared ones. It reads each page three ways
+at the end: the source, the stored render, and the view that a guest gets. The run without
+faults passed (`f71a80cebf25c243`). The exploration ran 9 of the seeds 1 to 10 (seed 2 is below),
+and 3 failed, all of one cause: Wiki.js saves a page's source (`server/models/pages.js:426`, `:299` for a create) and
+then renders it in a child process (`:446`, `:333`), and neither a crash nor a graceful stop
+(`server/core/kernel.js:109`) waits for the render. Nothing renders the page again at the next
+start:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run K=wikijs@4+2 W=3e71cf9e,p2,q2,r1000` | the source is `v3`, the render and the view `v2` | `df561946fea0e0aa` (twice) |
+| the same without `K=` | OK | `a84bf75b2226cbcb` |
+| seed 6, `K=wikijs@27+2:term` 8 ms after a create | the page has no render, and every view answers `500` | `ce88200ccf9cb09e` (three times) |
+| seed 6 without `K=` | OK | `e85324127862e2c3` |
+| seed 10, `K=wikijs@21+9:term` 287 ms after an edit | the view shows the edit before | `5f5aca6c01a5e03d` (twice) |
+
+The discussions of Requarks/wiki hold the symptoms without a cause (#3883 and #7986). No
+acknowledged write was lost. The parallel-writes composition, 24 commands that edit the three
+shared pages three at once, held with and without a pause (`30bd33971ffbf6d6`,
+`9f9b6d0e9255e8d4`): every acknowledged edit stayed in its page or its history.
+
+**FreshRSS.** FreshRSS fetches three feeds of 20 articles from a fake feed server (`fakes:`), and
+`INTERNAL_HOST_ALLOWLIST` lets it fetch from an internal address. The client installs FreshRSS
+with its CLI through `hydo-oci`, as `docker exec` does, and marks articles read, unread, starred
+and unstarred through the Google Reader API, one id at a time and 6 to 9 at once. The run without
+faults passed (`b3585aa7551b86bf`, 146 marks), and so did 16 schedules of the process strategy in
+71 s, the parallel-writes composition (`0e1e423b9584961f`) and the same with a power cut
+(`6c9adbedff6e5b88`). The answer of `edit-tag` is `OK` whatever the database's update returned
+(`p/api/greader.php:916-996`), but under `disk=ioerr` FreshRSS answered `500` to the marks that
+the errors reached.
+
+**Nextcloud.** The image's first start copies Nextcloud, about 700 MiB, into `/app/www/public`.
+On the Mac the root lives in RAM, and the copy stopped with `No space left on device`, also in
+`--auto`'s run. The example gives the service `writable: overlay` and a data disk of 3,072 MiB.
+The client installs Nextcloud with `occ maintenance:install` through `hydo-oci`, sets Redis for
+the file locks, and uploads, overwrites and deletes files of its own and three shared ones over
+WebDAV, each with a first line that names the upload. The run without faults passed
+(`84ecc1d433a6144c`, 60 writes). A power cut aimed at the first acknowledged upload found
+finding 1: Nextcloud answers `201` before the file's bytes are on the disk. It writes the part
+file with `file_put_contents` and renames it (`apps/dav/lib/Connector/Sabre/File.php:232` and
+`:328`; `lib/private/Files/Storage/Local.php:331`), and nothing calls `fsync`:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=cut \| run A=nc.upload_acked+200:cut` | the file holds 0 bytes, and Nextcloud lists it with 0 bytes | `7ba79fc4c0376a63` (twice), `43f7d5725d2bc36e` (twice, with the final client) |
+| `disk=none \| run A=nc.upload_acked+200:cut` | the same: the bytes were still in the guest's page cache | `0d183d3c8cfac747` |
+| cuts 3 s and 40 s after the `201` | OK | `7f917e17789f4c67`, `0bd6ec5ea12524b1` |
+
+Issue #63071 has a related case, a chunked upload's `MOVE` that is interrupted. The exploration of 10 schedules of the process strategy passed, and so did the
+parallel-writes composition, 18 commands that upload three shared files three at once, with and
+without a power cut (`ef1f38d462d345f2`, `64ace36ad49d2e8c`). Those uploads replace existing
+files, which ext4 writes back before the rename.
+
+**The Mac engine.** Seed 2 of Wiki.js's first exploration printed `hvm: SPIN: no VM exit and no
+provable loop for 10 s` and then ran on at 100% of a CPU for 11 minutes. Killing the engine
+ended the whole exploration, so seeds 3 to 10 ran again in a second exploration (open item 246).
+
+**What stays open** is in open item 246.

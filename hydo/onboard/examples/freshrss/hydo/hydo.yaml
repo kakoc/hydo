@@ -1,0 +1,115 @@
+# FreshRSS 1.31.0, the feed reader, as the LinuxServer image's documented Compose file runs it
+# (github.com/linuxserver/docker-freshrss, README "docker-compose"): nginx and PHP started by
+# s6-overlay's /init, with SQLite and the configuration in /config. The feeds come from a fake
+# feed server in the guest (fakes: below). RESULTS.md has the promises under test and what was
+# found.
+#
+#   sh ../build.sh            # bin/frc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink --workers 1
+#
+# Started from `hydo onboard --auto` on that Compose file in a copy of the tag 1.31.0
+# (Milestone 446, tentative number), with these changes by hand:
+# - The plan of hydo-drive is replaced by the client frc: FreshRSS is installed with its CLI
+#   (as `docker exec` does it), and the marks go through its Google Reader API.
+# - A fake feed server (fakes:) serves three feeds of 20 articles each, and
+#   INTERNAL_HOST_ALLOWLIST lets FreshRSS fetch from it (FreshRSS refuses internal addresses).
+format: 1
+name: freshrss
+description: "FreshRSS 1.31.0 with SQLite: every read, unread, star and unstar mark that the Google Reader API acknowledged ends as acknowledged, and every feed's unread count is the number of its unread articles, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: arm64     # arm64: the client's architecture, the same as the image's (amd64 on hvx and KVM)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 1024   # --auto's value
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: FreshRSS's /config (SQLite, the configuration) and the client's files
+  dirs: [vol/bind-config, frc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/frc-{{arch}}", dst: /bin/frc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 freshrss
+
+services:
+  # image lscr.io/linuxserver/freshrss:latest = lscr.io/linuxserver/freshrss@sha256:50a3e1002b86a9fbc78f7a0838b5691a694965b71a69be70b7fa26bbffa633da
+  #   linux/amd64: sha256:8ebe599029067b3a9a7255544d515fcb02c28acc03ec4d05ba554b47ec161460
+  #   linux/arm64: sha256:c237f52b8658c7fa8dfea204eda5c8ed2c45b18d77978909a83d1f35167290dd
+  - name: freshrss
+    image: {x86_64: images/lscr.io-linuxserver-freshrss-latest-amd64.docker.tar, arm64: images/lscr.io-linuxserver-freshrss-latest-arm64-oci}
+    image_ref: "lscr.io/linuxserver/freshrss:latest"
+    env:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: "Etc/UTC"
+      INTERNAL_HOST_ALLOWLIST: "10.89.0.1:9001"   # hand: the fake feed server (FreshRSS's Compose file documents the variable)
+    port: 80
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/frc ready"
+    ready_timeout: 240
+    restart: "unless-stopped"
+    pid_namespace: true   # the image starts s6-overlay's /init, which runs only as process 1: here, as under Docker, process 1 of a PID namespace of its own
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-config, dst: /config}   # the Compose file's ./config: SQLite and the configuration
+
+fakes:
+  - name: feeds          # three RSS feeds of 20 articles each, /feed/1 to /feed/3
+    port: 9001
+    addr: 10.89.0.1
+    routes:
+      - name: feed
+        method: GET
+        path: /feed/{id}
+        headers: {Content-Type: application/rss+xml}
+        body: '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>hydo feed {path:id}</title><link>http://10.89.0.1:9001/feed/{path:id}</link><description>A feed of the hydo example</description><item><title>Article {path:id}-1</title><link>http://10.89.0.1:9001/a/{path:id}/1</link><guid isPermaLink="false">hydo-{path:id}-1</guid><pubDate>Wed, 01 Dec 2026 08:00:00 GMT</pubDate><description>Article 1 of feed {path:id}.</description></item><item><title>Article {path:id}-2</title><link>http://10.89.0.1:9001/a/{path:id}/2</link><guid isPermaLink="false">hydo-{path:id}-2</guid><pubDate>Wed, 02 Dec 2026 08:00:00 GMT</pubDate><description>Article 2 of feed {path:id}.</description></item><item><title>Article {path:id}-3</title><link>http://10.89.0.1:9001/a/{path:id}/3</link><guid isPermaLink="false">hydo-{path:id}-3</guid><pubDate>Wed, 03 Dec 2026 08:00:00 GMT</pubDate><description>Article 3 of feed {path:id}.</description></item><item><title>Article {path:id}-4</title><link>http://10.89.0.1:9001/a/{path:id}/4</link><guid isPermaLink="false">hydo-{path:id}-4</guid><pubDate>Wed, 04 Dec 2026 08:00:00 GMT</pubDate><description>Article 4 of feed {path:id}.</description></item><item><title>Article {path:id}-5</title><link>http://10.89.0.1:9001/a/{path:id}/5</link><guid isPermaLink="false">hydo-{path:id}-5</guid><pubDate>Wed, 05 Dec 2026 08:00:00 GMT</pubDate><description>Article 5 of feed {path:id}.</description></item><item><title>Article {path:id}-6</title><link>http://10.89.0.1:9001/a/{path:id}/6</link><guid isPermaLink="false">hydo-{path:id}-6</guid><pubDate>Wed, 06 Dec 2026 08:00:00 GMT</pubDate><description>Article 6 of feed {path:id}.</description></item><item><title>Article {path:id}-7</title><link>http://10.89.0.1:9001/a/{path:id}/7</link><guid isPermaLink="false">hydo-{path:id}-7</guid><pubDate>Wed, 07 Dec 2026 08:00:00 GMT</pubDate><description>Article 7 of feed {path:id}.</description></item><item><title>Article {path:id}-8</title><link>http://10.89.0.1:9001/a/{path:id}/8</link><guid isPermaLink="false">hydo-{path:id}-8</guid><pubDate>Wed, 08 Dec 2026 08:00:00 GMT</pubDate><description>Article 8 of feed {path:id}.</description></item><item><title>Article {path:id}-9</title><link>http://10.89.0.1:9001/a/{path:id}/9</link><guid isPermaLink="false">hydo-{path:id}-9</guid><pubDate>Wed, 09 Dec 2026 08:00:00 GMT</pubDate><description>Article 9 of feed {path:id}.</description></item><item><title>Article {path:id}-10</title><link>http://10.89.0.1:9001/a/{path:id}/10</link><guid isPermaLink="false">hydo-{path:id}-10</guid><pubDate>Wed, 10 Dec 2026 08:00:00 GMT</pubDate><description>Article 10 of feed {path:id}.</description></item><item><title>Article {path:id}-11</title><link>http://10.89.0.1:9001/a/{path:id}/11</link><guid isPermaLink="false">hydo-{path:id}-11</guid><pubDate>Wed, 11 Dec 2026 08:00:00 GMT</pubDate><description>Article 11 of feed {path:id}.</description></item><item><title>Article {path:id}-12</title><link>http://10.89.0.1:9001/a/{path:id}/12</link><guid isPermaLink="false">hydo-{path:id}-12</guid><pubDate>Wed, 12 Dec 2026 08:00:00 GMT</pubDate><description>Article 12 of feed {path:id}.</description></item><item><title>Article {path:id}-13</title><link>http://10.89.0.1:9001/a/{path:id}/13</link><guid isPermaLink="false">hydo-{path:id}-13</guid><pubDate>Wed, 13 Dec 2026 08:00:00 GMT</pubDate><description>Article 13 of feed {path:id}.</description></item><item><title>Article {path:id}-14</title><link>http://10.89.0.1:9001/a/{path:id}/14</link><guid isPermaLink="false">hydo-{path:id}-14</guid><pubDate>Wed, 14 Dec 2026 08:00:00 GMT</pubDate><description>Article 14 of feed {path:id}.</description></item><item><title>Article {path:id}-15</title><link>http://10.89.0.1:9001/a/{path:id}/15</link><guid isPermaLink="false">hydo-{path:id}-15</guid><pubDate>Wed, 15 Dec 2026 08:00:00 GMT</pubDate><description>Article 15 of feed {path:id}.</description></item><item><title>Article {path:id}-16</title><link>http://10.89.0.1:9001/a/{path:id}/16</link><guid isPermaLink="false">hydo-{path:id}-16</guid><pubDate>Wed, 16 Dec 2026 08:00:00 GMT</pubDate><description>Article 16 of feed {path:id}.</description></item><item><title>Article {path:id}-17</title><link>http://10.89.0.1:9001/a/{path:id}/17</link><guid isPermaLink="false">hydo-{path:id}-17</guid><pubDate>Wed, 17 Dec 2026 08:00:00 GMT</pubDate><description>Article 17 of feed {path:id}.</description></item><item><title>Article {path:id}-18</title><link>http://10.89.0.1:9001/a/{path:id}/18</link><guid isPermaLink="false">hydo-{path:id}-18</guid><pubDate>Wed, 18 Dec 2026 08:00:00 GMT</pubDate><description>Article 18 of feed {path:id}.</description></item><item><title>Article {path:id}-19</title><link>http://10.89.0.1:9001/a/{path:id}/19</link><guid isPermaLink="false">hydo-{path:id}-19</guid><pubDate>Wed, 19 Dec 2026 08:00:00 GMT</pubDate><description>Article 19 of feed {path:id}.</description></item><item><title>Article {path:id}-20</title><link>http://10.89.0.1:9001/a/{path:id}/20</link><guid isPermaLink="false">hydo-{path:id}-20</guid><pubDate>Wed, 20 Dec 2026 08:00:00 GMT</pubDate><description>Article 20 of feed {path:id}.</description></item></channel></rss>'
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and crashes become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every mark that
+  # FreshRSS acknowledged is the article's state at the end, unless a later mark of unknown
+  # outcome changed it. `frc readback` reads the read and starred streams.
+  - id: writes
+    type: messages
+    history: w
+    msg: every mark that FreshRSS acknowledged ends as FreshRSS acknowledged it
+    final: /bin/frc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: FreshRSS refused the request
+        effect: recorded

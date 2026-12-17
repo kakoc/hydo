@@ -1,0 +1,7 @@
+# A candidate in Nextcloud 35.0.4 (RESULTS.md, finding 1). A power cut 200 ms after WebDAV
+# answered 201 to the first upload leaves the file with 0 bytes, and Nextcloud lists and serves
+# it so: apps/dav/lib/Connector/Sabre/File.php:232 writes the part file with file_put_contents
+# and :328 renames it, without an fsync. files: "hydo/f7-0.bin holds empty: 0 bytes"
+# (fp=43f7d5725d2bc36e on the Mac engine, twice).
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut dseed=0 | run A=nc.upload_acked+200:cut

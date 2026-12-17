@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# the installation (occ maintenance:install in the Nextcloud service, as docker exec runs it) with MariaDB and Redis, and the folders hydo and shared
+exec /bin/ncc init

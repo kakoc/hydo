@@ -1,0 +1,8 @@
+# A candidate in Wiki.js 2.5.317 (RESULTS.md, finding 1). A graceful stop of Wiki.js (SIGTERM, as
+# `docker stop` sends it) while a page is created leaves the page saved without a render:
+# server/models/pages.js:299 inserts the page and :333 renders it in a child process afterwards,
+# and server/core/kernel.js:109 stops without waiting for it. Every view of the page then answers
+# 500 ("Page has no rendered version"). view: "c39: GET /hydo/c39-0 answered 500"
+# (fp=ce88200ccf9cb09e on the Mac engine, three times).
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut dseed=0 | run K=wikijs@27+2:term C=30 P=wikijs@2+4 T=17:-30 W=a27c6885,p1,q2,r1000

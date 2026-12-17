@@ -1750,3 +1750,8 @@ build machine, before 2026-10-13.
   NORMAL`, and `FULL` passes the same schedule. Grafana 13.4.0 accepts two saves of a dashboard
   from the same version, without any fault, and one acknowledged change is lost. Gotify 3.2.0
   held. Three candidates, none posted; nothing recorded moved
+- M446 (tentative number): three apps from the LinuxServer images on the Mac engine, namely
+  Wiki.js, FreshRSS, and Nextcloud. `--auto` started s6-overlay and fit the guest RAM without a
+  hand edit, also for Firefly III's image. A stop of Wiki.js during a save leaves the page
+  unrendered for good. Nextcloud answers `201` before an upload's bytes are on the disk, so a
+  power cut empties the file. FreshRSS held. Two candidates, none posted; nothing recorded moved

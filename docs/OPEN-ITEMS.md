@@ -3238,6 +3238,49 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `--auto`'s client `hydo-drive` ran on the Mac for the first time, in the trial writes of
       step 4 (Actual Budget, Mealie, Linkding). `hydo guide capabilities` still says "not run on
       the Mac yet" for it.
+246. What `hydo onboard --auto` and the Mac engine lacked in campaign O (Milestone 446,
+    tentative number), the first `--auto` runs on images of the LinuxServer project. Each ran on
+    the Mac engine, in a copy of the app's newest release tag with the image's documented Compose
+    file. Open items 239 to 242 have the earlier gaps, and this item names only new ones. Items
+    239 to 241 are on other branches, so this number may change at their merge. Each example's
+    RESULTS.md has the runs.
+    - A LinuxServer user has a Compose file and no source. In a folder with only the Compose
+      file of Wiki.js, `--auto` stopped at step 1 after 5 seconds, because the scan had no
+      source to read.
+    - Three kinds of API that no scan or plan reaches:
+      - GraphQL. Wiki.js writes its pages through mutations at `POST /graphql`, and the scan
+        chose the setup page of a new wiki, `POST /finalize` (`server/setup.js:76`).
+      - A PHP app's own router. FreshRSS's routes are `?c=<controller>&a=<action>`, and its
+        Google Reader API parses its paths in `p/api/greader.php`. The app got no resource, and
+        `--auto` stopped at step 1 after 2 seconds.
+      - WebDAV. Nextcloud's files go through `PUT /remote.php/dav/files/<user>/<path>`, which no
+        OpenAPI description lists. The plan took a route that changes a share from
+        `apps/files_sharing/openapi.json`, which needs a share that exists and a signed-in user.
+    - `hydo-drive` speaks plain HTTP. Nextcloud's Compose file publishes only port 443, and the
+      trial write got `400 The plain HTTP request was sent to HTTPS port` after 6 minutes 13
+      seconds. The same nginx serves port 80.
+    - Apps that are installed with their own command-line tool in the container: `occ maintenance:install`
+      for Nextcloud, `cli/do-install.php` and `cli/create-user.php` for FreshRSS. Their
+      documentation runs them with `docker exec`. `--auto` runs no such step.
+    - A feed reader needs feeds. `--auto` makes no fake server for the URLs that an app fetches,
+      and FreshRSS refuses internal addresses until `INTERNAL_HOST_ALLOWLIST` names them.
+    - Nextcloud's first start copies about 700 MiB into `/app/www/public`, Docker's container
+      layer. On the Mac the root lives in RAM, and the copy stopped with `No space left on
+      device`. The readiness probe of `--auto` passed on nginx's answer, so the run went on to
+      the trial write. Neither the import nor `hydo build --check` proposed `writable: overlay`.
+      The example uses it with a data disk of 3,072 MiB.
+    - Firefly III's image now starts under `pid_namespace: true` (campaign L stopped at `can only
+      run as pid 1`). The run then stopped at step 4 after 5 minutes 33 seconds with `ERROR
+      boot: exit budget exhausted` while the readiness probe of `app` waited. A run that stops in
+      its boot saves no service logs, so the cause was not found.
+    - `--auto` printed its stop four times, and three of the lines ended in raw JSON of the
+      agent's protocol (`...needs a person","n":38819,"t":"note"}`).
+    - On the Mac engine, seed 2 of Wiki.js's exploration printed `hvm: SPIN: no VM exit and no
+      provable loop for 10 s ... this run is invalid`, and the engine went on at 100% of a CPU for
+      11 minutes while the explorer waited. Killing the engine, as `engines.txt` says, ended the
+      whole exploration (exit status 141) instead of that schedule.
+    - `disk=ioerr:<p>` also reaches the client's own files on the data disk. FreshRSS's client
+      lost its list of articles, so `eventually_serves` failed in every such run.
 247. Two saved regressions of campaign J pass since Milestone 441 (tentative number). The bugs
     stay, but each schedule caught its moment by chance, and the clients' longer history records
     moved the moment.
