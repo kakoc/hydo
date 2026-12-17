@@ -540,6 +540,49 @@ pub fn transcript_files(prefix: &str) -> [(&'static str, String); 3] {
     ]
 }
 
+/// The names a worker's run gives its files under the prefix `<tag>.` (transcripts, the services'
+/// logs and commands' outputs, the resource account, the screenshots); its other files carry the
+/// tag itself (`<tag>.log`, `<tag>.agent.log`, `<tag>.work.jsonl`, ...).
+fn prefix_named(rest: &str) -> bool {
+    rest.starts_with("control.")
+        || matches!(rest, "commands" | "logs" | "resources.json" | "screens")
+}
+
+/// Milestone 453 (tentative number): the files of a worker's run `tag` in `from` (an
+/// exploration's `consoles/`) moved into `to` under the names that the same schedule's run from
+/// a fresh boot gives them (`hydo run`: the tag `one`, no prefix), and the worker's boot
+/// transcript `boot` copied as `control.boot.jsonl`. So `to` holds what `hydo run --out to`
+/// leaves before its `result.json`. Returns how many entries moved.
+pub fn move_run_as_one(from: &Path, tag: &str, boot: Option<&Path>, to: &Path) -> usize {
+    let _ = std::fs::create_dir_all(to);
+    let pre = format!("{tag}.");
+    let mut n = 0;
+    if let Ok(rd) = std::fs::read_dir(from) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(rest) = name.strip_prefix(&pre) else {
+                continue;
+            };
+            let dst = if prefix_named(rest) {
+                rest.to_string()
+            } else {
+                format!("one.{rest}")
+            };
+            let d = to.join(dst);
+            let _ = std::fs::remove_dir_all(&d);
+            let _ = std::fs::remove_file(&d);
+            if std::fs::rename(e.path(), &d).is_ok() {
+                n += 1;
+            }
+        }
+    }
+    if let Some(b) = boot {
+        let (_, f) = &transcript_files("")[0];
+        let _ = std::fs::copy(b, to.join(f));
+    }
+    n
+}
+
 /// The control summaries of the transcripts in `dir` (hydo-results `Run.control`), in the order
 /// boot, run, recovery; `rel` is the directory's path relative to the result document.
 pub fn controls_in(dir: &Path, prefix: &str, rel: &str) -> Vec<hydo_results::Control> {
@@ -1607,6 +1650,53 @@ mod tests {
         let h = merge_history(only.clone(), vec![built[1].clone()]);
         assert_eq!(h.len(), 1);
         assert_eq!(h[0].json, "{\"id\":\"la\"}");
+    }
+
+    /// Milestone 453 (tentative number): a worker's run's files get the names of `hydo run`'s:
+    /// the tag's own files keep the tag as `one`, the prefixed ones lose the prefix; another
+    /// run's files stay where they are.
+    #[test]
+    fn a_workers_run_moves_under_the_names_of_a_fresh_boots_run() {
+        let d = std::env::temp_dir().join(format!("hydo-move-one-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (from, to) = (d.join("consoles"), d.join("clean"));
+        std::fs::create_dir_all(from.join("first.logs")).unwrap();
+        for f in [
+            "first.log",
+            "first.agent.log",
+            "first.recovery.log",
+            "first.work.jsonl",
+            "first.control.jsonl",
+            "first.control.recovery.jsonl",
+            "first.resources.json",
+            "first.logs/db.log",
+            "seed-1.log",
+        ] {
+            std::fs::write(from.join(f), f).unwrap();
+        }
+        std::fs::write(d.join("boot.jsonl"), "boot").unwrap();
+        let n = move_run_as_one(&from, "first", Some(&d.join("boot.jsonl")), &to);
+        assert_eq!(n, 8);
+        for (name, was) in [
+            ("one.log", "first.log"),
+            ("one.agent.log", "first.agent.log"),
+            ("one.recovery.log", "first.recovery.log"),
+            ("one.work.jsonl", "first.work.jsonl"),
+            ("control.jsonl", "first.control.jsonl"),
+            ("control.recovery.jsonl", "first.control.recovery.jsonl"),
+            ("resources.json", "first.resources.json"),
+            ("logs/db.log", "first.logs/db.log"),
+            ("control.boot.jsonl", "boot"),
+        ] {
+            assert_eq!(
+                std::fs::read_to_string(to.join(name)).unwrap(),
+                was,
+                "{name}"
+            );
+        }
+        assert!(from.join("seed-1.log").is_file());
+        assert!(!to.join("seed-1.log").exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -1086,7 +1086,11 @@ fn worker_main(
             };
             match r {
                 Ok(rr) => {
-                    let got = parse_result(&rr.line, i);
+                    let mut got = parse_result(&rr.line, i);
+                    // Milestone 453 (tentative number): `--first-run`'s folder keeps the line
+                    if job.tag == crate::run::FIRST_RUN_TAG {
+                        got.insert("line".into(), json!(rr.line));
+                    }
                     let v = py_str(got.get("verdict").unwrap_or(&Value::Null));
                     if hydo_engine::is_host_error(&v) && host_tries < HOST_RETRIES {
                         host_tries += 1;

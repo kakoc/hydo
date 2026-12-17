@@ -69,7 +69,9 @@ parent while children are written, and compares the parent's count with its chil
 work that the API answers before it is done until the work ends. A loss that the system documents for its
 settings, such as Kafka's after a power cut, goes into `hydo/known-findings.yaml`, and the
 exploration reports it as known. Then it fetches the images, builds, runs once without faults, and explores 20 seeds of the
-process strategy without shrinks, as "The first hour of exploring" below says. It prints each step
+process strategy without shrinks, as "The first hour of exploring" below says. The
+exploration's first worker runs the run without faults before the seeds, so the guest boots and
+provisions once for both; its folder is `hydo-out/auto/clean`, as from `hydo run`. It prints each step
 with its time. A step that needs a person stops with one line that names what to add, for
 example a `resource` of the plan for an API that it cannot read. Run `hydo onboard --auto` again
 after the fix: it keeps the folder and goes on from the images. `--seeds` and `--workers` set

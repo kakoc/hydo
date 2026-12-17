@@ -222,6 +222,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_DEBUGFS` | user | path; empty = default | next to mke2fs | hydo-build | The `debugfs` that sets the image's owners and modes. |
 | `HYDO_KEEP_OWNERS` | user | flag: set and not empty | off | hydo-build | Set (not empty): keep the build user's file owners in a Linux release build. |
 | `HYDO_BUILD_TIMES` | user | flag: set and not empty | off | hydo-build | Set (not empty): print the seconds of each step of a build on standard error. |
+| `HYDO_LAYER_CACHE` | user | 0 or 1 | 1 | hydo-build | `0`: an x86_64 build keeps no unpacked layers in its folder (`layers/`) for the next build. |
 
 ## Helper programs (`hydo_config::tools::Tools`)
 

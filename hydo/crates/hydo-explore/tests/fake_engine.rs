@@ -342,6 +342,9 @@ fn scenario(name: &str, args: &[&str]) {
     if name == ONE_RERUN_SCENARIO {
         return one_rerun_scenario();
     }
+    if name == FIRST_RUN_SCENARIO {
+        return first_run_scenario();
+    }
     if name == SHRINK_STOP_SCENARIO {
         return shrink_stop_scenario();
     }
@@ -740,6 +743,9 @@ const SCENARIOS: &[(&str, &[&str])] = &[
     // no golden: one_rerun_scenario() compares one re-run per finding with `--repro-each`
     // (Milestone 450, tentative number)
     (ONE_RERUN_SCENARIO, &[]),
+    // no golden: first_run_scenario() compares the exploration with and without `--first-run`
+    // (Milestone 453, tentative number)
+    (FIRST_RUN_SCENARIO, &[]),
 ];
 
 const GUARD_SCENARIO: &str = "guard_shrinks_keep_the_cause";
@@ -1109,6 +1115,99 @@ fn one_rerun_scenario() {
         same.len(),
         reruns(&each),
         reruns(&one)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const FIRST_RUN_SCENARIO: &str = "first_run_on_the_first_worker";
+
+/// Milestone 453 (tentative number): `--first-run S --first-out DIR` runs S on the first worker
+/// that booted, before the exploration's schedules, and moves its files into DIR under the
+/// names of `hydo run`'s. The exploration after it is the one without it: the same first runs,
+/// failures, re-runs and shrinks, and no event or statistic of the first run.
+fn first_run_scenario() {
+    let dir = scratch(FIRST_RUN_SCENARIO);
+    let explore = |name: &str, extra: &[&str]| -> PathBuf {
+        let out = dir.join(name);
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hydo-explore"));
+        c.args(["--seeds", "1-20", "--strategy", "process", "--more-faults"])
+            .args(extra)
+            .args(IMAGE)
+            .args(["--workers", "2", "--out"])
+            .arg(&out);
+        run(&mut c, &dir, &out);
+        out
+    };
+    let plain = explore("plain", &[]);
+    let clean = dir.join("clean");
+    let first = explore(
+        "first",
+        &[
+            "--first-run",
+            "disk=none | run",
+            "--first-out",
+            clean.to_str().unwrap(),
+        ],
+    );
+    let doc = |out: &Path| -> hydo_results::Exploration {
+        serde_json::from_str(&std::fs::read_to_string(out.join("exploration.json")).unwrap())
+            .unwrap()
+    };
+    let (a, b) = (doc(&plain), doc(&first));
+    let runs = |d: &hydo_results::Exploration| -> Vec<(Option<i64>, String, String, usize)> {
+        d.failures
+            .iter()
+            .map(|f| {
+                (
+                    f.run.seed,
+                    f.run.verdict.text.clone(),
+                    f.run.fingerprints.fp.clone(),
+                    f.reproductions.len(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(runs(&a), runs(&b), "the same failures and re-runs");
+    assert_eq!(a.summary.schedules, b.summary.schedules);
+    let shrinks = |d: &hydo_results::Exploration| -> Vec<(String, String)> {
+        d.shrinks
+            .iter()
+            .map(|s| (s.signature.clone(), s.minimal.clone()))
+            .collect()
+    };
+    assert_eq!(shrinks(&a), shrinks(&b), "the same shrinks");
+    // every run of the exploration, in its order, with its fingerprint
+    let firsts = |out: &Path| -> Vec<String> {
+        std::fs::read_to_string(out.join("events.jsonl"))
+            .unwrap()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|v| v["type"] == "run")
+            .map(|v| format!("{} {} {}", v["tag"], v["role"], v["fingerprints"]["fp"]))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    };
+    assert_eq!(firsts(&plain), firsts(&first));
+    let events = std::fs::read_to_string(first.join("events.jsonl")).unwrap();
+    assert!(!events.contains("first-run"));
+    let stats = std::fs::read_to_string(first.join("stats.json")).unwrap();
+    let st: serde_json::Value = serde_json::from_str(&stats).unwrap();
+    let pst: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(plain.join("stats.json")).unwrap()).unwrap();
+    assert_eq!(st["cost"]["runs"], pst["cost"]["runs"], "the runs counted");
+    // the first run's folder: the console and the RESULT line under `hydo run`'s names
+    assert!(clean.join("one.log").is_file());
+    let elog = std::fs::read_to_string(clean.join("engine.log")).unwrap();
+    assert!(elog.contains("\nRESULT one fp="), "{elog}");
+    assert!(!std::fs::read_dir(first.join("consoles"))
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with("first-run")));
+    println!(
+        "{FIRST_RUN_SCENARIO}: {} schedules, {} failures, the same with and without --first-run",
+        b.summary.schedules,
+        b.failures.len()
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -596,6 +596,8 @@ variables! {
     HYDO_KEEP_OWNERS: Build, User, "flag: set and not empty", "off", "hydo-build";
     /// Set (not empty): print the seconds of each step of a build on standard error.
     HYDO_BUILD_TIMES: Build, User, "flag: set and not empty", "off", "hydo-build";
+    /// `0`: an x86_64 build keeps no unpacked layers in its folder (`layers/`) for the next build.
+    HYDO_LAYER_CACHE: Build, User, "0 or 1", "1", "hydo-build";
 
     // ------------------------------------------------------------------ Tools
     /// The binary cache `hydo-nix-fetch` reads.
