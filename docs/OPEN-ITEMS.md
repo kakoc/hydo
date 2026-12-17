@@ -3450,6 +3450,25 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       does not.
     - The resource account does not measure a root in guest RAM. So the diagnosis cannot tell a
       full root from a full data disk, and it names both places.
+251. What Milestone 450 (tentative number) left of the work on speed:
+    - The unpacked layers are not kept between builds. Unpacking took 45 s of the Chatwoot
+      example's build of 302 s, and a build after a change of the manifest unpacks them again.
+      A kept tree could share its files with the next root through hard links. Then every later
+      step must replace a file instead of rewriting it, and `root.fix_pyc` rewrites the Python
+      bytecode caches in place. A copy takes the root's size again on the build machine's disk.
+    - `hydo onboard --auto` boots and provisions the guest for its run without faults. Each
+      worker of its first exploration does it again, and that took 237 s for Chatwoot's worker
+      and 297 s for Twenty's. The run without faults could be the pool's first run, or the explorer
+      could start from its snapshot.
+    - `mke2fs` of the root and the two `debugfs` passes for owners and modes took 85 s of
+      Chatwoot's build. Merging the two passes or making the root inside the disk file must keep
+      the image's bytes; `debugfs` writes counters into the superblock, so it was not tried.
+    - The deadlines of `eventually` checks cost little wall time on hvx and on the Mac engine
+      (Milestone 450, section 1). KVM was not measured.
+    - The line of a new problem is on standard error only. `report.md` and `hydo report` show the
+      problem after every first run and re-run, as before.
+    - In Grafana's second exploration of campaign N, the job of seed 14 took 657 s, and its run
+      68.5 s. Where the other 590 s went is not known.
 252. What Milestone 451 (tentative number) left of the limits of the engines.
     - Reload the main module with the sparse disks: this needs the user, after every other
       session is told. Only the side module `hvxbd` has them now, and it passed the whole suite

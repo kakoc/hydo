@@ -916,6 +916,7 @@ pub fn build(
             &format!("hydo-build: staged {} store paths", paths.len()),
         );
     }
+    crate::step_time(ctx, io, "the store paths");
     make_dirs(&m, &r)?;
     put_exec(&busybox, &r.join("bin/busybox"))?;
     put_exec(&seedrng, &r.join("bin/hvx_seedrng"))?;
@@ -1069,6 +1070,7 @@ pub fn build(
         ip: netns.then(|| format!("{}/bin/ip", iproute2.clone().unwrap_or_default())),
     };
     write_compiled(ctx, p, manifest_path, &r, &tools, "x86_64")?;
+    crate::step_time(ctx, io, "the root's files");
     let (bin, sha) = crate::agent::binary(ctx, bdir, false, io)?;
     crate::agent::install(&bin, &sha, &r, "/sbin/init", io)?;
     let variant = crate::record::kernel_variant(&m, &p.oci);
@@ -1118,6 +1120,7 @@ pub fn build(
     ) {
         crate::errln(io, &format!("hydo-build: warning: {w}"));
     }
+    crate::step_time(ctx, io, "the images unpacked");
     // root.fix_pyc (Milestone 202): Python's bytecode caches point at the fixed time below; on
     // unless the manifest says false (fingerprint epoch 2, Milestone 204)
     if pyv::get(rootsec, "fix_pyc")? != Some(&serde_json::Value::Bool(false)) {
@@ -1132,6 +1135,7 @@ pub fn build(
         fsx::fix_mtimes(&dstage)?;
     }
 
+    crate::step_time(ctx, io, "the file times fixed");
     let ext4 = bdir.join(format!("{out}-ext4.img"));
     let data = bdir.join(format!("{out}-data.img"));
     let size = pyv::get(rootsec, "size_mib")?
@@ -1159,6 +1163,7 @@ pub fn build(
         Some(&r),
         false,
     )?;
+    crate::step_time(ctx, io, "the root file system (mke2fs)");
     if !oci_meta.is_empty() {
         crate::oci::fix_ext4(
             &oci_meta,
@@ -1169,6 +1174,7 @@ pub fn build(
             io,
         )?;
     }
+    crate::step_time(ctx, io, "the image files' owners and modes (debugfs)");
     image::zero_times(&ext4, false)?;
     let dsec = section(&m, "data")?;
     let mut dmib = pyv::get(dsec, "size_mib")?
@@ -1221,6 +1227,7 @@ pub fn build(
         )?;
     }
     image::zero_times(&data, true)?;
+    crate::step_time(ctx, io, "the data file system");
     let (p1, n1) = (2048u64, rmib as u64 * 2048);
     let (p2, n2) = (p1 + n1, dmib as u64 * 2048);
     let vols = volume_images(ctx, &mk, &m, &name, bdir, &format!("{out}-vol"))?;
@@ -1232,6 +1239,7 @@ pub fn build(
     } else {
         0
     };
+    crate::step_time(ctx, io, "the volumes and the client file system");
     // Milestone 392: the engines map at most disk_max_bytes(); a larger disk built, and the hvx
     // engine refused it at the boot with `HVX_SET_DISK: Invalid argument` (a root with two
     // Vikunja images and the Playwright image beside a data disk of 512 MiB)
@@ -1244,20 +1252,57 @@ pub fn build(
             image::disk_max_bytes() >> 20
         )));
     }
-    if vols.is_empty() {
-        image::assemble_disk(
+    // Milestone 450 (tentative number): without volumes the disk is assembled in one pass that
+    // also hashes the file systems and the disk (or, with a client partition, the part before
+    // it), so nothing is read back; with volumes as before, the hashes in parallel
+    let (kept, shas) = if vols.is_empty() {
+        let observers = if client {
+            crate::client::prefix_observers((p2 + n2) * 512, cmib)?
+        } else {
+            vec![image::WholeSha::boxed()]
+        };
+        let (parts, outs) = image::assemble_disk_observed(
             &disk,
             p2 + n2,
             &[(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
             &[(&ext4, p1), (&data, p2)],
+            observers,
         )?;
+        crate::step_time(ctx, io, "the disk assembled and hashed");
+        let mut shas: Vec<(String, String)> = [&ext4, &data]
+            .iter()
+            .zip(parts)
+            .map(|(p, h)| (fsx::basename_str(p), h))
+            .collect();
+        let kept = if client {
+            let (k, disk_sha) = crate::client::append_x86_observed(&disk, &cimg, cmib, &outs)?;
+            crate::step_time(ctx, io, "the client partition appended");
+            shas.push((fsx::basename_str(&cimg), fsx::sha(&cimg)?));
+            shas.push((fsx::basename_str(&disk), disk_sha));
+            Some(k)
+        } else {
+            let d = outs
+                .first()
+                .and_then(|o| o.first())
+                .cloned()
+                .ok_or_else(|| Fail::Crash("the disk's hash thread gave no result".into()))?;
+            shas.push((fsx::basename_str(&disk), d));
+            None
+        };
+        (kept, shas)
     } else {
+        let early = if client {
+            image::Hashing::start(&[&ext4, &data, &cimg])
+        } else {
+            image::Hashing::start(&[&ext4, &data])
+        };
         let v: Vec<(&Path, u64)> = vols.iter().map(|(p, n)| (p.as_path(), *n)).collect();
         image::assemble_disk_volumes(
             &disk,
             [(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
             &[(&ext4, p1), (&data, p2)],
             &v,
+            true,
         )?;
         for (p, n) in &vols {
             outln(
@@ -1265,11 +1310,17 @@ pub fn build(
                 &format!("hydo-build: {} (own file system, {n} MiB)", p.display()),
             );
         }
-    }
-    let kept = if client {
-        Some(crate::client::append_x86(&disk, &cimg, cmib)?)
-    } else {
-        None
+        crate::step_time(ctx, io, "the disk assembled");
+        let (kept, disk_sha) = if client {
+            let (k, sha) = crate::client::append_x86(&disk, &cimg, cmib)?;
+            crate::step_time(ctx, io, "the client partition appended");
+            (Some(k), sha)
+        } else {
+            (None, fsx::sha(&disk)?)
+        };
+        let mut shas = early.wait()?;
+        shas.push((fsx::basename_str(&disk), disk_sha));
+        (kept, shas)
     };
     outln(
         io,
@@ -1285,11 +1336,10 @@ pub fn build(
             }
         ),
     );
-    let shas = if client {
-        image::print_shas(io, &[&ext4, &data, &cimg, &disk])?
-    } else {
-        image::print_shas(io, &[&ext4, &data, &disk])?
-    };
+    for (n, h) in &shas {
+        outln(io, &format!("  sha256({n})={h}"));
+    }
+    crate::step_time(ctx, io, "the hashes");
     let io_kernel = record.proc_io();
     crate::record::write_sidecar(&disk, None, record, manifest_path, &p.oci, &shas, io)?;
     if variant.as_deref() == Some(hydo_image::kernels::CONTAINERS) {

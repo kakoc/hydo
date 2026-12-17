@@ -34338,6 +34338,230 @@ on the bare-metal machine; docs/BUILD-PINS.md), and none is recorded (open item 
 `hydo-hvx`, the pinned reproducers of m204 gave their values on hvx: `a76d7fe857fdb37c` and
 `efbde7b57264be0f`.
 
+## Milestone 450 (tentative number): where the time goes, one re-run per finding, each new problem at once, and image builds that read each byte once
+
+Status: done on 2026-12-17, on hvx on the bare-metal machine, on the branch `m450-speed` (from
+`ecd12ca2`). Nothing recorded moved.
+
+Speed is a product priority that the user chose: hydo must give its first answer sooner and
+waste less time. This milestone first measured where the time of campaigns K to O went. It
+read their logs and state files. Then it changed the three places that the measurement named.
+
+**1. Where the time went.** Campaigns K to O ran 39 explorations on hvx and on the Mac engine.
+Each exploration's `events.jsonl` has every run's wall seconds (`secs`), and its `stats.json` has
+each worker's seconds busy, starting, and idle. The scripts that read them are not in the
+repository; the numbers below are their output.
+
+- A worker first boots and provisions the guest (`starting_s`): 10 s for Gotify, 30 s for
+  Grafana, 237 s for Chatwoot, and 297 s for Twenty. Then it runs one schedule after the other.
+- Each failing first run ran a second time, to check that it repeats. In the explorations with
+  failures, these re-runs took 12% to 45% of the run time. Most of them repeated a finding that
+  an earlier re-run had already repeated:
+
+| exploration | re-runs | of the same finding as an earlier re-run | their share of the run time |
+|---|---|---|---|
+| Vaultwarden, 20 seeds (campaign K) | 14 | 12 | 35% (74 of 213 s) |
+| Firefly III, a reaction grid (campaign L) | 13 | 12 | 40% (317 of 785 s) |
+| Listmonk, 20 seeds (campaign L) | 7 | 6 | 22% |
+| Actual, 20 seeds (campaign M, the Mac engine) | 8 | 7 | 24% |
+| Firefly III, 12 seeds (campaign L) | 5 | 4 | 20% |
+| Uptime Kuma, 20 seeds (campaign K) | 6 | 5 | 18% |
+| Windmill, 20 seeds (campaign L) | 5 | 4 | 14% |
+| Twenty, 20 seeds (campaign K) | 2 | 0 | 0% |
+
+- A check that waits out its whole deadline costs almost no wall time. On hvx and on the Mac
+  engine, an idle guest's time passes without the host waiting for it. Some first runs had an
+  `eventually` check that expired after its 300 s. They took about as long as the other first
+  runs of the same exploration:
+  - Firefly III: 30.9 s against 40.0 s.
+  - Windmill: 28.9 s against 44.8 s.
+  - Grafana: 57.6 s against 49.9 s.
+  - Actual: 6.2 s against 6.7 s.
+  - Karakeep: 47.0 s against 35.8 s. Actual's
+  exploration had 16 expired checks, 4,808 s of guest time, in 209 s of wall time. So the pain
+  point that the campaigns named, runs that wait out a deadline after their verdict is decided,
+  is not where the time goes. The deadline's cost is the guest's own work of each try of the
+  check. Milestone 432 found the same for Mastodon: its hour came from running each failing
+  schedule again more than from the waiting.
+- An exploration gave its first answer only in its report, after every first run and every
+  re-run. The first failing first run ended much earlier:
+
+| exploration | the first failing first run ended | the first report |
+|---|---|---|
+| Twenty, 20 seeds | 1,301 s (seed 7) | 5,165 s |
+| Uptime Kuma, 20 seeds | 59 s (seed 1) | 606 s |
+| Chatwoot, a reaction grid | 369 s (seed 3) | 1,295 s |
+| Firefly III, a reaction grid | 148 s (seed 3) | 1,072 s |
+| Windmill, 20 seeds | 387 s (seed 3) | 1,448 s |
+| Wiki.js, seeds 3 to 10 (the Mac engine) | 438 s (seed 6) | 1,012 s |
+
+- `hydo onboard --auto` spends most of the time before its first answer in the image build, its
+  step 3. The build took 234 of 345 s for Grafana, 576 of 1,053 s for Twenty, and 198 of 346 s
+  for Karakeep. Its step 4 boots
+  and provisions the guest again: of Grafana's 85 s, the run took 29 s.
+
+The build of the Chatwoot example's image (three images, a root of 3,328 MiB with 64,255 files)
+took 302 s on the bare-metal machine. The times of its output lines give its steps:
+
+| step | seconds |
+|---|---|
+| read the images, and count the trees' bytes for the disk's size (every layer decompressed) | 35 |
+| unpack the layers | 45 |
+| `mke2fs` of the root, and two `debugfs` passes for the owners and modes | 85 |
+| assemble the disk (3.9 GB copied), append the client partition (the disk read and hashed twice) | 100 |
+| the sha256 of the root, the data disk, the client and the disk, one after the other | 36 |
+
+The bare-metal machine's disks are rotating disks in RAID 1. Other sessions used them at the same
+time, so every build time below varies by up to a factor of two between runs.
+
+**2. One re-run for each finding.** `hydo explore` runs again one failure of each finding: the
+first failure whose finding key (the key of `hydo ci`) no earlier failure had. A later failure
+of the same key is not run again.
+
+- In `exploration.json` such a failure has `same_as`, the seed of the earlier failure, and no
+  reproductions; its `reproduced` is true, as for a known finding. This is an addition to the
+  results format (`hydo/schema/results-v1.json`).
+- `report.md` names these failures under the table of failures: `N of these failures were not
+  run again, because an earlier failure of the same finding was run again and repeated (seed 5
+  as 1, ...)`.
+- When the earlier failure's re-run gives another fingerprint, the explorer runs each failure of
+  that finding again after the first runs.
+- A shrink of a failure that was not run again takes its own snapshots (Milestone 340); its
+  minimal schedule is the same.
+- `hydo explore --merge` gives the shards' failures as one exploration gives them. A later
+  failure of a key whose first failure (in seed order) repeated gets `same_as`. Its part's re-run
+  is left out of the merged `events.jsonl`.
+- `hydo explore --repro-each` runs every failure again, as before.
+
+The measurement used the Vaultwarden example of campaign K: seeds 1 to 20 of the process
+strategy without shrinks, on one worker. It ran once with `main`'s programs and once with this
+milestone's, on the same image. The 20 first runs gave the same fingerprints and verdicts in both. 6 of them
+failed, all with one finding (acknowledged items lost after a power cut).
+
+| | before | after |
+|---|---|---|
+| re-runs | 6, 34.1 s | 1, 5.1 s |
+| the engine's seconds of all runs | 140.1 s | 98.4 s |
+| the exploration's wall time | 199.6 s | 111.9 s |
+
+The worker's boot took 46.7 s before and 9.9 s after; the difference is the machine's load, not
+the change. Without the boots the explorations took 152.9 s and 102.0 s.
+
+**3. Each new problem at once.** When a first run fails with a finding key that no earlier first
+run had, `hydo explore` prints one line on standard error at once:
+
+```text
+hydo explore: 16 s in: a new problem in seed 1: HYDO-ORACLE: VIOLATION [writes.acked-outcome]
+4 of 103 judged operations did not end as the system answered them: ...; see it again: hydo run
+--image .../explore-ob-vaultwarden-disk.img "disk=cut dseed=0 | run ..."
+```
+
+The terminal shows it as one line.
+
+The line comes in seed order, when the seeds before it are in. The report and its files are as
+before. In the Vaultwarden exploration of section 2 it came 18.4 s after the command started.
+The explorer counts the seconds from its own start. The report came after 114 s, and before
+this milestone after 212.5 s. In the explorations of section 1 the first
+failing first run ended 3 to 10 times sooner than the first report.
+
+**4. Image builds that read each byte once.** `hydo build` makes the same bytes; three changes
+remove reads and writes, or show where the time goes:
+
+- The disk is assembled in one pass, which reads each root and data file system once. Its
+  chunks of zeros are not written, so the disk file stays sparse. Its sha256 comes from the same
+  bytes. Threads hash the whole disk's bytes as they are written. With a client partition
+  (Milestone 409) the threads take the hash of the part before it and its SHA-256 state. The
+  disk's sha256 then comes from that state and the client's bytes. Before, the build copied the
+  whole disk, read it twice for the client's record, and read the four files again for their
+  hashes. A disk with volumes (`storage:`) is assembled as before, and its files are hashed in
+  parallel threads.
+- The trees' bytes that the disk's size check counts from the layers (Milestone 407) are kept
+  in `<build folder>/tree-bytes/`, under the layers' uncompressed digests and the paths of
+  `drop:`. `hydo onboard --auto` runs `hydo build --check` before the build, and a person builds
+  again after each change of the manifest, so the second count of the same layers is free.
+- `HYDO_BUILD_TIMES=1` prints each step's seconds on standard error (`hydo-build: time 44.6 s
+  the images unpacked`). The tables of this milestone come from it.
+
+The measurement: the Chatwoot and Uptime Kuma examples, built with `--full` alternately with
+`main`'s programs (before) and this milestone's (after), twice each, in one folder. The disk's
+sha256 was the same in every build: `fbc0ffa1…` for Chatwoot and `f560c31b…` for Uptime Kuma.
+
+| build | before | after |
+|---|---|---|
+| Chatwoot, first round | 558.0 s | 195.9 s |
+| Chatwoot, second round | 253.8 s | 172.6 s |
+| Chatwoot's disk check before the build (second round) | 34 s | 0.1 s |
+| Chatwoot's steps after the owners and modes (second round) | 83 s | 29.7 s |
+
+The steps after the owners and modes are the data file system, the assembly, the client
+partition, and the hashes. Uptime Kuma's builds (185 s and 291 s before) were measured with an
+earlier form of the change, which hashed the four files in parallel after the assembly. Those
+parallel reads of the rotating disks took 87.8 s in one build, longer than reading them one
+after the other; so the change reads each file once instead. For `hydo onboard --auto`, step
+3 is this build, and the `hydo build --check` before it now counts the trees' bytes that the
+build then reuses (34 s of Chatwoot's).
+
+**What did not change, and why.**
+
+- The deadlines of `eventually` checks: section 1 shows that they cost little wall time.
+- The unpacked layers are not kept between builds. The kept tree would share its files with the
+  next build's root through hard links, and the build rewrites some files in place (the Python
+  bytecode caches of `root.fix_pyc`). A copy instead of links takes the root's size again on the
+  disk. Unpacking took 45 s of Chatwoot's build (open item 251).
+- `hydo onboard --auto` boots and provisions the guest for its run without faults, and then
+  again for each worker of its exploration (open item 251).
+- The arm64 build (the Mac engine's images) assembles and hashes its disk as before.
+- `mke2fs` and the two `debugfs` passes are unchanged. A change there needs the same bytes, and
+  `debugfs` writes counters into the superblock (open item 251).
+
+**Tests.** `client::tests::the_one_pass_disk_is_the_two_pass_disk` (the one-pass disk has the
+bytes, hashes and record of the old assembly, with and without a client),
+`the_appended_disk_hashes_as_its_file`, `image::tests::the_sparse_disk_has_the_plain_disks_bytes`,
+the integration test `a_quick_disk_is_the_full_builds_disk`, and the scripted engine's
+scenario `one_rerun_per_finding`. That scenario explores the stack's 40 seeds with and
+without `--repro-each`. Both give 17 failures with the same verdicts, fingerprints, and
+shrinks. Without the option 12 of them are not run again, so 5 re-runs take the place of 17.
+Each `same_as` names an earlier failure of its key that repeated. The scenario
+`known_findings_are_neither_rerun_nor_shrunk` counts only the re-runs that happen now.
+
+**Goldens.** The scripted engine's goldens of 17 scenarios changed (`HYDO_BLESS=1`). Their
+explorations have several failures of one finding. So they have fewer re-run records,
+`same_as` fields, the report's line about the failures not run again, and other statistics of
+the re-runs. To
+classify the change, the scenarios ran once with `--repro-each` as the default: all 38 earlier
+scenarios then gave their old goldens byte for byte, the two merges too. So the re-runs are the
+only change. hydo-results' committed schema has the new field, and hydo-config's inventory has
+`HYDO_BUILD_TIMES`. The golden of the `hydo` command was re-recorded for the guide's new section.
+
+**Checks.** On the bare-metal machine, on the tree after the merge of `main` (`8e8ed8dd`):
+`cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+and the tests of hydo-build, hydo-results, hydo-config, hydo-explore (`--lib`, `--test it` and
+`--test fake_engine`), `hydo` (`--test it`), hydo-agents (`--test it`) and hydo-control passed.
+The copy of the tree there has no `.git`, so `git init` and `git add -A` gave the two tests that
+read the repository's ignore rules and tracked files what they need. hydo-config's inventory test
+failed after the merge on two test switches of Milestone 449 (`HYDO_FAKE_STOP_AT`,
+`HYDO_FAKE_STOP_ONCE`), which this branch registers. Vale has no findings in its default scope
+and in this section.
+
+**Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The engines, the
+host controller, the agent, and the guest files did not change. The explorer changes which runs
+it makes again, not a run, and the image builder writes the same bytes.
+
+- The pinned reproducers, with this branch's `hydo` and `hydo-hvx` through `~/bin/hvx-run` on the
+  bare-metal machine, gave their recorded values: `a76d7fe857fdb37c` (VIOLATION) and
+  `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and `db33d71069816103` (VIOLATION) and
+  `c421af1ccb714225` (OK) on `~/hydo/build/rel080`. They gave the same values again with the
+  programs of the tree after the merge of `main`.
+- `hydo-bench rebaseline --check --only hvx/redis,redis-oci,restate-oci --jobs 1` built the three
+  images to their recorded bytes (`1ec31ea8…`, `0d6c9cbf…`, `7cd3e8d0…`) and gave the recorded
+  fingerprints of all 13 schedules, exit status 0. Two of the images have image services, so
+  they pass through the new assembly with the layers.
+- The Vaultwarden, Uptime Kuma, and Chatwoot images built to the same bytes with `main`'s
+  programs and with this branch's (section 4). The 20 first runs of the Vaultwarden exploration
+  gave the same fingerprints with both (section 2).
+- Open item 105: no value to re-record. The Mac engine was not run; its builds go through
+  `arm64.rs`, which this milestone did not change.
+
 ## Milestone 454 (tentative number): programs that time their own work on hvx and on KVM
 
 Status: done on 2026-12-18 on the branch `m454-compute-clock` (from `main` at `9dd50be3`). hvx ran

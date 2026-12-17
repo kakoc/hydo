@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-77 user-facing and 98 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 43 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+76 user-facing and 98 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 43 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -17,8 +17,6 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_CONTRACTS` | user | path | - | hydo-engine, hydo-hvm, hydo-kvm | The function contracts' plan (`<image>.contracts.json`, Milestone 241): the engine stops at each contracted function's entry and return, makes the plan's reads there, and writes `<tag>.contracts.jsonl`, one record per call. hydo sets it for an image with a plan; the guest sees nothing, so no fingerprint moves. The Mac engine since Milestone 241, the KVM engine since Milestone 255. |
 | `HYDO_GUEST_DISKS` | user | list | - | hydo-engine, hydo-hvm, hydo-kvm | The image's added disks (`guest.disks`, Milestone 263): `<MiB>:<volatile\|none>` per disk, joined by commas, from the image's `/etc/hydo/disks`. hydo sets it for an image with added disks; without it the engine attaches none. |
 | `HYDO_BRANCH_TICK` | user | number | - | hydo-engine, hydo-kvm | The branch tick (`guest.branch_tick`, Milestone 274): its period in the guest's user-mode conditional branches, from the image's `/etc/hydo/branch-tick`. hydo sets it for an image with the key; the KVM engine then interrupts a stretch without exits at that count, and the Mac engine refuses the image. Without it neither engine changes. |
-| `HYDO_CLOCK_JITTER` | user | flag: set | - | hydo-engine, hydo-kvm | Seeded clock reads (`guest.clock_jitter`, Milestone 454), from the image's `/etc/hydo/clock-jitter`. hydo sets it for an image with the key; the KVM engine then moves its clock by a seeded amount of 0 to 1,023 ns at each read of its clock port, so programs that gather entropy from timing (Go's and AWS-LC's FIPS modes) see differences that vary. The hvx engine takes the key as `--clock-jitter on`. Without it no engine changes. |
-| `HYDO_WORK_CLOCK` | user | number | - | hydo-engine, hydo-kvm | The clock that counts the guest's work (`guest.work_clock`, Milestone 454): the nanoseconds that one of the guest's user-mode conditional branches between two exits adds to the KVM engine's clock, from the image's `/etc/hydo/work-clock`. hydo sets it for an image with the key; the KVM engine then counts the branches with a host counter (an Intel host with one, as the branch tick) and stops before the boot on a host without one. Without it the clock moves only by its step per exit. |
 
 ## The hvx engine (`hydo_config::hvx::Options`)
 
@@ -224,6 +222,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_TC_ARM64` | user | path (empty is a value) | the pinned /nix/store path | hydo-build | The arm64 `tc`; empty: an image without network faults. |
 | `HYDO_DEBUGFS` | user | path; empty = default | next to mke2fs | hydo-build | The `debugfs` that sets the image's owners and modes. |
 | `HYDO_KEEP_OWNERS` | user | flag: set and not empty | off | hydo-build | Set (not empty): keep the build user's file owners in a Linux release build. |
+| `HYDO_BUILD_TIMES` | user | flag: set and not empty | off | hydo-build | Set (not empty): print the seconds of each step of a build on standard error. |
 
 ## Helper programs (`hydo_config::tools::Tools`)
 
@@ -255,13 +254,13 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_FAKE_EXPLORER` | test | command | hydo-explore | hydo-explore tests | Another explorer to run on the scripted engine. |
 | `HYDO_FAKE_NO_BOOT` | test | flag | - | hydo-explore tests | `1`: every boot of the scripted engine fails before its snapshot, as on a part of a sharded exploration that never ran a schedule (M405). |
 | `HYDO_FAKE_GUARD` | test | flag: not empty | - | hydo-explore tests | Not empty: the scripted engine plays the `guard_` scenarios (a reaction's delay whose cause changes below 20 ms, and storage faults the failure does not need, M368). |
+| `HYDO_FAKE_STOP_AT` | test | run tag | - | hydo-explore tests | The scripted engine stops itself (SIGTERM) once, during the run of this tag (Milestone 449: an engine that a person stops during a run). |
+| `HYDO_FAKE_STOP_ONCE` | test | path | - | hydo-explore tests | The file that records that the scripted engine stopped itself (`HYDO_FAKE_STOP_AT`), so that it stops once. |
 | `HYDO_FAKE_HIST` | test | flag: not empty | - | hydo-explore tests | Not empty: the scripted engine prints history records. |
 | `HYDO_FAKE_KVM_TURNS` | test | flag | - | hydo-explore tests | `1`: the scripted engine answers turn tokens in KVM's unit, VM exits, with the shape of nats-server's flaky test on 2 vCPUs (M227). |
 | `HYDO_FAKE_RESTART` | test | flag: not empty | - | hydo-explore tests | The scripted engine: a `restart_` scenario's service does not start again after a kill (Milestone 339, the shrinks of ERROR runs). |
 | `HYDO_FAKE_SLOW_SHRINKS` | test | flag | - | hydo-explore tests | `1`: the scripted engine answers the shrinks' runs slowly, so a test can stop the explorer after its first report (M387). |
 | `HYDO_FAKE_STEER` | test | flag: not empty | - | hydo-explore tests | Not empty: the scripted engine prints a steered distance and fails only at distance 0 (M209). |
-| `HYDO_FAKE_STOP_AT` | test | text | - | hydo-explore tests | The scripted engine stops itself at the run of this tag, as an engine that died (M449). |
-| `HYDO_FAKE_STOP_ONCE` | test | path | - | hydo-explore tests | The scripted engine stops itself once: the file it makes when it does (M449). |
 | `HYDO_HIST_DUMP` | test | path | - | hydo-history tests | The history checker's dump directory. |
 | `HYDO_HIST_FULL` | test | flag: set | off | hydo-history tests | Set: the history checker's full corpus. |
 | `HYDO_HVX_C_SRC` | test | path | - | hydo-hvx tests | The deleted C engine's source, to re-record the parser's answers. |

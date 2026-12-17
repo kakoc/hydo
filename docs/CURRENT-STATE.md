@@ -479,6 +479,17 @@ on the Mac. On KVM with `guest.branch_tick` and 2 vCPUs it does since M274: the 
 pods elect a leader, and a schedule repeats its fingerprint (open items 13 and 119). The example is
 `hydo/onboard/examples/k3s-lease/containers`; `docs/design/k3s-in-guest.md` (open item 119).
 
+**Image builds that read each byte once (M450, tentative number).** `hydo build` makes the same
+bytes as before. Without volumes it assembles the disk in one pass. That pass reads each file system
+once and writes no chunk of zeros. It hashes the file systems and the disk (with a client partition,
+the part before it) from the bytes it copies. The build keeps the trees' sizes that the disk's check
+counts from the layers in `<build folder>/tree-bytes/`. So `hydo build --check` and the build after
+it count them once. `HYDO_BUILD_TIMES=1` prints each step's seconds. The Chatwoot example's image
+has a root of 3,328 MiB. With this change it kept its bytes, and two builds took 196 and 173
+seconds; two builds of `main` in the same folder took 558 and 254 seconds. Unpacking the layers (69
+seconds) and `mke2fs` (56 seconds) are now most of the time. The details are in `docs/HISTORY.md`
+Milestone 450 (open item 251).
+
 ## One service's own clock
 
 **One service's own wall clock (M372, tentative number; a prototype on hvx).** `services[].clock:
@@ -2306,6 +2317,21 @@ made as the exploration went. On hvx, 60 seeds of the Redis example on one worke
 first report after 1.1 minutes and their final report after 2.1 minutes. Nothing recorded
 moved. The reference is `hydo guide workflow`, "The report comes before the shrinks"; the
 details are in `docs/HISTORY.md` Milestone 387 (open item 195).
+
+**Speed: one re-run per finding, each new problem at once (M450, tentative number).** The logs of
+campaigns K to O showed that re-runs of failures took 12% to 45% of the explorations with failures.
+Most of them repeated a finding that an earlier re-run had already repeated. A check that waits out
+its deadline costs little wall time, because hvx and the Mac engine pass an idle guest's time
+without waiting. `hydo explore` now runs one failure of each finding key again. A later failure of
+the key gets `same_as`, the earlier failure's seed, in `exploration.json` (a results addition), and
+`report.md` names it. A failure whose earlier failure did not repeat is run again after the first
+runs. `hydo explore --merge` gives the shards' failures as one exploration gives them, and
+`--repro-each` runs every one. Each first run that fails with a new finding key prints one line at
+once, with its seed, verdict, and replay command. On the Vaultwarden example's 20 seeds on hvx the
+first runs kept their fingerprints, and the re-runs went from 6 (34.1 s) to 1 (5.1 s). The first
+problem's line came 18.4 s after the start, and the report after 114 s. The reference is `hydo guide
+workflow`, "One failure of each finding runs again"; the details are in `docs/HISTORY.md` Milestone
+450 (open item 251).
 
 **An exploration without a fault kind or a known finding (M400, tentative number).** Eight
 onboardings kept copies of their manifest for this, and their shrinks spent hours on known causes.

@@ -38,7 +38,7 @@ use hydo_results::{
     Reproduction, Run, ShrinkStep, Start, Summary,
 };
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -2969,6 +2969,46 @@ struct Inputs {
     steer: Option<SteerInfo>,
 }
 
+/// The runs again of seed `sd`'s failure: `repro-<sd>`, then `repro2-<sd>` and on.
+fn repro_items(sd: i64, nrep: i64, rec: &Rec) -> Vec<(String, String)> {
+    (0..nrep)
+        .map(|k| {
+            let tag = if k == 0 {
+                format!("repro-{sd}")
+            } else {
+                format!("repro{}-{sd}", k + 1)
+            };
+            (tag, py_str(&rec["schedule"]))
+        })
+        .collect()
+}
+
+/// Whether every run again of seed `sd`'s failure gave its run's fingerprint and commands (as
+/// [`Cx::failures_of`] judges it).
+fn repeated(rec: &Rec, rep: &HashMap<String, Res>, sd: i64, nrep: i64) -> bool {
+    repro_items(sd, nrep, rec).iter().all(|(tag, _)| {
+        let rr = rep.get(tag);
+        rr.and_then(|r| r.get("fp")) == rec.get("fp")
+            && rr.and_then(|r| r.get("ctl")) == rec.get("ctl")
+    })
+}
+
+/// Milestone 450 (tentative number): the line that an exploration prints when a first run
+/// fails with a finding that no earlier run of it had, at once, before the other schedules and
+/// the report.
+pub fn new_finding_line(secs: u64, seed: i64, verdict: &str, by_hand: &str) -> String {
+    let took = match (secs / 3600, secs / 60 % 60, secs % 60) {
+        (0, 0, s) => format!("{s} s"),
+        (0, m, s) => format!("{m} min {s} s"),
+        (h, m, _) => format!("{h} h {m} min"),
+    };
+    format!(
+        "hydo explore: {took} in: a new problem in seed {seed}: {}; see it again: {}",
+        head(verdict, 200),
+        by_hand.trim_matches('`')
+    )
+}
+
 fn repro_of(tag: &str, r: Option<&Res>) -> Reproduction {
     let g = |k: &str| {
         r.and_then(|r| r.get(k))
@@ -3020,6 +3060,10 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
     let mut chosen: Vec<shrinks::Chosen> = Vec::new();
     let mut echosen: Vec<shrinks::ErrChosen> = Vec::new();
     let mut first_report_s = 0.0;
+    // Milestone 450 (tentative number): the seed whose failure is run again for each finding
+    // key, and the later failures of those keys that are not run again (seed -> that seed)
+    let mut rerun_of_key: HashMap<String, i64> = HashMap::new();
+    let mut same: BTreeMap<i64, i64> = BTreeMap::new();
     let (done, errors, res_all, failures, sha) = std::thread::scope(|sc| {
         let pool = &pool;
         let (tx, rx) = std::sync::mpsc::channel::<shrinks::Ended>();
@@ -3081,17 +3125,23 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                 if let Some(k) = known {
                     fails.push((rec, run, Some(k)));
                 } else if verdict_kind(&v) != "ok" && !refused {
-                    let ritems: Vec<(String, String)> = (0..nrep)
-                        .map(|k| {
-                            let tag = if k == 0 {
-                                format!("repro-{sd}")
-                            } else {
-                                format!("repro{}-{sd}", k + 1)
-                            };
-                            (tag, py_str(&rec["schedule"]))
-                        })
-                        .collect();
-                    repro_batches.push(pool.batch(&ritems, true));
+                    // Milestone 450 (tentative number): the finding key of the failure, for the
+                    // line that says at once that a new finding was found, and for the re-runs
+                    let fkey = crate::findkey::of_verdict(&run.verdict.text, &run.findings)
+                        .map(|(_, _, k)| k)
+                        .unwrap_or_else(|| sig_key(&v));
+                    let earlier = rerun_of_key.get(&fkey).copied();
+                    if earlier.is_none() {
+                        eprintln!(
+                            "{}",
+                            new_finding_line(
+                                t0.elapsed().as_secs(),
+                                sd,
+                                &v,
+                                &cx.by_hand(&py_str(&rec["schedule"]))
+                            )
+                        );
+                    }
                     let key = (py_str(&rec["class"]), sig_key(&v));
                     // Milestone 328: one shrink per group of classes and signature, as before
                     // the classes of the fault families
@@ -3136,6 +3186,20 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                                 let s = shrink_violation(cx, pool, k, key, &f, cause);
                                 let _ = tx.send(shrinks::Ended::Chain(k, Box::new(s)));
                             });
+                        }
+                    }
+                    // Milestone 450 (tentative number): one failure of each finding is run
+                    // again; a later failure of the same finding is not, unless `--repro-each`
+                    // asks for every one. A failure whose earlier one did not repeat is run
+                    // again after the first runs. (A shrink of a failure that was not run again
+                    // takes its own snapshots; its result is the same.)
+                    match earlier {
+                        Some(e) if !a.repro_each && nrep > 0 => {
+                            same.insert(sd, e);
+                        }
+                        _ => {
+                            rerun_of_key.entry(fkey).or_insert(sd);
+                            repro_batches.push(pool.batch(&repro_items(sd, nrep, &rec), true));
                         }
                     }
                     fails.push((rec, run, None));
@@ -3252,8 +3316,32 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                 rep.insert(tag, r);
             }
         }
+        // Milestone 450 (tentative number): the failures not run again whose earlier failure of
+        // the same finding did not repeat are run again now
+        let again: Vec<i64> = same
+            .iter()
+            .filter(|(_, e)| {
+                fails
+                    .iter()
+                    .find(|(rec, _, _)| rec["seed"].as_i64() == Some(**e))
+                    .is_some_and(|(rec, _, _)| !repeated(rec, &rep, **e, nrep))
+            })
+            .map(|(s, _)| *s)
+            .collect();
+        for sd in again {
+            same.remove(&sd);
+            if let Some((rec, _, _)) = fails
+                .iter()
+                .find(|(r, _, _)| r["seed"].as_i64() == Some(sd))
+            {
+                let mut b = pool.batch(&repro_items(sd, nrep, rec), true);
+                while let Some((tag, _, r)) = b.next_done() {
+                    rep.insert(tag, r);
+                }
+            }
+        }
         // the re-runs, in seed order
-        let failures = cx.failures_of(&fails, &rep, nrep);
+        let failures = cx.failures_of(&fails, &rep, nrep, &same);
         // Milestone 387: the first report, before any shrink ends; then the report again as
         // each shrink ends
         let sha = image_sha.and_then(|h| h.join().ok()).flatten();
@@ -3453,6 +3541,7 @@ impl Cx {
         fails: &[(Rec, Run, Option<hydo_results::KnownFinding>)],
         rep: &HashMap<String, Res>,
         nrep: i64,
+        same: &BTreeMap<i64, i64>,
     ) -> Vec<Failure> {
         let mut failures = Vec::new();
         for (f, run, known) in fails {
@@ -3460,8 +3549,14 @@ impl Cx {
             let mut reproductions = Vec::new();
             let mut ok = true;
             // Milestone 400: a known finding is not re-run (as with `--repro 0`, nothing
-            // contradicts its run)
-            let nrep = if known.is_some() { 0 } else { nrep };
+            // contradicts its run); Milestone 450 (tentative number): nor is a later failure of
+            // a finding whose earlier failure was run again and repeated
+            let same_as = same.get(&sd).copied();
+            let nrep = if known.is_some() || same_as.is_some() {
+                0
+            } else {
+                nrep
+            };
             for k in 0..nrep {
                 let tag = if k == 0 {
                     format!("repro-{sd}")
@@ -3490,6 +3585,7 @@ impl Cx {
                 shrink_state: None,
                 repro_command: None,
                 known: known.clone(),
+                same_as,
             });
         }
         failures

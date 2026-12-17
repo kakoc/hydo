@@ -1876,6 +1876,12 @@ pub struct Failure {
     /// and its shrink state is `known`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known: Option<KnownFinding>,
+    /// The seed of the earlier failure of the same finding (the same finding key) that the
+    /// explorer ran again for this one (added in Milestone 450): its run again repeated it, so
+    /// this failure was not run again, and its `reproductions` are empty. `hydo explore
+    /// --repro-each` runs every failure again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<i64>,
 }
 
 /// A failure's entry of the known findings (`hydo/known-findings.yaml`, added in Milestone 400).
