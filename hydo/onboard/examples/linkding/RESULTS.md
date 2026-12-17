@@ -27,8 +27,8 @@ Linkding 1.47.0, the newest release, from the image `sissbruecker/linkding:lates
 `sha256:36318731b9be48b516c0d27cbebd0d98588e4d4a849cbf5cc7cbdcb9a41ea02e`, whose
 `/etc/linkding/version.txt` says 1.47.0). The source was read at the tag `v1.47.0` (`24b5ad6`)
 and on `master` at `33a9c58` (2026-12-06). Linkding switches SQLite to WAL mode at each start
-(`bootstrap.sh`, `enable_wal`) and keeps the default `synchronous = FULL`, so its commits are
-synced.
+(`bootstrap.sh`, `enable_wal`) and sets no `synchronous`, so SQLite's default applies; 7 power
+cuts lost no acknowledged write.
 
 ## The promises
 

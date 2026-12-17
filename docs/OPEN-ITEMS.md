@@ -2952,3 +2952,53 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     runner image with these packages installed built it byte for byte (run 49843044085). A user
     who rebuilds a release needs the same packages, which the release does not name. A pinned C
     compiler (the Nix store's static musl gcc of docs/BUILD-PINS.md) would remove the dependency.
+241. What `hydo onboard --auto` lacked on the four apps of campaign M (Milestone 442, tentative
+    number), the first `--auto` runs on the Mac engine. Each ran in a copy of the app's newest
+    release tag with the project's own Compose file. Open items 239 and 240 have the gaps of
+    campaigns K and L, and this item names only new ones and the known ones that cost a run here.
+    Each example's RESULTS.md has the runs.
+    - On the Mac the image's root lives in the guest's RAM, and `--auto` keeps the import's
+      `guest.ram_mib` although the build says how much the root needs (item 240 has it). Every
+      app stopped there in its first run that booted. Actual Budget had 1,024 MiB and needed
+      1,280. Karakeep had 1,024 and needed 7,168 with its Chrome. Mealie had 1,280 and needed
+      3,072. Linkding had 1,024 and needed 1,280. A person raised the value and ran `--auto`
+      again, which cost each app one run of 1.5 to 6 minutes.
+    - Karakeep's compressed root alone, 962 MiB, did not fit its 1,024 MiB. The run then gives
+      no verdict. The engine prints `the kernel or the initramfs does not fit in guest RAM`, and
+      `--auto` stops with "no verdict" and without the diagnosis that names `guest.ram_mib`.
+    - The route scan reads routes without the prefixes that mount their routers (item 239 has
+      Rocket's `mount`):
+      - In Express, Actual Budget's `POST /access/transfer-ownership/` is served at
+        `/admin/access/transfer-ownership/` (`app.use('/admin', ...)`,
+        `packages/sync-server/src/app.ts:79`). The trial write got `404`.
+      - In FastAPI, Mealie's `POST /api-tokens` is served at `/api/users/api-tokens`. Its
+        `APIRouter(prefix="/users")` is included in `APIRouter(prefix="/api")`
+        (`mealie/routes/users/api_tokens.py:17`, `mealie/routes/__init__.py:20`). The trial write
+        got `405` from the web app's catch-all route.
+    - Again the scan chose a route of the account's settings or of the server's administration,
+      not one that writes the user's data. Actual Budget's was the ownership transfer of a
+      budget, and Mealie's makes API tokens (item 239 has Vaultwarden's API key).
+    - `--auto` reads an OpenAPI description only from a file whose name starts with `openapi` or
+      `swagger` (`hydo/crates/hydo-cli/src/autogen.rs:749`). Karakeep's is
+      `packages/open-api/karakeep-openapi-spec.json`, so the scan chose `POST /archive-page`, a
+      route of the crawler's internal sandbox server (`apps/workers/workers/sandbox/server.ts`).
+    - An image that starts s6-overlay's `/init` (Karakeep's) stopped at step 4 after 6 minutes 9
+      seconds with `s6-overlay-suexec: fatal: can only run as pid 1` (item 240 has Firefly III's).
+      The example runs the image's three s6 services from a shell.
+    - Karakeep's and Linkding's Compose files name an `env_file` that the repository lacks, and
+      the import stopped after 1 and 2 seconds (item 239 has it for Chatwoot and Twenty). Their
+      guides say to copy a sample or to write four lines.
+    - The route scan keeps Django's path converters in the path. Linkding's plan wrote to
+      `POST /bookmarks/<int:bookmark_id>/edit` (`bookmarks/urls.py:43`), the web page's edit
+      form, and got `404`. It does not read Django REST framework's routers
+      (`bookmarks/api/routes.py`), which serve the API.
+    - Linkding's first start needs a person. It has no user until `LD_SUPERUSER_NAME` is set,
+      which the sample leaves empty. Its API takes only a token that the settings page or
+      Django's shell makes. The example's client makes the token with `hydo-oci`.
+    - A daemon that a service's entrypoint starts outlives hydo's kill of the service. Linkding's
+      `bootstrap.sh` starts supervisord as a daemon; after a kill the new one could not start,
+      because the old one still answered on its socket (14 of 20 exploration runs logged it).
+      Docker stops a whole container. Campaign L met the same with php-fpm's `--daemonize`.
+    - `--auto`'s client `hydo-drive` ran on the Mac for the first time, in the trial writes of
+      step 4 (Actual Budget, Mealie, Linkding). `hydo guide capabilities` still says "not run on
+      the Mac yet" for it.

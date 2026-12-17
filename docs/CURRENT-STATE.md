@@ -920,6 +920,16 @@ tools with `slim-image.py` and mounts each folder that the entrypoint writes as 
 `copy_up: true`, so that the disk fits hvx's 4,096 MiB. RabbitMQ blocks every publisher while
 its volume has less than 50 MB free, so its volume has 128 MiB. Open item 235 has what is left.
 
+**Four SQLite apps on the Mac engine (M442, tentative number).** The examples `actual`,
+`karakeep`, `mealie` and `linkding` (`hydo/onboard/examples/`) run on the Mac engine. Each has a
+client in Go with the standard library only, which keeps a synced journal of outcomes. The Actual
+Budget client writes the sync server's protobuf messages by hand, with a hybrid logical clock that
+all commands share. It checks the server's Merkle trie against the stored messages. The Karakeep
+example runs the image's three s6-overlay services from a shell, and its search check prints what
+Meilisearch's document holds. The Linkding client makes its API token with Django's shell
+through `hydo-oci`. `hydo onboard --auto` ran on the Mac for the first time; on each app it
+stopped at step 4 or before it (open item 241).
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

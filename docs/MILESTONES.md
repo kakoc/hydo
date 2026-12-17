@@ -1670,3 +1670,11 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac, and KVM. A KVM runner rebuilt the Linux tarball byte for byte only with
   the bare-metal machine's C compiler (open item 237). The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.12.0
+- M442 (tentative number): four examples of bug campaign M on the Mac engine. The apps Actual
+  Budget, Karakeep, Mealie and Linkding keep their data in SQLite. `hydo onboard --auto` on
+  each release's own Compose file stopped at step 4 or before it, first for the guest's RAM
+  (open item 241). A kill or a power cut in the first milliseconds of a budget's first sync
+  leaves Actual Budget 26.12.0's message store without a table. The budget never syncs again. Karakeep 0.36.0's search index keeps a bookmark's old text when the change comes while
+  the bookmark's index job runs, and loses the changes made while Meilisearch restarts. Two
+  saves of one new URL at once make two bookmarks in Linkding 1.47.0. Mealie 3.33.0 held. Four
+  candidates, none posted; nothing recorded moved
