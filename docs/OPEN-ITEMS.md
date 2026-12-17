@@ -2765,6 +2765,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       18 acknowledged items read back, and none of 20 schedules failed, as on hvx. The run
       without faults first stopped, because the import's `guest.ram_mib` leaves out the Mac's
       root in RAM (open item 241). KVM did not run them.
+      Proved on KVM by Milestone 451 (tentative number), on a GitHub runner with an AMD EPYC
+      9V45. `--auto` on the same Compose file passed its run without faults with 18
+      acknowledged items read back. None of 10 schedules failed, 7 minutes from the start.
     - Directus's stale lists were not reached: 0 of 20 schedules, and four directed runs with a
       restart of Redis or a power cut passed. In one of them Directus acknowledged an item while
       Redis was down, after Redis's last `SAVE`, and the list after Redis's restart showed it.
@@ -2866,6 +2869,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `guest.resolv_conf`, `guest.faults_file` and `guest.violation_logs`. With
       `guest.resolv_conf` a lookup of a missing name took 0 s in musl's and in glibc's
       resolver. Without it musl's took 20 s. Go's resolver and KVM did not run.
+      Proved on KVM by Milestone 451 (tentative number), on GitHub's runners with an AMD EPYC
+      7763 and an Intel Xeon 6975P-C, each schedule twice the same. The check printed
+      `parent=busybox parent_uid=999 nofile=12345/23456 ready_uid=999 tmp=tmpfs`, lookups of a
+      missing name of 0 s in musl's and in glibc's resolver, and the alias in `/etc/hosts`. Go's
+      resolver did not run.
 234. What the fixes of campaign I's gaps left (M432, tentative number):
     - Only hvx ran the new plans. The Mac engine and KVM did not.
       Proved on the Mac by Milestone 440 (tentative number) for Mastodon's plan: the user made
@@ -2962,6 +2970,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       image booted the default kernel, which has no overlayfs. The service's start stopped with
       status 125. With the fix, Redis kept its data in its overlay root through a kill and a power
       cut, and `drop:` left out two folders. KVM keeps the bug (open item 241).
+      Proved on KVM by Milestone 451 (tentative number), after Milestone 443's fix of the kernel
+      choice. The image booted the kernel for containers. Redis kept its append-only file in its
+      overlay's upper folder through a kill and a power cut, and `drop:` left out both folders.
+      Each schedule gave one fingerprint twice on an AMD host and on an Intel host.
     - The room for an overlay's changes is a fixed 256 MiB for each service. A service that
       writes more into its root needs a volume, or a larger `data.size_mib`.
     - The Zulip example with `writable: overlay` failed `eventually_hooks` in the run `disk=none |
@@ -3141,6 +3153,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       fingerprints, so it belongs to the fingerprint epoch 8 if at all.
     - Only the Mac engine ran the key. The kernels of hvx and KVM have PID namespaces, but no
       run there has proved it.
+      Milestone 451 (tentative number) ran it on KVM: Redis under the key ran as process 1 of its
+      own namespace through a kill and a power cut. s6-overlay's `/init` under the key did not
+      finish its boot on KVM (item 252). hvx did not run it.
     - `hydo-oci <service> <command>` runs in the guest's PID and mount namespaces, not in the
       service's, as `docker exec` would. A command there sees the guest's `/proc` folder.
     - The Paperless-ngx example still runs the programs of the image's s6 scripts as services of
@@ -3149,10 +3164,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the Mac and KVM. It did not: the kernel choice read the manifest after the image services'
       keys were taken out of it. Milestone 443 fixed the choice. Item 236's open runs of the key
       on the Mac and KVM stay open.
+      KVM ran it in Milestone 451 (tentative number), item 236.
     - `--auto` raises `guest.ram_mib` only in a folder that it imported itself, and only up to
       8,192 MiB. A root that does not fit even then needs `guest.root: disk`, which `--auto`
       does not write. The engine's stop `the kernel or the initramfs does not fit in guest RAM`
       still ends in "no verdict" without a diagnosis that names `guest.ram_mib` (item 244).
+      Closed by Milestone 451 (tentative number): `--auto` writes `guest.root: disk` for such a
+      root, and after that engine stop it writes the key and runs once more. The diagnosis of
+      such a run names `guest.ram_mib` and `guest.root: disk`. No run proved the root case; the
+      unit tests of `autogen::fit_ram` do.
     - Karakeep under `--auto` passed the start of s6-overlay and the guest RAM. Then it stopped
       at the trial write of the route that the scan chose, the crawler sandbox's `POST
       /archive-page` (item 244's route scan). The exploration ran with that resource taken out
@@ -3202,6 +3222,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Karakeep's compressed root alone, 962 MiB, did not fit its 1,024 MiB. The run then gives
       no verdict. The engine prints `the kernel or the initramfs does not fit in guest RAM`, and
       `--auto` stops with "no verdict" and without the diagnosis that names `guest.ram_mib`.
+      Closed by Milestone 451 (tentative number), as item 242 says.
     - The route scan reads routes without the prefixes that mount their routers (item 239 has
       Rocket's `mount`):
       - In Express, Actual Budget's `POST /access/transfer-ownership/` is served at
@@ -3268,6 +3289,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       device`. The readiness probe of `--auto` passed on nginx's answer, so the run went on to
       the trial write. Neither the import nor `hydo build --check` proposed `writable: overlay`.
       The example uses it with a data disk of 3,072 MiB.
+      Milestone 451 (tentative number): a run without faults may stop on the Mac while a
+      service's log says `No space left on device`. Then `--auto` gives that image service
+      `writable: overlay` and 2,048 MiB more data disk, and builds and runs once more. A service that writes
+      1,200 MiB into its root at its start passed the second run. The import and the check still
+      propose nothing before the first run.
     - Firefly III's image now starts under `pid_namespace: true` (campaign L stopped at `can only
       run as pid 1`). The run then stopped at step 4 after 5 minutes 33 seconds with `ERROR
       boot: exit budget exhausted` while the readiness probe of `app` waited. A run that stops in
@@ -3366,3 +3392,32 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       does not.
     - The resource account does not measure a root in guest RAM. So the diagnosis cannot tell a
       full root from a full data disk, and it names both places.
+252. What Milestone 451 (tentative number) left of the limits of the engines.
+    - Reload the main module with the sparse disks: this needs the user, after every other
+      session is told. Only the side module `hvxbd` has them now, and it passed the whole suite
+      and the pinned reproducers. With the main module `hydo build` keeps its limit of 4,096
+      MiB, and Windmill's image of 4,133 MiB does not fit.
+    - Run the hvx safety net on the change before the reload: the smoke run of syzkaller and the
+      suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
+      during Milestone 451.
+    - A guest write to a sparse disk that finds no page ends the run with `ENOMEM`. No run
+      reached that path: it needs a host that has no page left for the pool or for an atomic
+      allocation.
+    - The engine counts a sparse disk at its whole size when it decides whether to keep a VM for
+      reuse or to prepare the next one (`HYDO_HVX_REUSE`, `HYDO_HVX_PREPARE`). A large sparse
+      disk turns both off on a host with less free memory than its size.
+    - `hydo build` reads the limit of the module that `HVX_DEV` names on the machine that
+      builds. An image of more than 4 GiB built there does not run with a module that lacks the
+      sparse disks. The run stops with the engine's line, which the diagnosis names.
+    - No Windmill or Zulip image was built again with the larger disk.
+    - `--auto` writes `guest.root: disk` for a Mac root that does not fit even at 8,192 MiB,
+      and after the Mac engine's stop `the kernel or the initramfs does not fit in guest RAM`.
+      No run proved either case: the unit tests do.
+    - `--auto` adds `writable: overlay` only after a run without faults that found no room, and
+      only on the Mac. The import and `hydo build --check` still propose it for no image before
+      the first run.
+    - On KVM an image that starts s6-overlay's `/init` under `pid_namespace: true` never
+      finished its boot. That happened on AMD runners and on Intel runners. That was Syncthing of the LinuxServer
+      project. Redis under the key passed, and the Mac ran the same image (Milestone 451 has the
+      runs). The next step
+      is a run with `HYDO_KVM_TRACE` on a KVM machine, to see where the guest is.

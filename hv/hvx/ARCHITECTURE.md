@@ -203,7 +203,8 @@ reached with `mmap(fd)`. The complete ABI:
 | `HVX_GET_SREGS` / `HVX_SET_SREGS` | R/W | `hvx_sregs` | Privileged state: CRs, EFER, DR7, segments, GDTR/IDTR. | M13 |
 | `HVX_PUT_INPUT` | W | `hvx_input` | Push up to 256 bytes into the guest UART RX ring. | M18 |
 | `HVX_SET_VCPU` | W | `__u32` | Select the current vCPU (target of per-vCPU ioctls). | M19 |
-| `HVX_SET_DISK` / `HVX_GET_DISK` | W/WR | `hvx_disk` | Attach/read the virtio-blk backing image (≤ 1 MiB); attaching enables the device. | M20 |
+| `HVX_SET_DISK` / `HVX_GET_DISK` | W/WR | `hvx_disk` | Attach/read the virtio-blk backing image (≤ 4 GiB, or ≤ 32 GiB with `HVX_DISK_SPARSE`); attaching enables the device. | M20, M28, M451 |
+| `HVX_GET_DISK_MAP` | WR | `hvx_disk_map` | The bitmap of the disk pages that hold memory (a sparse image's others read as zero). | M451 |
 | `HVX_SET_FAULT` / `HVX_GET_FAULT` | W/R | `hvx_fault` | Seeded disk fault policy + running PRNG counters. | M22 |
 | `HVX_NET_ATTACH` | W | `hvx_net_config` | Attach the virtio-net device with a MAC; enables it. | M23 |
 | `HVX_PUT_RX` / `HVX_GET_TX` | W/WR | `hvx_rx` / `hvx_tx` | Push one scripted inbound frame / read back captured outbound frames. | M23 |
@@ -412,7 +413,8 @@ IOAPIC remains available for the hand-written tests.
 
 `struct hvx_vblk` is the **transport-agnostic** virtio-blk core: one split virtqueue
 serviced synchronously at a kick against an in-memory backing image
-(`HVX_SET/GET_DISK`, ≤ 1 MiB, snapshot-able). `virtio_blk_process` walks each
+(`HVX_SET/GET_DISK`, snapshot-able; at most 1 MiB in M20, 4 GiB since M28, and 32 GiB as a
+sparse image since M451, below). `virtio_blk_process` walks each
 `[header][data…][status]` descriptor chain, copies between guest RAM and the disk,
 writes the status + used-ring entry, and **schedules the single completion at
 `kick_icount + HVX_VBLK_LATENCY` (16 instructions)** — a pure function of the clock,
@@ -431,6 +433,32 @@ the completion-reorder permutation is keyed by `(seed, per-kick index)`. Classes
 `VIRTIO_BLK_S_IOERR`, skip transfer), `DROP` (write acks OK but doesn't persist —
 silent durability bug), `REORDER` (seeded Fisher-Yates used-ring order), `TORN`
 (persist only the first sector of a multi-sector write). Inert when `classes == 0`.
+
+### Sparse disk images (M451)
+
+Until M451 `HVX_SET_DISK` allocated every page of the image at once, so a disk cost its whole
+size in host memory, and `HVX_DISK_MAX` held it at 4 GiB. Windmill's image of 4,133 MiB did
+not fit. The flag `HVX_DISK_SPARSE` of `HVX_SET_DISK` (opt-in) allocates only the page array:
+
+- A page that was never written has no memory and reads as zero. Its first write gives it a
+  page. A guest write takes one from a pool of 1,024 zeroed pages, else from `GFP_ATOMIC`. Each
+  run call fills the pool before it enters the guest. A write of `HVX_SET_DISK`'s data and a
+  fault of the disk window take one with `GFP_KERNEL`. A page is published under `map_lock`.
+- A guest write that finds no page fails, and the run call ends with `ENOMEM`. The flag stays
+  set until `HVX_SET_DISK` or `HVX_RESET_VM`, so every later run call of that VM ends the
+  same way. A run is lost, never silently different.
+- With the flag the image may be up to `HVX_DISK_MAX_SPARSE`, 32 GiB. Without it nothing
+  changes, and an image larger than 4 GiB is still refused.
+- `HVX_GET_DISK_MAP` gives a bitmap of the pages that hold memory. The engine hashes and saves
+  the data partition without touching the other pages, so the fingerprint reads none of them.
+- `HVX_GET_CAPS` names the flag in `disk_flags` and the limit in `disk_max_mib`. The module
+  parameter `disk_max_mib` (read-only) says the same to a program that cannot open the device,
+  such as `hydo-build`.
+
+The hvx engine asks for a sparse image when the disk is larger than 4 GiB, and for any disk
+with `HYDO_HVX_SPARSE=1`. A sparse image gives the guest the same bytes as a full one, so the
+fingerprints do not move. `hvx_sparse_test` checks the ioctls. The pinned reproducers give
+their recorded values with `HYDO_HVX_SPARSE=1` (docs/HISTORY.md, Milestone 451).
 
 ### virtio-net (M23) + network fault injection (M24, in progress)
 
@@ -642,7 +670,7 @@ page-table bit is an observable input that must be tamed.
   mid-STI-shadow. FPU/XMM/extended-CR state is likewise deferred (flat guests and the
   boot path don't need it in the snapshot; the FPU is protected at runtime by
   `kernel_fpu_begin/end`).
-- **Disk**: backing image capped at 1 MiB; real-Linux writes through `/dev/vda` and
+- **Disk**: backing image capped at 1 MiB (4 GiB since M28, 32 GiB sparse since M451); real-Linux writes through `/dev/vda` and
   filesystem-level access are untested (the disk `/init` reads raw). The fault delay
   model is one shared per-kick completion pushed out by summed per-request delays,
   not N independent IRQs; reorder is capped at 16 requests/kick.
