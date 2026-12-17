@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one budget file of its own: an upload, a change synced into it, and a second upload
+exec /bin/acc op file

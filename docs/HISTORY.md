@@ -32550,6 +32550,99 @@ tap's formula names `hydo-mac-0.12.0.tar.gz` (tap commit `f9e7741`, with the pro
 (`brew install`, `brew test`, `brew audit`) did not run here, because the tap is not installed on
 this Mac, as at the earlier releases.
 
+## Milestone 436 (tentative number): Vaultwarden, Uptime Kuma, Chatwoot and Twenty from their Compose files, power cuts that roll back acknowledged SQLite writes, a reopen lost to a kill, and refused writes that took effect
+
+Status: done on 2026-12-16, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-k` (from `a287cc81`; no code of hydo changed). Four candidates, none posted; nothing
+recorded moved.
+
+Bug campaign K ran `hydo onboard --auto` on four self-hosted apps that hydo had not onboarded.
+It then wrote an example for each by hand: `hydo/onboard/examples/vaultwarden`, `uptime-kuma`,
+`chatwoot` and `twenty`, each with RESULTS.md. Each `--auto` ran in a copy of the app's newest
+release tag. The candidates' facts are outside the repository, for the user's decision.
+
+**How far `--auto` got.** No app reached its exploration. Open item 239 lists each gap with its
+evidence.
+
+| app | Compose file | where `--auto` stopped | time from the start |
+|---|---|---|---|
+| Vaultwarden 1.37.5 | the README's (one service) | step 4: the trial write of a guessed route got `404` | 1 min 24 s |
+| Uptime Kuma 2.5.13 | `compose.yaml` (one service) | step 4: the trial write of the first start's database page got `400` | 3 min 59 s |
+| Chatwoot 4.20.3 | `docker-compose.production.yaml` | the import: no `.env`; after the guide's steps, step 4: the helper service `base` exited | 1 s; 9 min 56 s |
+| Twenty 2.72.0 | `packages/twenty-docker/docker-compose.yml` | step 4: empty `SERVER_URL` and `STORAGE_TYPE`; after the guide's `.env`, step 4: the readiness check gave up during the first migrations | 9 min 52 s; 8 min 28 s |
+
+**The clients.** Each example has a client in Go with the standard library only, the workload
+commands, a messages check with `acked_outcome`, and an `eventually_serves` check. Each client
+keeps its writes' outcomes in a journal on the data disk that it syncs before the history record.
+A first run without it judged a write answered just before a power cut as having no final state,
+because the carried `$HYDO_OUTCOMES` lacked its last line. The runs without faults passed:
+Vaultwarden `54edc214eea0a38a` (129 writes), Uptime Kuma `0d1249b095e159cd` (184), Chatwoot
+`abf26ff01c48737c` (250, 27 reopened conversations), Twenty `402625fca7da9794` (131).
+
+**Vaultwarden.** The client registers a Bitwarden account with keys in the client's format,
+signs in with a form, and saves, edits and deletes login items. The blind exploration (20 seeds
+of the process strategy, 294 s) failed 14 schedules. 5 of the 7 with a power cut lost
+acknowledged writes. 9 failed `final_sync` after a backward clock step, because Vaultwarden
+dates its changes with the wall clock; the check now leaves the dates out after such a step.
+Vaultwarden runs SQLite in WAL mode with `synchronous = NORMAL` (`src/db/mod.rs:317` and `494`),
+so the commits of the last seconds before a cut roll back:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | 26 of 88 judged writes lost; 0 items after the restart | `828b04a56c1b1cc2` (twice) |
+| the same with `DATABASE_CONN_INIT` set to `synchronous = FULL` | OK | `ef5ba0a154bb833b` (twice) |
+| `K=vaultwarden@10+2`, `K=vaultwarden@20+2:term` | OK | `a047d4b27e38b2a5`, `481b6f3793159d78` |
+| `C=180` with 200 rounds, the last write 64 s before the cut | OK, 286 judged | `ed9bbe9bdb9cd6b5` (twice) |
+
+**Uptime Kuma.** The client speaks Socket.IO over its own WebSocket code. Uptime Kuma registers
+its handlers only after its first event to the client, and drops an event that comes earlier
+(issue #7710), so the client waits for that event. The blind exploration (577 s) failed 6
+schedules, all with a power cut. The cause is the same pragma (`server/database.js:460` and
+`473`):
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | 22 of 119 judged writes lost: 3 monitors, their 3 renames, 16 heartbeats | `07d1907bb1c13b39` (twice) |
+| the same with `synchronous = FULL` in a mounted `server/database.js` | OK, 119 judged | `6b1714bd1494cfd9` (twice) |
+| `K=uptime_kuma@10+2` | OK | `d3bf86c4a2d3b55a` |
+
+**Chatwoot.** The client sends a contact's messages through an API inbox's client API, and an
+agent's replies and resolves through the agent API. The first account comes from `rails
+runner`. The blind exploration (46 minutes, about 115 s a run) passed all 20 schedules: 14 kills
+or graceful stops, 9 network faults, 7 power cuts, 17 pauses and 16 clock steps. An aimed grid
+(`--reactive-at cw.reopen_sent --react-delays 0..120/8 --react-actions kill-now-rails`) found
+that a kill 16 to 32 ms after a contact writes into a resolved conversation leaves the message
+stored and the conversation resolved. The reopen is a callback after the commit
+(`app/models/message.rb:148`, `380-382`). `A=cw.reopen_sent+16:kill-now-rails` gave
+`eba71506d699d637` three times; a graceful stop at the same moment passed
+(`ff3b8aa5f65ac4e0`).
+
+**Twenty.** The image `twentycrm/twenty:latest` is 2.72.0 (`APP_VERSION`); its tags are named
+`twenty/v<version>`, and a first pair of `--auto` runs used the older plain tag `v2.9.0` by
+mistake. The client signs up through the GraphQL mutations of the sign-up page, which answer
+with a session cookie. A request must opt in to the cookie (`X-Twenty-Session-Cookie`) and send
+the server's own origin. The client then writes companies through an API key. `redis:8`
+declares `VOLUME /data`, which the Compose file does not mount. Without a mount there, Redis
+refused every write after a failed snapshot, and the first exploration was stopped. With it, the
+exploration (86 minutes, about 190 s a run) failed 2 of 20 schedules. Seed 7 showed refused writes in PostgreSQL. A database read timeout is answered 400
+(`packages/twenty-server/src/engine/api/rest/rest-api-exception.filter.ts:27-28`), although the
+statement can have committed:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run O=db-server@3-8:resp:loss,74% W=740c6cfa,p1,q1,r1000` | a rename answered 400 was in PostgreSQL (1 of 71) | `c65cf29fab5c968d` (twice) |
+| seed 7, with a pause and a clock step besides | two renames and a delete answered 400 were in PostgreSQL | `2a024e26ac62122b` (three times, the earlier client) |
+| the workload alone | OK | `1651f325226c1110` |
+
+Seed 13 ended in `ERROR TIMEOUT check`. A kill of Redis for 7 rounds made each create wait the
+client's 60 s, and the checks ran past `workload.timeout`; Twenty itself recovered.
+
+**What else.** The bare-metal machine's disk filled up during the campaign (543 MB free, from
+every session), and one `--auto` of Twenty stopped in its image fetch. The campaign deleted its
+own build trees and ran it again.
+
+**Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
+no values.
 ## Milestone 435 (tentative number): the Compose import starts what Docker starts
 
 Open item 236 recorded that `hydo onboard --auto` on `Rocket.Chat`'s own Compose files wrote a
@@ -32759,6 +32852,807 @@ client's 60 s, and the checks ran past `workload.timeout`; Twenty itself recover
 **What else.** The bare-metal machine's disk filled up during the campaign (543 MB free, from
 every session), and one `--auto` of Twenty stopped in its image fetch. The campaign deleted its
 own build trees and ran it again.
+
+**Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
+no values.
+
+## Milestone 439 (tentative number): the Linux release's TLS code compiled by a pinned C compiler
+
+Open item 237 found that the Linux release's bytes depended on the C compiler of the machine that
+built it. `bin/hydo` and `bin/hydo-fetch-image` contain TLS code from the crate ring 0.17.14. Its
+build script compiles C files and assembly files with the cc crate.
+`hydo/dist/linux/build-release.sh` gave the cc crate `musl-gcc` or else the host's `cc`. The
+bare-metal machine has no `musl-gcc`, so Ubuntu's gcc and binutils compiled this code. At the
+0.12.0 release, a GitHub runner with older Ubuntu packages built other bytes in these two programs
+(run 49839808485).
+
+**The change.**
+
+- `hydo/dist/linux/build-release.sh` names a pinned compiler, `MUSL_CC`: the pinned nixpkgs's
+  `pkgsStatic.stdenv.cc`,
+  `/nix/store/w6aac5il2yinx893h5fglj3sish8g2i9-x86_64-unknown-linux-musl-gcc-wrapper-13.2.0`.
+  It is GCC 13.2.0 for `x86_64-unknown-linux-musl` with its own binutils 2.41 and musl headers.
+  Its closure of 29 store paths (319 MB) is in cache.nixos.org.
+- On Linux the script sets `CC_x86_64_unknown_linux_musl` and `AR_x86_64_unknown_linux_musl` to
+  that compiler. When the store path is missing, it runs `nix-store -r` if Nix is on `PATH`, and
+  otherwise stops with that command. A caller's own `CC_x86_64_unknown_linux_musl` still wins,
+  and the script says that the TLS code is then not the release's.
+- For the Cargo build, the script drops the variables that would change the compiler's flags:
+  `CFLAGS` and its target forms, `CPATH`, `C_INCLUDE_PATH`, `LIBRARY_PATH`, `COMPILER_PATH`,
+  `GCC_EXEC_PREFIX` and `CRATE_CC_NO_DEFAULTS`. It also drops the names with dashes that the cc
+  crate reads, and every variable that starts with `NIX_`, which the Nix wrapper reads.
+- The static GCC of the image builds (`aa1jsl19…`, docs/BUILD-PINS.md) was not chosen. It is not
+  in cache.nixos.org, so a runner would have to build it; the bare-metal machine took about half an
+  hour on its 8 threads. It also runs the `as` of `PATH`, so the host's binutils would still
+  assemble the code.
+- `hydo/dist/linux/kvm-release-check.yml` is the model of the one-off KVM workflow of a release
+  (docs/RELEASING.md step 4). It installs Nix 2.18.9 (installer sha256 checked) on the runner and
+  fetches the release commit's `MUSL_CC` before the build. It takes the assets and the sources
+  cache from the published tarball of a base release, with `tmp-syms/` only for a new asset. For
+  the next release, the base 0.12.0 already holds Milestone 434's overlayfs module. The model
+  takes the repository's name from the runner, so it names no account.
+
+**The proof**, on the code commit `eb8cdf28` of the branch `m439-pinned-cc`, with the assets of
+0.12.0 and the sources cache `~/hydo-m159-sources`:
+
+| Build | Where | Host's `cc` and `as` | Seconds | `hydo-linux-0.12.0.tar.gz` |
+|---|---|---|---|---|
+| b1 | the bare-metal machine | Ubuntu gcc 13.3.0-6ubuntu2~24.04.2, binutils 2.42 | 1,057 | `f35c9c2c…` |
+| b2 | the bare-metal machine | the pinned nixpkgs's glibc gcc 13.2.0, binutils 2.41 | 1,010 | `f35c9c2c…` |
+| runner | GitHub's ubuntu-24.04 (run 49988608120) | Ubuntu gcc 13.3.0-6ubuntu2~24.04.1, binutils 2.42 | 585, with the downloads | `f35c9c2c…` |
+
+- The tarball is `f35c9c2c5c20f8aa4f46af0d9819b9bf97d3cfd38b2114878f8eafbb57e6f475` (113,500,909
+  bytes) in all three builds. The sources archive is
+  `25a5c227dba664a7e31a527bb661ef24d43b5b35b32ff1798d8c635224a018e9` (482,585,125 bytes) and the
+  skill's archive 0.12.0's `644de811…` in all three.
+- The runner has the gcc package that gave other bytes at 0.12.0. It fetched the pinned compiler
+  from cache.nixos.org in about 4 seconds.
+- `bin/hydo` is `d8ddb9f4…` (35,868,264 bytes) and `bin/hydo-fetch-image` `30186ce9…`
+  (3,198,008 bytes) in b1 and b2.
+- Logging wrappers around the host's `cc`, `gcc`, `as`, `ld` and `ar` recorded every call. In b1
+  and b2 they link the build scripts and procedural macros, which run on the building machine.
+  Only libz-sys compiled C with them, for a build tool that the release does not ship. In b1 it
+  probed the system's zlib. In b2 it compiled its bundled zlib, because the Nix compiler has no
+  system zlib. The bytes were the same anyway.
+- The way before this milestone, for comparison: in b1's tree, Cargo built the programs again
+  with `CC_x86_64_unknown_linux_musl=/usr/bin/cc` (Ubuntu's gcc). `bin/hydo` became `3ce498e9…`
+  and `bin/hydo-fetch-image` `a02ae7fc…`, which is 0.12.0's published file. The other programs
+  kept their bytes. The pinned compiler thus changes these two programs once, and the host's
+  compiler no longer changes them.
+- Against 0.12.0's tarball, b1's release tree differs in `SHA256SUMS`, `bin/hydo`,
+  `bin/hydo-build` and `bin/hydo-fetch-image`. `bin/hydo-build` holds the commit, as at every
+  release. No guest file and no pinned asset changed.
+
+**Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The release's
+programs are not inside guest images, and no guest file changed. The pinned reproducers ran
+with b2's `bin/hydo` and `bin/hydo-hvx`, each VM through `~/bin/hvx-run`. They gave their
+recorded values on hvx:
+
+- `~/hydo/build/m204`: `a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK).
+- `~/hydo/build/rel080`: `db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK).
+
+**Checks.** On the bare-metal machine, at `362dffac`: `cargo fmt --all -- --check`, `cargo clippy
+--locked --workspace --all-targets -- -D warnings`, `cargo test -p hydo-release --test it` (21
+passed) and `cargo test -p hydo-agents --test it` (16 passed). That machine has no
+`AGENTS.local.md`, so the lines that this milestone adds were searched on the Mac for the values
+of its list. No line has one. Vale has no
+findings in the changed sections. The one-off branch `tmp-relm439-kvm` held the runner's
+workflow and was deleted after its run.
+
+## Milestone 437 (tentative number): what `hydo onboard --auto` lacked on four apps' own Compose files
+
+Open item 239 recorded that `hydo onboard --auto` reached no exploration on Vaultwarden 1.37.5,
+Uptime Kuma 2.5.13, Chatwoot 4.20.3 and Twenty 2.72.0 (Milestone 436). Each stop came from a
+gap of hydo, not of the app. This milestone closes the gaps that apply beyond these four apps,
+cheapest first, and says for each why it was solved that way.
+
+**1. The write-route scan.**
+
+- Rocket's prefixes. Before: the scan read `#[post("/accounts/api-key")]` without the prefix of
+  `rocket.mount("/api", api::core_routes())`, so the trial write went to a path that the server
+  does not serve and got 404. Now the scan follows the functions that list routes
+  (`routes![...]`), the functions that call them (`accounts::routes()`), the `use ... as` that
+  renames them, and the `mount` that serves them. Vaultwarden's route is
+  `/api/accounts/api-key`, and the scan's test has its layout.
+- The rank. Before: the generator took the first `POST` route of class `data`. It chose an API
+  key on Vaultwarden, the first start's database page on Uptime Kuma (`POST /setup-database`), and
+  a text generator on an older Twenty (`POST /rest/ai/generate-text`). Now two classes rank after
+  the data: `settings` (settings, configuration, setup, a wizard, onboarding) and `compute` (an AI
+  model's computation: `ai`, `llm`, `completions`, `embeddings`, `prompt`). An API key, a token, a
+  password or a sign-up is `session`. The choice: a class, not a penalty, because the generator
+  takes only `data`, and the report (`hydo rules scan --kind writes`) says why each route ranks
+  where it does.
+
+**2. A write that may be refused, beside other resources.**
+
+- Before: the trial write of a guessed route, or of an OpenAPI operation that needs a token,
+  stopped the run without faults. The Redis and PostgreSQL resources beside it were never
+  driven (Chatwoot's Platform API, which only a super administrator's token opens).
+- Now such a write is a comment of the plan when other resources are there, with the line that
+  says why and how to try it. An OpenAPI operation counts as such when its `security:`, or the
+  description's, asks for a credential. Alone, it stays the plan's resource, so that its trial
+  write still says what is wrong.
+
+**3. The Compose import fills in what each guide has a person do.**
+
+- A missing `.env`, or a missing `env_file`, with an example beside it (`.env.example`,
+  `.sample`, `.dist`, `.template`, and `example.env`): the import takes the example's values, with
+  a warning to check them. Chatwoot's and Twenty's guides copy their `.env.example`.
+- An unset secret of the application without a default (`ENCRYPTION_KEY`, `SECRET_KEY_BASE`,
+  `APP_SECRET`, `JWT_SECRET` and the like) becomes a fixed test value. Twenty's server stops
+  without its `ENCRYPTION_KEY`, which its guide has a person generate. The keys of other services
+  (`STRIPE_SECRET_KEY`, `AWS_SECRET_ACCESS_KEY`) and a `FALLBACK_` key stay empty, because a
+  value there turns something on.
+- A service that only holds the settings that others merge (Chatwoot's `base: &base`, merged
+  with `<<: *base`), without ports, command, healthcheck, restart policy, or a service that
+  waits for it, is left out. Docker starts it once with the image's own command, and it ends;
+  in hydo its end stopped the run.
+- A worker without a port. A service that replaces its image's command gets no port from the
+  image's `EXPOSE` when another service of the same image publishes that port, or when its
+  command is a worker's (`sidekiq`, `celery`, `worker`, `queue`, `cron`, `scheduler`). Chatwoot's
+  Sidekiq got the port 3000 of Rails and a readiness check that never passed.
+- `/data` as a working directory. Open item 239 said that `redis:8` declares `VOLUME /data`. It
+  does not: Redis 8 dropped the `VOLUME` and kept `WORKDIR /data` and the entrypoint that chowns
+  everything under it. The import already gave an image's `VOLUME /data` a folder of its own
+  when other services keep volumes on the data disk (Milestone 427). An image whose working
+  directory is `/data` now counts the same.
+- Known first-start settings, in a table of the import: `UPTIME_KUMA_DB_TYPE=sqlite` for Uptime
+  Kuma, whose version 2 serves only a page that asks a person for its database. A PostgreSQL
+  image (also `pgvector`, `postgis`, `timescaledb`) whose `POSTGRES_PASSWORD` is empty gets
+  `POSTGRES_HOST_AUTH_METHOD=trust`: the image stops at its first start without one, and
+  Chatwoot's file leaves it for a person to fill in.
+- A known one-time command of a guide, in the same table: Chatwoot's
+  `bundle exec rails db:chatwoot_prepare` runs in the `setup:` of the service that runs
+  `rails s`, once for the data disk (`/data/.hydo/first.<service>.done`). Without it Rails stops,
+  because its database does not exist. The choice: a job service, as the hand-written example
+  has, needs a service that the Compose file does not have; a `setup:` line of the service that
+  needs it says the same with what the file has.
+- `pgvector/pgvector` is PostgreSQL for the import's RAM guess and for `--auto`'s `hydo-sql`
+  workloads.
+
+**4. The readiness of a first start.**
+
+- Before: the Compose healthcheck's budget gave Twenty's server 160 s, and its first start's
+  migrations took 194 polls under hvx. Every hydo run starts from the image, so every run is a
+  first start.
+- The choice: a longer fixed limit would also make every run whose service hangs wait longer. A
+  service whose migrations run still writes its output, and one that hangs does not. So the new
+  key `services[].ready_while_output: <s>` lets the controller go on, a minute at a time, while
+  the service's output file grows, up to that many seconds more (`busybox stat` of the output
+  before and after). The import writes `ready_while_output: 600` for each service with
+  `depends_on` and a check. The key is opt-in: a manifest without it gives the same commands and
+  fingerprints as before. Only the hydo-control engines (hvx, KVM, the Mac) read it.
+
+**5. A tmpfs where a service wrote to its read-only root.**
+
+- Before: `--auto` printed the folders that a run's logs said a program could not write to, and
+  stopped. Now, once, it adds a tmpfs with the image's content for the service that the verdict
+  names (`ERROR service start (rails)`), at the first scratch folder of each path (`tmp`,
+  `cache`, `log`: Rails writes `/app/tmp/pids` and `/app/tmp/cache`), and builds and runs again.
+- `--auto` already adds a tmpfs for a folder that the image's build gives to the service's user
+  (Milestone 432). Twenty's got none: the build check refuses a disk larger than hvx maps before
+  it gives its warnings, and `--auto` read only that first check. It now checks again after it
+  fits the disk.
+
+**6. Vaultwarden through the Bitwarden API.**
+
+- `hydo-drive` sends a request body after `form` as `application/x-www-form-urlencoded` (any
+  request line). Vaultwarden's sign-in, `POST /identity/connect/token`, is such a form. A re-pin
+  of `hydo-drive`.
+- The generator knows Vaultwarden by its image. `init` registers an account without e-mail (the
+  server answers the verification token itself when it sends no mail), signs in with the form,
+  keeps the account's id from the profile, and each item names it (`encryptedFor`). The server
+  stores a client's encrypted strings without reading them, so an item's name has their shape
+  and holds the item's value.
+
+**7. The read-back after a power cut.**
+
+- Vaultwarden's first exploration under `--auto` failed 2 of 20 schedules, both with a power cut,
+  as `ERROR check writes.acked-outcome could not be evaluated`. Its log shows why: the read-back
+  asked for each acknowledged item by its id, and Vaultwarden answered `400 Bad Request` with
+  `Cipher doesn't exist`. `hydo-drive` took a 400 for no answer, so no item had a final state.
+  These were the items that the power cut rolled back, the loss that Milestone 436's example
+  found.
+- Now the resource's `list` judges an item whose read by id answers a client error (a 4xx other
+  than 401, 403, 408 and 429): found there, the item is there, else it is lost. The list also
+  judges an item whose system id the recovery boot does not know. The plan of Vaultwarden puts
+  the item's value alone into its notes, so that the list shows it. Part of the same re-pin of
+  `hydo-drive`.
+
+**8. What was not done.**
+
+- Uptime Kuma writes through `Socket.IO`, and Twenty makes its REST API from its metadata at run
+  time. Neither got a resource of its own. Uptime Kuma now stops at step 1 with the line that
+  says what a person adds, in seconds instead of minutes.
+- A trial write before the image's build needs the services running, and only the build makes
+  them run. No cheap way was found; it stays open.
+
+**Proof.** `hydo onboard --auto` ran on each app's own Compose file in a fresh copy of the same
+release tags as Milestone 436, on hvx on the bare-metal machine, one VM at a time beside other
+agents' work. The times are from `--auto`'s own step lines:
+
+| app | before (Milestone 436) | after |
+|---|---|---|
+| Vaultwarden 1.37.5 | stopped at step 4 after 1 min 24 s: the trial write got `404` | the run without faults passed 63 s from the start; 6 of 20 schedules failed, 3 minutes from the start |
+| Uptime Kuma 2.5.13 | stopped at step 4 after 3 min 59 s: `POST /setup-database` answered `400` | stops at step 1 after 1 s: no resource, because its writes go through `Socket.IO` |
+| Chatwoot 4.20.3 | stopped in the import after 1 s: `env_file .env does not exist` | the run without faults passed 26 minutes from the start, after one retry with a tmpfs at `/app/tmp`; 0 of 20 schedules failed, 54 minutes from the start |
+| Twenty 2.72.0 | stopped at step 4 after 9 min 52 s (empty settings), or after 8 min 28 s with the guide's `.env` (readiness) | the run without faults passed 784 s (13 minutes) from the start; 4 of 20 schedules failed |
+
+- Vaultwarden: the 6 failures are `VIOLATION [writes.acked-outcome]`, each after a power cut
+  (`C=20`, seeds 1, 5, 6, 12, 17 and 20), and each reproduced: acknowledged vault items are gone
+  after the cut. They are the loss that the hand-written example of Milestone 436 found
+  (SQLite in WAL mode with `synchronous = NORMAL`), at the same seeds. Before the read-back's
+  change of part 7, the same exploration ended 2 of 20 schedules in `ERROR` and judged none of
+  the lost items. The plan registers an account, signs in with the form, and writes vault items
+  through the Bitwarden API; 33 commands, 18 acknowledged items in the run without faults.
+- Chatwoot: the plan drives Redis and PostgreSQL (`hydo-sql`'s `set` and `bank` in the database
+  `chatwoot`), not Rails, whose API needs a token. Its first run without faults stopped because
+  Rails wrote `/app/tmp/cache` on its read-only root; `--auto` added the tmpfs, built and ran
+  again (the build took 474 s). The guide's `db:chatwoot_prepare` ran in the setup of `rails`.
+- Twenty: the server got the test `ENCRYPTION_KEY` and the example's `SERVER_URL` and
+  `STORAGE_TYPE`, a tmpfs at `/app/.local-storage`, and Redis a folder of its own at `/data`.
+  Its first start was ready after about 287 s: the controller logged three extensions of 60 s
+  while the output grew from 0 to 809,513 bytes. The plan drives Redis and PostgreSQL. The
+  `--auto` stopped at 2 hours, the limit of this milestone's own job script, after 12 schedules;
+  the other 8 seeds ran with the same `hydo explore` command. The 4 failures (seeds 4, 9, 14 and
+  18, each reproduced) are `ERROR server restart failed`, and each schedule kills the server
+  (`K=server`); every schedule with such a kill failed. After the restart, the server's output
+  stays at `Running database setup and migrations...` until the limit of 160 s, so
+  `ready_while_output` does not extend it. Whether the restart only needs more time or waits for
+  something is not investigated (open item 240).
+- With this tree's `hydo` and `hydo-hvx` the pinned reproducers of m204 gave their values on hvx:
+  `a76d7fe857fdb37c` and `efbde7b57264be0f`.
+
+**The import's goldens.** 132 of 185 cases of `hydo-compose`'s equivalence test changed, each of
+one of these kinds (`hydo-compose --no-resolve` and the resolved cases alike):
+
+- 101: `ready_while_output: 600` on a service with `depends_on`;
+- 27: `POSTGRES_HOST_AUTH_METHOD: "trust"` and its warning, where `POSTGRES_PASSWORD` is empty
+  (`awesome-postgresql-pgadmin`, Immich with an empty `.env`, four unit projects);
+- 15: no port from `EXPOSE` for a worker (Mastodon's Sidekiq, Sentry's schedulers) or for a
+  service of another's image (`unit-health`);
+- 8: n8n's and Temporal's files without `.env` are imported from their `example.env`, where the
+  import stopped before;
+- 5: the voting app's Redis gets a folder of its own at `/data` (its image's `WORKDIR`).
+
+The 45 Compose files of the examples (`hydo/onboard/examples/*/docker-compose*.yaml`), imported
+again with `--no-resolve` by the program before and after this milestone: 19 written manifests
+change, each only by `ready_while_output: 600` on its services with `depends_on` (1 to 5 per
+file). With `--no-resolve` the import reads no image configuration, so the kinds that read it (a
+worker's port, a `WORKDIR`) do not show there. The examples' own `hydo.yaml` files are not
+imported again, so nothing of theirs moves.
+The Kubernetes import's golden `k8s-cluster.yaml` gets the same key on its four services with
+`depends_on`. The answers of `hydo-manifest` and `hydo-build` (`tests/golden/answers.txt`) were
+recorded again: 405 messages about an unknown key name the new key in their list of known keys,
+and both answers pick up the example manifests added since their last recording (campaign K's
+four and Milestone 435's change of `rocketchat`). The identity corpus of `hydo-control` gains
+campaign K's four manifests, each "not core"; no earlier transcript changed.
+
+**Fingerprints.** Nothing recorded moves. The controller's new wait runs only with the new key,
+which no recorded manifest has, and the import's output is not inside any recorded image. The
+images whose commands call `hydo-drive` get other bytes from its re-pin (`31ea23bb…` for
+x86_64, `739f0d3e…` for aarch64, docs/BUILD-PINS.md), and none is recorded (open item 105).
+
+## Milestone 440 (tentative number): the Mac engine runs the keys, the overlay roots and the plans that only hvx ran
+
+Status: done on 2026-12-17, on the Mac engine of an M2 Pro, one VM at a time, with
+`HVM_RAM_SHARE=0`. The runs used the signed 0.12.0 Mac release. The fix's runs used `hydo` and
+`hydo-build` built from the branch `m440-mac-proofs` (from `main` at `7c53f885`).
+
+**Why.** Milestones 428, 429, 431, 432 and 434 (tentative numbers) ran their new keys, plans and
+`hydo-drive` on hvx only. The open items 231, 233, 234, and 236 said so. This milestone runs each of
+them on the Mac engine. Each folder below has a run without faults, a kill and a power cut, and
+each run gave the same fingerprint twice.
+
+**The keys of Milestones 428 and 431.** A folder of two image services runs Redis 7.2.4 from its
+Debian image (glibc, `sha256:4da694ba…`) and its Alpine image (musl, `sha256:642805a6…`). The
+Debian one has `user: redis`, `own_parent: true`, `ulimits: {nofile: {soft: 12345, hard: 23456}}`,
+`aliases: [redis-main]` and a tmpfs on `/tmp`. The guest has `guest.faults_file`,
+`guest.violation_logs`, `guest.resolv_conf` and `guest.ready_as_user`. The workload sends each
+`SET` from the Alpine image to the name `redis-main`. A second check prints what each key did:
+
+```text
+parent=busybox parent_uid=999 nofile=12345/23456 ready_uid=999 tmp=tmpfs resolv=1 musl_lookup_s=0 glibc_lookup_s=0 alias=127.0.0.1 redis-main redis-main; faults=2:kill,redis,boot=1,step=10;restart,redis,boot=1,step=12;
+```
+
+- The program's parent is busybox's `hush` as the user 999, and the limits are the key's.
+- The readiness check wrote its user id, 999, into the service's own `/tmp`, which is a tmpfs.
+- A lookup of a name that `/etc/hosts` lacks took 0 s in both images. The same folder built with
+  `guest.resolv_conf: false` took 20.03 s in musl's resolver and 0 s in glibc's.
+- `$HYDO_FAULTS` had the kill and the restart. In the recovery boot after a power cut it had the
+  cut (`cut guest boot=1 step=12`).
+- `disk=cut | run C=12 R=everysec` lost `k:1`, and the run kept `logs/recovery-redis.log` and
+  `logs/recovery-cache.log`, which the controller read in the recovery boot. `logs/redis.log`
+  beside them is the diagnosis's copy at the verdict (Milestone 367).
+- An alias resolves inside an image service's root only when the service mounts the guest's
+  `/etc/hosts` (`{src: /etc/hosts, dst: /etc/hosts}`), as `hydo compose` writes for every image
+  service. The first build had no such mount, and every `SET` to `redis-main` failed with `Try
+  again`.
+
+| schedule | verdict | fingerprint, twice |
+|---|---|---|
+| `disk=none \| run` | OK, 20 acknowledged | `8fb7b77c346270ab` |
+| `disk=none \| run K=redis@10+2` | OK, 18 acknowledged | `72fee87b6e12858c` |
+| `disk=cut \| run C=12` | OK, 12 acknowledged | `bd02582db0db3274` |
+| `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `8cf6811190f3ae21` |
+
+**`writable: overlay` and `drop:`.** A folder runs the Debian Redis image with `writable:
+overlay` and `drop: [/usr/share/doc, /usr/share/man]`, and Redis keeps its append-only file in
+`/var/lib/r` of its root. The first build recorded the default kernel `Image-explore-io`, and
+the service's start stopped with status 125: `mounting overlay on /oci/redis failed: No such
+device`. The cause is in `hydo-build`. `oci::prepare` takes the image keys out of the manifest,
+so `record::kernel_variant` never saw `writable: overlay` after it. The same folder with
+`guest.kernel: containers` passed (`1e2d7acdea5eddf4`).
+
+The fix: the arm64 build takes the kernel variant from the prepared image services too
+(`record::kernel_variant_of` and `record::record_of_build`). The x86_64 build keeps the bug, so
+KVM boots its default kernel for such an image too (open item 241). Fixing it there changes the
+image record inside every x86_64 image with such a service, the Zulip example's among them. With
+the fix the build recorded `Image-explore-containers-io` (`81fb1b5c…`), and every run printed
+`root=overlay upper=appendonlydir, doc=0 lib=2 kernel=6.6.35-hydo-hvm overlayfs=1`:
+
+| schedule | verdict | fingerprint, twice |
+|---|---|---|
+| `disk=none \| run` | OK, 20 acknowledged | `a452d100713837e2` |
+| `disk=none \| run K=redis@10+2` | OK, 18 acknowledged | `b8bcd56e7f4f8006` |
+| `disk=cut \| run C=12` | OK, 12 acknowledged | `411fbf441955444f` |
+
+**`hydo onboard --auto` with the arm64 `hydo-drive`.** A folder with only the Directus example's
+Compose file (Directus 12.7.0, PostgreSQL 17 and Redis 7) ran `hydo onboard --auto --workers 1`.
+
+- The first try stopped at the run without faults after 252 s: `ERROR the root does not fit in
+  guest RAM`. The import guesses `guest.ram_mib: 1024` for the services and the kernel. On the
+  Mac the root lives in guest RAM too, and the build had warned that it needs about 1,273 MiB
+  there. `--auto` does not raise the guess (open item 241).
+- With `ram_mib: 3072` written by hand, the second try built the image in 116 s with `hydo-drive`
+  `8b1669d5…`. The run without faults passed in 98 s (`05c5e82d18f30a8a`): 33 commands and 18
+  acknowledged items, each read back. The exploration of 20 seeds of the process strategy took
+  506 s, and none failed. That is 12 minutes from the start of the second try. On hvx Milestone
+  429's run had the same result: none of 20 failed.
+
+**Mastodon's plan of Milestone 432.** A folder with only the Compose file and `.env.production`
+of Milestone 430's `--auto` folder (Mastodon 5.0.2, PostgreSQL 14 and Redis 7) ran `hydo onboard
+--auto --no-explore --workers 1`. `--auto` wrote the plan of Milestone 432: a user with a fixed
+token made through `rails runner`, replies to one thread, the thread's `replies_count` against its
+replies, and tmpfs mounts on `/opt/mastodon/tmp` and `/opt/mastodon/public/system`.
+
+- The first try stopped as Directus's did: a guess of 1,536 MiB, and a root of about 1,677 MiB
+  in guest RAM.
+- With `ram_mib: 5120` written by hand, the image took 148 s, and the run without faults passed
+  194 s later (`fe2b1bb319aa3338`): 33 commands and 33 acknowledged replies, each read back. On
+  hvx Milestone 432's run had 18 acknowledged replies and 15 of unknown outcome, because the web
+  service answered slowly.
+
+| schedule | verdict | fingerprint, twice |
+|---|---|---|
+| `disk=none \| run` | OK, 33 acknowledged | `fe2b1bb319aa3338` |
+| `disk=none \| run K=web@10+2` | OK, 29 acknowledged; 4 writes failed while the web service was down | `c02548b7ab509262` |
+| `disk=cut \| run C=12` | OK, 20 acknowledged, read back in the recovery boot | `75afa1614e72e6c8` |
+
+The exploration of Mastodon's plan did not run here. On hvx it took 102 minutes.
+
+**Directus's generated image with faults.** The image that `--auto` built for Directus ran the
+run without faults again, a kill of Directus and a power cut:
+
+| schedule | verdict | fingerprint, twice |
+|---|---|---|
+| `disk=none \| run` | OK, 18 acknowledged | `05c5e82d18f30a8a`, the value of `--auto`'s own run |
+| `disk=none \| run K=directus@10+2` | OK, 16 acknowledged; 4 writes failed while Directus was down | `3ed21c26ba0d2a70` |
+| `disk=cut \| run C=12` | OK, 14 acknowledged, read back in the recovery boot | `c0d382fc6726d3ff` |
+
+**Fingerprints.** The fix changes only an arm64 image with a `writable: overlay` service, and no
+such image is recorded. With the fixed `hydo` and `hydo-build`, the Mac quickstart's Redis image
+built twice with its recorded bytes (`efcacb4a…`). Its seven recorded schedules gave their
+recorded fingerprints and control hashes, from `690ba17b113132a5` to `c394ab4c7d978835`
+(docs/REBASELINE.md section 39). Open item 105: no value to re-record.
+
+**Tests.** `hydo-build`'s `overlay_root_and_dropped_paths` checks that the manifest after
+`oci::prepare` gives no variant and that the image services give the kernel for containers. The
+tests of `hydo-build` and `cargo test -p hydo-agents --test it` pass on this Mac.
+
+**What is left.** Open item 241.
+
+## Milestone 443 (tentative number): s6-overlay's process 1, and the Mac's guest RAM under `--auto`
+
+Status: done on 2026-12-17, on the Mac engine, with `hydo`, `hydo-hvm` and `hydo-build` built
+from the branch `m443-s6-ram` (from `main` at `5365b46b`) over the 0.12.0 Mac release's guest files.
+
+**Why.** Campaign M (Milestone 442, tentative number, open item 244) ran `hydo onboard --auto` on
+four apps on the Mac engine and met two gaps on every app. Karakeep's image starts s6-overlay's
+`/init`, which stopped with `s6-overlay-suexec: fatal: can only run as pid 1` after 6 minutes 9
+seconds of `--auto`. The images of linuxserver.io start the same `/init`. And on the Mac the root
+lives in the guest's RAM, but the import's `guest.ram_mib` counts only the services, so every
+app's first run that booted stopped because the root did not fit. Each app cost a person's edit
+and one more run of 1.5 to 6 minutes.
+
+**1. How s6-overlay checks that it is process 1.**
+
+- `/init` (s6-overlay v3, `layout/rootfs-overlay/init`) is a shell script that `exec`s
+  `s6-overlay-suexec`. Its first check is `if (getpid() != 1) strerr_dief1x(100, "can only run
+  as pid 1")` (`src/s6-overlay-suexec/s6-overlay-suexec.c:35` of
+  just-containers/s6-overlay-helpers). No `S6_` variable changes it. The README documents
+  `S6_KEEP_ENV`, `S6_READ_ONLY_ROOT`, `S6_KILL_GRACETIME`, `S6_CMD_WAIT_FOR_SERVICES_MAXTIME`,
+  `S6_BEHAVIOUR_IF_STAGE2_FAILS` and others, none for another process number.
+- After the check, `preinit` makes `/run` writable (it mounts a tmpfs there as root when it is
+  not), and `stage0` runs `s6-linux-init-maker -NC`, the container mode: at the end s6 sends every
+  process SIGKILL and exits instead of rebooting the machine. Outside a PID namespace that last
+  step would reach every process of the guest, so process 1 of a namespace of its own is the
+  only safe way to run it, as Docker does.
+- So the program must be process 1 of a PID namespace. Only the Mac and KVM kernels for
+  containers and hvx's kernel have PID namespaces (`hv/hvm/explore/hvm-containers.config`,
+  `hv/kvm/linux/hydo-kvm-containers.config`, `docs/design/k3s-in-guest.md`).
+
+**2. `pid_namespace: true`, a key of an image service.**
+
+- The design. The agent starts each service as a process of its own, and every fault signals
+  that process and its descendants (`tree::collect` over `/proc`), and a graceful stop
+  (Milestone 424) signals that process alone. A new process cannot enter a PID namespace as its
+  process 1, only its first child can. Making the agent fork into a new namespace
+  (`CLONE_NEWPID`) would change the agent, which is pinned in every image and would move every
+  fingerprint. So the launcher does it, as `own_parent:` of Milestone 428 did for the parent:
+  `exec $BB unshare -m -p --propagation slave $BB chroot $R ...` replaces the launcher with the
+  same process in new namespaces, and that process `exec`s down to busybox `hush`, which runs
+  [`PIDNS_PARENT`]. The process that the agent started stays in the guest's namespace, so a
+  kill, a pause, a freeze and a power cut reach the service as before. Its first fork, the
+  subshell `( mount -t proc proc /proc || exit 125; exec "$@" ) &`, is process 1 of the new
+  namespace, mounts a `/proc` of it in the service's own mount namespace, and becomes the
+  program, after the service user's `chpst`. The parent passes SIGTERM, SIGINT and SIGQUIT on,
+  forks nothing else (no other process may take the number 1), and ends as the program ends.
+- The mount namespace keeps the new `/proc` from the guest, the other services and `hydo-oci`,
+  which keep the guest's `/proc`. It is a slave of the guest's, so a later mount of the guest
+  still reaches the service. A program inside then sees its own process numbers in `/proc`, as
+  in a container: a pid file and `ps` agree.
+- When process 1 ends, the kernel ends every process of the namespace. A daemon that the
+  program started (Linkding's supervisord, open item 244) ends with it, as in Docker.
+- As in a container, process 1 gets from outside only the signals that it handles. A program
+  without a SIGTERM handler ends by the grace period's SIGKILL.
+- The launcher first runs `$BB unshare -p true`. A guest kernel without PID namespaces stops
+  the service with `hydo-oci: cannot start the service in a PID namespace of its own
+  (pid_namespace: true needs the guest kernel's PID namespaces)`.
+- The key brings the kernels for containers on the Mac and KVM (`record::kernel_variant`).
+  While doing it, the kernel choice turned out to read the manifest after `oci::prepare` had
+  taken the image services' keys out of it, so `writable: overlay` (Milestone 434) never chose
+  those kernels on the Mac and KVM either, against what Milestone 434 wrote. The choice now
+  reads the prepared image services. The key is opt-in: an image without it gets the launcher
+  it had, byte for byte.
+- `own_parent: false` cannot go with it (the validation says why). A version of the service
+  inherits it.
+- `hydo compose` writes `pid_namespace: true` for an image whose entrypoint (the Compose
+  file's, else the image's) is `/init`, or whose own entrypoint runs with an `S6_` variable in
+  its `Env` (`starts_s6_overlay`). Karakeep's image has `/init` and no `S6_` variable, and
+  linuxserver.io's images have both. `hydo build --check` warns about an image service that
+  starts s6-overlay without the key (`oci_warn::pid1_warnings`), and the diagnosis names the key
+  when a log says `can only run as pid 1`.
+
+**3. The guest RAM of `--auto` on the Mac.**
+
+- `hydo build --check` already says when the root does not fit, with the unpacked root, the
+  compressed root and the `guest.ram_mib` that fits. `--auto` runs the check before its build
+  (Milestone 427's disk fit), and now also applies this warning (`autogen::fit_ram`):
+  `guest.ram_mib` becomes the larger of what the root needs to unpack at boot
+  (`ram_for_initramfs`, without the sharing of `root.share_images` that the check may propose)
+  and the import's value with the unpacked root on top, in steps of 256 MiB, at most 8,192.
+  The import's value counts the services and the kernel, and on the Mac the root comes on top.
+- The warning exists only for an arm64 root in the guest's RAM, so an x86_64 import and its
+  guess do not change. The change applies only to a folder that `--auto` imported itself, as the
+  disk fit does.
+
+**What the runs showed.** On the Mac engine, one VM at a time, with `HVM_RAM_SHARE=0`:
+
+- Recorded values. `hydo-bench rebaseline --check --only
+  hvm/release-redis,hvm/redis-oci,hvm/redis-bridge` built the three images with their recorded
+  bytes and ran their 19 schedules with their recorded verdicts and fingerprints, in 93 s. These
+  are the quickstart's Redis example (`release/examples/redis`, for example `disk=none | run`
+  `fp=690ba17b113132a5`) and two images of image services whose values section 39 of
+  docs/REBASELINE.md confirmed: `redis-oci` (`fp=883c3c4ab2e15422`) and `redis-bridge`
+  (`fp=4c725b1bb225b57f`). No recorded value moved, and the fingerprint epoch stays 7.
+- Syncthing of the LinuxServer project (`ghcr.io/linuxserver/syncthing:v2.2.0-ls240`, arm64,
+  `Entrypoint ["/init"]` and `S6_VERBOSITY` in its `Env`). `hydo compose` on its documented
+  Compose file wrote `pid_namespace: true`, and the build chose `Image-explore-containers-io`. A
+  workload of 20 health requests and a check that reads `NSpid` of `s6-svscan` gave:
+  - `disk=none | run`: OK, 20 acknowledged, `s6-svscan` is process 119 of the guest and process
+    1 of its namespace, `fp=e958e02cbe2cc5cf` twice.
+  - `K=syncthing@5+3`: OK, the restarted `s6-svscan` is again process 1, `fp=8d50a25189abd21d`.
+  - `K=syncthing@5+3:term`: OK. The parent passed SIGTERM on, s6 stopped its services, and the
+    grace period's SIGKILL was not needed, `fp=8ddd8311e0d5e251`.
+  - `P=syncthing@5+3`: OK, `fp=24f44c36533ce504`. `disk=cut | run C=10`: OK,
+    `fp=c136b096210a7242`.
+- Karakeep. A copy of Karakeep's tag v0.36.0 with the `.env` of its installation guide, as in
+  campaign M. `hydo onboard --auto --compose docker/docker-compose.yml --seeds 1-10 --workers 1`
+  ran without a hand edit:
+  - The import wrote `pid_namespace: true` for `web`. Its image has `/init` and no `S6_`
+    variable.
+  - Before the build, `--auto` printed `the root takes about 2941 MiB of the guest's RAM on the
+    Mac engine: guest.ram_mib 1024 -> 7168 in hydo/hydo.yaml`. Campaign M's person had raised
+    it to the same 7,168 MiB.
+  - The build took 203 s with the kernel for containers. In the run without faults all three
+    services started and were ready: `web` with 11 processes and 453 MiB under s6, `chrome` and
+    `meilisearch`. Then the provisioning stopped at the trial write of `hydo-drive`'s resource
+    for `web`, `POST /archive-page`, which answered 404. That is the route of the crawler's
+    sandbox that the scan chose (open item 244), not this milestone's gap. `--auto` took 612 s.
+  - With that resource taken out of `hydo/workload/helper_drive.conf` by hand, `--auto` ran
+    again (1,313 s). The run without faults passed with 33 commands, `fp=4020edf12c4fc2c6`. The
+    exploration of 10 schedules of `--strategy process` took 838 s and found no failure. Four
+    schedules killed `web` and its s6 tree, six paused it, and four cut the power. Each time s6
+    started Karakeep's three services again. The error-log scan named 7 new kinds: 6 of
+    Chrome's D-Bus and Karakeep's `Failed to load adblocker`, which needs a network.
+- Tests: `cargo test` of hydo-build, hydo-manifest, hydo-compose and hydo (its unit tests and
+  `--test it`), hydo-config, and `cargo test -p hydo-agents --test it`. The answers of
+  hydo-build and hydo-manifest name the new key in their list of known keys, and the schema
+  and the CLI golden were written again.
+
+**What stays open** is in open item 242.
+
+## Milestone 442 (tentative number): Actual Budget, Karakeep, Mealie and Linkding on the Mac engine, a budget whose sync store a crash leaves half made, and a search index that misses changes
+
+Status: done on 2026-12-17, on the Mac engine (an M2 Pro), with hydo built from the branch
+`campaign-m` (from `7c53f885`; no code of hydo changed). Four candidates, none posted;
+nothing recorded moved.
+
+Bug campaign M ran `hydo onboard --auto` on four self-hosted apps that keep their data in SQLite,
+the first `--auto` runs on the Mac engine. Campaign K had found that Vaultwarden and Uptime Kuma
+lose acknowledged writes in a power cut, because SQLite runs in WAL mode with `synchronous =
+NORMAL`. None of these four runs so by default: Actual Budget's sync server and Mealie keep
+SQLite's default journal; Karakeep sets WAL with `NORMAL` only when `DB_WAL_MODE` is true; and
+Linkding sets WAL and no `synchronous`, so SQLite's default applies. The campaign then wrote an example for each by hand:
+`hydo/onboard/examples/actual`, `karakeep`, `mealie` and `linkding`, each with RESULTS.md. Each
+`--auto` ran in a copy of the app's newest release tag. The candidates' facts are outside the
+repository, for the user's decision.
+
+**How far `--auto` got.** No app reached its exploration. Open item 244 lists each gap with its
+evidence. On the Mac the root lives in the guest's RAM, and the first run of each app that booted
+stopped there; a person then raised `guest.ram_mib` to the build's advice.
+
+| app | Compose file | where `--auto` stopped | time of each run |
+|---|---|---|---|
+| Actual Budget 26.12.0 | `packages/sync-server/docker-compose.yml` | step 4: the root did not fit 1,024 MiB; with 1,536, step 4: the trial write of an admin route without its prefix got `404` | 1 min 32 s; 1 min 28 s |
+| Karakeep 0.36.0 | `docker/docker-compose.yml` | the import: no `.env`; with the guide's `.env`, step 4: no verdict, the root did not fit 1,024 MiB; with 7,168, step 4: s6-overlay's `/init` must be process 1 | 1 s; 5 min 46 s; 9 min 34 s |
+| Mealie 3.33.0 | the SQLite installation guide's | step 4: the root did not fit 1,280 MiB; with 3,072, step 4: the trial write of a route without its prefixes got `405` | 4 min 19 s; 4 min 50 s |
+| Linkding 1.47.0 | `docker-compose.yml` | the import: no `.env`; with `.env.sample`, step 4: the root did not fit 1,024 MiB; with 1,536, step 4: a path with a Django converter got `404` | 2 s; 1 min 44 s; 1 min 53 s |
+
+**The clients.** Each example has a client in Go with the standard library only, the workload
+commands, a messages check with `acked_outcome`, an `eventually_serves` check, and a check of the
+app's own promise. Each client keeps its writes' outcomes in a synced journal on the data disk,
+as in campaign K. The runs without faults: Actual Budget
+`861acbeaa44e7c83` (131 writes, 27 budgets), Karakeep `9c1fa68131197ec4` with 5 s before each
+edit (finding 1 without it), Mealie `24e511250ff4edf3` and, with two additions at once,
+`458532bdce568a0e`, Linkding `626cc1bf348e2141` (finding 1 with two saves at once).
+
+**Actual Budget.** The client sends a budget's changes as Actual's clients do: protobuf messages
+(`POST /sync/sync`) with the timestamps of a hybrid logical clock that all commands share, and
+budget file uploads. `final_merkle` compares the Merkle trie that the server sends with the XOR
+of its messages' timestamp hashes. The blind exploration (20 seeds of the process strategy,
+220 s) failed 8 schedules, all `eventually_serves` with `400 clock-drift` after a backward clock
+step of an hour or more: the server refuses timestamps more than 5 minutes ahead of its clock, by
+design, and the shared clock of the run was ahead. The check now uses the server's time. Power
+cuts after acknowledged uploads and changes (26 schedules of two grids) lost nothing. An aimed
+grid of kills after the client's event `ac.first_sync_sent` found that the server creates a
+budget's message store file, then its two tables in two commits, and makes the tables only when
+the file is missing (`packages/sync-server/src/sync-simple.js:17-28`):
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run A=ac.first_sync_sent+3:kill-now-actual_server` | every sync of the budget answers 500, `no such table: messages_merkles` | `a6556305aff82f90` (four times) |
+| `disk=none \| run A=ac.first_sync_sent+1:cut` | the same, `no such table: messages_binary` | `cc49ba44b0eb7c7e` (twice) |
+| cuts at +2, +3 and +4 ms | `no such table: messages_merkles` | `62694355de51defc`, `0fea8cd572307a97`, `14c10c2576dae0e8` |
+| a cut at +5 ms; kills at +0 and +6 to +60 ms | OK | `cd0a7fc9248401d1` |
+
+**Karakeep.** The client signs up as the web page does and gets an API key as the browser
+extension does, then saves, edits and deletes text bookmarks. The example leaves Chrome out and
+runs the image's three s6-overlay services from a shell. `eventually_search` searches each
+bookmark by a word of its current note and of its older notes, and prints the note that
+Meilisearch's document holds. The run without faults failed it: an edit 200 to 999 ms after the
+save never reached the index, because every index job of a bookmark has the idempotency key
+`index:<id>`, and liteque drops an enqueue whose key a running job holds
+(`packages/shared-server/src/queues.ts:283-296`; liteque `src/queue.ts:37-62`). With 5 s before
+each edit (`hydo build --set edit_pause_ms=5000`) the run passed, and the explorations use that
+build. The blind exploration was stopped after 8 schedules (16 minutes): 7 failed the search
+check, and the acknowledged writes held in all 8, also after 4 power cuts. Kills of Meilisearch
+showed a second cause: liteque retries a failed job at once, 5 times, and keeps no failed job, so
+the index jobs of the changes made while Meilisearch is down are deleted within seconds:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run`, edits 200 to 999 ms after the save | 20 of 37 bookmarks keep their first note in the index | `f1503abae78a4b38` (twice) |
+| the same with 5 s before each edit | OK | `9c1fa68131197ec4` (twice) |
+| `disk=none \| run K=meilisearch@10+2`, 5 s before each edit | 4 of 37 not found by their current note, one without a document | `a66a784b9c012b9a` (twice) |
+| `K=meilisearch@10+20`, `K=meilisearch@10+40` | 25 of 37; the worker's log holds 53 index jobs that failed six times within 4.4 s | `a244fe5c041a8c07`, `c7a2a80ff8deabad` |
+
+**Mealie.** The client signs in as the default admin with a form, saves, edits and deletes
+recipes, and adds one of three shared items to a shopping list, one at a time and two at once.
+`final_quantities` asks that each item is one row whose quantity counts every acknowledged
+addition. `bulk_create_items` reads the list and writes the merged quantity in a later
+statement, but 76 additions in pairs all counted, and the blind exploration (20 seeds, 891 s,
+with 7 power cuts) passed every schedule. No candidate.
+
+**Linkding.** The client makes an API token with Django's shell in the service and saves bookmarks
+with shared tags, saves of shared pages, and two saves at once. Linkding looks a URL up and
+inserts a new bookmark in two statements without a lock, and the table has no unique constraint
+(`bookmarks/services/bookmarks.py:12-37`), although the API says that a save of a known URL
+updates it. The blind exploration (20 seeds, 315 s) failed 2 schedules, both with a pause of
+Linkding after which queued saves of one URL ran at once. A supervisord that `bootstrap.sh`
+starts as a daemon outlived hydo's kills, so its successor logged an error in 14 runs; the
+example lists it in `known-errors.yaml`:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run` with two saves of one new URL at once | 13 of 19 pairs made two bookmarks | `026f2d76eaead724` (twice) |
+| exploration seeds 1 and 6, each with a pause of Linkding | a shared URL is 2 bookmarks | `00beff8cc6c2b973`, `2e8a602676600f2f` (each twice) |
+
+**What the Mac engine showed.** The four examples ran on the Mac engine only, with guests of
+1,536 to 5,120 MiB. `hydo inspect logs` read a worker's whole log in the guest at the end of a
+run, where the run's own log kept only its tail. `--max-bytes` takes at most 1,048,576.
+
+## Milestone 441 (tentative number): campaign J's three unexplained results
+
+Status: done on 2026-12-17, on hvx on the bare-metal machine, with hydo built from `main` at
+`7c53f885` (the 0.12.0 release). One new candidate in `Rocket.Chat`, not posted; a fix of the
+two examples' test clients; nothing recorded moved.
+
+Open items 235 and 236 named three results of bug campaign J that nobody had explained. Each is
+now a bug in the upstream project, a mistake of the example's client, or expected behaviour.
+
+**1. Zulip: three acknowledged mentions of the webhook bot lost at a power cut (expected).**
+
+- `disk=none | run K=zulip@11+1 C=24` on the example with `writable: overlay` fails
+  `eventually_hooks` twice with `fp=f0e04cbdbab8eaa3`, the value of Milestone 434: `m29`, `m30`
+  and `m39` never reached the webhook.
+- Zulip answers again 82.6 s after the kill, the three mentions are acknowledged 3.6 s to 8.6 s
+  after that, and the power is cut 3.5 s after the last one. At the stop before the cut,
+  `rabbitmqctl list_queues` shows `outgoing_webhooks` with 3 messages ready and no consumer:
+  the restarted worker was not consuming yet.
+- In the recovery boot RabbitMQ deletes the queue's file (`Deleting invalid v2 segment file ...
+  (file has invalid header)`), and the events are gone. RabbitMQ 4.2.9's classic queues never
+  call `fsync` while running, and Zulip publishes without publisher confirms
+  (`zerver/lib/queue.py:126-145`). RabbitMQ's documentation says that persistence without
+  confirms is no promise.
+- The kill alone passes (`fp=c0938aee9afb8ee3`), and the cut alone passes
+  (`fp=408fa5e0f2d6b564`). The same schedule with RabbitMQ's `default_queue_type = quorum`
+  passes twice (`fp=a16bb0668398c949`). So it is not a bug of Zulip's code or of hydo: an event
+  that waits in a classic queue at a power cut is lost. Zulip's RESULTS.md has the section "A
+  power cut soon after a restart of Zulip", and the check stays as it is.
+
+**2. Zulip's test client: an acknowledged send of a burst without a final state (the client's
+mistake, fixed).**
+
+- A `burst` sends five messages from one command at once, and `zc` wrote the records of all
+  five with the command's number as the process. `hydo-history` keeps one open operation per
+  process token (`messages/hist.rs`), so each invocation replaced the one before, and the first
+  answer of the five completed the last invocation. In seed 9 the send `m29b4`, invoked last,
+  timed out, and the answer of `m29b2` made it acknowledged.
+- `zc` and `Rocket.Chat`'s client `rcc`, which bursts the same way, now write the process as
+  `<command>#<key>`, the form for several operations in flight (`hydo guide messages`).
+- `hydo check-history` on campaign J's saved consoles, with only the process tokens changed in this
+  way, gives `OK` for seed 9 (both runs) and for seed 1 with its recovery console; the unchanged
+  consoles give the three violations.
+
+**3. `Rocket.Chat`: a thread parent with `tcount` 1 and no reply (a new candidate).**
+
+- Exploration seed 52 (`disk=cut dseed=0 | run K=nats@22+5 C=40 P=nats@31+8 T=4:300
+  O=nats@11-18:resp:delay,924ms W=adbbc231,p4,q3,r500`) on the example's folder without
+  `dmrace` fails twice with `fp=eae37d3fb1cddf27` (campaign J's build gave
+  `fp=3f779f9c2f478184`): the thread of `m1b4` has `tcount` 1 and no reply.
+- In round 6 an `edit` command edited `m1b4` while a `delete` command deleted its only reply
+  `m8`. `chat.update` reads the whole message and writes every field back with `$set`
+  (`apps/meteor/server/lib/messages/updateMessage.ts:27` and `:79-87` in 9.0.1), so the old
+  `tcount` replaced the delete's `$inc` (`deleteMessage.ts:109`). A new reply is lost from the
+  count the same way. The default branch `develop` has the same code.
+- The same composition without the faults passes twice (`fp=ed31a6b03f237253`): the race
+  needs the two requests within some 30 ms of each other, and the clock step of round 4 moves
+  the requests of round 6.
+- The new command `threadrace` stages it without faults: a parent and a reply, then the
+  reply's delete or a second reply, and 0 to 60 ms later the parent's edit. Twelve of them, one
+  at a time, fail twice with `fp=df045f4037fe3b1d` and three broken threads (two undone deletes, one
+  uncounted reply). With the edit first, the twelve rounds passed (`fp=c44ab8833c5dfc25`). Saved
+  as `regressions/thread-count-undone-by-parent-edit.schedule`; the candidate is outside the
+  repository, for the user's decision. No duplicate in RocketChat/Rocket.Chat's issues; #43175
+  and its pull request #43177 change the counts for a message moved by `updateMessage` and keep
+  the whole-message `$set`.
+
+**The examples with the new clients.** Both clients' records changed, so every fingerprint of
+the two examples moved (open item 105). `rocketchat`'s run without faults fails `counters`
+(finding 3) and `unread` (finding 2) twice with `fp=002cb01c3b75944a`; Zulip's passes twice with
+`fp=605ae3538380fccc`. Seed 9's schedule passes on Zulip (`fp=8db58a9a48b42e1f`). `hydo repro
+--regressions` keeps 3 of `rocketchat`'s 4 and 1 of Zulip's 2: the MongoDB restart and the
+webhook drop caught their moments by chance, and the moments moved (open item 247).
+
+Open items 235 and 236 have the explanations, and open item 247 the two regressions.
+Re-recording: no value of `hydo/onboard/recorded.json` moved.
+
+## Milestone 438 (tentative number): Firefly III, Listmonk, ntfy and Windmill from their Compose files, and a delete of Firefly III that a kill leaves half done
+
+Status: done on 2026-12-17, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-l` (from `7c53f885`, 0.12.0; no code of hydo changed). One candidate, not posted;
+nothing recorded moved.
+
+Bug campaign L ran `hydo onboard --auto` on four famous self-hosted apps and then wrote an
+example for each by hand: `hydo/onboard/examples/firefly-iii`, `listmonk`, `ntfy` and
+`windmill`, each with RESULTS.md. Each `--auto` ran in a copy of the app's newest release tag,
+on the project's own Compose file. The candidate's facts are outside the repository, for the
+user's decision.
+
+**How far `--auto` got.** Two apps reached the exploration, after fixes by hand. Open item 248
+lists each gap with its evidence.
+
+| app | Compose file | where `--auto` stopped | time from the start |
+|---|---|---|---|
+| Firefly III 6.7.21 | firefly-iii/docker's `docker-compose.yml` | the import: no `.env`; with the guide's `.env`, step 4 three times (`/etc/nginx` on the read-only root; s6-overlay's `/init` is not process 1); with three fixes, step 5, whose plan drove only MariaDB | 1 s; 4 min 50 s; 10 min 22 s; 4 min 22 s to step 5 |
+| Listmonk 6.2.0 | `docker-compose.yml` | step 4: the trial write got `403 invalid session`, because no administrator exists | 2 min 46 s |
+| ntfy 2.38.4 | `docker-compose.yml` | step 1: no route of ntfy's own router; with one plan line by hand, step 5: 12 of 20 schedules failed on the loss that ntfy documents for its cache in memory | 5 s; 3 min 43 s |
+| Windmill (`windmill:main`, 1.911.0 is the release) | `docker-compose.yml` with `.env` | step 3: a disk of 14,913 MiB, more than hvx's 4,096 MiB | 4 min 16 s |
+
+M435's start order was checked against the four Compose files: built from
+`m435-compose-start`, `hydo compose` gave the same manifests but one `depends_on` of
+`windmill_extra` (its `WINDMILL_BASE_URL` names the server). None of the stops in the table changes.
+
+**The clients.** Each example has a client in Go with the standard library only, the workload
+commands, a messages check with `acked_outcome`, and an `eventually_serves` check. The runs
+without faults passed: Firefly III `e147aefd7aa830fa` (68 writes), Listmonk `a94e4e62373a2fe2` (54 writes, 8 campaigns),
+ntfy `96962c3cf978a35a` (172 publishes), Windmill `7cb9c9e28a93740d` (84 jobs).
+
+**Firefly III.** The image's `/init` is s6-overlay's supervisor, which must be process 1, so
+the service runs the image's entrypoint, then php-fpm in the foreground and nginx, with
+`writable: overlay`. php-fpm opens `/proc/self/fd/2` as `www-data`, so the service's `setup:`
+makes its log writable. The client registers the first user on the page `/register`, opens the
+profile's token page (its first view makes the client of the personal access tokens), and makes
+a token there. After a step of the clock back, the token is refused, and the client signs in on
+`/login` and makes a new one. A final check reads the ledger's legs from MariaDB and the two
+accounts' balances from the API. The first blind exploration found a transfer whose delete ran
+past PHP's `max_execution_time` during a pause of MariaDB: its journal stayed without legs.
+Firefly III runs none of its writes in a database transaction. An aimed grid
+(`--reactive-at ff.delete_sent`) found the window of a kill after a delete:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run A=ff.delete_sent+60:kill-now-app` | VIOLATION `ledger`: journal 3 has 0 legs | `6b06aaf06f106fdf` (three times) |
+| `... A=ff.delete_sent+70:kill-now-app` | VIOLATION, the same journal | `c7064ea28ee7ad8e` |
+| at 50 ms and at 80 ms | OK | `368aadde11dd01af`, `6bde342a80d2d2fc` |
+| `... A=ff.delete_sent+60:term-app` | OK | `4c1b009d01573f12` |
+
+The window moves with the client's bytes: with the client before two changes of its final
+check, it was 125 to 149 ms (`A=ff.delete_sent+135:kill-now-app`, `c2df66a29b43823a` five
+times). The API answers `404` for the half-deleted transfer and the balances are right, and Firefly
+III's repair at each start (`correction:empty-journals`) misses the journal, because it counts
+soft-deleted legs. The same grids after a create and after a change of an amount (21
+schedules each, in steps of 15 ms) passed. A second blind exploration (12 seeds) failed 5
+schedules after steps of the clock back, all in the client: MariaDB's client refused the server's
+certificate as not yet valid, and the balance of "now" left out the transfers dated after it.
+With both fixed, the 5 schedules pass.
+
+**Listmonk.** The Compose file's `LISTMONK_ADMIN_USER` and `LISTMONK_ADMIN_PASSWORD` are set,
+so the first start makes the administrator, and the client works with the administrator's
+session. A service of the client itself, `lmc smtp`, takes Listmonk's emails and keeps a synced
+line for each. The blind exploration failed 6 schedules with finished campaigns that missed
+subscribers, all with a fault of the SMTP server; Listmonk counted those emails as not sent, and
+finishes a campaign below its error limit. The check now asks for every email only when the SMTP
+server had no fault, and else compares `sent` with the emails that the server took. Kills of the
+app 0 to 9,500 ms after a campaign started (43 schedules in three grids) passed. Listmonk 6.2.0
+moves a campaign's checkpoint when it fetches subscribers (`queries/campaigns.sql:369`), which
+issue #3022 reports and `v7.0.0-beta.3` changes; the grids did not show a kill while emails went
+out.
+
+**ntfy.** The client holds a stream of its topic open, publishes two to five messages one
+after the other, and opens the stream again with `since=<the last id>` when it breaks. A final
+check finds a stream that delivered a message without an earlier acknowledged one. ntfy limits a
+visitor to 60 requests at once, so the guest's network is exempt. 220 schedules of the process
+strategy (25 minutes) found no skipped message and no lost message. 5 failed after a step of the
+clock forward by a year, which made the cache's messages expire as the setting of one year says;
+the cache now keeps ten years, and the first two such schedules pass with it.
+
+**Windmill.** The example runs PostgreSQL 18, the server and one worker, with `drop:` lists of
+the language runtimes and tools that a bash script does not need; the image's tree of 4,133 MiB
+then fits hvx's disk. The client signs in as the first superadmin and saves a bash script that
+writes a line at its start and at its end to a folder of the data disk; the read-back counts
+each job's ends and reads its record. The blind exploration (20 seeds, 24 minutes) failed 5
+schedules, each after a step of the clock back: on an install younger than the step, every run
+of a job answered `500`, because the audit table has daily partitions from the install's day on
+(`backend/src/monitor.rs:8321`), and a job queued just before a step of 30 days waited for the
+clock (`scheduled_for <= now()`). Both end when the clock catches up. Kills of the worker 0 to
+1,500 ms after the first job's acknowledgement (11 schedules of an aimed grid) passed.
+
+**What else.** Other sessions held up to 24 GB of the bare-metal machine's RAM, and the explorer's
+memory gate held runs back. The disk had 46 GB free at its lowest; the campaign deleted its own
+build trees.
 
 **Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
 no values.

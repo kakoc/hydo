@@ -1,0 +1,294 @@
+# The release check on GitHub's KVM runners (docs/RELEASING.md step 4, "Linux with KVM, on
+# GitHub's runners"). It is a model, not a workflow of this repository: for a release, copy it to
+# .github/workflows/tmp-rel<version without dots>-kvm.yml on a temporary branch, fill in the
+# values marked __…__ in `env`, push the branch, and delete the branch after the run. The branch
+# is the release commit plus that file and, only when the release adds a pinned asset that the
+# base release lacks, tmp-syms/ with that file at its path under assets/ (Milestone 434's
+# overlayfs module was such a file for 0.12.0). No secret, no third-party action beyond checkout
+# and artifacts, nothing written to the repository.
+#
+# The job `release` builds the Linux tarball from the release commit with
+# hydo/dist/linux/build-release.sh. The C and assembly of the TLS code are compiled by the pinned
+# compiler that the script names (MUSL_CC, Milestone 439), fetched from cache.nixos.org with Nix,
+# so the runner's own gcc and binutils do not matter (open item 237). The assets of
+# assets.sha256 come by sha256 from the published tarball of the base release, or from tmp-syms/;
+# the sources cache from the base release's sources archive. The job fails unless the tarball's
+# sha256 is the final one (REL_SHA256), so the KVM jobs run the final file's bytes. The Qdrant
+# test programs are run 46042381928's.
+#
+# Six jobs `kvm` on ubuntu-24.04 (GitHub assigns the CPU model at random; the recorded KVM values
+# are AMD's). Each job:
+#   1. installs the tarball with install.sh --no-module into a clean prefix and runs hydo doctor
+#      --backend kvm, the quickstart's Redis example with --backend kvm (each schedule twice),
+#      netem, an exploration and hydo repro of it, hydo findings, and hydo update --check;
+#   2. runs hydo-bench rebaseline --platform kvm --check --thorough of the KVM list with the
+#      release's programs (every image built twice, every schedule run twice from fresh boots):
+#      exit 0 on AMD, 0 or 3 on Intel (other fingerprints, the same verdicts);
+#   3. runs hv/kvm/kvm-check.sh and hv/kvm/smp/smp-check.sh with the release's hydo.
+# Every check prints "PASS <name>" or "FAIL <name>".
+name: tmp-rel-kvm
+on:
+  push:
+    branches: ['tmp-rel*-kvm']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  CARGO_TERM_COLOR: never
+  # the release and its final hydo-linux-<version>.tar.gz (docs/HISTORY.md, the release's section)
+  VERSION: __VERSION__
+  REL_SHA256: __REL_SHA256__
+  RELEASE_COMMIT: __RELEASE_COMMIT__
+  # the published release the build takes its assets and its sources cache from, and the
+  # sha256 values of its two Linux files (hydo/dist/releases.txt, SHA256SUMS of its release)
+  BASE_VERSION: __BASE_VERSION__
+  BASE_TAR_SHA256: __BASE_TAR_SHA256__
+  BASE_SRC_SHA256: __BASE_SRC_SHA256__
+  # the run whose Qdrant test programs this run takes
+  FIRST_RUN: "46042381928"
+  # Nix 2.18.9's installer (docs/BUILD-PINS.md "Nix on the bare-metal machine")
+  NIX_INSTALL_SHA256: 5e8874969d14f768f39e2a09e8e88a7ff8ec22bdc40f127e7f57f4845ffabaf1
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 5
+      - name: Nix and the pinned C compiler of the release build
+        run: |
+          set -e
+          curl -fsSL -o "$RUNNER_TEMP/nix-install" https://releases.nixos.org/nix/nix-2.18.9/install
+          echo "$NIX_INSTALL_SHA256  $RUNNER_TEMP/nix-install" | sha256sum -c
+          sh "$RUNNER_TEMP/nix-install" --daemon --yes --no-channel-add > "$RUNNER_TEMP/nix.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/nix.txt"; exit 1; }
+          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+          # the release commit's pin, so the build uses what the bare-metal machine used
+          MUSL_CC=$(git show "$RELEASE_COMMIT:hydo/dist/linux/build-release.sh" | sed -n 's/^MUSL_CC=//p')
+          [ -n "$MUSL_CC" ]
+          timeout 1800 nix-store -r "$MUSL_CC" > /dev/null
+          "$MUSL_CC/bin/x86_64-unknown-linux-musl-gcc" --version | head -1
+          # the runner's own compiler, which no longer matters
+          cc --version | head -1; as --version | head -1
+      - name: Build the Linux tarball of the release commit
+        run: |
+          set -e
+          umask 022
+          # the branch is the release commit plus the workflow file and tmp-syms/ only
+          git merge-base --is-ancestor "$RELEASE_COMMIT" HEAD
+          git diff --name-only "$RELEASE_COMMIT" HEAD | grep -v -e '^\.github/workflows/tmp-rel[^/]*-kvm\.yml$' -e '^tmp-syms/' && { echo "the branch changes more"; exit 1; } || true
+          sudo mkdir -p /mnt/rel && sudo chown "$(id -u):$(id -g)" /mnt/rel
+          B=https://github.com/$GITHUB_REPOSITORY/releases/download/v$BASE_VERSION
+          curl -fsSL -o /mnt/rel/base.tar.gz "$B/hydo-linux-$BASE_VERSION.tar.gz"
+          curl -fsSL -o /mnt/rel/base-src.tar.gz "$B/hydo-linux-$BASE_VERSION-sources.tar.gz"
+          echo "$BASE_TAR_SHA256  /mnt/rel/base.tar.gz" | sha256sum -c
+          echo "$BASE_SRC_SHA256  /mnt/rel/base-src.tar.gz" | sha256sum -c
+          mkdir -p /mnt/rel/base /mnt/rel/src /mnt/rel/assets /mnt/rel/tree /mnt/rel/tmpsyms
+          # -p: the assets keep the modes the release recorded (some guest modules are group-writable)
+          tar -C /mnt/rel/base -xpzf /mnt/rel/base.tar.gz
+          tar -C /mnt/rel/src -xzf /mnt/rel/base-src.tar.gz --strip-components 2 "hydo-linux-$BASE_VERSION-sources/upstream"
+          rm /mnt/rel/base.tar.gz /mnt/rel/base-src.tar.gz
+          # every asset of assets.sha256, found by its sha256 in the base release's tree or tmp-syms/
+          (cd /mnt/rel/base && find . -type f -exec sha256sum {} +) > /mnt/rel/base.sums
+          if [ -d "$GITHUB_WORKSPACE/tmp-syms" ]; then
+            (cd "$GITHUB_WORKSPACE" && find tmp-syms -type f -exec sha256sum {} +) | sed "s|  tmp-syms/|  ../tmpsyms/|" >> /mnt/rel/base.sums
+            cp -Rp "$GITHUB_WORKSPACE"/tmp-syms/. /mnt/rel/tmpsyms/
+          fi
+          while read -r sum path; do
+            src=$(grep -m1 "^$sum " /mnt/rel/base.sums | cut -c67-)
+            [ -n "$src" ] || { echo "asset $path ($sum) is in neither the $BASE_VERSION tarball nor tmp-syms/"; exit 1; }
+            mkdir -p "/mnt/rel/assets/$(dirname "$path")"
+            cp -p "/mnt/rel/base/$src" "/mnt/rel/assets/$path"
+            # a file of tmp-syms/ gets the mode of the release build's assets (664, as the
+            # guest modules); check it against the final tarball's listing
+            case $src in ../tmpsyms/*) chmod 664 "/mnt/rel/assets/$path" ;; esac
+          done < hydo/dist/linux/assets.sha256
+          # the folders take the base release's modes; a folder it lacks gets 775, the mode of
+          # the release build's assets
+          (cd /mnt/rel/assets && find . -type d) | while read -r d; do
+            if [ -d "/mnt/rel/base/hydo-linux-$BASE_VERSION/$d" ]; then chmod "$(stat -c %a "/mnt/rel/base/hydo-linux-$BASE_VERSION/$d")" "/mnt/rel/assets/$d"; else chmod 775 "/mnt/rel/assets/$d"; fi
+          done
+          git archive "$RELEASE_COMMIT" | tar -C /mnt/rel/tree -xf -
+          git rev-parse "$RELEASE_COMMIT" > /mnt/rel/tree/hydo/COMMIT
+          cd /mnt/rel/tree
+          HYDO_ASSETS_FROM=/mnt/rel/assets HYDO_SOURCES_FROM=/mnt/rel/src sh hydo/dist/linux/build-release.sh /mnt/rel/out > /mnt/rel/build.log 2>&1 || { tail -40 /mnt/rel/build.log; exit 1; }
+          sha256sum /mnt/rel/out/*.tar.gz | tee "$GITHUB_WORKSPACE/release-sums.txt"
+          cp "/mnt/rel/out/hydo-linux-$VERSION/SHA256SUMS" "$GITHUB_WORKSPACE/release-files.sha256"
+          mkdir -p /mnt/rel/up && cp "/mnt/rel/out/hydo-linux-$VERSION.tar.gz" /mnt/rel/up/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: release-sums
+          path: |
+            release-sums.txt
+            release-files.sha256
+      - name: The tarball is the final one, byte for byte
+        run: |
+          got=$(sha256sum "/mnt/rel/up/hydo-linux-$VERSION.tar.gz" | cut -d' ' -f1)
+          echo "built $got, the final $REL_SHA256"
+          if [ "$got" = "$REL_SHA256" ]; then echo "PASS the same tarball"; else echo "FAIL the same tarball"; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-tarball
+          path: /mnt/rel/up/
+
+
+  kvm:
+    needs: [release]
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # stage.sh builds the stack's order services from two old commits
+      - name: Give the runner's user /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10 || true
+          for _ in 1 2 3 4 5 6 7 8 9 10; do [ -w /dev/kvm ] && break; sleep 1; done
+          ls -l /dev/kvm
+          [ -w /dev/kvm ]
+      - name: The host
+        run: |
+          mkdir -p out
+          { grep -m1 'model name' /proc/cpuinfo; uname -r; nproc; free -g | sed -n 2p; df -h / /mnt | tail -2; } | tee out/host.txt
+          if grep -m1 'vendor_id' /proc/cpuinfo | grep -q GenuineIntel; then echo intel; else echo amd; fi > out/vendor.txt
+          cat out/vendor.txt
+          sudo mkdir -p /mnt/w && sudo chown "$(id -u):$(id -g)" /mnt/w && chmod 755 /mnt/w
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qdrant-bin
+          path: qbin
+          run-id: ${{ env.FIRST_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-tarball
+          path: ${{ runner.temp }}
+      - name: The final release, installed into a clean prefix
+        run: |
+          got=$(sha256sum "$RUNNER_TEMP/hydo-linux-$VERSION.tar.gz" | cut -d' ' -f1)
+          echo "release sha256 $got" | tee out/release.txt
+          [ "$got" = "$REL_SHA256" ]
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/hydo-linux-$VERSION.tar.gz"
+          "$RUNNER_TEMP/hydo-linux-$VERSION/install.sh" --no-module --prefix "$HOME/hydo-rel" > out/install.txt 2>&1
+          tail -3 out/install.txt
+          "$HOME/hydo-rel/bin/hydo" --version | tee out/version.txt
+          grep -q "$RELEASE_COMMIT" out/version.txt
+      - name: The quickstart with KVM - doctor, each schedule twice, an exploration, its repro, findings and update --check
+        run: |
+          set -u +e
+          export PATH=$HOME/hydo-rel/bin:$PATH
+          Q=$GITHUB_WORKSPACE/out/quickstart.txt
+          n=0; bad=0
+          ok() { echo "PASS $1" | tee -a "$Q"; n=$((n + 1)); }
+          no() { echo "FAIL $1" | tee -a "$Q"; bad=1; }
+          timeout 300 hydo doctor --backend kvm > out/doctor.txt 2>&1; echo "doctor rc=$?" | tee -a "$Q"
+          tail -3 out/doctor.txt
+          rm -rf /mnt/w/redis && cp -R "$HOME/hydo-rel/examples/redis" /mnt/w/redis && cd /mnt/w/redis
+          timeout 1800 hydo build hydo.yaml > "$GITHUB_WORKSPACE/out/qs-build.txt" 2>&1 && ok "hydo build" || no "hydo build"
+          sha256sum hydo-out/explore-ob-redis-disk.img | tee -a "$Q"
+          res() { grep -m1 '^RESULT' | grep -o ' fp=[0-9a-f]*\| ctl=[0-9a-f]*\|verdict=.\{0,70\}' | tr '\n' ' '; }
+          for s in "disk=none | run" "disk=cut | run C=11 R=everysec" "disk=cut | run C=12 R=everysec" "disk=cut | run C=12" "disk=none | run K=redis@5+2"; do
+            a=$(timeout 1800 hydo run --backend kvm "$s" 2>&1 | res); b=$(timeout 1800 hydo run --backend kvm "$s" 2>&1 | res)
+            echo "$s: $a" | tee -a "$Q"
+            [ -n "$a" ] && [ "$a" = "$b" ] && ok "twice the same: $s" || no "twice the same: $s ($b)"
+          done
+          timeout 1800 hydo build hydo-netem.yaml > "$GITHUB_WORKSPACE/out/qs-build-netem.txt" 2>&1 || true
+          sha256sum hydo-out/explore-ob-redis-netem-disk.img | tee -a "$Q"
+          a=$(timeout 1800 hydo run --backend kvm --image hydo-out/explore-ob-redis-netem-disk.img "disk=none | run N=redis@3-6:delay,300ms" 2>&1 | res)
+          b=$(timeout 1800 hydo run --backend kvm --image hydo-out/explore-ob-redis-netem-disk.img "disk=none | run N=redis@3-6:delay,300ms" 2>&1 | res)
+          echo "netem: $a" | tee -a "$Q"
+          [ -n "$a" ] && [ "$a" = "$b" ] && ok "twice the same: netem" || no "twice the same: netem ($b)"
+          timeout 3600 hydo explore --image hydo-out/explore-ob-redis-disk.img --seeds 1-20 --strategy swarm --workers 2 > "$GITHUB_WORKSPACE/out/qs-explore.txt" 2>&1
+          grep -o '"failures": *[0-9]*' "$GITHUB_WORKSPACE/out/qs-explore.txt" | head -1 | tee -a "$Q"
+          [ -f hydo-out/explore/exploration.json ] && ok "the exploration" || no "the exploration"
+          timeout 3600 hydo repro hydo-out/explore > "$GITHUB_WORKSPACE/out/qs-repro.txt" 2>&1
+          tail -1 "$GITHUB_WORKSPACE/out/qs-repro.txt" | tee -a "$Q"
+          tail -1 "$GITHUB_WORKSPACE/out/qs-repro.txt" | grep -q -E '([0-9]+) of \1' && ok "hydo repro" || no "hydo repro"
+          timeout 600 hydo findings record --store "$RUNNER_TEMP/findings" hydo-out/explore > "$GITHUB_WORKSPACE/out/findings.txt" 2>&1 && ok "hydo findings record" || no "hydo findings record"
+          timeout 120 hydo findings list --store "$RUNNER_TEMP/findings" >> "$GITHUB_WORKSPACE/out/findings.txt" 2>&1 && ok "hydo findings list" || no "hydo findings list"
+          (cd /tmp && HOME=$(mktemp -d) timeout 120 hydo update --check; echo "update --check rc=$?") > "$GITHUB_WORKSPACE/out/update-check.txt" 2>&1
+          cat "$GITHUB_WORKSPACE/out/update-check.txt"
+          echo "guide strategies: $(hydo guide strategies | wc -c) bytes" | tee -a "$Q"
+          echo "passed $n of 11" | tee -a "$Q"
+          [ $bad = 0 ] && [ $n = 11 ]
+      - name: hydo-bench rebaseline --platform kvm --check --thorough (the release's programs)
+        if: ${{ !cancelled() }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/nix-install" https://releases.nixos.org/nix/nix-2.18.9/install
+          echo "$NIX_INSTALL_SHA256  $RUNNER_TEMP/nix-install" | sha256sum -c
+          sh "$RUNNER_TEMP/nix-install" --daemon --yes --no-channel-add > out/nix.txt 2>&1
+          export PATH=/nix/var/nix/profiles/default/bin:$PATH
+          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+          for p in /nix/store/aw6ljbiwgds7yw8x2jc3340dm46s7i2k-mysql-8.4.10 \
+                   /nix/store/vjcrra860yal7fzk1m81ddirrafqrccz-openjdk-headless-17.0.7+7 \
+                   /nix/store/prk07apdgqqjcqyxr5fqww1y8bxpw7z9-apache-kafka-2.13-3.5.0 \
+                   /nix/store/pwj3x44pp735yb038fnmqckyyra9k29x-go-1.26.5; do
+            timeout 1800 nix-store -r "$p" > /dev/null
+          done
+          cargo build --release --locked -p hydo-bench -p hydo-grpc-gen
+          # stage.sh prefix copies hydo, hydo-hvx, hydo-build and hydo-fetch-image from target/release:
+          # give it the candidate's own programs
+          for b in hydo hydo-hvx hydo-build hydo-fetch-image; do
+            cp "$HOME/hydo-rel/bin/$b" "target/release/$b"
+          done
+          sha256sum target/release/hydo target/release/hydo-hvx target/release/hydo-build target/release/hydo-fetch-image | tee out/prefix-programs.txt
+          mkdir -p /mnt/w/in/qdrant-flaky/lib
+          chmod +x qbin/*.test
+          cp qbin/collection-buggy.test qbin/collection-fixed.test /mnt/w/in/qdrant-flaky/
+          cp qbin/lib/* /mnt/w/in/qdrant-flaky/lib/
+          # as on the bare-metal machine, the re-baseline runs as uid 1000 with passwordless sudo
+          if ! getent passwd 1000 > /dev/null; then sudo useradd -u 1000 -g 100 -m -d /mnt/u1000 -s /bin/bash hydo1000; fi
+          U=$(getent passwd 1000 | cut -d: -f1)
+          echo "$U ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/99-hydo-u1000 > /dev/null
+          sudo chmod o+rx "$HOME" "$HOME/hydo-rel"
+          cp hydo/onboard/recorded.json /mnt/w/recorded.json
+          sudo chown -R 1000:100 /mnt/w
+          set +e
+          sudo -u "$U" -H env PATH="/nix/var/nix/profiles/default/bin:$PATH" \
+            HYDO_NIX_BIN=/nix/var/nix/profiles/default/bin \
+            HYDO_GO=/nix/store/pwj3x44pp735yb038fnmqckyyra9k29x-go-1.26.5/bin/go \
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' \
+            bash -c "umask 022; cd '$GITHUB_WORKSPACE' && timeout 12000 target/release/hydo-bench rebaseline --platform kvm \
+              --release '$HOME/hydo-rel' --work /mnt/w/rc --inputs /mnt/w/in --list /mnt/w/recorded.json --check --thorough > /mnt/w/rc.txt 2>&1"
+          rc=$?
+          set -e
+          cp /mnt/w/rc.txt out/rebaseline.txt || true
+          cp /mnt/w/rc/report.md out/rebaseline-report.md || true
+          cp /mnt/w/recorded.json out/recorded.json || true
+          tail -30 out/rebaseline.txt
+          echo "rebaseline exit $rc ($(cat out/vendor.txt))" | tee out/rebaseline-exit.txt
+          # AMD must give the list's values (0); Intel gives its own fingerprints with the same
+          # verdicts (3), never a verdict change (1)
+          if [ -s out/rebaseline-report.md ] && { [ "$rc" = 0 ] || { [ "$(cat out/vendor.txt)" = intel ] && [ "$rc" = 3 ]; }; }; then
+            echo "PASS the check"
+          else
+            echo "FAIL the check"; exit 1
+          fi
+      - name: kvm-check.sh and smp-check.sh (the release's hydo)
+        if: ${{ !cancelled() }}
+        run: |
+          HYDO=$HOME/hydo-rel/bin/hydo REL=$HOME/hydo-rel OUT=$RUNNER_TEMP/kc T=900 REPEAT=3 \
+            timeout 3600 sh hv/kvm/kvm-check.sh || true
+          cp "$RUNNER_TEMP/kc/kvm-check.log" out/ || true
+          grep -E '^(PASS|FAIL)|kvm-check:' out/kvm-check.log || true
+          HYDO=$HOME/hydo-rel/bin/hydo REL=$HOME/hydo-rel SMP_KERNEL=$HOME/hydo-rel/guest/bzImage-kvm-smp \
+            OUT=$RUNNER_TEMP/sc T=900 timeout 3600 sh hv/kvm/smp/smp-check.sh > out/smp-check.log 2>&1 || true
+          grep -E '^(PASS|FAIL)|smp-check:' out/smp-check.log || true
+          grep -q '^PASS' out/kvm-check.log && grep -q '^PASS' out/smp-check.log
+          ! grep -q '^FAIL' out/kvm-check.log out/smp-check.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: kvm-${{ matrix.job }}
+          path: out/*
+

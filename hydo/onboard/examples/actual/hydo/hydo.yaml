@@ -1,0 +1,99 @@
+# Actual Budget 26.12.0, the sync server of the personal finance app, as its Compose file
+# (packages/sync-server/docker-compose.yml) runs it: one container that keeps the budgets'
+# messages and files in SQLite and in files under /data. RESULTS.md has the promises under test
+# and what was found.
+#
+#   sh ../build.sh            # bin/acc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink --workers 1
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 442, tentative number), with
+# these changes by hand:
+# - guest.ram_mib 1536: on the Mac the root lives in the guest's RAM, and 1024 did not hold it.
+# - The plan of hydo-drive is replaced by the client acc: the server's sync API is protobuf with
+#   a sign-in, and the scan's route POST /access/transfer-ownership/ is an admin route that the
+#   server serves under /admin.
+# - The readiness probe is acc's GET /health.
+format: 1
+name: actual
+description: "Actual Budget 26.12.0's sync server: every budget change that the server acknowledged stays with the value of the last acknowledged change, every acknowledged budget file upload stays, and the Merkle trie that clients compare agrees with the stored messages, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: arm64     # arm64: the client's architecture, the same as the image's (amd64 on hvx and KVM)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 1536   # hand: on the Mac the root lives in RAM; the build asked for 1280 or more
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: the server's /data (SQLite and the budget files) and the client's files
+  dirs: [vol/bind-actual-data, acc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/acc-{{arch}}", dst: /bin/acc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 actual_server
+
+services:
+  # image docker.io/actualbudget/actual-server:latest = docker.io/actualbudget/actual-server@sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316
+  #   linux/amd64: sha256:01c6e43e806705c96289b46b8ce91cfc1536766585483d4240517906dea5a366
+  #   linux/arm64: sha256:af2439cde6868916f9d12f57c35bf9f3a096ac4c7a57075c17b22876cefa2718 (26.12.0)
+  - name: actual_server
+    image: {x86_64: images/actualbudget-actual-server-latest-amd64.docker.tar, arm64: images/actualbudget-actual-server-latest-arm64-oci}
+    image_ref: "actualbudget/actual-server:latest"
+    port: 5006
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/acc ready"
+    ready_timeout: 260
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-actual-data, dst: /data}   # the Compose file's ./actual-data/
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every change and
+  # upload that the server acknowledged is there at the end with its value, unless a later write
+  # of the same key replaced it, and no write that the server refused took effect. `acc readback`
+  # reads every message of the budgets and downloads the files.
+  - id: writes
+    type: messages
+    history: w
+    msg: every budget change and file upload that the sync server acknowledged ends as it acknowledged it
+    final: /bin/acc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: the server refused the request
+        effect: recorded

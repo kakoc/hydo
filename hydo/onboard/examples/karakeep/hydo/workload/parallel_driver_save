@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one text bookmark: a save, one or two edits of its note, and in one command of four a delete
+exec /bin/kkc op save

@@ -1,0 +1,205 @@
+# Windmill (the image ghcr.io/windmill-labs/windmill:main of 2026-12-17, commit 90d32652; the
+# newest release is 1.911.0), the platform of scripts and jobs, as its docker-compose.yml and .env
+# deploy it: PostgreSQL 18 holds the job queue, the server takes the jobs, and a worker runs
+# them. RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/wmc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on docker-compose.yml (Milestone 438, tentative number),
+# with these changes by hand:
+# - Only db, windmill_server and one windmill_worker. windmill_extra (the editor's language
+#   server and debugger), windmill_indexer (replicas: 0, so Docker does not start it), caddy
+#   (the proxy in front of the server) and windmill_worker_native are left out: with them the
+#   disk would be 14,913 MiB, and hvx maps 4,096 MiB.
+# - drop: leaves out the language runtimes and tools that a bash script does not need (Python,
+#   Go, Bun, PowerShell, the AWS and Kubernetes tools, a coding assistant, compilers' files and
+#   the dependency caches): the image's tree of 4,133 MiB becomes about 1,200 MiB.
+# - The plan of hydo-drive is replaced by the client wmc: --auto chose a settings route of the
+#   OpenAPI description (POST /settings/email_domain_test), and Windmill's jobs need a script
+#   that a signed-in user saves first.
+# - The worker mounts a folder of the data disk at /hydo-runs, where the client's script writes
+#   a line at its start and at its end.
+format: 1
+name: windmill
+description: "Windmill with PostgreSQL 18: every job that the server acknowledged runs to its end once and Windmill records it as a success, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1024   # the data disk: PostgreSQL's /var/lib/postgresql, the workers' folders and the client's files
+  dirs: [vol/db_data, vol/worker_dependency_cache, vol/worker_logs, vol/hydo_runs, wmc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/wmc-{{arch}}", dst: /bin/wmc, mode: "0755"}
+
+root:
+  share_images: true   # the server and the worker run one image with the same drop: list
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 db
+      10.89.0.12 windmill_server
+      10.89.0.13 windmill_worker
+
+services:
+  # image postgres:18 = docker.io/library/postgres@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
+  #   linux/amd64: sha256:7b85bf2b98fb1381966cd4ac59b82ac3a23280a76550c77be7e446a20a816394
+  - name: db
+    image: {x86_64: images/postgres-18-amd64.docker.tar}
+    image_ref: "postgres:18"
+    env:
+      POSTGRES_PASSWORD: "changeme"
+      POSTGRES_DB: "windmill"
+    port: 5432
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -U postgres'"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 256m}   # the Compose file's shm_size: 1g, smaller for the guest's RAM
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/db_data, dst: /var/lib/postgresql, copy_up: true}
+  # image ghcr.io/windmill-labs/windmill:main = ghcr.io/windmill-labs/windmill@sha256:86bbacbe17b0c39d54bf80323fcf55349d0a595fa69e1a61691b27f5743f1f25
+  #   linux/amd64: sha256:20691ebf686bcbcc67a54aa60dfb42e79d4069e2ac5e36bc47bdc61494f9381d (commit 90d32652)
+  - name: windmill_server
+    image: {x86_64: images/ghcr.io-windmill-labs-windmill-main-amd64.docker.tar}
+    image_ref: "ghcr.io/windmill-labs/windmill:main"
+    drop:
+      - /usr/bin/claude
+      - /root/.local/share/claude
+      - /usr/local/aws-cli
+      - /usr/local/go
+      - /opt/microsoft
+      - /tmp/build_cache
+      - /tmp/windmill/cache
+      - /tmp/windmill/cache_nomount
+      - /root/.cache
+      - /root/.bun
+      - /kubectl
+      - /usr/local/bin/kubectl
+      - /usr/local/bin/helm
+      - /helm-v3.22.1-linux-amd64.tar.gz
+      - /usr/local/bin/docker
+      - /usr/include
+      - /usr/libexec/gcc
+      - /usr/lib/gcc
+      - /usr/bin/x86_64-linux-gnu-lto-dump-14
+      - /var/lib/apt
+      - /usr/bin/bun
+      - /usr/src/app/windmill_duckdb_runner
+    env:
+      DATABASE_URL: "postgres://postgres:changeme@db/windmill?sslmode=disable"
+      MODE: "server"
+      TRUSTED_PROXIES: "caddy"
+    port: 8000
+    addr: 10.89.0.12
+    depends_on: [db]
+    ready: "timeout 5 /bin/wmc ready"
+    ready_timeout: 600
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: /tmp/windmill, copy_up: true}
+      - {src: /data/vol/worker_logs, dst: /tmp/windmill/logs}
+  - name: windmill_worker
+    image: {x86_64: images/ghcr.io-windmill-labs-windmill-main-amd64.docker.tar}
+    image_ref: "ghcr.io/windmill-labs/windmill:main"
+    drop:   # the same list as the server's: one shared tree
+      - /usr/bin/claude
+      - /root/.local/share/claude
+      - /usr/local/aws-cli
+      - /usr/local/go
+      - /opt/microsoft
+      - /tmp/build_cache
+      - /tmp/windmill/cache
+      - /tmp/windmill/cache_nomount
+      - /root/.cache
+      - /root/.bun
+      - /kubectl
+      - /usr/local/bin/kubectl
+      - /usr/local/bin/helm
+      - /helm-v3.22.1-linux-amd64.tar.gz
+      - /usr/local/bin/docker
+      - /usr/include
+      - /usr/libexec/gcc
+      - /usr/lib/gcc
+      - /usr/bin/x86_64-linux-gnu-lto-dump-14
+      - /var/lib/apt
+      - /usr/bin/bun
+      - /usr/src/app/windmill_duckdb_runner
+    env:
+      DATABASE_URL: "postgres://postgres:changeme@db/windmill?sslmode=disable"
+      MODE: "worker"
+      WORKER_GROUP: "default"
+      FAVOR_UNSHARE_PID: "true"
+    addr: 10.89.0.13
+    depends_on: [db]
+    ready: "true"
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: /tmp/windmill, copy_up: true}
+      - {src: /data/vol/worker_dependency_cache, dst: /tmp/windmill/cache}
+      - {src: /data/vol/worker_logs, dst: /tmp/windmill/logs}
+      - {src: /data/vol/hydo_runs, dst: /hydo-runs}   # by hand: the client's script writes its runs here
+
+groups:
+  - name: windmill
+    services: [windmill_server, windmill_worker]
+    links: all
+
+workload:
+  steps: 30
+  timeout: 1200
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 300
+  drain_timeout: 200
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every job that
+  # Windmill acknowledged ran to its end once and its record says that it succeeded; no job that
+  # it refused ran. `wmc readback` waits for the queue to drain, then reads each job's record and
+  # counts its runs in the worker's file.
+  - id: writes
+    type: messages
+    history: w
+    msg: every job that Windmill acknowledged ran to its end once and succeeded
+    final: /bin/wmc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx answer: Windmill refused the job
+        effect: recorded

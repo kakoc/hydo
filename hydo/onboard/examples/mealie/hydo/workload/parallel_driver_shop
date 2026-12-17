@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one to three additions of one unit of an item that other commands add too
+exec /bin/mlc op shop

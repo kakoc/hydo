@@ -1,4 +1,34 @@
 {
+ "fixture-local-build-loopback": {
+  "files": {
+   "proj/fetch-images.sh": [
+    "1ec5915b7df5e1536318914c8893628b4845f66e11183140139338c2c03e43db",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "38ef724c916d894f94d14844cbac5ea1d1129ebd19da7294a1ee1ecc777e5ecd",
+    "0o644"
+   ]
+  },
+  "rc": 0,
+  "stderr": "hydo-compose: app: starts first\nhydo-compose: warning: service app: build.ssh: not passed to docker build; ignored\nhydo-compose: warning: service app: image shop-app:latest is built locally (build:) and not built now (--no-build): sh proj/fetch-images.sh builds it with Docker (docker build -f app/Dockerfile.hydo --target run --build-arg GREETING=hello --label org.example.team=shop app, then docker save; without Docker it prints both commands); then run hydo compose again, so that hydo.yaml takes the image's settings (its HEALTHCHECK, EXPOSE and VOLUME)\nhydo-compose: wrote proj/hydo.yaml (1 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stdout": ""
+ },
+ "fixture-local-build-noresolve": {
+  "files": {
+   "proj/fetch-images.sh": [
+    "1ec5915b7df5e1536318914c8893628b4845f66e11183140139338c2c03e43db",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "6e19ad5968938ed6bb8cd5dea065cc815df4506655fa7121bac5c0246dd1372c",
+    "0o644"
+   ]
+  },
+  "rc": 0,
+  "stderr": "hydo-compose: app: starts first\nhydo-compose: warning: service app: build.ssh: not passed to docker build; ignored\nhydo-compose: warning: service app: image shop-app:latest is built locally (build:) and not built now (--no-build): sh proj/fetch-images.sh builds it with Docker (docker build -f app/Dockerfile.hydo --target run --build-arg GREETING=hello --label org.example.team=shop app, then docker save; without Docker it prints both commands); then run hydo compose again, so that hydo.yaml takes the image's settings (its HEALTHCHECK, EXPOSE and VOLUME)\nhydo-compose: wrote proj/hydo.yaml (1 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stdout": ""
+ },
  "rw-awesome-elasticsearch-logstash-kibana-default": {
   "files": {
    "proj/fetch-images.sh": [
@@ -6,7 +36,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "5d1aced5d7831308216989a8d7907feb7f78b31a831a0cc27e91554ad2b1d36a",
+    "f29128f34db4d7b1ca46f1e4c15f11f2a700fa12cc143725f9a47e0b9184e748",
     "0o644"
    ]
   },
@@ -22,7 +52,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "be587a83ca29e0f6badb3c5f6a4f557e5f96691874935ab12664d50ba194e06a",
+    "7dfe9f68becfa3babe61e2b18c78d9fcbfc843179c61a0eac8f6c0475dd23b31",
     "0o644"
    ]
   },
@@ -38,7 +68,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "76c203ead7656a3c6612beb05eae6ef7d634c261b03e7d2e34504619c594de6b",
+    "a9fdb23340839546c8a7ce32d7ce1d7b6424d6f8e7f5eeddb8d32ffa290d9b40",
     "0o644"
    ]
   },
@@ -54,7 +84,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "3acc7293834d65ed49fc72a6612345c8b860d8403c0387015b897947500d60a9",
+    "5c1838d2008869e33605fca330325e17ae7d2edf2f48a5e940754594ce93d0ec",
     "0o644"
    ]
   },
@@ -70,7 +100,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "25df7400bb5e6fe99fe8993a7145d1da5ccb28a393c28d2500841bec5daf6a86",
+    "c2c835c099cfd3d48f37127fffcd134ccd6b7643cf4a6758dd1a339d63876c49",
     "0o644"
    ]
   },
@@ -86,7 +116,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "763bc371ff6321a452911573ba41a6ee338f882fac46bffce008dc7167d117a2",
+    "e97484c21ddf2879f695a3aee320ce886e86f4a764a127362069ebd80bccdf96",
     "0o644"
    ]
   },
@@ -102,7 +132,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "00e2fc6f92704784f534a67c07bfc24ea0e481cd2c2a44a4317ab212db220851",
+    "f8f15766373437ef136b6547cebb85fc18ac2640f867c2fb1890ca0dcb401fda",
     "0o644"
    ]
   },
@@ -118,7 +148,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "863cf79e139199df3a39ebca226b0b46f94742209dee17b5d33b3932f532601a",
+    "a3b3538cad94b6b47cfd2839d69a4a5611a208654242bd7d8ad37d4d6579afe8",
     "0o644"
    ]
   },
@@ -134,7 +164,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "3b0be40cbaec81a9332613b9377c7326b9c2c4dd51dafaaad54ff456e2c968c7",
+    "6391157e9b87813cab9b90a8767787d01f768cfd42906679f6eef50f264d1176",
     "0o644"
    ]
   },
@@ -150,7 +180,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "d259ba1967c1ceafbec0a71c08410906ddb71377f99f40e3472f0a86901e6f08",
+    "1c8ce324a306c6fde8721de1bae79e5fd990b17e1508e3b0f760c16867bab78c",
     "0o644"
    ]
   },
@@ -166,7 +196,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "ea19a5d5cfac13ce969c8e8ea33a15e6f1ad997d05b0aa625e59a4c7e0121a69",
+    "cfc448997ba7072a6474065a946b249ac14869d83cf12497d789555ad953f94f",
     "0o644"
    ]
   },
@@ -182,7 +212,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "43938c9c6556b5fd0f866925fab009ff28a2e9dc7e499c7714f09a906aaf9a94",
+    "196554f3afe164ce89e8ec02ee6de83d085cbf427807562d8cf803788ed5eedd",
     "0o644"
    ]
   },
@@ -198,7 +228,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "4b4d47dd8fb50174377b19d739882eaf2343baf72cbfde5df9256ad09e0f883f",
+    "a9df9317aca6cb21d8b6992056cb144f6131e8323550340b73a81849b1f4f99b",
     "0o644"
    ]
   },
@@ -214,7 +244,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "5d0e5a062e45806e1afd392342ea379d1b423e85e84992a9ca504fb28693e801",
+    "cdd8edfee86552d94e15cda7e346b36a016537fe11b3d4020c387058f52b38b0",
     "0o644"
    ]
   },
@@ -230,7 +260,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "0217153b1bdbea60e1a9e0b53759dddeb0fba859e5f9475f84e4697252e8d6b8",
+    "12bc6f42e5ad45453b180b6a5c8a1b88195eb6ce5e1199b0379efad739fae86a",
     "0o644"
    ]
   },
@@ -246,7 +276,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "892014ec0b2d8c1258d609e67cdffbf46adbd95123da9dda9d2befcee2529967",
+    "23b34d0acdefb8e3dc2530c9f45b35a56ac881ccf33f6556fe9a327333e2b0e9",
     "0o644"
    ]
   },
@@ -262,7 +292,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "bc516c6451d93b658d9ebc3dfe582d438aaea7b45851ae12c5861228c44e5a5e",
+    "0618e3f6f325239c5d7e3034010ad8af025415cf919b456b91800678258d5d41",
     "0o644"
    ]
   },
@@ -278,7 +308,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "330046707da80f77c6cd3a7884bc4edde08243d0097ad0ca3f830b5cdd345334",
+    "62cb00572ac3014d64320be9fa6e84116fb6999096a391470be87af16cd9c915",
     "0o644"
    ]
   },
@@ -294,7 +324,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "27efe944a8cd7e12c92f39761f6e8be921d4a061297b75da6328e14d953c1c08",
+    "8e5b7bac214bb0fcfe31b1984a3a16de740f9bbf36c05323c19ed35ce1fcad4b",
     "0o644"
    ]
   },
@@ -310,7 +340,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "21a492aeb7b6adfa56ab243c6e1d9c6b7669de82e0998b448ec8d7585d1a31c1",
+    "e8a1693eda00fd68bc5cf540d8bf96a5b8c162c97a3acc66d92dcafb20b013e1",
     "0o644"
    ]
   },
@@ -326,7 +356,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "294a75879da043305fc403e96ddd63f7537d012a1e404f6595e32b92a4ebc328",
+    "a1ea01acb7e8c5998b7a3d1a295baa1e7b1936be5c5f2f5b7611533a08754f2e",
     "0o644"
    ]
   },
@@ -342,7 +372,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "3cd8034fd6e964a7f7213f316518499f718dd3046a89839d8081ca87726f2336",
+    "f599b9fd812b140e502e6697888ffd99777c73ddcdf276f836fa108963b2fca3",
     "0o644"
    ]
   },
@@ -358,7 +388,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "e2d6209104d3a737e67fa966b679dc6cc162bef610115350c303a02e15d5b972",
+    "67373cb562bd3524f09893279625aa1968b0ea22a0d085a77627b2228761b24a",
     "0o644"
    ]
   },
@@ -374,7 +404,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "c3e8100e89184599cfd3e83822f4cc97bc74de5a5889934f5308a94e6d3fc021",
+    "310fcc5cb4b5a6f68d34f0b355182c657a4eb69def9dab485133afea3c9732b2",
     "0o644"
    ]
   },
@@ -390,7 +420,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "93042525dc48643047e486c03c01f404002414b451e9e8d75a0d5e1a6fbd7cbf",
+    "f914856a31af6923ca6b9fdee7a18d00e60070e6be8d61313d30d5ca60aa64cd",
     "0o644"
    ]
   },
@@ -406,7 +436,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "c2cd890591fcb6ee7fec5c6aeadbf49734b7ced114efe626d91b133baddb84bf",
+    "76827dba01f44bf7b0df4a6f991b7c63b10486771cce077f34a4be17ce5f3634",
     "0o644"
    ]
   },
@@ -422,7 +452,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "cdc209bf1a5e6f6cac8e324e3b8c29e391bba1bf6b93f4169f6419e607fd3135",
+    "1f04388dadd709e06d3c8eaa99bafaff44a16419ad3f36ef228912622126037b",
     "0o644"
    ]
   },
@@ -438,7 +468,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "bf61a4f7153dee80091e6042e528a02541a0d8c46da30ac2dd8b6824b594a91f",
+    "fc8eadc7c1181f05170d5e62f5d24c9a8f93c9bf0143d39e7ad633607ad82b70",
     "0o644"
    ]
   },
@@ -454,7 +484,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "e4446e9a1b5395f4ad85dd669aaf7d88021ea757914f8add1c5eb2f4793e6f4e",
+    "84998982e485e7ea5cfc4d6d4eb3941398257419a775040f1fcd9ba617a17ce0",
     "0o644"
    ]
   },
@@ -470,7 +500,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "a5661856fdbaf30ab4526bc25a7c00af90dd97862ded10b87ef760a40094ea99",
+    "69059ec845779032a4ddb3b330551f1cfdf904bc45e57c66aad8a5467a51139f",
     "0o644"
    ]
   },
@@ -486,7 +516,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "8a9a2dc2c3f4ac1979095c0b5a8cfe6ebba6a70a5b2081a6b743ba85e1c87dea",
+    "1bff371f8035b0276568ade1e5a9c76975b0fd9c5f79a47cc9829fbe078f21d5",
     "0o644"
    ]
   },
@@ -502,7 +532,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "57b4953bfe4fccdf774d3e39eb09cb0b3235a067dcda71aa2d599468c4725393",
+    "18359ec6b5e0a1b54d0b9dd742e09cfbfc86faa57bc79f6c5ed16a26764de34c",
     "0o644"
    ]
   },
@@ -518,12 +548,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "a382378478ad10baebf8fa6f2513d5150648a667291b5c09e629de9330e4c12b",
+    "fa0f23f9dd36f635f73082a13e45b4297dd5479c40ae798e661177a2e3a212a1",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgadmin: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_USER} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_DB} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_MAIL} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: wrote proj/hydo.yaml (2 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgadmin: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_USER} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_DB} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_MAIL} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service postgres: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 6 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -534,12 +564,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "d6a48958c73f289955e8701b7a583784f984db92f141a46e7561aead3bd1e552",
+    "12973c3913e918ed7d0a12055ca00077a8598ed98b29f9d357dbafae06ed102d",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgadmin: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_USER} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_DB} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_MAIL} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: wrote proj/hydo.yaml (2 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgadmin: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_USER} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_DB} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_MAIL} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service postgres: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 6 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -550,12 +580,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "5bc90d1dc2b8bbf1d8c57565f7741db95ec69883fdb9d4d299c5530c1870496c",
+    "fbc706377811c91fa4fd74c50f9f81d0896766bfdfbe158fda707fefee26a735",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgadmin: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_USER} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_DB} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_MAIL} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: wrote proj/hydo.yaml (2 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgadmin: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_USER} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_DB} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_MAIL} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service postgres: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 6 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -566,12 +596,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "538a3f4600b24bde1edf6850c1b621b43eccae9da80acffb684a27f125b8aba3",
+    "252350f09fd808a289d7225562d3ffe5da4b41acefe6b931b1b9dfc84e4eaf69",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgadmin: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_USER} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_DB} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_MAIL} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service postgres: image postgres:latest is not pinned by digest (--no-resolve)\nhydo-compose: warning: service pgadmin: image dpage/pgadmin4:latest is not pinned by digest (--no-resolve)\nhydo-compose: wrote proj/hydo.yaml (2 services, 7 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgadmin: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_USER} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.postgres.environment: ${POSTGRES_DB} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_MAIL} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.pgadmin.environment: ${PGADMIN_PW} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service postgres: image postgres:latest is not pinned by digest (--no-resolve)\nhydo-compose: warning: service postgres: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: service pgadmin: image dpage/pgadmin4:latest is not pinned by digest (--no-resolve)\nhydo-compose: wrote proj/hydo.yaml (2 services, 8 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -646,7 +676,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "02c311179ceac76c466a4843dae26a53ed3b36b5a9db098f5c29527d1f06bb79",
+    "e3154edc5cf873464d03a454946c714d3e84b30e4917e79f177b032f007708dd",
     "0o644"
    ]
   },
@@ -662,7 +692,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "26b28f4c14995595dd3999a46a0ea5db9336a3391d54d055ee8c95eac5bc090d",
+    "e1a91aef8bed5841553d6ab0df8e22d70b86b21355cbad14316120c6d5c7396d",
     "0o644"
    ]
   },
@@ -678,7 +708,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "bcf3c450a60d0249716fc17c64b5a0f757113590a12d55067c99a8f716d0fbaa",
+    "b1013a5be6ac3ef0fef7d0f5401d6a0b6b99adce3ba38f09d13d8fcc909bff2f",
     "0o644"
    ]
   },
@@ -694,7 +724,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "1abb8cb18a3476026f30d215b7088bc62c7441dd6cf53f0b731f9abefbd5cbbb",
+    "4efb9187ebfa181bea8a488b6b33c26d525e947866d3dfa4fdc2744ccac13872",
     "0o644"
    ]
   },
@@ -710,7 +740,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "fe96c319ff453dc6ba17c4270a47fe4f205f62e9f3cf645d5f4bd93995f2950a",
+    "611f2be824890f3b0ba34f46635c21e7082d0214ccf617378602dc434a3107a6",
     "0o644"
    ]
   },
@@ -726,7 +756,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "72517c4ecdf9e728b134bc60b12d2b367cf2f52fe63266e1ba29b4795eb0d7f6",
+    "0b17442159fdaae9acbffac1cae6e11001c51bf4f22d97d9e875f23acdca9960",
     "0o644"
    ]
   },
@@ -742,7 +772,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "9c365a22a74c8107df3e4d3c8a2d94a9c5fa9ce2cbde3f4eabd5cc8657fd88e0",
+    "7f826942f40bf7c99204638ab57d33bc9804ba579a0356e93109021374738b92",
     "0o644"
    ]
   },
@@ -758,7 +788,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "de832e2a096ec292dfb707753f138fa50e62d8f63be5bc718259e1a838f8140c",
+    "f4459f86729cfb267f57e1c0a56004b5b453e4873ce4b2524b0837afd1a31e7c",
     "0o644"
    ]
   },
@@ -902,7 +932,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "c589f410732cea1bc73c22ee151e6e5df38d9b5d623a85fcb1ed7b7c4eed82e8",
+    "30a6b76d61c38028d508d81260679f9a98067d0e8009e5785ad492d159b45e01",
     "0o644"
    ]
   },
@@ -918,7 +948,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "d0d77a6ebe1b7584fea7b751ac7ed1d75fb7f479e1fd607d22df8011d94c8fb4",
+    "b1f1b7a1494a98bb28575ee88a9c28fd38c502483c63b7ca1dff0f7cf072171e",
     "0o644"
    ]
   },
@@ -934,7 +964,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "d61155fc058a56cdb8bc6b0622bc4f047345a3a86434d677da84301b061355a3",
+    "d1b633fbb58b4c75f4d2f793f31a6a8ae68ad210d1863de50b30dbb2366c8e84",
     "0o644"
    ]
   },
@@ -950,7 +980,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "c668253f655cae096e1a1ae1b165f21d73fbc3bee2e25f760635d81005b727d2",
+    "cf969f0058b794b330f7dc258083243a42bd66d4fe212bfd573081225635dada",
     "0o644"
    ]
   },
@@ -966,7 +996,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "109f37688299a9480550a312e0a0d4f9992c7f9454c2d5d0ee09afd1021de948",
+    "a5214e7e9cf042516a6f119ae4c4188adb9ace849c66d0100d569e51c96c5782",
     "0o644"
    ]
   },
@@ -982,7 +1012,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "53d3f700051994185dcdab919672a04d3f894f083bd27e5a46014b927ececfeb",
+    "bf49558117f28465d9815d810cb0857c040b58a8a80b8cf2867b13f87455f0af",
     "0o644"
    ]
   },
@@ -998,7 +1028,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "5634f3c324e9b7ea8d7d555112b0acfcc06b9fab2dabc521420f3bad8ea90693",
+    "1d084146a20863e005571b058d4dab091cc0ff1152d33b6cd5480997af5d3672",
     "0o644"
    ]
   },
@@ -1014,7 +1044,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "0c0eefbfb39b24a707c8c1cceb931b5230ac1730cfbc15e88d22cc9aecf305b0",
+    "a54a4f7a6ef245791369cdd2baaa4372bc42d87a915455b1c9d8c9835369dca5",
     "0o644"
    ]
   },
@@ -1030,7 +1060,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "3816ab43cec6ff0fc50860ae285cbf0dedc2067d57457de804d25239f46bca79",
+    "5df5004dbdeccccd6ca544c43c4c701ba2da3530eba949736163abcab8904579",
     "0o644"
    ]
   },
@@ -1046,7 +1076,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "0320c24e35604fbcec9cfe1233aa30158f7216ef0bb696b0da26edd8ddba4d16",
+    "c58d458d66b695c4c126822d407875ba0d16863e02e3a6e76d922678f139d162",
     "0o644"
    ]
   },
@@ -1062,7 +1092,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "f380d451c23d19f198b1780072cd5b31fcc83584fc89ea7a9c0bea1f4f00b66b",
+    "7fab754b1ea91f4e50ca31c4c5226871c4bd0712687cf7d41b58e82b74ba5446",
     "0o644"
    ]
   },
@@ -1078,7 +1108,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "c34d66bb3a6940ba7c287deaab9bfaa9d617ae19b4e3a6814dca6044ab43532b",
+    "79150834fefeddca9e7af7852e297e38f9e0fe6ca1d92b66da25eaee6adeb2d7",
     "0o644"
    ]
   },
@@ -1158,7 +1188,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "7dc8ebadb44431597f498c4b3e8ad1eaa99fcdde5c0bdaab72daea501f6e3e47",
+    "c5ab9d306381d1b4ee63897ed215909fb87fde8c7a0e018f789060977643695c",
     "0o644"
    ]
   },
@@ -1174,7 +1204,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "3c83b1e971be51036cc588435a03421fc0ce11f35ba0870ec377ae84d1f37cd7",
+    "c940c14bf5128901ccdfbb474ebfbef3f085c754e353e95d8114a790bec1525c",
     "0o644"
    ]
   },
@@ -1190,7 +1220,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "9366d04a03a245e2c99bf519e633da1267874cbfc74c36ca677c7146779f1405",
+    "68ee6b20cef27816a5dcde5a48e28fff42b42d2b5191c86a896df3e3e4fc1d60",
     "0o644"
    ]
   },
@@ -1206,7 +1236,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "5cf0ec42c0c8fcec6ba532a9897900fd1bb1ba6b2b60240abee2278dd547386c",
+    "431b7118dcdc07b1682d578f74f988ea1fc7aba8acdd557b189866d64acdfbe5",
     "0o644"
    ]
   },
@@ -1222,7 +1252,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "21e16b15369629cd3b2dc226352ed13779a965bed806af91dcad2a33301b5e29",
+    "696d2bc2949b6691ae073f076ae00470ba5ff4dd477a258bf9b3b4d80c84e35d",
     "0o644"
    ]
   },
@@ -1238,7 +1268,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "980583015c7386f3abbae40f4be52ffd90ab5916ca23033188fdd331b0b7e354",
+    "9199aeea3fe81c67c676ad8bc52bbf204f81d59f9240ecf83397e77fdd207227",
     "0o644"
    ]
   },
@@ -1254,7 +1284,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "2d6aa0c02ab078b79d5ec4b2753345cb1ab58b5c6da7615710a12e353bf26b04",
+    "dd12fc43106da6628daf3f4291601354d5dfa0d490eb89aa6cbd8285d568c5f4",
     "0o644"
    ]
   },
@@ -1270,7 +1300,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "25149b0c541f3b31830e269019558e80aa3317a7a919cc931ac7c622fb879d37",
+    "9fc9ff037cbfcfd7d7cee125b4fc7958647c342a1026649eba69c17069722074",
     "0o644"
    ]
   },
@@ -1286,12 +1316,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "85173dc8972a4c6650b3ad8a19d832db6c88cd066ec96a39d31f505986c24e62",
+    "d02d34adb153e64b3c83499ad73765bc943c35055a4f489787e492526affc982",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: redis: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: database: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_server: starts once the services before it have started (start_after: started): depends_on redis, database in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_machine_learning: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.immich-server.volumes: ${UPLOAD_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_PASSWORD: ${DB_PASSWORD} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_USER: ${DB_USERNAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_DB: ${DB_DATABASE_NAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.volumes: ${DB_DATA_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service immich-server: volume (anonymous) on /data: the image's /data is already the data disk's root (shared by every service); the mount was not added\nhydo-compose: warning: service immich-server: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service database: shm_size: every image service gets a 64 MiB /dev/shm\nhydo-compose: wrote proj/hydo.yaml (4 services, 8 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: redis: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: database: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_server: starts once the services before it have started (start_after: started): depends_on redis, database in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_machine_learning: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.immich-server.volumes: ${UPLOAD_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_PASSWORD: ${DB_PASSWORD} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_USER: ${DB_USERNAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_DB: ${DB_DATABASE_NAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.volumes: ${DB_DATA_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service immich-server: volume (anonymous) on /data: the image's /data is already the data disk's root (shared by every service); the mount was not added\nhydo-compose: warning: service immich-server: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service database: shm_size: every image service gets a 64 MiB /dev/shm\nhydo-compose: warning: service database: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (4 services, 9 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1302,7 +1332,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "b159843de325f4d8f9e60ad20ef961bf0d685ecfb9f6239993972c50fd8e2e06",
+    "32ba7e474fd86be256b0a4d3ab02e0086a0a991ffbee1f15e33b922a7f8651dc",
     "0o644"
    ]
   },
@@ -1318,7 +1348,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "a0ab27f8f83a50568816ef75c41fe5bb01b8bdc657112fcabad48d7fd184b754",
+    "d9738c86e67a609d09e2bf3b6483ac98bfd41428f1ef3795537a60d60df2a928",
     "0o644"
    ]
   },
@@ -1334,7 +1364,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "42947537bc729c18c0f219b431f6991f0fd559a4de7cb3e0e73abb6dbd5ecda9",
+    "3711bb187b3d9d501672af4f3246609209a4db21c1061ff0e4fe5b0dff974aa9",
     "0o644"
    ]
   },
@@ -1350,7 +1380,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "96bc6fe1ae174898bf39b6ab935f3081c0bf72a15fa182868e15fc8ca04e6f0c",
+    "4a21660b93d85f5dae3df0dd8d16a0bbd0f769153ba7a66de5188dfbcd42358b",
     "0o644"
    ]
   },
@@ -1366,12 +1396,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "66d45fed63fd2eac847d96ab59c3e3a879248e94d97a157f7da57b38d4aa0f90",
+    "70b92deb543b104887887fa239763cd119eb2a2f86a93881e153929eba45270b",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: redis: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: database: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_server: starts once the services before it have started (start_after: started): depends_on redis, database in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_machine_learning: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.immich-server.volumes: ${UPLOAD_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_PASSWORD: ${DB_PASSWORD} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_USER: ${DB_USERNAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_DB: ${DB_DATABASE_NAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.volumes: ${DB_DATA_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service immich-server: volume (anonymous) on /data: the image's /data is already the data disk's root (shared by every service); the mount was not added\nhydo-compose: warning: service immich-server: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service database: shm_size: every image service gets a 64 MiB /dev/shm\nhydo-compose: warning: services immich_server, immich_machine_learning all use container port 8080. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:8080 only the first starts. Make each listen on its own addr: (immich_server=127.0.0.11, immich_machine_learning=127.0.0.12) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (4 services, 9 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: redis: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: database: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_server: starts once the services before it have started (start_after: started): depends_on redis, database in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_machine_learning: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.immich-server.volumes: ${UPLOAD_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_PASSWORD: ${DB_PASSWORD} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_USER: ${DB_USERNAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_DB: ${DB_DATABASE_NAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.volumes: ${DB_DATA_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service immich-server: volume (anonymous) on /data: the image's /data is already the data disk's root (shared by every service); the mount was not added\nhydo-compose: warning: service immich-server: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service database: shm_size: every image service gets a 64 MiB /dev/shm\nhydo-compose: warning: service database: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: services immich_server, immich_machine_learning all use container port 8080. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:8080 only the first starts. Make each listen on its own addr: (immich_server=127.0.0.11, immich_machine_learning=127.0.0.12) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (4 services, 10 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1382,12 +1412,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "3ac00c9f7c897cd78951874fe42247406075793d64a396f1ea953edb5699931c",
+    "f9e705ef356c1db800a1befb6f77f00a80b0616fd9f9272f59c5e069af67046f",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: redis: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: database: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_server: starts once the services before it have started (start_after: started): depends_on redis, database in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_machine_learning: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.immich-server.volumes: ${UPLOAD_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_PASSWORD: ${DB_PASSWORD} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_USER: ${DB_USERNAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_DB: ${DB_DATABASE_NAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.volumes: ${DB_DATA_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service immich-server: volume (anonymous) on /data: the image's /data is already the data disk's root (shared by every service); the mount was not added\nhydo-compose: warning: service immich-server: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service database: shm_size: every image service gets a 64 MiB /dev/shm\nhydo-compose: warning: services immich_server, immich_machine_learning all use container port 8080. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:8080 only the first starts. Make each listen on its own addr: (immich_server=127.0.0.1, immich_machine_learning=127.0.0.1) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (4 services, 9 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: redis: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: database: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_server: starts once the services before it have started (start_after: started): depends_on redis, database in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_machine_learning: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.immich-server.volumes: ${UPLOAD_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_PASSWORD: ${DB_PASSWORD} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_USER: ${DB_USERNAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_DB: ${DB_DATABASE_NAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.volumes: ${DB_DATA_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service immich-server: volume (anonymous) on /data: the image's /data is already the data disk's root (shared by every service); the mount was not added\nhydo-compose: warning: service immich-server: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service database: shm_size: every image service gets a 64 MiB /dev/shm\nhydo-compose: warning: service database: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: services immich_server, immich_machine_learning all use container port 8080. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:8080 only the first starts. Make each listen on its own addr: (immich_server=127.0.0.1, immich_machine_learning=127.0.0.1) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (4 services, 10 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1398,12 +1428,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "b36ae897b1ddc2f2915e7443d894cd3789f27d4b849a3d7706f3b71d22118e4f",
+    "7b677fa9816c261befa927bec23ed62470e61d462e72fc38375d20e286b9cecc",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: redis: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: database: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_server: starts once the services before it have started (start_after: started): depends_on redis, database in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_machine_learning: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.immich-server.volumes: ${UPLOAD_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_PASSWORD: ${DB_PASSWORD} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_USER: ${DB_USERNAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_DB: ${DB_DATABASE_NAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.volumes: ${DB_DATA_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service immich-server: image ghcr.io/immich-app/immich-server:release is not pinned by digest (--no-resolve)\nhydo-compose: warning: service immich-server: volume (anonymous) on /data: the image's /data is already the data disk's root (shared by every service); the mount was not added\nhydo-compose: warning: service immich-server: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service immich-machine-learning: image ghcr.io/immich-app/immich-machine-learning:release is not pinned by digest (--no-resolve)\nhydo-compose: warning: service immich-machine-learning: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service redis: image docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd is not pinned by digest (--no-resolve)\nhydo-compose: warning: service database: shm_size: every image service gets a 64 MiB /dev/shm\nhydo-compose: warning: service database: image ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service database: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (4 services, 14 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: redis: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: database: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_server: starts once the services before it have started (start_after: started): depends_on redis, database in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: immich_machine_learning: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: compose.services.immich-server.volumes: ${UPLOAD_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_PASSWORD: ${DB_PASSWORD} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_USER: ${DB_USERNAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.environment.POSTGRES_DB: ${DB_DATABASE_NAME} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: compose.services.database.volumes: ${DB_DATA_LOCATION} is not set; it became an empty string (as in Compose)\nhydo-compose: warning: service immich-server: image ghcr.io/immich-app/immich-server:release is not pinned by digest (--no-resolve)\nhydo-compose: warning: service immich-server: volume (anonymous) on /data: the image's /data is already the data disk's root (shared by every service); the mount was not added\nhydo-compose: warning: service immich-server: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service immich-machine-learning: image ghcr.io/immich-app/immich-machine-learning:release is not pinned by digest (--no-resolve)\nhydo-compose: warning: service immich-machine-learning: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service redis: image docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd is not pinned by digest (--no-resolve)\nhydo-compose: warning: service database: shm_size: every image service gets a 64 MiB /dev/shm\nhydo-compose: warning: service database: image ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service database: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: service database: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (4 services, 15 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1414,7 +1444,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "44deccdb72afd578bc263af04daf82c0b64cb5d108c475699a652706dd796807",
+    "580d2ce75820c76234bd5287ee5ae7dc3b0af16033ef9b7ea20cdaa4e896a53a",
     "0o644"
    ]
   },
@@ -1430,7 +1460,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "0ce799cd677158ca87fce4c35822c74b5d6d459ac851abfe5f4adb36365a3894",
+    "dee2648a0dee3a14f695c18dba402693c11e5767d6520ee43aac4f48d99ec7dc",
     "0o644"
    ]
   },
@@ -1446,7 +1476,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "11bb46cfeb7a1b2c8c113cffa690eeab979db6e713b5837116d93599a5f09da4",
+    "820f1ecb54c6d7748f81fdbc571b5896f0cee265a5de197a10ae82b2c55eabc3",
     "0o644"
    ]
   },
@@ -1462,7 +1492,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "e744cb9f0c5d6d5dc308011f3776ff2f6ccda0f8e5832ae1e2cc81216a242186",
+    "b4453c1b7e4b623e1c8ee68dadda7658000efe60ada2007f7e83390413002e5e",
     "0o644"
    ]
   },
@@ -1472,11 +1502,20 @@
   "stdout": ""
  },
  "rw-n8n-postgres-default": {
-  "crash": "AttributeError: 'NoneType' object has no attribute 'split'",
-  "files": {},
-  "rc": 1,
+  "files": {
+   "proj/fetch-images.sh": [
+    "d907d97683016ae40ab34be9d53f3ade39daa23bfcd8a86633b714abf3b87cb3",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "8c809fc2b680e8fc34188573d4df774267740ca91602036d03fad3b7b658c51a",
+    "0o644"
+   ]
+  },
+  "rc": 0,
   "stdlib_same": true,
-  "stdout": ""
+  "stdout": "",
+  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: n8n: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: n8n_runner: starts once the services before it have started (start_after: started): depends_on n8n in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: no .env beside the Compose file: the variables come from example.env, which the project's guide copies to .env; check its values (passwords, secrets) in hydo/hydo.yaml\nhydo-compose: warning: service postgres: bind mount source ./init-data.sh does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-init-data.sh\nhydo-compose: wrote proj/hydo.yaml (3 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
  },
  "rw-n8n-postgres-dotenv-default": {
   "files": {
@@ -1485,7 +1524,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "9b3aec75c115d055123df4936ca561ff04c947f3d70235ce06608199c2eecce7",
+    "b81d09810d7e97575589bba249fdb1e40277c099f7012813c219c04eadc9b9f1",
     "0o644"
    ]
   },
@@ -1501,7 +1540,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "91830572deba061db3e060ed82189da9e102a6f7c533efb04762ebc380bb9b90",
+    "619db4e2a77e7658c773dfd010c2937d5b1c8f3511f3aac363d69354e7761f95",
     "0o644"
    ]
   },
@@ -1517,7 +1556,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "0d67ce16dd0683ea5c5aab7acc61a0c087a4a02508f037354d4b39d0d5e3fd65",
+    "a39c281a51f36abbd5f48dc11f6e5372d5e315cd8dc0ea645d0230efb83ecc60",
     "0o644"
    ]
   },
@@ -1533,7 +1572,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "7ee6d240e50d54698a94e4ba1889cbc8b0867548c5d1549e92caa0e3386dde2e",
+    "8030ef0454975657929a1b8017cf46507a5d49b7e2cd6f16bcee5918b79a3dc7",
     "0o644"
    ]
   },
@@ -1543,25 +1582,52 @@
   "stdout": ""
  },
  "rw-n8n-postgres-loopback": {
-  "crash": "AttributeError: 'NoneType' object has no attribute 'split'",
-  "files": {},
-  "rc": 1,
+  "files": {
+   "proj/fetch-images.sh": [
+    "d907d97683016ae40ab34be9d53f3ade39daa23bfcd8a86633b714abf3b87cb3",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "cbf99a480c75d9471b8ae180ee681c99a872ca53ce1453b42080422ebb5bc5f7",
+    "0o644"
+   ]
+  },
+  "rc": 0,
   "stdlib_same": true,
-  "stdout": ""
+  "stdout": "",
+  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: n8n: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: n8n_runner: starts once the services before it have started (start_after: started): depends_on n8n in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: no .env beside the Compose file: the variables come from example.env, which the project's guide copies to .env; check its values (passwords, secrets) in hydo/hydo.yaml\nhydo-compose: warning: service postgres: bind mount source ./init-data.sh does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-init-data.sh\nhydo-compose: warning: services n8n, n8n_runner all use container port 8080. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:8080 only the first starts. Make each listen on its own addr: (n8n=127.0.0.12, n8n_runner=127.0.0.13) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (3 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
  },
  "rw-n8n-postgres-noaddr": {
-  "crash": "AttributeError: 'NoneType' object has no attribute 'split'",
-  "files": {},
-  "rc": 1,
+  "files": {
+   "proj/fetch-images.sh": [
+    "d907d97683016ae40ab34be9d53f3ade39daa23bfcd8a86633b714abf3b87cb3",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "98021a918d64b1a25648cfd1b3f2ef1329ede94fc3282ed9b4e3f57871d110bc",
+    "0o644"
+   ]
+  },
+  "rc": 0,
   "stdlib_same": true,
-  "stdout": ""
+  "stdout": "",
+  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: n8n: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: n8n_runner: starts once the services before it have started (start_after: started): depends_on n8n in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: no .env beside the Compose file: the variables come from example.env, which the project's guide copies to .env; check its values (passwords, secrets) in hydo/hydo.yaml\nhydo-compose: warning: service postgres: bind mount source ./init-data.sh does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-init-data.sh\nhydo-compose: warning: services n8n, n8n_runner all use container port 8080. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:8080 only the first starts. Make each listen on its own addr: (n8n=127.0.0.1, n8n_runner=127.0.0.1) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (3 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
  },
  "rw-n8n-postgres-noresolve": {
-  "crash": "AttributeError: 'NoneType' object has no attribute 'split'",
-  "files": {},
-  "rc": 1,
+  "files": {
+   "proj/fetch-images.sh": [
+    "a5cbe97dbb62cdf0eac27531e8488815d8e76427679f1d36d1f7df1d763a87d5",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "aa45b0dfea26b6d951d6a1458a219d455f61acdc6e4d0da0d53f6c6b80c37882",
+    "0o644"
+   ]
+  },
+  "rc": 0,
   "stdlib_same": true,
-  "stdout": ""
+  "stdout": "",
+  "stderr": "hydo-compose: postgres: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: n8n: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: n8n_runner: starts once the services before it have started (start_after: started): depends_on n8n in Compose's short form waits only until it has started; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: warning: no .env beside the Compose file: the variables come from example.env, which the project's guide copies to .env; check its values (passwords, secrets) in hydo/hydo.yaml\nhydo-compose: warning: service postgres: image postgres:18 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service postgres: bind mount source ./init-data.sh does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-init-data.sh\nhydo-compose: warning: service n8n: image docker.n8n.io/n8nio/n8n:1.110.1 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service n8n-runner: image n8nio/runners:1.110.1 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service n8n-runner: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (3 services, 6 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
  },
  "rw-sentry-self-hosted-default": {
   "files": {
@@ -1570,13 +1636,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "ee12746a1fac0c709bcd1fbfca0943a269a8ae0a0e64a27ca7fc46f067457f4a",
+    "7771fe1e219bfbb70080fc962a727807a82720b0b72bc9d13ef5c17c48b1c86c",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "6e22b5453016dc302dd1e41a466565444927a615276d074eb0f7f805895d2fc2",
+  "stderr_sha256": "d124ea2c41c0744876517c825c0b1e08c6b36bcd429d6a5f3f161bd2aeb7d59c",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1587,13 +1653,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "fa47618e808f5ad39b569e9442d67ef7c6c15269360b3a70d0f6aac8b8b5589a",
+    "404788f58fc17fe109a5bc0c842c874a54ef3ae6022ad3cd2202bbfc56916709",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "6e22b5453016dc302dd1e41a466565444927a615276d074eb0f7f805895d2fc2",
+  "stderr_sha256": "d124ea2c41c0744876517c825c0b1e08c6b36bcd429d6a5f3f161bd2aeb7d59c",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1604,13 +1670,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "e37c698cef83d998a9f9f088847890eceaa5a2932737b837c3bce7bd855899c5",
+    "e555fd878f0a6dd113fa96bea59fa2775ffe181c12d6aa6852627ed73bf458f6",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "dccaf167884e5c1e9b3a218c5ab2d338ffaa7742538dff31d4f3ea6c08b4c944",
+  "stderr_sha256": "1d15db1c8720b843c91ad56f9a9072a1b74f93c7fd6a19f04f7710c839676411",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1621,13 +1687,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "b36a39943613ae971a9823db0cb0aa6de87e40af88e7abdaade657e951cf135a",
+    "7a343874efbd35108812997652609c9c2967f59654d1c2c1f55f257eb5105e07",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "54a5e33de9c8845779f336de6cc1d531af96ec225dd676564ee10072d95d7887",
+  "stderr_sha256": "2764469da816aeef1ecfed90fcdaa270d637d02458caefce492173b7cf51ad7d",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1638,7 +1704,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "773f7675393742cb20a0541bcc8177f0cef75913b17a7ad8ecbe23d2be62bc35",
+    "45b205a446fb9ad7a74bd983e79a1e57e92d46ae8efa8dfe8138fb2bb8b6426f",
     "0o644"
    ]
   },
@@ -1655,13 +1721,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "733360b8834a6e11fd160db9f6a869beee99f49d62e7d670e440a1b12986931a",
+    "b178e2cb5a935d29051ab899a5efc03b3816d2b5997b3161d96990c1489cce81",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "dccaf167884e5c1e9b3a218c5ab2d338ffaa7742538dff31d4f3ea6c08b4c944",
+  "stderr_sha256": "1d15db1c8720b843c91ad56f9a9072a1b74f93c7fd6a19f04f7710c839676411",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1672,13 +1738,13 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "bbcf1358ae7be2c989b7fe8a5b72f65abd2229188b587e35451bb49bcc5ce1dd",
+    "9811dfc30fc20d67866f3bf644f29e84d12cd4d60da8dca86b50dcd08a973a3c",
     "0o644"
    ]
   },
   "rc": 0,
   "stderr": "hydo-compose: smtp: starts first; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: memcached: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: redis: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: postgres: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: pgbouncer: starts when the services before it are ready (start_after: ready): depends_on postgres (service_healthy) waits until it is ready; restart: unless-stopped also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: kafka: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: unless-stopped also while it starts (a",
-  "stderr_sha256": "54a5e33de9c8845779f336de6cc1d531af96ec225dd676564ee10072d95d7887",
+  "stderr_sha256": "2764469da816aeef1ecfed90fcdaa270d637d02458caefce492173b7cf51ad7d",
   "stdlib_same": false,
   "stdout": ""
  },
@@ -1689,7 +1755,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "ce1b94a3830e80a587d5cc554e64fe252ffbe11b0439b623614b39905b6098d2",
+    "4605fd3036d251adaef2cbeefda0efa921bc46acbfd5b429ad3f80e9b8cf0f73",
     "0o644"
    ]
   },
@@ -1700,11 +1766,20 @@
   "stdout": ""
  },
  "rw-temporal-default": {
-  "crash": "AttributeError: 'NoneType' object has no attribute 'split'",
-  "files": {},
-  "rc": 1,
+  "files": {
+   "proj/fetch-images.sh": [
+    "95754c9c2676f6f3823314c7dd19a837b5d914bbaa7c5f3bbb1b679357c5fc53",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "85fa3099676b3773830949b8a09c4c7fe1bb18bb54c43dabae18ab5c6d1226bc",
+    "0o644"
+   ]
+  },
+  "rc": 0,
   "stdlib_same": true,
-  "stdout": ""
+  "stdout": "",
+  "stderr": "hydo-compose: elasticsearch: starts first\nhydo-compose: postgresql: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: temporal: starts once the services before it have started (start_after: started): depends_on postgresql, elasticsearch in Compose's short form waits only until it has started\nhydo-compose: temporal_admin_tools: starts once the services before it have started (start_after: started): depends_on temporal in Compose's short form waits only until it has started\nhydo-compose: temporal_ui: starts once the services before it have started (start_after: started): depends_on temporal in Compose's short form waits only until it has started\nhydo-compose: warning: no .env beside the Compose file: the variables come from example.env, which the project's guide copies to .env; check its values (passwords, secrets) in hydo/hydo.yaml\nhydo-compose: warning: service temporal: bind mount source ./dynamicconfig does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-dynamicconfig\nhydo-compose: warning: networks temporal-network: all services share one bridge network in the guest, so the isolation between Compose networks is not modelled (every service can reach every other)\nhydo-compose: wrote proj/hydo.yaml (5 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
  },
  "rw-temporal-dotenv-default": {
   "files": {
@@ -1713,7 +1788,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "05741fdab0705f34c91915fecdca54eff35af40e4c852a5f764dd0065f4af867",
+    "a63bec3987716e300ff1afa4d542a93927f2a220bb75567106d55edd5348c63d",
     "0o644"
    ]
   },
@@ -1729,7 +1804,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "446dc78d1b6648689ab669919905d3020a435e1a1dad55dc85d4a6d092e45975",
+    "b43d21f0cc5c0b4b4c5874d34c642d2bd2fa178d226ce27c9244f62f383f02fa",
     "0o644"
    ]
   },
@@ -1745,7 +1820,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "5e54bfdfd11f454d5a8efed49f51dfb7bd1819e30bdf06b3391859a76b8eb190",
+    "55466f2c080c35a520aa98d8d9062d5216e7d61fa868395971f8796332df1112",
     "0o644"
    ]
   },
@@ -1761,7 +1836,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "3b011715d0e5f672687b8e2364eb0e22ae55f1bbc858b025140cd67557385c17",
+    "1724b6fa454cb795fd9fc9cd77d01d164544567e16fcfa0ac884aee6a8437add",
     "0o644"
    ]
   },
@@ -1771,25 +1846,52 @@
   "stdout": ""
  },
  "rw-temporal-loopback": {
-  "crash": "AttributeError: 'NoneType' object has no attribute 'split'",
-  "files": {},
-  "rc": 1,
+  "files": {
+   "proj/fetch-images.sh": [
+    "95754c9c2676f6f3823314c7dd19a837b5d914bbaa7c5f3bbb1b679357c5fc53",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "7e9b39e66a1b70585647bbc3d16bceefebe8f966d7db3c532f6f5d5b72dd9cae",
+    "0o644"
+   ]
+  },
+  "rc": 0,
   "stdlib_same": true,
-  "stdout": ""
+  "stdout": "",
+  "stderr": "hydo-compose: elasticsearch: starts first\nhydo-compose: postgresql: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: temporal: starts once the services before it have started (start_after: started): depends_on postgresql, elasticsearch in Compose's short form waits only until it has started\nhydo-compose: temporal_admin_tools: starts once the services before it have started (start_after: started): depends_on temporal in Compose's short form waits only until it has started\nhydo-compose: temporal_ui: starts once the services before it have started (start_after: started): depends_on temporal in Compose's short form waits only until it has started\nhydo-compose: warning: no .env beside the Compose file: the variables come from example.env, which the project's guide copies to .env; check its values (passwords, secrets) in hydo/hydo.yaml\nhydo-compose: warning: service temporal: bind mount source ./dynamicconfig does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-dynamicconfig\nhydo-compose: warning: networks temporal-network: all services share one loopback network in the guest, so the isolation between Compose networks is not modelled (every service can reach every other)\nhydo-compose: warning: services temporal, temporal_admin_tools, temporal_ui all use container port 8080. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:8080 only the first starts. Make each listen on its own addr: (temporal=127.0.0.13, temporal_admin_tools=127.0.0.14, temporal_ui=127.0.0.15) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (5 services, 4 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
  },
  "rw-temporal-noaddr": {
-  "crash": "AttributeError: 'NoneType' object has no attribute 'split'",
-  "files": {},
-  "rc": 1,
+  "files": {
+   "proj/fetch-images.sh": [
+    "95754c9c2676f6f3823314c7dd19a837b5d914bbaa7c5f3bbb1b679357c5fc53",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "81f5722e2e345b3ed679b84c0edbeebcb1ce78ce786f421c845bd7006942d2dc",
+    "0o644"
+   ]
+  },
+  "rc": 0,
   "stdlib_same": true,
-  "stdout": ""
+  "stdout": "",
+  "stderr": "hydo-compose: elasticsearch: starts first\nhydo-compose: postgresql: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: temporal: starts once the services before it have started (start_after: started): depends_on postgresql, elasticsearch in Compose's short form waits only until it has started\nhydo-compose: temporal_admin_tools: starts once the services before it have started (start_after: started): depends_on temporal in Compose's short form waits only until it has started\nhydo-compose: temporal_ui: starts once the services before it have started (start_after: started): depends_on temporal in Compose's short form waits only until it has started\nhydo-compose: warning: no .env beside the Compose file: the variables come from example.env, which the project's guide copies to .env; check its values (passwords, secrets) in hydo/hydo.yaml\nhydo-compose: warning: service temporal: bind mount source ./dynamicconfig does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-dynamicconfig\nhydo-compose: warning: networks temporal-network: all services share one loopback network in the guest, so the isolation between Compose networks is not modelled (every service can reach every other)\nhydo-compose: warning: services temporal, temporal_admin_tools, temporal_ui all use container port 8080. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:8080 only the first starts. Make each listen on its own addr: (temporal=127.0.0.1, temporal_admin_tools=127.0.0.1, temporal_ui=127.0.0.1) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (5 services, 4 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
  },
  "rw-temporal-noresolve": {
-  "crash": "AttributeError: 'NoneType' object has no attribute 'split'",
-  "files": {},
-  "rc": 1,
+  "files": {
+   "proj/fetch-images.sh": [
+    "7735c17b4e052aea88863d7c01e3575ba107a4988404aa7a951e51e1819f14d4",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "9455b2b2ec3df8368d77be4e04afa8c4d56736d4b5a583ffa1b91490ff71b756",
+    "0o644"
+   ]
+  },
+  "rc": 0,
   "stdlib_same": true,
-  "stdout": ""
+  "stdout": "",
+  "stderr": "hydo-compose: elasticsearch: starts first\nhydo-compose: postgresql: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: temporal: starts once the services before it have started (start_after: started): depends_on postgresql, elasticsearch in Compose's short form waits only until it has started\nhydo-compose: temporal_admin_tools: starts once the services before it have started (start_after: started): depends_on temporal in Compose's short form waits only until it has started\nhydo-compose: temporal_ui: starts once the services before it have started (start_after: started): depends_on temporal in Compose's short form waits only until it has started\nhydo-compose: warning: no .env beside the Compose file: the variables come from example.env, which the project's guide copies to .env; check its values (passwords, secrets) in hydo/hydo.yaml\nhydo-compose: warning: service elasticsearch: image elasticsearch:7.17.27 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service postgresql: image postgres:16 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service temporal: image temporalio/auto-setup:1.29.1 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service temporal: bind mount source ./dynamicconfig does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-dynamicconfig\nhydo-compose: warning: service temporal-admin-tools: image temporalio/admin-tools:1.29.1-tctl-1.18.4-cli-1.5.0 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service temporal-admin-tools: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service temporal-ui: image temporalio/ui:2.41.0 is not pinned by digest (--no-resolve)\nhydo-compose: warning: networks temporal-network: all services share one bridge network in the guest, so the isolation between Compose networks is not modelled (every service can reach every other)\nhydo-compose: wrote proj/hydo.yaml (5 services, 9 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
  },
  "unit-anchors-bridge": {
   "files": {
@@ -1798,12 +1900,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "bebce300516e2c2b7d2d311299d3ec7ea6e27af53e93a9839e0bf2c4e07626ab",
+    "6d40f3753718b27a9a62b31bc3fcd28b39700d294d687fb330cd5138fd82f6a7",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (3 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (3 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1814,12 +1916,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "bebce300516e2c2b7d2d311299d3ec7ea6e27af53e93a9839e0bf2c4e07626ab",
+    "6d40f3753718b27a9a62b31bc3fcd28b39700d294d687fb330cd5138fd82f6a7",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (3 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (3 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1830,12 +1932,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "232a5d4656514b3065e0f36e58af08612821eed488b8c761a0afd1578e380cc3",
+    "93e88f7bb96e3504f83be42be72110d4b45d40165203280455daaf3321793166",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (3 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (3 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1846,12 +1948,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "0f04bccb6e35fd203c2b86b15ae6d760577faa57f2a099a11ec7442186d9ae3d",
+    "9e927139286aa9c635f62f342f2a6c879e21d0403ccdf404b14fe942f5f2ffb8",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (3 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (3 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1862,12 +1964,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "3508face261c9c255cbf16ca8bba68b16ef60773a7dfae54095e4ec56e8380cd",
+    "024d8fdfaefec16e6468a8fd321153c0b2e7287184b44ca76fdafe3acccd7bde",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: image example/app:1 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: image example/app:1 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: image postgres:16.4 is not pinned by digest (--no-resolve)\nhydo-compose: wrote proj/hydo.yaml (3 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: api: starts first; restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: worker: starts when the services before it are ready (start_after: ready, the default; it has no depends_on); restart: always also while it starts (a crash before it is ready, for example because a dependency is not ready yet, restarts it as Docker does)\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: api and worker run one image with one command: the group app (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=app.majority@...)\nhydo-compose: warning: service api: image example/app:1 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service api: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service worker: image example/app:1 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: image postgres:16.4 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (3 services, 6 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1887,6 +1989,66 @@
   "stdlib_same": true,
   "stdout": ""
  },
+ "unit-cluster-default": {
+  "files": {
+   "proj/fetch-images.sh": [
+    "4c1d809cf7b5d5355e4ee896f5539c6be68605e8b2f628a5b3150a050831fff6",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "330504bda18590f8d8b097479c76279ba0f80b97a5e59d65a8964735058fe9f6",
+    "0o644"
+   ]
+  },
+  "rc": 0,
+  "stderr": "hydo-compose: node1: starts first\nhydo-compose: node2: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: node3: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: backup: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: node1, node2, node3 and backup run one image with one command: the group redis (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=redis.majority@...)\nhydo-compose: warning: service backup: bind mount source ./missing does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing\nhydo-compose: wrote proj/hydo.yaml (4 services, 1 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stdout": ""
+ },
+ "unit-cluster-loopback": {
+  "files": {
+   "proj/fetch-images.sh": [
+    "4c1d809cf7b5d5355e4ee896f5539c6be68605e8b2f628a5b3150a050831fff6",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "85c60a3b942bbfb9f1666bc745cc09343b75729bd83fe20ef4ac114fea1735ba",
+    "0o644"
+   ]
+  },
+  "rc": 0,
+  "stderr": "hydo-compose: node1: starts first\nhydo-compose: node2: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: node3: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: backup: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: node1, node2, node3 and backup run one image with one command: the group redis (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=redis.majority@...)\nhydo-compose: warning: service backup: bind mount source ./missing does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing\nhydo-compose: warning: services node1, node2, node3, backup all use container port 6379. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:6379 only the first starts. Make each listen on its own addr: (node1=127.0.0.11, node2=127.0.0.12, node3=127.0.0.13, backup=127.0.0.14) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (4 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stdout": ""
+ },
+ "unit-dataroot-default": {
+  "files": {
+   "proj/fetch-images.sh": [
+    "bdf0556d065e4c15d679a99136e9144f58e75a90e3dd725d9539dbcfa59b4dc8",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "485c4819d5731598075ba1e7b7e3ca5f0b4592bf5fca13c4c0e4dbbbbadb5895",
+    "0o644"
+   ]
+  },
+  "rc": 0,
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: cache: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 1 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stdout": ""
+ },
+ "unit-dataroot-loopback": {
+  "files": {
+   "proj/fetch-images.sh": [
+    "bdf0556d065e4c15d679a99136e9144f58e75a90e3dd725d9539dbcfa59b4dc8",
+    "0o755"
+   ],
+   "proj/hydo.yaml": [
+    "d4c7717c30b2ef17ae07702a1a7127809d6e0f584705bab6c5d21c4798b3c719",
+    "0o644"
+   ]
+  },
+  "rc": 0,
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: cache: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 1 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stdout": ""
+ },
  "unit-dup-names": {
   "files": {},
   "rc": 1,
@@ -1901,12 +2063,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "17c131c061320325ad31a76b968288d0f75f6b977a1421ed88b7e7df248c355f",
+    "34147250f462887be7f9e3a9bb0e6957a10b26a72526bc7d4dbe0e71484330ac",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (2 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1917,12 +2079,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "17c131c061320325ad31a76b968288d0f75f6b977a1421ed88b7e7df248c355f",
+    "34147250f462887be7f9e3a9bb0e6957a10b26a72526bc7d4dbe0e71484330ac",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (2 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1940,12 +2102,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "78b73cca2984e9c9fd297ec4e76200f36c5a758a454a06876973297cb25d7f68",
+    "798225c65ff5ab49bec04a6698f0a81ab260b6d09318656131e179f3d57b36be",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (2 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1956,12 +2118,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "c92ccf8a1cedd2eb70649c679cc5fa9c9c888736800010365591cf25ba764ab0",
+    "8d47d7cd5bbfdacf3f1f32eaebb121bd84c18543147b103882966a0fcef4a9f0",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (2 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 3 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1979,12 +2141,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "2be6299aa46352e983b4c2498d90629c163453f61c65c5233cbce5c036cf4ccf",
+    "853cf74018b9d7a736e9372e7fd05581daa418d80d43c6e65559588ad89e1e05",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: image example/app:1.2 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: image postgres:16.4 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service db: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (2 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: image example/app:1.2 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: image postgres:16.4 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: service db: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (2 services, 6 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -1995,12 +2157,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "2bf38afa3b6146b966a96d5ae15314303b86c26fb1e57e18ec532a1e68b9be81",
+    "7ff3a90aff8e9f1f264c85e61a2b452beac6fb3c0c61a3ee6621203d80b08775",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: ${APP_TAG} is set only in your shell environment; it was NOT used (the manifest must not depend on who runs the importer). Put it in .env or pass --use-env\nhydo-compose: warning: ${HOSTNAME_ONLY} is set only in your shell environment; it was NOT used (the manifest must not depend on who runs the importer). Put it in .env or pass --use-env\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (2 services, 4 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: ${APP_TAG} is set only in your shell environment; it was NOT used (the manifest must not depend on who runs the importer). Put it in .env or pass --use-env\nhydo-compose: warning: ${HOSTNAME_ONLY} is set only in your shell environment; it was NOT used (the manifest must not depend on who runs the importer). Put it in .env or pass --use-env\nhydo-compose: warning: service app: HOSTNAME_ONLY has no value and is not in .env (Compose would take it from the shell); it was left out -- give it a value in .env, or pass --use-env\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -2011,12 +2173,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "d0781354f1cf54f5922a918ee77c16c400bec36e274d14d9bfe30e73cb98dad2",
+    "9c5c5b2ad87582aebf3a5439dffa578970f86c82a0abda6f2b944d4b3e55222e",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: wrote proj/hydo.yaml (2 services, 1 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready): the Compose file has no depends_on, and its environment (DB_URL) names db\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: wrote proj/hydo.yaml (2 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -2027,7 +2189,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "ab984411291d17d7842f7bd6feb3bd864d8e0698a93cf4ac046f4c97eab0a5f7",
+    "c3850311a3f44f4a057528a1ab7340cbb4d5343e5bdc24718697d18fbcfc7de7",
     "0o644"
    ]
   },
@@ -2043,7 +2205,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "ab984411291d17d7842f7bd6feb3bd864d8e0698a93cf4ac046f4c97eab0a5f7",
+    "c3850311a3f44f4a057528a1ab7340cbb4d5343e5bdc24718697d18fbcfc7de7",
     "0o644"
    ]
   },
@@ -2059,7 +2221,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "29558bac4f6e30311b9f82d79141241b4804221f6ff1b1288a04d4afb1a7400e",
+    "d8b87bcb3207a86ce25f9cb0f31b802ffce0821c2e1409cc1617ad2f5510fbb0",
     "0o644"
    ]
   },
@@ -2075,7 +2237,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "b5dd3a168c5da9a5ea7f5b62d7ddab801056dd2fc846387c26e22257125070c9",
+    "5fa5f31c529ede3aca97ae1ea55da8e1ca18960ff96b78be2104e6d26b8247ec",
     "0o644"
    ]
   },
@@ -2091,7 +2253,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "90a3944eae605d858e0bd5d9cd099fd196ba0fcf225d873159c91a829da8501d",
+    "3268939cbb1c2a5d552e3de33b41ba6298e2f920058f203faea304d1da92a117",
     "0o644"
    ]
   },
@@ -2107,7 +2269,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "a4311bc6d64fc9721a5c8635fc95d1e61a8172968df32fdbfc03d3ae01df340e",
+    "f6d8796a46432a083328f21134a9ff03b4789d217b69b6fb7db62212d97fdc5a",
     "0o644"
    ]
   },
@@ -2123,7 +2285,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "55142d4108444109ebe678fb3ed5a67729f57d8399a4387a8ba1daf9fcc96091",
+    "a2f674e96042c10e8fa748bada83f0f96b89dd15a341faf15100c1dfa2018488",
     "0o644"
    ]
   },
@@ -2493,12 +2655,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "a55ffe45973ed42b11eeba9ad5c6044ee62f4b020327eeaf713de7ad91984522",
+    "a7d716e8cdaf11a5e164b39b468bf32e437587f73f823cccf63335966afb3d25",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 4 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -2509,12 +2671,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "a55ffe45973ed42b11eeba9ad5c6044ee62f4b020327eeaf713de7ad91984522",
+    "a7d716e8cdaf11a5e164b39b468bf32e437587f73f823cccf63335966afb3d25",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 4 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -2525,12 +2687,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "a621f6876d836f3a30c10bed4b806a581cbe4bcaef6fdf14405ae41ffa4ac889",
+    "27f276a2625f28f6a8aa9590846f22d128ee935e0c261c1f2fa827402aa94262",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 4 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -2541,12 +2703,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "67ec156ff19ae876be81001ba6b3f3e276f7d0922802de1261cd849f7feb018a",
+    "a0df35f283531458062612dc992502c41e7f9070bb9f666cba82051ad147149a",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 4 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 5 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -2557,12 +2719,12 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "ca8b7f2eb83f70a28bf565ac9e71afdd844078814c129f9bc21590b751f7f885",
+    "6b76f8b04725fb822c1184df8fb12a2bb4d02026f9f6dcd856f721c7332c7e9b",
     "0o644"
    ]
   },
   "rc": 0,
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: image postgres:16.4 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service db: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: image example/app:1 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 7 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
+  "stderr": "hydo-compose: db: starts first\nhydo-compose: app: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: warning: service db: image postgres:16.4 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service db: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password\nhydo-compose: warning: service db: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service db: bind mount of the host's /etc/localtime skipped: the guest is a separate machine (the guest's clock is UTC)\nhydo-compose: warning: service db: bind mount source ./missing-dir does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing-dir\nhydo-compose: warning: service app: image example/app:1 is not pinned by digest (--no-resolve)\nhydo-compose: warning: service app: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: volume shared is external: it starts empty in the guest (no data is imported)\nhydo-compose: wrote proj/hydo.yaml (2 services, 8 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -2573,7 +2735,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "5198541ed151cf7a0263277cce277bad28efa6fcdb409bd1221d14d38eb7f627",
+    "f6b98aae514d99fee97919dde6985fea44ad01119d507a7ab318b48ca154c598",
     "0o644"
    ]
   },
@@ -2589,7 +2751,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "5198541ed151cf7a0263277cce277bad28efa6fcdb409bd1221d14d38eb7f627",
+    "f6b98aae514d99fee97919dde6985fea44ad01119d507a7ab318b48ca154c598",
     "0o644"
    ]
   },
@@ -2605,7 +2767,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "75a07a125721f0b7ddc1bdb08263fe17a238d096cb544bc5aab6225671ac2bcb",
+    "b72754544d2b7e1f1e03db48c7eb9428bd78a1922000562428f0c92c4dc8cd95",
     "0o644"
    ]
   },
@@ -2621,7 +2783,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "0c6d9938b79a09391d5c1a7f043a244e61497f9fbdb1aea50e2b003477fce877",
+    "20cfe55ead78a175eb2af29ac527e8906ac795369f6a53f30884dab4eb080a25",
     "0o644"
    ]
   },
@@ -2637,7 +2799,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "5d99e97d86270e5e5bbe4654c6423d3e53b867662be94f785b6a2de7e17de571",
+    "6ade976fb59ada42b32622fa7dc47326531c7eee247bb054ff827d4eee133b28",
     "0o644"
    ]
   },
@@ -2653,7 +2815,7 @@
     "0o755"
    ],
    "proj/hydo.yaml": [
-    "925c30520de13a55b3d02b44767aeb4af4913dc7ccb3b0a585f486c185c4b4fb",
+    "fb34f8f033651f161943a8fb6c2c03d53604c334a501cb00c1b04680a7c0e206",
     "0o644"
    ]
   },
@@ -2661,95 +2823,5 @@
   "stderr": "hydo-compose: redis: starts first\nhydo-compose: vote: starts when the services before it are ready (start_after: ready): depends_on redis (service_healthy) waits until it is ready\nhydo-compose: db: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: result: starts when the services before it are ready (start_after: ready): depends_on db (service_healthy) waits until it is ready\nhydo-compose: worker: starts when the services before it are ready (start_after: ready): depends_on redis (service_healthy), db (service_healthy) waits until it is ready\nhydo-compose: warning: service vote: image dockersamples/examplevotingapp_vote is not pinned by digest (--no-resolve)\nhydo-compose: warning: service result: image dockersamples/examplevotingapp_result is not pinned by digest (--no-resolve)\nhydo-compose: warning: service worker: image dockersamples/examplevotingapp_worker is not pinned by digest (--no-resolve)\nhydo-compose: warning: service worker: no healthcheck and no port: readiness is just `started`; write a ready: check\nhydo-compose: warning: service redis: image redis:alpine is not pinned by digest (--no-resolve)\nhydo-compose: warning: service redis: bind mount ./healthchecks:/healthchecks is copied into the READ-ONLY root at build time; if the program writes there, make it a named volume (then it lives on the data disk)\nhydo-compose: warning: service db: image postgres:15-alpine is not pinned by digest (--no-resolve)\nhydo-compose: warning: service db: bind mount ./healthchecks:/healthchecks is copied into the READ-ONLY root at build time; if the program writes there, make it a named volume (then it lives on the data disk)\nhydo-compose: warning: networks front-tier, back-tier: all services share one bridge network in the guest, so the isolation between Compose networks is not modelled (every service can reach every other)\nhydo-compose: wrote proj/hydo.yaml (5 services, 9 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n",
   "stdlib_same": true,
   "stdout": ""
- },
- "unit-cluster-default": {
-  "files": {
-   "proj/fetch-images.sh": [
-    "4c1d809cf7b5d5355e4ee896f5539c6be68605e8b2f628a5b3150a050831fff6",
-    "0o755"
-   ],
-   "proj/hydo.yaml": [
-    "330504bda18590f8d8b097479c76279ba0f80b97a5e59d65a8964735058fe9f6",
-    "0o644"
-   ]
-  },
-  "rc": 0,
-  "stdout": "",
-  "stderr": "hydo-compose: node1: starts first\nhydo-compose: node2: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: node3: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: backup: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: node1, node2, node3 and backup run one image with one command: the group redis (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=redis.majority@...)\nhydo-compose: warning: service backup: bind mount source ./missing does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing\nhydo-compose: wrote proj/hydo.yaml (4 services, 1 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
- },
- "unit-cluster-loopback": {
-  "files": {
-   "proj/fetch-images.sh": [
-    "4c1d809cf7b5d5355e4ee896f5539c6be68605e8b2f628a5b3150a050831fff6",
-    "0o755"
-   ],
-   "proj/hydo.yaml": [
-    "85c60a3b942bbfb9f1666bc745cc09343b75729bd83fe20ef4ac114fea1735ba",
-    "0o644"
-   ]
-  },
-  "rc": 0,
-  "stdout": "",
-  "stderr": "hydo-compose: node1: starts first\nhydo-compose: node2: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: node3: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: backup: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: node1, node2, node3 and backup run one image with one command: the group redis (groups:) with links: all, so the explorer cuts the links between them (with network: bridge it cuts only the links that depends_on names) and the tokens can aim at the group (K=redis.majority@...)\nhydo-compose: warning: service backup: bind mount source ./missing does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/bind-missing\nhydo-compose: warning: services node1, node2, node3, backup all use container port 6379. In Compose each has its own network; in the guest they share one, so if they listen on 0.0.0.0:6379 only the first starts. Make each listen on its own addr: (node1=127.0.0.11, node2=127.0.0.12, node3=127.0.0.13, backup=127.0.0.14) or move one to another port, e.g. with env:/cmd:\nhydo-compose: wrote proj/hydo.yaml (4 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
- },
- "unit-dataroot-default": {
-  "files": {
-   "proj/fetch-images.sh": [
-    "bdf0556d065e4c15d679a99136e9144f58e75a90e3dd725d9539dbcfa59b4dc8",
-    "0o755"
-   ],
-   "proj/hydo.yaml": [
-    "45bd252117a362b997414c6451bccc609be558f6166b0d73b511f18a011f789b",
-    "0o644"
-   ]
-  },
-  "rc": 0,
-  "stdout": "",
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: cache: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: wrote proj/hydo.yaml (2 services, 0 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
- },
- "unit-dataroot-loopback": {
-  "files": {
-   "proj/fetch-images.sh": [
-    "bdf0556d065e4c15d679a99136e9144f58e75a90e3dd725d9539dbcfa59b4dc8",
-    "0o755"
-   ],
-   "proj/hydo.yaml": [
-    "bc075014fc902b5121e3fd9358003a23889b32205f310377ae677eb98f00e743",
-    "0o644"
-   ]
-  },
-  "rc": 0,
-  "stdout": "",
-  "stderr": "hydo-compose: db: starts first\nhydo-compose: cache: starts when the services before it are ready (start_after: ready, the default; it has no depends_on)\nhydo-compose: wrote proj/hydo.yaml (2 services, 0 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
- },
- "fixture-local-build-noresolve": {
-  "files": {
-   "proj/fetch-images.sh": [
-    "1ec5915b7df5e1536318914c8893628b4845f66e11183140139338c2c03e43db",
-    "0o755"
-   ],
-   "proj/hydo.yaml": [
-    "6e19ad5968938ed6bb8cd5dea065cc815df4506655fa7121bac5c0246dd1372c",
-    "0o644"
-   ]
-  },
-  "rc": 0,
-  "stdout": "",
-  "stderr": "hydo-compose: app: starts first\nhydo-compose: warning: service app: build.ssh: not passed to docker build; ignored\nhydo-compose: warning: service app: image shop-app:latest is built locally (build:) and not built now (--no-build): sh proj/fetch-images.sh builds it with Docker (docker build -f app/Dockerfile.hydo --target run --build-arg GREETING=hello --label org.example.team=shop app, then docker save; without Docker it prints both commands); then run hydo compose again, so that hydo.yaml takes the image's settings (its HEALTHCHECK, EXPOSE and VOLUME)\nhydo-compose: wrote proj/hydo.yaml (1 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
- },
- "fixture-local-build-loopback": {
-  "files": {
-   "proj/fetch-images.sh": [
-    "1ec5915b7df5e1536318914c8893628b4845f66e11183140139338c2c03e43db",
-    "0o755"
-   ],
-   "proj/hydo.yaml": [
-    "38ef724c916d894f94d14844cbac5ea1d1129ebd19da7294a1ee1ecc777e5ecd",
-    "0o644"
-   ]
-  },
-  "rc": 0,
-  "stdout": "",
-  "stderr": "hydo-compose: app: starts first\nhydo-compose: warning: service app: build.ssh: not passed to docker build; ignored\nhydo-compose: warning: service app: image shop-app:latest is built locally (build:) and not built now (--no-build): sh proj/fetch-images.sh builds it with Docker (docker build -f app/Dockerfile.hydo --target run --build-arg GREETING=hello --label org.example.team=shop app, then docker save; without Docker it prints both commands); then run hydo compose again, so that hydo.yaml takes the image's settings (its HEALTHCHECK, EXPOSE and VOLUME)\nhydo-compose: wrote proj/hydo.yaml (1 services, 2 warnings), <DIR>/proj/fetch-images.sh\nhydo-compose: next: sh <DIR>/proj/fetch-images.sh; then delete workload.run and the TODO invariant in proj/hydo.yaml (keep workload.steps and workload.timeout) and write the test as commands in hydo/workload/ and hydo/checks/, or a test: section (hydo guide workflow)\n"
  }
 }

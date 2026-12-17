@@ -25,9 +25,11 @@
 //! examples. A POST route whose name says that it reads (`/query`, `search_with_post`) is left
 //! out and counted. Each route gets a class by its words: `data` (it changes the system's data),
 //! `admin` (an operation on the stored data as a whole: a snapshot, a dump, a compaction),
-//! `session` (a sign-in or a token) and `runtime` (health, metrics, profiling, a reload). The
-//! list is grouped by resource and ranked by class, so a durable write comes before a login or a
-//! metric.
+//! `settings` (the system's settings or its first start, Milestone 437), `session` (a sign-in,
+//! a token, an API key or a password), `compute` (a model's computation, such as an AI text
+//! generator, Milestone 437) and `runtime` (health, metrics, profiling, a reload). The list is
+//! grouped by resource and ranked by class, so a durable write comes before a login or a
+//! metric. Rocket's routes get the prefix of their `mount` (Milestone 437).
 
 use crate::clockscan::{self, Lang};
 use serde_json::{json, Value};
@@ -58,7 +60,7 @@ pub struct Route {
     /// The other places that declare it (`file:line (source)`).
     pub elsewhere: Vec<String>,
     pub resource: String,
-    /// `data`, `admin`, `session` or `runtime`.
+    /// `data`, `admin`, `settings`, `session`, `compute` or `runtime`.
     pub class: &'static str,
     pub why: String,
     pub score: i32,
@@ -339,6 +341,55 @@ const SESSION_WORDS: &[&str] = &[
     "oidc",
     "callback",
     "csrf",
+    // Milestone 437 (tentative number): an account's credentials (Vaultwarden's `POST
+    // /api/accounts/api-key`)
+    "signup",
+    "password",
+    "passwords",
+    "token",
+    "tokens",
+    "apikey",
+    "apikeys",
+    "totp",
+    "webauthn",
+    "authenticator",
+    "kdf",
+];
+
+/// Milestone 437 (tentative number): words of the system's settings and of its first start
+/// (Uptime Kuma's `POST /setup-database`), which a write workload should not take for data.
+const SETTINGS_WORDS: &[&str] = &[
+    "settings",
+    "setting",
+    "preferences",
+    "preference",
+    "prefs",
+    "config",
+    "configs",
+    "configuration",
+    "configure",
+    "setup",
+    "installer",
+    "wizard",
+    "onboarding",
+    "theme",
+    "appearance",
+];
+
+/// Milestone 437 (tentative number): words of a model's computation (Twenty's `POST
+/// /rest/ai/generate-text`), which answers without keeping data.
+const COMPUTE_WORDS: &[&str] = &[
+    "ai",
+    "llm",
+    "openai",
+    "gpt",
+    "completion",
+    "completions",
+    "embedding",
+    "embeddings",
+    "prompt",
+    "prompts",
+    "inference",
 ];
 
 const ADMIN_WORDS: &[&str] = &[
@@ -464,8 +515,21 @@ fn classify(method: &str, path: &str, handler: &str) -> (&'static str, Option<St
     if let Some(w) = has(&ws, SESSION_WORDS) {
         return ("session", Some(w));
     }
+    // `api-key`, `api_keys`, `ApiKey`: an account's key
+    if ws
+        .windows(2)
+        .any(|p| p[0] == "api" && (p[1] == "key" || p[1] == "keys"))
+    {
+        return ("session", Some("api key".into()));
+    }
     if let Some(w) = has(&ws, ADMIN_WORDS) {
         return ("admin", Some(w));
+    }
+    if let Some(w) = has(&ws, SETTINGS_WORDS) {
+        return ("settings", Some(w));
+    }
+    if let Some(w) = has(&ws, COMPUTE_WORDS) {
+        return ("compute", Some(w));
     }
     ("data", has(&ws, WRITE_VERBS))
 }
@@ -474,7 +538,9 @@ fn class_rank(c: &str) -> i32 {
     match c {
         "data" => 40,
         "admin" => 30,
+        "settings" => 25,
         "session" => 20,
+        "compute" => 15,
         _ => 10,
     }
 }
@@ -1476,6 +1542,225 @@ fn rust_routes(cx: &mut Ctx) {
     }
     for (k, p, o) in mounts {
         cx.mounts.entry(k).or_insert((p, o));
+    }
+}
+
+/// The paths that a Rust `use` tree names, each with the name that it brings in
+/// (`crate::api::{core::routes as core_routes, web::routes}` gives `crate::api::core::routes`
+/// as `core_routes` and `crate::api::web::routes` as `routes`).
+fn use_paths(tree: &str) -> Vec<(String, String)> {
+    fn walk(prefix: &str, t: &str, out: &mut Vec<(String, String)>) {
+        let t = t.trim();
+        if let Some(open) = t.find('{') {
+            let head = t[..open].trim().trim_end_matches("::");
+            let body = t[open + 1..].trim_end().trim_end_matches('}');
+            let pre = if prefix.is_empty() {
+                head.to_string()
+            } else if head.is_empty() {
+                prefix.to_string()
+            } else {
+                format!("{prefix}::{head}")
+            };
+            // the parts at depth 0
+            let mut depth = 0i32;
+            let mut st = 0;
+            for (i, c) in body.bytes().enumerate() {
+                match c {
+                    b'{' => depth += 1,
+                    b'}' => depth -= 1,
+                    b',' if depth == 0 => {
+                        walk(&pre, &body[st..i], out);
+                        st = i + 1;
+                    }
+                    _ => {}
+                }
+            }
+            walk(&pre, &body[st..], out);
+            return;
+        }
+        if t.is_empty() || t == "*" || t == "self" {
+            return;
+        }
+        let (path, alias) = match t.split_once(" as ") {
+            Some((p, a)) => (p.trim(), a.trim()),
+            None => (t, t.rsplit("::").next().unwrap_or(t)),
+        };
+        let full = if prefix.is_empty() {
+            path.to_string()
+        } else {
+            format!("{prefix}::{path}")
+        };
+        if alias != "_" {
+            out.push((full, alias.to_string()));
+        }
+    }
+    let mut out = Vec::new();
+    walk("", tree, &mut out);
+    out
+}
+
+/// The path written before a position: identifiers and `::` (`api::core_routes` before `(`).
+fn path_before(s: &str, at: usize) -> String {
+    let b = s.as_bytes();
+    let mut a = at;
+    while a > 0 && (is_ident_char(b[a - 1]) || b[a - 1] == b':') {
+        a -= 1;
+    }
+    s[a..at].trim_start_matches(':').to_string()
+}
+
+/// Milestone 437 (tentative number): Rocket's mounts. `rocket::build().mount("/api",
+/// api::core_routes())` serves under `/api` the routes that a function lists (`routes![a, b]`)
+/// and the routes of the functions that it calls (`accounts::routes()`), and a `use ... as`
+/// may name such a function (`pub use crate::api::core::routes as core_routes`). Each
+/// attribute route (`#[post("/accounts/api-key")]`) that such a function lists gets that
+/// function as its owner, and each function its mount, so that the route's path gets the
+/// prefix: Vaultwarden serves `/accounts/api-key` at `/api/accounts/api-key`.
+fn rocket_mounts(
+    files: &[Src],
+    rust_files: &HashSet<String>,
+    cands: &mut [Cand],
+    mounts: &mut HashMap<String, (String, Option<String>)>,
+) {
+    let rust = || files.iter().filter(|f| f.lang == Lang::Rust);
+    // `file#name` -> `file#function` of the names that a file's `use` brings in
+    let mut alias: HashMap<String, String> = HashMap::new();
+    for f in rust() {
+        let s = &f.flat.s;
+        let mut i = 0;
+        while let Some(x) = s[i..].find("use ") {
+            let at = i + x;
+            i = at + 4;
+            if f.flat.instr[at] || (at > 0 && is_ident_char(s.as_bytes()[at - 1])) {
+                continue;
+            }
+            let Some(end) = s[at..].find(';').map(|e| at + e) else {
+                break;
+            };
+            for (path, name) in use_paths(&s[at + 4..end]) {
+                if let Some(file) = rust_module(rust_files, &f.rel, &path) {
+                    let last = path.rsplit("::").next().unwrap_or(&path);
+                    alias.insert(format!("{}#{name}", f.rel), format!("{file}#{last}"));
+                }
+            }
+        }
+    }
+    let key_of = |f: &Src, path: &str| -> Option<String> {
+        let last = path.rsplit("::").next().unwrap_or(path);
+        if last.is_empty() {
+            return None;
+        }
+        let k = if path.contains("::") {
+            format!("{}#{last}", rust_module(rust_files, &f.rel, path)?)
+        } else {
+            format!("{}#{last}", f.rel)
+        };
+        Some(alias.get(&k).cloned().unwrap_or(k))
+    };
+    // the functions that list routes, and the function that lists each handler
+    let mut listed: HashMap<String, String> = HashMap::new();
+    let mut lists: HashSet<String> = HashSet::new();
+    for f in rust() {
+        let s = &f.flat.s;
+        let mut i = 0;
+        while let Some(x) = s[i..].find("routes![") {
+            let at = i + x;
+            i = at + 8;
+            if f.flat.instr[at] || (at > 0 && is_ident_char(s.as_bytes()[at - 1])) {
+                continue;
+            }
+            let Some(owner) = f.enclosing(f.flat.line(at)) else {
+                continue;
+            };
+            let owner = format!("{}#{owner}", f.rel);
+            let Some(end) = s[at + 8..].find(']').map(|e| at + 8 + e) else {
+                break;
+            };
+            for h in s[at + 8..end].split(',').map(str::trim) {
+                if h.is_empty() || !h.bytes().all(|c| is_ident_char(c) || c == b':') {
+                    continue;
+                }
+                if let Some(k) = key_of(f, h) {
+                    listed.entry(k).or_insert_with(|| owner.clone());
+                }
+            }
+            lists.insert(owner);
+        }
+    }
+    if lists.is_empty() {
+        return;
+    }
+    // the calls of one function by another (`routes.append(&mut accounts::routes())`), and the
+    // mounts
+    let mut edges: Vec<(String, String)> = Vec::new();
+    let mut tops: Vec<(String, String)> = Vec::new();
+    for f in rust() {
+        let fl = &f.flat;
+        let consts = |n: &str| f.consts.get(n).cloned();
+        for c in &fl.calls {
+            if c.dot && c.name == "mount" && c.args.len() >= 2 {
+                let Some(p) = fl.path_arg(c.args[0], &consts) else {
+                    continue;
+                };
+                // the function that gives the routes: the first call in the argument
+                let Some(inner) = fl
+                    .calls
+                    .iter()
+                    .find(|o| o.at >= c.args[1].0 && o.at < c.args[1].1 && !o.dot)
+                else {
+                    continue;
+                };
+                let path = path_before(&fl.s, inner.at + inner.name.len());
+                if let Some(k) = key_of(f, &path) {
+                    tops.push((k, normalize_path(&p)));
+                }
+                continue;
+            }
+            if c.dot {
+                continue;
+            }
+            let Some(enc) = f.enclosing(fl.line(c.at)) else {
+                continue;
+            };
+            let path = path_before(&fl.s, c.at + c.name.len());
+            if let Some(k) = key_of(f, &path) {
+                edges.push((k, format!("{}#{enc}", f.rel)));
+            }
+        }
+    }
+    // a function that calls a function that lists routes lists them too
+    let mut known = lists;
+    loop {
+        let before = known.len();
+        for (callee, caller) in &edges {
+            if known.contains(callee) {
+                known.insert(caller.clone());
+            }
+        }
+        if known.len() == before {
+            break;
+        }
+    }
+    for (callee, caller) in &edges {
+        if known.contains(callee) && callee != caller {
+            mounts
+                .entry(callee.clone())
+                .or_insert((String::new(), Some(caller.clone())));
+        }
+    }
+    for (k, p) in tops {
+        if known.contains(&k) {
+            mounts.insert(k, (p, None));
+        }
+    }
+    for c in cands.iter_mut() {
+        if c.source != "actix-web or rocket" || c.owner.is_some() {
+            continue;
+        }
+        let k = format!("{}#{}", files[c.file].rel, c.handler);
+        if let Some(o) = listed.get(&k) {
+            c.owner = Some(o.clone());
+        }
     }
 }
 
@@ -4528,6 +4813,7 @@ pub fn scan_writes(root: &Path) -> Writes {
             _ => {}
         }
     }
+    rocket_mounts(&files, &rust_files, &mut cands, &mut mounts);
     cands.extend(django_routes(&files));
     cands.extend(rails_routes(&files, &rails_texts));
 
@@ -5023,6 +5309,14 @@ fn make_route(
             "a sign-in or a token ({}), not the system's data",
             word.clone().unwrap_or_default()
         ),
+        "settings" => format!(
+            "the system's settings or its first start ({}), not the data that it keeps",
+            word.clone().unwrap_or_default()
+        ),
+        "compute" => format!(
+            "a computation that answers ({}), not the data that the system keeps",
+            word.clone().unwrap_or_default()
+        ),
         _ => format!(
             "the process's own state ({}), not durable data",
             word.clone().unwrap_or_default()
@@ -5119,7 +5413,7 @@ fn by_class(routes: &[Route]) -> String {
     for r in routes {
         *n.entry(r.class).or_default() += 1;
     }
-    ["data", "admin", "session", "runtime"]
+    ["data", "admin", "settings", "session", "compute", "runtime"]
         .iter()
         .filter_map(|c| n.get(c).map(|k| format!("{k} {c}")))
         .collect::<Vec<_>>()
@@ -5456,6 +5750,40 @@ mod tests {
         );
     }
 
+    /// Milestone 437 (tentative number): settings, first-start pages, credentials and a
+    /// model's computation are not the system's data.
+    #[test]
+    fn settings_credentials_and_ai_pages_are_not_data() {
+        assert_eq!(
+            classify("POST", "/setup-database", "<inline>").0,
+            "settings"
+        );
+        assert_eq!(
+            classify("POST", "/settings/domains", "post_settings_domains").0,
+            "settings"
+        );
+        assert_eq!(
+            classify("POST", "/api/accounts/api-key", "post_api_key").0,
+            "session"
+        );
+        assert_eq!(
+            classify("POST", "/accounts/password", "post_password").0,
+            "session"
+        );
+        assert_eq!(
+            classify("POST", "/rest/ai/generate-text", "generateText").0,
+            "compute"
+        );
+        assert_eq!(classify("POST", "/api/ciphers", "post_ciphers").0, "data");
+        // the words of a name are whole words: `maintain` holds no `ai`
+        assert_eq!(classify("POST", "/domains", "maintain_domain").0, "data");
+        let w = scan_texts(&[(
+            "server/app.js",
+            "const express = require('express');\nconst app = express();\napp.post('/setup-database', setup.save);\napp.post('/api/ai/generate', ai.gen);\napp.post('/api/monitors', monitors.add);\n",
+        )]);
+        assert_eq!(w.routes[0].path, "/api/monitors", "{:#?}", found(&w));
+    }
+
     #[test]
     fn resources_skip_versions_and_parameters() {
         assert_eq!(
@@ -5531,6 +5859,96 @@ mod tests {
             .unwrap();
         let create = w.routes.iter().position(|r| r.path == "/streams").unwrap();
         assert!(create < login);
+    }
+
+    /// Milestone 437 (tentative number): Rocket's attribute routes get the prefix of the
+    /// `mount` that serves the function that lists them, through the functions that call it
+    /// and a `use ... as`, as Vaultwarden mounts its API.
+    #[test]
+    fn rocket_routes_get_the_prefix_of_their_mount() {
+        let w = scan_texts(&[
+            (
+                "src/main.rs",
+                r#"
+mod api;
+use rocket::Route;
+async fn launch(basepath: String) {
+    let instance = rocket::custom(config)
+        .mount([basepath, "/"].concat(), api::web_routes())
+        .mount([basepath, "/api"].concat(), api::core_routes())
+        .mount("/identity", api::identity_routes());
+}
+"#,
+            ),
+            (
+                "src/api/mod.rs",
+                r#"
+pub mod core;
+mod identity;
+mod web;
+pub use crate::api::{
+    core::routes as core_routes,
+    identity::routes as identity_routes,
+    web::routes as web_routes,
+};
+"#,
+            ),
+            (
+                "src/api/core/mod.rs",
+                r#"
+mod accounts;
+mod ciphers;
+pub fn routes() -> Vec<Route> {
+    let mut eq_domains_routes = routes![post_settings_domains];
+    let mut routes = Vec::new();
+    routes.append(&mut accounts::routes());
+    routes.append(&mut ciphers::routes());
+    routes.append(&mut eq_domains_routes);
+    routes
+}
+#[post("/settings/domains", data = "<data>")]
+async fn post_settings_domains(data: Json<Value>) -> JsonResult { todo!() }
+"#,
+            ),
+            (
+                "src/api/core/accounts.rs",
+                r#"
+pub fn routes() -> Vec<rocket::Route> {
+    routes![post_api_key, post_profile]
+}
+#[post("/accounts/api-key", data = "<data>")]
+async fn post_api_key(data: Json<Value>, headers: Headers) -> JsonResult { todo!() }
+#[post("/accounts/profile", data = "<data>")]
+async fn post_profile(data: Json<Value>, headers: Headers) -> JsonResult { todo!() }
+"#,
+            ),
+            (
+                "src/api/core/ciphers.rs",
+                "pub fn routes() -> Vec<Route> {\n    routes![post_ciphers]\n}\n#[post(\"/ciphers\", data = \"<data>\")]\nasync fn post_ciphers(data: Json<Value>) -> JsonResult { todo!() }\n",
+            ),
+            (
+                "src/api/identity.rs",
+                "pub fn routes() -> Vec<Route> {\n    routes![login]\n}\n#[post(\"/connect/token\", data = \"<data>\")]\nasync fn login(data: Form<ConnectData>) -> JsonResult { todo!() }\n",
+            ),
+            (
+                "src/api/web.rs",
+                "pub fn routes() -> Vec<Route> {\n    routes![web_index]\n}\n#[post(\"/app-id.json\")]\nfn web_index() -> Json<Value> { todo!() }\n",
+            ),
+        ]);
+        has_route(&w, "POST /api/accounts/api-key -> post_api_key");
+        has_route(&w, "POST /api/accounts/profile -> post_profile");
+        has_route(&w, "POST /api/ciphers -> post_ciphers");
+        has_route(&w, "POST /api/settings/domains -> post_settings_domains");
+        has_route(&w, "POST /identity/connect/token -> login");
+        has_route(&w, "POST /app-id.json -> web_index");
+        let key = w
+            .routes
+            .iter()
+            .find(|r| r.path == "/api/accounts/api-key")
+            .unwrap();
+        assert_eq!(key.class, "session");
+        // the data routes rank before the settings, the key and the sign-in
+        assert_eq!(w.routes[0].class, "data", "{:#?}", found(&w));
     }
 
     #[test]

@@ -102,7 +102,11 @@ filled once from the machine with the Nix store paths).
   `hydo/crates/hydo-read/target/`, since 0.3.0 `hydo/crates/hydo-sql/target/` and, since 0.10.0,
   `hydo/crates/hydo-drive/target/` removed):
   `HYDO_ASSETS_FROM=<assets> HYDO_SOURCES_FROM=<cache> sh hydo/dist/linux/build-release.sh <out>`,
-  with `~/hydo-rust/env.sh` sourced. Twice, into two output directories. The assets directory
+  with `~/hydo-rust/env.sh` sourced. Twice, into two output directories. Since Milestone 439
+  (tentative number), the script compiles the C and assembly of the programs' TLS code with the
+  pinned compiler `MUSL_CC`, never with the host's `cc`. The section "The C compiler of the Linux
+  release's programs" of docs/BUILD-PINS.md describes it. When that store path is missing, the
+  script fetches it with `nix-store -r`, or stops and prints that command. The assets directory
   must hold every file of `assets.sha256` and nothing else: since 0.2.0 that includes the KVM
   engine's guest kernel `guest/bzImage-kvm` (`d50fbc67…`, built with a sandboxed Nix,
   docs/BUILD-PINS.md "The KVM engine's guest kernel"). `~/hydo-layout-assets` on the bare-metal
@@ -200,6 +204,14 @@ the changes the release intends may differ (for example `SHA256SUMS`, the commit
   quickstart with `--backend kvm` (the values of docs/design/kvm-engine.md for the Redis image:
   `bfa03053d51bec8a` and `8ed16d6da60c34c6`), each twice, and the exploration with `hydo repro`
   of it.
+- **Linux with KVM, on GitHub's runners** (when the build machine cannot be reached): copy
+  `hydo/dist/linux/kvm-release-check.yml` to `.github/workflows/tmp-rel<version>-kvm.yml`, with
+  the version's dots removed, on a temporary branch made from the release commit. Fill in its
+  values marked `__…__`, push the branch, and cancel the other workflows that the push starts.
+  Its job `release` builds the Linux tarball again on a runner with the pinned C compiler and
+  fails unless the tarball is the final one byte for byte. Its six jobs `kvm` run the checks of
+  the preceding bullet and `hydo-bench rebaseline --platform kvm --check --thorough`. Delete the
+  branch after the run.
 - **Mac** (the signed tarball): `install.sh --prefix <new> --add-to-path` with stubs for Python,
   Go, cargo, rustc, rustup, Nix, the compilers, `make`, `xcrun` and Docker; `hydo setup` (it must
   not sign `bin/hydo-hvm` again: its record has no `signed` line), `hydo doctor` (it names the

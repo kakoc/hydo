@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=300 after=heal poll=10
+# hydo-msg: within 300 s of the heal Mealie saves a new recipe and shows it
+exec /bin/mlc check serves

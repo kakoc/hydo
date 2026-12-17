@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# the first user (the page /register), its personal access token, and two asset accounts
+exec /bin/ffc init

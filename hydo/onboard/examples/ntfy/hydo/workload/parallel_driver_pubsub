@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# a subscriber of a new topic, then two to five messages published to it one after the other
+exec /bin/ntc op pubsub

@@ -448,9 +448,16 @@ func parseID(id string) (op, bool) {
 	return op{p[0], p[1], atoiDef(p[2], 0), p[3]}, true
 }
 
+// opProc is the history's process token of one write: the command's number, and after `#` the
+// key. A burst sends five writes of one command at once, and the history pairs each completion
+// with the open invocation of its process token: with the command's number alone, each new
+// invocation replaced the one before, and the first answer of the burst completed the last
+// invocation (hydo guide messages: a client with several operations in flight).
+func opProc(o op) string { return fmt.Sprintf("%d#%s", cmdID(), o.key) }
+
 func begin(o op) {
 	appendLine(os.Getenv("HYDO_OUTCOMES"), o.id()+" unknown")
-	hrec("w", cmdID(), "invoke", "send", "w", o.id())
+	hrec("w", opProc(o), "invoke", "send", "w", o.id())
 }
 
 func finish(o op, oc, why string) {
@@ -462,7 +469,7 @@ func finish(o op, oc, why string) {
 		retire(o.key)
 	}
 	t := map[string]string{"ack": "ok", "failed": "fail", "unknown": "info"}[oc]
-	hrec("w", cmdID(), t, "send", "w", o.id())
+	hrec("w", opProc(o), t, "send", "w", o.id())
 	if oc == "ack" {
 		event("zc.write_acked")
 		if o.kind == "p" {

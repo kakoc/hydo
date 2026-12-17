@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=150
+# a thread's reply is deleted or a second reply comes, and 0 to 60 ms later the thread's parent is edited by its author
+exec /bin/rcc op threadrace

@@ -234,6 +234,18 @@ impl Interp {
         let v = self.get(&k, w);
         if op.is_empty() {
             return Ok(match v {
+                None if secret_name(&k) => {
+                    // Milestone 437 (tentative number): Twenty's server stops without its
+                    // ENCRYPTION_KEY, which its guide has a person generate
+                    let s = test_secret(&k);
+                    w.warn(
+                        "interpolation",
+                        format!(
+                            "{wh}: ${{{k}}} is not set; it became the test secret {s} (the guide has a person generate one, and an empty one stops the program)"
+                        ),
+                    );
+                    s
+                }
                 None => {
                     w.warn(
                         "interpolation",
@@ -300,9 +312,91 @@ impl Interp {
     }
 }
 
+/// Milestone 437 (tentative number): a variable that names an application's own secret
+/// (`ENCRYPTION_KEY`, `SECRET_KEY_BASE`, `APP_SECRET`, `JWT_SECRET`), not a key of another
+/// service (`STRIPE_SECRET_KEY`, `AWS_SECRET_ACCESS_KEY`) or an earlier key
+/// (`FALLBACK_ENCRYPTION_KEY`), whose program would then turn something on or off.
+pub fn secret_name(k: &str) -> bool {
+    const OWN: &[&str] = &[
+        "ENCRYPTION_KEY",
+        "SECRET_KEY",
+        "SECRET_KEY_BASE",
+        "APP_SECRET",
+        "APP_KEY",
+        "JWT_SECRET",
+        "SESSION_SECRET",
+        "COOKIE_SECRET",
+        "AUTH_SECRET",
+        "SIGNING_KEY",
+        "MASTER_KEY",
+    ];
+    const OTHERS: &[&str] = &[
+        "FALLBACK",
+        "OLD",
+        "PREVIOUS",
+        "ROTATION",
+        "STRIPE",
+        "AWS",
+        "S3",
+        "SMTP",
+        "GOOGLE",
+        "MICROSOFT",
+        "AZURE",
+        "GITHUB",
+        "GITLAB",
+        "SLACK",
+        "TWITTER",
+        "FB",
+        "FACEBOOK",
+        "SENTRY",
+        "MAILGUN",
+        "OPENAI",
+        "OAUTH",
+        "CLIENT",
+        "RECAPTCHA",
+        "TURNSTILE",
+        "VAPID",
+        "PUSH",
+    ];
+    let k = k.to_ascii_uppercase();
+    OWN.iter().any(|o| {
+        k == *o
+            || k.strip_suffix(o).is_some_and(|pre| {
+                pre.ends_with('_') && !pre.split('_').any(|w| OTHERS.contains(&w))
+            })
+    })
+}
+
+/// The fixed test value of a secret variable: the same for every import, letters, digits and
+/// dashes, 48 characters or more.
+pub fn test_secret(k: &str) -> String {
+    format!(
+        "hydo-test-secret-{}-0123456789abcdef0123456789abcdef",
+        k.to_ascii_lowercase().replace('_', "-")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unset_secret_of_the_application_gets_a_test_value() {
+        assert!(secret_name("ENCRYPTION_KEY"));
+        assert!(secret_name("SECRET_KEY_BASE"));
+        assert!(secret_name("TWENTY_APP_SECRET"));
+        assert!(!secret_name("FALLBACK_ENCRYPTION_KEY"));
+        assert!(!secret_name("STRIPE_SECRET_KEY"));
+        assert!(!secret_name("STORAGE_S3_SECRET_ACCESS_KEY"));
+        assert!(!secret_name("POSTGRES_PASSWORD"));
+        let mut w = Warn::default();
+        let mut i = Interp::new(vec![], vec![], false);
+        assert_eq!(
+            i.sub("${ENCRYPTION_KEY}|${FALLBACK_ENCRYPTION_KEY}", "w", &mut w)
+                .unwrap(),
+            "hydo-test-secret-encryption-key-0123456789abcdef0123456789abcdef|"
+        );
+    }
 
     #[test]
     fn interpolates() {

@@ -157,7 +157,13 @@ fn sql_of(s: &Svc) -> Option<(&'static str, String, String)> {
             })
             .collect()
     };
-    if img.contains("postgres") && !img.contains("exporter") {
+    // Milestone 437 (tentative number): pgvector's, PostGIS's and TimescaleDB's images are
+    // PostgreSQL's with an extension (Chatwoot's `pgvector/pgvector:pg16`)
+    if ["postgres", "pgvector", "postgis", "timescaledb"]
+        .iter()
+        .any(|k| img.contains(k))
+        && !img.contains("exporter")
+    {
         let user = env_of(s, &["POSTGRES_USER"]).unwrap_or("postgres");
         let pw = env_of(s, &["POSTGRES_PASSWORD"]).unwrap_or("");
         let db = env_of(s, &["POSTGRES_DB"]).unwrap_or(user);
@@ -528,6 +534,38 @@ fn webapp_of(s: &Svc) -> Option<(u16, Vec<String>, String, String)> {
             ],
             format!("hydo-drive ready http {host}:{port} /api/info"),
             "Rocket.Chat: messages in the room GENERAL, sent through its REST API by the admin of the service's environment, signed in with X-User-Id and X-Auth-Token; the room's message count is compared with its messages".into(),
+        ));
+    }
+    // Milestone 437 (tentative number): Vaultwarden's Bitwarden API. An account comes from the
+    // registration without e-mail (the server answers the verification token itself when it
+    // sends no mail), the sign-in is an OAuth form, and each vault item names the account's id
+    // (`encryptedFor`), which the profile gives. The server stores a client's encrypted
+    // strings without reading them, so the item's name is one in their shape that holds the
+    // item's value; its notes hold the value alone, for the vault's list, whose words are
+    // whole strings. Every request carries a Bitwarden client's version header, without which
+    // Vaultwarden logs an ERROR
+    if s.image.contains("vaultwarden") {
+        let port = s.port.unwrap_or(80);
+        const ENC: &str = "2.aHlkbw==|";
+        const MAC: &str = "|bWFj";
+        return Some((
+            port,
+            vec![
+                "  header Bitwarden-Client-Version: 2026.11.0".into(),
+                "  setup POST /identity/accounts/register/send-verification-email {\"email\":\"hydo-drive@example.com\",\"name\":\"hydo-drive\"}".into(),
+                "  keep tok .".into(),
+                format!("  setup POST /identity/accounts/register/finish {{\"email\":\"hydo-drive@example.com\",\"emailVerificationToken\":\"{{tok}}\",\"name\":\"hydo-drive\",\"kdf\":0,\"kdfIterations\":600000,\"key\":\"{ENC}aHlkbyB1c2VyIGtleQ=={MAC}\",\"masterPasswordHash\":\"hydo-drive-master-password-hash\",\"masterPasswordHint\":\"\",\"keys\":{{\"publicKey\":\"aHlkbyBwdWJsaWMga2V5\",\"encryptedPrivateKey\":\"{ENC}aHlkbyBwcml2YXRlIGtleQ=={MAC}\"}}}}"),
+                "  login POST /identity/connect/token form grant_type=password&username=hydo-drive%40example.com&password=hydo-drive-master-password-hash&scope=api%20offline_access&client_id=web&device_type=9&device_identifier=6f0a5b5e-2a1c-4c2f-9a55-0d6e3b7c1a11&device_name=hydo-drive".into(),
+                "  token json access_token".into(),
+                "  setup GET /api/accounts/profile".into(),
+                "  keep uid id".into(),
+                format!("  write POST /api/ciphers {{\"type\":1,\"name\":\"{ENC}{{v}}{MAC}\",\"notes\":\"{{v}}\",\"favorite\":false,\"reprompt\":0,\"encryptedFor\":\"{{uid}}\",\"login\":{{\"username\":\"{ENC}dXNlcg=={MAC}\",\"password\":\"{ENC}cHc={MAC}\",\"uris\":[]}}}}"),
+                "  sid json id".into(),
+                "  read /api/ciphers/{sid}".into(),
+                "  list /api/ciphers".into(),
+            ],
+            format!("hydo-drive ready http {host}:{port} /alive"),
+            "Vaultwarden: vault items saved through the Bitwarden API by an account that init registers and signs in with an OAuth form, read by id and in the vault's list".into(),
         ));
     }
     if img.starts_with("mattermost") {
@@ -1060,6 +1098,46 @@ fn openapi_counted(
         o,
         format!("the OpenAPI description's {parent} with its count {count} of {kids}, written while the parent changes"),
     ))
+}
+
+/// Milestone 437 (tentative number): whether the operation of a plan's first `setup` or `write`
+/// line needs a credential by its OpenAPI description (its own `security:`, else the
+/// description's), which hydo-drive does not have (Chatwoot's Platform API needs a token that
+/// only a super administrator makes).
+fn openapi_secured(spec: &Value, lines: &[String]) -> bool {
+    let req = |v: Option<&Value>| {
+        v.and_then(Value::as_array).is_some_and(|a| {
+            a.iter()
+                .any(|x| x.as_object().is_some_and(|o| !o.is_empty()))
+        })
+    };
+    let Some((method, path)) = lines.iter().find_map(|l| {
+        let t = l.trim_start();
+        let r = t
+            .strip_prefix("setup ")
+            .or_else(|| t.strip_prefix("write "))?;
+        let mut f = r.split_whitespace();
+        Some((f.next()?.to_ascii_lowercase(), f.next()?.to_string()))
+    }) else {
+        return false;
+    };
+    let Some(paths) = spec.get("paths").and_then(Value::as_object) else {
+        return false;
+    };
+    // the description's path that ends the plan's (the plan adds the servers' base)
+    let op = paths
+        .iter()
+        .filter(|(k, _)| {
+            let key = k.split('{').next().unwrap_or(k);
+            path.ends_with(k.as_str()) || (k.contains('{') && path.contains(key))
+        })
+        .max_by_key(|(k, _)| k.len())
+        .and_then(|(_, v)| v.get(&method));
+    match op {
+        Some(o) if o.get("security").is_some() => req(o.get("security")),
+        Some(_) => req(spec.get("security")),
+        None => false,
+    }
 }
 
 /// One HTTP resource read from an OpenAPI description: the lines under `resource ... http`.
@@ -1665,19 +1743,45 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         ));
     }
     if let Some(s) = app.filter(|_| strapi.is_none()) {
+        // (lines, why, whether a credential that the plan lacks or a guess may refuse it)
         let found = openapi_files(top)
             .into_iter()
             .find_map(|p| {
                 let t = std::fs::read_to_string(&p).ok()?;
                 let spec = hydo_compose::openapi::load_spec(&t).ok()?;
                 from_openapi(&spec).map(|(l, w)| {
+                    let secured = openapi_secured(&spec, &l);
                     (
                         l,
                         format!("{w}, {}", p.strip_prefix(top).unwrap_or(&p).display()),
+                        secured,
                     )
                 })
             })
-            .or_else(|| from_routes(top));
+            .or_else(|| from_routes(top).map(|(l, w)| (l, w, true)));
+        // Milestone 437 (tentative number): such a write, beside resources that hydo-drive or
+        // hydo-sql write by their protocol, is a comment: its refusal at the trial write stopped
+        // the run without faults of every other resource (Chatwoot's)
+        let found = match found {
+            Some((lines, why, true)) if res > 0 || sql => {
+                let port = s.port.unwrap_or(80);
+                body.push_str(&format!(
+                    "# hydo onboard --auto: {why}; it may need a sign-in that the plan lacks, so it is left out\n# beside the resources above. Remove the `# ` of these lines to try it:\n# resource r{res} http {}:{port}\n#   service {}\n",
+                    host_of(s),
+                    s.name
+                ));
+                for l in &lines {
+                    body.push_str(&format!("# {l}\n"));
+                }
+                g.said.push(format!(
+                    "{}: no resource: {why} may need a sign-in that the plan lacks, and a refused trial write stops the run of every resource; it is a comment in hydo/workload/helper_drive.conf",
+                    s.name
+                ));
+                None
+            }
+            Some((lines, why, _)) => Some((lines, why)),
+            None => None,
+        };
         if let Some((lines, why)) = found {
             let id = format!("r{res}");
             res += 1;
@@ -2301,6 +2405,55 @@ pub fn fit_disk(text: &str, refusal: &str) -> Option<(String, String)> {
     ))
 }
 
+/// Milestone 443 (tentative number): on the Mac engine the root lives in the guest's RAM, and the
+/// import's `guest.ram_mib` counts only the services and the kernel. When `hydo build --check`
+/// says that the root does not fit (`On the Mac engine the root lives there`), `guest.ram_mib`
+/// becomes the larger of what the root needs to unpack at boot
+/// ([`hydo_build::oci::ram_for_initramfs`], without the sharing of `root.share_images` that the
+/// check may propose) and the import's value with the unpacked root on top, rounded up to 256 MiB
+/// and at most `hydo_manifest::RAM_MIB_MAX`. Some((the new hydo.yaml, what changed)), or None when
+/// the check says nothing of it, the root does not fit even at the most RAM, or hydo.yaml has no
+/// `ram_mib:` line under `guest:`.
+pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
+    let line = check
+        .lines()
+        .find(|l| l.contains("the Mac engine the root lives there"))?;
+    let unpacked = num_after(line, "the whole root about ")
+        .or_else(|| num_after(line, "the root takes about "))?;
+    let zipped = num_after(line, "the compressed root, about ")?;
+    // from the newline that ends `guest:`
+    let gi = text.find("\nguest:\n")? + "\nguest:".len();
+    let rel = text[gi..].find("\n  ram_mib: ")?;
+    // the line must still be inside the guest: block (indented)
+    if text[gi..gi + rel].lines().any(|l| !l.starts_with(' ') && !l.is_empty()) {
+        return None;
+    }
+    let li = gi + rel + 1;
+    let old = num_after(&text[li..], "  ram_mib: ")?;
+    let le = li + text[li..].find('\n').unwrap_or(text.len() - li);
+    let max = hydo_manifest::RAM_MIB_MAX as u64;
+    let boot = hydo_build::oci::ram_for_initramfs(unpacked, zipped);
+    if boot > max {
+        return None;
+    }
+    let total = (old + unpacked).div_ceil(256) * 256;
+    let ram = boot.max(total.min(max));
+    if ram <= old {
+        return None;
+    }
+    let out = format!(
+        "{}  ram_mib: {ram}   # the import's {old} MiB for the services and the kernel, and the root: on the Mac engine it lives in guest RAM (about {unpacked} MiB unpacked, {zipped} MiB compressed at boot; hydo build --check)\n{}",
+        &text[..li],
+        text[le..].strip_prefix('\n').unwrap_or(&text[le..])
+    );
+    Some((
+        out,
+        format!(
+            "the root takes about {unpacked} MiB of the guest's RAM on the Mac engine: guest.ram_mib {old} -> {ram} in hydo/hydo.yaml"
+        ),
+    ))
+}
+
 /// Milestone 432 (tentative number): the folders that `hydo build --check` says an image's build
 /// gives to the user that the service runs as (`services: <svc>: its image's build gives <path>
 /// to the user ...`), each without a mount, get a tmpfs with the image's content in
@@ -2327,10 +2480,29 @@ pub fn add_owned_mounts(text: &str, check: &str) -> Option<(String, Vec<String>)
         if paths.is_empty() {
             continue;
         }
-        let head = format!("\n  - name: {svc}\n");
-        let Some(start) = out.find(&head) else {
+        let Some(t) = add_tmpfs(
+            &out,
+            svc,
+            &paths,
+            "hydo onboard --auto: the image's build gives it to the service's user, who writes there",
+        ) else {
             continue;
         };
+        out = t;
+        for p in paths {
+            said.push(format!("{svc}: a tmpfs at {p}, which the image's build gives to the user that the service runs as (hydo/hydo.yaml)"));
+        }
+    }
+    (!said.is_empty()).then_some((out, said))
+}
+
+/// A tmpfs with the image's content at each of `paths` in the service `svc`'s `mounts:` of a
+/// manifest's text, each with the comment `why`; None when the service is not there.
+pub fn add_tmpfs(text: &str, svc: &str, paths: &[&str], why: &str) -> Option<String> {
+    let mut out = text.to_string();
+    {
+        let head = format!("\n  - name: {svc}\n");
+        let start = out.find(&head)?;
         let body = start + head.len();
         let end = out[body..]
             .find("\n  - ")
@@ -2347,9 +2519,7 @@ pub fn add_owned_mounts(text: &str, check: &str) -> Option<(String, Vec<String>)
             .unwrap_or(out.len());
         let lines: String = paths
             .iter()
-            .map(|p| {
-                format!("      - {{tmpfs: true, dst: {p}, copy_up: true}}   # hydo onboard --auto: the image's build gives it to the service's user, who writes there\n")
-            })
+            .map(|p| format!("      - {{tmpfs: true, dst: {p}, copy_up: true}}   # {why}\n"))
             .collect();
         match out[body..end].find("\n    mounts:\n") {
             Some(i) => {
@@ -2365,17 +2535,23 @@ pub fn add_owned_mounts(text: &str, check: &str) -> Option<(String, Vec<String>)
                 out.insert_str(at, &add);
             }
         }
-        for p in paths {
-            said.push(format!("{svc}: a tmpfs at {p}, which the image's build gives to the user that the service runs as (hydo/hydo.yaml)"));
-        }
     }
-    (!said.is_empty()).then_some((out, said))
+    Some(out)
 }
 
 /// Milestone 432 (tentative number): the folders that a run's logs say a program could not write
 /// to because the root is read-only (Ruby's `Errno::EROFS`, Node's `EROFS`, Python's `[Errno 30]`,
 /// and C's `: Read-only file system`), each with the mount line to add.
 pub fn read_only_hints(logs: &str) -> Vec<String> {
+    read_only_dirs(logs)
+        .iter()
+        .map(|d| format!("a program wrote to {d} on its read-only root: add `- {{tmpfs: true, dst: {d}, copy_up: true}}` to that service's mounts: in hydo/hydo.yaml (or a storage directory for data that must last)"))
+        .collect()
+}
+
+/// The folders that a run's logs say a program could not write to because the root is
+/// read-only.
+pub fn read_only_dirs(logs: &str) -> Vec<String> {
     let mut dirs: Vec<String> = Vec::new();
     for l in logs.lines() {
         let low = l.to_ascii_lowercase();
@@ -2412,9 +2588,35 @@ pub fn read_only_hints(logs: &str) -> Vec<String> {
             dirs.push(d.to_string());
         }
     }
-    dirs.iter()
-        .map(|d| format!("a program wrote to {d} on its read-only root: add `- {{tmpfs: true, dst: {d}, copy_up: true}}` to that service's mounts: in hydo/hydo.yaml (or a storage directory for data that must last)"))
-        .collect()
+    dirs
+}
+
+/// Milestone 437 (tentative number): the folder to give a tmpfs for a folder that a program
+/// could not write: the first part of its path that holds scratch files (`tmp`, `cache`,
+/// `log`), since the program writes beside it too (Rails's `/app/tmp/pids` and
+/// `/app/tmp/cache`), else the folder itself.
+pub fn scratch_root(d: &str) -> String {
+    const SCRATCH: &[&str] = &["tmp", "temp", "cache", "log", "logs", "pids", "run"];
+    let parts: Vec<&str> = d.split('/').collect();
+    match parts
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, p)| SCRATCH.contains(p))
+    {
+        Some((i, _)) if i > 1 => parts[..=i].join("/"),
+        _ => d.to_string(),
+    }
+}
+
+/// Milestone 437 (tentative number): the service that a failed run's verdict names
+/// (`ERROR service start (rails)`, `... (web) ...`), among the manifest's services.
+pub fn verdict_service(verdict: &str, text: &str) -> Option<String> {
+    let names: Vec<String> = services(text).ok()?.into_iter().map(|s| s.name).collect();
+    verdict
+        .split(['(', ')', ' ', ','])
+        .find(|w| names.iter().any(|n| n == w))
+        .map(str::to_string)
 }
 
 /// `hydo onboard --auto` after the import: generate, fetch, build, one clean run, explore.
@@ -2483,16 +2685,20 @@ pub fn run_auto(
     // 3. the image, on a disk that the engine maps
     if !had_hydo {
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hydo"));
-        if let Ok(o) = std::process::Command::new(exe)
-            .args(["build", "hydo/hydo.yaml", "--check"])
-            .current_dir(dir)
-            .output()
-        {
-            let said = format!(
-                "{}{}",
-                String::from_utf8_lossy(&o.stdout),
-                String::from_utf8_lossy(&o.stderr)
-            );
+        let check = || {
+            std::process::Command::new(&exe)
+                .args(["build", "hydo/hydo.yaml", "--check"])
+                .current_dir(dir)
+                .output()
+                .map(|o| {
+                    format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&o.stdout),
+                        String::from_utf8_lossy(&o.stderr)
+                    )
+                })
+        };
+        if let Ok(mut said) = check() {
             let y = hydo.join("hydo.yaml");
             if let (Ok(text), Some(r)) = (
                 std::fs::read_to_string(&y),
@@ -2502,7 +2708,21 @@ pub fn run_auto(
                 if let Some((t, what)) = fit_disk(&text, r) {
                     if std::fs::write(&y, t).is_ok() {
                         println!("hydo: auto: {what}");
+                        // Milestone 437 (tentative number): the check refuses a disk before it
+                        // gives its warnings, so the warnings come from a second check (Twenty's
+                        // `/app/.local-storage` got no tmpfs in campaign K)
+                        if let Ok(again) = check() {
+                            said = again;
+                        }
                     }
+                }
+            }
+            if let Some((t, what)) = std::fs::read_to_string(&y)
+                .ok()
+                .and_then(|text| fit_ram(&text, &said))
+            {
+                if std::fs::write(&y, t).is_ok() {
+                    println!("hydo: auto: {what}");
                 }
             }
             if let Some((t, lines)) = std::fs::read_to_string(&y)
@@ -2517,50 +2737,85 @@ pub fn run_auto(
             }
         }
     }
-    let (ok, _) = step(
-        3,
-        of,
-        "the image",
-        dir,
-        "hydo",
-        &["build".into(), "hydo/hydo.yaml".into()],
-    );
-    if !ok {
-        println!("hydo: auto: the build stopped (above): a person must fix what it names in hydo/hydo.yaml, then run `hydo onboard --auto` again");
-        return 1;
-    }
-    // 4. one run without faults
-    let clean = dir.join("hydo-out/auto/clean");
-    let _ = std::fs::remove_dir_all(&clean);
-    let (_, run_s) = step(
-        4,
-        of,
-        "one run without faults",
-        dir,
-        "hydo",
-        &[
-            "run".into(),
-            "disk=none | run".into(),
-            "--out".into(),
-            "hydo-out/auto/clean".into(),
-        ],
-    );
-    let r = json_at(&clean.join("result.json"));
-    let kind = r
-        .as_ref()
-        .and_then(|r| r["verdict"]["kind"].as_str())
-        .unwrap_or("none")
-        .to_string();
-    let text = r
-        .as_ref()
-        .and_then(|r| r["verdict"]["text"].as_str())
-        .unwrap_or("")
-        .to_string();
-    if kind != "ok" {
+    // Milestone 437 (tentative number): a run whose service could not write to its read-only
+    // root gets a tmpfs there and runs once more, as a person does with the diagnosis
+    let mut tries = 0;
+    let (text, run_s) = loop {
+        tries += 1;
+        let (ok, _) = step(
+            3,
+            of,
+            "the image",
+            dir,
+            "hydo",
+            &["build".into(), "hydo/hydo.yaml".into()],
+        );
+        if !ok {
+            println!("hydo: auto: the build stopped (above): a person must fix what it names in hydo/hydo.yaml, then run `hydo onboard --auto` again");
+            return 1;
+        }
+        // 4. one run without faults
+        let clean = dir.join("hydo-out/auto/clean");
+        let _ = std::fs::remove_dir_all(&clean);
+        let (_, run_s) = step(
+            4,
+            of,
+            "one run without faults",
+            dir,
+            "hydo",
+            &[
+                "run".into(),
+                "disk=none | run".into(),
+                "--out".into(),
+                "hydo-out/auto/clean".into(),
+            ],
+        );
+        let r = json_at(&clean.join("result.json"));
+        let kind = r
+            .as_ref()
+            .and_then(|r| r["verdict"]["kind"].as_str())
+            .unwrap_or("none")
+            .to_string();
+        let text = r
+            .as_ref()
+            .and_then(|r| r["verdict"]["text"].as_str())
+            .unwrap_or("")
+            .to_string();
+        if kind == "ok" {
+            break (text, run_s);
+        }
+        let logs = run_logs(&clean);
+        let y = hydo.join("hydo.yaml");
+        let manifest = std::fs::read_to_string(&y).unwrap_or_default();
+        let mut roots: Vec<String> = Vec::new();
+        for d in read_only_dirs(&logs) {
+            let r = scratch_root(&d);
+            if !roots.contains(&r) && !manifest.contains(&format!("dst: {r},")) {
+                roots.push(r);
+            }
+        }
+        let svc = verdict_service(&text, &manifest);
+        if let (false, 1, Some(svc)) = (roots.is_empty() || had_hydo, tries, &svc) {
+            let paths: Vec<&str> = roots.iter().map(String::as_str).collect();
+            if let Some(t) = add_tmpfs(
+                &manifest,
+                svc,
+                &paths,
+                "hydo onboard --auto: the service wrote here on its read-only root in the run without faults",
+            ) {
+                if std::fs::write(&y, t).is_ok() {
+                    println!(
+                        "hydo: auto: the run without faults did not pass ({text}): {svc} wrote to {} on its read-only root; a tmpfs there in hydo/hydo.yaml, and the image and the run once more",
+                        roots.join(", ")
+                    );
+                    continue;
+                }
+            }
+        }
         for l in plan_lines(&clean) {
             println!("hydo: auto: {l}");
         }
-        for l in read_only_hints(&run_logs(&clean)) {
+        for l in read_only_hints(&logs) {
             println!("hydo: auto: {l}");
         }
         println!(
@@ -2568,7 +2823,7 @@ pub fn run_auto(
             if text.is_empty() { "no verdict".to_string() } else { text }
         );
         return 1;
-    }
+    };
     let to_clean = t0.elapsed().as_secs_f64();
     println!("hydo: auto: the run without faults passed: {text} ({run_s:.0} s; {to_clean:.0} s from the start of --auto)");
     if !explore {
@@ -2641,6 +2896,36 @@ mod tests {
 
     /// Milestone 427: the build's refusal of a disk larger than hvx maps shrinks the data disk,
     /// then the root partition down to 1.08 times its content.
+    /// Milestone 443 (tentative number): on the Mac the root lives in guest RAM; the check's
+    /// warning raises guest.ram_mib to what the root needs at boot, or to the import's value
+    /// with the root on top, whichever is larger.
+    #[test]
+    fn a_root_larger_than_guest_ram_is_fitted() {
+        let y = "format: 1\nname: kk\nnetwork: bridge\n\nguest:\n  ram_mib: 1024   # a guess: 768 MiB for the services and the kernel; raise it if a service runs out\n  clock_start: 1797465600\n\nservices:\n  - name: web\n";
+        // the roots' warning (Karakeep's sizes in campaign M)
+        let roots = "hydo-build: warning: the image services' roots need about 2600 MiB unpacked (web 2500 MiB, meilisearch 100 MiB), and the whole root about 2712 MiB of the guest's RAM with hydo's own files. On the Mac engine the root lives there: the kernel holds the compressed root, about 962 MiB, while it unpacks it into a file system that Linux gives half of the RAM it has then, about 0 MiB of guest.ram_mib: 1024. The guest stops at boot with `Initramfs unpacking failed`. To fix it: guest.ram_mib: 6656 or more gives the roots the room (now 1024)";
+        let (t, said) = fit_ram(y, roots).unwrap();
+        let want = hydo_build::oci::ram_for_initramfs(2712, 962);
+        assert_eq!(want, 6656);
+        assert!(t.contains(&format!("\nguest:\n  ram_mib: {want}   # the import's 1024 MiB")), "{t}");
+        assert!(t.contains("\n  clock_start: 1797465600\n"), "{t}");
+        assert_eq!(t.matches("ram_mib:").count(), 1, "{t}");
+        assert_eq!(
+            said,
+            format!("the root takes about 2712 MiB of the guest's RAM on the Mac engine: guest.ram_mib 1024 -> {want} in hydo/hydo.yaml")
+        );
+        // one root (the single-root warning): the import's value with the root on top is larger
+        let one = hydo_build::oci::initramfs_warning(500, 120, 1024, "web").unwrap();
+        let y2 = y.replace("ram_mib: 1024", "ram_mib: 1280");
+        let w = format!("hydo-build: warning: {one}");
+        let (t2, _) = fit_ram(&y2, &w).unwrap_or_else(|| panic!("{w}"));
+        assert!(t2.contains("\n  ram_mib: 1792   # "), "{t2}");
+        // nothing to do: no such warning, a root beyond the most RAM, no ram_mib: under guest:
+        assert!(fit_ram(y, "hydo-build: warning: something else").is_none());
+        assert!(fit_ram(y, &roots.replace("2712 MiB of", "9000 MiB of")).is_none());
+        assert!(fit_ram(&y.replace("  ram_mib: 1024", "  cpu: v3"), roots).is_none());
+    }
+
     #[test]
     fn a_disk_larger_than_hvx_maps_is_fitted() {
         let y = "name: n8n\ndata:\n  size_mib: 1536   # the data disk: every volume lives here (the fault target)\n  dirs: [vol/a]\n\nroot:\n  text: x\n";
@@ -2722,6 +3007,22 @@ mod tests {
         );
         assert!(h[0].contains("add `- {tmpfs: true, dst: /opt/mastodon/tmp, copy_up: true}` to that service's mounts:"), "{}", h[0]);
         assert!(read_only_hints("all good\n").is_empty());
+        // Milestone 437 (tentative number): the folder of scratch files that holds it
+        assert_eq!(scratch_root("/app/tmp/pids"), "/app/tmp");
+        assert_eq!(scratch_root("/opt/mastodon/tmp"), "/opt/mastodon/tmp");
+        assert_eq!(scratch_root("/app/public/uploads"), "/app/public/uploads");
+        assert_eq!(scratch_root("/run/app"), "/run/app");
+        let m = "format: 1\nname: x\nservices:\n  - name: rails\n    image_ref: \"r\"\n  - name: redis\n    image_ref: \"redis\"\n";
+        assert_eq!(
+            verdict_service("ERROR service start (rails)", m).as_deref(),
+            Some("rails")
+        );
+        assert_eq!(verdict_service("VIOLATION writes", m), None);
+        let t = add_tmpfs(m, "rails", &["/app/tmp"], "why").unwrap();
+        assert!(
+            t.contains("  - name: rails\n    image_ref: \"r\"\n    mounts:\n      - {tmpfs: true, dst: /app/tmp, copy_up: true}   # why\n  - name: redis\n"),
+            "{t}"
+        );
     }
 
     /// Milestone 427: a Kafka node configured by a properties file of the repository is driven
@@ -3207,6 +3508,84 @@ mod tests {
             .files
             .iter()
             .any(|(_, t)| t.contains("postgres://postgres:a%20b@127.0.0.1:5432/postgres")));
+    }
+
+    /// Milestone 437 (tentative number): Vaultwarden through the Bitwarden API, with a form
+    /// sign-in, and a plan that hydo-drive reads.
+    #[test]
+    fn vaultwarden_through_the_bitwarden_api() {
+        let t = "format: 1\nname: vw\nservices:\n  - name: vaultwarden\n    image_ref: \"vaultwarden/server:latest\"\n    port: 80\n    addr: 10.89.0.11\n    ready: \"nc -z -w 2 10.89.0.11 80\"\n";
+        let g = generate(t, Path::new("/nonexistent")).unwrap();
+        assert!(g.needs.is_none());
+        for want in [
+            "resource r0 http 10.89.0.11:80\n  service vaultwarden\n  header Bitwarden-Client-Version: 2026.11.0\n",
+            "  keep tok .\n",
+            "\"emailVerificationToken\":\"{tok}\"",
+            "  login POST /identity/connect/token form grant_type=password&username=hydo-drive%40example.com&",
+            "  setup GET /api/accounts/profile\n  keep uid id\n",
+            "\"name\":\"2.aHlkbw==|{v}|bWFj\"",
+            "\"encryptedFor\":\"{uid}\"",
+        ] {
+            assert!(g.plan.contains(want), "{want}\n{}", g.plan);
+        }
+        assert!(
+            g.manifest
+                .contains("hydo-drive ready http 10.89.0.11:80 /alive"),
+            "{}",
+            g.manifest
+        );
+    }
+
+    /// Milestone 437 (tentative number): a guessed write route beside a store that hydo-drive
+    /// writes by its protocol is a comment, so that its refusal does not stop the run.
+    #[test]
+    fn a_guessed_route_beside_a_store_is_a_comment() {
+        let dir = std::env::temp_dir().join(format!("hydo-autogen-guess-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("server")).unwrap();
+        std::fs::write(
+            dir.join("server/app.js"),
+            "const express = require('express');\nconst app = express();\napp.post('/api/notes', notes.add);\n",
+        )
+        .unwrap();
+        let t = "format: 1\nname: x\nservices:\n  - name: redis\n    image_ref: \"redis:8\"\n    port: 6379\n  - name: app\n    image_ref: \"example/app:1\"\n    port: 3000\n";
+        let g = generate(t, &dir).unwrap();
+        assert!(g.plan.contains("resource r0 redis"), "{}", g.plan);
+        assert!(
+            g.plan.contains(
+                "# resource r1 http 127.0.0.1:3000\n#   service app\n#   write POST /api/notes "
+            ),
+            "{}",
+            g.plan
+        );
+        assert!(!g.plan.contains("\nresource r1"), "{}", g.plan);
+        assert!(
+            g.said
+                .iter()
+                .any(|l| l.starts_with("app: no resource: the write route POST /api/notes")),
+            "{:?}",
+            g.said
+        );
+        // alone, the guess is the plan's resource, so that its trial write says what is wrong
+        let alone = "format: 1\nname: x\nservices:\n  - name: app\n    image_ref: \"example/app:1\"\n    port: 3000\n";
+        let g = generate(alone, &dir).unwrap();
+        assert!(
+            g.plan.contains("\nresource r0 http 127.0.0.1:3000\n"),
+            "{}",
+            g.plan
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 437 (tentative number): pgvector's image is PostgreSQL (Chatwoot's database).
+    #[test]
+    fn pgvector_is_postgresql() {
+        let t = "format: 1\nname: x\nservices:\n  - name: postgres\n    image_ref: \"pgvector/pgvector:pg16\"\n    port: 5432\n    addr: 10.89.0.14\n    env:\n      POSTGRES_DB: \"chatwoot\"\n      POSTGRES_HOST_AUTH_METHOD: \"trust\"\n";
+        let g = generate(t, Path::new("/nonexistent")).unwrap();
+        assert!(g.needs.is_none());
+        assert!(g
+            .files
+            .iter()
+            .any(|(_, t)| t.contains("postgres://postgres@10.89.0.14:5432/chatwoot")));
     }
 
     #[test]

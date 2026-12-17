@@ -1,0 +1,104 @@
+# Mealie 3.33.0, the recipe manager, with SQLite, as the Compose file of its SQLite installation
+# guide (docs/docs/documentation/getting-started/installation/sqlite.md) runs it: one container
+# that keeps the recipes, the shopping lists and the users in SQLite under /app/data. RESULTS.md
+# has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/mlc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink --workers 1
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 442, tentative number), with
+# these changes by hand:
+# - guest.ram_mib 3072: on the Mac the root lives in the guest's RAM, and 1280 did not hold it.
+# - The plan of hydo-drive is replaced by the client mlc: the scan's route POST /api-tokens
+#   makes an API token under /api/users, and the API needs a sign-in.
+# - The readiness probe is mlc's GET /api/app/about.
+format: 1
+name: mealie
+description: "Mealie 3.33.0 with SQLite: every recipe that the API acknowledged stays with its last acknowledged description, an acknowledged delete stays, and each shopping list item is one row whose quantity counts every acknowledged addition, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: arm64     # arm64: the client's architecture, the same as the image's (amd64 on hvx and KVM)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072   # hand: on the Mac the root lives in RAM (the build asked for 3072 or more)
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: Mealie's /app/data (SQLite) and the client's files
+  dirs: [vol/mealie-data, mlc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/mlc-{{arch}}", dst: /bin/mlc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 mealie
+
+services:
+  # image ghcr.io/mealie-recipes/mealie:v3.33.0 = ghcr.io/mealie-recipes/mealie@sha256:43e341f29ce3929e90ba3492e6f72046793bb18833d81138b0b0149903882392
+  #   linux/amd64: sha256:4cf388684f3741bfc16ee1d9fb960ae67cf38d26c8eb9aa0d39c0a050ad7166c
+  #   linux/arm64: sha256:0432db0198fe6515570758c7bd91bcccd65f66d7c2e4edab081c162944e2c0f7
+  - name: mealie
+    image: {x86_64: images/ghcr.io-mealie-recipes-mealie-v3.33.0-amd64.docker.tar, arm64: images/ghcr.io-mealie-recipes-mealie-v3.33.0-arm64-oci}
+    image_ref: "ghcr.io/mealie-recipes/mealie:v3.33.0"
+    env:
+      ALLOW_SIGNUP: "false"
+      PUID: "1000"
+      PGID: "1000"
+      TZ: "America/Anchorage"
+      BASE_URL: "https://mealie.yourdomain.com"
+    port: 9000
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/mlc ready"
+    ready_timeout: 300
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/mealie-data, dst: /app/data, copy_up: true}   # the Compose file's volume mealie-data
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every recipe
+  # write that Mealie acknowledged is there at the end with its last acknowledged description,
+  # unless a later write of the same recipe replaced it, and no write that Mealie refused took
+  # effect. `mlc readback` reads each recipe by its slug.
+  - id: writes
+    type: messages
+    history: w
+    msg: every recipe write that Mealie acknowledged ends as Mealie acknowledged it
+    final: /bin/mlc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Mealie refused the request
+        effect: recorded

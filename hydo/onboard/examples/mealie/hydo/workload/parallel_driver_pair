@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=200
+# two additions of one unit of one shared item at the same moment, as two members of a household
+# add the same thing from two phones
+exec /bin/mlc op pair

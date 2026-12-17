@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=400
+# the superadmin's sign-in token and the script u/admin/hydo_run
+exec /bin/wmc init

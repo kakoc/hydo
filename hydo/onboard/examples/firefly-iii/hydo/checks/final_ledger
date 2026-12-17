@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every journal has two legs that sum to zero, and the two accounts hold the 2000.00 that they opened with
+exec /bin/ffc check ledger

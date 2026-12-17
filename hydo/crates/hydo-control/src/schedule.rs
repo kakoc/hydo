@@ -2347,6 +2347,72 @@ fn probe_ready(
     deadline_ms: u64,
 ) -> Step<(Probed, u64)> {
     let sv = ctx.plan.service(s).expect("a service of the plan");
+    if sv.ready_more <= 0 {
+        let (r, tries, _) = probe_once(fx, ctx, s, e, deadline_ms, true)?;
+        return Ok((r, tries));
+    }
+    // Milestone 437 (tentative number), `ready_while_output:`: a first start whose migrations
+    // outlive the limit still writes its output, so the check goes on a minute at a time while
+    // the output grows (Twenty's server needed 194 polls of the Compose healthcheck's 160)
+    let mut size = output_size(fx, ctx, s)?;
+    let (mut r, mut tries, mut deadline) = probe_once(fx, ctx, s, e.clone(), deadline_ms, false)?;
+    let mut more = 0i64;
+    while deadline && more < sv.ready_more {
+        let now = output_size(fx, ctx, s)?;
+        if now <= size {
+            break;
+        }
+        let step = 60.min(sv.ready_more - more);
+        log(
+            fx,
+            format!(
+                "{s} not ready after {}s, but its output grew from {size} to {now} bytes: its readiness check goes on for {step}s more (ready_while_output: {})",
+                sv.timeout + more,
+                sv.ready_more
+            ),
+        );
+        size = now;
+        more += step;
+        let (r2, t2, d2) = probe_once(fx, ctx, s, e.clone(), step as u64 * 1000, false)?;
+        r = r2;
+        tries += t2;
+        deadline = d2;
+    }
+    if r == Probed::NotReady {
+        log(fx, format!("{s} NOT ready after {}s", sv.timeout + more));
+    }
+    Ok((r, tries))
+}
+
+/// The size of a service's output file in bytes (0 when it cannot be read).
+fn output_size(fx: &mut F<'_>, ctx: &Ctx, s: &str) -> Step<u64> {
+    let argv = vec![
+        bb(ctx),
+        "stat".into(),
+        "-c".into(),
+        "%s".into(),
+        ctx.plan.layout.log_of(s),
+    ];
+    let env = self::env(fx, ctx, &[]);
+    let r = run(fx, argv, env, Some(64))?;
+    Ok(if r.status == 0 {
+        r.out.trim().parse().unwrap_or(0)
+    } else {
+        0
+    })
+}
+
+/// One readiness probe within `deadline_ms`: how it ended, its tries, and whether it ended at
+/// its deadline. `say` logs a check that did not pass.
+fn probe_once(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    s: &str,
+    e: Vec<String>,
+    deadline_ms: u64,
+    say: bool,
+) -> Step<(Probed, u64, bool)> {
+    let sv = ctx.plan.service(s).expect("a service of the plan");
     let ns = netns::of(ctx, s);
     let version = upgrade::current(fx, ctx, s);
     let (_, _, ready) = sv.commands(version.as_deref().unwrap_or(""));
@@ -2374,8 +2440,10 @@ fn probe_ready(
         alive: Some(s.to_string()),
     }))?;
     if fx.reply(pid)?.is_err() {
-        log(fx, format!("{s} NOT ready after {}s", sv.timeout));
-        return Ok((Probed::NotReady, 0));
+        if say {
+            log(fx, format!("{s} NOT ready after {}s", sv.timeout));
+        }
+        return Ok((Probed::NotReady, 0, false));
     }
     // Milestone 263: in a reboot's or a recovery's boot, a reboot the guest asks for ends the
     // wait (start_all then takes the reboot, reboot::instead_of_failed_start)
@@ -2391,7 +2459,7 @@ fn probe_ready(
                 fx,
                 format!("{s}: a reboot the guest asked for ended its readiness check"),
             );
-            return Ok((Probed::NotReady, 0));
+            return Ok((Probed::NotReady, 0, false));
         }
     }
     let p = fx.probe_done(pid)?;
@@ -2403,15 +2471,17 @@ fn probe_ready(
                 fx,
                 format!("{s} ready after {} polls", p.tries.saturating_sub(1)),
             );
-            Ok((Probed::Up, tries))
+            Ok((Probed::Up, tries, false))
         }
         ProbeEnd::Died => {
             log(fx, format!("{s} DIED"));
-            Ok((Probed::Died, tries))
+            Ok((Probed::Died, tries, false))
         }
         ProbeEnd::Deadline => {
-            log(fx, format!("{s} NOT ready after {}s", sv.timeout));
-            Ok((Probed::NotReady, tries))
+            if say {
+                log(fx, format!("{s} NOT ready after {}s", sv.timeout));
+            }
+            Ok((Probed::NotReady, tries, true))
         }
     }
 }

@@ -1,0 +1,14 @@
+# Known error kinds: lines a service writes to its log that are expected (hydo/onboard/MANIFEST.md,
+# "Error logs as findings"). Each entry needs a reason; `hydo errors accept` appends them.
+#   sig:    the kind's signature (or match: a regular expression on its template)
+#   with:   only in runs whose schedule has one of these faults (K=mysql, C, disk, R=everysec)
+#   during: only for lines written while one of these faults was on
+format: 1
+unknown: report       # report: a new kind is a finding; fail: it also fails the run
+known:
+  - sig: 393ede25518a
+    service: linkding
+    tpl: "Error: Another program is already listening on a port that one of our HTTP servers is configured to use. Shut this program down first before starting supervisord."
+    example: "Error: Another program is already listening on a port that one of our HTTP servers is configured to use.  Shut this program down first before starting supervisord."
+    reason: "after a kill of linkding: bootstrap.sh starts supervisord (the background tasks) as a daemon, which leaves the service's process tree and outlives the kill under hydo (Docker kills the whole container), so the new one finds the port taken; uWSGI starts"
+    date: "2026-12-17"
