@@ -146,4 +146,4 @@ candidate, not posted:
   conversation leaves the message stored and the conversation resolved
   (`A=cw.reopen_sent+16:kill-now-rails`).
 
-Open item 237 has what `hydo onboard --auto` lacked.
+Open item 239 has what `hydo onboard --auto` lacked.

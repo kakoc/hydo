@@ -914,7 +914,7 @@ account comes from `rails runner`, and its one-time `rails db:chatwoot_prepare` 
 Twenty's client signs up through GraphQL with a session cookie and writes through an API key.
 Each client keeps its writes' outcomes in a synced journal on the data disk, so a write answered
 just before a power cut is judged. `hydo onboard --auto` reached no exploration on these apps
-(open item 237).
+(open item 239).
 
 ## Fixes from onboardings and trials
 

@@ -2942,7 +2942,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       it, and a person mounts a changed file or gives a license.
     - The aarch64 `hydo-drive` (`8b1669d5…`) was built on the bare-metal machine only. Its second
       build on the Mac, which must give the same bytes, is to do before the release.
-237. What `hydo onboard --auto` lacked on the four apps of campaign K (M436, tentative number). Each
+239. What `hydo onboard --auto` lacked on the four apps of campaign K (M436, tentative number). Each
     `--auto` ran in a copy of the app's newest release tag, on hvx. None reached its
     exploration, and each example's RESULTS.md has the run.
     - The write-route scan reads Rocket's attribute routes without the prefix of their `mount`

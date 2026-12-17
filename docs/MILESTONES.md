@@ -1664,7 +1664,7 @@ build machine, before 2026-10-13.
   nothing recorded moved
 - M436 (tentative number): four examples of bug campaign K, the apps Vaultwarden, Uptime Kuma,
   Chatwoot and Twenty. `hydo onboard --auto` on each release's own Compose file stopped at step 4
-  or before it (open item 237). A power cut rolls back acknowledged vault items in Vaultwarden
+  or before it (open item 239). A power cut rolls back acknowledged vault items in Vaultwarden
   1.37.5, and acknowledged monitors and heartbeats in Uptime Kuma 2.5.13. Both run SQLite with
   `synchronous = NORMAL` in WAL mode, and `FULL` passes the same schedule.
   In Chatwoot 4.20.3 a kill between a customer's message and the reopen after its commit leaves

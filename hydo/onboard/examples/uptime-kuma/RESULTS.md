@@ -126,4 +126,4 @@ One candidate, not posted:
 - New: a power cut rolls back monitors, renames and heartbeats that the server acknowledged,
   because SQLite runs in WAL mode with `synchronous = NORMAL` (`C=20`; `FULL` passes).
 
-Open item 237 has what `hydo onboard --auto` lacked.
+Open item 239 has what `hydo onboard --auto` lacked.

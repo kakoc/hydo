@@ -150,4 +150,4 @@ company back from PostgreSQL and compare the API's count. One candidate, not pos
 - New: a write that waits too long for PostgreSQL's answer is answered 400, and it took effect
   (`O=db-server@3-8:resp:loss,74%`).
 
-Open item 237 has what `hydo onboard --auto` lacked.
+Open item 239 has what `hydo onboard --auto` lacked.

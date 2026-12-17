@@ -32357,7 +32357,7 @@ It then wrote an example for each by hand: `hydo/onboard/examples/vaultwarden`, 
 `chatwoot` and `twenty`, each with RESULTS.md. Each `--auto` ran in a copy of the app's newest
 release tag. The candidates' facts are outside the repository, for the user's decision.
 
-**How far `--auto` got.** No app reached its exploration. Open item 237 lists each gap with its
+**How far `--auto` got.** No app reached its exploration. Open item 239 lists each gap with its
 evidence.
 
 | app | Compose file | where `--auto` stopped | time from the start |
