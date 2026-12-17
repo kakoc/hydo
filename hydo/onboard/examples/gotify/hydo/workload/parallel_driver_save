@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# the command's application (a create and edits of its description) and one to three messages, one in three deleted again
+exec /bin/gtc op save

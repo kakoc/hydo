@@ -1022,6 +1022,14 @@ stream open and judges what it delivers. Windmill runs its server and one worker
 lists, so that the image fits hvx's disk. `hydo onboard --auto` reached its exploration on
 Firefly III and ntfy only after fixes by hand (open item 248).
 
+**Four more apps from their Compose files (M444, tentative number).** The examples `gotify`,
+`trilium`, `navidrome` and `grafana` (`hydo/onboard/examples/`) each have a client in Go with
+the standard library only and a synced journal of outcomes. The Trilium client makes the new
+document and the password of the first start and signs in to ETAPI. The Navidrome client writes
+eight WAV files into the music folder and makes the first administrator. The Grafana client saves
+dashboards with the version that it read, and a final check finds two acknowledged saves from one
+version. `hydo onboard --auto` reached no exploration on these apps (open item 243).
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

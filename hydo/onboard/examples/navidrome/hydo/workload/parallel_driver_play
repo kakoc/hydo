@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# one play of the first song (a scrobble), which every command of this kind counts
+exec /bin/ndc op play

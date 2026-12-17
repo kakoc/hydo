@@ -33654,5 +33654,106 @@ clock (`scheduled_for <= now()`). Both end when the clock catches up. Kills of t
 memory gate held runs back. The disk had 46 GB free at its lowest; the campaign deleted its own
 build trees.
 
+## Milestone 444 (tentative number): Gotify, Trilium, Navidrome and Grafana from their Compose files, power cuts that roll back acknowledged SQLite writes, and two dashboard saves from one version
+
+Status: done on 2026-12-17, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-n` (from `05aece7a`; no code of hydo changed). Three candidates, none posted; nothing
+recorded moved.
+
+Bug campaign N ran `hydo onboard --auto` on four famous apps that keep their data in SQLite or
+take concurrent writes. It then wrote an example for each by hand:
+`hydo/onboard/examples/gotify`, `trilium`, `navidrome` and `grafana`, each with RESULTS.md. Each
+`--auto` ran in a copy of the app's newest release tag. The candidates' facts are outside the
+repository, for the user's decision.
+
+**The projects' rules.** Before any work, the campaign read each project's contribution guide,
+issue forms, code of conduct and policy on AI-written text. Five projects were left out:
+
+- PocketBase: its `CONTRIBUTING.md` says that LLM contributions are not welcome.
+- Jellyfin: its LLM policy forbids LLM output in issues and comments.
+- Audiobookshelf: it does not accept issues that are fully AI-generated.
+- Kavita: its `AI_POLICY.md` forbids AI text in issue descriptions.
+- Homebox: its `CONTRIBUTING.md` asks for issue text in the reporter's own words.
+
+Mealie was left out because campaign M had onboarded it. Grafana's `AI_POLICY.md`, Navidrome's
+"AI Disclosure" and Trilium's "AI-assisted contributions" allow reviewed AI-assisted reports, and
+Gotify has no rule about it.
+
+**How far `--auto` got.** No app reached its exploration. Open item 243 lists each new gap with
+its evidence.
+
+| app | Compose file | where `--auto` stopped | time from the start |
+|---|---|---|---|
+| Gotify 3.2.0 | the documentation's (one service) | step 4: `hydo-drive` refused a plan line without a path | 1 min 15 s |
+| Trilium 0.108.1 | `docker-compose.yml` | step 4: the trial write of an OpenAPI route without its base path `/etapi` got `404` | 2 min 23 s |
+| Navidrome 0.65.0 | `contrib/docker-compose/docker-compose.yml` | step 4: the trial write of an OpenAPI route without its base path `/api/v1` got `404` | 2 min 29 s |
+| Grafana 13.4.0 | the documentation's "Use Docker volumes" | step 4: the plan's setup write got `401`, without the documented default password | 5 min 45 s |
+
+**The clients.** Each example has a client in Go with the standard library only, the workload
+commands, a messages check with `acked_outcome` and `effects: at-most-one`, a final check, and an
+`eventually_serves` check. Each client keeps its writes' outcomes in a journal on the data disk
+that it syncs before the history record. The runs without faults:
+
+- Gotify passed with 203 writes (`3013ea5faa58cef3`).
+- Trilium passed with 129 writes (`a9f09d5d7f126e64`).
+- Navidrome passed with 63 playlist writes, 21 adds, and 14 plays (`b1725a0a04b223ef`).
+- Grafana failed its counter check (`1c48daca25de46fe`, section "Grafana" below).
+
+**Trilium.** Trilium opens SQLite in WAL mode (`apps/server/src/sql_provider.ts:34-35`), and
+better-sqlite3 13.2.0 builds SQLite with `SQLITE_DEFAULT_WAL_SYNCHRONOUS=1`, so the database runs
+with `synchronous = NORMAL`. The blind exploration (20 seeds of the process strategy, 238 s)
+failed 4 of the 7 schedules with a power cut and nothing else:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | 3 of 88 judged writes lost: a new note, a content change, and a delete | `4b97f335248cf7ac` (twice) |
+| the same with `synchronous = FULL` in a mounted `main.mjs` | OK, 88 judged | `1a30068937cff9c9` (twice) |
+| `K=trilium@20+2` | OK, 118 judged | `6875634c99db6b71` |
+
+**Navidrome.** The default database path asks for `synchronous=normal`, which the driver
+`mattn/go-sqlite3` does not read; the driver itself runs `PRAGMA synchronous = NORMAL` on each
+connection (`sqlite3.go:1404`, `2068-2069`), and the path asks for WAL. The blind exploration
+(138 s) failed 5 of the 7 schedules with a power cut and nothing else:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run C=20` | the play count 4 after 7 acknowledged plays, 12 of 14 adds, 4 of 45 playlist writes lost | `533fb58b2eb74b13` (twice) |
+| the same with `_synchronous=FULL` in the path, from a configuration file | OK, 45 judged | `6408b86899822ddc` (twice) |
+| `K=navidrome@20+2` | OK, 61 judged | `44dfc7480bb6994b` |
+
+`ND_DBPATH` does not change the path, because viper reads `ND_*` variables only for keys with a
+default; a first contrast with it ran the default path and lost plays (`8b04dfe3fce824d9`). Eight
+adds and plays at once every 100 ms lost nothing: 98 of 98 adds and 91 of 91 plays counted
+(`6b4df6e633d4e6fe`).
+
+**Grafana.** `postDashboard` checks the version that a save names (`pkg/api/dashboard.go:540`)
+and then updates without a resource version (`:484`, `:559`). Four commands at once read a shared
+dashboard, raise a counter in it, and save it with the version they read:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run` | two saves from version 21 both got `200`; the counter is 24 after 25 acknowledged saves | `1c48daca25de46fe` (twice) |
+| the same workload with one command at a time | OK, 13 of 13 | `9ea22444624b9635` (twice) |
+
+The blind exploration also met a known bug. After a backward clock step of more than a minute,
+the dashboards' API answers `500` ("token issued in the future"). It does so for about the
+length of the step, also after a restart (issue #121015). A step of 30 s passed, 90 s gave 3 errors, and
+600 s failed the 300 s deadline of `eventually_serves`. A blind exploration without the counter
+workload and without clock steps (20 seeds, 1722 s) passed, with 7 power cuts among its faults.
+
+**Gotify.** Nothing was found. The blind exploration (244 s) and a reactive grid of a power cut
+or a kill 0 to 120 ms after the twentieth acknowledged create (32 schedules, 423 s) passed. Gotify keeps
+SQLite in its rollback-journal mode and writes through one connection.
+
+**The regressions.** `hydo repro --regressions` replayed the saved schedules of Trilium,
+Navidrome and Grafana with the fingerprints of their tables, each as expected. Before the record's commit,
+`cargo test -p hydo-agents --test it` (16 tests) and the `every_example_reads` tests of
+`hydo-manifest` and `hydo-image` passed on the bare-metal machine.
+
+**What else.** Two exploration options need what these manifests lack: `--concurrency` needs a
+knob `Q`, and `--storage-faults` needs a service with `storage:`. A first blind exploration of
+Grafana was stopped after 7 seeds, because each backward clock step waited out the 300 s
+deadline. The exploration ran again without the clock faults and the counter workload.
+
 **Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
 no values.

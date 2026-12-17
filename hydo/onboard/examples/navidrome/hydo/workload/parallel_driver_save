@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one playlist: a create with one song, one or two adds, and in one command of four a delete
+exec /bin/ndc op save
