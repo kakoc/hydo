@@ -820,7 +820,10 @@ mod tests {
                 assert!(!d.resolv_conf && !d.ready_as_user, "epoch {e} {arch}");
                 // Milestone 447 (tentative number): a volume filled once, the group 0 of a
                 // user id without a name
-                assert!(!d.oci_copy_up_once && !d.oci_uid_root_group, "epoch {e} {arch}");
+                assert!(
+                    !d.oci_copy_up_once && !d.oci_uid_root_group,
+                    "epoch {e} {arch}"
+                );
                 // the kernel choice from the image services: x86_64 from epoch 8, arm64 always
                 assert_eq!(d.kernel_of_services, arch == "arm64", "epoch {e} {arch}");
             }

@@ -2453,13 +2453,7 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
         );
         let fill_once = defaults.oci_copy_up_once;
         let mounts = once_lines(
-            svc,
-            &o.service,
-            shares,
-            &mounts,
-            own_tmp,
-            sys_rbind,
-            fill_once,
+            svc, &o.service, shares, &mounts, own_tmp, sys_rbind, fill_once,
         );
         return (
             format!("{top}{}{layer}{mounts}{run_tail}", marker(o)),
@@ -4298,11 +4292,18 @@ mod tests {
             assert_eq!(run.contains(mark), once, "epoch {epoch}:\n{run}");
             assert_eq!(ex.contains(mark), once, "epoch {epoch}:\n{ex}");
             // a tmpfs with copy_up is new at every boot and is filled as before
-            assert!(run.contains("[ -d $R/run ] && $BB cp -a $R/run/. "), "{run}");
+            assert!(
+                run.contains("[ -d $R/run ] && $BB cp -a $R/run/. "),
+                "{run}"
+            );
         }
         // the lines run, with the system's programs and a folder of the test for the image's
         // root and the data disk; the mounts and the owner are left out
-        let pg = o.mounts.iter().position(|m| m.dst == "/var/lib/postgresql/data").unwrap();
+        let pg = o
+            .mounts
+            .iter()
+            .position(|m| m.dst == "/var/lib/postgresql/data")
+            .unwrap();
         for once in [false, true] {
             let t = std::env::temp_dir().join(format!("oci-fill-{}-{once}", std::process::id()));
             let _ = fs::remove_dir_all(&t);
@@ -4326,7 +4327,10 @@ mod tests {
             };
             let file = t.join("vol/pgdata/PG_VERSION");
             run();
-            assert!(file.is_file(), "the first mount fills the volume:\n{script}");
+            assert!(
+                file.is_file(),
+                "the first mount fills the volume:\n{script}"
+            );
             assert_eq!(t.join("vol/.pgdata.hydo-filled").is_file(), once);
             // the volume is empty again (a service removed its files): only the launcher before
             // epoch 8 fills it again
@@ -4360,11 +4364,8 @@ mod tests {
         let mut o = postgres_like();
         o.user = "1001".into();
         o.ready_as_user = Some(true);
-        for (epoch, nameless, want) in [
-            (7, true, "1001"),
-            (8, true, "1001:0"),
-            (8, false, "1001"),
-        ] {
+        for (epoch, nameless, want) in [(7, true, "1001"), (8, true, "1001:0"), (8, false, "1001")]
+        {
             o.nameless_uid = nameless;
             let (run, ex) = scripts(&o, "/root", None, epoch);
             let chpst = format!("chpst -u '\\''{want}'\\'' ");
@@ -4390,7 +4391,10 @@ mod tests {
             o.pid_namespace = true;
             let (run, ex) = scripts(&o, "/root", None, epoch);
             assert_eq!(ex, plain_ex, "the helper runs in the guest's namespaces");
-            assert!(run.contains("$BB unshare -p true 2>/dev/null || {"), "{run}");
+            assert!(
+                run.contains("$BB unshare -p true 2>/dev/null || {"),
+                "{run}"
+            );
             assert!(
                 run.contains("exec $BB unshare -m -p --propagation slave $BB chroot $R "),
                 "{run}"

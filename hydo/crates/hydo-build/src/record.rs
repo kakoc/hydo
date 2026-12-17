@@ -192,8 +192,14 @@ mod tests {
         // Milestone 447 (tentative number): the choice is in the image's record, so an x86_64
         // image reads its image services from the fingerprint epoch 8 only; arm64 at every epoch
         for e in 1..=7 {
-            assert_eq!(kernel_variant_at(&m, &[svc(true, false)], "x86_64", e), None);
-            assert_eq!(kernel_variant_at(&m, &[svc(false, true)], "x86_64", e), None);
+            assert_eq!(
+                kernel_variant_at(&m, &[svc(true, false)], "x86_64", e),
+                None
+            );
+            assert_eq!(
+                kernel_variant_at(&m, &[svc(false, true)], "x86_64", e),
+                None
+            );
             assert_eq!(kernel_variant_at(&m, &[svc(true, false)], "arm64", e), c);
         }
         assert_eq!(kernel_variant_at(&m, &[svc(true, false)], "x86_64", 8), c);
