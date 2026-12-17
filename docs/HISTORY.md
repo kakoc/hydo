@@ -32621,7 +32621,7 @@ the two examples moved (open item 105). `rocketchat`'s run without faults fails 
 (finding 3) and `unread` (finding 2) twice with `fp=002cb01c3b75944a`; Zulip's passes twice with
 `fp=605ae3538380fccc`. Seed 9's schedule passes on Zulip (`fp=8db58a9a48b42e1f`). `hydo repro
 --regressions` keeps 3 of `rocketchat`'s 4 and 1 of Zulip's 2: the MongoDB restart and the
-webhook drop caught their moments by chance, and the moments moved (open item 240).
+webhook drop caught their moments by chance, and the moments moved (open item 247).
 
-Open items 235 and 236 have the explanations, and open item 240 the two regressions.
+Open items 235 and 236 have the explanations, and open item 247 the two regressions.
 Re-recording: no value of `hydo/onboard/recorded.json` moved.

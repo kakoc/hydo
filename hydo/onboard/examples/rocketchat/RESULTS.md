@@ -130,7 +130,7 @@ The saved regressions, each `# expect: violation`:
   image it gave `msgs is 167, with 169 visible messages` (`fp=111ea0727e5243fc`); there the kill
   in round 13 passed. With the client of Milestone 441 (tentative number) it passes
   (`fp=9473aa2863c31140`), and so do kills in rounds 11 to 17 and kills of 1 and 3 rounds in
-  round 12. The regression needs a new moment (open item 240).
+  round 12. The regression needs a new moment (open item 247).
 - `send-failed-after-insert-retry-refused.schedule`: finding 1, the loss of answers, with the
   refused resends (`fp=2cf0b592193ffe54` on the example's image, `fp=ae8b6ac48de2e72c` with
   Milestone 441's client).

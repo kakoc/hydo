@@ -127,7 +127,7 @@ The saved regressions, each `# expect: violation`, failed as expected on the cam
   (`fp=6dc6d72367849bc5`). On the folder of Milestone 441 it passes (`fp=2da924d6f0a06fd5`):
   the mention of round 25 is acknowledged 1.9 s before PostgreSQL's pause in round 27 and
   reaches the webhook, and pauses from round 25 or 26 pass too (`fp=9493a3516f15214f`,
-  `fp=27320468d9216d2f`). The regression needs a new moment (open item 240).
+  `fp=27320468d9216d2f`). The regression needs a new moment (open item 247).
 
 ## What was found
 
