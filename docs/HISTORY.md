@@ -32549,3 +32549,101 @@ tap's formula names `hydo-mac-0.12.0.tar.gz` (tap commit `f9e7741`, with the pro
 20 guest-file lines, which equal 0.11.0's guest files. The Homebrew install check of step 8
 (`brew install`, `brew test`, `brew audit`) did not run here, because the tap is not installed on
 this Mac, as at the earlier releases.
+
+## Milestone 438 (tentative number): Firefly III, Listmonk, ntfy and Windmill from their Compose files, and a delete of Firefly III that a kill leaves half done
+
+Status: done on 2026-12-17, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-l` (from `7c53f885`, 0.12.0; no code of hydo changed). One candidate, not posted;
+nothing recorded moved.
+
+Bug campaign L ran `hydo onboard --auto` on four famous self-hosted apps and then wrote an
+example for each by hand: `hydo/onboard/examples/firefly-iii`, `listmonk`, `ntfy` and
+`windmill`, each with RESULTS.md. Each `--auto` ran in a copy of the app's newest release tag,
+on the project's own Compose file. The candidate's facts are outside the repository, for the
+user's decision.
+
+**How far `--auto` got.** Two apps reached the exploration, after fixes by hand. Open item 240
+lists each gap with its evidence.
+
+| app | Compose file | where `--auto` stopped | time from the start |
+|---|---|---|---|
+| Firefly III 6.7.21 | firefly-iii/docker's `docker-compose.yml` | the import: no `.env`; with the guide's `.env`, step 4 three times (`/etc/nginx` on the read-only root; s6-overlay's `/init` is not process 1); with three fixes, step 5, whose plan drove only MariaDB | 1 s; 4 min 50 s; 10 min 22 s; 4 min 22 s to step 5 |
+| Listmonk 6.2.0 | `docker-compose.yml` | step 4: the trial write got `403 invalid session`, because no administrator exists | 2 min 46 s |
+| ntfy 2.38.4 | `docker-compose.yml` | step 1: no route of ntfy's own router; with one plan line by hand, step 5: 12 of 20 schedules failed on the loss that ntfy documents for its cache in memory | 5 s; 3 min 43 s |
+| Windmill (`windmill:main`, 1.911.0 is the release) | `docker-compose.yml` with `.env` | step 3: a disk of 14,913 MiB, more than hvx's 4,096 MiB | 4 min 16 s |
+
+M435's start order was checked against the four Compose files: built from
+`m435-compose-start`, `hydo compose` gave the same manifests but one `depends_on` of
+`windmill_extra` (its `WINDMILL_BASE_URL` names the server). None of the stops in the table changes.
+
+**The clients.** Each example has a client in Go with the standard library only, the workload
+commands, a messages check with `acked_outcome`, and an `eventually_serves` check. The runs
+without faults passed: Firefly III `e147aefd7aa830fa` (68 writes), Listmonk `a94e4e62373a2fe2` (54 writes, 8 campaigns),
+ntfy `96962c3cf978a35a` (172 publishes), Windmill `7cb9c9e28a93740d` (84 jobs).
+
+**Firefly III.** The image's `/init` is s6-overlay's supervisor, which must be process 1, so
+the service runs the image's entrypoint, then php-fpm in the foreground and nginx, with
+`writable: overlay`. php-fpm opens `/proc/self/fd/2` as `www-data`, so the service's `setup:`
+makes its log writable. The client registers the first user on the page `/register`, opens the
+profile's token page (its first view makes the client of the personal access tokens), and makes
+a token there. After a step of the clock back, the token is refused, and the client signs in on
+`/login` and makes a new one. A final check reads the ledger's legs from MariaDB and the two
+accounts' balances from the API. The first blind exploration found a transfer whose delete ran
+past PHP's `max_execution_time` during a pause of MariaDB: its journal stayed without legs.
+Firefly III runs none of its writes in a database transaction. An aimed grid
+(`--reactive-at ff.delete_sent`) found the window of a kill after a delete:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none \| run A=ff.delete_sent+60:kill-now-app` | VIOLATION `ledger`: journal 3 has 0 legs | `6b06aaf06f106fdf` (three times) |
+| `... A=ff.delete_sent+70:kill-now-app` | VIOLATION, the same journal | `c7064ea28ee7ad8e` |
+| at 50 ms and at 80 ms | OK | `368aadde11dd01af`, `6bde342a80d2d2fc` |
+| `... A=ff.delete_sent+60:term-app` | OK | `4c1b009d01573f12` |
+
+The window moves with the client's bytes: with the client before two changes of its final
+check, it was 125 to 149 ms (`A=ff.delete_sent+135:kill-now-app`, `c2df66a29b43823a` five
+times). The API answers `404` for the half-deleted transfer and the balances are right, and Firefly
+III's repair at each start (`correction:empty-journals`) misses the journal, because it counts
+soft-deleted legs. The same grids after a create and after a change of an amount (21
+schedules each, in steps of 15 ms) passed. A second blind exploration (12 seeds) failed 5
+schedules after steps of the clock back, all in the client: MariaDB's client refused the server's
+certificate as not yet valid, and the balance of "now" left out the transfers dated after it.
+With both fixed, the 5 schedules pass.
+
+**Listmonk.** The Compose file's `LISTMONK_ADMIN_USER` and `LISTMONK_ADMIN_PASSWORD` are set,
+so the first start makes the administrator, and the client works with the administrator's
+session. A service of the client itself, `lmc smtp`, takes Listmonk's emails and keeps a synced
+line for each. The blind exploration failed 6 schedules with finished campaigns that missed
+subscribers, all with a fault of the SMTP server; Listmonk counted those emails as not sent, and
+finishes a campaign below its error limit. The check now asks for every email only when the SMTP
+server had no fault, and else compares `sent` with the emails that the server took. Kills of the
+app 0 to 9,500 ms after a campaign started (43 schedules in three grids) passed. Listmonk 6.2.0
+moves a campaign's checkpoint when it fetches subscribers (`queries/campaigns.sql:369`), which
+issue #3022 reports and `v7.0.0-beta.3` changes; the grids did not show a kill while emails went
+out.
+
+**ntfy.** The client holds a stream of its topic open, publishes two to five messages one
+after the other, and opens the stream again with `since=<the last id>` when it breaks. A final
+check finds a stream that delivered a message without an earlier acknowledged one. ntfy limits a
+visitor to 60 requests at once, so the guest's network is exempt. 220 schedules of the process
+strategy (25 minutes) found no skipped message and no lost message. 5 failed after a step of the
+clock forward by a year, which made the cache's messages expire as the setting of one year says;
+the cache now keeps ten years, and the first two such schedules pass with it.
+
+**Windmill.** The example runs PostgreSQL 18, the server and one worker, with `drop:` lists of
+the language runtimes and tools that a bash script does not need; the image's tree of 4,133 MiB
+then fits hvx's disk. The client signs in as the first superadmin and saves a bash script that
+writes a line at its start and at its end to a folder of the data disk; the read-back counts
+each job's ends and reads its record. The blind exploration (20 seeds, 24 minutes) failed 5
+schedules, each after a step of the clock back: on an install younger than the step, every run
+of a job answered `500`, because the audit table has daily partitions from the install's day on
+(`backend/src/monitor.rs:8321`), and a job queued just before a step of 30 days waited for the
+clock (`scheduled_for <= now()`). Both end when the clock catches up. Kills of the worker 0 to
+1,500 ms after the first job's acknowledgement (11 schedules of an aimed grid) passed.
+
+**What else.** Other sessions held up to 24 GB of the bare-metal machine's RAM, and the explorer's
+memory gate held runs back. The disk had 46 GB free at its lowest; the campaign deleted its own
+build trees.
+
+**Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
+no values.

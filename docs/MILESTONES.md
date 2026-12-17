@@ -1670,3 +1670,10 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac, and KVM. A KVM runner rebuilt the Linux tarball byte for byte only with
   the bare-metal machine's C compiler (open item 237). The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.12.0
+- M438 (tentative number): four examples of bug campaign L, the apps Firefly III, Listmonk, ntfy
+  and Windmill. `hydo onboard --auto` on each release's own Compose file stopped at step 4 or
+  before it. Firefly III and ntfy reached the exploration after fixes by hand (open item 240).
+  In Firefly III 6.7.21 a kill during a delete leaves the transfer's journal and group without
+  legs. No write there runs in a database transaction, and the API shows the transfer deleted.
+  ntfy's streams and cache held under 220 schedules. One candidate, not posted; nothing
+  recorded moved

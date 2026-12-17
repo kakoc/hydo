@@ -920,6 +920,17 @@ tools with `slim-image.py` and mounts each folder that the entrypoint writes as 
 `copy_up: true`, so that the disk fits hvx's 4,096 MiB. RabbitMQ blocks every publisher while
 its volume has less than 50 MB free, so its volume has 128 MiB. Open item 235 has what is left.
 
+**Four self-hosted apps from their Compose files, campaign L (M438, tentative number).** The
+examples `firefly-iii`, `listmonk`, `ntfy` and `windmill` (`hydo/onboard/examples/`) each have a
+client in Go with the standard library only. Firefly III's image starts s6-overlay's `/init`.
+So its service runs the image's entrypoint, php-fpm and nginx, with a writable root
+(`writable: overlay`). Its client registers on the page `/register` and makes a personal access
+token, and a final check reads the ledger's legs from MariaDB. Listmonk's example has a service
+of the client itself, an SMTP server that keeps each email. ntfy's client holds a subscriber's
+stream open and judges what it delivers. Windmill runs its server and one worker with `drop:`
+lists, so that the image fits hvx's disk. `hydo onboard --auto` reached its exploration on
+Firefly III and ntfy only after fixes by hand (open item 240).
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
