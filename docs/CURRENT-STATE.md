@@ -12,6 +12,21 @@ Each paragraph gives the current values and where the details are.
 
 `AGENTS.md` gives the newest release. These are the releases before it.
 
+hydo 0.11.0 was published on 2026-12-14 from the release commit `4a50766d` (the branch
+`release-0.11.0`, merged into `main`). The GitHub release `v0.11.0` holds both tarballs, their
+sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
+`hydo-linux-0.11.0.tar.gz` `782b776c…`, `hydo-mac-0.11.0.tar.gz` (signed and notarized)
+`50d34e2d…` and `hydo-skill-0.11.0.tar.gz` `d89e1bfa…`, each platform built twice to the same
+bytes. The tag's workflow (run 49280496106) published the crates of `cargo install hydo`,
+`hydo-assert` on crates.io, PyPI and npm, and the Go tag `sdk/go/v0.11.0`; the Homebrew tap named
+0.11.0, and `hydo/dist/releases.txt` has its lines. 0.11.0 holds Milestones 406 to 409 and 412 to
+422 and the follow-up of Milestone 403 at the fingerprint epoch 7. Both releases ship the guest
+kernels' symbol files. The re-pin of `hydo-world`, `hydo-world-tls` and `hydo-grpc` moved 9
+hvx and 9 Mac images and no KVM image (docs/REBASELINE.md section 38). The final files reproduce
+every recorded value on hvx and on KVM (AMD hosts), and on the Mac every value but three schedules
+of the voting example. Milestones 423 to 434 are in 0.12.0. The record is the section "The 0.11.0
+release" of `docs/HISTORY.md`.
+
 hydo 0.10.0 was published on 2026-12-01 from the release commit `8fb42cf0` (the branch
 `release-0.10.0`, merged into `main`). The GitHub release `v0.10.0` holds both tarballs, their
 sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:

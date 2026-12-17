@@ -162,8 +162,8 @@ status's `favourites_count` with `favourited_by`.
 
 | schedule | verdict | fingerprint |
 |---|---|---|
-| `disk=none \| run W=5764a73c,p3,q2,r1000,o<every command but burst>`: 6 bursts, no fault | VIOLATION `[favourite_counts]`: `favourites_count 4, 5 accounts favourite it` and `favourites_count 2, 3 accounts favourite it` | `48f43a233935775b`, twice (`ecfc937199858908`, twice, before the seed's sign-in) |
-| `disk=none \| run W=5764a73c,p1,q1,r1000,o<every command but fav>` (contrast: 7 favourites, one at a time) | every count equal to its favourites; every check held | `961989a3cd1cd812` |
+| `disk=none \| run W=5764a73c,p3,q2,r1000,o<all-but-burst>`: 6 bursts, no fault | VIOLATION `[favourite_counts]`: `favourites_count 4, 5 accounts favourite it` and `favourites_count 2, 3 accounts favourite it` | `48f43a233935775b`, twice (`ecfc937199858908`, twice, before the seed's sign-in) |
+| `disk=none \| run W=5764a73c,p1,q1,r1000,o<all-but-fav>` (contrast: 7 favourites, one at a time) | every count equal to its favourites; every check held | `961989a3cd1cd812` |
 
 Every schedule of the exploration that had bursts lost counts too. `Favourite` increments the
 count after its insert (`app/models/favourite.rb:31, 37-39`), and `Status#increment_count!`
