@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# the new document (the first start's choice), the password, and an ETAPI token
+exec /bin/tlc init

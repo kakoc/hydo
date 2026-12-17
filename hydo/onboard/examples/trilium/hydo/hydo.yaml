@@ -1,0 +1,100 @@
+# Trilium Notes 0.108.1 (the newest release, 2026-12), the hierarchical note-taking app, as its
+# repository's docker-compose.yml deploys it: one container with SQLite in
+# /home/node/trilium-data. RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/tlc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on docker-compose.yml (Milestone 444, tentative number),
+# with these changes by hand:
+# - The plan of hydo-drive is replaced by the client tlc: a new Trilium waits for the first
+#   start's choice (a new document) and a password, and ETAPI needs a token.
+# - A tmpfs at /home/node, which `--auto` proposed: the image's start script changes the owner of
+#   everything there.
+# - The Compose file's /etc/localtime mount is left out: the guest's clock is UTC.
+# - The readiness probe is tlc's GET /api/health-check.
+format: 1
+name: trilium
+description: "Trilium 0.108.1 with SQLite: every note that ETAPI acknowledged stays with its last acknowledged content, an acknowledged delete stays, and every note is in the tree, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the image's (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 1536
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: Trilium's data folder (SQLite) and the client's files
+  dirs: [vol/bind-trilium-data, tlc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/tlc-{{arch}}", dst: /bin/tlc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 trilium
+
+services:
+  # image triliumnext/trilium:latest = docker.io/triliumnext/trilium@sha256:a023f1a6ffec527b0c4bff509f2f9a910aabeed7ec9be7858067646b99487bce
+  #   linux/amd64: sha256:a07b23d5e68fa2d685c7eb1bae5d95165a4935911cb09664511ef3bf9c1a23e0 (v0.108.1)
+  - name: trilium
+    image: {x86_64: images/triliumnext-trilium-latest-amd64.docker.tar}
+    image_ref: "triliumnext/trilium:latest"
+    port: 8080
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/tlc ready"
+    ready_timeout: 270
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: /home/node, copy_up: true}
+      - {src: /data/vol/bind-trilium-data, dst: /home/node/trilium-data}   # the Compose file's ./trilium-data
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Trilium acknowledged is there at the end with its last acknowledged content, unless a later
+  # write of the same note replaced it, and no write that Trilium refused took effect.
+  # `tlc readback` reads each note of the run by its id.
+  - id: writes
+    type: messages
+    history: w
+    msg: every note write that Trilium acknowledged ends as Trilium acknowledged it
+    final: /bin/tlc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Trilium refused the request
+        effect: recorded
+      effects: at-most-one

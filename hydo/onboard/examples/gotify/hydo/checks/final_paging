@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: the message list, read page by page, holds every message once, newest first, and agrees with the application's own list
+exec /bin/gtc check paging

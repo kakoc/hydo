@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# the folder hydo and the shared dashboard, whose counter the bump commands raise
+exec /bin/gfc init

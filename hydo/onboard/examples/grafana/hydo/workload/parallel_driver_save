@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one dashboard: a create, one or two edits with the version just read, and in one command of four a delete
+exec /bin/gfc op save

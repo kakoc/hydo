@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# one edit of the shared dashboard: read it, add one to its counter, save it with the version that was read
+exec /bin/gfc op bump

@@ -1,0 +1,97 @@
+# Gotify 3.2.0 (the newest release, 2026-12), the self-hosted server for push notifications, as
+# its documentation's Compose file deploys it (gotify.net, "Installation", docker compose): one
+# container with SQLite in /app/data. RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/gtc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 444, tentative number), with
+# these changes by hand:
+# - The plan of hydo-drive is replaced by the client gtc: Gotify's routes need the user's
+#   password or an application's token, and a message goes to an application that must exist.
+# - The readiness probe is gtc's GET /health.
+format: 1
+name: gotify
+description: "Gotify 3.2.0 with SQLite: every application and message that the server acknowledged stays as it was acknowledged, an acknowledged delete stays, and the paged message list holds each message once, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the image's (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 1024
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: Gotify's /app/data (SQLite) and the client's files
+  dirs: [vol/bind-gotify_data, gtc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/gtc-{{arch}}", dst: /bin/gtc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 gotify
+
+services:
+  # image gotify/server = docker.io/gotify/server@sha256:0d136716127ca81f2ffd451b9aaf98c3e9e335e50c0c16d5a49180b5a40468eb
+  #   linux/amd64: sha256:52ef667159da66e0af71b53f080ed7ebbb4690a5e828c78b3b78a9074f0ded5c (3.2.0)
+  - name: gotify
+    image: {x86_64: images/gotify-server-latest-amd64.docker.tar}
+    image_ref: "gotify/server:latest"
+    env:
+      GOTIFY_DEFAULTUSER_PASS: "admin"
+    port: 80
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/gtc ready"
+    ready_timeout: 155
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-gotify_data, dst: /app/data}   # the Compose file's ./gotify_data
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write that
+  # Gotify acknowledged is there at the end as it was acknowledged, unless a later write of the
+  # same key replaced it; no write that Gotify refused took effect; and no create left more than
+  # one object. `gtc readback` reads the applications and every page of the messages.
+  - id: writes
+    type: messages
+    history: w
+    msg: every application and message write that Gotify acknowledged ends as Gotify acknowledged it
+    final: /bin/gtc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Gotify refused the request
+        effect: recorded
+      effects: at-most-one
