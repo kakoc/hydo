@@ -655,6 +655,52 @@ fn comment(text: &str, indent: usize) -> String {
 }
 
 /// `a`, `a and b`, `a, b and c`.
+/// Milestone 445 (tentative number): the packages that a command line installs, by the tool
+/// that installs them (`apk add`, `apt-get install`, `apt install`, `yum install`, `dnf
+/// install`): each package word after the tool up to the end of its command, without options.
+fn installs_at_start(line: &str) -> Vec<(String, Vec<String>)> {
+    let words: Vec<&str> = line
+        .split(|c: char| c.is_whitespace() || c == '(' || c == ')')
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut i = 0;
+    while i + 1 < words.len() {
+        let tool = match (words[i], words[i + 1]) {
+            ("apk", "add") => "apk add",
+            ("apt-get", "install") => "apt-get install",
+            ("apt", "install") => "apt install",
+            ("yum", "install") => "yum install",
+            ("dnf", "install") => "dnf install",
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        let mut pkgs = Vec::new();
+        let mut k = i + 2;
+        while k < words.len() {
+            let w = words[k];
+            if matches!(w, "&&" | "||" | ";" | "|") || w.ends_with(';') {
+                let p = w.trim_end_matches(';');
+                if !p.is_empty() && !p.starts_with('-') && w != "&&" && w != "||" && w != "|" {
+                    pkgs.push(p.to_string());
+                }
+                break;
+            }
+            if !w.starts_with('-') {
+                pkgs.push(w.trim_matches(['"', '\'']).to_string());
+            }
+            k += 1;
+        }
+        if !pkgs.is_empty() {
+            out.push((tool.to_string(), pkgs));
+        }
+        i = k;
+    }
+    out
+}
+
 fn and_words(v: &[String]) -> String {
     match v {
         [] => String::new(),
@@ -1005,6 +1051,10 @@ struct Svc {
     env_file: Option<String>,
     /// `x-hydo-setup` (M243): commands before the jobs' commands in `setup:`.
     setup_pre: Option<String>,
+    /// Milestone 445 (tentative number): the service runs as a user other than root, whose
+    /// programs may open their own output again (`/proc/self/fd/2`): `setup:` makes the
+    /// service's output file writable for it, as runc gives a container's output to its user.
+    log_user: bool,
     /// `x-hydo-job` (M243): `init`, `provision` or `cron`.
     job_kind: Option<String>,
     /// Milestone 435: a one-shot container that no service waits for ([`start`]): why it is one
@@ -2011,6 +2061,17 @@ impl<'a> Importer<'a> {
                 );
                 continue;
             }
+            // Milestone 445 (tentative number): `deploy.replicas: 0` (Windmill's indexer, "set to 1
+            // to enable"): `docker compose up` starts no container of it
+            if s.is_map() && s.getn("deploy").get("replicas").and_then(int_of) == Some(0) {
+                self.w.warn(
+                    "deploy",
+                    format!(
+                        "service {ns} has deploy.replicas 0, so `docker compose up` starts none of it; it was left out (set replicas to 1 in the Compose file to include it)"
+                    ),
+                );
+                continue;
+            }
             // Milestone 437 (tentative number): a service that only holds the settings that
             // other services merge (`base: &base` and `<<: *base` in Chatwoot's file), without
             // ports, a restart policy or a service that waits for it: Docker starts it once
@@ -2537,6 +2598,7 @@ impl<'a> Importer<'a> {
             origin: Vec::new(),
             env_file: None,
             setup_pre: None,
+            log_user: false,
             job_kind: None,
             once: None,
             build: local_build.clone(),
@@ -2633,6 +2695,25 @@ impl<'a> Importer<'a> {
         }
         for (k, v) in self.env_of(s.get("environment"), &wh)? {
             put(&mut env, k, unesc(&v));
+        }
+        // Milestone 445 (tentative number): a command that installs packages at each start
+        // (Firefly III's cron: `apk add tzdata && ...`) needs a package mirror, which the guest
+        // does not reach
+        let line: String = as_list(s.get("entrypoint"))
+            .iter()
+            .chain(as_list(s.get("command")).iter())
+            .map(pstr)
+            .collect::<Vec<_>>()
+            .join(" ");
+        for (tool, pkgs) in installs_at_start(&line) {
+            self.w.warn(
+                "command",
+                format!(
+                    "{wh}: its command installs {} with `{tool}` at each start, which needs a package mirror that hydo's guest does not reach, so the step fails; build an image that has {} or leave the step out of the command",
+                    and_words(&pkgs),
+                    if pkgs.len() == 1 { "it" } else { "them" }
+                ),
+            );
         }
         // Milestone 437 (tentative number): what a known image needs at its first start
         for (img, k, v, why) in FIRST_START {
@@ -2996,7 +3077,7 @@ impl<'a> Importer<'a> {
                     if self.doc.getn("services").contains(&Y::Str(d.clone())) {
                         self.w.warn(
                             "depends_on",
-                            format!("{wh}: depends on {d}, which was left out (profiles)"),
+                            format!("{wh}: depends on {d}, which was left out (profiles or deploy.replicas 0)"),
                         );
                         continue;
                     }
@@ -3749,6 +3830,12 @@ impl<'a> Importer<'a> {
                  the home that the image's /etc/passwd names), as Docker's writable container \
                  layer gives"
             ));
+            // Milestone 445 (tentative number): php-fpm as www-data opens /proc/self/fd/2 for its
+            // log, which a file of root's refuses; runc gives a container's output to its user
+            svc.log_user = true;
+            svc.comments.push(format!(
+                "setup: its output file ($HYDO_LOG) writable for the user {name}, whose programs may open it again (/proc/self/fd/2), as runc gives a container's output to its user"
+            ));
         }
         svc.mounts = mts;
         Ok(())
@@ -4057,6 +4144,13 @@ impl<'a> Importer<'a> {
                 (None, Some(j)) => Some(j),
                 (None, None) => s.setup.take(),
             };
+            if s.log_user {
+                const LOG: &str = "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\"";
+                s.setup = Some(match s.setup.take().filter(|x| !x.is_empty()) {
+                    Some(x) => format!("{LOG} && {{ {x}; }}"),
+                    None => LOG.to_string(),
+                });
+            }
         }
         // jobs that run once in provision: (a converted document's x-hydo-job: provision)
         let mut provision: Vec<String> = Vec::new();

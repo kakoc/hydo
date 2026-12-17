@@ -3259,6 +3259,59 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `--auto`'s client `hydo-drive` ran on the Mac for the first time, in the trial writes of
       step 4 (Actual Budget, Mealie, Linkding). `hydo guide capabilities` still says "not run on
       the Mac yet" for it.
+245. What Milestone 445 (tentative number) left of the `hydo onboard --auto` gaps of campaigns L
+    (open item 248), M (open item 244) and N (open item 243). Each of those items also says which
+    of its gaps Milestone 445 closed.
+    - Closed by Milestone 445:
+      - The route scan reads Express's `app.use('/prefix', router)` across files, FastAPI's
+        `include_router(..., prefix=...)` and routers named after `APIRouter`, Django's path
+        converters and REST framework routers with their `include`, and Laravel's routes files
+        with their groups.
+      - `--auto` reads an OpenAPI description from any JSON or YAML file whose top level has the
+        `openapi` or `swagger` key (Karakeep's `karakeep-openapi-spec.json`). The scan's routes
+        of an OpenAPI 3 description start with its `servers:` path (Trilium's `/etapi`,
+        Navidrome's `/api/v1`).
+      - A gin route at the end of a group's chain (`g.Group("/user").Use(mw).POST("", h)`,
+        Gotify's) takes the group's prefix, and a guessed route at `/` keeps its path.
+      - Grafana's documented default administrator signs in by basic authentication.
+      - Listmonk, Mealie, Linkding, ntfy and Windmill are known web apps with a sign-in that
+        `--auto` makes. Listmonk's empty administrator variables get values. ntfy's documented
+        loss at a restart is a known finding, and its request limit exempts the guest.
+      - The import leaves out a service with `deploy.replicas: 0`. It warns about a command that
+        installs packages at each start. It makes the output file writable for a service that
+        runs as a user other than root.
+      - A folder of the image's user that holds the working directory gets `writable: overlay`
+        from `--auto`, not a tmpfs that copies the program into RAM.
+      - An image that alone does not fit hvx's disk: the build names it and its largest folders
+        for `drop:`, and `--auto` names the services that the test may leave out.
+    - Still open:
+      - Firefly III's API takes a personal access token, which only its web pages make, with a
+        CSRF token in each form. `hydo-drive` does not read a page's form fields, so its
+        `--auto` drives MariaDB and leaves the app's routes as a comment.
+      - ntfy's own router (a regular expression for every topic) is not read by the route scan;
+        ntfy is driven as a known image instead.
+      - Actual Budget writes through a protobuf sync protocol, and its other routes need an
+        account's token (`POST /account/bootstrap`, then `X-ACTUAL-TOKEN`). The scan now finds
+        the paths with their prefixes (the trial write got `401`, not `404`), but no plan line
+        speaks the protocol, and `hydo-drive`'s headers cannot carry an item's id.
+      - Trilium's ETAPI needs a token that its web page makes, and Navidrome's OpenAPI
+        description lists only the sign-in routes of its API (campaign N). Neither is a known
+        web app yet.
+      - Windmill still stops at step 3 without a person: `--auto` does not delete services or
+        choose `drop:` paths by itself.
+      - The s6-overlay images (Firefly III, Karakeep) and the arm64 RAM guess are Milestone 443's
+        (open item 242).
+      - Twenty's restart after a kill: the restarted server's first command and the worker
+        reached no connection to Redis for 650 guest seconds (Milestone 445). To check: whether
+        the server's network namespace reaches Redis after a kill (`nc -z redis 6379` there),
+        and Redis's own log. Until then every schedule that kills Twenty's server fails.
+      - Not started, because product work came first (2026-12-17):
+        - a resource for Windmill's jobs;
+        - `auth` as a word of the sign-in class (Actual Budget's
+          `POST /enablebanking/complete-auth` ranks as data);
+        - a run of Firefly III and Karakeep with Milestone 443's s6-overlay support.
+      - The Mac's second build of this re-pin's aarch64 `hydo-drive`, which must give the same
+        bytes, is to do before the release.
 246. What `hydo onboard --auto` and the Mac engine lacked in campaign O (Milestone 446,
     tentative number), the first `--auto` runs on images of the LinuxServer project. Each ran on
     the Mac engine, in a copy of the app's newest release tag with the image's documented Compose

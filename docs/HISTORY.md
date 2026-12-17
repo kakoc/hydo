@@ -34150,3 +34150,190 @@ now. The safety net of `hv/hvx/SAFETY.md` did not run, because the build machine
 answer: open item 252.
 
 **What stays open** is in open item 252.
+
+## Milestone 445 (tentative number): what `hydo onboard --auto` lacked on campaigns L, M, and N
+
+Bug campaigns L and M ran `hydo onboard --auto` on each app's own Compose file and listed where it
+stopped. Campaign L (Milestone 438, open item 248) had Firefly III, Listmonk, ntfy, and Windmill.
+Campaign M (Milestone 442, open item 244) had Actual Budget, Karakeep, Mealie, and Linkding.
+Campaign N (open item 243) added three gaps of the route scan and the sign-in. This milestone
+closes the gaps that apply beyond these apps. It also investigates the failed restarts of
+Twenty's server that Milestone 437 left (open item 240). Two gaps are Milestone 443's and stay
+out: images that start s6-overlay's `/init`, and the RAM guess of the Mac.
+
+**1. The route scan reads routers that other routers mount.**
+
+- Express. Before, `app.use('/admin', adminApp.handlers)` gave no prefix, so Actual Budget's
+  `POST /access/transfer-ownership/` got `404`. Now the scan follows the import of the mounted
+  router (`import * as x`, a default or named import, `require`). It follows the module's export
+  (`export { app as handlers }`, `export default`, `module.exports`). The router's routes get the
+  prefix, and the mounting router's own prefix before it.
+- FastAPI. Before, Mealie's `POST /api-tokens` had no prefix and got `405`. Now
+  `parent.include_router(child, prefix=...)` gives the child's routes that prefix and the
+  parent's, across files (`from . import users` and `users.router`). A router named after
+  `APIRouter` counts, such as Mealie's `UserAPIRouter(prefix="/users")`. Mealie's route is
+  `/api/users/api-tokens`.
+- Django. Before, the path kept its converter (`/bookmarks/<int:bookmark_id>/edit`). The
+  generator took it for a path without parameters and wrote to it. Now a converter or a
+  regular-expression group reads as `{name}`. A REST framework router made in any file gets the
+  prefix of the `include(router.urls)` that serves it, and its view sets' bases may span lines.
+  A module of URL patterns included by name (`include("app.urls")`) takes the prefix too. The
+  item's changes are at `<prefix>/{id}/`, and the generator keeps Django's trailing slash.
+  Linkding's API is `POST /api/bookmarks/`.
+- Laravel. Before, the scan read no PHP. Now it reads the files of `routes/`: `Route::post`,
+  `put`, `patch`, `delete`, `match`, `resource` and `apiResource`. Their groups give prefixes
+  (`Route::group(['prefix' => ...])`, `Route::prefix(...)->group(...)`), and `routes/api.php`
+  serves under `/api`.
+- gin. Campaign N's Gotify registers `g.Group("/user").Use(mw).POST("", h)`. The scan lost the
+  group's prefix, and the generator trimmed the route `/` to an empty path, which `hydo-drive`
+  refused. Now a route at the end of such a chain takes the prefixes of the chain's groups. A
+  guessed route at the root keeps its `/`.
+- OpenAPI. Before, `--auto` read only files named `openapi*` or `swagger*`. Now any JSON or YAML
+  file whose top level has the `openapi` or `swagger` key counts, after the named ones. Karakeep's
+  `packages/open-api/karakeep-openapi-spec.json` is found. The scan's routes of an OpenAPI 3
+  description start with the path of its first `servers:` URL, as the plan's lines already did.
+  Campaign N's trial writes to Trilium (`/etapi`) and Navidrome (`/api/v1`) got `404` without it.
+- ntfy's router matches each topic with a regular expression. The choice: ntfy is a known image
+  (part 2), because the scan cannot tell a topic from a path.
+
+**2. A sign-in that `--auto` makes.**
+
+- The choice: a known image with a documented first user, as the plan does for Directus
+  and for the chat server of Milestone 434, because each app's sign-in has its own shape. Six apps:
+  - Listmonk. Its Compose file leaves `LISTMONK_ADMIN_USER` and `LISTMONK_ADMIN_PASSWORD`
+    empty for a person, and Listmonk creates that administrator only when both are set. `--auto`
+    sets them; an empty value counts as missing now. The plan signs in with the login page's
+    form, keeps the `session` cookie, and writes subscribers.
+  - Mealie. The default administrator of a new Mealie signs in with the token form of
+    `POST /api/auth/token`. The items are recipes, read by their slug.
+  - Linkding. Its API takes only a token. `workload/first_drive_0_linkding` makes the superuser
+    `hydo-drive` and its token with Django's shell in the image, as Mastodon's first command does.
+  - Windmill. The first superadmin of a new Windmill signs in. The items are variables of the
+    workspace `admins`, on the server only.
+  - ntfy. The items are messages, each published to a topic of its own (part 5).
+  - Grafana (campaign N). Its documented default administrator (`admin` and `admin`, or
+    `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD`) goes with every request by basic
+    authentication, whatever gave the plan's lines. Campaign N's plan from Grafana's OpenAPI
+    description got `401` without it.
+- `hydo-drive`. Listmonk's login answers `302` with its cookie. A login whose tokens are all
+  cookies now takes a redirect without following it. A re-pin.
+- Firefly III is left out. Its API takes a personal access token that only its web pages make,
+  and each form carries a CSRF token that `hydo-drive` does not read.
+
+**3. The Compose import.**
+
+- `deploy.replicas: 0` leaves the service out with a warning, as `docker compose up` starts none
+  of it (Windmill's indexer).
+- A command that installs packages at each start gets a warning that names the packages. The
+  tools are `apk add`, `apt-get install`, `apt install`, `yum install` and `dnf install`. Firefly
+  III's cron runs `apk add tzdata`, which needs a mirror that the guest does not reach.
+- A service that runs as a user other than root gets `touch "$HYDO_LOG" && chmod 0666
+  "$HYDO_LOG"` first in its `setup:`. php-fpm as `www-data` opens `/proc/self/fd/2`, which a
+  file of root's refused. runc gives a container's output to its user in the same case. The
+  choice: a line of the manifest, inert for every manifest without it. A change of the
+  controller or of `hydo-oci`, whose bytes are in every image, would move every recorded
+  fingerprint.
+- A folder that the image gives to its user and that holds the image's working directory.
+  Firefly III's `/var/www` holds the program in `/var/www/html`. A tmpfs there copied the whole
+  program into RAM, and a power cut emptied Laravel's `storage/`. The build's warning now says so,
+  and `--auto` makes the service `writable: overlay` (Milestone 434) instead, without its tmpfs on
+  the home. The changes then live on the data disk, as in Docker's container layer. The overlay
+  also covers the entrypoint's write to `/etc/nginx`, which stopped campaign L's first run.
+
+**4. An image larger than hvx's disk.**
+
+- Before, Windmill's tree of 4,133 MiB stopped step 3. `--auto` changed nothing and said nothing
+  beyond the build's refusal.
+- Now the build's refusal names each image that alone needs more than the engine maps, with its
+  largest folders three levels deep, for `drop:`. `--auto` names the services that it may leave
+  out, with their sizes. Such a service has no other service that waits for it, and the plan
+  does not drive it. No kept service shares its tree.
+- The choice: `--auto` says what to do and does not delete a service or a folder, because only a
+  person knows whether the test needs it.
+- `--auto` gives no plan line of its own to another service of a known web app's image (Windmill's
+  workers beside its server).
+
+**5. A documented loss of a known image.**
+
+- ntfy keeps its messages in memory unless a cache file is set, and its documentation says that
+  a restart loses them. Without `NTFY_CACHE_FILE` or `--cache-file`, the plan's line `documented
+  kill,stop,restart,cut,power-loss` makes such a loss the known finding
+  `drive.<id>.documented_loss`. Milestone 429 did the same for Kafka and Redis. `hydo-drive` takes
+  `kill`, `stop` and `restart` of the resource's service in a `documented` line (the same re-pin).
+- `--auto` exempts the guest's addresses from ntfy's limit of 60 requests at once from one
+  visitor (`NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS`).
+
+**6. Twenty's server after a kill.**
+
+Milestone 437's exploration of Twenty ended every schedule that killed the server in `ERROR
+server restart failed`. Three runs on hvx with `--auto`'s Twenty folder of Milestone 437 (the
+image `twentycrm/twenty:latest`, `sha256:89299bb3…`, newer than the tag 2.72.0) looked at the
+restart. Each run gave the server a readiness limit of 900 s, and the last two printed the
+guest's state every 15 checks.
+
+- `disk=none | run K=server@11+1`: the server restarted at the guest's second 170. At second 616
+  its readiness check still failed, and the engine's wall limit of 900 s ended the run (`TIMEOUT
+  workload`). The first start, with the database's whole setup, was ready after about 287 s.
+- `disk=none | run K=server@11+1` again, then `K=server@3+1` with Redis's state as well. For the
+  650 guest seconds after the restart, the image's entrypoint stayed in its first
+  step, `yarn command:prod cache:flush --namespace engine:workspace,engine:core-entity`. The
+  server's output stayed at the 41 bytes of `Running database setup and migrations...`.
+  PostgreSQL showed no lock that anyone waited for, and no advisory lock. Redis listed no client
+  but the check's own: neither the restarted command nor the worker, which was not killed, was
+  connected, and Redis's count of `SCAN` and `DEL` calls did not grow. Both node processes used
+  about a tenth of a CPU, which a client that connects again and again does.
+
+The cause is not a lock of Twenty's migrations: the command never reached Redis. Whether the
+restarted server's network namespace reaches Redis's address after a kill was not checked, and the
+worker's lost connection points the same way. No candidate report was written; open item 245 has
+the check to make.
+
+**Proof.**
+
+`hydo onboard --auto` ran on each app's own Compose file in a fresh copy of the campaigns'
+release tags. The guide's steps that the campaigns took were there: Firefly III's `.env` and
+`.db.env`, Linkding's `.env` from its sample, and Mealie's Compose file from its documentation.
+Each ran on hvx
+on the bare-metal machine, one VM at a time beside other agents' work. "Before" is the program of
+Milestone 437 (`b0f6d415`), which this branch starts from; "after" is this branch. The times are
+the wall times of the whole `--auto`.
+
+| app | before | after |
+|---|---|---|
+| ntfy 2.38.4 | stopped at step 1 at once: no resource | 2 min 29 s: the run without faults passed 52 s from the start; 18 of 20 schedules failed, all 18 the documented loss (known findings) |
+| Listmonk 6.2.0 | 3 min 29 s: explored, 0 of 20 failed, but drove only PostgreSQL; the app's guessed route was a comment | 5 min 13 s: subscribers through Listmonk's API as the administrator that `--auto` set; passed 122 s from the start; 0 of 20 failed |
+| Mealie 3.33.0 | stopped at step 4 after 3 min 29 s: `POST /bulk-actions/delete` got `405` | 13 min 55 s: recipes through its API; passed 225 s from the start; 0 of 20 failed |
+| Linkding 1.47.0 | stopped at step 4 after 2 min 14 s: `POST /bookmarks/<int:bookmark_id>/edit` got `404` | 10 min 29 s: bookmarks through its REST API with the token of the first command; passed 128 s from the start; 0 of 20 failed |
+| Actual Budget 26.12.0 | stopped at step 4 after 1 min 55 s: `POST /access/transfer-ownership/` got `404` | stopped at step 4 after 1 min 27 s: `POST /enablebanking/complete-auth`, at its mount's prefix, got `401` |
+| Firefly III 6.7.21 | stopped at step 4 after 15 min 6 s. A tmpfs copied `/var/www` into RAM. The entrypoint's write to `/etc/nginx` stopped the first run. The second, after a new build, stopped at s6-overlay | stopped at step 4 after 7 min 3 s, in its first run, at s6-overlay. `writable: overlay` covered `/var/www` and `/etc/nginx`. The cron's `apk add tzdata` got a warning. The scan read `POST /api/v1/accounts` from `routes/api.php`, a comment because it needs a sign-in |
+| Windmill 1.911.0 | stopped at step 3 after 4 min 15 s; nothing said beyond the build's refusal | stopped at step 3 after 4 min 48 s, with what to do. `--auto` names `windmill_extra` (5,142 MiB) and `caddy` (63 MiB) as services that it may leave out. The build names both images that alone do not fit, each with its eight largest folders (`/usr/src/app` 780 MiB and `/usr/bin` 616 MiB of the server's tree). The indexer (`replicas: 0`) is left out, and the plan writes variables through the server's API |
+| Karakeep 0.36.0 | (campaign M, on the Mac: the scan chose the crawler's internal `POST /archive-page`) | stopped at step 4 after 6 min 5 s at s6-overlay; step 1 read `karakeep-openapi-spec.json` (its `POST /assets` a comment beside Meilisearch, which needs a sign-in) |
+
+- ntfy's failures came from kills, stops, restarts and power cuts of ntfy, each after its
+  messages were acknowledged; the exploration reported each one as known.
+- Listmonk, Mealie, and Linkding found nothing in 20 schedules. Campaign L's Listmonk finding
+  needs a campaign's sends. Campaign M's Linkding finding needs two saves of one URL at once. The
+  plans write one item at a time with its own value.
+- s6-overlay is Milestone 443's (open item 242), merged in main.
+
+
+**The import's goldens.**
+
+79 of 185 cases of `hydo-compose`'s equivalence test changed, all of one kind. Each service that
+runs as a user other than root gets the comment and the line `setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\""`, 261 lines
+in all. The user is the service's `user:`, or its image's `User` where the case reads the image. Where the service had a `setup:` already (seven services that run a one-shot job first),
+the new line comes first and the old commands follow in braces. The Kubernetes import's golden
+`k8s-cluster.yaml` gets the same on its three pods of user 1001. No case gained or lost a
+service: no Compose file of the cases has `deploy.replicas: 0`.
+
+The 45 Compose files of the examples (`hydo/onboard/examples/*/docker-compose*.yaml`), imported
+again with `--no-resolve` by the program before and after this milestone: no written manifest
+changes. Without the images' configuration the import knows a user only from `user:`, which none
+of them sets. The examples' own `hydo.yaml` files are not imported again.
+
+**Fingerprints.** Nothing recorded moves. The import's new `setup:` line, the new plan lines and the build's
+new warning text are not inside any recorded image or manifest. The images whose commands call
+`hydo-drive` get other bytes from its re-pin (x86_64 `abe63d48…`, aarch64 `2678b450…`, both built
+on the bare-metal machine; docs/BUILD-PINS.md), and none is recorded (open item 105). With this branch's `hydo` and
+`hydo-hvx`, the pinned reproducers of m204 gave their values on hvx: `a76d7fe857fdb37c` and
+`efbde7b57264be0f`.
