@@ -1778,3 +1778,10 @@ build machine, before 2026-10-13.
   `writable: overlay` for a program's own tree and says what to leave out of a disk too large.
   ntfy, Listmonk, Mealie, and Linkding now reach their exploration. Twenty's restarted server reached no
   connection to Redis (not a lock of its migrations). Nothing recorded moved
+- Milestone 450 (tentative number): speed. The logs of campaigns K to O showed where the time
+  went. Re-runs of failures of an already repeated finding took up to 40% of an exploration. The
+  first answer waited for the whole exploration. Image builds read and wrote the disk several
+  times. A check that waits out its deadline costs little wall time. `hydo explore`
+  runs one failure of each finding again (`same_as`, `--repro-each`) and prints each new problem
+  at once. `hydo build` assembles and hashes the disk in one pass and keeps the trees' counted
+  sizes; `HYDO_BUILD_TIMES` prints its steps. Nothing recorded moved (open item 251).

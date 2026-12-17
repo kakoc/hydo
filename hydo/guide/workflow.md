@@ -336,6 +336,24 @@ failure repeats, and the two confirmations of each minimal schedule.
   `dseed=` in `hydo run`.
 - `--rerun-repeats` runs every repeated schedule in a VM again.
 
+### One failure of each finding runs again
+
+`hydo explore` runs a failing schedule a second time to check that it repeats with the same
+fingerprint. It does this once for each finding, not once for each failure. A
+finding is what the failure's finding key names: the check that failed, or the error's words
+without their numbers. A later failure of the same finding is not run again.
+
+- In `exploration.json` such a failure has `same_as`, the seed of the earlier failure that ran
+  again, and no reproductions. `report.md` lists these seeds under the table of failures.
+- When the earlier failure does not repeat, the explorer runs each failure of that finding again
+  after the first runs.
+- `hydo explore --merge` marks the shards' failures as one exploration does.
+- `--repro-each` runs every failure again, as hydo 0.12.0 and earlier did.
+
+In campaigns K to O, one finding often failed in many schedules. In the Vaultwarden
+exploration, 12 of 14 re-runs were of a finding that had already repeated, and in a Firefly III
+reaction grid 12 of 13. They took 35% and 40% of those explorations' run time.
+
 ### Which failures are shrunk
 
 `hydo explore` shrinks the first failure of each kind to a minimal schedule: the fewest and
@@ -402,6 +420,9 @@ again as each shrink ends.
 - Until its shrink ends, a problem shows its failing run's schedule and the command that runs
   it, and `hydo report` marks it as not shrunk yet. A failing run replays exactly as a minimal
   schedule does; it only has more faults.
+- When a first run fails with a finding that no earlier first run had, `hydo explore` prints
+  one line at once: `hydo explore: <time> in: a new problem in seed <N>: <verdict>; see it
+  again: hydo run ...`. You can stop the exploration there and replay the run.
 - In a terminal, `hydo explore` prints the number of failed runs and problems at the first
   report. `hydo report <explore dir>` shows them while the shrinks run.
 - `exploration.json`, `report.md` and `stats.json` are replaced as a whole at each write, so you

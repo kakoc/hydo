@@ -205,7 +205,10 @@ fn a_quick_disk_is_the_full_builds_disk() {
             &[(&root, 2048), (&data, 4096)],
         )
         .unwrap();
-        (disk.clone(), client::append_x86(&disk, c, mib).unwrap())
+        let (last, sha) = client::append_x86(&disk, c, mib).unwrap();
+        // Milestone 450 (tentative number): the disk's sha256 from the kept state
+        assert_eq!(sha, hydo_build::fsx::sha(&disk).unwrap());
+        (disk.clone(), last)
     };
     let (disk_a, last) = full(&ca, 1, "a.img");
     let (disk_b, last_b) = full(&cb, 3, "b.img");

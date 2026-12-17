@@ -3234,6 +3234,14 @@
               "type": "null"
             }
           ]
+        },
+        "same_as": {
+          "description": "The seed of the earlier failure of the same finding (the same finding key) that the\nexplorer ran again for this one (added in Milestone 450): its run again repeated it, so\nthis failure was not run again, and its `reproductions` are empty. `hydo explore\n--repro-each` runs every failure again.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
         }
       },
       "required": [

@@ -173,7 +173,9 @@ pub fn mkfs(
     with_inodes(make, src, out, mib)?;
     if let (Release::Linux { .. }, Some(s)) = (&ctx.release, src) {
         if !ctx.inputs.keep_owners {
+            crate::step_time_stderr(ctx, "mke2fs");
             own_by_root(t, out, s)?;
+            crate::step_time_stderr(ctx, "the owners set to root (debugfs)");
         }
     }
     Ok(())
@@ -825,6 +827,209 @@ pub fn assemble_disk(
     Ok(())
 }
 
+/// Milestone 450 (tentative number): copy `img` into the new `disk` (made with `set_len`, so
+/// every byte not written reads as zero) at byte `at`, without writing its chunks of zeros. The
+/// disk has the same bytes and stays sparse; a root of 3,328 MiB is mostly zeros.
+fn copy_sparse(fo: &mut fs::File, disk: &Path, img: &Path, at: u64) -> Result<(), Fail> {
+    let mut fi = fs::File::open(img).map_err(|e| io_fail("cannot read", img, e))?;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut pos = at;
+    loop {
+        // fill the buffer (a read may return less)
+        let mut n = 0;
+        while n < buf.len() {
+            match fi.read(&mut buf[n..]) {
+                Ok(0) => break,
+                Ok(k) => n += k,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(io_fail("cannot read", img, e)),
+            }
+        }
+        if n == 0 {
+            return Ok(());
+        }
+        if !all_zero(&buf[..n]) {
+            fo.seek(SeekFrom::Start(pos))
+                .and_then(|_| fo.write_all(&buf[..n]))
+                .map_err(|e| io_fail("cannot copy into", disk, e))?;
+        }
+        pos += n as u64;
+    }
+}
+
+/// Milestone 450 (tentative number): a reader of a disk's bytes in order, as
+/// [`assemble_disk_observed`] makes them, in a thread of its own.
+pub trait DiskObserver: Send {
+    /// The disk's bytes at byte `at` (every byte once, in order).
+    fn feed(&mut self, at: u64, b: &[u8]);
+    /// What it found, as text.
+    fn finish(self: Box<Self>) -> Vec<String>;
+}
+
+/// The whole disk's sha256.
+pub struct WholeSha(Sha256);
+
+impl WholeSha {
+    pub fn boxed() -> Box<dyn DiskObserver> {
+        Box::new(WholeSha(Sha256::new()))
+    }
+}
+
+impl DiskObserver for WholeSha {
+    fn feed(&mut self, _at: u64, b: &[u8]) {
+        self.0.update(b);
+    }
+    fn finish(self: Box<Self>) -> Vec<String> {
+        vec![fsx::hex(&self.0.finalize())]
+    }
+}
+
+/// [`assemble_disk`] that reads each image once (Milestone 450, tentative number): it gives
+/// each image's sha256, and every observer reads the whole disk's bytes, the zeros too, while
+/// the disk is written. So the disk is never read back for its hashes. The images must come in
+/// the disk's order, without overlap.
+pub fn assemble_disk_observed(
+    disk: &Path,
+    total_sectors: u64,
+    parts: &[(u32, u32)],
+    images: &[(&Path, u64)],
+    observers: Vec<Box<dyn DiskObserver>>,
+) -> Result<(Vec<String>, Vec<Vec<String>>), Fail> {
+    use std::sync::mpsc::sync_channel;
+    use std::sync::Arc;
+    {
+        let f = fs::File::create(disk).map_err(|e| io_fail("cannot write", disk, e))?;
+        f.set_len(total_sectors * 512)
+            .map_err(|e| io_fail("cannot size", disk, e))?;
+    }
+    write_mbr(disk, parts)?;
+    let mut mbr = vec![0u8; 512];
+    {
+        let mut f = fs::File::open(disk).map_err(|e| io_fail("cannot read", disk, e))?;
+        f.read_exact(&mut mbr)
+            .map_err(|e| io_fail("cannot read", disk, e))?;
+    }
+    let mut fo = fs::OpenOptions::new()
+        .write(true)
+        .open(disk)
+        .map_err(|e| io_fail("cannot open", disk, e))?;
+    let end = total_sectors * 512;
+    let n_images = images.len();
+    std::thread::scope(|sc| -> Result<(Vec<String>, Vec<Vec<String>>), Fail> {
+        let (tp, rp) = sync_channel::<(usize, Arc<Vec<u8>>)>(8);
+        let jp = sc.spawn(move || {
+            let mut hs: Vec<Sha256> = (0..n_images).map(|_| Sha256::new()).collect();
+            for (k, b) in rp {
+                hs[k].update(&*b);
+            }
+            hs.into_iter()
+                .map(|h| fsx::hex(&h.finalize()))
+                .collect::<Vec<String>>()
+        });
+        let mut txs = Vec::new();
+        let mut js = Vec::new();
+        for mut o in observers {
+            let (t, r) = sync_channel::<(u64, Arc<Vec<u8>>)>(8);
+            js.push(sc.spawn(move || {
+                for (at, b) in r {
+                    o.feed(at, &b);
+                }
+                o.finish()
+            }));
+            txs.push(t);
+        }
+        let gone = || Fail::Crash("a hash thread of the disk ended".into());
+        let send = |at: u64, b: &Arc<Vec<u8>>| -> Result<(), Fail> {
+            for t in &txs {
+                t.send((at, b.clone())).map_err(|_| gone())?;
+            }
+            Ok(())
+        };
+        let zero = Arc::new(vec![0u8; 1 << 20]);
+        let zeros_to = |pos: &mut u64, to: u64| -> Result<(), Fail> {
+            while *pos < to {
+                let n = (1u64 << 20).min(to - *pos);
+                let b = if n == 1 << 20 {
+                    zero.clone()
+                } else {
+                    Arc::new(vec![0u8; n as usize])
+                };
+                send(*pos, &b)?;
+                *pos += n;
+            }
+            Ok(())
+        };
+        let mut pos = 0u64;
+        let body = (|| -> Result<(), Fail> {
+            send(0, &Arc::new(mbr))?;
+            pos = 512;
+            for (k, (img, lba)) in images.iter().enumerate() {
+                let at = lba * 512;
+                if at < pos {
+                    return Err(Fail::Crash(format!(
+                        "{}: its part overlaps the one before it",
+                        img.display()
+                    )));
+                }
+                zeros_to(&mut pos, at)?;
+                let mut fi = fs::File::open(img).map_err(|e| io_fail("cannot read", img, e))?;
+                loop {
+                    let mut buf = vec![0u8; 1 << 20];
+                    let mut n = 0;
+                    while n < buf.len() {
+                        match fi.read(&mut buf[n..]) {
+                            Ok(0) => break,
+                            Ok(r) => n += r,
+                            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                            Err(e) => return Err(io_fail("cannot read", img, e)),
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                    buf.truncate(n);
+                    if !all_zero(&buf) {
+                        fo.seek(SeekFrom::Start(pos))
+                            .and_then(|_| fo.write_all(&buf))
+                            .map_err(|e| io_fail("cannot copy into", disk, e))?;
+                    }
+                    let b = Arc::new(buf);
+                    tp.send((k, b.clone())).map_err(|_| gone())?;
+                    send(pos, &b)?;
+                    pos += n as u64;
+                }
+            }
+            if pos > end {
+                return Err(Fail::Crash(format!(
+                    "{}: the parts are larger than the disk",
+                    disk.display()
+                )));
+            }
+            zeros_to(&mut pos, end)
+        })();
+        drop(tp);
+        drop(txs);
+        let shas = jp
+            .join()
+            .map_err(|_| Fail::Crash("a hash thread of the disk failed".into()))?;
+        let mut outs = Vec::new();
+        for j in js {
+            outs.push(
+                j.join()
+                    .map_err(|_| Fail::Crash("a hash thread of the disk failed".into()))?,
+            );
+        }
+        body.map(|()| (shas, outs))
+    })
+}
+
+/// Whether every byte is zero.
+fn all_zero(b: &[u8]) -> bool {
+    // an OR over each 4 KiB block (which the compiler vectorizes), stopping at a block with data
+    b.chunks(4096)
+        .all(|c| c.iter().fold(0u8, |a, &x| a | x) == 0)
+}
+
 /// The largest disk an engine maps without hvx's sparse disks (hvx's page-array disk,
 /// `HVX_DISK_MAX`; the other engines follow it): 4 GiB.
 pub const DISK_MAX_BYTES: u64 = 4 << 30;
@@ -922,6 +1127,7 @@ pub fn assemble_disk_volumes(
     parts: [(u32, u32); 2],
     images: &[(&Path, u64)],
     vols: &[(&Path, u64)],
+    sparse: bool,
 ) -> Result<u64, Fail> {
     let ext_start = parts[1].0 as u64 + parts[1].1 as u64;
     let mut ebrs: Vec<(u64, u64)> = Vec::new(); // (EBR lba, logical partition sectors)
@@ -1000,7 +1206,12 @@ pub fn assemble_disk_volumes(
         ebr[0x1FF] = 0xAA;
         put(*lba, &ebr)?;
     }
+    // Milestone 450 (tentative number): the x86_64 build writes no chunk of zeros (`sparse`);
+    // the arm64 build copies every byte, as before
     let mut copy = |img: &Path, lba: u64| -> Result<(), Fail> {
+        if sparse {
+            return copy_sparse(&mut fo, disk, img, lba * 512);
+        }
         fo.seek(SeekFrom::Start(lba * 512))
             .map_err(|e| io_fail("cannot seek", disk, e))?;
         let mut fi = fs::File::open(img).map_err(|e| io_fail("cannot read", img, e))?;
@@ -1028,6 +1239,42 @@ pub fn print_shas(io: &mut Io, paths: &[&Path]) -> Result<Vec<(String, String)>,
     Ok(out)
 }
 
+/// Milestone 450 (tentative number): the sha256 of files that no later step changes, each in a
+/// thread of its own from [`Hashing::start`], so that they are hashed while the build goes on;
+/// [`Hashing::wait`] waits for them and gives them in their order.
+pub struct Hashing {
+    files: Vec<(
+        std::path::PathBuf,
+        std::thread::JoinHandle<Result<String, Fail>>,
+    )>,
+}
+
+impl Hashing {
+    pub fn start(paths: &[&Path]) -> Hashing {
+        Hashing {
+            files: paths
+                .iter()
+                .map(|p| {
+                    let q = p.to_path_buf();
+                    (p.to_path_buf(), std::thread::spawn(move || fsx::sha(&q)))
+                })
+                .collect(),
+        }
+    }
+
+    /// The files' (name, sha256) in order, once every thread has ended.
+    pub fn wait(self) -> Result<Vec<(String, String)>, Fail> {
+        let mut out = Vec::new();
+        for (p, j) in self.files {
+            let h = j
+                .join()
+                .unwrap_or_else(|_| Err(Fail::Crash("a hash thread failed".into())))?;
+            out.push((fsx::basename_str(&p), h));
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1039,6 +1286,54 @@ mod tests {
         assert_eq!(disk_max_of(None), DISK_MAX_BYTES);
         assert_eq!(disk_max_of(Some("1024")), DISK_MAX_BYTES);
         assert_eq!(disk_max_of(Some("x")), DISK_MAX_BYTES);
+    }
+
+    /// Milestone 450 (tentative number): the disk made by the sparse copy has the bytes of the
+    /// plain copy (the parts at their offsets, zeros elsewhere), with data across chunk ends.
+    #[test]
+    fn the_sparse_disk_has_the_plain_disks_bytes() {
+        let d = std::env::temp_dir().join(format!("hydo-sparse-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let a = d.join("a.img");
+        let b = d.join("b.img");
+        let mut av = vec![0u8; (2 << 20) + 512 * 3];
+        av[10] = 1;
+        av[(1 << 20) - 1] = 2;
+        av[(2 << 20) + 700] = 3;
+        let mut bv = vec![0u8; 1 << 20];
+        bv[(1 << 20) - 1] = 4;
+        fs::write(&a, &av).unwrap();
+        fs::write(&b, &bv).unwrap();
+        let disk = d.join("disk.img");
+        let (p1, n1) = (2048u64, (av.len() as u64).div_ceil(512));
+        let (p2, n2) = (p1 + n1, 2048u64);
+        let (shas, outs) = assemble_disk_observed(
+            &disk,
+            p2 + n2,
+            &[(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
+            &[(&a, p1), (&b, p2)],
+            vec![WholeSha::boxed()],
+        )
+        .unwrap();
+        assert_eq!(shas, vec![fsx::sha(&a).unwrap(), fsx::sha(&b).unwrap()]);
+        assert_eq!(outs[0][0], fsx::sha(&disk).unwrap());
+        let got = fs::read(&disk).unwrap();
+        assert_eq!(got.len() as u64, (p2 + n2) * 512);
+        let mut want = vec![0u8; got.len()];
+        want[..512].copy_from_slice(&got[..512]);
+        want[(p1 * 512) as usize..(p1 * 512) as usize + av.len()].copy_from_slice(&av);
+        want[(p2 * 512) as usize..(p2 * 512) as usize + bv.len()].copy_from_slice(&bv);
+        assert_eq!(got, want);
+        assert_eq!(&got[0x1FE..0x200], &[0x55, 0xAA]);
+        assert!(
+            all_zero(&[0u8; 9000])
+                && !all_zero(&{
+                    let mut z = [0u8; 9000];
+                    z[8999] = 1;
+                    z
+                })
+        );
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// A host tool from PATH or the usual sbin directories.
@@ -1202,9 +1497,21 @@ mod tests {
             [(2048, 2048), (4096, 4096)],
             &[(&root, 2048), (&data, 4096)],
             &[(&v1, 1), (&v2, 2)],
+            false,
         )
         .unwrap();
         let img = fs::read(&disk).unwrap();
+        // Milestone 450 (tentative number): the sparse copy of the x86_64 build, the same bytes
+        let sparse = dir.join("sparse.img");
+        assemble_disk_volumes(
+            &sparse,
+            [(2048, 2048), (4096, 4096)],
+            &[(&root, 2048), (&data, 4096)],
+            &[(&v1, 1), (&v2, 2)],
+            true,
+        )
+        .unwrap();
+        assert!(fs::read(&sparse).unwrap() == img);
         assert_eq!(total, 8192 + 2048 + 2048 + 2048 + 4096);
         assert_eq!(img.len() as u64, total * 512);
         let le = |o: usize| u32::from_le_bytes(img[o..o + 4].try_into().unwrap()) as u64;

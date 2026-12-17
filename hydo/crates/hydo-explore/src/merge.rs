@@ -715,6 +715,38 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         .enumerate()
         .flat_map(|(i, p)| p.doc.failures.iter().map(move |f| (i, f.clone())))
         .collect();
+    // Milestone 450 (tentative number): one exploration runs again only the first failure of
+    // each finding key; a part runs again the first of its own seeds. A later failure of a key
+    // whose first failure repeated is then `same_as` it, and its part's re-runs are left out.
+    let mut failures = failures;
+    let mut first_of: HashMap<String, (i64, bool)> = HashMap::new();
+    let mut not_rerun: std::collections::HashSet<i64> = Default::default();
+    // `--repro-each` (the same in every part) runs every failure again
+    let each = parts.first().is_some_and(|p| p.args.repro_each);
+    for (_, f) in failures.iter_mut() {
+        if each || f.known.is_some() {
+            continue;
+        }
+        let Some(seed) = f.run.seed else { continue };
+        let key = crate::findkey::of_verdict(&f.run.verdict.text, &f.run.findings)
+            .map(|(_, _, k)| k)
+            .unwrap_or_else(|| f.signature.clone());
+        match first_of.get(&key) {
+            None => {
+                first_of.insert(key, (seed, f.reproduced));
+            }
+            Some(&(s0, true)) if f.same_as.is_some() || !f.reproductions.is_empty() => {
+                if f.same_as.is_none() {
+                    not_rerun.insert(seed);
+                }
+                f.same_as = Some(s0);
+                f.reproductions.clear();
+                f.reproduced = true;
+            }
+            Some(_) => {}
+        }
+    }
+    let failures = failures;
     let mut reps: Vec<((String, String), Vec<String>)> = Vec::new();
     let mut chosen: Vec<(usize, i64)> = Vec::new();
     for (i, f) in &failures {
@@ -957,7 +989,12 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
     for ro in [role::FIRST, role::RERUN] {
         for p in &parts {
             for (l, v) in &p.lines {
-                if kind(v).1 == ro {
+                let (_, r, seed, _) = kind(v);
+                // Milestone 450 (tentative number): the re-runs one exploration would not make
+                if r == role::RERUN && seed.is_some_and(|s| not_rerun.contains(&s)) {
+                    continue;
+                }
+                if r == ro {
                     ev.push_str(l);
                 }
             }
