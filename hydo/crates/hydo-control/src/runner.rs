@@ -86,6 +86,14 @@ pub trait Link {
     fn before_step(&mut self, _stop: &StopInfo, _seen: &[Seen]) -> Result<(), LinkError> {
         Ok(())
     }
+    /// Milestone 449: at a stop where the engine ended the run (`why=exit`: its exit budget
+    /// spent, a SPIN, a halted guest), the end of each file of `paths` that the stop's state
+    /// holds: (the path, the file's size, its last bytes). The guest never runs again, so its
+    /// agent cannot read them; a link that can read the stop's memory does. Nothing reaches the
+    /// guest and the transcript does not change.
+    fn engine_ended(&mut self, _stop: &StopInfo, _paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
+        Vec::new()
+    }
     /// Whether the link wants [`Link::at_range_start`] (Milestone 340): the runner then asks
     /// the controller at every stop whether its step starts a workload step range.
     fn wants_range_starts(&self) -> bool {
@@ -411,6 +419,11 @@ pub fn run_with(
             });
         }
         link.before_step(&stop, &seen)?;
+        // Milestone 449: the services' logs of a run that the engine ended, from the stop's state
+        if stop.why == crate::control::Why::Exit {
+            let got = link.engine_ended(&stop, &outs.log_paths());
+            outs.engine_logs(got);
+        }
         let next_id = session.as_ref().map(|s| s.position().0).unwrap_or(1);
         let ranges = link.wants_range_starts().then(|| ctl.ranges_started());
         let mut out = Out::new(next_id);

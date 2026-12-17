@@ -32,6 +32,9 @@ impl Proc {
             Proc::Child(c) => {
                 let r = c.wait();
                 crate::children::remove(c.id());
+                if let Ok(st) = &r {
+                    crate::children::note_end(st);
+                }
                 Ok(r?.code())
             }
             Proc::Thread(h) => Ok(h.take().and_then(|h| h.join().ok())),
@@ -63,7 +66,9 @@ fn spawn_piped(mut cmd: Command, stderr_log: &Path) -> Result<Started, EngineErr
     crate::children::park_if_stopping();
     let mut child = cmd.spawn()?;
     crate::children::add(child.id());
-    let stdin: Box<dyn Write + Send> = Box::new(child.stdin.take().expect("piped stdin"));
+    let pipe = child.stdin.take().expect("piped stdin");
+    crate::link::no_sigpipe(&pipe);
+    let stdin: Box<dyn Write + Send> = Box::new(pipe);
     let out: Box<dyn Read + Send> = Box::new(child.stdout.take().expect("piped stdout"));
     Ok(Started {
         proc: Proc::Child(child),

@@ -113,7 +113,9 @@ impl Worker for ScriptedWorker {
 
     fn close(mut self: Box<Self>) -> Result<(), EngineError> {
         drop(self.input.take());
-        self.child.wait()?;
+        let st = self.child.wait()?;
+        // Milestone 449: how it ended, as an engine program's end is noted
+        hydo_engine::children::note_end(&st);
         Ok(())
     }
 }

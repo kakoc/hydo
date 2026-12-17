@@ -16,6 +16,7 @@
 //!   of waits shows.
 
 pub mod btf;
+pub mod files;
 pub mod golang;
 pub mod linux;
 pub mod mem;
