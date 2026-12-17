@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=200
+# one bookmark with a tag that other commands use too: a save, one or two edits of its notes,
+# and in one command of four a delete
+exec /bin/ldc op save

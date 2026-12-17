@@ -1,0 +1,9 @@
+# A candidate in Karakeep 0.36.0 (RESULTS.md, finding 2). Meilisearch is down for 1 s and its
+# start: the index jobs of the bookmarks saved and edited meanwhile fail six times within about
+# six seconds and are deleted (5 retries without a pause, no failed jobs kept;
+# packages/shared-server/src/queues.ts:211-219 at the tag), so the search misses them for good.
+# eventually_search: "4 of 37 bookmarks are not found by their current note"
+# (fp=a66a784b9c012b9a on the Mac). Build the image with `--set edit_pause_ms=5000`, so that
+# finding 1 stays out of the run.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run K=meilisearch@10+2

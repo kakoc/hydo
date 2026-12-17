@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# an API token of the superuser hydo
+exec /bin/ldc init
