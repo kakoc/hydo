@@ -2509,6 +2509,131 @@ pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
     ))
 }
 
+/// Milestone 452 (tentative number): the import's `guest.ram_mib` is a guess, and a restart
+/// needs its service's room again. Twenty's server and worker took about 2,000 MiB in the run
+/// without faults, beside an import's 1,280 MiB for all services: the clean run passed in a
+/// guest that paged its programs in and out, and every restart of the server after a kill
+/// waited more than 650 guest seconds with no connection to Redis (Milestone 445, open item
+/// 245). After a run without faults that passed, the services' resident memory
+/// (`resources.json`, the largest sum of one account) decides: the services need it and half
+/// more, and 256 MiB for the kernel. At the `first` measure, a sum above three quarters of their
+/// room was squeezed by the guest itself, so their room at least doubles. The room is `guest.ram_mib`,
+/// or on the Mac the import's share that [`fit_ram`]'s comment names (the root takes the rest).
+/// Some((the new hydo.yaml, what changed)) when the room grows; None when it fits, at
+/// `hydo_manifest::RAM_MIB_MAX`, or without a `ram_mib:` line under `guest:`.
+pub fn fit_services_ram(text: &str, resources: &Value, first: bool) -> Option<(String, String)> {
+    grow_services_ram(text, Some(services_rss(resources)?), first)
+}
+
+/// Milestone 452 (tentative number): a run without faults that the Mac or KVM engine ended as a
+/// SPIN while the services' RAM was the import's guess. A guest out of memory reclaims pages in
+/// a kernel loop without VM exits: Twenty's run without faults ended so at the import's 1,280
+/// MiB on KVM after 2,024 s, and Twenty's kill run on the Mac at that RAM after 106 s. The
+/// services' room doubles ([`fit_services_ram`] with a measure that fills it), once: the next
+/// run without faults measures them. None when the line is not the import's guess.
+pub fn ram_after_spin(text: &str) -> Option<(String, String)> {
+    // the import's guess, or on the Mac fit_ram's line that names the import's share
+    text.lines()
+        .find(|l| l.starts_with("  ram_mib: "))
+        .filter(|l| l.contains("# a guess:") || l.contains("the import's "))?;
+    grow_services_ram(text, None, true)
+}
+
+/// The largest sum of the services' resident memory of one account of `resources.json`, in MiB.
+fn services_rss(resources: &Value) -> Option<u64> {
+    let rss_kib = resources["accounts"]
+        .as_array()?
+        .iter()
+        .map(|a| {
+            a["services"]
+                .as_array()
+                .map(|s| s.iter().filter_map(|x| x["rss_kib"].as_u64()).sum::<u64>())
+                .unwrap_or(0)
+        })
+        .max()?;
+    Some(rss_kib.div_ceil(1024))
+}
+
+/// [`fit_services_ram`]'s rule for a measure of `rss` MiB, or for a run that ended as a SPIN
+/// (None: the services filled their room).
+fn grow_services_ram(text: &str, rss: Option<u64>, first: bool) -> Option<(String, String)> {
+    let gi = text.find("\nguest:\n")? + "\nguest:".len();
+    let rel = text[gi..].find("\n  ram_mib: ")?;
+    if text[gi..gi + rel]
+        .lines()
+        .any(|l| !l.starts_with(' ') && !l.is_empty())
+    {
+        return None;
+    }
+    let li = gi + rel + 1;
+    let le = li + text[li..].find('\n').unwrap_or(text.len() - li);
+    let line = &text[li..le];
+    let ram = num_after(line, "  ram_mib: ")?;
+    const SHARE: &str = " MiB for the services and the kernel";
+    // the services' share of guest RAM named in the comment (the Mac's root takes the rest);
+    // the import's own comment names its sum of the services' guesses, not a share
+    let share = line
+        .find(SHARE)
+        .filter(|_| !line.contains("# a guess:"))
+        .and_then(|e| {
+            let s = line[..e].rfind(|c: char| !c.is_ascii_digit())? + 1;
+            line[s..e].parse::<u64>().ok().map(|n| (s, e, n))
+        });
+    let room = share.map(|x| x.2).unwrap_or(ram);
+    let spin = rss.is_none();
+    let rss = rss.unwrap_or(room);
+    let mut need = (rss * 3 / 2 + 256).div_ceil(256) * 256;
+    if first && rss * 4 > room * 3 {
+        need = need.max(room * 2);
+    }
+    if need <= room {
+        return None;
+    }
+    let max = hydo_manifest::RAM_MIB_MAX as u64;
+    let new_ram = (ram + (need - room)).min(max);
+    if new_ram <= ram {
+        return None;
+    }
+    let new_room = room + (new_ram - ram);
+    let why = if spin {
+        format!(
+            "{new_room}{SHARE} (hydo onboard --auto: the run without faults ended as a SPIN, as a \
+             guest out of memory does on the Mac and KVM engines; it was {room})"
+        )
+    } else {
+        format!(
+            "{new_room}{SHARE} (hydo onboard --auto: the services used about {rss} MiB in the \
+             run without faults, and a restart needs that room again; it was {room})"
+        )
+    };
+    let new_line = match share {
+        Some((s, e, _)) => {
+            let head = line[..s].replacen(
+                &format!("ram_mib: {ram}"),
+                &format!("ram_mib: {new_ram}"),
+                1,
+            );
+            let head = head.replace("the import's ", "");
+            format!("{head}{why}{}", &line[e + SHARE.len()..])
+        }
+        None => format!("  ram_mib: {new_ram}   # {why}"),
+    };
+    let said = if spin {
+        format!(
+            "the run ended as a SPIN, which a guest out of memory gives on the Mac and KVM \
+             engines, with the import's guess of guest RAM: guest.ram_mib {ram} -> {new_ram} in \
+             hydo/hydo.yaml, and the image and the run once more"
+        )
+    } else {
+        format!(
+            "the services used about {rss} MiB of guest RAM in the run without faults, more than \
+             their {room} MiB leave for a restart: guest.ram_mib {ram} -> {new_ram} in \
+             hydo/hydo.yaml, and the image and the run once more"
+        )
+    };
+    Some((format!("{}{new_line}{}", &text[..li], &text[le..]), said))
+}
+
 /// Milestone 451 (tentative number): `guest.root: disk` (the root on the image's disk, Milestone
 /// 284) under `guest:` of a manifest's text, with `why` in its comment. None without a `guest:`
 /// block or with `guest.root` set already.
@@ -2932,11 +3057,36 @@ pub fn run_auto(
             .unwrap_or("")
             .to_string();
         if kind == "ok" {
+            // Milestone 452 (tentative number): services that needed more guest RAM than the
+            // import guessed get it before the faults restart them (at most twice: a squeezed
+            // guest's first measure is low)
+            let y = hydo.join("hydo.yaml");
+            if !had_hydo && tries <= 2 {
+                if let Some((t, what)) = std::fs::read_to_string(&y).ok().and_then(|m| {
+                    json_at(&clean.join("resources.json"))
+                        .and_then(|r| fit_services_ram(&m, &r, tries == 1))
+                }) {
+                    if std::fs::write(&y, t).is_ok() {
+                        println!("hydo: auto: the run without faults passed ({text}), but {what}");
+                        continue;
+                    }
+                }
+            }
             break (text, run_s);
         }
         let logs = run_logs(&clean);
         let y = hydo.join("hydo.yaml");
         let manifest = std::fs::read_to_string(&y).unwrap_or_default();
+        // Milestone 452 (tentative number): a SPIN with the import's guess of guest RAM is most
+        // often a guest out of memory: the services' room doubles, once
+        if !had_hydo && tries <= 2 && text.contains("SPIN") {
+            if let Some((t, what)) = ram_after_spin(&manifest) {
+                if std::fs::write(&y, t).is_ok() {
+                    println!("hydo: auto: the run without faults did not pass ({text}): {what}");
+                    continue;
+                }
+            }
+        }
         let mut roots: Vec<String> = Vec::new();
         for d in read_only_dirs(&logs) {
             let r = scratch_root(&d);
@@ -3188,6 +3338,74 @@ mod tests {
         // nothing to do: no such warning, no ram_mib: under guest:
         assert!(fit_ram(y, "hydo-build: warning: something else").is_none());
         assert!(fit_ram(&y.replace("  ram_mib: 1024", "  cpu: v3"), roots).is_none());
+    }
+
+    /// Milestone 452 (tentative number): services that used more guest RAM in the run without
+    /// faults than the import guessed get it: Twenty's server and worker beside 1,280 MiB.
+    #[test]
+    fn services_that_need_more_ram_get_it() {
+        let res = |kib: &[u64]| -> Value {
+            let s: Vec<Value> = kib
+                .iter()
+                .map(|k| serde_json::json!({"service": "x", "rss_kib": k}))
+                .collect();
+            serde_json::json!({"accounts": [
+                {"at": "exit", "services": [{"service": "x", "rss_kib": 1}]},
+                {"at": "end", "services": s}
+            ]})
+        };
+        let y = "name: tw\nguest:\n  ram_mib: 1280   # a guess: 1024 MiB for the services\n  clock_start: 1\n\nservices: []\n";
+        // x86_64: a squeezed guest (1,100 of 1,280 MiB): the room at least doubles
+        let (t, said) = fit_services_ram(y, &res(&[945_372, 179_000]), true).unwrap();
+        assert!(
+            t.contains("\nguest:\n  ram_mib: 2560   # 2560 MiB for the services and the kernel (hydo onboard --auto: the services used about 1099 MiB"),
+            "{t}"
+        );
+        assert!(t.contains("it was 1280)\n  clock_start: 1\n"), "{t}");
+        assert!(said.contains("guest.ram_mib 1280 -> 2560"), "{said}");
+        // the second measure (1,952 MiB at 2,560): half more and the kernel's 256
+        let (t2, _) = fit_services_ram(&t, &res(&[945_372, 1_052_988]), false).unwrap();
+        assert!(t2.contains("\n  ram_mib: 3328   # 3328 MiB for"), "{t2}");
+        assert_eq!(t2.matches("ram_mib:").count(), 1, "{t2}");
+        // ... and then it fits
+        assert!(fit_services_ram(&t2, &res(&[945_372, 1_052_988]), false).is_none());
+        // the Mac: the root takes its part of guest RAM; only the services' share grows
+        let mac = "name: tw\nguest:\n  ram_mib: 5376   # the import's 1280 MiB for the services and the kernel, and the root: on the Mac engine it lives in guest RAM (about 2317 MiB unpacked)\n\nservices: []\n";
+        let (m, _) = fit_services_ram(mac, &res(&[945_372, 1_052_988, 147_976]), true).unwrap();
+        assert!(
+            m.contains("\n  ram_mib: 7680   # 3584 MiB for the services and the kernel (hydo onboard --auto"),
+            "{m}"
+        );
+        assert!(
+            m.contains("it was 1280), and the root: on the Mac engine"),
+            "{m}"
+        );
+        // at most RAM_MIB_MAX
+        let (m2, _) = fit_services_ram(&m, &res(&[4_000_000]), false).unwrap();
+        assert!(m2.contains("\n  ram_mib: 8192   # "), "{m2}");
+        assert!(fit_services_ram(&m2, &res(&[4_000_000]), false).is_none());
+        // the import's own comment: its number is the sum of its guesses, the room is ram_mib
+        let imp = "name: tw\nguest:\n  ram_mib: 1280   # a guess: 1152 MiB for the services and the kernel; raise it if a service runs out\n";
+        let (i, _) = fit_services_ram(imp, &res(&[945_372, 179_000]), true).unwrap();
+        assert!(
+            i.contains("\n  ram_mib: 2560   # 2560 MiB for the services"),
+            "{i}"
+        );
+        // a run that ended as a SPIN at the import's guess: the room doubles, once
+        let (sp, said) = ram_after_spin(imp).unwrap();
+        assert!(sp.contains("\n  ram_mib: 2560   # 2560 MiB for the services and the kernel (hydo onboard --auto: the run without faults ended as a SPIN"), "{sp}");
+        assert!(said.starts_with("the run ended as a SPIN"), "{said}");
+        assert!(ram_after_spin(&sp).is_none());
+        let (ms, _) = ram_after_spin(mac).unwrap();
+        assert!(
+            ms.contains("\n  ram_mib: 6656   # 2560 MiB for the services"),
+            "{ms}"
+        );
+        assert!(ram_after_spin(&ms).is_none());
+        // services that fit, no resources, no ram_mib: nothing
+        assert!(fit_services_ram(y, &res(&[300_000]), true).is_none());
+        assert!(fit_services_ram(y, &serde_json::json!({}), true).is_none());
+        assert!(fit_services_ram("name: a\nservices: []\n", &res(&[2_000_000]), true).is_none());
     }
 
     /// Milestone 451 (tentative number): a first start that fills a root in guest RAM gets an

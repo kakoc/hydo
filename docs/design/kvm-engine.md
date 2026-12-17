@@ -725,7 +725,11 @@ at every tenth stop ended with the recorded fingerprint.
   `HYDO_KVM_KERNEL`, `HYDO_KVM_DEV`, `HYDO_KVM_STEP`, `HYDO_KVM_RUN_EXITS`, `HYDO_KVM_SPIN_SECS`,
   `HYDO_KVM_SPIN_MS`, `HYDO_KVM_TRACE`, `HYDO_KVM_ECHO`, `HYDO_KVM_DIAG`, `HYDO_KVM_DIAG_RAM`,
   `HYDO_KVM_TRACE_UNKNOWN`, `HYDO_KVM_SPIN_STATE` (`0` turns the full-state cycles off: "Loops
-  that store"); the ABI probe's `HYDO_KVM_HEADERS` (tests).
+  that store"), `HYDO_KVM_CRAWL_SECS` (Milestone 452, tentative number: the host seconds of
+  computing with a guest clock below a thousandth of host speed before the run ends as a SPIN;
+  default 300, `0` off); the ABI probe's `HYDO_KVM_HEADERS` (tests). Since Milestone 452
+  `HYDO_KVM_ECHO` also works under `hydo run`, which runs the engine in its own process: the
+  console goes to the run's engine log.
 - `--image-epoch N` (the program's option; `hydo` passes it for an image built before the
   fingerprint epoch 2): run the image as that epoch did (Milestone 204).
 
