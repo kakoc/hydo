@@ -3007,7 +3007,12 @@ mod tests {
             }
             s
         };
-        check(project(json!([]), json!([]), img(json!({"pid_namespace": true})))).unwrap();
+        check(project(
+            json!([]),
+            json!([]),
+            img(json!({"pid_namespace": true})),
+        ))
+        .unwrap();
         check(project(
             json!([]),
             json!([]),
@@ -3015,11 +3020,21 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(
-            check(project(json!([]), json!([]), img(json!({"pid_namespace": "yes"})))).unwrap_err(),
+            check(project(
+                json!([]),
+                json!([]),
+                img(json!({"pid_namespace": "yes"}))
+            ))
+            .unwrap_err(),
             "services[0]: pid_namespace: must be true or false"
         );
         assert_eq!(
-            check(project(json!([]), json!([]), json!({"pid_namespace": true}))).unwrap_err(),
+            check(project(
+                json!([]),
+                json!([]),
+                json!({"pid_namespace": true})
+            ))
+            .unwrap_err(),
             "services[0]: pid_namespace: is for an image service (image:)"
         );
         assert!(check(project(

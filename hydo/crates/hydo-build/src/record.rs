@@ -167,6 +167,9 @@ mod tests {
         let overlay = json!({"services": [{"name": "web", "writable": "overlay"}]});
         assert_eq!(kernel_variant(&overlay, &[]), c);
         let named = json!({"guest": {"kernel": "default"}, "services": []});
-        assert_eq!(kernel_variant(&named, &[svc(true, false)]).as_deref(), Some("default"));
+        assert_eq!(
+            kernel_variant(&named, &[svc(true, false)]).as_deref(),
+            Some("default")
+        );
     }
 }

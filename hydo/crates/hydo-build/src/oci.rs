@@ -4219,7 +4219,10 @@ mod tests {
             o.pid_namespace = true;
             let (run, ex) = scripts(&o, "/root", None, epoch);
             assert_eq!(ex, plain_ex, "the helper runs in the guest's namespaces");
-            assert!(run.contains("$BB unshare -p true 2>/dev/null || {"), "{run}");
+            assert!(
+                run.contains("$BB unshare -p true 2>/dev/null || {"),
+                "{run}"
+            );
             assert!(
                 run.contains("exec $BB unshare -m -p --propagation slave $BB chroot $R "),
                 "{run}"
