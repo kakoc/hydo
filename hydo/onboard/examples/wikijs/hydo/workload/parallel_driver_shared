@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=250
+# two edits of one of the three shared pages, with a view before each: other commands edit the same pages at the same time
+exec /bin/wjc op shared

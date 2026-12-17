@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=250
+# one page of its own: a create, one or two edits with a view after each, and in one command of four a delete
+exec /bin/wjc op page

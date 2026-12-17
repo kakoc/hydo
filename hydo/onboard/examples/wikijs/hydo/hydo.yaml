@@ -1,0 +1,110 @@
+# Wiki.js 2.5.317, the wiki, as the LinuxServer image's documented Compose file runs it
+# (github.com/linuxserver/docker-wikijs, README "docker-compose"): one container with SQLite in
+# /config and the page cache in /data, started by s6-overlay's /init. RESULTS.md has the promises
+# under test and what was found.
+#
+#   sh ../build.sh            # bin/wjc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink --workers 1
+#
+# Started from `hydo onboard --auto` on that Compose file in a copy of the tag v2.5.317 of
+# Requarks/wiki-v2 (Milestone 446, tentative number). The import wrote `pid_namespace: true`,
+# and --auto raised guest.ram_mib to 2048 by itself. These changes were made by hand:
+# - The plan of hydo-drive is replaced by the client wjc: the scan's route POST /finalize is the
+#   setup of a new wiki, and the pages are written through GraphQL.
+# - The readiness probe is wjc's GET /healthz.
+format: 1
+name: wikijs
+description: "Wiki.js 2.5.317 with SQLite: every page create, edit and delete that Wiki.js acknowledged ends as acknowledged, every page's view shows its current source, and every acknowledged edit stays in the page or its history, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.12"
+
+params:
+  arch: arm64     # arm64: the client's architecture, the same as the image's (amd64 on hvx and KVM)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 2048   # --auto: the import's 1024 MiB and the root, which lives in RAM on the Mac (about 816 MiB)
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512   # the data disk: Wiki.js's /config (SQLite), its /data (the page cache) and the client's files
+  dirs: [vol/bind-config, vol/bind-data, wjc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/wjc-{{arch}}", dst: /bin/wjc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 wikijs
+
+services:
+  # image lscr.io/linuxserver/wikijs:latest = lscr.io/linuxserver/wikijs@sha256:1820f4fb654c45a0d605a2529a8d8b3d1c18c233a40d1d4f1557fd40c1d7ef4b
+  #   linux/amd64: sha256:6ace1bcc8d923d9cf00f9c373fdfe70b92feede1f890d4276c7c58ebe898d140
+  #   linux/arm64: sha256:57883fa3776175172e442abd1d0f2771fbcd0b0de66d9a2be4e312b806260b59 (v2.5.317-ls235)
+  - name: wikijs
+    image: {x86_64: images/lscr.io-linuxserver-wikijs-latest-amd64.docker.tar, arm64: images/lscr.io-linuxserver-wikijs-latest-arm64-oci}
+    image_ref: "lscr.io/linuxserver/wikijs:latest"
+    env:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: "Etc/UTC"
+      DB_TYPE: "sqlite"
+      DB_HOST: ""
+      DB_PORT: ""
+      DB_NAME: ""
+      DB_USER: ""
+      DB_PASS: ""
+    port: 3000
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/wjc ready"
+    ready_timeout: 240
+    restart: "unless-stopped"
+    pid_namespace: true   # the image starts s6-overlay's /init, which runs only as process 1: here, as under Docker, process 1 of a PID namespace of its own
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-config, dst: /config}   # the Compose file's ./config: config.yml and db.sqlite
+      - {src: /data/vol/bind-data, dst: /data}       # the Compose file's ./data: the page cache
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 3
+  per_round: 2
+  round_ms: 500
+  command_timeout: 250
+  drain_timeout: 200
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and crashes become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every write of an
+  # own page that Wiki.js acknowledged is there at the end with its last acknowledged value,
+  # unless a later write of unknown outcome replaced it, and no write that Wiki.js said failed
+  # took effect. `wjc readback` reads each page's source.
+  - id: writes
+    type: messages
+    history: w
+    msg: every page write that Wiki.js acknowledged ends as Wiki.js acknowledged it
+    final: /bin/wjc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # succeeded false: Wiki.js said that the write failed
+        effect: recorded

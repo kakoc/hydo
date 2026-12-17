@@ -1684,3 +1684,8 @@ build machine, before 2026-10-13.
   an image boots the Mac and KVM kernels for containers. `--auto` raises `guest.ram_mib` when the
   Mac's root does not fit. Karakeep's own Compose file passed both under `--auto`, and Syncthing
   of the LinuxServer project ran under kills, stops, pauses, and power cuts. Nothing recorded moved
+- M446 (tentative number): three apps from the LinuxServer images on the Mac engine, namely
+  Wiki.js, FreshRSS, and Nextcloud. `--auto` started s6-overlay and fit the guest RAM without a
+  hand edit, also for Firefly III's image. A stop of Wiki.js during a save leaves the page
+  unrendered for good. Nextcloud answers `201` before an upload's bytes are on the disk, so a
+  power cut empties the file. FreshRSS held. Two candidates, none posted; nothing recorded moved

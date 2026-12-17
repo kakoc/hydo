@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every acknowledged edit is the page's current source or a version of its history
+exec /bin/wjc check history

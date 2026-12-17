@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one read or unread mark of 6 to 9 articles of the third feed at once
+exec /bin/frc op bulk

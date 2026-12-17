@@ -1,0 +1,6 @@
+# The parallel-writes composition (RESULTS.md, "Parallel edits"): 24 commands of
+# parallel_driver_shared, three at once, edit the three shared pages. Every acknowledged edit must
+# stay in its page or its history, and every view must show its source. It held:
+# fp=30bd33971ffbf6d6 on the Mac engine (48 acknowledged edits).
+# expect: ok
+disk=none dseed=0 | run W=:p3,r300,cparallel_driver_shared,0.0.0.1000,1.0.0.1001,2.0.0.1002,3.1.0.1003,4.1.0.1004,5.1.0.1005,6.2.0.1006,7.2.0.1007,8.2.0.1008,9.3.0.1009,10.3.0.1010,11.3.0.1011,12.4.0.1012,13.4.0.1013,14.4.0.1014,15.5.0.1015,16.5.0.1016,17.5.0.1017,18.6.0.1018,19.6.0.1019,20.6.0.1020,21.7.0.1021,22.7.0.1022,23.7.0.1023

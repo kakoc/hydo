@@ -1,0 +1,41 @@
+---
+# Nextcloud as the LinuxServer images document it: lscr.io/linuxserver/nextcloud (its README's
+# Compose file), lscr.io/linuxserver/mariadb (its README's Compose file) for the database, and
+# Redis for the file locks (Nextcloud's admin manual, "Transactional file locking").
+services:
+  nextcloud:
+    image: lscr.io/linuxserver/nextcloud:latest
+    container_name: nextcloud
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - ./nextcloud/config:/config
+      - ./data:/data
+    ports:
+      - 443:443
+    restart: unless-stopped
+    depends_on:
+      - mariadb
+      - redis
+  mariadb:
+    image: lscr.io/linuxserver/mariadb:latest
+    container_name: mariadb
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+      - MYSQL_ROOT_PASSWORD=hydo-root-pass-1
+      - MYSQL_DATABASE=nextcloud
+      - MYSQL_USER=nextcloud
+      - MYSQL_PASSWORD=hydo-db-pass-1
+    volumes:
+      - ./mariadb/config:/config
+    ports:
+      - 3306:3306
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
