@@ -488,3 +488,84 @@ fn a_sign_in_with_a_form() {
     assert_eq!(write_item(r, "r5-1"), Outcome::Ack("i1".into()));
     assert_eq!(read_item(r, &r.addr, "r5-1", "i1"), Found::Yes);
 }
+
+/// Milestone 445 (tentative number): a sign-in form that answers with a redirect and its
+/// session cookie, as Listmonk's `POST /admin/login` does (302 to the next page); a redirect
+/// without the cookie (wrong credentials) is a failed sign-in, and a redirect is not taken for a
+/// token of another kind.
+#[test]
+fn a_sign_in_that_redirects_with_its_cookie() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let a = l.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        let mut items: HashMap<String, Vec<u8>> = HashMap::new();
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            let (first, hs, body) = read_request(&mut s);
+            let cookie = hs
+                .iter()
+                .any(|(k, v)| k == "cookie" && v.contains("session=s1"));
+            if first.starts_with("POST /admin/login ") {
+                if body == b"username=u&password=pw" {
+                    answer(
+                        &mut s,
+                        "302 Found",
+                        b"",
+                        "Location: /admin\r\nSet-Cookie: session=s1; Path=/; HttpOnly\r\n",
+                    );
+                } else {
+                    answer(&mut s, "302 Found", b"", "Location: /admin/login\r\n");
+                }
+            } else if !cookie {
+                answer(
+                    &mut s,
+                    "403 Forbidden",
+                    b"{\"message\":\"invalid session\"}",
+                    "",
+                );
+            } else if first.starts_with("POST /api/subscribers ") {
+                let id = format!("{}", items.len() + 1);
+                items.insert(id.clone(), body);
+                answer(
+                    &mut s,
+                    "200 OK",
+                    format!("{{\"data\":{{\"id\":{id}}}}}").as_bytes(),
+                    "",
+                );
+            } else {
+                let id = first
+                    .split(' ')
+                    .nth(1)
+                    .unwrap_or("")
+                    .trim_start_matches("/api/subscribers/");
+                match items.get(id) {
+                    Some(b) => answer(&mut s, "200 OK", b, ""),
+                    None => answer(&mut s, "404 Not Found", b"", ""),
+                }
+            }
+        }
+    });
+    let plan = |pw: &str| {
+        Plan::parse(&format!(
+            "resource r6 http {a}\n  login POST /admin/login form username=u&password={pw}\n  token cookie session\n\
+             \x20 write POST /api/subscribers {{\"name\":\"{{v}}\"}}\n  sid json data.id\n  read /api/subscribers/{{sid}}\n"
+        ))
+        .unwrap()
+    };
+    let p = plan("pw");
+    let r = &p.resources[0];
+    assert_eq!(
+        hydo_drive::login(r).unwrap(),
+        vec![("Cookie".to_string(), "session=s1".to_string())]
+    );
+    let bad = plan("nope");
+    let e = hydo_drive::login(&bad.resources[0]).unwrap_err();
+    assert!(e.contains("without the cookie session"), "{e}");
+    let other = Plan::parse(&format!(
+        "resource r7 http {a}\n  login POST /admin/login form username=u&password=pw\n  token header X-Token\n\
+         \x20 write POST /x {{}}\n  read /x\n"
+    ))
+    .unwrap();
+    let e = hydo_drive::login(&other.resources[0]).unwrap_err();
+    assert!(e.contains("answered 302"), "{e}");
+}

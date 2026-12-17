@@ -28,7 +28,8 @@
 //!   login POST /auth/login {"email":"a@b.c","password":"pw"}
 //!   token json data.access_token  the session: `json <path>` or `header <Name>` (sent as
 //!                                 `Authorization: Bearer <token>`), `cookie <name>` (sent
-//!                                 as a cookie); kept in $HYDO_DRIVE_STATE (/tmp/hydo-drive),
+//!                                 as a cookie; a login that answers a redirect with it
+//!                                 counts, Milestone 445); kept in $HYDO_DRIVE_STATE (/tmp/hydo-drive),
 //!                                 signed in again after a 401
 //!   setup POST /collections {...} a setup line after `login` carries the session
 //!                                 `token json <path> as <Header>` (Milestone 434) sends the
@@ -53,6 +54,8 @@
 //!   topic hydo 1                  the topic's name and replication factor (init creates
 //!                                 it with one partition)
 //!   documented cut Kafka does not call fsync by default
+//!                                 (Milestone 445: also `kill`, `stop` and `restart` of the
+//!                                 resource's service)
 //!                                 a loss that the system documents: acknowledged items
 //!                                 missing after these faults (`cut`: a power cut of the whole
 //!                                 guest; `power-loss`: of the resource's service) are reported
@@ -538,11 +541,19 @@ impl Plan {
                 "documented" => {
                     let (f, why) = rest.split_once(' ').unwrap_or((rest, ""));
                     let faults: Vec<String> = f.split(',').map(str::to_string).collect();
+                    // Milestone 445 (tentative number): also the faults that restart the
+                    // resource's service (`kill`, `stop`, `restart`), for a store that the
+                    // documentation says keeps its data in memory (ntfy without its cache file)
                     if why.trim().is_empty()
-                        || faults.iter().any(|k| k != "cut" && k != "power-loss")
+                        || faults.iter().any(|k| {
+                            !matches!(
+                                k.as_str(),
+                                "cut" | "power-loss" | "kill" | "stop" | "restart"
+                            )
+                        })
                     {
                         return Err(format!(
-                            "line {n}: documented cut|power-loss[,...] <the documentation's reason>"
+                            "line {n}: documented cut|power-loss|kill|stop|restart[,...] <the documentation's reason>"
                         ));
                     }
                     r.documented = Some(Documented {

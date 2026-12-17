@@ -324,3 +324,45 @@ fn write_then_read_back() {
     assert_eq!(run(&["ready", "redis", "127.0.0.1:1"]).0, 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Milestone 445 (tentative number): a documented loss after a fault that restarts the
+/// resource's service (a store that keeps its data in memory, ntfy without its cache file): a
+/// kill of that service counts, a kill of another does not, and a plan line with an unknown
+/// fault is refused.
+#[test]
+fn documented_loss_after_a_restart_of_the_service() {
+    let p = Plan::parse(
+        "resource r0 http ntfy:80\n  service ntfy\n  write PUT /hydo-{id} {v}\n  sid client\n  read /hydo-{id}/json?poll=1&since=all\n  documented kill,stop,restart,cut,power-loss ntfy keeps its messages in memory\n",
+    )
+    .unwrap();
+    let r = &p.resources[0];
+    let dir = std::env::temp_dir().join(format!("hydo-drive-doc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("faults");
+    std::env::set_var("HYDO_FAULTS", &f);
+    std::fs::write(&f, "kill other boot=1 step=3\n").unwrap();
+    assert_eq!(hydo_drive::ops::documented_fault(r), None);
+    std::fs::write(&f, "pause ntfy boot=1 step=2\nkill ntfy boot=1 step=3\n").unwrap();
+    assert_eq!(
+        hydo_drive::ops::documented_fault(r),
+        Some((
+            "a kill of ntfy".to_string(),
+            "ntfy keeps its messages in memory".to_string()
+        ))
+    );
+    std::fs::write(&f, "stop ntfy boot=1 step=3\n").unwrap();
+    assert_eq!(
+        hydo_drive::ops::documented_fault(r).map(|x| x.0),
+        Some("a stop of ntfy".to_string())
+    );
+    std::env::remove_var("HYDO_FAULTS");
+    let _ = std::fs::remove_dir_all(&dir);
+    let e = Plan::parse(
+        "resource r0 http ntfy:80\n  write PUT /a {v}\n  read /a\n  documented pause x\n",
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("documented cut|power-loss|kill|stop|restart"),
+        "{e}"
+    );
+}

@@ -575,6 +575,18 @@ pub fn documented_fault(r: &Resource) -> Option<(String, String)> {
                 d.reason.clone(),
             ));
         }
+        // Milestone 445 (tentative number): a fault that restarts the resource's service
+        let restarts = match kind {
+            "kill" => Some("a kill"),
+            "stop" => Some("a stop"),
+            "restart" => Some("a restart"),
+            _ => None,
+        };
+        if let Some(w) = restarts.filter(|_| {
+            d.faults.iter().any(|k| k == kind) && target.is_some() && target == r.service.as_deref()
+        }) {
+            return Some((format!("{w} of {}", target.unwrap_or("")), d.reason.clone()));
+        }
     }
     None
 }

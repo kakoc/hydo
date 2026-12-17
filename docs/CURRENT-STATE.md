@@ -301,8 +301,13 @@ host-call port by default (M140), also with several vCPUs since M205. An image b
 fingerprint epoch 5 boots with `tsc=reliable` and a virtual TSC step of 1 µs, so the guest's
 clocks follow the virtual TSC exactly (M323). Since M261 a `cf=` power
 cut comes at the first stop after the k-th flush, not at the workload's end. The run engine is the Rust
-crate `hydo-hvx`, which runs inside `hydo` when the process can open `/dev/hvx`. Details:
-`docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156 and 179; the module's safety net is
+crate `hydo-hvx`, which runs inside `hydo` when the process can open `/dev/hvx`. The loaded
+module maps a disk of at most 4 GiB. Since M451 (tentative number) a module built from `main`
+takes a sparse disk of up to 32 GiB (`HVX_DISK_SPARSE`), whose pages take host memory at their
+first write. The engine asks for one for a disk larger than 4 GiB, and `hydo build` allows such a disk
+when the module of `HVX_DEV` says so. Only the side module `hvxbd` has it until the main module
+is reloaded (open item 252). Details:
+`docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179 and 451; the module's safety net is
 `hv/hvx/SAFETY.md`.
 
 **The Mac engine.** `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 through Hypervisor.framework,
@@ -352,7 +357,11 @@ vCPU state and a dirty-page compare (M194; `hydo/explore/RESEARCH-kvm-exit-free.
 TigerBeetle's single replica gives one fingerprint per schedule on Intel and on three AMD EPYC
 models. Since the fingerprint epoch 2 (M204) they are on by default. Every KVM fingerprint now
 leaves out what KVM keeps of a finished event. `HYDO_KVM_SPIN_STATE=0` turns the cycles off. An
-image built at epoch 1 runs as it did then (`hydo-kvm --image-epoch 1`).
+image built at epoch 1 runs as it did then (`hydo-kvm --image-epoch 1`). Since M451 (tentative
+number) KVM has run the image-service keys of M428 and M431, `writable: overlay` (M434) and
+`pid_namespace: true` (M443) with Redis, and `hydo onboard --auto` on Directus, on GitHub's AMD
+and Intel runners. An s6-overlay image under `pid_namespace: true` did not finish its boot there
+(open item 252).
 
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
@@ -1055,6 +1064,42 @@ document and the password of the first start and signs in to ETAPI. The Navidrom
 eight WAV files into the music folder and makes the first administrator. The Grafana client saves
 dashboards with the version that it read, and a final check finds two acknowledged saves from one
 version. `hydo onboard --auto` reached no exploration on these apps (open item 243).
+
+**What `--auto` lacked on campaigns L and M (M445, tentative number).** The gaps of open items
+248, 244 and 243, each closed in a general form:
+
+- The route scan reads more routers and their prefixes:
+  - the Express routers that another router mounts (`app.use('/p', router)`);
+  - FastAPI's `include_router(..., prefix=...)`, and routers named after `APIRouter`;
+  - Django's path converters (`<int:id>` reads as `{id}`), and REST framework routers with
+    their `include`;
+  - Laravel's `routes/*.php` with their groups (`/api` for `routes/api.php`);
+  - a gin route at the end of a group's chain.
+
+  An OpenAPI 3 description's routes start with its `servers:` path.
+- `--auto` reads an OpenAPI description from any JSON or YAML file whose top level has the
+  `openapi` or `swagger` key.
+- Listmonk, Mealie, Linkding, ntfy and Windmill are known web apps with a sign-in that `--auto`
+  makes. `--auto` fills Listmonk's empty administrator variables, and Linkding's token comes
+  from a first command with Django's shell. ntfy's loss at a restart without a cache file is a
+  documented loss, a known finding. Grafana's plan signs in as its documented default
+  administrator.
+- `hydo-drive` takes a login that answers a redirect with its cookie, and a `documented` line
+  with `kill`, `stop` and `restart` of the resource's service. The re-pin is `abe63d48…`
+  (x86_64) and `2678b450…` (arm64).
+- `hydo compose` leaves out a service with `deploy.replicas: 0`, warns about a command that
+  installs packages at each start, and starts the `setup:` of a service that runs as a user
+  other than root with `touch "$HYDO_LOG" && chmod 0666 "$HYDO_LOG"`.
+- A folder that the image gives to its user and that holds the working directory gets
+  `writable: overlay` from `--auto`, not a tmpfs that copies the program into RAM.
+- When an image alone does not fit hvx's disk, the build names it and its largest folders for
+  `drop:`, and `--auto` names the services that the test may leave out.
+
+On the apps' own Compose files, `--auto` now reaches its exploration on four of campaigns L and
+M's eight apps, through each app's own API. ntfy passed its run without faults 52 s from the
+start, and its documented loss showed as known in 18 of 20 schedules. Listmonk, Mealie, and
+Linkding found nothing in 20 schedules each. Actual Budget, Firefly III, Windmill, and Karakeep
+still stop before it (open item 245). The details are in `docs/HISTORY.md` Milestone 445.
 
 ## Fixes from onboardings and trials
 

@@ -61,6 +61,26 @@ pub fn fnv_zskip(mut h: u64, p: &[u8]) -> u64 {
     fnv(h, &p[off..])
 }
 
+/// [`fnv_zskip`] that hashes the 4 KiB pages that `present` marks absent as zero without
+/// reading them (M451: a page of a sparse disk that was never written reads as zero, and a read
+/// of it through the disk window would give it memory). `None`: every page is read. The value is
+/// [`fnv_zskip`]'s.
+pub fn fnv_zskip_present(mut h: u64, p: &[u8], present: Option<&[bool]>) -> u64 {
+    let Some(present) = present else {
+        return fnv_zskip(h, p);
+    };
+    let mut off = 0;
+    while off + PAGE <= p.len() {
+        if present.get(off / PAGE).copied().unwrap_or(true) {
+            h = fnv_zskip(h, &p[off..off + PAGE]);
+        } else {
+            h = h.wrapping_mul(P4096);
+        }
+        off += PAGE;
+    }
+    fnv(h, &p[off..])
+}
+
 /// `fnv_snapshot`: the canonical fields of one vCPU's snapshot.
 pub fn fnv_snapshot(mut h: u64, s: &hvx_snapshot) -> u64 {
     macro_rules! f {
@@ -168,5 +188,27 @@ mod tests {
         let z = vec![0u8; 8192];
         assert_eq!(fnv(42, &z), fnv_zskip(42, &z));
         assert_eq!(fnv(BASIS, b"a"), 0xaf63dc4c8601ec8c);
+    }
+
+    #[test]
+    fn absent_pages_hash_as_zero() {
+        // M451: a page marked absent is zero in the module and is not read
+        let mut buf = vec![0u8; 4 * 4096 + 50];
+        buf[7] = 1;
+        buf[2 * 4096 + 5] = 2;
+        buf[4 * 4096 + 10] = 3;
+        let present = [true, false, true, false];
+        assert_eq!(
+            fnv_zskip_present(BASIS, &buf, Some(&present)),
+            fnv(BASIS, &buf)
+        );
+        assert_eq!(fnv_zskip_present(BASIS, &buf, None), fnv(BASIS, &buf));
+        // a page marked absent is not read: its bytes do not count
+        let mut junk = buf.clone();
+        junk[4096 + 1] = 0xff;
+        assert_eq!(
+            fnv_zskip_present(BASIS, &junk, Some(&present)),
+            fnv(BASIS, &buf)
+        );
     }
 }

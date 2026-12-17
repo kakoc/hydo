@@ -104,6 +104,7 @@ services:
   # ready: from the readinessProbe's exec command, run inside the image
   # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
   # the service runs as the user 1001: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
+  # setup: its output file ($HYDO_LOG) writable for the user 1001, whose programs may open it again (/proc/self/fd/2), as runc gives a container's output to its user
   - name: kv_0
     image: {x86_64: images/registry.example.com-kv-server-2.1-amd64.docker.tar, arm64: images/registry.example.com-kv-server-2.1-arm64-oci}
     image_ref: "registry.example.com/kv/server:2.1"
@@ -119,7 +120,7 @@ services:
     port: 7000
     addr: 10.89.0.12
     depends_on: [kv_0_init_volume_permissions]
-    setup: "{ mkdir -p /data/vol/data-kv-0 && { [ -n \"$(ls -A /data/vol/data-kv-0)\" ] || chmod 0777 /data/vol/data-kv-0; } && chgrp -R 1001 /data/vol/data-kv-0 && chmod -R g+rwX /data/vol/data-kv-0; } && { [ -f /tmp/hydo/job.kv_0_init_volume_permissions.done ] || { hydo-oci kv_0_init_volume_permissions /bin/sh -ec 'mkdir -p /var/lib/kv/log' && : > /tmp/hydo/job.kv_0_init_volume_permissions.done; }; }"
+    setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\" && { { mkdir -p /data/vol/data-kv-0 && { [ -n \"$(ls -A /data/vol/data-kv-0)\" ] || chmod 0777 /data/vol/data-kv-0; } && chgrp -R 1001 /data/vol/data-kv-0 && chmod -R g+rwX /data/vol/data-kv-0; } && { [ -f /tmp/hydo/job.kv_0_init_volume_permissions.done ] || { hydo-oci kv_0_init_volume_permissions /bin/sh -ec 'mkdir -p /var/lib/kv/log' && : > /tmp/hydo/job.kv_0_init_volume_permissions.done; }; }; }"
     ready: "timeout 5 hydo-oci kv_0 /.hydo/busybox chpst -u 1001:1001 /bin/sh /scripts/ready.sh"
     ready_timeout: 120
     ready_while_output: 600   # the readiness check goes on, up to 600 s more, while its output grows (a first start's migrations)
@@ -167,6 +168,7 @@ services:
   # ready: from the readinessProbe's exec command, run inside the image
   # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
   # the service runs as the user 1001: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
+  # setup: its output file ($HYDO_LOG) writable for the user 1001, whose programs may open it again (/proc/self/fd/2), as runc gives a container's output to its user
   - name: kv_1
     image: {x86_64: images/registry.example.com-kv-server-2.1-amd64.docker.tar, arm64: images/registry.example.com-kv-server-2.1-arm64-oci}
     image_ref: "registry.example.com/kv/server:2.1"
@@ -182,7 +184,7 @@ services:
     port: 7000
     addr: 10.89.0.14
     depends_on: [kv_1_init_volume_permissions]
-    setup: "{ mkdir -p /data/vol/data-kv-1 && { [ -n \"$(ls -A /data/vol/data-kv-1)\" ] || chmod 0777 /data/vol/data-kv-1; } && chgrp -R 1001 /data/vol/data-kv-1 && chmod -R g+rwX /data/vol/data-kv-1; } && { [ -f /tmp/hydo/job.kv_1_init_volume_permissions.done ] || { hydo-oci kv_1_init_volume_permissions /bin/sh -ec 'mkdir -p /var/lib/kv/log' && : > /tmp/hydo/job.kv_1_init_volume_permissions.done; }; }"
+    setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\" && { { mkdir -p /data/vol/data-kv-1 && { [ -n \"$(ls -A /data/vol/data-kv-1)\" ] || chmod 0777 /data/vol/data-kv-1; } && chgrp -R 1001 /data/vol/data-kv-1 && chmod -R g+rwX /data/vol/data-kv-1; } && { [ -f /tmp/hydo/job.kv_1_init_volume_permissions.done ] || { hydo-oci kv_1_init_volume_permissions /bin/sh -ec 'mkdir -p /var/lib/kv/log' && : > /tmp/hydo/job.kv_1_init_volume_permissions.done; }; }; }"
     ready: "timeout 5 hydo-oci kv_1 /.hydo/busybox chpst -u 1001:1001 /bin/sh /scripts/ready.sh"
     ready_timeout: 120
     ready_while_output: 600   # the readiness check goes on, up to 600 s more, while its output grows (a first start's migrations)
@@ -230,6 +232,7 @@ services:
   # ready: from the readinessProbe's exec command, run inside the image
   # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
   # the service runs as the user 1001: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
+  # setup: its output file ($HYDO_LOG) writable for the user 1001, whose programs may open it again (/proc/self/fd/2), as runc gives a container's output to its user
   - name: kv_2
     image: {x86_64: images/registry.example.com-kv-server-2.1-amd64.docker.tar, arm64: images/registry.example.com-kv-server-2.1-arm64-oci}
     image_ref: "registry.example.com/kv/server:2.1"
@@ -245,7 +248,7 @@ services:
     port: 7000
     addr: 10.89.0.16
     depends_on: [kv_2_init_volume_permissions]
-    setup: "{ mkdir -p /data/vol/data-kv-2 && { [ -n \"$(ls -A /data/vol/data-kv-2)\" ] || chmod 0777 /data/vol/data-kv-2; } && chgrp -R 1001 /data/vol/data-kv-2 && chmod -R g+rwX /data/vol/data-kv-2; } && { [ -f /tmp/hydo/job.kv_2_init_volume_permissions.done ] || { hydo-oci kv_2_init_volume_permissions /bin/sh -ec 'mkdir -p /var/lib/kv/log' && : > /tmp/hydo/job.kv_2_init_volume_permissions.done; }; }"
+    setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\" && { { mkdir -p /data/vol/data-kv-2 && { [ -n \"$(ls -A /data/vol/data-kv-2)\" ] || chmod 0777 /data/vol/data-kv-2; } && chgrp -R 1001 /data/vol/data-kv-2 && chmod -R g+rwX /data/vol/data-kv-2; } && { [ -f /tmp/hydo/job.kv_2_init_volume_permissions.done ] || { hydo-oci kv_2_init_volume_permissions /bin/sh -ec 'mkdir -p /var/lib/kv/log' && : > /tmp/hydo/job.kv_2_init_volume_permissions.done; }; }; }"
     ready: "timeout 5 hydo-oci kv_2 /.hydo/busybox chpst -u 1001:1001 /bin/sh /scripts/ready.sh"
     ready_timeout: 120
     ready_while_output: 600   # the readiness check goes on, up to 600 s more, while its output grows (a first start's migrations)

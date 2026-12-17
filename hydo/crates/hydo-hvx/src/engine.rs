@@ -17,7 +17,7 @@ use crate::abi::*;
 use crate::boot;
 use crate::cstr::{find, strtoull, strtoull0, Scan};
 use crate::ctl::{self, Book, Send, SendState};
-use crate::fnv::{fnv, fnv_sched_state, fnv_snapshot, fnv_zskip, BASIS};
+use crate::fnv::{fnv, fnv_sched_state, fnv_snapshot, fnv_zskip, fnv_zskip_present, BASIS};
 use crate::hc::{hc_count_just_read, hc_pad};
 use crate::pages::Pages;
 use crate::port::{Cmd, Port, Req};
@@ -156,6 +156,30 @@ impl Boot {
     }
     fn p2(&self) -> &[u8] {
         &self.vm().disk()[self.p2_off..self.p2_off + self.p2_len]
+    }
+    /// M451: for a sparse disk, whether each 4 KiB page of the data partition holds memory
+    /// (HVX_GET_DISK_MAP); a page without reads as zero and is left unread. None: read every
+    /// page (a full disk, a partition that does not start on a page, or a failed request).
+    fn p2_present(&self) -> Option<Vec<bool>> {
+        let vm = self.vm();
+        if !vm.sparse || self.p2_off % 4096 != 0 {
+            return None;
+        }
+        let (bits, _) = vm.disk_map().ok()?;
+        let first = self.p2_off / 4096;
+        Some(
+            (0..self.p2_len.div_ceil(4096))
+                .map(|i| {
+                    let q = first + i;
+                    bits.get(q / 64).is_none_or(|w| w >> (q % 64) & 1 == 1)
+                })
+                .collect(),
+        )
+    }
+    /// The data partition's saved pages ([`Pages::store`], without reading a sparse disk's
+    /// pages that hold no memory).
+    fn p2_store(&self) -> Pages {
+        Pages::store_present(self.p2(), self.p2_present().as_deref())
     }
     fn p2_mut(&mut self) -> &mut [u8] {
         let (o, l) = (self.p2_off, self.p2_len);
@@ -1186,7 +1210,7 @@ impl Core {
         h = fnv(h, &self.e.mem_size.to_le_bytes());
         h = fnv_zskip(h, b.vm().mem());
         h = fnv(h, &(b.p2_len as u64).to_le_bytes());
-        h = fnv_zskip(h, b.p2());
+        h = fnv_zskip_present(h, b.p2(), b.p2_present().as_deref());
         // M138: an agent on the host-call port: its records and the port's buffers too (a VM
         // whose agent never used the port has the fingerprint it always had)
         if b.hc_active {
@@ -1260,7 +1284,7 @@ impl Core {
             None
         };
         let ram = Pages::store(b.vm().mem());
-        let rw = Pages::store(b.p2());
+        let rw = b.p2_store();
         let mut unsync = vec![0u8; unsync_bytes(HVX_UNSYNC_MAX) as usize];
         let mut io = hvx_unsync_io {
             addr: unsync.as_mut_ptr() as u64,
@@ -2071,7 +2095,7 @@ impl Core {
         let tag = self.c.tag.clone();
         self.save_console(b, self.c.from, &tag, &format!(".boot{n}"));
         diag!(self, "REBOOT {tag} boot={n} fp={fp:016x} at={}", self.c.at);
-        let durable = Pages::store(b.p2());
+        let durable = b.p2_store();
         self.teardown(b);
         let Some((s0, slot)) = self.take_s0() else {
             return Err(());
@@ -2548,7 +2572,7 @@ impl Core {
                 break 'body End::Out;
             }
             let pht = self.pt();
-            let durable = Pages::store(b.p2());
+            let durable = b.p2_store();
             self.padd(Ph::Durable, pht);
             if let Some(p) = &self.o.durable_out {
                 let _ = std::fs::write(p, b.p2());
@@ -3235,10 +3259,43 @@ fn create_vm(
         data: 0,
         flags: HVX_DISK_NO_IDMAP,
     };
+    // M451: a disk above 4 GiB needs a sparse disk, which HVX_GET_CAPS names; HYDO_HVX_SPARSE
+    // asks for one at any size (a module without it then gives the full disk it always gave)
+    let big = e.disk_len > HVX_DISK_MAX;
+    if big || o.sparse {
+        match vm.caps_all() {
+            Ok(Some(c))
+                if c.disk_flags as u64 & HVX_DISK_SPARSE != 0
+                    && e.disk_len <= (c.disk_max_mib as u64) << 20 =>
+            {
+                dk.flags |= HVX_DISK_SPARSE
+            }
+            Ok(c) if big => {
+                let max = c
+                    .map_or(0, |c| c.disk_max_mib as u64)
+                    .max(HVX_DISK_MAX >> 20);
+                say!(
+                    "HVX_SET_DISK: the image's disk is {} MiB, more than the {max} MiB that this \
+                     hvx.ko ({}) maps; a disk above {} MiB needs a module with the sparse disks \
+                     of Milestone 451 (hydo module install)",
+                    e.disk_len.div_ceil(1 << 20),
+                    o.dev,
+                    HVX_DISK_MAX >> 20
+                );
+                return None;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                say!("HVX_GET_CAPS: {e}");
+                return None;
+            }
+        }
+    }
     if let Err(e) = vm.io(HVX_SET_DISK, &mut dk) {
         say!("HVX_SET_DISK: {e}");
         return None;
     }
+    vm.sparse = dk.flags & HVX_DISK_SPARSE != 0;
     if let Err(e) = vm.map_disk(e.disk_len as usize) {
         say!("mmap disk window: {e}");
         return None;
