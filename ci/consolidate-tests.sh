@@ -33,6 +33,7 @@ cd "$root"
 # <file> <reason>: integration-test files that stay their own test program
 SEPARATE='
 hydo/crates/hydo-grpc-gen/tests/client.rs sets HYDO_SEED, HYDO_OUTCOMES, HYDO_ACKED and HYDO_GRPC_CONSOLE in the process environment (under its own lock); the other tests of the crate would see them under cargo test, which runs one program'"'"'s tests as threads of one process
+hydo/crates/hydo-engine/tests/sigpipe.rs sets the default action of SIGPIPE for the whole process, as the hydo command does, and a SIGPIPE ends the program; the other tests of the crate would run under that action
 '
 
 changed=false

@@ -87,6 +87,29 @@ pub(crate) fn add(pid: u32) {
     refresh();
 }
 
+thread_local!(static STOPPED_BY: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) });
+
+/// Milestone 449: note how an engine child that this thread waited for ended. A signal that a
+/// person sends to stop a process (SIGTERM, which `kill <pid>` of `engines.txt` sends, SIGINT or
+/// SIGHUP) is kept, unless this process stops its engines itself. SIGKILL is not kept: the
+/// kernel's out-of-memory killer sends it too, and such a run goes again.
+pub fn note_end(status: &std::process::ExitStatus) {
+    use std::os::unix::process::ExitStatusExt;
+    let by = status
+        .signal()
+        .filter(|s| [libc::SIGTERM, libc::SIGINT, libc::SIGHUP].contains(s))
+        .filter(|_| !stopping());
+    STOPPED_BY.with(|c| c.set(by));
+}
+
+/// Milestone 449: the signal by which a person stopped the engine child that this thread waited
+/// for last (see [`note_end`]), once. The explorer then counts that run as the engine's error and
+/// does not run it again: campaign O stopped a Mac engine that ran for 11 minutes, and the
+/// exploration ended instead.
+pub fn take_stopped_by() -> Option<i32> {
+    STOPPED_BY.with(|c| c.take())
+}
+
 pub(crate) fn remove(pid: u32) {
     LIVE.lock()
         .unwrap_or_else(|e| e.into_inner())

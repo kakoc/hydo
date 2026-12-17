@@ -475,7 +475,10 @@ mod tests {
         };
         let w = pid1_warnings(&[svc("'/init'", "/init", &["PORT=3000"], false)]);
         assert_eq!(w.len(), 1);
-        assert!(w[0].starts_with("services: web: its image starts s6-overlay's /init"), "{w:?}");
+        assert!(
+            w[0].starts_with("services: web: its image starts s6-overlay's /init"),
+            "{w:?}"
+        );
         assert!(w[0].contains("`pid_namespace: true`"), "{w:?}");
         assert!(pid1_warnings(&[svc("'/init'", "/init", &[], true)]).is_empty());
         // linuxserver.io: the image's own entrypoint and S6_ variables
@@ -484,8 +487,13 @@ mod tests {
             1
         );
         // the manifest's entrypoint starts another program
-        assert!(pid1_warnings(&[svc("'/bin/sh' '-c' 'x'", "/init", &["S6_VERBOSITY=1"], false)])
-            .is_empty());
+        assert!(pid1_warnings(&[svc(
+            "'/bin/sh' '-c' 'x'",
+            "/init",
+            &["S6_VERBOSITY=1"],
+            false
+        )])
+        .is_empty());
     }
     use crate::oci::test_service;
     use serde_json::json;

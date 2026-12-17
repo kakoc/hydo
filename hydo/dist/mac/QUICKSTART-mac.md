@@ -383,7 +383,8 @@ The release carries every guest file the arm64 build stages, so these work from 
 
 - A busy-wait loop is resolved only if it repeats exactly (the same registers and memory each
   time, or only counters that never feed back). Any other loop that never makes a system call
-  ends its run with an `ERROR` verdict that names the spin, instead of a wrong result.
+  ends its run with an `ERROR` verdict that names the spin, instead of a wrong result. hydo
+  does not run such a schedule again.
 - One virtual CPU, and guest RAM up to 8 GiB (`guest.ram_mib`).
 
 ## Licenses and source code

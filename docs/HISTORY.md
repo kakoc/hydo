@@ -33857,3 +33857,137 @@ provable loop for 10 s` and then ran on at 100% of a CPU for 11 minutes. Killing
 ended the whole exploration, so seeds 3 to 10 ran again in a second exploration (open item 246).
 
 **What stays open** is in open item 246.
+
+## Milestone 449 (tentative number): an engine that ended its run, a stopped engine, the logs of a run that the engine ended, and one stop note of `--auto`
+
+Bug campaign O (open item 246) met four faults of hydo itself on the Mac engine. Each was found
+first on this Mac with the smallest setup that shows it. Two small examples outside the tree
+served:
+
+- `m449-spin`: its workload step 2 runs `busybox awk 'BEGIN{while(1)x++}'`, a loop without a
+  VM exit that no rule can prove.
+- `m449-boot`: its service `app` never gets ready and prints `No space left on device`.
+
+**1. The engine printed its SPIN and went on.** On seed 2 of Wiki.js's exploration the Mac engine
+printed `hvm: SPIN: no VM exit and no provable loop for 10 s`, and then a CPU stayed at 100 % for
+11 minutes. The cause is not in the engine. The engine ended the run, the run's files were
+written at the SPIN's minute (12:36 UTC), and the guest's last instruction was in the kernel's
+`do_shrink_slab`. The host controller then ran the schedule again in the rewind mode
+(`rewind_again`, Milestone 130), which is several times slower, and said nothing. The rewind mode
+resolves only counter loops, and outside it the engine stops at a counter loop at once with its
+own message. So a run with no proven loop ends the same way in the rewind mode, later.
+
+- The Mac and KVM engines end a counter loop with a stop of its own, `STOP_SPIN_COUNTER`, and
+  the verdict words `SPIN (guest loops without exits; run invalid; a counter loop, which the
+  rewind mode resolves)` (`hydo_engine_proto::SPIN_COUNTER_WORDS`). Every other SPIN keeps its
+  words, `SPIN (guest loops without exits; run invalid)`.
+- `rewind_again` runs only the counter loop's verdict again. Before that run, the explorer's
+  worker says that the run ended at a counter loop and goes again in the rewind mode.
+- The 0.12.0 release ran `m449-spin` with `hydo run` in 54 seconds. It printed the same SPIN
+  twice, with a line between them that names the run in the rewind mode. With this milestone
+  the run takes 27 seconds and runs once.
+- The tests: hydo-control's `a_spin_on_hvm_runs_again_in_rewind_mode` has both verdicts on
+  both engines. The KVM engine's tests on its scripted vCPU compare the whole verdicts of a
+  counter loop and of a loop that the observer cannot prove
+  (`a_counter_loop_is_a_spin_without_the_rewind_mode_and_resolved_with_it`,
+  `a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time`).
+
+**2. A stopped engine ended the exploration.** Killing that engine, as `engines.txt` says, ended
+the whole exploration with exit status 141, the shell's status of SIGPIPE. Three faults
+together:
+
+- macOS sends a pipe's SIGPIPE to the process, not to the thread that wrote (open item 224), and
+  the `hydo` command restores the signal's default action. The host's `QUIT` to the ended engine
+  killed `hydo`. The engine's input pipe now has `F_SETNOSIGPIPE`
+  (`hydo_engine::link::no_sigpipe`), so the write fails with `EPIPE`.
+- The host controller puts the link's error into its own words, `unexpected engine output:
+  "the engine exited"`. The explorer took that text as the run's verdict and kept the dead
+  engine, so the next schedule's run met it too. `EngineError::engine_gone` knows an ended
+  engine in any of these words and in a broken pipe.
+- An engine that a person stops is not run again. When a worker's engine ends, the worker waits
+  for it first. An end by SIGTERM, SIGINT or SIGHUP that hydo did not send counts as the
+  engine's error, `ERROR worker: 'the engine was stopped by signal 15'`, and a new engine takes
+  the next schedule. SIGKILL still gets the one more run as before, because the kernel's
+  out-of-memory killer sends it too.
+- Before, with 0.12.0, three seeds of `m449-spin` and `kill <engine>` 41 s in: `explore rc=141`.
+  With this milestone: `explore rc=0`, and seed 3 ended `ERROR worker: 'the engine was stopped
+  by signal 15'`. Seeds 1 and 2 and the re-runs of all three seeds ended with their own SPIN.
+- The tests:
+  - `hydo-engine`'s test program `sigpipe` ends by signal 13 without `no_sigpipe`, and passes
+    with it. It is a program of its own, because it sets SIGPIPE's default action.
+  - `engine_gone_tests::an_ended_engine_is_known_in_any_words`.
+  - The explorer's scenario `a_stopped_engine_ends_one_run_only`. The scripted engine stops
+    itself with SIGTERM at seed 3 once. Without the change the explorer ran seed 3 again, and
+    it passed.
+
+**3. A run that the engine ended in its boot kept no log.** Firefly III's run without faults under
+`--auto` ended `ERROR boot: exit budget exhausted`. The guest does not run after such an end, so
+its agent cannot read a file, and the diagnosis's replay has no stop where the host ended the run
+(`evidence_note`: `the run has no recorded end`).
+
+- At a stop where the engine ended the run (`why=exit`), the host writes the stop's state with
+  `DUMP`, as the resource account of Milestone 406 does. It reads the end of each service's log
+  from it (`Link::engine_ended`, `Taker::logs_at_engine_end`). The new reader
+  `hydo_contracts::stacks::files` finds the file by its path from the root of each file system in
+  RAM (tmpfs, ramfs, rootfs) through the dentries. It reads its pages from the page cache, an
+  XArray of `struct page` pointers. A page's frame number is its place in the kernel's array of
+  `struct page`, whose base each memory section keeps (`mem_section`). Each page must name the
+  file's mapping. Nothing reaches the guest, so no fingerprint and no transcript moves.
+- The logs go where Milestone 428's logs go: `logs/<service>.log` of `hydo run`, and
+  `<tag>.logs/` of an exploration's run. A boot that fails keeps its conversation's outputs too,
+  and a worker's boot keeps them in `<worker>.logs/`.
+- The diagnosis of such a run names the files. A log with `No space left on device` or `ENOSPC`
+  names a full file system and where an image service writes its root (Nextcloud's first start
+  in campaign O filled the root in guest RAM, and the readiness check passed on nginx's answer).
+  The resource account's warning of a full log with room on the data disk names the root in RAM
+  too.
+- `hydo run "disk=none | run"` of `m449-boot` with `HVM_RUN_EXITS=3000000` ended `ERROR boot:
+  exit budget exhausted`. Its diagnosis named the full file system of `app`, and then `logs/app.log`
+  as what the services wrote last. That file holds the last 16 KiB of the service's output.
+  The service `db` never started, so it has no log.
+- The tests are in `hydo_contracts::stacks::files`. The first reads a log on a tmpfs, with two
+  pages at an XArray node and a page of another file (`a_log_on_a_tmpfs_is_read_from_the_page_cache`).
+  The second reads the base of the array of `struct page` (`vmemmap_is_a_sections_map`).
+
+**4. `--auto` printed its stop four times.** `plan_lines` read every file of the run and printed
+each line with `hydo-drive: plan: `. The same line was in four places:
+
+- the console;
+- the transcript's note;
+- the agent's answer to a read of the driver's output;
+- the console's text, cut at the server's first line break.
+
+Now a JSON file's strings are read as text, and each line break in the line becomes ` | `. A
+line that only begins another is left out. Test:
+`autogen::tests::a_plan_line_is_named_once_in_words`. `hydo-drive` did not change, because its
+bytes are in images.
+
+**Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. On this Mac,
+`hydo-bench rebaseline --platform hvm --check --jobs 1` with this branch's programs over the
+0.12.0 release's guest files ran three images of `recorded.json`, with `HVM_RAM_SHARE=0`. It
+reported 0 images with new bytes and 0 runs with a new fingerprint or `ctl` value, in 81 s:
+
+- the quickstart's Redis example (`hvm/release-redis`), 7 schedules, for example `disk=none |
+  run` `690ba17b113132a5` and `disk=cut | run C=12 R=everysec` `620ef75eee122006`;
+- `hvm/redis-bridge`, one of the 9 Mac images that section 39 of docs/REBASELINE.md
+  re-recorded, 9 schedules, for example `disk=none | run` `4c725b1bb225b57f` and `disk=cut |
+  run C=8` `46248f6484f8041b`;
+- the quickstart's busy-wait example (`hvm/release-ledger-spin`), `eb1097f702974e96` and
+  `7d8a8c884920df19`. Its counter loop ended the first run with the new words, and the run
+  again in the rewind mode gave the recorded values. That is the path that this milestone keeps.
+
+The hvx values cannot move. The hvx engine (`hydo-hvx`, `hv/hvx/hvx.c`) did not change. On the
+host, the reading at an engine's end comes only at a stop where the engine ended the run. No
+recorded run has such a stop, and the reading sends nothing to the guest. The other host changes are in the
+explorer's handling of an ended engine and in texts. hydo-control's recorded transcripts
+(`corpus`, `features`, `m123`) gave the same conversations. The bare-metal machine's VM slots
+were taken, so no VM ran there. The KVM engine's changed code is the counter loop's stop and its
+words, after which a run ends anyway.
+
+**Checks.** On this Mac: `cargo test` of hydo-engine-proto, hydo-engine (with the program
+`sigpipe`), hydo-hvm, hydo-kvm, hydo-contracts, hydo-control, hydo-explore and hydo passed. So
+did `cargo test -p hydo-agents --test it` (16 passed) and `cargo test -p hydo-release --test it`
+(21 passed). `cargo fmt --all --check`, `sh ci/consolidate-tests.sh --check` and `cargo clippy
+--locked --workspace --all-targets -- -D warnings` have no findings, and Vale has none in the
+changed sections.
+`hydo/guide` and `MANIFEST.md` did not change.

@@ -77,12 +77,25 @@ pub fn engine_schedule(s: &Schedule, cadence: u64) -> Result<(Schedule, Schedule
     Ok((full, eng))
 }
 
-/// The end of an hvm verdict for a run that stopped in an exit-free loop the plain spin observer
-/// cannot resolve (serve.c's `stop_name(STOP_SPIN)`, after "ERROR workload: " and the like).
-const SPIN_VERDICT: &str = ": SPIN (guest loops without exits";
+/// Milestone 449: the line that says why a run goes on after its engine printed a SPIN. The run
+/// again in the rewind mode takes several times as long as the first, and before, nothing said
+/// that it ran.
+fn say_rewind_again(tag: &str) {
+    eprintln!(
+        "hydo: {tag}: the run ended at a counter loop (SPIN); running it again in the engine's \
+         rewind mode, which takes several times as long"
+    );
+}
 
 /// The schedule to run again in the engine's rewind mode (M130; the KVM engine's since M161), or
-/// None: a run on hvm or kvm whose verdict is a SPIN and whose schedule has no `spin=rewind`. hvmx re-runs a shell image's SPIN run in the
+/// None: a run on hvm or kvm whose verdict is a SPIN at a counter loop
+/// ([`hydo_engine::SPIN_COUNTER_WORDS`]) and whose schedule has no `spin=rewind`.
+///
+/// Milestone 449: a SPIN at which the engine proved no loop ([`hydo_engine::SPIN_WORDS`])
+/// is not run again. The rewind mode resolves only counter loops, and the plain mode stops at a
+/// counter loop at once with its own words, so such a run would end the same way, several times
+/// slower. Wiki.js's exploration on the Mac ran such a schedule again for 11 minutes at 100 % of
+/// a CPU, after the engine had printed its SPIN. hvmx re-runs a shell image's SPIN run in the
 /// rewind mode itself (`HVM_SPIN_REWIND=auto`, M57), but under lock-step control it cannot: the
 /// host's conversation has happened. So the host does it: the same schedule with `spin=rewind`,
 /// a new conversation from S1 (or a new fresh boot), whose stops, sends and verdict are a pure
@@ -100,7 +113,9 @@ pub fn rewind_again(
     if !enabled
         || !matches!(kind, EngineKind::Hvm | EngineKind::Kvm)
         || !r.verdict.starts_with("ERROR")
-        || !r.verdict.contains(SPIN_VERDICT)
+        || !r
+            .verdict
+            .contains(&format!(": {}", hydo_engine::SPIN_COUNTER_WORDS))
         || s.host_token("spin").is_some()
     {
         return None;
@@ -896,6 +911,9 @@ impl AgentEngine {
                         spec.outdir.join("control.boot.jsonl"),
                         fin.transcript.to_jsonl(),
                     );
+                    // Milestone 449: what the boot read of the services' logs and commands, and
+                    // the logs at the engine's end when the engine ended the boot
+                    crate::outputs::write(&spec.outdir, "", "", &fin.outputs);
                     Ok((None, None, result))
                 }
                 Err(DriveError::Run(RunError::Link(e))) => Err(e.0),
@@ -949,9 +967,19 @@ impl Engine for AgentEngine {
             guest: Vec::new(),
         };
         let mut cb = self.inner.start_controlled(spec, &boot_s, stderr_log)?;
+        // Milestone 449: a boot that the engine ends keeps the services' logs at its end
+        // (`<worker>.logs/`), read from the stop's state; the account itself is not written
+        let worker = stderr_log
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "worker".into());
+        let taker = self.account_setup(spec).map(|s| {
+            crate::resources::Taker::new(s, spec.outdir.join(format!("{worker}.resources.dump")))
+                .logs_only()
+        });
         let booted = {
             let mut ls = cb.session(None);
-            let mut link = LockstepLink::new(&mut ls);
+            let mut link = LockstepLink::new(&mut ls).with_account(taker);
             drive::boot(&mut link, &self.plan, &boot_s, RunOpts::default())
         };
         let boot_file = stderr_log.with_extension("control.boot.jsonl");
@@ -974,6 +1002,7 @@ impl Engine for AgentEngine {
             Err(e) => {
                 if let DriveError::Boot(_, fin) = &e {
                     let _ = std::fs::write(&boot_file, fin.transcript.to_jsonl());
+                    crate::outputs::write(&spec.outdir, &format!("{worker}."), "", &fin.outputs);
                 }
                 if let Ok(w) = cb.ready() {
                     let _ = w.close();
@@ -1110,7 +1139,10 @@ impl AgentWorker {
             policy,
             rewind_again(self.kind, &r, schedule, self.spin_rewind),
         ) {
-            (Policy::Schedule, Some(again)) => self.run_once(tag, &again, policy),
+            (Policy::Schedule, Some(again)) => {
+                say_rewind_again(tag);
+                self.run_once(tag, &again, policy)
+            }
             _ => Ok(r),
         }
     }
@@ -1391,7 +1423,9 @@ impl AgentWorker {
         let r = match (r, parent) {
             (Ok(r), _) => r,
             // a continuation that failed: that snapshot is no use, and the run goes from S1
-            (Err(EngineError::Protocol(why)), Some(i)) if why != "the engine exited" => {
+            (Err(EngineError::Protocol(why)), Some(i))
+                if !EngineError::Protocol(why.clone()).engine_gone() =>
+            {
                 eprintln!(
                     "hydo: {tag}: continuing from {} failed: {why}",
                     Store::name(i)
@@ -1433,6 +1467,7 @@ impl AgentWorker {
         };
         // M130: a SPIN on the Mac engine runs again in the rewind mode, from S1
         if rewind_again(self.kind, &result, schedule, self.spin_rewind).is_some() {
+            // run_with runs the plain schedule first and says so before its rewind run
             let r = self.run_with(tag, schedule, &Policy::Schedule)?;
             return Ok((r, PrefixRun::default()));
         }
@@ -1609,16 +1644,18 @@ mod tests {
         assert_eq!(c.extra("ctl"), Some("0123456789abcdef"));
     }
 
-    /// M130: on hvm a run that ended as SPIN is run again with `spin=rewind` (hvmx cannot re-run a
-    /// controlled run itself); nothing else is: another engine, another verdict, a schedule
-    /// already in the rewind mode.
+    /// M130: on hvm a run that ended as SPIN at a counter loop is run again with `spin=rewind`
+    /// (hvmx cannot re-run a controlled run itself); nothing else is: another engine, another
+    /// verdict, a schedule already in the rewind mode, and (Milestone 449) a SPIN at which the
+    /// engine proved no loop.
     #[test]
     fn a_spin_on_hvm_runs_again_in_rewind_mode() {
         let s: Schedule = "disk=none | run P=front@10+2".parse().unwrap();
-        let spin = RunResult::parse(
+        let counter = hydo_engine::SPIN_COUNTER_WORDS;
+        let spin = RunResult::parse(&format!(
             "RESULT one fp=0000000000000000 wfp=0000000000000000 secs=0.0 stops=208 typed=19 \
-             inh=855549cd692f7247 verdict=ERROR workload: SPIN (guest loops without exits; run invalid)",
-        )
+             inh=855549cd692f7247 verdict=ERROR workload: {counter}"
+        ))
         .unwrap();
         let again = rewind_again(EngineKind::Hvm, &spin, &s, true).expect("a SPIN on hvm");
         assert_eq!(
@@ -1634,13 +1671,22 @@ mod tests {
         assert_eq!(eng.to_string(), "disk=none spin=rewind rb=64 | run");
         for phase in ["check", "recovery"] {
             let r = RunResult::parse(&format!(
-                "RESULT a fp=1 wfp=2 secs=0 verdict=ERROR {phase}: SPIN (guest loops without exits; run invalid)"
+                "RESULT a fp=1 wfp=2 secs=0 verdict=ERROR {phase}: {counter}"
             ))
             .unwrap();
             assert!(
                 rewind_again(EngineKind::Hvm, &r, &s, true).is_some(),
                 "{phase}"
             );
+            // Milestone 449: no loop proven (the engine's words before), not again
+            let r = RunResult::parse(&format!(
+                "RESULT a fp=1 wfp=2 secs=0 verdict=ERROR {phase}: {}",
+                hydo_engine::SPIN_WORDS
+            ))
+            .unwrap();
+            for kind in [EngineKind::Hvm, EngineKind::Kvm] {
+                assert!(rewind_again(kind, &r, &s, true).is_none(), "{phase}");
+            }
         }
         assert!(rewind_again(EngineKind::Hvx, &spin, &s, true).is_none());
         // the KVM engine's rewind mode (M161)

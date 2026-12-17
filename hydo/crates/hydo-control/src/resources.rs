@@ -198,6 +198,9 @@ pub struct Taker {
     /// again in the same conversation is not read again.
     exits: BTreeSet<(String, String, u64)>,
     more: usize,
+    /// Milestone 449: false for a taker that reads only the logs at the engine's end (a
+    /// worker's boot), and takes no account.
+    accounts: bool,
 }
 
 impl Taker {
@@ -209,7 +212,15 @@ impl Taker {
             off: false,
             exits: BTreeSet::new(),
             more: 0,
+            accounts: true,
         }
+    }
+
+    /// Milestone 449: a taker that only reads the logs at the engine's end
+    /// ([`Taker::logs_at_engine_end`]).
+    pub fn logs_only(mut self) -> Taker {
+        self.accounts = false;
+        self
     }
 
     /// The accounts and notes of the run, with a note of the exits that were not read.
@@ -270,13 +281,72 @@ impl Taker {
         Ok(())
     }
 
+    /// Milestone 449: the end of each file of `paths` (the services' logs) in the state of a stop
+    /// where the engine ended the run, read from the page cache ([`hydo_contracts::stacks::files`]):
+    /// (the path, the file's size, its last [`crate::outputs::KEEP`] bytes). A run whose boot
+    /// spent the engine's exit budget saved no log before (Firefly III's in campaign O), because
+    /// the guest's agent cannot read a file once the guest does not run. What fails is a note.
+    pub fn logs_at_engine_end(
+        &mut self,
+        ls: &mut Lockstep<'_>,
+        paths: &[String],
+    ) -> Vec<(String, u64, Vec<u8>)> {
+        if self.off || paths.is_empty() {
+            return Vec::new();
+        }
+        let path = self.dump.display().to_string();
+        match ls.dump(&path) {
+            Ok(Ok(_)) => {}
+            Ok(Err(why)) => {
+                self.out
+                    .notes
+                    .push(format!("the engine wrote no state of its last stop: {why}"));
+                return Vec::new();
+            }
+            Err(e) => {
+                self.out
+                    .notes
+                    .push(format!("the engine wrote no state of its last stop: {e}"));
+                return Vec::new();
+            }
+        }
+        let r = hydo_contracts::stacks::files::read_tails(
+            &self.dump,
+            &self.setup.kernel_map,
+            self.setup.kernel_btf.as_deref(),
+            paths,
+            crate::outputs::KEEP as u64,
+        );
+        let _ = std::fs::remove_file(&self.dump);
+        match r {
+            Ok((tails, notes)) => {
+                for n in notes {
+                    let n = format!("the logs at the engine's end: {n}");
+                    if !self.out.notes.contains(&n) {
+                        self.out.notes.push(n);
+                    }
+                }
+                tails
+                    .into_iter()
+                    .map(|t| (t.path, t.size, t.data))
+                    .collect()
+            }
+            Err(why) => {
+                self.out.notes.push(format!(
+                    "the logs at the engine's end could not be read: {why}"
+                ));
+                Vec::new()
+            }
+        }
+    }
+
     /// Dump this stop and read it into `acc`; Ok(false) when it was not read.
     fn take(
         &mut self,
         ls: &mut Lockstep<'_>,
         acc: &mut ResourceAccount,
     ) -> Result<bool, EngineError> {
-        if self.off {
+        if self.off || !self.accounts {
             return Ok(false);
         }
         if acc.at == "exit" && self.out.accounts.len() >= MAX_ACCOUNTS - 1 {
@@ -481,7 +551,9 @@ pub fn warnings(r: &RunResources, findings: &[hydo_results::Finding]) -> Vec<Str
         out.push(format!(
             "{svc}'s log says `no space left on device` ({lines} line{}), but at the verdict \
              ({}) {whose} ({}) had {} of {} free: one write or preallocation asked for more \
-             than was free (give it more room, or make the service allocate less)",
+             than was free (give it more room, or make the service allocate less), or the \
+             service wrote elsewhere, such as an image service's root in guest RAM (give it \
+             `writable: overlay` with a data disk)",
             if lines == 1 { "" } else { "s" },
             last.point,
             fs.dir,

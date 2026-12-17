@@ -56,6 +56,22 @@ pub fn quiet_sigpipe() {
     }
 }
 
+/// Milestone 449: a write to the pipe `fd` after its reader has ended fails with `EPIPE` and sends
+/// no SIGPIPE. macOS sends a pipe's SIGPIPE to the process, not to the thread that wrote, so the
+/// thread mask of [`quiet_sigpipe`] does not stop it there (open item 224). Campaign O's
+/// exploration of Wiki.js on the Mac ended with exit status 141 when a person stopped an engine
+/// as `engines.txt` says. `F_SETNOSIGPIPE` keeps the signal from the pipe itself. Linux has no
+/// such flag, and the thread mask does the work there.
+pub fn no_sigpipe(fd: &impl std::os::fd::AsRawFd) {
+    #[cfg(target_os = "macos")]
+    // SAFETY: a flag of an open descriptor that the caller owns
+    unsafe {
+        libc::fcntl(fd.as_raw_fd(), libc::F_SETNOSIGPIPE, 1);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = fd;
+}
+
 /// The text form over a program's stdin (`w`) and stdout (`r`).
 pub struct TextLink<R, W> {
     r: R,

@@ -290,6 +290,31 @@ impl fmt::Display for EngineError {
 
 impl std::error::Error for EngineError {}
 
+/// What the links say when the engine has ended (`EngineError::Protocol`).
+pub const ENGINE_EXITED: &str = "the engine exited";
+
+impl EngineError {
+    /// Milestone 449: whether the engine has ended (its output closed, or a write to it found no
+    /// reader), also when a layer above the link put the error into its own words, as the host
+    /// controller does (`unexpected engine output: "the engine exited"`). The explorer then
+    /// starts a new engine. Before, such an error counted as the run's verdict, the dead engine
+    /// stayed, and the next schedule's run met it: campaign O's stopped Mac engine ended two
+    /// runs, and in 0.12.0 the write to it ended the exploration.
+    pub fn engine_gone(&self) -> bool {
+        let gone = |t: &str| {
+            t == ENGINE_EXITED
+                || t.contains(&format!("{ENGINE_EXITED:?}"))
+                || t.contains("Broken pipe")
+                || t.contains("(os error 32)")
+        };
+        match self {
+            EngineError::Protocol(l) => gone(l),
+            EngineError::Io(e) => e.kind() == std::io::ErrorKind::BrokenPipe,
+            _ => false,
+        }
+    }
+}
+
 impl From<std::io::Error> for EngineError {
     fn from(e: std::io::Error) -> Self {
         EngineError::Io(e)
@@ -843,7 +868,7 @@ pub fn is_refused(verdict: &str) -> bool {
     verdict.starts_with("ERROR refused:") || verdict.starts_with("UNSUPPORTED on ")
 }
 
-pub use hydo_engine_proto::{is_host_error, HOST_OOM};
+pub use hydo_engine_proto::{is_host_error, HOST_OOM, SPIN_COUNTER_WORDS, SPIN_WORDS};
 
 /// Milestone 420: whether a run tested nothing of the system: the engine refused its schedule
 /// ([`is_refused`]), or the host's lack of memory ended it ([`is_host_error`]). Neither is a
@@ -984,5 +1009,32 @@ mod worker_memory_tests {
             crate::hvm::worker_memory(4096, false),
             WorkerMemory::copies(4096)
         );
+    }
+}
+
+#[cfg(test)]
+mod engine_gone_tests {
+    use super::EngineError;
+
+    /// Milestone 449: an ended engine is known in the links' words and in the host controller's
+    /// own words around them (campaign O's stopped Mac engine: `unexpected engine output: "the
+    /// engine exited"`), and a write that found no reader; another protocol error is not.
+    #[test]
+    fn an_ended_engine_is_known_in_any_words() {
+        for e in [
+            EngineError::Protocol("the engine exited".into()),
+            EngineError::Protocol(EngineError::Protocol("the engine exited".into()).to_string()),
+            EngineError::Protocol("Broken pipe (os error 32)".into()),
+            EngineError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe)),
+        ] {
+            assert!(e.engine_gone(), "{e}");
+        }
+        for e in [
+            EngineError::Protocol("RESULT a fp=1 wfp=2 secs=0 verdict=ERROR x".into()),
+            EngineError::Unsupported("the engine exited".into()),
+            EngineError::NotReady("the engine exited".into()),
+        ] {
+            assert!(!e.engine_gone(), "{e}");
+        }
     }
 }
