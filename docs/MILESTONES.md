@@ -1743,3 +1743,9 @@ build machine, before 2026-10-13.
   legs. No write there runs in a database transaction, and the API shows the transfer deleted.
   ntfy's streams and cache held under 220 schedules. One candidate, not posted; nothing
   recorded moved
+- M447 (tentative number): the fingerprint epoch 8. It turns on the defaults that M424 to M443
+  kept waiting for it. These are an image service's own `/dev/shm` and parent process, the
+  guest's `/etc/resolv.conf`, the checks as the service's user, and the logs of a failed run. It
+  adds three: a volume with `copy_up` is filled once, a user id without a name
+  runs with the group 0, and an x86_64 image's kernel choice reads its image services. An
+  epoch-7 image keeps its values; every value of `recorded.json` moves at the pass before 0.13.0

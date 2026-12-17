@@ -33656,3 +33656,74 @@ build trees.
 
 **Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
 no values.
+
+## Milestone 447 (tentative number): the fingerprint epoch 8
+
+Status: done on 2026-12-17, on hvx, with the programs built from the branch `m447-epoch8` (from
+`main` at `05aece7a`, merged with `main` at `6053de27`) over the 0.12.0 Linux release's guest
+files, on the bare-metal machine. The recorded values are not re-recorded: the lead re-records
+them in one pass before the 0.13.0 release (AGENTS.md, "Re-recording runs in batches").
+
+**Why.** Milestones 424 to 443 made defaults that change an image's bytes or its runs, and each
+kept its default off until the next fingerprint epoch: the launcher's own `/dev/shm` (Milestone
+424), the program's own parent and the services' logs after a failed verdict (Milestone 428), and
+the guest's `/etc/resolv.conf` and the readiness checks as the service's user (Milestone 431).
+`hydo_image::defaults` already keyed them on epoch 8. Open items 229 and 238 named two more
+fixes of the launcher that move fingerprints, and Milestone 443 changed the kernel choice of
+x86_64 images, which is in the image's record. This milestone collects them in one change.
+
+**What is in epoch 8.** `hydo_image::EPOCH` is 8. An image built at epoch 8 or later has:
+
+- The five defaults that Milestones 424, 428 and 431 keyed on epoch 8: `oci_dev_shm`,
+  `oci_own_parent`, `violation_logs`, `resolv_conf` and `ready_as_user`. MANIFEST.md describes
+  each, and each key but `/dev/shm` can still turn its default off.
+- `oci_copy_up_once` (open item 238). A mount with `copy_up: true` and a `src:` folder fills the
+  folder from the image only once, as Docker fills a named volume when it creates a container.
+  The first mount that finds the image's folder copies the files, the owner and the mode into an
+  empty folder and leaves a mark beside it, `/data/vol/.pgdata.hydo-filled` for
+  `/data/vol/pgdata`. A later mount, of any service at any boot, leaves the folder as it is.
+  Before, the launcher filled an empty folder at every first mount of a boot. An empty volume
+  whose owner a one-shot job had changed got the image folder's owner back when the next service
+  mounted it. A tmpfs with `copy_up` is new at every boot and is filled as before.
+- `oci_uid_root_group` (open item 229). A user given as a number alone (`user: "1001"` or the
+  image's `User`) that the image's `/etc/passwd` does not name runs with the group 0, as Docker
+  runs it. busybox's `chpst` gave such a user the group of its own number. Bitnami's images run
+  as 1001 without a name and give the group 0 their folders. The readiness check as the
+  service's user runs with the same group.
+- `kernel_of_services` (Milestone 443, open item 241). An x86_64 image with a `writable:
+  overlay` or `pid_namespace: true` service records the kernels for containers, so KVM boots a
+  kernel with overlayfs and PID namespaces. Milestone 443 made `record::kernel_variant` read the
+  image services on both architectures without an epoch. The record is inside the image, so on
+  x86_64 the change moves every fingerprint of such an image, also on hvx: the Zulip example's.
+  `record::kernel_variant_at` now keys the x86_64 part on epoch 8. An arm64 image reads its
+  services at every epoch, as Milestones 440 and 443 made it.
+- `hydo compose` writes no `own_parent: true`, because the default is on (open item 230).
+
+The guest kernels of the three engines do not change. An image built at epoch 7 or before keeps
+the defaults of its own epoch. `AGENTS.md` "Current state" still says epoch 7. It changes with the
+re-recording pass, when `hydo/onboard/recorded.json` gets the epoch-8 values.
+
+**What stays out, and why.**
+
+- Plane's workarounds (open item 233): `ERL_INETRC` and the readiness check through `su-exec`.
+  `guest.resolv_conf` and `guest.ready_as_user` make them unneeded by the code. Removing them
+  changes the example, so it needs a run of Plane at epoch 8. The images take several GB, and
+  the bare-metal machine had 36 to 48 GB free beside this milestone's builds, against the 25 GB
+  that the machine keeps free. The check without `su-exec` also needs `user: rabbitmq`, which
+  changes how RabbitMQ's entrypoint starts. Plane's `final_unique` check waits for `pnc
+  readback` to write counts in `f=`. Both belong to the re-recording of Plane's own values.
+- `pid_namespace: true` as the default (open item 242). Only the Mac engine ran the key, and as a
+  default it would give the kernels for containers to every image service on the Mac and KVM.
+- The mode of the manifest's copy in the image (open item 78) and the steered values of the Go,
+  Python and JavaScript SDKs (open item 79). Neither is a default that waits for an epoch; the
+  first moves no recorded image, and the second is a feature of its own.
+
+**Tests.** `hydo-image`: `epoch_defaults` checks every new field at epochs 1 to 8 on both
+architectures. `hydo-build`: `a_volume_is_filled_once_from_epoch_8` runs the launcher's lines of a
+volume with the system's programs, empties the volume and runs them again; only the epoch-7
+lines fill it twice. `a_user_id_without_a_name_gets_the_group_0_from_epoch_8` reads a passwd file
+and checks the launcher and the helper at epochs 7 and 8.
+`a_pid_namespace_boots_the_kernels_for_containers` checks the kernel choice at every epoch on
+both architectures.
+
+PASSC_PROOF

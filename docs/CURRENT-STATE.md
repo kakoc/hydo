@@ -186,8 +186,11 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 ## Fingerprints and epochs
 
-**Fingerprints.** The fingerprint epoch is 7 (M376; 6 from M353, 5 from M317, 4 from M269, 3
-from M234, 2 from M204, 1 from M155). An image built at epoch 7 boots the Mac and KVM guest
+**Fingerprints.** The fingerprint epoch is 8 (M447, tentative number; 7 from M376, 6 from M353,
+5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155). An image built at epoch 8 has
+the defaults that M424 to M443 kept waiting for it (below). `hydo/onboard/recorded.json` keeps its
+epoch-7 values until the re-recording pass before 0.13.0 (open item 105, docs/REBASELINE.md
+section 40). An image built at epoch 7 boots the Mac and KVM guest
 kernels with `/proc/<pid>/io` (M376, below). The pass of 0.8.0 re-recorded the list at epoch 7 on
 hvx, the Mac and KVM (docs/REBASELINE.md section 35), the Mac's voting image last, on
 2026-11-28. On hvx the epoch moved only the images' bytes. The runs that moved there are those of the
@@ -265,6 +268,29 @@ there, also with the kernel for containers. An image built by 0.7.0 gives its re
 pass re-recorded `hydo/onboard/recorded.json` at epoch 7 (docs/REBASELINE.md section 35, open
 item 105). The reference is MANIFEST.md "I/O accounting"; the details are in `docs/HISTORY.md`
 Milestone 376.
+
+**The fingerprint epoch 8 (M447, tentative number).** `hydo_image::EPOCH` is 8. An image built at
+epoch 8 or later has these defaults of `hydo_image::defaults`, each of which a project can still
+turn off by its key where it has one:
+
+- the guest's `/etc/resolv.conf` (`guest.resolv_conf`, M431);
+- each image service's own `/dev/shm` (M424) and own parent process (`own_parent:`, M428);
+- the readiness checks as the service's user (`guest.ready_as_user`, M431);
+- the services' logs in the run's directory after a verdict that is not OK
+  (`guest.violation_logs`, M428);
+- a `src:` folder with `copy_up` filled once, with a mark beside it, as Docker fills a named
+  volume (M447; open item 238);
+- the group 0 for a user id that the image's `/etc/passwd` does not name, as Docker gives it
+  (M447; open item 229);
+- the kernels for containers for an x86_64 image with a `writable: overlay` or `pid_namespace:
+  true` service (M443, keyed on the epoch by M447). An arm64 image has them at every epoch.
+
+An image built at epoch 7 or before keeps the defaults of its own epoch. With this hydo, the
+quickstart's Redis example, `redis-oci` and `voting` built by 0.12.0 at epoch 7 give their 13
+recorded values on hvx, and the pinned reproducers give theirs. The same examples built at epoch 8
+give their recorded verdicts with new fingerprints. Every value of `hydo/onboard/recorded.json`
+moves at the pass: hvx 141 runs, the Mac 76 and KVM 19 (docs/REBASELINE.md section 40). The
+details are in `docs/HISTORY.md` Milestone 447.
 
 ## The engines
 
