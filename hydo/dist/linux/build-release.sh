@@ -5,7 +5,8 @@
 #                                                         (the corresponding source, M158; docs/RELEASING.md)
 #
 # Runs on any machine with sh, rsync, tar, sha256sum/shasum and cargo (the Mac works, with
-# HYDO_RUST_BIN_DIR or a C cross compiler for the musl target). The
+# HYDO_RUST_BIN_DIR or a C cross compiler for the musl target). On Linux it also needs the pinned C
+# compiler MUSL_CC below in /nix/store (`nix-store -r` fetches it from cache.nixos.org). The
 # guest and host-tool pieces are fetched once into hydo/dist/linux/assets/ (pinned by sha256 in
 # assets.sha256) from a Linux machine with the pinned nixpkgs store paths below (docs/BUILD-PINS.md):
 # the build machine, or with HYDO_NIX_MACHINE=bare-metal the bare-metal machine, reached through
@@ -77,6 +78,10 @@ KMODS=$LINUX_OUT/lib/modules/6.6.35
 REDIS=/nix/store/ky1xq6xa88qhwwagnh4anm4sjl3c7vyk-redis-static-x86_64-unknown-linux-musl-7.2.4
 GCC_MUSL=/nix/store/aa1jsl19ywwfpqp0438vqbncc7sndnyw-gcc-static-x86_64-unknown-linux-musl-13.2.0/bin/gcc
 MUSL_ROOT=/nix/store/0nlqfwsn4qpx1453gb4zvx6dvn3121l4-musl-static-x86_64-unknown-linux-musl-1.2.6
+# the C compiler of the programs' TLS code (ring, through the cc crate; Milestone 439): the pinned
+# nixpkgs's pkgsStatic.stdenv.cc, GCC 13.2.0 with its own binutils 2.41 and musl headers, in
+# cache.nixos.org (docs/BUILD-PINS.md "The C compiler of the Linux release's programs")
+MUSL_CC=/nix/store/w6aac5il2yinx893h5fglj3sish8g2i9-x86_64-unknown-linux-musl-gcc-wrapper-13.2.0
 MODS="sch_prio sch_netem cls_u32 x_tables ip_tables iptable_filter xt_tcpudp xt_NFQUEUE nfnetlink nfnetlink_queue llc stp bridge veth overlay"
 if command -v sha256sum >/dev/null; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
 
@@ -156,23 +161,46 @@ mkdir -p "$REL/bin" "$REL/libexec/bin" "$REL/hydo/onboard" \
 # generator (libexec/hydo-grpc-gen, started by the wrapper bin/hydo-grpc-gen, which points its
 # --client at the release's guest/hydo-grpc; MANIFEST.md "gRPC services"), static x86_64 musl
 # binaries. Built here with the workspace's pinned toolchain (rust-toolchain.toml; rustup adds
-# the musl target; the TLS code of hydo-fetch-image compiles some C, with musl-gcc when present,
-# else the host's cc), or taken from $HYDO_RUST_BIN_DIR (a directory with the five) when they
-# were built elsewhere.
+# the musl target), or taken from $HYDO_RUST_BIN_DIR (a directory with the five) when they were
+# built elsewhere. The TLS code of bin/hydo and bin/hydo-fetch-image (ring) compiles some C and
+# assembly. On Linux that is the pinned compiler $MUSL_CC, never the host's: until Milestone 439
+# the host's cc compiled it, and these two programs changed with the host's gcc and binutils
+# (open item 237). The script fetches $MUSL_CC with nix-store when it is missing. A
+# CC_x86_64_unknown_linux_musl of the caller still wins (a Mac's cross compiler), and then the
+# two programs are not the release's bytes.
 BINS="hydo hydo-hvx hydo-kvm hydo-build hydo-fetch-image"
 if [ -n "$HYDO_RUST_BIN_DIR" ]; then
   BD=$HYDO_RUST_BIN_DIR
 else
   if [ -z "$CC_x86_64_unknown_linux_musl" ] && [ "$(uname -s)" = Linux ]; then
-    CC_x86_64_unknown_linux_musl=$(command -v musl-gcc || command -v cc); export CC_x86_64_unknown_linux_musl
+    if [ ! -x "$MUSL_CC/bin/x86_64-unknown-linux-musl-gcc" ] && command -v nix-store >/dev/null; then
+      nix-store -r "$MUSL_CC" >/dev/null || true
+    fi
+    [ -x "$MUSL_CC/bin/x86_64-unknown-linux-musl-gcc" ] || {
+      echo "the pinned C compiler $MUSL_CC is missing: fetch it from cache.nixos.org with" >&2
+      echo "  nix-store -r $MUSL_CC" >&2
+      echo "(docs/BUILD-PINS.md \"The C compiler of the Linux release's programs\")" >&2; exit 1; }
+    CC_x86_64_unknown_linux_musl=$MUSL_CC/bin/x86_64-unknown-linux-musl-gcc
+    AR_x86_64_unknown_linux_musl=$MUSL_CC/bin/x86_64-unknown-linux-musl-ar
+    export CC_x86_64_unknown_linux_musl AR_x86_64_unknown_linux_musl
+  elif [ -n "$CC_x86_64_unknown_linux_musl" ]; then
+    echo "note: CC_x86_64_unknown_linux_musl=$CC_x86_64_unknown_linux_musl compiles the TLS code, not the pinned compiler" >&2
   fi
   # the tree and the Cargo home are remapped to /hydo and /cargo (as the guest programs' builds
   # do), so the programs' panic messages name no directory of the building machine (M153: they
   # named the builder's home); RUSTFLAGS replaces the target's rustflags of .cargo/config.toml,
   # so +crt-static is repeated here; --cfg hydo_release keeps the build's source path out of
   # bin/hydo (hydo-cli's ctx.rs, BUILT_FROM), so two trees give the same bytes
+  # the compiler's flags come only from the cc crate and the pinned compiler: for this build the
+  # environment's C flags and include paths, the target names with dashes (which the cc crate
+  # reads before the names with underscores) and the Nix compiler wrapper's NIX_ variables are
+  # dropped
   CH=$(cd "${CARGO_HOME:-$HOME/.cargo}" 2>/dev/null && pwd || echo "${CARGO_HOME:-$HOME/.cargo}")
-  ( cd "$TOP" && { rustup target add x86_64-unknown-linux-musl >/dev/null 2>&1 || true; } &&
+  ( for v in $(env | sed -n 's/^\(NIX_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
+    unset CFLAGS CPPFLAGS TARGET_CFLAGS CFLAGS_x86_64_unknown_linux_musl CRATE_CC_NO_DEFAULTS \
+          CPATH C_INCLUDE_PATH LIBRARY_PATH COMPILER_PATH GCC_EXEC_PREFIX
+    cd "$TOP" && { rustup target add x86_64-unknown-linux-musl >/dev/null 2>&1 || true; } &&
+    env -u CC_x86_64-unknown-linux-musl -u AR_x86_64-unknown-linux-musl -u CFLAGS_x86_64-unknown-linux-musl \
     RUSTFLAGS="-C target-feature=+crt-static --remap-path-prefix=$TOP=/hydo --remap-path-prefix=$CH=/cargo --cfg hydo_release" \
     cargo build --release --locked -p hydo -p hydo-hvx -p hydo-kvm -p hydo-build -p hydo-compose -p hydo-grpc-gen \
       --target x86_64-unknown-linux-musl ) >&2
