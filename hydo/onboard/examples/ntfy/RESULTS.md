@@ -128,5 +128,5 @@ The loss is the one that ntfy documents for its cache in memory. `--auto` wrote 
 ntfy 2.38.4 (Milestone 438, tentative number): `hydo/onboard/examples/ntfy` (RESULTS.md). One
 container with the SQLite message cache of the install guide. A Go client holds subscribers'
 streams open, publishes, and opens a broken stream again with `since=`; a final check finds a
-stream that skipped an acknowledged message. 220 schedules found no bug. Open item 240 has what
+stream that skipped an acknowledged message. 220 schedules found no bug. Open item 248 has what
 `hydo onboard --auto` lacked.

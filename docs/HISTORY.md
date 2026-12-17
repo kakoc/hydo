@@ -32562,7 +32562,7 @@ example for each by hand: `hydo/onboard/examples/firefly-iii`, `listmonk`, `ntfy
 on the project's own Compose file. The candidate's facts are outside the repository, for the
 user's decision.
 
-**How far `--auto` got.** Two apps reached the exploration, after fixes by hand. Open item 240
+**How far `--auto` got.** Two apps reached the exploration, after fixes by hand. Open item 248
 lists each gap with its evidence.
 
 | app | Compose file | where `--auto` stopped | time from the start |

@@ -180,4 +180,4 @@ posted:
   because Firefly III runs no write in a database transaction. The API shows the transfer as
   deleted, and the startup's repair misses the journal.
 
-Open item 240 has what `hydo onboard --auto` lacked.
+Open item 248 has what `hydo onboard --auto` lacked.

@@ -128,4 +128,4 @@ lists that fit the image into hvx's disk. A Go client saves a bash script that w
 and its end to the data disk, queues its jobs, and counts each job's runs. No new bug: kills of
 the worker, power cuts and network faults left every acknowledged job run to its end once. A
 step of the clock back on a young install makes every run of a job fail until the server makes
-the day's audit partition. Open item 240 has what `hydo onboard --auto` lacked.
+the day's audit partition. Open item 248 has what `hydo onboard --auto` lacked.

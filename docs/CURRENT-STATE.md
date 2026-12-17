@@ -929,7 +929,7 @@ token, and a final check reads the ledger's legs from MariaDB. Listmonk's exampl
 of the client itself, an SMTP server that keeps each email. ntfy's client holds a subscriber's
 stream open and judges what it delivers. Windmill runs its server and one worker with `drop:`
 lists, so that the image fits hvx's disk. `hydo onboard --auto` reached its exploration on
-Firefly III and ntfy only after fixes by hand (open item 240).
+Firefly III and ntfy only after fixes by hand (open item 248).
 
 ## Fixes from onboardings and trials
 

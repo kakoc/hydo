@@ -120,4 +120,4 @@ The app and PostgreSQL 17, as `docker-compose.yml` runs them, with the administr
 comment names, and the client's own SMTP server as a service. A Go client writes subscribers and
 sends campaigns; a final check compares each finished campaign with the emails that the SMTP
 server took. No new bug: the explorations' failures came from faults of the SMTP server, which
-Listmonk counts as not sent. Open item 240 has what `hydo onboard --auto` lacked.
+Listmonk counts as not sent. Open item 248 has what `hydo onboard --auto` lacked.
