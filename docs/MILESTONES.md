@@ -1834,3 +1834,8 @@ build machine, before 2026-10-13.
   example's boot took 5.5 s instead of 8.2 s. Chatwoot's boot of 80 s to 100 s took 2 s to 13 s
   less. The kernel's two waits for an unanswered CMOS clock remain. Nothing recorded moved (open
   item 267).
+- Milestone 470 (tentative number): the CMOS clock and the RAM's tree hash on hvx, keyed on the
+  fingerprint epoch 9. The module answers the CMOS clock's ports with the guest's virtual TSC
+  (`HVX_VM_CMOS_CLOCK`, side module `hvxrtc`), so the guest kernel no longer waits two seconds of
+  guest time at boot. An image of the epoch 9 also has its RAM hashed by the tree of the Mac and
+  KVM engines. The epoch stays 8, so nothing recorded moved (open items 105, 267 and 270).

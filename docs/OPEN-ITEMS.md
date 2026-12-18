@@ -416,6 +416,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M470 (tentative number): nothing moves at the epoch 8. When a release raises the
+      fingerprint epoch to 9, every hvx value of `hydo/onboard/recorded.json` moves. Each image
+      gets a record of the epoch 9, and each boot reads the CMOS clock instead of waiting for it.
+      Each fingerprint hashes RAM by its tree (docs/REBASELINE.md section 42). The values of the
+      Mac and KVM engines move only by the images' records.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -3617,7 +3622,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       from RTC` after its wait. The two waits take about 175,600 of the 186,248 stops of the
       Vaultwarden example's boot. After the milestone they take about 3 s of its 5.5 s.
     - A clock port that answers is a change of the module that every guest sees. So it needs a
-      reload of the main module and the next fingerprint epoch.
+      reload of the main module and the next fingerprint epoch. Milestone 470 (tentative number)
+      added the clock to the module (`HVX_VM_CMOS_CLOCK`) and keyed it on the fingerprint epoch
+      9. The main module's reload and the epoch are open item 270.
     - Only the hvx engine skips the stops after `QUIET`. The Mac engine and KVM stop every 64
       exits and refuse `QUIET`, so the host asks them at every stop.
     - Each stop is still a run call of the module: about 16 µs of host time for 16 events in the
@@ -3629,9 +3636,29 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The hvx fingerprints (`wfp`, `fp`) hash guest RAM as one FNV-1a chain on one thread. That
       takes about 2 s each for Chatwoot's 3 GiB at every run's end. The Mac engine and KVM hash
       a tree of page hashes on several cores since the fingerprint epoch 4. hvx could do the
-      same only at the next fingerprint epoch.
+      same only at the next fingerprint epoch. Milestone 470 keyed the tree hash on the epoch 9
+      (open item 270).
     - An exploration's runs gain little. In two rounds of 12 seeds of the Vaultwarden example,
       the runs took 76.4 s and 62.1 s before, and 77.2 s and 64.1 s after. A run's stops more
       often bring lines, and its time is mostly the guest's.
     - Other sessions used the bare-metal machine during the measurements. A run's guest then ran
       up to 30 % slower in some rounds than in others, more than the change in a run's own time.
+
+270. What Milestone 470 (tentative number) left of the CMOS clock and the RAM's tree on hvx.
+    - The user must reload the main module with the clock. Until then only the side module
+      `hvxrtc` has it. The main module refuses each run of an image of the epoch 9. So the
+      reload must come before a release raises the epoch to 9.
+    - Raise `hydo_image::EPOCH` to 9 in a release, with the re-recording pass of every hvx value
+      (open item 105, docs/REBASELINE.md section 42). Until then no hydo builds an image of the
+      epoch 9; the milestone's proof used copies of images of the epoch 8 whose record says 9.
+    - The KVM engine answers the CMOS clock's port with all bits set, as hvx did. So its guest
+      kernel finds no clock either (`port_in` of `hydo-kvm`). The milestone did not measure the
+      wait there. A clock there would move every KVM fingerprint, so it also waits for a
+      fingerprint epoch.
+    - The data partition's part of an hvx fingerprint is still one FNV-1a chain. With
+      Chatwoot's image the whole fingerprint took 0.23 s with the RAM's tree, so the partition
+      costs little there.
+    - The clock raises no interrupt, and it keeps a write of the time without reading it back.
+      A guest that sets the clock (an NTP daemon every 11 minutes) reads the virtual TSC's time.
+    - `hv/hvx/safety/build-debug.sh` on `main` lists fewer tests than Milestone 465's branch.
+      `hvx_cmos_test` must join the list of the branch that is merged.
