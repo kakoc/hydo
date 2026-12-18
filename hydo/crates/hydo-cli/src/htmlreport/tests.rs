@@ -809,9 +809,74 @@ fn failure(tag: &str, schedule: &str, verdict: &str) -> Failure {
     Failure {
         signature: verdict.into(),
         reproduced: true,
+        reproductions: vec![hydo_results::Reproduction {
+            tag: Some(format!("repro-{tag}")),
+            fp: Some("0123456789abcdef".into()),
+            ..Default::default()
+        }],
         run,
         ..Default::default()
     }
+}
+
+/// Release 0.13.0's docs review: with one re-run per finding and class (Milestone 450,
+/// tentative number), the report counts the re-runs that ran. 11 failures of which 3 ran again
+/// and repeated is "hydo replayed 3 of the 11 failing runs", never "each failing run failed again
+/// when hydo replayed it"; a class none of whose failures ran again says so instead of 2/2.
+#[test]
+fn the_report_counts_only_the_replays_that_ran() {
+    let mut fs: Vec<Failure> = (1..=11)
+        .map(|i| {
+            failure(
+                &format!("seed-{i}"),
+                "disk=cut | run C=12",
+                "VIOLATION key k:# lost",
+            )
+        })
+        .collect();
+    for (i, f) in fs.iter_mut().enumerate() {
+        f.run.seed = Some(i as i64 + 1);
+        if ![0, 4, 8].contains(&i) {
+            f.reproductions.clear();
+            f.same_as = Some(1);
+        }
+    }
+    let doc = Exploration {
+        summary: hydo_results::Summary {
+            schedules: 20,
+            failures: 11,
+            reproduced: Some(11),
+            ..Default::default()
+        },
+        failures: fs,
+        ..Default::default()
+    };
+    assert_eq!(hydo_results::replay_counts(&doc.failures), (11, 3, 3));
+    assert_eq!(
+        text::replay_sentence(&doc, "hydo report --details"),
+        "hydo replayed 3 of the 11 failing runs, one for each finding and fault class, and each \
+         replay failed again the same way."
+    );
+    let refs: Vec<&Failure> = doc.failures.iter().collect();
+    assert_eq!(replayed_cell(refs.iter().copied()), "3/3 of 11");
+    assert_eq!(replayed_cell(refs[1..4].iter().copied()), "not run again");
+    // a replay that did not repeat is named, and only among the replays
+    let mut doc2 = doc.clone();
+    doc2.failures[4].reproduced = false;
+    assert_eq!(
+        text::replay_sentence(&doc2, "hydo report --details"),
+        "1 of the 3 failing runs that hydo replayed did not fail the same way: hydo report \
+         --details lists them."
+    );
+    // `--repro 0`: nothing ran again
+    let mut doc3 = doc.clone();
+    for f in &mut doc3.failures {
+        f.reproductions.clear();
+    }
+    assert_eq!(
+        text::replay_sentence(&doc3, "x"),
+        "hydo did not replay the failing runs."
+    );
 }
 
 /// `ERROR redis restart failed` and `ERROR restart after the faults (redis)` are one failure: one

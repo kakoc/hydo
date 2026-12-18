@@ -2798,15 +2798,10 @@ pub fn exploration_story<'a>(
             s_.failures,
             if s_.failures == 1 { "" } else { "s" },
         ));
-        let rep = s_.reproduced.unwrap_or(0);
-        if rep == s_.failures {
-            lead.push_str(" Each failing run failed again the same way when hydo replayed it.");
-        } else {
-            lead.push_str(&format!(
-                " {} of the failing runs did not fail the same way when hydo replayed them; the \
-                 details at the bottom list them.",
-                s_.failures - rep
-            ));
+        let r = text::replay_sentence(doc, "the details at the bottom");
+        if !r.is_empty() {
+            lead.push(' ');
+            lead.push_str(&r);
         }
     }
     if !new_kinds.is_empty() {
@@ -3281,6 +3276,21 @@ fn recording_html(r: &Recording) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// The "reproduced" cell of a group of failures: re-runs that gave the run's fingerprint of the
+/// re-runs that ran, or "not run again" (release 0.13.0's docs review).
+fn replayed_cell<'a>(fs: impl IntoIterator<Item = &'a Failure>) -> String {
+    let (n, replayed, repeated) = hydo_results::replay_counts(fs);
+    if n == 0 {
+        "known finding".to_string()
+    } else if replayed == 0 {
+        "not run again".to_string()
+    } else if replayed == n {
+        format!("{repeated}/{n}")
+    } else {
+        format!("{repeated}/{replayed} of {n}")
+    }
+}
+
 fn exploration_details(
     dir: &Path,
     doc: &Exploration,
@@ -3314,13 +3324,18 @@ fn exploration_details(
         f.push(("Schedule".into(), copy_block(sc)));
     }
     if !doc.failures.is_empty() {
-        let rep = s_.reproduced.unwrap_or(0);
+        let (n, replayed, repeated) = hydo_results::replay_counts(&doc.failures);
         f.push((
             "Reproduced".into(),
-            esc(&format!(
-                "{rep} of {} failures gave the same fingerprint when run again",
-                s_.failures
-            )),
+            esc(&if replayed == n {
+                format!("{repeated} of {n} failures gave the same fingerprint when run again")
+            } else {
+                format!(
+                    "{repeated} of the {replayed} failures run again gave the same fingerprint \
+                     ({} failures; one run again for each finding and fault class)",
+                    s_.failures
+                )
+            }),
         ));
     }
     if let Some(n) = s_.vacuous_passes.filter(|n| *n > 0) {
@@ -3398,11 +3413,7 @@ fn exploration_details(
                     esc(&class_of(fs[0])),
                     format!("<span class=\"t\">{}</span>", esc(sig)),
                     fs.len().to_string(),
-                    format!(
-                        "{}/{}",
-                        fs.iter().filter(|x| x.reproduced).count(),
-                        fs.len()
-                    ),
+                    replayed_cell(fs.iter().copied()),
                     format!("<span class=\"t\">{}</span>", esc(&minimal)),
                 ],
             ));
@@ -3542,7 +3553,7 @@ fn failure_card(
         .iter()
         .filter_map(|f| f.run.seed.map(|x| x.to_string()))
         .collect();
-    let rep = fs.iter().filter(|f| f.reproduced).count();
+    let (n_rep, replayed, rep) = hydo_results::replay_counts(fs.iter().copied());
     let mut f: Vec<(String, String)> = vec![
         (
             "Found in".into(),
@@ -3568,12 +3579,26 @@ fn failure_card(
         ),
         (
             "Reproduced".into(),
-            if rep == fs.len() {
+            // release 0.13.0's docs review: the re-runs that ran, never the failures that were
+            // not run again (Milestone 450's one re-run per finding and class, `--repro 0`)
+            if n_rep == 0 {
+                badge("ok", "known finding").to_string()
+                    + " <span class=\"muted\">a known finding is not run again</span>"
+            } else if replayed == 0 {
+                badge("warn", "not run again").to_string()
+                    + " <span class=\"muted\">hydo did not run these failures again</span>"
+            } else if rep < replayed {
+                badge("warn", &format!("{rep} of {replayed}"))
+                    + " <span class=\"muted\">a re-run gave another fingerprint: a hydo or host problem, not the system's</span>"
+            } else if replayed == n_rep {
                 badge("ok", "yes").to_string()
                     + " <span class=\"muted\">every re-run gave the same fingerprint</span>"
             } else {
-                badge("warn", &format!("{rep} of {}", fs.len()))
-                    + " <span class=\"muted\">a re-run gave another fingerprint: a hydo or host problem, not the system's</span>"
+                badge("ok", "yes").to_string()
+                    + &format!(
+                        " <span class=\"muted\">{replayed} of these {n_rep} failures ran again, \
+                         each with the same fingerprint</span>"
+                    )
             },
         ),
     ];

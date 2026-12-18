@@ -1094,8 +1094,31 @@ fn one_rerun_scenario() {
             .find(|g| g.run.seed == f.same_as)
             .expect("the earlier failure");
         assert!(e.run.seed < f.run.seed && key(e) == key(f));
+        // release 0.13.0's docs review: one re-run per finding and class, not per finding
+        assert_eq!(
+            e.run.class, f.run.class,
+            "a failure stands only for its own class"
+        );
         assert!(!e.reproductions.is_empty() && e.reproduced);
     }
+    // every class of every finding has a failure that was run again
+    let mut groups: std::collections::BTreeMap<(Option<String>, String), usize> =
+        Default::default();
+    for f in d1.failures.iter().filter(|f| f.known.is_none()) {
+        let n = groups.entry((f.run.class.clone(), key(f))).or_default();
+        *n += usize::from(!f.reproductions.is_empty());
+    }
+    assert!(groups.values().all(|n| *n >= 1), "{groups:?}");
+    // the report counts the re-runs that ran, never a failure that was not run again
+    let (n, replayed, repeated) = hydo_results::replay_counts(&d1.failures);
+    assert_eq!(replayed, n - same.len());
+    assert_eq!(repeated, replayed);
+    let line = hydo_explore::md::summary_line(&d1);
+    assert!(
+        line.contains(&format!(r#""reproduced": {repeated}"#))
+            && line.contains(&format!(r#""replayed": {replayed}"#)),
+        "{line}"
+    );
     let reruns = |out: &Path| {
         std::fs::read_to_string(out.join("events.jsonl"))
             .unwrap()

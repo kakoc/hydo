@@ -3518,6 +3518,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Run the hvx safety net on the change before the reload: the smoke run of syzkaller and the
       suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
       during Milestone 451.
+    - Ship the module with the sparse disks. The 0.13.0 release ships the module source of 0.12.0
+      (`hydo/dist/linux/module/`, the module loaded on the bare-metal machine) because the
+      safety net had not run. After the safety net and the reload,
+      `hydo/dist/linux/build-release.sh` copies `hv/hvx/hvx.c` and `hvx_abi.h` again, the
+      module's entry of `hydo/dist/linux/third-party.json` names them, and the folder goes.
+      Until then a release gives disks of at most 4 GiB on hvx.
     - A guest write to a sparse disk that finds no page ends the run with `ENOMEM`. No run
       reached that path: it needs a host that has no page left for the pool or for an atomic
       allocation.
