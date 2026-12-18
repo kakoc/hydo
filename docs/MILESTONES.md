@@ -1864,3 +1864,10 @@ build machine, before 2026-10-13.
   `stacks-at-end.json`. `hydo inspect stacks` and the diagnosis name each vCPU's thread and the
   threads that wait for a vCPU. MySQL's hung starts were named without help: `IB_thread::start` on
   KVM and `__arm64_sys_times` on the Mac. Nothing recorded moved (open item 265).
+- Milestone 474 (tentative number): the KVM engine at the fingerprint epoch 9. An image of the
+  epoch 9 gets the portable fingerprints by default, which are equal on AMD and Intel hosts
+  (`HYDO_KVM_PORTABLE_FP=0` keeps the host's form). The view also reads saved RFLAGS in a general
+  register alike, which two schedules with disk faults needed. A RAM base keeps its pages'
+  portable leaves. The KVM guest kernel never reads the CMOS clock, so the engine gets no clock
+  and its boot does not change. The epoch stays 8, so nothing recorded moved (open items 105,
+  258, 261 and 270).

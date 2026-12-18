@@ -24,7 +24,9 @@ fingerprints also differ between the performance and the efficiency cores of a h
 vCPU runs on one kind ("x86-64-v3"). It has run on an Intel machine (the build machine) and, at v2 and
 v3, on GitHub's AMD runners (EPYC 7763, 9V74 and 9V45: one set of fingerprints on all three).
 With `HYDO_KVM_PORTABLE_FP=1` a v2 guest's fingerprints are the same on AMD and Intel hosts
-(Milestone 457, tentative number; "Fingerprints across CPU vendors").
+(Milestone 457, tentative number; "Fingerprints across CPU vendors"). For an image of the
+fingerprint epoch 9 or later this portable form is the default (Milestone 474, tentative number;
+"The portable form by default from the epoch 9").
 
 ## Why
 
@@ -629,7 +631,7 @@ re-recorded once (docs/REBASELINE.md section 19). The image's epoch decides both
 | the random pool | seeded only from the exit clock and the guest's own inputs; RDRAND/RDSEED absent | runs twice identical |
 | guest RAM's initial contents | anonymous zero pages | — |
 | a kick (the watchdog's signal) | not an exit: nothing changes in the guest, nothing is counted | the run loop |
-| the host's KVM version and CPU microarchitecture (undefined flag results, FPU pointers) | not closed in the host's form: a fingerprint is this engine's on one kind of host; verdicts compare everywhere. The portable form (`HYDO_KVM_PORTABLE_FP=1`, Milestone 457) reads the vendors' FXSAVE bytes, segments and DR6 alike | see "Where fingerprints compare" and "Fingerprints across CPU vendors" |
+| the host's KVM version and CPU microarchitecture (undefined flag results, FPU pointers) | not closed in the host's form: a fingerprint is this engine's on one kind of host; verdicts compare everywhere. The portable form (`HYDO_KVM_PORTABLE_FP=1`, Milestone 457; the default from the fingerprint epoch 9, Milestone 474) reads the vendors' FXSAVE bytes, segments, undefined flags and DR6 alike | see "Where fingerprints compare" and "Fingerprints across CPU vendors" |
 | counter loops without exits (the state at a kick depends on when it came) | the rewind mode: back to a checkpoint, the same exits again, the interrupt at the first arrival at the loop's canonical instruction (M161); without the mode the run ends at once as a SPIN and the host runs it again in the mode | `counter_loop` tests; `a_counter_loop_is_...`; ledger-spin on KVM, each schedule twice on a performance and an efficiency core |
 | loops without exits that store (a polling loop that rewrites the same bytes, calls functions, uses AVX) | the full-state cycles (M194; on by default since the fingerprint epoch 2, M204; `HYDO_KVM_SPIN_STATE=0` turns them off): proven when the whole vCPU state and every page written in a pass repeat, resolved at the period's canonical state as an exact cycle; without them the run ends as SPIN | `saves_flags` test; TigerBeetle's single replica, five schedules twice each and from S1 |
 | what KVM keeps of a finished event (the last re-injected exception's vector and error code, the last interrupt's vector, reported with nothing injected or pending) | left out of every fingerprint since the fingerprint epoch 2 (`CpuState::without_stale_events`, M204); an image built before is fingerprinted as it was then | TigerBeetle: two fingerprints differing only there before, one after |
@@ -720,14 +722,16 @@ confined to such a word, or to those 18 bytes of a block that looks like an FXSA
 seen, and neither is a change of bits 2, 4, 6 or 7 alone in a small number that has the shape
 of RFLAGS, for example 2 against 6, nor a change of the x87 or SSE bit alone in an XSAVE header.
 A portable fingerprint starts its hash with `hydo-kvm-p1` instead of `hydo-kvm-v1`, so it
-never equals a fingerprint of the host's form. It reads every nonzero page of RAM, also the pages
-of a RAM base whose page hashes the host's form takes from the base.
+never equals a fingerprint of the host's form. Until Milestone 474 it read every nonzero page of
+RAM, also the pages of a RAM base whose page hashes the host's form takes from the base. Since
+then a RAM base keeps the portable leaves of its pages too ("The portable form by default from
+the epoch 9").
 
 `hydo run` and `hydo explore` record the form in the run's engine arguments (`--fp portable`).
 `hydo repro` repeats a run in the form it was recorded in, whatever the environment says. It
 compares a KVM run of the host's form from a CPU of the other vendor by its verdict, and prints a
-line that says why. Without the variable nothing changes: the host's form gives every recorded
-value.
+line that says why. For an image of the epoch 8 or before, nothing changes without the variable:
+the host's form gives every recorded value.
 
 The explorer treats runs of the portable form from either vendor as runs of one machine
 (Milestone 460):
@@ -764,6 +768,54 @@ Not covered (docs/OPEN-ITEMS.md, open item 261):
 - CF and OF after DIV, BSF or BSR, which leave them undefined. No run showed a difference there;
 - a guest program that reads its own FXSAVE image or XSAVE header and branches on MXCSR_MASK,
   FIP or XSTATE_BV. It would run otherwise on the two vendors; no such program is known.
+
+## The portable form by default from the epoch 9 (Milestone 474, tentative number)
+
+An image built at the fingerprint epoch 9 or later gets the portable form without
+`HYDO_KVM_PORTABLE_FP` (`hydo_image::EpochDefaults::kvm_portable_fp`). The variable still
+decides when it is set: `0` gives the host's form, and any other value the portable form. An image
+of the epoch 8 or before keeps the host's form by default, so every recorded value stays.
+`hydo_image::EPOCH` is still 8, so no hydo builds such an image yet (open item 105).
+
+The engine and the commands decide the form by one rule (`hydo_engine::kvm::portable_at`):
+
+- the engine reads the variable, and without it the image's epoch (`Start::image_epoch`);
+- `hydo run`, `hydo repro --transcript`, `hydo repro --regressions` and `hydo explore` add
+  `--fp portable` to the engine arguments they record when the rule gives the portable form;
+- `hydo repro` of a run directory or an exploration repeats the form that its arguments record.
+
+The epoch 9 changes nothing else on KVM. An image and its copy whose record says the epoch 9 make
+the same exits and give the same control transcript, and their verdicts are the same.
+
+**No CMOS clock on KVM.** Milestone 470 (tentative number) gave hvx a CMOS clock at the epoch 9,
+because the hvx guest kernel waited two seconds of guest time for the clock in every boot. The
+KVM guest kernel never reads the clock. Its patch takes the wall clock from the port `0x5e4`
+(`x86_platform.get_wallclock`) and sets `x86_platform.legacy.rtc` to 0, and its configuration
+has no `CONFIG_RTC_CLASS` and no `CONFIG_PM`. The boots of the Redis example and of the stack's
+image ran with `HYDO_KVM_TRACE_UNKNOWN=1` on AMD and Intel runners, at both epochs. They
+touched one port that the engine does not know: two reads of `0x87`. So the engine answers the ports
+`0x70` and `0x71` as before, and an image of the epoch 9 boots exactly as one of the epoch 8.
+
+**Saved RFLAGS in a register.** The default found one more difference between the vendors. In two
+schedules of the Redis example with disk faults, the run ended while the guest kernel kept saved
+RFLAGS in RBP: `0x2` on Intel and `0x12` on AMD, AF being undefined. The view now reads the flags
+of `UNDEFINED` as 0 in every general register with the shape of RFLAGS, as it does in RAM
+(`portable::flags_word`). It gives up the same thing as in RAM: a difference confined to those
+bits of a small number in a register is not seen.
+
+**What the portable form costs.** The host's form takes the hash of each page of a RAM base from
+the base, made once per base (Milestone 294). The portable form read every nonzero page at every
+fingerprint, because the view of a page can differ from its bytes. Since this milestone a RAM base
+also keeps its pages' portable leaves (`RamBase::portable_leaves`), each made at the first portable
+fingerprint. A page whose neighbours and itself are the base's takes its leaf from there
+(`Mem::portable_tree_hash`). A page next to one of RAM's own pages is read again, because its view
+reads the edges of the pages beside it. On GitHub's runners, the Redis example's two fingerprints
+of a run took about 7 ms and 9 ms to 17 ms in the host's form. In the portable form they took
+17 ms to 23 ms each before the change, and 19 ms to 25 ms and 10 ms to 18 ms after it. The first
+fingerprint of a base makes its portable leaves. The stack's image took 70 ms to 100 ms in the
+host's form, and 180 ms to 290 ms in the portable form with or without the change. That image's runs write
+most of the pages that they hash, so the view reads them either way. In both images a whole
+`hydo run` took as long at the epoch 9 as at the epoch 8, within the runners' noise.
 
 ## The protocol
 
