@@ -1579,7 +1579,10 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
                 .and_then(|c| c.verdict.clone())
                 .unwrap_or_default(),
             backend: e.backend.clone(),
-            vendor: vendor.clone(),
+            // a merged exploration's shrink: the CPU of the part that ran its failure
+            vendor: vendor
+                .clone()
+                .or_else(|| shard_vendor(&doc.shards, Some(x.from_seed))),
         });
     }
     out
