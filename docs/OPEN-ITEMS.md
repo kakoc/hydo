@@ -3581,6 +3581,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       initramfs on the fingerprint epoch 9: a test build at the epoch 9 built the image in 15 s.
       Until a release raises the epoch, zlib's level 9 takes 86 s of each such build. The helper
       VM's data file system (5 s) is then the longest step.
+    - Milestone 475 (tentative number) makes the empty data file systems and volumes of 35 MiB to
+      6 GiB in hydo-build, with the helper VM's bytes. No helper VM boots for them. Two cases
+      still boot a helper VM. The first is a file system outside that range, which the test
+      `mac_datafs::` has not compared. The second is the root on the disk (`guest.root: disk`),
+      which busybox fills in its own helper VM.
 260. What Milestone 459 (tentative number) left of the starved timer interrupt:
     - The report named an older hydo's image of the same project that passed. That image was
       built again before the milestone, so it was not checked. The milestone's MySQL loop is the

@@ -552,6 +552,15 @@ pieces of 1 MiB at level 6 on every thread, 0.5% larger. The arm64 guest kernels
 A test build at the epoch 9 built the voting example twice in 30 s and repeated its runs. The
 epoch stays 8, so no image changes yet. The details are in `docs/HISTORY.md` Milestone 473.
 
+**The Mac's empty file systems without a helper VM (M475, tentative number).** `hydo build` on the
+Mac writes the empty data file system and each volume itself (`hydo_build::emptyfs`), with the
+bytes that the release's `mke2fs` 1.47.0 gives in the helper VM. It does so for 35 MiB to 6,144
+MiB, the sizes that the ignored test `mac_datafs::` compared: 312 sizes gave the same bytes. Other
+sizes and a root on the disk still use a helper VM. The arm64 disk is assembled without writing
+chunks of zeros. All 21 recorded Mac images keep their bytes. The voting build's disk thread takes
+about 1 s instead of 6 s to 12 s. At a test epoch 9, two builds of three images took 31 s instead
+of 40 s to 47 s. The details are in `docs/HISTORY.md` Milestone 475.
+
 ## One service's own clock
 
 **One service's own wall clock (M372, tentative number; a prototype on hvx).** `services[].clock:

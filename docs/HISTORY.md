@@ -35459,3 +35459,124 @@ pass on the merge with `main`.
 **What stays.** Open item 254 keeps the rest of the work on speed. When a release raises the epoch
 to 9, every Mac image gets new bytes and every Mac value moves (docs/REBASELINE.md section 43, open
 item 105).
+
+## Milestone 475 (tentative number): the Mac's empty data file systems made by hydo-build, without a helper VM
+
+Milestone 473 (tentative number) found the longest step of an arm64 build on the Mac at the
+fingerprint epoch 9 (open item 254). It is the helper VM that makes the data file system. This
+milestone measures that step and replaces it with code in `hydo-build` that writes the same bytes.
+
+**What the helper VM did.** On the Mac, the data file system of an arm64 image is an empty ext4 file
+system, and so is each service's volume (`storage:`). macOS has no `mke2fs`, so `hydo build` booted
+a helper VM for each file system (`hydo_build::image::mac_mkfs_vm`):
+
+- The VM runs the release's arm64 kernel with an initramfs of busybox and the release's static
+  arm64 `mke2fs` 1.47.0 (`guest/mke2fs`), with the empty file attached as its disk.
+- The guest runs `mke2fs -q -F -t ext4 -b 4096 -O
+  ^metadata_csum,^64bit,^flex_bg,^resize_inode,has_journal -J size=16 -U <uuid> -E
+  hash_seed=<seed>,lazy_itable_init=0,lazy_journal_init=0 /dev/vda`. These are the options of the
+  Linux build, where `mke2fs` runs under libfaketime.
+- The engine writes the whole disk back to the file (`HVM_DISK_OUT`), so a file system of 1,280
+  MiB is written in full, zeros included.
+- `hydo-build` then sets the flag of signed directory hashes in the primary superblock to the x86
+  value and zeroes every time field.
+
+The file system holds no files but `lost+found`. The guest's clock starts at zero. So its bytes
+depend only on its size, its UUID, and its hash seed. With the signed 0.13.0 release, the helper VM
+took 0.6 s to 0.8 s for 64 MiB. One run each took 3.1 s for 1,000 MiB and 8.9 s for 3,000 MiB.
+
+**The change.** The new module `hydo_build::emptyfs` writes the file system that `mke2fs` 1.47.0
+makes with these options, from the layout rules of `mke2fs` (its source is in the 0.13.0 sources
+archive):
+
+- the profile's inode ratio by size: one inode per 4 KiB under 512 MiB, else one per 16 KiB;
+- the groups of 32,768 blocks, a last group too small for its tables dropped, and 5% of the blocks
+  reserved;
+- the superblock with copies in the groups 0 and 1 and in the powers of 3, 5, and 7. A copy marks
+  the file system as not clean and holds its group's number and the arm64 flag of unsigned
+  directory hashes;
+- each group's block bitmap, inode bitmap and inode table, with the bitmaps' padding bits;
+- the root directory and `lost+found` of 16 KiB in the first free blocks of group 0;
+- the journal of 4,096 blocks in the group near the middle with the most free blocks, and its
+  superblock;
+- `s_kbytes_written`, which counts 1 KiB from `mke2fs` and the 8 KiB of bitmaps written per group.
+
+It writes only the blocks that hold data, so the file stays sparse. `image::mac_mkfs` uses it for
+every size from 35 MiB to 6,144 MiB (`emptyfs::MIN_MIB`, `emptyfs::MAX_MIB`). For another size it
+boots the helper VM as before. `mke2fs` refuses 34 MiB and less: its journal would take more than
+half of the free blocks. The arm64 disk is now assembled without writing the chunks of zeros of
+its parts, as the x86_64 disk is since Milestone 450 (tentative number). Its bytes do not change.
+
+**The proof of the bytes.** The new ignored test `mac_datafs::` of `hydo-build` makes each size both
+ways, with a UUID and a seed of its own, and compares the files after the time fields are zeroed. It
+then removes `lost+found` from both files, as a volume's build does, and compares them again. It
+ran on the signed 0.13.0 release with these sizes:
+
+- every size from 35 MiB to 300 MiB, which covers one to three groups and the dropped last groups;
+- every size from 500 MiB to 530 MiB, around the profile's change at 512 MiB;
+- 640, 768, 1,000, 1,024, 1,025, 1,280, 1,792, 2,047, 2,048, 2,049, 3,000, 3,328, 4,096, 5,000
+  and 6,144 MiB.
+
+All 312 sizes gave the same bytes both ways. The helper VMs took 464.3 s for them, and `emptyfs`
+took 0.61 s in a debug build. The test's list now also has 6,143 MiB. With the final code the test
+compared 35, 64, 1,280 and 6,143 MiB again, the same both ways, and left 34 MiB to the helper VM.
+
+**The proof on the recorded images.** `hydo-bench rebaseline --platform hvm --check --build-only`
+built all 21 recorded Mac images with the code before the change (`m473-mac-build-speed`). Every
+initramfs had its recorded sha256, and the build logs gave each data disk's sha256. Then the same
+command with `--thorough` built each image twice with this branch:
+
+- Every image's two builds gave the same bytes, and every initramfs had its recorded sha256.
+- Each image's data disk had, in both builds, the sha256 of the build before the change. Examples
+  are voting `120e7088…`, `hvm/redis` `9ddfc929…`, `hvm/node-kv` `d031f382…` and
+  `hvm/grpc-buggy` `3ba736d5…`.
+- The 21 images took 381 s, with a load of 11 to 15.
+
+**Before and after.** All builds ran on this Mac, an M2 Pro, with `HVM_RAM_SHARE=0` and one VM at a
+time. Other sessions used the Mac at the same time, with a load of 3 to 17. Each row is
+`hydo-bench rebaseline --thorough --build-only` of the three images that Milestone 473 measured,
+each image built twice. The thread of the disk makes the data file system, the volumes, the disk,
+and the disk's hash, beside the initramfs's compression.
+
+| Code | Voting | `hvm/redis-oci` | `hvm/release-redis` | All | Voting's disk thread |
+| --- | --- | --- | --- | --- | --- |
+| Before, epoch 8 (two runs) | 189 s, 196 s | 30 s, 30 s | 6 s, 6 s | 226 s, 233 s | 6.0 s to 12.3 s |
+| After, epoch 8 (two runs) | 195 s, 197 s | 31 s, 31 s | 6 s, 6 s | 233 s, 234 s | 1.0 s to 1.3 s |
+| Before, epoch 9 (two runs) | 38 s, 31 s | 5 s, 5 s | 3 s, 3 s | 47 s, 40 s | 7.6 s to 10.5 s |
+| After, epoch 9 (two runs) | 25 s, 25 s | 4 s, 4 s | 1 s, 1 s | 31 s, 31 s | 0.9 s to 1.1 s |
+
+The disk's thread of a small image took 1.0 s to 1.7 s before and 0.0 s to 0.1 s after. At the
+epoch 8 the thread runs beside zlib's level 9 on one thread, which takes 86 s to 88 s of the voting
+build. So the whole build does not change. The epoch 9 rows come from builds with `EPOCH = 9` in
+`hydo-image`, local and not committed, as in Milestone 473. There the voting build waited 2.2 s to
+4.1 s for the disk's thread before, and 0.2 s after. Two builds of the three images took 31 s instead of 40 s and 47 s. The
+images of the epoch 9 have the bytes that Milestone 473 found: `36233cf9…`, `16fd0181…` and
+`f5c5eb18…`. Each data disk has the same bytes at both epochs and with both codes: voting
+`120e7088…`, `hvm/redis-oci` `d4116ff4…` and `hvm/release-redis` `9ddfc929…`.
+
+**The recorded runs.** The final code then built `hvm/ledger`, `hvm/redis-oci` and
+`hvm/release-redis` twice with `--check --thorough`, and ran each of their 16 recorded schedules
+twice from fresh boots. Every run gave its recorded verdict and fingerprint, for example
+`0633615e87f11cb1` for the quickstart's `disk=none | run` and `c07b2126f70da7fd` for
+`hvm/redis-oci`'s `disk=cut | run C=12 R=everysec`, which loses `k:1` as recorded. The 32 runs and
+the builds took 235 s.
+
+**Tests.** These tests are new:
+
+- `emptyfs::tests::the_layouts_of_the_sizes_the_examples_use` checks the layouts of 64, 1,000 and
+  3,000 MiB against the helper VM's files.
+- `emptyfs::tests::the_superblock_counts_and_the_sizes_it_leaves_to_the_helper_vm` checks the free
+  blocks, `s_kbytes_written` and the overhead of five sizes, and the sizes outside the range.
+- `emptyfs::tests::the_groups_with_a_superblock` checks the groups with a copy of the superblock.
+- `mac_datafs::the_empty_file_system_has_the_bytes_of_the_helper_vms_mke2fs`, ignored, compares
+  both ways on a Mac with a release (`HYDO_TEST_MAC_RELEASE`).
+
+**Checks.** `cargo fmt --all --check` and `cargo clippy -D warnings` of `hydo-build`, `hydo-image`
+and `hydo-config` pass. The tests of `hydo-build` (60 and 35), `hydo-image`, `hydo-config`, `hydo
+--test it` (83), `hydo-agents --test it` (16) and `hydo-release` pass. The test's three variables
+(`HYDO_TEST_MAC_RELEASE`, `HYDO_TEST_MAC_MIBS`, `HYDO_TEST_MAC_WORK`) are in `hydo_config::registry`
+and the inventory.
+
+**What stays.** Open item 254 names the two cases that still boot a helper VM: a file system
+outside 35 MiB to 6,144 MiB, and a root on the disk (`guest.root: disk`). The fingerprint epoch
+stays 8, and no recorded value moves.

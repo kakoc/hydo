@@ -66,6 +66,13 @@ mode, `hydo_build::Release::Mac`):
 No `faketime` is needed: the guest clock is deterministic, and `hydo-build` zeroes every time
 field afterwards.
 
+Since Milestone 475 (tentative number), `hydo build` writes these empty file systems itself
+(`hydo_build::emptyfs`), with the bytes that the helper VM's `mke2fs` gives, and boots no helper
+VM for them. The ignored test `mac_datafs::` of `hydo-build` compares both ways for 312 sizes
+from 35 MiB to 6 GiB. A data file system or a volume outside that range is still made in the
+helper VM. A root on the disk (`guest.root: disk`) is still made in its own helper VM, because
+`mke2fs` does not populate it there: busybox unpacks the root into it.
+
 For network faults the arm64 builder copies the pinned aarch64 `tc` and the files its loader
 opens (found with `hydo-elfdeps`, `hydo/crates/hydo-tools`) from the host's `/nix/store`. The release ships
 those files under `guest/tc/`, and `hydo build` points the existence check and the copy at that
