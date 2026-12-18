@@ -155,15 +155,244 @@ pub fn write_cpio_gz(
     any_zlib: bool,
     links: bool,
 ) -> Result<(), Fail> {
-    let mut w = Writer {
-        buf: Vec::new(),
-        ino: 1,
-        mtime,
-        err: None,
+    write_cpio_gz_as(root, out_gz, mtime, meta, any_zlib, links, Gzip::Python)
+}
+
+/// How an arm64 newc archive is compressed. The image's fingerprint epoch decides
+/// ([`hydo_image::EpochDefaults::cpio_parallel_gzip`], [`Gzip::of_epoch`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gzip {
+    /// zlib's deflate at level 9 on one thread: the bytes of Python's `gzip.GzipFile(...,
+    /// compresslevel=9)`, to the fingerprint epoch 8. Since Milestone 473 (tentative number) the
+    /// archive goes to the compressing thread in pieces while it is made; the bytes stay the
+    /// same.
+    Python,
+    /// One gzip member whose deflate stream is made on every thread (Milestone 473, tentative
+    /// number; from the fingerprint epoch 9): the archive in pieces of [`PIECE`] bytes, each
+    /// compressed at level [`PARALLEL_LEVEL`] on its own and ended with a sync flush, so that
+    /// the pieces' streams join into one stream. The bytes depend on the archive, the piece size
+    /// and the level, not on the count of threads. The guest kernel's gunzip (the only
+    /// decompressor of the arm64 kernels, `CONFIG_RD_GZIP`) reads it as any gzip file.
+    Parallel,
+}
+
+impl Gzip {
+    /// The compression of an arm64 image built at `epoch`.
+    pub fn of_epoch(epoch: u64) -> Gzip {
+        if hydo_image::defaults(epoch, "arm64").cpio_parallel_gzip {
+            Gzip::Parallel
+        } else {
+            Gzip::Python
+        }
+    }
+}
+
+/// The size of the pieces that [`Gzip::Parallel`] compresses on their own, and of the pieces
+/// that go to the compressing thread of [`Gzip::Python`].
+pub const PIECE: usize = 1 << 20;
+
+/// The deflate level of [`Gzip::Parallel`].
+pub const PARALLEL_LEVEL: u32 = 6;
+
+/// [`write_cpio_gz`] with the compression `gz`.
+#[allow(clippy::too_many_arguments)]
+pub fn write_cpio_gz_as(
+    root: &Path,
+    out_gz: &Path,
+    mtime: u64,
+    meta: Option<&Meta>,
+    any_zlib: bool,
+    links: bool,
+    gz: Gzip,
+) -> Result<(), Fail> {
+    need_zlib(any_zlib)?;
+    let bytes = compress_made(gz, available_threads(gz), |sink| {
+        let mut w = Writer {
+            buf: sink,
+            ino: 1,
+            mtime,
+            err: None,
+        };
+        archive(root, &mut w, meta, links)?;
+        match w.err.take() {
+            Some(e) => Err(Fail::Crash(format!("deflate: {e}"))),
+            None => Ok(w.buf),
+        }
+    })?;
+    fsx::write_bytes(out_gz, &bytes)
+}
+
+fn need_zlib(need: bool) -> Result<(), Fail> {
+    if need && !crate::HAVE_ZLIB {
+        return Err(Fail::Exit(
+            "hydo-build: this build of hydo-build has no zlib (a static musl build), so it cannot \
+             write an arm64 initramfs with the recorded bytes; build arm64 images with the Mac \
+             release or a hydo-build built for the host"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// The compressing threads of `gz`: one for [`Gzip::Python`], every core for the other.
+fn available_threads(gz: Gzip) -> usize {
+    match gz {
+        Gzip::Python => 1,
+        Gzip::Parallel => std::thread::available_parallelism().map_or(1, |n| n.get()),
+    }
+}
+
+/// What `make` writes, compressed as `gz` on `threads` threads into the bytes of a gzip file
+/// while `make` runs: `make` writes into [`Pieces`], which hands each [`PIECE`] on.
+fn compress_made(
+    gz: Gzip,
+    threads: usize,
+    make: impl FnOnce(Pieces) -> Result<Pieces, Fail>,
+) -> Result<Vec<u8>, Fail> {
+    let threads = if gz == Gzip::Python {
+        1
+    } else {
+        threads.max(1)
     };
-    archive(root, &mut w, meta, links)?;
-    let gz = gzip_python(&w.buf, any_zlib)?;
-    fsx::write_bytes(out_gz, &gz)
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Vec<u8>)>(2 * threads);
+    let rx = std::sync::Mutex::new(rx);
+    std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| -> Result<Vec<(usize, Vec<u8>)>, String> {
+                    let mut done = Vec::new();
+                    let mut err = None;
+                    // Python: the one zlib stream of every piece, in order (one thread)
+                    let mut one = (gz == Gzip::Python).then(|| {
+                        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::new(9))
+                    });
+                    loop {
+                        let next = match rx.lock() {
+                            Ok(r) => r.recv(),
+                            Err(e) => return Err(e.to_string()),
+                        };
+                        let Ok((i, piece)) = next else { break };
+                        // after an error, the pieces are taken and dropped, so the writer
+                        // never waits for a thread that stopped
+                        if err.is_some() {
+                            continue;
+                        }
+                        let r = match one.as_mut() {
+                            Some(e) => e.write_all(&piece).map_err(|e| e.to_string()),
+                            None => deflate_piece(&piece).map(|b| done.push((i, b))),
+                        };
+                        err = r.err();
+                    }
+                    if let Some(e) = err {
+                        return Err(e);
+                    }
+                    if let Some(e) = one {
+                        done.push((0, e.finish().map_err(|e| e.to_string())?));
+                    }
+                    Ok(done)
+                })
+            })
+            .collect();
+        let sink = Pieces {
+            buf: Vec::with_capacity(PIECE),
+            next: 0,
+            tx: Some(tx),
+            crc: flate2::Crc::new(),
+        };
+        let made = make(sink).and_then(|mut p| {
+            p.send().map_err(|e| Fail::Crash(format!("deflate: {e}")))?;
+            Ok((p.crc.sum(), p.crc.amount()))
+        });
+        let mut parts = Vec::new();
+        for w in workers {
+            match w.join() {
+                Ok(Ok(d)) => parts.extend(d),
+                Ok(Err(e)) => return Err(Fail::Crash(format!("deflate: {e}"))),
+                Err(_) => return Err(Fail::Crash("deflate: a compressing thread panicked".into())),
+            }
+        }
+        let (crc, len) = made?;
+        parts.sort_by_key(|(i, _)| *i);
+        // the header of Python's gzip module: XFL 2 (the best compression), OS 255 (unknown);
+        // XFL 0 for the parallel stream's level
+        let xfl = if gz == Gzip::Python { 2 } else { 0 };
+        let size: usize = parts.iter().map(|(_, b)| b.len()).sum();
+        let mut out = Vec::with_capacity(size + 20);
+        out.extend_from_slice(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, xfl, 255]);
+        for (_, b) in &parts {
+            out.extend_from_slice(b);
+        }
+        if gz == Gzip::Parallel {
+            // the last block: empty, fixed codes, BFINAL set
+            out.extend_from_slice(&[3, 0]);
+        }
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&len.to_le_bytes());
+        Ok(out)
+    })
+}
+
+/// One piece of [`Gzip::Parallel`]: a raw deflate stream at [`PARALLEL_LEVEL`] that ends with a
+/// sync flush (an empty stored block), so that the next piece's stream can follow it.
+fn deflate_piece(piece: &[u8]) -> Result<Vec<u8>, String> {
+    let mut c = flate2::Compress::new(flate2::Compression::new(PARALLEL_LEVEL), false);
+    let mut out = Vec::with_capacity(piece.len() / 2 + 4096);
+    loop {
+        let at = c.total_in() as usize;
+        c.compress_vec(&piece[at..], &mut out, flate2::FlushCompress::Sync)
+            .map_err(|e| e.to_string())?;
+        // done when every byte is in and the flush left room in the output
+        if c.total_in() as usize == piece.len() && out.len() < out.capacity() {
+            return Ok(out);
+        }
+        out.reserve(out.capacity().max(1 << 16));
+    }
+}
+
+/// The writer of [`compress_made`]: the bytes in numbered pieces of [`PIECE`] to the
+/// compressing threads, and their CRC-32.
+struct Pieces {
+    buf: Vec<u8>,
+    next: usize,
+    tx: Option<std::sync::mpsc::SyncSender<(usize, Vec<u8>)>>,
+    crc: flate2::Crc,
+}
+
+impl Pieces {
+    /// The bytes so far as the next piece; the last piece may be shorter.
+    fn send(&mut self) -> std::io::Result<()> {
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+        let piece = std::mem::replace(&mut self.buf, Vec::with_capacity(PIECE));
+        self.crc.update(&piece);
+        let tx = self
+            .tx
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("no compressing thread"))?;
+        tx.send((self.next, piece))
+            .map_err(|_| std::io::Error::other("the compressing threads stopped"))?;
+        self.next += 1;
+        Ok(())
+    }
+}
+
+impl Write for Pieces {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        let mut rest = b;
+        while !rest.is_empty() {
+            let k = (PIECE - self.buf.len()).min(rest.len());
+            self.buf.extend_from_slice(&rest[..k]);
+            rest = &rest[k..];
+            if self.buf.len() == PIECE {
+                self.send()?;
+            }
+        }
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// The same newc archive as [`write_cpio_gz`], not compressed and written to `out` as it is
@@ -307,15 +536,8 @@ fn archive<W: Write>(
 /// Python's `gzip.GzipFile(filename="", mode="wb", mtime=0, compresslevel=9).write(data)`.
 /// `need_zlib`: the bytes must be zlib's (an image); false for a scratch archive whose bytes do
 /// not matter (the Mac's mkfs helper VM).
-pub fn gzip_python(data: &[u8], need_zlib: bool) -> Result<Vec<u8>, Fail> {
-    if need_zlib && !crate::HAVE_ZLIB {
-        return Err(Fail::Exit(
-            "hydo-build: this build of hydo-build has no zlib (a static musl build), so it cannot \
-             write an arm64 initramfs with the recorded bytes; build arm64 images with the Mac \
-             release or a hydo-build built for the host"
-                .into(),
-        ));
-    }
+pub fn gzip_python(data: &[u8], need: bool) -> Result<Vec<u8>, Fail> {
+    need_zlib(need)?;
     let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 2, 255];
     let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::new(9));
     enc.write_all(data)
@@ -356,6 +578,97 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         assert_eq!(plain.len() as u64, n);
         assert_eq!(plain, unz);
+    }
+
+    /// A tree whose archive is a few pieces of [`PIECE`] long: files of bytes that compress, but
+    /// not to nothing.
+    fn big_tree(d: &Path) -> std::path::PathBuf {
+        let r = d.join("root");
+        fs::create_dir_all(r.join("data")).unwrap();
+        let mut x: u32 = 1;
+        for f in 0..5 {
+            let b: Vec<u8> = (0..700_000)
+                .map(|_| {
+                    x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                    b"hydo builds images "[(x >> 16) as usize % 19] ^ ((x >> 28) as u8 & 1)
+                })
+                .collect();
+            fs::write(r.join(format!("data/f{f}")), b).unwrap();
+        }
+        r
+    }
+
+    /// Milestone 473 (tentative number): the archive goes to zlib in pieces while it is made, and
+    /// the file has the bytes of the archive compressed at once (Python's gzip, the bytes of every
+    /// recorded arm64 image to the fingerprint epoch 8).
+    #[test]
+    fn the_archive_in_pieces_has_the_bytes_of_the_whole() {
+        let d = crate::tempdir("hydo-cpio-pieces-").unwrap();
+        let r = big_tree(&d);
+        write_cpio_gz(&r, &d.join("a.cpio.gz"), 1, None, false, true).unwrap();
+        write_cpio_file(&r, &d.join("a.cpio"), 1, None, true).unwrap();
+        let (gz, plain) = (
+            fs::read(d.join("a.cpio.gz")).unwrap(),
+            fs::read(d.join("a.cpio")).unwrap(),
+        );
+        let _ = fs::remove_dir_all(&d);
+        assert!(plain.len() > 3 * PIECE, "{}", plain.len());
+        assert_eq!(gz, gzip_python(&plain, false).unwrap());
+        assert_eq!(Gzip::of_epoch(hydo_image::EPOCH), Gzip::Python);
+        assert_eq!(Gzip::of_epoch(8), Gzip::Python);
+    }
+
+    /// Milestone 473 (tentative number): the parallel gzip of the fingerprint epoch 9 is one gzip
+    /// member (the guest kernel's gunzip reads one member of each archive), its bytes do not
+    /// depend on the count of threads, and it reads back as the archive.
+    #[test]
+    fn the_parallel_gzip_is_one_member_whatever_the_threads() {
+        assert_eq!(Gzip::of_epoch(9), Gzip::Parallel);
+        let d = crate::tempdir("hydo-cpio-parallel-").unwrap();
+        let r = big_tree(&d);
+        write_cpio_gz_as(
+            &r,
+            &d.join("p.cpio.gz"),
+            1,
+            None,
+            false,
+            true,
+            Gzip::Parallel,
+        )
+        .unwrap();
+        write_cpio_file(&r, &d.join("a.cpio"), 1, None, true).unwrap();
+        let (gz, plain) = (
+            fs::read(d.join("p.cpio.gz")).unwrap(),
+            fs::read(d.join("a.cpio")).unwrap(),
+        );
+        let _ = fs::remove_dir_all(&d);
+        let by = |threads: usize, data: &[u8]| {
+            compress_made(Gzip::Parallel, threads, |mut p| {
+                p.write_all(data).unwrap();
+                Ok(p)
+            })
+            .unwrap()
+        };
+        assert_eq!(gz, by(1, &plain));
+        assert_eq!(gz, by(7, &plain));
+        assert_ne!(gz, gzip_python(&plain, false).unwrap());
+        // one member: a reader of the first member alone gets every byte, and nothing follows
+        let mut one = flate2::read::GzDecoder::new(&gz[..]);
+        let mut back = Vec::new();
+        one.read_to_end(&mut back).unwrap();
+        assert_eq!(back, plain);
+        assert_eq!(&gz[..4], &[0x1f, 0x8b, 8, 0]);
+        let n = gz.len();
+        assert_eq!(&gz[n - 4..], &(plain.len() as u32).to_le_bytes());
+        // an archive shorter than a piece, and nothing at all
+        for data in [&plain[..1000], &[][..]] {
+            let g = by(3, data);
+            let mut back = Vec::new();
+            flate2::read::GzDecoder::new(&g[..])
+                .read_to_end(&mut back)
+                .unwrap();
+            assert_eq!(back, data);
+        }
     }
 
     /// Milestone 316: an image service's FIFO is an empty file in the staged tree and a FIFO

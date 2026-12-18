@@ -3747,6 +3747,64 @@ pub fn stage(
 /// Owners and modes by path.
 pub type Metas = HashMap<String, MetaEntry>;
 
+/// Milestone 473 (tentative number): the trees that the loop of [`stage_with`] unpacks for a
+/// service of their own (not a tree that another service shares, not a writable service's
+/// layer), unpacked before the loop on up to four threads, each with a scratch folder of its own;
+/// keyed by the service's index. A tree's files depend on its image alone. The folders
+/// `/oci/<service>` are made first, in the services' order, as the loop makes them, so that a
+/// file system made from the root (`mke2fs -d` reads folders in their order on disk) stays the
+/// same. Two trees at least, else nothing.
+fn unpack_early(
+    oci: &[OciService],
+    root: &Path,
+    busybox: &Path,
+    tmpdir: &Path,
+    share: bool,
+    layers: Option<&Path>,
+    hosts: &str,
+) -> Result<HashMap<usize, R<Tree>>, Fail> {
+    let mut keys: Vec<String> = Vec::new();
+    let mut jobs: Vec<usize> = Vec::new();
+    for (i, o) in oci.iter().enumerate() {
+        if share && !o.own_tree() && keys.contains(&o.tree_key()) {
+            continue;
+        }
+        if !o.own_tree() {
+            keys.push(o.tree_key());
+        }
+        if !(o.writable && layers.is_some()) {
+            jobs.push(i);
+        }
+    }
+    if jobs.len() < 2 {
+        return Ok(HashMap::new());
+    }
+    for o in oci {
+        fsx::makedirs(&root.join("oci").join(&o.svc))?;
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(HashMap::new());
+    std::thread::scope(|s| {
+        for _ in 0..jobs.len().min(4) {
+            s.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(&i) = jobs.get(k) else { break };
+                let o = &oci[i];
+                let scratch = tmpdir.join(format!("early-{i}"));
+                let r = (|| -> R<Tree> {
+                    fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
+                    let mut t = Tree::new(root.join("oci").join(&o.svc))?;
+                    unpack(o, &mut t, &scratch, busybox, hosts, None)?;
+                    fs::remove_dir_all(&scratch).map_err(|e| e.to_string())?;
+                    Ok(t)
+                })();
+                done.lock().unwrap_or_else(|e| e.into_inner()).insert(i, r);
+            });
+        }
+    });
+    Ok(done.into_inner().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// `stage` with `writable:` layers and `tls:` trust. `layers`: the staged data partition, where
 /// an x86_64 build puts the tree of every `writable: true` service (at `.hydo/layers/<svc>`, with
 /// its .done file; the root keeps an empty `/oci/<svc>` to bind it on); None (arm64) keeps every
@@ -3779,7 +3837,17 @@ pub fn stage_with(
     // the trees unpacked so far: (config digest, when other services may share the tree; the
     // service that owns it; the tree; the bundle `tls:` trusts in it)
     let mut trees: Vec<(Option<String>, String, Tree, Option<String>)> = Vec::new();
-    for o in oci.iter_mut() {
+    let hosts = match tls {
+        None => HOSTS.to_string(),
+        Some(tt) => format!("{HOSTS}{}", tt.host_lines),
+    };
+    let mut early = if cache.is_none() {
+        unpack_early(oci, root, busybox, tmpdir, share, layers, &hosts)?
+    } else {
+        HashMap::new()
+    };
+    let unpacked: std::collections::HashSet<usize> = early.keys().copied().collect();
+    for (i, o) in oci.iter_mut().enumerate() {
         let svc = o.svc.clone();
         let wrap = |e: String| Fail::Manifest(format!("service {svc}, image {}: {e}", o.path));
         // a writable service's tree is its own layer: it neither shares a tree nor is shared
@@ -3807,10 +3875,14 @@ pub fn stage_with(
                     }
                     _ => root.join("oci").join(&o.svc),
                 };
+                let t = match early.remove(&i) {
+                    Some(t) => t.map_err(wrap)?,
+                    None => Tree::new(tree_root).map_err(wrap)?,
+                };
                 trees.push((
                     (!o.own_tree()).then(|| o.tree_key()),
                     o.svc.clone(),
-                    Tree::new(tree_root).map_err(wrap)?,
+                    t,
                     None,
                 ));
                 trees.len() - 1
@@ -3818,13 +3890,11 @@ pub fn stage_with(
         };
         let owner = trees[ti].1.clone();
         let (_, _, t, bundle) = &mut trees[ti];
-        let hosts = match tls {
-            None => HOSTS.to_string(),
-            Some(tt) => format!("{HOSTS}{}", tt.host_lines),
-        };
         let res = (|| -> R<String> {
             if shared.is_none() {
-                unpack(o, t, tmpdir, busybox, &hosts, cache.as_deref_mut())?;
+                if !unpacked.contains(&i) {
+                    unpack(o, t, tmpdir, busybox, &hosts, cache.as_deref_mut())?;
+                }
                 if let Some(tt) = tls {
                     *bundle = Some(trust_image(t, tt)?);
                 }
