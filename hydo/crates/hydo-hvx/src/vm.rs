@@ -21,6 +21,9 @@ pub struct Vm {
     /// M451: the disk is sparse (HVX_DISK_SPARSE): its pages take memory when first written or
     /// touched through the disk window.
     pub sparse: bool,
+    /// Milestone 470 (tentative number): the VM has the CMOS clock (HVX_VM_CMOS_CLOCK by a
+    /// module that has it).
+    pub cmos: bool,
 }
 
 // SAFETY: the mappings belong to this value only; the module serialises ioctls per VM.
@@ -53,6 +56,7 @@ impl Vm {
             hc: false,
             dl: false,
             sparse: false,
+            cmos: false,
         })
     }
 
@@ -304,6 +308,19 @@ impl Vm {
         self.io(HVX_HC_GET_STATE, &mut st)?;
         buf.truncate((st.out_len + st.in_len) as usize);
         Ok((st, buf))
+    }
+
+    /// HVX_GET_CMOS (Milestone 470, tentative number): the CMOS clock's index and bytes.
+    pub fn cmos_state(&self) -> io::Result<hvx_cmos> {
+        let mut c = hvx_cmos::zeroed();
+        self.io(HVX_GET_CMOS, &mut c)?;
+        Ok(c)
+    }
+
+    /// HVX_SET_CMOS (Milestone 470, tentative number).
+    pub fn cmos_set_state(&self, c: &hvx_cmos) -> io::Result<()> {
+        let mut c = *c;
+        self.io(HVX_SET_CMOS, &mut c)
     }
 
     /// HVX_HC_SET_STATE (M138).

@@ -89,7 +89,10 @@ pub const VERSION: u64 = 1;
 /// ([`EpochDefaults::oci_uid_root_group`]), and the kernels for containers of an x86_64 image whose
 /// image services need them ([`EpochDefaults::kernel_of_services`]). With it (Milestone 459,
 /// tentative number) the Mac engine delivers a timer interrupt that a guest's masked exits starve
-/// after one tick period, not one second ([`EpochDefaults::prompt_timer_irq`]).
+/// after one tick period, not one second ([`EpochDefaults::prompt_timer_irq`]). Epoch 9 is not
+/// this hydo's yet: Milestone 470 (tentative number) keys two defaults of the hvx engine on it, the
+/// CMOS clock ([`EpochDefaults::hvx_cmos_clock`]) and the tree hash of guest RAM
+/// ([`EpochDefaults::hvx_ram_tree`]), so that a later release turns them on by raising the epoch.
 pub const EPOCH: u64 = 8;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
@@ -285,6 +288,18 @@ pub struct EpochDefaults {
     /// timer interrupt before. Natural waits of a few milliseconds become shorter, so the
     /// values of runs move.
     pub prompt_timer_irq: bool,
+    /// The hvx engine makes the guest's VM with the CMOS clock (`HVX_VM_CMOS_CLOCK`, Milestone
+    /// 470, tentative number): the ports 0x70 and 0x71 answer, and the time registers read the
+    /// guest's virtual TSC. Before, the module answered a read of the clock's port with all bits
+    /// set, so the guest kernel waited one second of guest time for the update-in-progress bit,
+    /// twice in every boot (open item 267). A guest that sees the clock runs another path, so
+    /// every fingerprint of hvx moves, and the main module needs a reload: from epoch 9.
+    pub hvx_cmos_clock: bool,
+    /// The hvx engine's fingerprints hash guest RAM by its tree of 4 KiB page hashes on several
+    /// threads (`hydo_hvx::ramtree`, the Mac and KVM engines' [`EpochDefaults::ram_tree`]),
+    /// instead of one FNV-1a chain over every byte (Milestone 470, tentative number). Every hvx
+    /// fingerprint moves: from epoch 9.
+    pub hvx_ram_tree: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -320,6 +335,8 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_uid_root_group: epoch >= 8,
         kernel_of_services: epoch >= 8 || arch == "arm64",
         prompt_timer_irq: epoch >= 8,
+        hvx_cmos_clock: epoch >= 9,
+        hvx_ram_tree: epoch >= 9,
     }
 }
 
@@ -841,6 +858,14 @@ mod tests {
                 assert!(!d.prompt_timer_irq, "epoch {e} {arch}");
             }
         }
+        // Milestone 470 (tentative number): the hvx engine's CMOS clock and RAM tree wait for
+        // the epoch 9
+        for e in 1..=8 {
+            for arch in ["x86_64", "arm64"] {
+                let d = defaults(e, arch);
+                assert!(!d.hvx_cmos_clock && !d.hvx_ram_tree, "epoch {e} {arch}");
+            }
+        }
         // epoch 8 (Milestone 447, tentative number): every default that waited for it
         let eight = defaults(8, "x86_64");
         assert_eq!(
@@ -867,6 +892,16 @@ mod tests {
             }
         );
         assert_eq!(defaults(EPOCH, "x86_64"), eight);
+        // epoch 9 (Milestone 470, tentative number; not this hydo's epoch yet): the hvx engine's
+        // CMOS clock and RAM tree; the rest as at epoch 8
+        assert_eq!(
+            defaults(9, "x86_64"),
+            EpochDefaults {
+                hvx_cmos_clock: true,
+                hvx_ram_tree: true,
+                ..eight
+            }
+        );
     }
 
     #[test]

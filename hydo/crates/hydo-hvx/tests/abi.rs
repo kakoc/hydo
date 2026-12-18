@@ -127,6 +127,7 @@ fn structs_and_ioctls_match_the_header() {
         hvx_dirty { ram_addr, ram_bytes, disk_addr, disk_bytes, flags, pad, ram_dirty, disk_dirty }
         hvx_caps { vm_flags, disk_flags, disk_max_mib, reserved }
         hvx_disk_map { bitmap, n_pages, present }
+        hvx_cmos { index, reserved, ram }
     };
     // the explicit pads of the snapshot are not fields in C: check that the next field's offset
     // is the C one (it is in the list) and leave them out
@@ -175,7 +176,9 @@ fn structs_and_ioctls_match_the_header() {
         HVX_HC_GET_STATE,
         HVX_HC_SET_STATE,
         HVX_GET_CAPS,
-        HVX_GET_DISK_MAP
+        HVX_GET_DISK_MAP,
+        HVX_GET_CMOS,
+        HVX_SET_CMOS
     );
     let consts: Vec<(String, usize)> = vec![
         (
@@ -224,6 +227,11 @@ fn structs_and_ioctls_match_the_header() {
         ("HVX_DIRTY_CLEAR".into(), HVX_DIRTY_CLEAR as usize),
         ("HVX_VM_CPU_CACHE".into(), HVX_VM_CPU_CACHE as usize),
         ("HVX_VM_KNOWN_FLAGS".into(), HVX_VM_KNOWN_FLAGS as usize),
+        ("HVX_VM_CMOS_CLOCK".into(), HVX_VM_CMOS_CLOCK as usize),
+        ("HVX_CMOS_SZ".into(), HVX_CMOS_SZ),
+        ("HVX_CMOS_TSC_HZ".into(), HVX_CMOS_TSC_HZ as usize),
+        ("HVX_CMOS_INDEX_PORT".into(), 0x70),
+        ("HVX_CMOS_DATA_PORT".into(), 0x71),
         ("HVX_CPUID2_EAX".into(), HVX_CPUID2_EAX as usize),
         ("HVX_CPUID4_N".into(), HVX_CPUID4_SUB.len()),
         ("HVX_CPUID_E6_ECX".into(), HVX_CPUID_E6_ECX as usize),
