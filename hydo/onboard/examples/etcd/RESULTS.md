@@ -346,3 +346,21 @@ The list records these schedules for both releases, each run twice from a fresh 
 
 The history image now uses the plain image's schedule of the second symptom, so both checks of
 issue 14685 run on one schedule.
+
+## The fingerprint epoch 8 (hydo 0.13.0)
+
+At the fingerprint epoch 8 the power cut before step 21 no longer breaks 3.5.5: the guest's
+`/etc/resolv.conf` and the other defaults of the epoch move where the cut falls against the
+cluster's writes, and `disk=cut dseed=1 | run C=21` ends `OK` with 63 acknowledged writes. A
+sweep of the cut before each step from 1 to 30 on the epoch-8 image of 3.5.5 (`930ea31a…`) broke
+`etcd.members_agree` before the steps 5, 6, 7, 11, 20 and 30, and every other cut passed. The
+list records the cut before step 20, the nearest to the old one, for both releases, each run
+twice from a fresh boot:
+
+| image | schedule | verdict | fingerprint |
+|---|---|---|---|
+| 3.5.5 | `disk=cut dseed=1 \| run C=20` | VIOLATION `etcd.members_agree`: members disagree, revisions 67 67 66 | `69c950cd44db6d4d` |
+| 3.5.6 | `disk=cut dseed=1 \| run C=20` | OK, acked=60, every invariant holds | `8e65620d82f2561e` |
+
+The pause schedule of the second symptom keeps its verdicts on both releases and on the history
+images (docs/REBASELINE.md section 41).

@@ -4432,3 +4432,87 @@ the list moves on all three engines: hvm 76 runs, kvm 19 and hvx 141.
 (epoch 2) and `~/hydo/build/rel080` (epoch 7) boot with the defaults of their own epochs.
 docs/HISTORY.md Milestone 447 has the proof that epoch-7 images keep their hvx values under this
 hydo, and that the same examples built at epoch 8 keep their verdicts.
+
+## 41. The re-recording pass at the fingerprint epoch 8, and hydo 0.13.0 (2026-12-18)
+
+This pass re-records the list at the fingerprint epoch 8 of section 40 (Milestones 447 and 459),
+with the version 0.13.0 (docs/HISTORY.md "The 0.13.0 release"). It ran `hydo-bench rebaseline
+--write --thorough --accept-verdicts` with the quick 0.13.0 candidates of the version commit
+`0fa26205` as `--release`: the Linux one (`977ed1de…`) and the Mac one (`3092003c…`, unsigned).
+The epoch and the version move the same images, so one pass covers both.
+
+**hvx** (the bare-metal machine, the module `91D86B693F4D4035C368F9B` of 0.12.0, which the
+programs of `main` use with its 4 GiB disks). `--write --thorough --accept-verdicts` ran in six parts, whose builds were deleted after their runs so
+that the pass never held all 43 images on the disk, with two VMs at a time while the machine had
+12 GB of memory free; it took 10,218 s (builds 2,675 s, runs 7,538 s). All 43 images were built
+twice with the same bytes and have new bytes. All 141 runs moved, and each gave one result twice
+from fresh boots: unlike at the epoch 7 (section 35), the root's `/etc/resolv.conf` and the other
+defaults of section 40 change what the guest runs. One verdict changed, and eight verdict lines
+differ only in their numbers and keep their class and property: the retransmissions and the
+uptime of `hvx/redis-netem` and `hvx/release-redis-netem`, the pending writes of `hvx/redis-live`
+(4 instead of 3), Qdrant's segment after its load with 2 and 4 vCPUs, the times of
+`hvx/etcd-hc-3.5.5`'s history, the categories that Miniflux lost, and `hvx/voting` `C=12` (60.90
+s after the heal instead of 60.24 s).
+
+- `hvx/etcd-3.5.5` `disk=cut dseed=1 | run C=21` passes now (`acked=63`). A sweep of the power
+  cut before each step from 1 to 30 on the epoch-8 image (`930ea31a…`) broke
+  `etcd.members_agree` before the steps 5, 6, 7, 11, 20 and 30; the others passed. The cut before
+  step 20, the nearest to the old one, replaces it for both releases: 3.5.5 breaks it
+  (`69c950cd44db6d4d`, revisions 67 67 66) and 3.5.6 passes (`8e65620d82f2561e`, 60 writes
+  acknowledged; hydo/onboard/examples/etcd/RESULTS.md), each twice from a fresh boot.
+
+The release Redis image is `09bf06a4c638c86c…`, the KVM engine's too. It gives `261998c039e68075`
+without faults, `4194e81dfbd21d78` at `C=12 R=everysec` (`k:1` lost) and `334197db0abc05be` at
+`C=12`; the netem image `5ddc7fec…` gives `dbbe71c31285dd49`.
+
+**The Mac** (this Mac, one VM at a time, `HVM_RAM_SHARE=0`, in four parts whose builds were
+deleted after their runs). All 21 images were built twice with the same bytes and have new bytes.
+All 76 runs moved, and each gave one result twice from fresh boots (2,223 s: the Redis images 356
+s, the ledger, Node, Python and Rust images 458 s, the shop, gRPC and Redis-OCI images 322 s,
+`hvm/voting` 1,066 s). No verdict changed. Release step 6a then took out of the header of
+`hydo/onboard/examples-mac/ledger-spin/hydo.yaml` the paths that the release lacks. The header is
+in the image, so `hvm/ledger-spin` and `hvm/release-ledger-spin` were recorded again with a second
+Mac candidate of the commit with that change (`dda415e9`, 140 s): both built twice with the same
+bytes, and their 4 runs moved with the same verdicts. Six verdict lines differ in their numbers and keep
+their class and property:
+
+- `hvm/redis` `N=redis@5-10:loss,60%`: 16 acknowledged writes instead of 19;
+- `hvm/redis-hist` `C=12 R=everysec` and `hvm/python-kv-hist` `C=12 S=never`: the times of the
+  history's operations;
+- `hvm/redis-composed-racy`: the balances sum to 512 instead of 497;
+- `hvm/shop-buggy` `H=payments.charge@6-9:reset,p=50`: the charge's records 24 and 26 instead of
+  23 and 26;
+- `hvm/voting` `C=12`: the check waited 60.66 s after the heal instead of 60.65 s.
+
+The release Redis image is `02fde293897aefe2…`. It gives `0633615e87f11cb1` without faults,
+`25a83acd0bcb9292` at `C=12 R=everysec` (`k:0` lost) and `b046370363085380` at `C=12`.
+
+**KVM** (GitHub's runners, the one-off workflow `tmp-rel0130-kvm`, run 50257235542). Its job
+`release` built the Linux candidate again from the version commit with the pinned C compiler of
+Milestone 439, the assets of the published 0.12.0 tarball and its sources archive, and gave the
+candidate byte for byte. Six jobs ran `--write --thorough --accept-verdicts` of the KVM list with
+the candidate's programs, on six AMD hosts (EPYC 9V74, four 9V45 and a 7763). Each built all 6
+images twice with the same bytes and ran all 19 schedules twice from fresh boots with the same
+values; every image and every run moved, and no verdict changed. All six wrote the same list.
+The quickstart section of each job gave the same values: `9200380155100601` without faults,
+`97d0f5f6cfcea607` at `C=11 R=everysec` (`k:1` lost) and `54ccbb72d3a4726e` at `C=12`. The power
+cuts with `R=everysec` before the steps 2 to 4, 8 to 14 and 16 to 18 lose `k:1`, the others pass,
+so the cited schedule stays `C=11`. Three jobs ran the Qdrant example's `pause-check.sh`: the
+pause at 243 ms still fails twice with one fingerprint (`c9fcf668877f9fef`), and the fixed test
+(`2ca8b7b9c49c0c36`) and a pause of the whole workload (`cd00f719f2d1e7f5`) pass there.
+
+With the three engines done the list's `epoch` is 8, and every value of the list is an epoch-8
+value. docs/OPEN-ITEMS.md open item 105 is empty.
+
+**The pinned reproducers** keep their images and values (section 40). With a `hydo` built from
+the release branch after the pass (`7aba85e8`), the images of the epoch 2 (`~/hydo/build/m204`)
+gave `a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK), and those of the
+epoch 7 (`rel080`) `db33d71069816103` and `c421af1ccb714225`.
+
+**The pages.** The quickstarts, docs/ONBOARD.md and the tests' list of values cited elsewhere
+(`hydo/crates/hydo-cli/tests/docs.rs`) cite the values of this pass. On hvx the Redis
+quickstart's two `RESULT` lines are `261998c039e68075` (`wfp=df586b208e8199fe`) and
+`4194e81dfbd21d78` (`wfp=b4512b99d9bb623b`). Its exploration of the seeds 1 to 20 found the 9
+failures and 4 minimal schedules of before, and `hydo repro` reproduced 13 of 13. On KVM it found
+11 failures and the same five minimal schedules, and reproduced 16 of 16. The Mac's messages
+tutorial gives `a17d3a35e0c82619` twice and the same minimal schedule.

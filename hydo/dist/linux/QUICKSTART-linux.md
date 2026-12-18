@@ -191,8 +191,8 @@ fingerprints of this page were recorded on a Xeon E3-1270 v6 with the PMU branch
 CPU, or the exit-count clock, gives other fingerprints with the same verdicts.
 
 ```
-RESULT one fp=2f5a6dc34e0c8ba6 wfp=c3b0362c14338574 secs=0.4 stops=183342 typed=22 … inh=… ctl=21f6fe353462b188 verdict=HYDO-ORACLE: OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)
-RESULT one fp=f2715295eae4d5a2 wfp=415bc84678f62b33 secs=0.8 stops=183514 typed=32 … inh=… ctl=9a88590b31b6ce53 verdict=HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
+RESULT one fp=261998c039e68075 wfp=df586b208e8199fe secs=1.1 stops=183358 typed=22 … inh=… ctl=44c65d1b9ef53f4b verdict=HYDO-ORACLE: OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)
+RESULT one fp=4194e81dfbd21d78 wfp=b4512b99d9bb623b secs=1.5 stops=183592 typed=35 … inh=… ctl=395ba896d87f5cb9 verdict=HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
 ```
 
 - `verdict=` is the outcome. `HYDO-ORACLE: OK` means every invariant held; `VIOLATION` names the
@@ -242,7 +242,7 @@ Run either command again: the fingerprint is the same. Each run leaves a directo
 
 ```
 $ hydo repro hydo-out/runs/run-…
-REPRODUCED   run  fp=f2715295eae4d5a2 (recorded f2715295eae4d5a2)  disk=cut | run C=12 R=everysec
+REPRODUCED   run  fp=4194e81dfbd21d78 (recorded 4194e81dfbd21d78)  disk=cut | run C=12 R=everysec
              HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
 hydo: 1 of 1 reproduced with the recorded fingerprint (consoles under hydo-out/runs/run-…/repro-…)
 ```
@@ -268,9 +268,9 @@ services, try `process`. It puts two to four faults one after another, each in i
 the run: a kill, a pause, a network fault, or a clock step. `hydo guide strategies` says which strategy
 found what. `hydo guide faults` lists the other options and explains them.
 
-In a terminal, `hydo explore` ends with how many runs failed, in how many ways, how many failing
-runs hydo replayed (one of each finding and fault class), and whether each replay failed again
-the same way. Outside a terminal (a log file, CI) it ends
+In a terminal, `hydo explore` ends with how many runs failed and in how many ways. It also says
+how many failing runs hydo replayed (one of each finding and fault class), and whether each
+replay failed again the same way. Outside a terminal (a log file, CI) it ends
 with one JSON summary line instead. `hydo report` prints each problem it found:
 
 - the problem in one line, how often it happened, and a label. `Worth a look` means that it may
@@ -312,11 +312,11 @@ For this example expect only these classes in `hydo report --details`:
 
 With the default settings and an honest disk, Redis loses nothing (the `disk=cut | run C=12`
 run of section 2). On the machine of section 2 it found 9 failures (io-errors 4, lying-disk 3,
-unsafe-knob 2), and all of them reproduced. `hydo report` names 3 problems. The four minimal
-schedules were these:
+unsafe-knob 2). hydo replayed 4 of them, one for each finding and fault class, and each replay
+failed again the same way. `hydo report` names 3 problems. The four minimal schedules were these:
 
 - `disk=cut dseed=0 | run C=9 R=no` (`unsafe-knob`);
-- `disk=lying:2 dseed=17144527b62d669c | run C=17` (`lying-disk`, `ac9baef50ca34043`);
+- `disk=lying:2 dseed=17144527b62d669c | run C=17` (`lying-disk`, `af4e0b5a58bf61fb`);
 - `disk=ioerr:1 dseed=fd403ef8d08fa636 | run K=redis@16+1` (`io-errors`: Redis did not start
   again after a kill);
 - `disk=ioerr:1 dseed=ce2af709f01aac0 | run` (`io-errors`: Redis did not start again after the

@@ -49,8 +49,8 @@ hydo doctor
 ```
 
 The formula (in the tap https://github.com/kakoc/homebrew-tap) installs this release as it is
-into `$(brew --prefix hydo)/libexec`, puts `hydo` on your PATH and runs `hydo setup` there
-(`hydo setup` checks and prepares the installed files; the list below says what it does). With
+into `$(brew --prefix hydo)/libexec`, puts `hydo` on your PATH and runs `hydo setup` there.
+`hydo setup` checks and prepares the installed files; the list below says what it does. With
 Homebrew, `~/.hydo` in the rest of this guide is that `libexec` directory:
 `cp -R "$(brew --prefix hydo)/libexec/examples/redis" ~/hydo-redis` copies the first example.
 `brew uninstall hydo` removes it again.
@@ -214,7 +214,7 @@ can compute. hydo switches to it on its own. The second pauses the example's web
 `front`, for two requests (`P=front@10+2`: a pause before step 10 that lasts two steps). The
 client's retry stores entry 10 twice, and the invariant catches it
 (`entry 10 stored 2 times`). This example's server is deliberately not idempotent. Each command
-gives the same fingerprint every time: `294dc4ed3c3efe3d` and `e3c1134b33a51261`. A busy-wait run takes several times as long as a run
+gives the same fingerprint every time: `13b145635926f8c5` and `6ee0de9f00ccc7f1`. A busy-wait run takes several times as long as a run
 without counter loops: about eight seconds instead of two on an idle M2 Pro. A failing run takes
 longer again, because `hydo run` replays it once more for its diagnosis.
 
@@ -233,9 +233,9 @@ hydo report
 ```
 
 hydo runs one virtual machine per free performance core at once; its `pool:` line names the
-number. `--workers N` sets it. In a terminal, `hydo explore` ends with how many runs failed, in
-how many ways, and how many failing runs hydo replayed (one of each finding and fault class),
-and whether each replay failed again the same way. Outside a
+number. `--workers N` sets it. In a terminal, `hydo explore` ends with how many runs failed and
+in how many ways. It also says how many failing runs hydo replayed (one of each finding and fault
+class), and whether each replay failed again the same way. Outside a
 terminal (a log file, CI) it ends with one JSON summary line instead.
 
 `hydo report` prints each problem it found:
