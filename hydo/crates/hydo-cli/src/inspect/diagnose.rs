@@ -448,6 +448,18 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
                         .map(|x| format!(", last status {x}"))
                         .unwrap_or_default()
                 );
+                // hydo 0.13.1: a check that an import of hydo 0.13.0 or before wrote with
+                // `chpst -u`, which fails when the check runs as the service's user
+                if let Some(words) = hydo_build::oci_warn::ready_chpst(&pe.command, s) {
+                    d.likely.push(format!(
+                        "the check starts `{words}` inside hydo-oci {s}: an image built at the \
+                         fingerprint epoch 8 or later runs the readiness check as the service's \
+                         user already (guest.ready_as_user), and chpst run by a user that is not \
+                         root stops at setgroups with status 1, so the check fails in every run; \
+                         remove `{words}` from ready: (hydo compose of hydo 0.13.0 and before \
+                         wrote it; `hydo build --check` warns of it)"
+                    ));
+                }
                 d.likely.push(format!(
                     "either {s} is not answering where the check asks (another port or address, still \
                      loading), or the check itself fails: the evidence runs the check once and shows \

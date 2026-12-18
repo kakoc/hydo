@@ -18,6 +18,76 @@ pub fn warnings(oci: &[OciService], m: &Value, epoch: u64) -> Vec<String> {
     out.extend(read_only_root_warnings(oci));
     out.extend(wal_warnings(oci, m));
     out.extend(pid1_warnings(oci));
+    out.extend(ready_chpst_warnings(m, epoch));
+    out
+}
+
+/// The words `[busybox] chpst -u <user>` that a readiness check `ready` puts right after
+/// `hydo-oci <svc>` of its own service `svc`, as `hydo compose` of hydo 0.13.0 and before wrote
+/// them for a service whose user is not root; None when it has none, or when the user is root.
+pub fn ready_chpst(ready: &str, svc: &str) -> Option<String> {
+    let w: Vec<&str> = ready
+        .split_whitespace()
+        .map(|t| t.trim_matches(|c| c == '\'' || c == '"'))
+        .collect();
+    for (i, tok) in w.iter().enumerate() {
+        if *tok != "hydo-oci" && !tok.ends_with("/hydo-oci") {
+            continue;
+        }
+        if w.get(i + 1) != Some(&svc) {
+            continue;
+        }
+        let mut j = i + 2;
+        let start = j;
+        if w.get(j).is_some_and(|t| *t == "busybox" || t.ends_with("/busybox")) {
+            j += 1;
+        }
+        if w.get(j) != Some(&"chpst") || w.get(j + 1) != Some(&"-u") {
+            continue;
+        }
+        let Some(user) = w.get(j + 2) else {
+            continue;
+        };
+        if matches!(*user, "root" | "0" | "0:0") {
+            continue;
+        }
+        return Some(w[start..j + 3].join(" "));
+    }
+    None
+}
+
+/// Milestone 472 (tentative number), hydo 0.13.1: a service whose readiness check starts its
+/// own `hydo-oci` with `chpst -u <user>` while the check already runs as the service's user
+/// (`guest.ready_as_user`, the default from the fingerprint epoch 8). busybox `chpst -u` run by
+/// a user that is not root stops at `setgroups` with status 1, so the check fails in every run.
+/// `hydo compose` of hydo 0.13.0 and before wrote these words; a manifest it imported keeps them.
+pub fn ready_chpst_warnings(m: &Value, epoch: u64) -> Vec<String> {
+    let on = m
+        .get("guest")
+        .and_then(|g| g.get("ready_as_user"))
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| hydo_image::defaults(epoch, "x86_64").ready_as_user);
+    if !on {
+        return Vec::new();
+    }
+    let services = m.get("services").and_then(Value::as_array);
+    let mut out = Vec::new();
+    for s in services.into_iter().flatten() {
+        let name = s.get("name").and_then(Value::as_str).unwrap_or("");
+        let Some(ready) = s.get("ready").and_then(Value::as_str) else {
+            continue;
+        };
+        if let Some(words) = ready_chpst(ready, name) {
+            out.push(format!(
+                "services: {name}: ready: runs `{words}` inside hydo-oci {name}, but the readiness \
+                 check already runs as the service's user (guest.ready_as_user, the default from \
+                 the fingerprint epoch 8), and chpst run by a user that is not root stops at \
+                 setgroups with status 1: the check would fail in every run, and {name} would \
+                 never be ready. Remove `{words}` from ready: (hydo compose of hydo 0.13.0 and \
+                 before wrote it)"
+            ));
+        }
+    }
     out
 }
 
@@ -720,6 +790,49 @@ mod tests {
         );
         let without = test_service("worker", json!({}), json!([]), false);
         assert!(dev_shm_warnings(&[without], 8).is_empty());
+    }
+
+    /// hydo 0.13.1: a readiness check that an import of hydo 0.13.0 wrote with `chpst -u`
+    /// warns when the check runs as the service's user, and names the words to remove.
+    #[test]
+    fn a_readiness_check_with_chpst_warns_from_the_epoch_8() {
+        let m = |ready: &str, guest: Value| {
+            json!({"guest": guest, "services": [{"name": "server", "ready": ready}]})
+        };
+        let old = "timeout 30 hydo-oci server /.hydo/busybox chpst -u 1000 curl -f http://127.0.0.1:3000/healthz";
+        let w = ready_chpst_warnings(&m(old, json!({})), 8);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("services: server: ready: runs `/.hydo/busybox chpst -u 1000`"),
+            "{}",
+            w[0]
+        );
+        assert!(
+            w[0].contains("Remove `/.hydo/busybox chpst -u 1000` from ready:"),
+            "{}",
+            w[0]
+        );
+        // `chpst -u` without busybox, and shell quotes around the words
+        let q = "timeout 5 hydo-oci server 'chpst' '-u' '1001:1001' /bin/sh /scripts/ready.sh";
+        let w = ready_chpst_warnings(&m(q, json!({})), 8);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("`chpst -u 1001:1001`"), "{}", w[0]);
+        // before the epoch 8, or with guest.ready_as_user: false, the check runs as root
+        assert!(ready_chpst_warnings(&m(old, json!({})), 7).is_empty());
+        assert!(ready_chpst_warnings(&m(old, json!({"ready_as_user": false})), 8).is_empty());
+        assert_eq!(
+            ready_chpst_warnings(&m(old, json!({"ready_as_user": true})), 7).len(),
+            1
+        );
+        // the import of 0.13.1, root, and hydo-oci of another service
+        let new = "timeout 30 hydo-oci server curl -f http://127.0.0.1:3000/healthz";
+        assert!(ready_chpst_warnings(&m(new, json!({})), 8).is_empty());
+        let root = "timeout 30 hydo-oci server /.hydo/busybox chpst -u root curl -f x";
+        assert!(ready_chpst_warnings(&m(root, json!({})), 8).is_empty());
+        let other = "timeout 30 hydo-oci db /.hydo/busybox chpst -u 1000 pg_isready";
+        assert!(ready_chpst_warnings(&m(other, json!({})), 8).is_empty());
+        // every warning of the module has it
+        assert_eq!(warnings(&[], &m(old, json!({})), 8).len(), 1);
     }
 
     #[test]
