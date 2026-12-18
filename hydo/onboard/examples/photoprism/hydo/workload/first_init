@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# the login of the administrator that the Compose file names
+exec /bin/ppc init

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# eight page views, one after the other, each with its own path
+exec /bin/umc op send

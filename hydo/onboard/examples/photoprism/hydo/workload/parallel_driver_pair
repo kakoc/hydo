@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# one album, then two clients at once edit two different fields of it
+exec /bin/ppc op pair

@@ -1,0 +1,7 @@
+# A candidate in Umami 3.5.1 (RESULTS.md, finding 1). Without any fault, a website and a link created
+# at once with one caller-chosen id are both accepted: the creates check the id with reads of every
+# table, then insert (src/lib/entity.ts:19-23, src/app/api/websites/route.ts:64 and :80,
+# src/app/api/links/route.ts:74 and :90 at the tag). ids: "11 of 21 ids name two entities"
+# (fp=a28da065ed4e39d6 on hvx, twice).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run

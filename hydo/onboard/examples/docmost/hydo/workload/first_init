@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# the workspace and its first user, the space hydo and the shared pages a0 to a9
+exec /bin/dmc init

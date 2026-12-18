@@ -1904,3 +1904,11 @@ build machine, before 2026-10-13.
   one document, and Appsmith 2.8.2 saves two queries of one name. A power cut loses Payload's
   acknowledged writes, because MongoDB keeps its default write concern. Five candidates, none
   posted; nothing recorded moved
+- M477 (tentative number): three examples of bug campaign R, the apps Umami, Docmost and
+  PhotoPrism. `hydo onboard --auto` on each release's own Compose file stopped at step 4 after 2.5
+  to 5 minutes. Its image builds were 1.4 to 6 times faster for each MiB than in campaigns K to P
+  (open item 277).
+  Umami's stop was a fault of hydo: the import's `chpst -u` in a Compose healthcheck fails since
+  the fingerprint epoch 8. Without any fault, Umami 3.5.1 accepts a website and a link with one id,
+  and PhotoPrism loses one of two edits of one album. Two candidates, none posted; nothing
+  recorded moved

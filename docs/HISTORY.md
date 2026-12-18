@@ -37104,3 +37104,133 @@ run without faults, which gave its fingerprint twice. Before the record's commit
 
 **Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
 no values.
+
+## Milestone 477 (tentative number): Umami, Docmost and PhotoPrism from their Compose files, and how long `hydo onboard --auto` takes now
+
+Status: done on 2026-12-18, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-r` (from `9142f2f8`; no code of hydo changed). Two candidates and one lead, none
+posted; nothing recorded moved.
+
+Bug campaign R had two goals. First, it measured whether the speed work and the `--auto` fixes
+help a user from start to end. The speed work is Milestones 450, 453, 456, 463, 467, and 468. The
+fixes are Milestones 437, 443, 445, and 452. `hydo onboard --auto` ran on three famous self-hosted
+apps that hydo had never seen, each from its release's own Compose file. Each step was timed.
+Second, it looked for four kinds of broken promise in each app:
+
+- acknowledged writes lost after a power cut or a kill;
+- two edits from one version, both accepted;
+- duplicates from creates at once;
+- counts that are off.
+
+Each app got an example with a client written by hand: `hydo/onboard/examples/umami`,
+`docmost` and `photoprism`, each with RESULTS.md. The candidates' facts are outside the
+repository, for the user's decision.
+
+**The projects' rules.** The campaign read each project's contribution guide, issue forms, code of
+conduct and policy on AI-written text first. None of the three forbids AI-assisted reports or bans
+accounts of agents. Docmost has no contribution guide and no issue forms. Umami asks for
+reproduction steps and the environment. PhotoPrism accepts AI tools for research and drafting but
+no fully AI-generated pull requests. It asks for a bug report only for a bug that is fully
+reproducible and not reported yet.
+
+**How far `--auto` got.** No app reached its exploration. Open item 277 lists each new gap.
+
+| app | Compose file | step 1 | step 2, the images | step 3, the build | step 4, the run without faults | all | where it stopped |
+|---|---|---|---|---|---|---|---|
+| Umami 3.5.1 | `docker-compose.yml`, with the `.env` that the README asks for | under 1 s | 7 s | 40 s (root 1,792 MiB) | 97 s | 2 min 28 s | step 4, the Compose healthcheck never passed, because of hydo |
+| Docmost 0.98.1 | `docker-compose.yml` | under 1 s | 7 s | 55 s (root 1,664 MiB) | 76 s | 2 min 36 s | step 4, Docmost refused the placeholder `APP_SECRET` |
+| Docmost 0.98.1 | the same, with the README's long secret | under 1 s | 7 s | 48 s | 117 s | 3 min 8 s | step 4, Docmost writes `index.html` in its read-only root at each start |
+| PhotoPrism 261029 | the documentation's `compose.yaml` | under 1 s | 18 s | 140 s (root 3,776 MiB) | 119 s | 4 min 55 s | step 4, the plan's write got `401`, without a sign-in |
+
+The Compose healthcheck failed because of hydo. The import writes a healthcheck of an image with
+a non-root user as `hydo-oci <service> /.hydo/busybox chpst -u <user> ...`. Since the fingerprint
+epoch 8, `hydo-oci` itself runs a readiness check as the service's user (Milestone 431). So the
+inner `chpst` runs as `nextjs`, cannot set its groups, and ends with `chpst: setgroups: Operation
+not permitted`. The guest's busybox gives the same line on the bare-metal machine as a user
+without root. The diagnosis ran the check once more as root, where it passed.
+
+**The time against campaigns K to P.** The image build, step 3, is the step that the speed work
+changed most:
+
+| campaign | app | root | step 3 | MiB a second |
+|---|---|---|---|---|
+| K | Uptime Kuma | 2,496 MiB | 132 s | 19 |
+| K | Twenty | 2,880 MiB | 175 s and 576 s | 16 and 5 |
+| N | Grafana | 2,112 MiB | 234 s | 9 |
+| P | Metabase | 2,112 MiB | 285 s | 7 |
+| R | Docmost | 1,664 MiB | 48 s and 55 s | 35 and 30 |
+| R | Umami | 1,792 MiB | 40 s | 45 |
+| R | PhotoPrism | 3,776 MiB | 140 s | 27 |
+
+Campaign P's builds of Appsmith and Baserow took 218 s and 241 s. Step 4 boots the guest once,
+starts the services, and runs the plan. It took 76 s to 119 s here. In campaign P it took 71 s for
+Metabase, 88 s for Appsmith, and 541 s for Baserow. Other sessions used the bare-metal machine's
+rotating disks in every campaign, so each time varies by up to a factor of two. In each campaign
+from K to R, `--auto` stopped before its exploration on every app's own Compose file, apart from
+the apps whose sign-in Milestone 445 taught it. Here the first stop came after 2.5 to 5 minutes,
+against 5.6 to 13.7 minutes for campaign P's three apps that reached step 4. The stops still need
+a person: a placeholder secret, a write in the read-only root, a sign-in, and here a fault of
+hydo.
+
+**The hand-written examples.** After each stop, the example took the import's `hydo.yaml` with
+the smallest changes that the stop named. It added a client in Go with the standard library only.
+The builds took 62 s for Umami, 61 s for Docmost, and 137 s for PhotoPrism. The first runs without
+faults took 125 s, 74 s, and 56 s.
+
+| app | the race of two requests at once | the race's run | its contrast |
+|---|---|---|---|
+| Umami | a website and a link created with one new id | 11 of 21 ids name a website and a link (`a28da065ed4e39d6`, twice) | OK, 13 ids once each, the second create refused (`4460c363d5b88744`) |
+| Docmost | two appends of a paragraph to one page | passed: 60 appends to 9 pages, each once (`e7e6327c0d985809`) | not needed |
+| PhotoPrism | two edits of two fields of one album | 20 of 60 acknowledged edits lost in 30 albums (`8d5e64c577734c35`, twice) | OK, 26 edits of 13 albums (`98287eb5b7322f05`) |
+
+**The causes.** Both servers check or read, and write later, with nothing between the two:
+
+- Umami's creates of websites, links and pixels check a caller's id with reads of every table
+  (`src/lib/entity.ts:19-23`), then insert (`src/app/api/websites/route.ts:64`, `:80`;
+  `src/app/api/links/route.ts:74`, `:90`). The tables have their own keys, so a website and a link
+  get one id. Umami resolves an id to the website first for its permission checks. The check came
+  with commit `12cdf5777f` (2026-10-23).
+- PhotoPrism's `UpdateAlbum` reads the album and fills its form before it takes `albumMutex`, and
+  then saves every column (`internal/api/albums.go:227`, `:255`, `:258`;
+  `internal/entity/album.go:945`). Its web app sends only the changed fields, so two people who
+  edit two fields of one album lose one edit.
+
+**The explorations.** Each ran 20 seeds of the process strategy with one worker, without the race's
+driver where the race fails every run.
+
+| app | exploration | schedules | failed | time |
+|---|---|---|---|---|
+| Umami | `--seeds 1-20` | 20 | 0 | 458 s |
+| Docmost | `--seeds 1-20` | 20 | 6, each with a power cut: Redis did not start | 889 s |
+| Docmost | `--seeds 21-40`, Redis with `--aof-load-corrupt-tail-max-size 1048576` | 20 | 0 | 596 s |
+| PhotoPrism | `--seeds 1-20` | 20 | 10, each with a clock step back | 502 s |
+| PhotoPrism | `--seeds 21-40 --without clock` | 20 | 0 | 397 s |
+
+Each exploration took 7 to 15 minutes for 20 schedules with one worker: a run took 17 s to 35 s,
+and a worker's boot 24 s to 32 s. Campaign P's explorations took 1,326 s to 1,761 s for 6 to 10
+schedules.
+
+PhotoPrism has a lead that is not a candidate yet. After the guest's clock steps back by one
+minute, requests with a session from before the step answer `401`, and a login with the right
+password answers `401 Invalid credentials`. The client's logins after each `401` then meet the
+login rate limit (`429`). The read-back then got `404 Album not found` for albums that exist, so
+two schedules failed the `writes` check without a lost write. The cause is not found: the audit
+events that name it go to a logger that PhotoPrism leaves off by default. The run
+`disk=none | run T=10:-60` shows it (`6c7f96a1780f41e8`), and the same step forward does not.
+
+Docmost's Compose file starts Redis with `--appendonly yes`. After each power cut Redis 8.12.2 found
+the end of its append-only file damaged (`Bad file format reading the append only file ... at
+offset 846110`) and refused to start. Redis documents this: its `redis.conf` says that the file
+may be damaged at its end when the system crashes, and the setting
+`aof-load-corrupt-tail-max-size` is `0` by default, which stops the server. So it is no candidate.
+With `--aof-load-corrupt-tail-max-size 1048576` on Redis's command line, Redis cut the damaged end
+and started, and Docmost passed all 20 schedules of the second exploration, 5 of them with a power
+cut.
+
+**The regressions.** `hydo repro --regressions` replayed the saved schedules of Umami and PhotoPrism
+with the fingerprints of their tables, each as expected. Before the record's commit, `cargo test -p
+hydo-agents --test it` and the `every_example_reads` tests of `hydo-manifest` and `hydo-image`
+passed on the bare-metal machine: 16, 2, and 1 tests.
+
+**Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
+no values.

@@ -1,0 +1,7 @@
+# A candidate in PhotoPrism 261029-963b58c50 (RESULTS.md, finding 1). Without any fault, two edits of
+# different fields of one album overlap, both answer 200, and one is lost: UpdateAlbum reads the
+# album before it takes albumMutex and saves every column (internal/api/albums.go:227, :255, :258
+# at the tag). pairs: "20 of 60 acknowledged edits are lost (30 albums with both edits
+# acknowledged)" (fp=8d5e64c577734c35 on hvx, twice).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run

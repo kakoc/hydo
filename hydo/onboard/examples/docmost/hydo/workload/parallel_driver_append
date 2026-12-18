@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# two clients at once append a paragraph to one shared page
+exec /bin/dmc op append
