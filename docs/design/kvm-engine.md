@@ -1007,6 +1007,12 @@ several vCPUs in turns of counted exits instead, with `--vcpus N` (2 to 8) and t
 `bzImage-kvm-smp`: `docs/design/kvm-vcpus.md` describes it, with its runs. Without the option the
 engine has one vCPU and runs exactly the code of before.
 
+A proven exit-free loop ends its vCPU's turn when another vCPU is runnable. Since Milestone 464
+(tentative number) the parking rule also jumps the clock when every runnable vCPU spins in a
+proven loop over unchanged memory, as one vCPU's idle does (`docs/design/kvm-vcpus.md`, "The
+parking rule"). With `HYDO_KVM_TRACE` the trace has a line for each look, each turn, and each
+such jump, and each vCPU's registers and code at a SPIN.
+
 ## AMD hosts
 
 The table says `GenuineIntel` on every host, so the guest runs the same kernel paths everywhere.

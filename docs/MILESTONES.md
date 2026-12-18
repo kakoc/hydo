@@ -1823,3 +1823,9 @@ build machine, before 2026-10-13.
   the x87 and SSE bits as set. Then 35 schedules, a two-service system on 1, 2 and 4 vCPUs, and the
   stack on 1 vCPU gave one portable fingerprint on AMD and Intel runners. The explorer's cache and `--merge` treat portable runs of both vendors as one
   machine. Nothing recorded moved (open items 258 and 261).
+- Milestone 464 (tentative number): the stack on several vCPUs on KVM. In `mysqld
+  --initialize-insecure` two InnoDB threads spun on two vCPUs, each waiting for a thread that
+  needed a timer tick. Each proven loop ended its turn, so the vCPUs took turns forever and the
+  clock stood still. The parking rule jumps the clock when every vCPU that can run spins over
+  unchanged memory. On AMD and Intel runners the stack's reproducers gave their verdicts on 2 and 4
+  vCPUs, each twice with one fingerprint. Nothing recorded moved (open items 261 and 265).

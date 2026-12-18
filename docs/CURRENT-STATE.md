@@ -348,7 +348,10 @@ module or root, with one vCPU and a patched guest kernel (`bzImage-kvm`). With `
 builds with cgroups, `bzImage-kvm-cg` and `bzImage-kvm-smp-cg` (M234; `hydo_kvm::kernel` picks by
 the image's epoch). An image built at epoch 7 or later boots their builds with `/proc/<pid>/io`,
 `bzImage-kvm-io` and `bzImage-kvm-smp-io` (M376). `hydo explore --turns` and `--sweep turns`
-draw and search those turns (M227). The vCPU is at the
+draw and search those turns (M227). Since M464 (tentative number) the clock jumps to its next
+event when every vCPU that can run spins in a loop that the spin observer proved. Before, the
+vCPUs took turns forever and the clock stood still. The stack's reproducers then gave their
+verdicts on 2 and 4 vCPUs (`docs/design/kvm-vcpus.md`, "The parking rule"). The vCPU is at the
 x86-64-v2 level, or at x86-64-v3 for `guest.cpu: v3` on a host whose KVM has AVX2 (M189;
 `hv/kvm/v3-check.sh`). It runs on Intel and on AMD (GitHub's ubuntu-24.04 runners, 2026-11-08).
 Its fingerprints are its own. They differ between CPU vendors, because the guest's FXSAVE writes

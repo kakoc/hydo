@@ -3635,8 +3635,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       and no run on 8 vCPUs was made in the portable form.
     - `hydo repro` compares by verdict across vendors only when the record names the host's CPU.
       A run recorded by hydo 0.2.0 or older has none.
-    - The stack's reproducer images do not run on 2 or 4 vCPUs on KVM, in either form and on
-      either vendor. Each run ended after about 345 s as `ERROR boot: SPIN`: a user-space
-      program of the service after Redis computed without a VM exit for 300 s. A vCPU's turn ends
-      after a count of exits, so a thread that spins while it waits for another vCPU can keep its
-      turn. Milestone 460 proved several vCPUs on a two-service system instead.
+    - Closed by Milestone 464 (tentative number): the stack's reproducer images did not run on 2
+      or 4 vCPUs on KVM. Two mysqld threads spun on two vCPUs, each waiting for a thread that
+      needed a timer tick, and the engine's turns never moved the clock. Since the parking rule
+      the pinned schedule gives its verdict on 2 and 4 vCPUs, and one portable fingerprint on AMD
+      and Intel runners. Open item 265 keeps what the rule does not cover.
+
+265. What Milestone 464 (tentative number) left of spinning vCPUs on KVM.
+    - The parking rule parks a vCPU only at a loop that the spin observer proves by its registers.
+      Such a loop stores nothing. A loop that the full-state cycles prove stores the same bytes in
+      each pass, and a counter loop changes a register in each pass. When every vCPU that can run
+      waits in such loops, the vCPUs still take turns without moving the clock. The run then ends
+      as a SPIN after `HYDO_KVM_CRAWL_SECS`. No run showed it.
+    - `hydo inspect stacks <run dir> --at end` refuses a run that the engine ended as a SPIN.
+      Its message says that the run has no ending recorded. The engine's trace (`HYDO_KVM_TRACE`) has each vCPU's
+      registers and code at the SPIN instead, and Milestone 464 named the threads from it.

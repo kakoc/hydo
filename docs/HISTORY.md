@@ -35433,3 +35433,109 @@ computed as before, and the AMD runners gave the recorded values. The portable v
 457 move with the flags rule; none was recorded.
 
 **What stays open** is in open item 261.
+
+## Milestone 464 (tentative number): the stack on several vCPUs on KVM
+
+Status: done on 2026-12-18 on the branch `m464-kvm-smp-spin` (from Milestone 460's branch
+`m460-kvm-portable-2`). Every KVM run was on GitHub's runners, from the one-off branch
+`tmp-m464-kvm`, deleted after the runs. No VM ran on the bare-metal machine or on the Mac.
+Nothing recorded moved, and the fingerprint epoch does not change.
+
+**Why.** Milestone 460 found that the stack's two reproducer images do not run on KVM with 2 or 4
+vCPUs, on AMD and Intel hosts alike (open item 261). Each run ended after about 345 s as
+`ERROR boot: SPIN (guest loops without exits; run invalid)`, while the same images run on one
+vCPU. The stack is a system of four services: Redis, MySQL, Kafka and an order service.
+
+**How the runs were made.** As in Milestone 460, each job installed the published 0.12.0
+release twice. One copy built every image, so each image has the bytes of the 0.12.0 release
+(fingerprint epoch 7): the stack's images with 0.12.0's `hydo-bench rebaseline --only
+kvm/stack-old,kvm/stack-fix` (`7dd445a8…` and `d00c6481…`), and the Redis quickstart
+(`24592035…`). The other copy ran them with this branch's `hydo` and `hydo-kvm`. The first run
+(50279234630) traced the failure and tried the fix behind a temporary switch. The proof run
+(50290765492) ran the final code.
+
+**The cause.** Two jobs ran the fixed image with `disk=none | run` on 2 and 4 vCPUs, with the
+engine's trace (`HYDO_KVM_TRACE`) and `HYDO_KVM_CRAWL_SECS=60`. The branch added trace lines for
+each look of the spin observer, each turn, and each vCPU's registers and code at the SPIN. A
+script found each vCPU's code bytes in the image's `mysqld` binary and named the function:
+
+- The console's last service step was MySQL's `mysqld --initialize-insecure`, after Redis had
+  started.
+- On one vCPU, InnoDB's thread in `IB_thread::start()`, called from
+  `log_start_background_threads`, had set a new thread's state word to 2. It spun with PAUSE
+  while the word stayed 2, waiting for the new thread to run and move it on.
+- On another vCPU, a second new log thread (`Detached_thread`'s `_M_run`) spun with PAUSE while
+  its own state word was 1, waiting for its own `start()`.
+- The thread that `start()` waited for was on a run queue. It needed a timer tick to get a CPU,
+  and on 4 vCPUs the other two vCPUs were halted.
+- The spin observer proved both loops as cycles of registers. Each proof ended the turn, because
+  another vCPU was runnable, and gave the turn to the other spinning vCPU without a clock jump.
+  On 2 vCPUs on an AMD EPYC 9V45 each vCPU's loop was proven about 8,840 times, and the guest's
+  clock stood at 1,108,224,988 ns for the rest of the run. No tick came, and the crawl watcher of
+  Milestone 452 ended the run.
+
+The traces of the AMD EPYC 9V45 and the Intel Xeon 6975P-C named the same two functions on 2 and
+4 vCPUs. On one vCPU the same loop is proven, nothing else is runnable, and the clock jumps to
+the tick.
+
+**The fix: the parking rule** (`hydo/crates/hydo-kvm/src/smp.rs`, `vmm.rs`;
+`docs/design/kvm-vcpus.md`, "The parking rule").
+
+- A vCPU whose look proves a register cycle is parked at the cycle's canonical state. The engine
+  keeps the state's hash, its CR3, and the count of free runs of any vCPU at that time.
+- A parked vCPU looks again before it runs at its next turn. When the look proves the same cycle,
+  the turn ran only loads, compares and jumps, and stored nothing.
+- A parked vCPU is quiet while no free run came after its proof and it has no interrupt to take.
+- When a proof ends a turn and every other runnable vCPU is quiet, the clock jumps to the next
+  event, as on one vCPU. With no event armed, the run ends as a deadlock.
+
+The decision depends on the guest's execution alone. The state is in the snapshot and not in the
+fingerprint. A run that completed before never meets the state that triggers the jump, because
+from it the turns go on forever, so its values stay. One vCPU runs the code of before.
+
+**The proof.**
+
+Four jobs ran the stack's two images with the pinned reproducer schedule `disk=none
+dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`: two on AMD EPYC 9V74 runners, one on an Intel
+Xeon Platinum 8573C and one on an Intel Xeon 6975P-C. Each ran it on 1 vCPU in both forms, and on 2
+and 4 vCPUs twice in the host's form and once with `HYDO_KVM_PORTABLE_FP=1`. Each run took 46 s to
+56 s.
+
+| image, vCPUs | AMD, host's form (twice) | Intel, host's form (twice) | portable, both vendors | verdict |
+|---|---|---|---|---|
+| fixed, 1 | `4c26ed448d1ad58d` (recorded) | `e620be8c5e6ea663` | `7b25a46d0689ae89` | `OK` |
+| old, 1 | `8460a6161dd8cd55` (recorded) | `281428f1b26a79c1` | `385dcd6aa82b1169` | `VIOLATION`, order 11 |
+| fixed, 2 | `17a53c6132d76fe6` | `9a7089f9ce44cdd6` | `26442dda7be1b1f7` | `OK` |
+| old, 2 | `9a937695847beab6` | `0d2bf929770e0cfc` | `6eccc7a92923209b` | `VIOLATION`, order 11 |
+| fixed, 4 | `c87c3c8f006da1ee` | `1718d4dd9c525fef` | `37db5da6c9a302bc` | `OK` |
+| old, 4 | `8a2a3e4155e9123d` | `746fa268f2b7b5d8` | `208025b897cc1e15` | `VIOLATION`, order 11 |
+
+- The values on 1 vCPU are those of Milestone 460, and on AMD the recorded ones.
+- The two CPU models of each vendor gave the same values. The first run gave the same values on 2
+  and 4 vCPUs on an AMD EPYC 9V45 and an Intel Xeon 6973P-C, with the rule behind its switch.
+- The fixed image's boot alone, `disk=none | run` on 2 vCPUs, gave `OK`. Its trace had 55 jumps
+  of the parking rule.
+
+Three Redis jobs ran on an AMD EPYC 9V45, an AMD EPYC 7763 and an Intel Xeon Platinum 8573C:
+
+- The 13 recorded KVM schedules on 1 vCPU gave their recorded values on both AMD runners and
+  their recorded verdicts on the Intel runner.
+- Milestone 460's 13 schedules on 2 and 4 vCPUs gave, in both forms, the values of the first
+  run with the rule turned off, on both AMD runners. The first run had compared the rule on and
+  off on two AMD EPYC 7763 runners: all 26 pairs were equal. The portable values are Milestone
+  460's, for example `0dd77b3ce466d0dd` for `disk=none dseed=1 | run` on 4 vCPUs, also on the
+  Intel runner.
+
+The CI run of the same commit (50290765455) passed the workspace's tests and clippy on Linux and
+on macOS.
+
+**Tests.** `engine::two_vcpus_that_both_spin_get_the_clock_s_next_event` runs two scripted vCPUs
+that each spin until their own APIC timer interrupt. Without the rule the run made 7,152 turns
+without a clock jump until it was stopped. With it the run gives its verdict, twice with the same
+fingerprint. The scripted vCPU's application processors could not be observed, because the
+breakpoints of a look used vCPU 0's entry, and the test fixed that. `smp::tests::the_parking_rule_s_state`
+checks the bookkeeping and that the fingerprint's bytes leave it out. The one-vCPU fingerprints
+of `engine::one_vcpu_fingerprints_are_pinned` stay.
+
+**What stays open** is in open item 265: loops that the full-state cycles prove are not parked,
+and `hydo inspect stacks` refuses a run that the engine ended as a SPIN.
