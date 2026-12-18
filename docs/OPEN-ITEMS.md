@@ -3547,9 +3547,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       session is told. Only the side module `hvxbd` has them now, and it passed the whole suite
       and the pinned reproducers. With the main module `hydo build` keeps its limit of 4,096
       MiB, and Windmill's image of 4,133 MiB does not fit.
-    - Run the hvx safety net on the change before the reload: the smoke run of syzkaller and the
-      suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
-      during Milestone 451.
+    - Closed by Milestone 465 (tentative number): the hvx safety net ran on GitHub's Intel
+      runners. Under KASAN, kmemleak, UBSAN, and lockdep the module of `main` gave no splat and no
+      leak. Its tests failed only where `hvx.c` before Milestone 451 failed on the same host.
+      `hvx_sparse_test` passed on both models. syzkaller ran 20 minutes and found no crash in hvx.
     - Ship the module with the sparse disks. The 0.13.0 release ships the module source of 0.12.0
       (`hydo/dist/linux/module/`, the module loaded on the bare-metal machine) because the
       safety net had not run. After the safety net and the reload,

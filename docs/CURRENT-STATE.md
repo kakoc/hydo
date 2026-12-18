@@ -341,6 +341,13 @@ one-second waits for a CMOS clock that the module does not answer. With `HVX_EXP
 engine prints where a boot's time goes (`PHASES <tag> boot`, `BOOTSTOP`). Details:
 `docs/HISTORY.md` Milestone 467 (open item 267).
 
+**hvx's safety net.** The debug kernel and syzkaller run on GitHub's Intel runners through
+`safety.sh runner` (M465), or on the build machine. A debug job boots each bundle on one host and
+compares each module change with the baseline there. The 8573C runners lack the Monitor Trap
+Flag in nested VMX, and the 6975P-C runners have a PMU that does not count branches exactly.
+`run-debug.sh` names those skips, and `hv/hvx/SAFETY.md` has the table by model. Milestone 451's
+sparse disks and Milestone 454's `HVX_VM_TSC_JITTER` passed it.
+
 **The Mac engine.** `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 through Hypervisor.framework,
 with two guest kernels: `Image-explore`, and `Image-explore-netns` for `network: bridge`. An image
 built at the fingerprint epoch 3 or later boots their builds with cgroups, `Image-explore-cg` and

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Run a syzkaller campaign against /dev/hvx (Milestone 97). Runs ON THE BUILD MACHINE, which
-# has nested KVM; never on the bare-metal machine. Inputs (from build-kernel/-debug/-syzkaller/
+# Run a syzkaller campaign against /dev/hvx (Milestone 97). Runs on a host with nested KVM on
+# Intel: the build machine, or a GitHub runner with an Intel CPU (runner.yml, Milestone 465);
+# never on the bare-metal machine. Inputs (from build-kernel/-debug/-syzkaller/
 # -image, shipped by safety.sh push): $SAFETY/debug/{bzImage,hvx.ko}, $SAFETY/kbuild/vmlinux,
 # $SAFETY/syzkaller/bin, $SAFETY/syz/{image.ext4,id_syz}.
 #
@@ -24,8 +25,9 @@ VM_MEM=${VM_MEM:-3072}
 BUNDLE=${BUNDLE:-debug}	# debug-orig fuzzes the unfixed module of main
 mkdir -p "$C" "$SAFETY/gcroots"
 
-qemu_path() {
+qemu_path() {	# $QEMU if set (a GitHub runner's from apt, runner.yml), else the nix pin's
   local q
+  [ -n "${QEMU:-}" ] && { echo "$QEMU"; return; }
   q=$(nix-build "$SAFETY_NIXPKGS" -A qemu_kvm --no-out-link -o "$SAFETY/gcroots/qemu" 2>/dev/null | tail -1)
   [ -x "$q/bin/qemu-system-x86_64" ] || q=$(readlink -f "$SAFETY/gcroots/qemu")
   echo "$q/bin/qemu-system-x86_64"
@@ -38,7 +40,7 @@ config() {	# workdir nvms procs
 	"http": "127.0.0.1:${HTTP_PORT:-56741}",
 	"workdir": "$1",
 	"kernel_obj": "$SAFETY/kbuild",
-	"kernel_src": "$SAFETY/kbuild/linux",
+$([ -d "$SAFETY/kbuild/linux" ] && printf '\t"kernel_src": "%s",' "$SAFETY/kbuild/linux")
 	"module_obj": ["$SAFETY/$BUNDLE/mod"],
 	"image": "$SAFETY/syz/image-$BUNDLE.ext4",
 	"sshkey": "$SAFETY/syz/id_syz",
@@ -107,6 +109,11 @@ smoke)
   wait "$(cat "$PIDF")" 2>/dev/null
   while kill -0 "$(cat "$PIDF")" 2>/dev/null; do sleep 10; done
   summary "$w"
+  # a manager that stopped at once (a bad config, a module file it cannot read) fuzzed nothing:
+  # that is a failed smoke run, not a clean one
+  if grep -aq '\[FATAL\]' "$w/manager.log" || ! grep -aqE 'exec total[^0-9]*[1-9]|executed [1-9]' "$w/manager.log"; then
+    echo "smoke: syz-manager fuzzed nothing:"; grep -a 'FATAL' "$w/manager.log" | tail -3; exit 1
+  fi
   ;;
 start)
   [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null && { echo "already running (pid $(cat "$PIDF"))"; exit 1; }
