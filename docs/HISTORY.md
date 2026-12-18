@@ -35367,3 +35367,161 @@ bytes, and the explorer and `--auto` change which commands run, not a run.
   recorded fingerprint and verdict.
 - Eight builds of the Chatwoot image, four with each program, gave the disk `3ce7fb36fdb992c1…` (section 5).
 - Open item 105: no value to re-record.
+
+## Milestone 463 (tentative number): a failed run diagnosed from what it kept, and the Rails server's folder before the first build
+
+Status: done on 2026-12-18, on hvx on the bare-metal machine, on the branch `m463-diagnose-speed`
+(from `main` at `f9e0e4c6`, with Milestone 456's branch `m456-speed-3` merged). Nothing recorded
+moved.
+
+Speed is a product priority that the user chose. Milestone 456 measured `hydo onboard --auto` on
+the Chatwoot project and left two of its costs in open item 257. Both made the first try of
+Chatwoot's `--auto` fail slowly:
+
+- The diagnosis of the failed run replayed it, which booted the guest once more (278 s), although
+  the run had kept the services' logs.
+- The import gave rails no tmpfs on `/app/tmp`, so the first run failed, and `--auto` built the
+  image and booted the guest a second time.
+
+**1. The diagnosis from what the run kept.**
+
+- The cause. `hydo run`, `hydo explore --first-run`, and the exploration's replays diagnose a run
+  that ended with an ERROR, and every violation, with one replay of the run. The replay boots the
+  guest again to the verdict's stop. There it reads the services' logs and the setup logs. It runs
+  the readiness check once and reads the kernel's messages, `free`, and `ps`. Since Milestone 428 a
+  run of the fingerprint epoch 8 keeps each service's log in `logs/` after its verdict, without a
+  replay. On hvx the replay also gave the agent's events. The agent's lines go over the host-call
+  port, so the console has none. Without them the diagnosis cannot say which process ended.
+- The runner of a conversation now keeps each agent event it sees with its stop. An event is an
+  exit, the end of a command or a probe, or a refusal. A run whose verdict is not OK writes them to
+  `agent-events.jsonl`, in the form that the replay wrote. They are not part of the transcript,
+  so no fingerprint moves. A worker's failed boot writes `<worker>.agent-events.jsonl`, and
+  `hydo explore --first-run` moves it into the run folder with the other files.
+- The diagnosis then decides whether to replay. It does not replay when three things hold. The run
+  kept the agent's events, in its console or in `agent-events.jsonl`. It kept the log of the service
+  that failed. When no service is named, it kept the log of every service it started, or it read
+  every log after its verdict. And the failure is a service that exited, a restart that failed, or a
+  check that failed. The evidence is then the kept logs (`evidence_status: kept`), and the summary
+  quotes the failing service's last lines as before.
+- It replays when the events or the log are missing. It also replays for the failures that need what
+  only the guest has. These are a readiness check that did not pass, a failed setup command, a
+  failed provisioning command, a timeout, and an end of the engine or of the guest. The
+  `evidence_note` names the reason, for example `replayed because only the guest can run the
+  readiness check of web once`. `hydo inspect diagnose <run dir> --evidence` replays as before.
+
+The measurement: `hydo onboard --auto` on Chatwoot 4.20.3 with `docker-compose.production.yaml`
+(seeds 1 to 4, one worker), in a fresh copy of the release tag, as Milestone 456 ran it. The
+programs were the branch before the change (`before`, Milestone 456 merged), the branch with this
+section only (`diagnosis`), and the branch with both sections (`after`). Round 1 ran `before`,
+`diagnosis`, and `after`, and round 2 ran them in the other order. During round 2 the tests of
+section 3 compiled and ran on the same machine. In both programs without section 2, the first
+worker's boot ended with `ERROR service start (rails)`, and `--auto` added the tmpfs and built
+again:
+
+| | round 1 | round 2 |
+|---|---|---|
+| `before`: the failed try (its build, and step 4) | 73 + 460 = 533 s | 59 + 443 = 502 s |
+| `before`: from the run's folder to the end of step 4 (the replay) | 205.4 s | 215.0 s |
+| `diagnosis`: the failed try | 78 + 249 = 327 s | 65 + 234 = 299 s |
+| `diagnosis`: from the run's folder to the end of step 4 | 0.2 s | 0.3 s |
+| `before`: `--auto` in all | 1,130.6 s | 1,044.9 s |
+| `diagnosis`: `--auto` in all | 878.6 s | 809.5 s |
+
+The diagnosis of the program `diagnosis` says what the replay of `before` said: the same summary
+(`rails exited while it started, before its readiness check passed (exit status 1); its log ends:
+...`), the same failure, process, and 9 process ends, and no likely cause in either. Its evidence
+is the 4 kept logs, where the replay's had 10 items (the log before the last restart, the setup
+log, the readiness check, the kernel's messages, `free` and `ps`).
+
+**2. The Rails server's folder before the first build.**
+
+- The cause. Milestone 432's rule adds a tmpfs for a folder that a build step gives to the user
+  that the service runs as (`chown -R mastodon:mastodon /opt/mastodon/tmp`). Chatwoot's image
+  runs as root in `/app`. Its build copies `/app` from an earlier stage and gives no folder to
+  anyone, and the image has no `/app/tmp`. The image's configuration names no such folder, so the
+  check before the build found nothing. Rails's server makes `tmp/cache`, `tmp/pids`, and
+  `tmp/sockets` in the app's folder at its start (`Rails::Server`), and writes
+  `tmp/pids/server.pid`. Milestone 437's retry adds a tmpfs only after a run failed, because the
+  failed run's logs name the folder.
+- `hydo build --check` now warns about `<working directory>/tmp` of an image service whose
+  command starts the Rails server (`rails s`, `rails server`, `bin/rails server`, also after
+  `bundle exec` or in `sh -c`), when no mount covers it. `hydo onboard --auto` reads the warning
+  before its first build and adds `{tmpfs: true, dst: /app/tmp, copy_up: true}` to the service,
+  as it does for a folder of the service's user. The warning reads only the manifest, so it
+  changes no byte of a build.
+
+The measurement: the program `after` in the same rounds. Before its first build it printed `hydo:
+auto: rails: a tmpfs at /app/tmp, which the Rails server makes at its start (hydo/hydo.yaml)`.
+Its first run without faults passed. It then built and ran once more for Milestone 452's RAM
+fit, as the other programs did after their second build. The services used 1,310 MiB and 1,304
+MiB of the import's 1,280 MiB:
+
+| | `before` | `diagnosis` | `after` |
+|---|---|---|---|
+| round 1: `--auto` in all | 1,130.6 s | 878.6 s | 974.7 s |
+| round 2: `--auto` in all | 1,044.9 s | 809.5 s | 771.0 s |
+| builds of the image | 3 | 3 | 2 |
+| boots of the guest (the last one also runs the exploration) | 4 | 3 | 2 |
+
+| | `before` | `diagnosis` | `after` |
+|---|---|---|---|
+| round 1: the steps 4 in all | 962 s | 604 s | 494 s |
+| round 2: the steps 4 in all | 883 s | 647 s | 437 s |
+| round 1: the builds | 73, 33, 36 s | 78, 122, 57 s | 132, 280 s |
+| round 2: the builds | 59, 32, 55 s | 65, 32, 32 s | 113, 178 s |
+| round 1: `mke2fs` in the builds | 11.9, 5.7, 10.0 s | 7.0, 93.4, 30.6 s | 62.7, 243.3 s |
+| round 2: `mke2fs` in the builds | 5.7, 5.5, 27.1 s | 14.4, 5.4, 5.8 s | 52.9, 123.7 s |
+
+The builds of `after` took longer, and the difference is in `mke2fs`. Since Milestone 456, `mke2fs`
+does not wait for the disk, so the kernel writes a build's 3.3 GB back while the next steps run.
+`after` builds again about 170 s after its first build, where `before` booted twice in between. The
+write-back of the first build can fall into the second one then; this milestone did not measure it
+apart (open item 257).
+
+**3. Tests.** The new tests:
+
+- `hydo-control` `outputs::tests::a_failed_runs_agent_events_are_kept`: an exit is kept as the
+  agent's line without its number, and a console line is not. The file has the event's
+  conversation, stop, and time.
+- `agent::tests::a_workers_run_moves_under_the_names_of_a_fresh_boots_run` also moves a worker's
+  `agent-events.jsonl`.
+- `hydo` `inspect::diagnose::fixtures::a_failed_start_is_diagnosed_from_what_the_run_kept`: on
+  the recorded hvx run `badconf` (Redis with a bad configuration) with a kept log, the diagnosis
+  needs no replay, and its summary and likely causes are those of the fixture's replayed
+  evidence. Without the log, with a log read of the verdict's conversation, for a readiness
+  check, and without the agent's events, it names the reason to replay, or none.
+- `autogen::tests::the_rails_servers_tmp_folder_gets_a_tmpfs` and `hydo-build`
+  `oci_warn::tests::the_rails_server_warns_about_its_tmp_folder`.
+
+**Goldens.** The results schema's description of `evidence_status` names `kept`
+(`hydo/schema/results-v1.json`, `HYDO_BLESS=1`); the released schema did not change. The agents
+golden's hash of the skill's archive changed, because the guide's `inspect.md` has a paragraph on
+the kept evidence, and Milestone 456's guide sentences came with the merge. No other golden
+changed.
+
+**Checks.** These passed on the bare-metal machine, on this branch's tree:
+
+- `cargo fmt --all -- --check`, after one `cargo fmt`, and `cargo clippy --workspace --all-targets
+  -- -D warnings`;
+- the tests of hydo-build (36 and 60), hydo-results, hydo-config, and hydo-release (`--test it`
+  21);
+- the tests of `hydo` (`--test it` 85, and the unit tests of the diagnosis and `--auto`) and
+  hydo-agents (`--test it` 16);
+- the tests of hydo-control (138 and 56) and hydo-explore (`--test it` 84, `--test fake_engine`
+  41).
+
+**Recorded values.** No recorded value moves, and the milestone does not change the fingerprint
+epoch. The agent's events are what the runner saw anyway; no command reaches the guest for them,
+and the transcript does not change. The warning reads only the manifest. `hydo-hvx` built from
+this branch has the bytes of the base branch's (`ddbf1e89…`).
+
+- The pinned reproducers with this branch's `hydo` and `hydo-hvx` through `~/bin/hvx-run`:
+  `a76d7fe857fdb37c` and `efbde7b57264be0f` on `~/hydo/build/m204`, and `db33d71069816103` and
+  `c421af1ccb714225` on `~/hydo/build/rel080`, their recorded values.
+- `hydo-bench rebaseline --check` of `hvx/redis-oci` and `hvx/voting`, once with the base
+  branch's programs and once with this branch's, in work folders of their own. This tree builds
+  at the epoch 8 and `recorded.json` holds the epoch 7, so both passes report new image bytes
+  and new fingerprints, and the same verdicts. The two passes gave the same disks
+  (`14c1dd3e…` and `227b503a…`), and each of the 7 schedules gave the same fingerprint and
+  `ctl=` in both, twice each.
+- Open item 105: no value to re-record.

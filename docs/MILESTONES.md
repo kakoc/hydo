@@ -1818,3 +1818,8 @@ build machine, before 2026-10-13.
   exploration's first schedule. A second worker on hvx boots at the same time as the first, so
   a copy of the first one's snapshot was not made. Nothing recorded moved (open items 254 and
   257).
+- Milestone 463 (tentative number): speed, round 4. A failed run keeps the agent's events, which
+  hvx's console does not carry. Its diagnosis takes the kept logs and events as evidence and
+  replays the run only when they do not explain the failure. `hydo build --check` names the
+  folder that the Rails server makes at its start, and `--auto` gives it a tmpfs before the first
+  build. Chatwoot's `--auto` lost its failed try. Nothing recorded moved (open item 257).
