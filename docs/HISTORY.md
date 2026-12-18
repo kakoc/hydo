@@ -35449,11 +35449,19 @@ and `hydo-kvm` (`f9e0e4c6`), with this branch's, and with this branch's and `--r
 - The final programs gave the same on 7 more AMD hosts, four EPYC 7763, two 9V74, and one 9V45.
   Each gave the recorded values of 13 of 13 schedules in all three forms.
 
-**The proof on the Mac.** Not run yet. The 0.13.0 release used this Mac's one VM while this
-milestone ran, and a Mac VM waits for its publication. The script runs the quickstart's Redis
-image of the 0.12.0 Mac release with and without `--run-limit 900`, which must give the recorded
-`690ba17b113132a5` and `620ef75eee122006`, and the crawling workload with `--run-limit 60`. The
-engine's unit test checks the Mac's verdicts.
+**The proof on the Mac.** The runs used this branch's `hydo` and `hydo-hvm` over the 0.12.0 Mac
+release, one VM at a time, with `HVM_RAM_SHARE=0`, after the 0.13.0 release had freed the Mac.
+
+- The 0.12.0 release built the quickstart's Redis image with its recorded bytes (`efcacb4a…`).
+  Without a limit and with `--run-limit 900`, `disk=none | run` gave the recorded
+  `690ba17b113132a5` (`ctl` `4a1ab7a2081a474f`). `disk=cut | run C=12 R=everysec` gave the
+  recorded `620ef75eee122006` (`ctl` `c2e746bfb684946f`) and its recorded VIOLATION.
+- The crawling workload of the KVM proof, with the Mac Redis example's files, ended after 60.7 s
+  with `--run-limit 60`:
+
+```text
+ERROR host time workload: the workload did not end in 60 s of host time; the guest's clock moved 0.146 s in it, 410 times slower than the host's. The guest computed between VM exits, and this engine's clock moves only at exits, so a program that waits for a time of its own clock runs that much longer. Give more host time with --run-limit SECS
+```
 
 **Tests.** The new unit tests are these:
 
