@@ -292,9 +292,9 @@ fn rails_server_tmp(cmd: &str, workdir: &str) -> Option<String> {
         .split_whitespace()
         .map(|w| w.trim_matches(['\'', '"']))
         .collect();
-    let starts = words.windows(2).any(|w| {
-        (w[0] == "rails" || w[0].ends_with("/rails")) && matches!(w[1], "s" | "server")
-    });
+    let starts = words
+        .windows(2)
+        .any(|w| (w[0] == "rails" || w[0].ends_with("/rails")) && matches!(w[1], "s" | "server"));
     let wd = workdir.trim_end_matches('/');
     (starts && wd.starts_with('/') && wd.len() > 1).then(|| canonical(&format!("{wd}/tmp")))
 }
@@ -667,7 +667,8 @@ mod tests {
             o.workdir = wd.into();
             o
         };
-        let chatwoot = "'docker/entrypoints/rails.sh' 'bundle' 'exec' 'rails' 's' '-p' '3000' '-b' '0.0.0.0'";
+        let chatwoot =
+            "'docker/entrypoints/rails.sh' 'bundle' 'exec' 'rails' 's' '-p' '3000' '-b' '0.0.0.0'";
         let w = read_only_root_warnings(&[svc(chatwoot, "/app", json!([]))]);
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(
@@ -685,10 +686,17 @@ mod tests {
             "'/bin/sh' '-c' 'bundle exec rails server -b 0.0.0.0'",
             "'./bin/rails' 's'",
         ] {
-            assert_eq!(rails_server_tmp(cmd, "/srv/app/").as_deref(), Some("/srv/app/tmp"), "{cmd}");
+            assert_eq!(
+                rails_server_tmp(cmd, "/srv/app/").as_deref(),
+                Some("/srv/app/tmp"),
+                "{cmd}"
+            );
         }
         for (cmd, wd) in [
-            ("'bundle' 'exec' 'sidekiq' '-C' 'config/sidekiq.yml'", "/app"),
+            (
+                "'bundle' 'exec' 'sidekiq' '-C' 'config/sidekiq.yml'",
+                "/app",
+            ),
             ("'bundle' 'exec' 'rails' 'db:migrate'", "/app"),
             ("'rails.sh' 's'", "/app"),
             ("'rails' 's'", "/"),

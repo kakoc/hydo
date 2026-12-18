@@ -2850,7 +2850,11 @@ mod fixtures {
         assert_eq!(d.evidence[0].what, "the log of redis");
         assert_eq!(d.evidence[0].source, "logs/redis.log");
         assert!(d.evidence[0].truncated);
-        assert!(!d.evidence[0].text.contains("[hydo:"), "{}", d.evidence[0].text);
+        assert!(
+            !d.evidence[0].text.contains("[hydo:"),
+            "{}",
+            d.evidence[0].text
+        );
         // the replay's evidence of the same log (the fixture's) gives the same conclusions
         let mut r = host(&rec).unwrap();
         let mut e = rec.doc.diagnosis.as_ref().unwrap().evidence[0].clone();

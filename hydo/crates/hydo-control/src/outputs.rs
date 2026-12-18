@@ -64,9 +64,9 @@ pub fn agent_event_json(s: &crate::control::Seen) -> Option<serde_json::Value> {
 /// Whether a conversation ended with a verdict that is not OK, or the engine ended it.
 pub fn failed(f: &crate::runner::Finished) -> bool {
     match &f.ending {
-        Some(crate::control::Ending::Verdict(v)) => !v
-            .trim_start_matches("HYDO-ORACLE: ")
-            .starts_with("OK"),
+        Some(crate::control::Ending::Verdict(v)) => {
+            !v.trim_start_matches("HYDO-ORACLE: ").starts_with("OK")
+        }
         Some(_) => false,
         None => true,
     }
@@ -742,7 +742,10 @@ mod tests {
         let t = std::fs::read_to_string(dir.join("worker-0.agent-events.jsonl")).unwrap();
         let line: serde_json::Value = serde_json::from_str(t.trim()).unwrap();
         assert_eq!(line["conversation"], "boot");
-        assert_eq!((line["stop"].as_u64(), line["at"].as_u64()), (Some(7), Some(99)));
+        assert_eq!(
+            (line["stop"].as_u64(), line["at"].as_u64()),
+            (Some(7), Some(99))
+        );
         assert_eq!(line["line"]["ev"], "exit");
         let _ = std::fs::remove_dir_all(&dir);
     }

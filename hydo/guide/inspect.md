@@ -31,6 +31,14 @@ codes) into the run directory as `logs/<service>.log`. The workload's output goe
 the `hydo: diagnosis:` line quotes the last lines of its log whole and names that file. Read the
 file with any tool; it needs no inspection session. `hydo run --no-diagnose` skips that replay.
 
+A failed run keeps the agent's events in `agent-events.jsonl`. From the fingerprint epoch 8 it
+also keeps the services' logs in `logs/`. When they explain the failure, the run is not replayed:
+a service exited, or a check failed. Its `evidence_status` is then `kept`, and `evidence` holds the
+kept logs. Some failures need what only the guest has: a readiness check that did not pass, a
+failed setup or provisioning command, or a timeout. Then the replay runs, and `evidence_note` says
+why.
+`hydo inspect diagnose <run dir> --evidence` always replays.
+
 Every run, a passing one too, keeps the output of each composed command in
 `commands/<entry>-<command>.log`. The entry is the `i=` of the command's `HYDO-CMD start` line in
 `one.log`. Each file holds the last 16 KiB of the output. hydo reads the output during the run
