@@ -35539,3 +35539,160 @@ of `engine::one_vcpu_fingerprints_are_pinned` stay.
 
 **What stays open** is in open item 265: loops that the full-state cycles prove are not parked,
 and `hydo inspect stacks` refuses a run that the engine ended as a SPIN.
+
+## Milestone 466 (tentative number): every thread's stack where the engine ended the run
+
+Status: done on 2026-12-18 on the branch `m466-spin-stacks` (from Milestone 464's branch
+`m464-kvm-smp-spin`). The KVM runs were on GitHub's runners, from the one-off branch
+`tmp-m466-kvm`, deleted after the runs. The hvx runs were on the bare-metal machine. The Mac
+run was on this Mac, one VM at a time, with `HVM_RAM_SHARE=0`. Nothing recorded moved, and the
+fingerprint epoch does not change.
+
+**Why.** Twice the engine itself ended a run of MySQL, and each time a person named the spinning
+threads by hand:
+
+- Milestone 459: MySQL used up the Mac engine's exit budget in a loop on `times()`. A temporary
+  frame walk in the engine's trace named the caller.
+- Milestone 464: MySQL's InnoDB threads spun on two vCPUs on KVM until the run ended as a SPIN. A
+  script matched each vCPU's code bytes in the `mysqld` binary.
+
+Open item 265 recorded that `hydo inspect stacks <run dir> --at end` refused such a run. Its
+message said that the run has no ending recorded.
+
+A SPIN, the exit budget, and hvx's time limit of a phase end a run without the host controller's
+verdict. Such a run has no end record and no stop after the engine's end, so no replay reaches a
+place where a session can read the guest.
+
+**What changed.**
+
+- At the stop where the engine ended the run (`why=exit`), the host already writes the guest's
+  state to read the services' logs (Milestone 449). From the same dump it now reads every user
+  thread's stack, 48 frames each (`hydo_control::resources::Taker::at_engine_end`). It writes
+  the answer to `stacks-at-end.json` in the run directory, or `<tag>.stacks-at-end.json` in an
+  exploration's `consoles/`. The file is an `inspect` document of the operation `stacks`, with
+  the stop as its point. The read sends nothing to the guest.
+- `hydo inspect stacks <run dir>` on a run without an end record answers from that file.
+  `--pid` and `--frames` apply to it.
+- Every answer of `hydo inspect stacks` has `vcpus`: the task that each vCPU runs, in user or
+  kernel mode, and its innermost named function. Each thread has `runnable`: a running task on a
+  run queue that no vCPU runs. The text starts with one line per vCPU and the line
+  `runnable, waiting for a vCPU:`.
+- The diagnosis of such a run puts a line about each vCPU first among its `likely` lines. Its
+  `next` commands start with `hydo inspect stacks` and no longer name `hydo inspect start`, which
+  refuses such a run. `hydo run`'s last lines name `hydo inspect stacks` too.
+- hvx's time limit of a phase (`HVX_EXPLORE_WALL_SECS`, 900 s of host time by default) now ends
+  the phase at a stop of its own (`hydo-hvx`'s `engine.rs`), as a guest that stopped does. Before,
+  the engine returned without a stop, so the host could read nothing.
+- C++ names are demangled to their qualified names, with each template's arguments as `<…>`
+  (`hydo_contracts::stacks::program::cpp_name`): `_ZN9IB_thread5startEv` is `IB_thread::start`.
+- A program in the Nix store is read from the same store path on the host when the image keeps no
+  root tree. The images of the stack example built by a release have no root tree, and their
+  `mysqld` is a Nix store program.
+- The results schema (`hydo/schema/results-v1.json`) has the new fields `vcpus` and `runnable`.
+
+**The proof on hvx.** On the bare-metal machine, the stack example's fixed image of the 0.8.0
+release (`~/hydo/build/rel080/explore-ob-stack-fix-disk.img`, epoch 7) ran `disk=none | run` with
+`HVX_EXPLORE_WALL_SECS=10`. `hvx-run` starts the engine with `sudo`, which drops that variable,
+so this run used `hydo` as root, which runs the engine in its own process. It ended as `TIMEOUT boot` after 15.9 s and 197,682 stops, and the
+run directory had `stacks-at-end.json`:
+
+```text
+25 threads, 0 goroutines, 21 locks waited on (hvx x86_64 guest, Linux 6.6.35)
+vCPU 0: pid 90 tid 111 (mysqld) in user mode at set_timespec_nsec
+```
+
+The diagnosis said `where the engine ended the run (stop boot:197682): vCPU 0 ran mysqld (pid 90,
+tid 111) in user mode in set_timespec_nsec`. The thread's stack went on through
+`MDL_context::acquire_lock`: mysqld created its tables when the limit came.
+
+The pinned reproducers gave their recorded values with this branch's `hydo` and `hydo-hvx`, and
+no run that ended with a verdict wrote `stacks-at-end.json`:
+
+- `~/hydo/build/m204`: `a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK).
+- `~/hydo/build/rel080`: `db33d71069816103` and `c421af1ccb714225`.
+
+**The proof on KVM.** Milestone 464's parking rule ended the spin that this milestone needs to
+show. So each job built this branch's `hydo` once more with the KVM engine of `521cab0e`, the
+commit before that rule. The KVM engine runs inside `hydo`, so `HYDO_KVM_ENGINE` does not choose
+another engine. As in Milestone 464, the stack's fixed image was built by the published 0.12.0
+(`d00c6481…`, epoch 7). Each job ran `disk=none | run` on 2 and 4 vCPUs with
+`HYDO_KVM_CRAWL_SECS` at its default.
+
+The first run (50302826535, an AMD EPYC 9V45) ended both runs as `ERROR boot: SPIN (guest loops
+without exits; run invalid)` after 345 s. Both run directories had `stacks-at-end.json`:
+
+```text
+18 threads, 0 goroutines, 10 locks waited on (kvm x86_64 guest, Linux 6.6.35)
+vCPU 0: pid 77 tid 87 (mysqld) in user mode at 0x559775980668
+vCPU 1: pid 77 tid 78 (mysqld) in user mode at 0x559775b425d1
+runnable, waiting for a vCPU: tid 85 (mysqld), tid 86 (mysqld), tid 88 (mysqld), tid 89 (mysqld)
+```
+
+On 4 vCPUs, vCPUs 0 and 2 were idle, vCPUs 1 and 3 ran mysqld's threads 93 and 105, and thread
+104 waited for a vCPU. That is the state that Milestone 464 found by hand: two threads spin, and
+the thread they wait for is on a run queue. The frames had no names, because that run's branch
+did not yet read a Nix store program from the host.
+
+The second run (50307956208, an Intel Xeon 6975P-C) used the branch's final code. Both runs ended
+as the same SPIN after 360 s and 362 s. The guest's state was that of the first run, with the
+same `inh=` values. Every frame of mysqld had its name:
+
+```text
+vCPU 0: pid 77 tid 87 (mysqld) in user mode at std::thread::_State_impl<…>::_M_run
+vCPU 1: pid 77 tid 78 (mysqld) in user mode at IB_thread::start
+runnable, waiting for a vCPU: tid 85 (mysqld), tid 86 (mysqld), tid 88 (mysqld), tid 89 (mysqld)
+```
+
+Thread 78's stack went on through `log_start_background_threads`, `srv_start`, and
+`dd::bootstrap::initialize`. These are the two functions and the caller that Milestone 464 found
+by hand. On 4 vCPUs, vCPU 1 ran `IB_thread::start` and vCPU 3 ran `_M_run`.
+
+In the same jobs this branch's own engine booted the image on 2 vCPUs with `OK`. The stack's
+reproducers on 1 vCPU gave the recorded `4c26ed448d1ad58d` and `8460a6161dd8cd55` on the AMD
+host, and Milestone 464's `e620be8c5e6ea663` and `281428f1b26a79c1` on the Intel host. No run
+with a verdict wrote `stacks-at-end.json`. An earlier job on an AMD EPYC 9V74 ran the 13 recorded
+KVM schedules of the Redis quickstart with their recorded values. The CI run of the branch's code
+(50307956104) passed the workspace's tests and clippy on Linux and on macOS.
+
+**The proof on the Mac.** Milestone 459's generic MySQL project has only the public `mysql:8.4`
+image and `guest.ram_mib: 2048`. The published 0.12.0 built it (`d2820a94…`, epoch 7). It ran
+`disk=none dseed=1 | run` with this branch's `hydo` and with the Mac engine of `cf62ecbe`, the
+commit before Milestone 459's fix, chosen with `HYDO_HVM_ENGINE`. The run ended as `ERROR
+workload: exit budget exhausted` after 66.8 s and 781,433 stops, with `inh=7ab699a536a52f70`. These
+are the values of Milestone 459's report. The run directory had `stacks-at-end.json`, and the
+diagnosis said `vCPU 0 ran mysqld (pid 192, tid 192) in kernel mode in arch_counter_get_cntpct+0x8,
+in the system call times`. The thread's kernel stack is the frame walk that Milestone 459 added to
+the engine's trace by hand:
+
+```text
+pid 192 tid 192 (mysqld) of mysql running on vCPU 0
+    program /oci/mysql/usr/sbin/mysqld
+    kernel:
+      arch_counter_get_cntpct+0x8  0xffffffc080406a18  [regs]
+      sched_clock+0xc  0xffffffc0800a3a04  [fp]
+      sched_clock_cpu+0x20  0xffffffc08006aa1c  [fp]
+      update_rq_clock.part.0+0x18  0xffffffc08004d9fc  [fp]
+      task_sched_runtime+0xa0  0xffffffc080051c80  [fp]
+      thread_group_cputime+0x14c  0xffffffc080067294  [fp]
+      thread_group_cputime_adjusted+0x2c  0xffffffc0800674f0  [fp]
+      __arm64_sys_times+0x38  0xffffffc0800398e4  [fp]
+```
+
+The image's `mysqld` is stripped, so its user frames have no names.
+
+**Tests.**
+
+- `hydo-contracts`: `stacks::tests::each_vcpus_task_and_the_runnable_threads_are_named`,
+  `stacks::tests::a_system_call_is_named_by_its_kernel_frame`, and
+  `stacks::program::tests::cpp_names`.
+- `hydo`: `inspect::stacks::tests::a_run_that_the_engine_ended_answers_from_its_stacks_at_end`
+  and `inspect::diagnose::tests::the_stacks_line_names_each_vcpu_and_the_runnable_threads`.
+- `hydo-control`: `agent::tests::a_workers_run_moves_under_the_names_of_a_fresh_boots_run` moves
+  `stacks-at-end.json` with a worker's other files.
+
+The guide's section "A run that the engine ended" (`hydo guide inspect`, section 5) shows the
+answer. `docs/design/inspect-stacks.md` (point 11) and `docs/design/inspect.md` (point 9) say how
+it works.
+
+**What stays open.** Open item 265 keeps one part: the parking rule does not park loops that
+the full-state cycles prove. Its part about `hydo inspect stacks` is closed.

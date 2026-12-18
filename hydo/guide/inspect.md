@@ -279,6 +279,36 @@ hydo inspect stacks <run dir> --check-run --every 25
 The example `hydo/onboard/examples/deadlock` has a Go service and a Rust service that hang after a
 pause, and its RESULTS.md shows the answer.
 
+### A run that the engine ended
+
+Sometimes the engine ends a run itself, before the host controller gives a verdict:
+
+- a SPIN: the guest runs without VM exits, or its clock stands still;
+- the exit budget: `ERROR boot: exit budget exhausted`, for example;
+- hvx's time limit of a phase: `TIMEOUT boot`, for example.
+
+Such a run has no stop where a session can start. So at the stop where the engine ended the run,
+`hydo run` reads every thread's stack from the guest's memory. It keeps the answer as
+`stacks-at-end.json` in the run directory. Read it with the same command:
+
+```sh
+hydo inspect stacks <run dir> --text
+```
+
+The answer starts with what each vCPU ran and which threads waited for a vCPU. Here hvx's limit
+ended a boot of the stack example (`hydo/onboard/examples/stack`) while mysqld created its
+tables:
+
+```text
+25 threads, 0 goroutines, 21 locks waited on (hvx x86_64 guest, Linux 6.6.35)
+vCPU 0: pid 90 tid 111 (mysqld) in user mode at set_timespec_nsec
+```
+
+A thread that waits for a vCPU shows `running, waiting for a vCPU`. The first `likely` line of the
+run's diagnosis names each vCPU's thread too. The reading keeps the user threads, and `--pid` and
+`--frames` apply to it. `--program`, `--kernel-map` and `--kernel-btf` do not apply, because no
+replay reaches that stop.
+
 ## 6. Why a failing run differs from a passing one
 
 A schedule fails, and the same schedule without one of its faults passes. Both runs are the same

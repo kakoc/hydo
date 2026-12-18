@@ -1777,6 +1777,23 @@ the example built for arm64 gave the same locks, holders, and cycles. There `--c
 `docs/design/inspect-stacks.md`, the how-to `hydo guide inspect` section 5; the details are in
 `docs/HISTORY.md` Milestones 383, 398 and 418 (open items 194 and 219).
 
+**The stacks where the engine ended the run (M466, tentative number; hvx, KVM, and the Mac).** A
+SPIN, an exit budget and hvx's time limit of a phase end a run without the controller's verdict,
+so `--at end` had no stop to replay to. At the stop where the engine ended the run, the host now
+reads every user thread's stack from the dump that M449 reads the logs from. It keeps the answer
+as `stacks-at-end.json` in the run directory, and `hydo inspect stacks <run dir>` answers from
+it. Every answer has `vcpus` (each vCPU's task and its innermost named function) and each
+thread's `runnable` (on a run queue, on no vCPU). The diagnosis puts a line about each vCPU
+first among its conclusions. hvx's time limit ends the phase at a stop of its own. C++ names are
+demangled (`IB_thread::start`), and a program in the Nix store is named from the same path on
+the host.
+
+On KVM a SPIN of MySQL on 2 vCPUs named `IB_thread::start` on one vCPU, and the
+threads that waited for a vCPU. On hvx a phase that ran out of time named mysqld's thread in
+`set_timespec_nsec`. On the Mac MySQL's loop on `times()` that used up the exit budget named
+`__arm64_sys_times` in the kernel stack. The details are in `docs/HISTORY.md` Milestone 466
+(open item 265).
+
 **Each service's resources at its exit and at the verdict (M406 and M418, tentative numbers; hvx
 and the Mac).** At
 each stop where the agent reports a service's `exit`, and at the stop of the verdict, the engine

@@ -1829,3 +1829,9 @@ build machine, before 2026-10-13.
   clock stood still. The parking rule jumps the clock when every vCPU that can run spins over
   unchanged memory. On AMD and Intel runners the stack's reproducers gave their verdicts on 2 and 4
   vCPUs, each twice with one fingerprint. Nothing recorded moved (open items 261 and 265).
+- Milestone 466 (tentative number): every thread's stack where the engine ended the run. A SPIN,
+  the exit budget and hvx's time limit end a run without a verdict, so no replay reached a stop
+  to read. At the engine's last stop the host reads every user thread's stack and keeps it as
+  `stacks-at-end.json`. `hydo inspect stacks` and the diagnosis name each vCPU's thread and the
+  threads that wait for a vCPU. MySQL's hung starts were named without help: `IB_thread::start` on
+  KVM and `__arm64_sys_times` on the Mac. Nothing recorded moved (open item 265).

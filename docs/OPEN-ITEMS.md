@@ -3596,19 +3596,19 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       that waits on the tick count many times then makes one tick per second of guest time. It
       reaches its end, but slowly. Such an image gets the 4 ms rule only when it is built again
       at the epoch 8.
-    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge (the
-      explorer refuses fewer than 4 steps otherwise), which changes its image: its fingerprints
-      in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
-      measure again on the Mac.
+    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge,
+      because the explorer refuses fewer than 4 steps otherwise. That changes its image. Its
+      fingerprints in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at
+      epoch 7) are to measure again on the Mac.
 
 258. What Milestone 457 (tentative number) left of KVM fingerprints across CPU vendors.
     Milestone 460 (tentative number) closed four of its parts and moved the rest to open item
     261.
     - Closed: a v3 guest's XSAVE headers. The view reads their x87 and SSE bits as set, and the
       v3 images gave one portable fingerprint on AMD and Intel runners.
-    - Closed: several vCPUs. On 2 and 4 vCPUs the Redis image and a system of two services gave
-      one portable fingerprint on both vendors, after the view read the flags that MUL leaves
-      undefined.
+    - Closed: several vCPUs. The view reads the flags that MUL leaves undefined. Since then the
+      Redis image and a system of two services gave one portable fingerprint on both vendors on 2
+      and 4 vCPUs.
     - Closed: the explorer's result cache and `hydo explore --merge`. Runs of the portable form
       share cache entries across vendors, and the merge names no vendors for them.
     - Closed for merged explorations: `hydo repro` takes each failure's CPU from the part that ran
@@ -3646,7 +3646,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Such a loop stores nothing. A loop that the full-state cycles prove stores the same bytes in
       each pass, and a counter loop changes a register in each pass. When every vCPU that can run
       waits in such loops, the vCPUs still take turns without moving the clock. The run then ends
-      as a SPIN after `HYDO_KVM_CRAWL_SECS`. No run showed it.
-    - `hydo inspect stacks <run dir> --at end` refuses a run that the engine ended as a SPIN.
-      Its message says that the run has no ending recorded. The engine's trace (`HYDO_KVM_TRACE`) has each vCPU's
-      registers and code at the SPIN instead, and Milestone 464 named the threads from it.
+      as a SPIN after `HYDO_KVM_CRAWL_SECS`. No run showed it. Milestone 466 (tentative number)
+      left it open. A parked vCPU looks again before each turn. For such a loop that look is a
+      full-state proof, with a dirty-page log and a single-stepped period.
+      That proof also counts on one vCPU: no other vCPU writes RAM during a pass. With several
+      vCPUs the rule needs a proof that holds while the other vCPUs run.
+    - Closed by Milestone 466 (tentative number): `hydo inspect stacks <run dir> --at end` refused
+      a run that the engine ended as a SPIN. Now such a run keeps every thread's stack from the
+      engine's last stop (`stacks-at-end.json`), and the command and the diagnosis read it.
