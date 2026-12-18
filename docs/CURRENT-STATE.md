@@ -203,7 +203,9 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 **Fingerprints.** The fingerprint epoch is 8 (M447, tentative number; 7 from M376, 6 from M353,
 5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155). An image built at epoch 8 has
-the defaults that M424 to M443 kept waiting for it (below). The pass of 0.13.0 re-recorded
+the defaults that M424 to M443 kept waiting for it (below). M470 (tentative number) keys two
+defaults of the hvx engine on the epoch 9, which a later release turns on. They are the CMOS clock
+and the RAM's tree hash in the fingerprint (docs/REBASELINE.md section 42, "The engines" below). The pass of 0.13.0 re-recorded
 every value of the list at epoch 8 on hvx, the Mac, and KVM (docs/REBASELINE.md sections 40 and
 41). Every image and every run moved. One verdict changed: etcd 3.5.5's power cut moved from step
 21 to step 20. An image built at epoch 7 boots the Mac and KVM guest
@@ -347,6 +349,18 @@ compares each module change with the baseline there. The 8573C runners lack the 
 Flag in nested VMX, and the 6975P-C runners have a PMU that does not count branches exactly.
 `run-debug.sh` names those skips, and `hv/hvx/SAFETY.md` has the table by model. Milestone 451's
 sparse disks and Milestone 454's `HVX_VM_TSC_JITTER` passed it.
+
+**The CMOS clock and the RAM's tree hash, waiting for the epoch 9 (M470, tentative number).** A
+module built from `main` has the CMOS clock (`HVX_VM_CMOS_CLOCK`): the ports `0x70` and
+`0x71` answer, and the time registers read the guest's virtual TSC as seconds since 1970-01-01. The
+guest kernel then reads the clock at once instead of waiting a second of guest time for it,
+twice per boot. The hvx fingerprints of an image of the fingerprint epoch 9 also hash guest RAM by
+the tree of page hashes of the Mac and KVM engines (`hydo_hvx::ramtree`). Both are keyed on the
+epoch 9 (`hydo_image::EpochDefaults::hvx_cmos_clock` and `hvx_ram_tree`). The epoch 9 is not
+this hydo's epoch yet, so every image runs as before. With a test image of the epoch 9 on the side
+module `hvxrtc`, the Vaultwarden example's boot took about 3.0 s instead of 5.4 s. A
+fingerprint of Chatwoot's 3 GiB guest took 0.23 s instead of 2.0 s. Only `hvxrtc` has the clock
+until the main module is reloaded (open item 270). Details: `docs/HISTORY.md` Milestone 470.
 
 **The Mac engine.** `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 through Hypervisor.framework,
 with two guest kernels: `Image-explore`, and `Image-explore-netns` for `network: bridge`. An image

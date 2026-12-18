@@ -4516,3 +4516,30 @@ quickstart's two `RESULT` lines are `261998c039e68075` (`wfp=df586b208e8199fe`) 
 failures and 4 minimal schedules of before, and `hydo repro` reproduced 13 of 13. On KVM it found
 11 failures and the same five minimal schedules, and reproduced 16 of 16. The Mac's messages
 tutorial gives `a17d3a35e0c82619` twice and the same minimal schedule.
+
+## 42. What the fingerprint epoch 9 moves on hvx (Milestone 470, 2026-12-18)
+
+Milestone 470 (tentative number) keys two changes of the hvx engine on the fingerprint epoch 9.
+The epoch stays 8 in this milestone, so nothing moves now. This section says what a later
+release moves when it raises `hydo_image::EPOCH` to 9 (docs/OPEN-ITEMS.md open items 105 and 270).
+
+**The defaults of the epoch 9** (`hydo_image::defaults`):
+
+- `hvx_cmos_clock`: the hvx engine makes the guest's VM with the CMOS clock
+  (`HVX_VM_CMOS_CLOCK`). The ports `0x70` and `0x71` answer, and the guest kernel no longer waits a
+  second of guest time for the clock, twice per boot. The guest runs another path from its
+  first second on.
+- `hvx_ram_tree`: the hvx fingerprints (`wfp`, `fp`) hash guest RAM by its tree of 4 KiB page
+  hashes on several threads (`hydo_hvx::ramtree`), as the Mac and KVM engines do since the
+  epoch 4. The fingerprint also covers the CMOS clock's index and bytes.
+
+**What moves.** Every hvx image built at the epoch 9 has new bytes, because its record says the
+epoch 9. Every hvx run of the list moves: its fingerprint and `wfp` by the tree hash, and its
+stops and `ctl=` by the shorter boot. A verdict can change where it depends on time, because the
+guest reaches its services about 2.1 s of guest time earlier. The Mac and KVM engines run as
+before; their values move only because each image's record says the epoch 9.
+
+**What it needs.** The main module must be reloaded with a module that has the CMOS clock before
+an image of the epoch 9 runs on hvx. An older module stops such a run before its VM, with a
+message to load the module of this hydo. The images of the epoch 8 and before keep their values
+on the new module, as Milestone 470 proved on the side module `hvxrtc` (docs/HISTORY.md).

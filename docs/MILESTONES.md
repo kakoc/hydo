@@ -1924,3 +1924,8 @@ build machine, before 2026-10-13.
   tick the records filled the guest's 1 GiB, and the reclaim ran 10 s without an exit. One window
   whose clock moved now pauses a crawl instead of ending it, and a SPIN after a crawl comes with
   the watcher's own line, which `hydo run` names first. Nothing recorded moved (open item 269)
+- Milestone 470 (tentative number): the CMOS clock and the RAM's tree hash on hvx, keyed on the
+  fingerprint epoch 9. The module answers the CMOS clock's ports with the guest's virtual TSC
+  (`HVX_VM_CMOS_CLOCK`, side module `hvxrtc`), so the guest kernel no longer waits two seconds of
+  guest time at boot. An image of the epoch 9 also has its RAM hashed by the tree of the Mac and
+  KVM engines. The epoch stays 8, so nothing recorded moved (open items 105, 267 and 270).

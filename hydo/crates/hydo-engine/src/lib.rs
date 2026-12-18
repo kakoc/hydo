@@ -211,9 +211,18 @@ pub enum SnapshotStore {
 }
 
 impl BootSpec {
+    /// What the image's fingerprint epoch decides for the hvx engine (Milestone 470, tentative
+    /// number): (the CMOS clock, the RAM's tree hash), both from the epoch 9
+    /// ([`hydo_image::EpochDefaults::hvx_cmos_clock`], [`hydo_image::EpochDefaults::hvx_ram_tree`]).
+    pub fn hvx_epoch_options(&self) -> (bool, bool) {
+        let d = hydo_image::defaults(self.epoch, "x86_64");
+        (d.hvx_cmos_clock, d.hvx_ram_tree)
+    }
+
     /// The engine options in front of the mode, as explore.py passes them: `--ram-mib N` only for a
     /// size other than 1024, `--vcpus N` only above 1 (hvx, KVM), `--cpu v3` only for v3 (hvx, KVM),
-    /// `--cpu-cache on` only with `guest.cpu_cache` (hvx, KVM).
+    /// `--cpu-cache on` only with `guest.cpu_cache` (hvx, KVM), and on hvx `--cmos-clock on` and
+    /// `--ram-hash tree` only for an image of the fingerprint epoch 9 or later.
     pub fn engine_args(&self, kind: EngineKind) -> Vec<String> {
         let mut a = Vec::new();
         if self.ram_mib != 1024 {
@@ -242,6 +251,20 @@ impl BootSpec {
         if kind == EngineKind::Hvx && crate::image::clock_jitter(&self.image) {
             a.push("--clock-jitter".to_string());
             a.push("on".to_string());
+        }
+        // Milestone 470 (tentative number): an image of the fingerprint epoch 9 or later boots on
+        // hvx with the CMOS clock and has its RAM hashed by the tree; the words only then, so an
+        // engine program older than the milestone runs every older image as before
+        if kind == EngineKind::Hvx {
+            let (cmos, tree) = self.hvx_epoch_options();
+            if cmos {
+                a.push("--cmos-clock".to_string());
+                a.push("on".to_string());
+            }
+            if tree {
+                a.push("--ram-hash".to_string());
+                a.push("tree".to_string());
+            }
         }
         // an image of an older fingerprint epoch runs as at its epoch (the KVM engine since M204;
         // since Milestone 290 both engines, whose fingerprints hash the disks by a tree from
@@ -1079,5 +1102,56 @@ mod run_limit_tests {
             run_limit_env(EngineKind::Hvm, 30),
             ("HVM_WALL_SECS".to_string(), "30".to_string())
         );
+    }
+}
+
+#[cfg(test)]
+mod epoch_nine_tests {
+    use super::{BootSpec, CpuLevel, EngineKind, SnapshotStore};
+
+    fn spec(epoch: u64) -> BootSpec {
+        BootSpec {
+            image: "/i/x-disk.img".into(),
+            ram_mib: 1024,
+            vcpus: 1,
+            cpu: CpuLevel::V2,
+            cpu_cache: false,
+            epoch,
+            kernel: "/g/bzImage".into(),
+            initrd: Some("/g/initramfs-kafka.cpio.gz".into()),
+            outdir: "/o".into(),
+            snapshots: SnapshotStore::Memory,
+        }
+    }
+
+    /// Milestone 470 (tentative number): an image of the fingerprint epoch 9 or later boots on
+    /// hvx with the CMOS clock and has its RAM hashed by the tree; an older image passes neither
+    /// word, so an engine program older than the milestone runs it as before. The other engines
+    /// never get the words.
+    #[test]
+    fn the_hvx_engine_gets_the_cmos_clock_and_the_ram_tree_from_the_epoch_9() {
+        for e in 1..=8 {
+            assert_eq!(spec(e).hvx_epoch_options(), (false, false), "epoch {e}");
+            let a = spec(e).engine_args(EngineKind::Hvx).join(" ");
+            assert!(
+                !a.contains("--cmos-clock") && !a.contains("--ram-hash"),
+                "{a}"
+            );
+        }
+        assert_eq!(hydo_image::EPOCH, 8, "the epoch 9 is not this hydo's yet");
+        for e in [9, 10] {
+            assert_eq!(spec(e).hvx_epoch_options(), (true, true), "epoch {e}");
+            assert_eq!(
+                spec(e).engine_args(EngineKind::Hvx),
+                ["--cmos-clock", "on", "--ram-hash", "tree"]
+            );
+            for k in [EngineKind::Hvm, EngineKind::Kvm] {
+                let a = spec(e).engine_args(k).join(" ");
+                assert!(
+                    !a.contains("--cmos-clock") && !a.contains("--ram-hash"),
+                    "{a}"
+                );
+            }
+        }
     }
 }

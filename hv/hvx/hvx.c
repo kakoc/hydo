@@ -1054,6 +1054,12 @@ struct hvx_vm {
 	u32 hc_in_len, hc_in_off;
 	u64 hc_records, hc_errors;	/* statistics */
 
+	/* the CMOS clock (HVX_VM_CMOS_CLOCK, M470): the index register and the 128 bytes as
+	 * written. Without the flag (cmos_on false) the ports stay unhandled, as before. */
+	bool cmos_on;
+	u8 cmos_index;
+	u8 cmos_ram[HVX_CMOS_SZ];
+
 	/* dirty-page log (HVX_VM_DIRTY_LOG, M138): RAM pages the module wrote (the guest's own
 	 * writes are in the EPT dirty flags) and disk pages the device wrote. NULL without it. */
 	bool dl_on;
@@ -3763,6 +3769,148 @@ static void hvx_hc_pio(struct hvx_vcpu *vcpu, u32 port, bool is_in, u32 size)
 }
 
 /*
+ * The CMOS clock (HVX_VM_CMOS_CLOCK, M470; hvx_abi.h). Its start values: register A 0x26 (the
+ * update-in-progress bit clear), B 0x02 (24-hour, BCD), every other byte zero, index 0.
+ */
+static void hvx_cmos_reset(struct hvx_vm *vm)
+{
+	vm->cmos_index = 0;
+	memset(vm->cmos_ram, 0, sizeof(vm->cmos_ram));
+	vm->cmos_ram[0x0a] = 0x26;
+	vm->cmos_ram[0x0b] = 0x02;
+}
+
+/* a time register's value v (0..99) as register B's data mode says: BCD unless bit 2 is set */
+static u8 hvx_cmos_enc(const struct hvx_vm *vm, u32 v)
+{
+	return (vm->cmos_ram[0x0b] & 0x04) ? (u8)v : (u8)(((v / 10) << 4) | (v % 10));
+}
+
+/*
+ * A read of CMOS register idx. The time registers give the guest's virtual TSC (what RDTSC
+ * returns at this instruction, without moving it) over HVX_CMOS_TSC_HZ as seconds since
+ * 1970-01-01 00:00:00 UTC, a pure function of the guest's own clock. The date is the proleptic
+ * Gregorian calendar's (days to year, month and day as in Howard Hinnant's civil_from_days).
+ */
+static u8 hvx_cmos_read(struct hvx_vcpu *vcpu, u8 idx)
+{
+	struct hvx_vm *vm = vcpu->vm;
+	u64 t, secs, days, z, era, doe, yoe, doy, mp, y;
+	u32 sod, rem, d, m, h;
+
+	switch (idx) {
+	case 0x0a:
+		return vm->cmos_ram[0x0a] & 0x7f;	/* never an update in progress */
+	case 0x0c:
+		return 0;				/* no interrupt flag */
+	case 0x0d:
+		return 0x80;				/* valid RAM and time */
+	case 0x00: case 0x02: case 0x04: case 0x06: case 0x07: case 0x08: case 0x09: case 0x32:
+		break;
+	default:
+		return vm->cmos_ram[idx];
+	}
+	if (vcpu->tsc_mode == HVX_TSC_ICOUNT)
+		t = vcpu->tsc + vcpu->icount * vcpu->tsc_step;
+	else
+		t = vcpu->tsc;
+	secs = div_u64(t, (u32)HVX_CMOS_TSC_HZ);
+	days = div_u64_rem(secs, 86400, &sod);
+	switch (idx) {
+	case 0x00:
+		return hvx_cmos_enc(vm, sod % 60);
+	case 0x02:
+		return hvx_cmos_enc(vm, (sod / 60) % 60);
+	case 0x04:
+		h = sod / 3600;
+		if (vm->cmos_ram[0x0b] & 0x02)		/* 24-hour */
+			return hvx_cmos_enc(vm, h);
+		return hvx_cmos_enc(vm, h % 12 ? h % 12 : 12) | (h >= 12 ? 0x80 : 0);
+	case 0x06:
+		div_u64_rem(days + 4, 7, &rem);		/* 1970-01-01 was a Thursday: 5 */
+		return hvx_cmos_enc(vm, rem + 1);
+	}
+	z = days + 719468;
+	era = div_u64(z, 146097);
+	doe = z - era * 146097;
+	yoe = div_u64(doe - div_u64(doe, 1460) + div_u64(doe, 36524) - div_u64(doe, 146096), 365);
+	doy = doe - (365 * yoe + div_u64(yoe, 4) - div_u64(yoe, 100));
+	mp = div_u64(5 * doy + 2, 153);
+	d = (u32)(doy - div_u64(153 * mp + 2, 5) + 1);
+	m = (u32)(mp < 10 ? mp + 3 : mp - 9);
+	y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+	switch (idx) {
+	case 0x07:
+		return hvx_cmos_enc(vm, d);
+	case 0x08:
+		return hvx_cmos_enc(vm, m);
+	case 0x09:
+		div_u64_rem(y, 100, &rem);
+		return hvx_cmos_enc(vm, rem);
+	default:	/* 0x32, the century */
+		return hvx_cmos_enc(vm, (u32)div_u64(y, 100) % 100);
+	}
+}
+
+/*
+ * A port access of the CMOS clock, byte by byte (a 2- or 4-byte access covers port, port+1, ...):
+ * 0x70 takes the index, 0x71 reads or writes the selected byte, any other port of the access is
+ * unhandled (IN all bits set, OUT dropped).
+ */
+static void hvx_cmos_pio(struct hvx_vcpu *vcpu, u32 port, bool is_in, u32 size)
+{
+	struct hvx_vm *vm = vcpu->vm;
+	u64 v = is_in ? 0 : vcpu->regs.rax;
+	u32 k;
+
+	for (k = 0; k < size; k++) {
+		u32 p = port + k;
+		u8 b = (u8)(v >> (8 * k));
+
+		if (is_in) {
+			u64 r = p == HVX_CMOS_DATA_PORT ? hvx_cmos_read(vcpu, vm->cmos_index) : 0xff;
+
+			v |= r << (8 * k);
+		} else if (p == HVX_CMOS_INDEX_PORT) {
+			vm->cmos_index = b & 0x7f;
+		} else if (p == HVX_CMOS_DATA_PORT) {
+			vm->cmos_ram[vm->cmos_index] = b;
+		}
+	}
+	if (!is_in)
+		return;
+	if (size == 1)
+		vcpu->regs.rax = (vcpu->regs.rax & ~0xffULL) | (v & 0xff);
+	else if (size == 2)
+		vcpu->regs.rax = (vcpu->regs.rax & ~0xffffULL) | (v & 0xffff);
+	else
+		vcpu->regs.rax = (u32)v;	/* a 32-bit IN zero-extends RAX */
+}
+
+/*
+ * HVX_GET_CMOS / HVX_SET_CMOS (M470) for a VM with the clock, under vm->lock. A function of its
+ * own (not inlined), so that its struct stays off hvx_ioctl's stack frame.
+ */
+static noinline long hvx_cmos_ioctl(struct hvx_vm *vm, unsigned int cmd, void __user *uarg)
+{
+	struct hvx_cmos c;
+
+	if (cmd == HVX_GET_CMOS) {
+		memset(&c, 0, sizeof(c));
+		c.index = vm->cmos_index;
+		memcpy(c.ram, vm->cmos_ram, sizeof(c.ram));
+		return copy_to_user(uarg, &c, sizeof(c)) ? -EFAULT : 0;
+	}
+	if (copy_from_user(&c, uarg, sizeof(c)))
+		return -EFAULT;
+	if (c.index >= HVX_CMOS_SZ)
+		return -EINVAL;
+	vm->cmos_index = (u8)c.index;
+	memcpy(vm->cmos_ram, c.ram, sizeof(vm->cmos_ram));
+	return 0;
+}
+
+/*
  * Emulate a trapped IN/OUT so guest I/O never reaches the host's physical ports.
  * OUT to the UART transmit register (0x3f8) is captured into the console; a read
  * of the receive register (RBR) pops a queued input byte (milestone 18); a read
@@ -3830,6 +3978,13 @@ static void hvx_pio(struct hvx_vcpu *vcpu)
 	if (vm->hc_on && (port == HVX_HC_DATA_PORT || port == HVX_HC_CTL_PORT ||
 			  port == HVX_HC_AVAIL_PORT)) {
 		hvx_hc_pio(vcpu, port, is_in, size);
+		return;
+	}
+
+	/* the CMOS clock (HVX_VM_CMOS_CLOCK, M470); without the flag these ports fall through to
+	 * the unhandled-port path below, as before */
+	if (vm->cmos_on && (port == HVX_CMOS_INDEX_PORT || port == HVX_CMOS_DATA_PORT)) {
+		hvx_cmos_pio(vcpu, port, is_in, size);
 		return;
 	}
 
@@ -7105,6 +7260,8 @@ static int hvx_create_vm(struct hvx_vm *vm, struct hvx_config *cfg)
 	vm->cpu_v3 = (cfg->flags & HVX_VM_X86_64_V3) ? 1 : 0;
 	vm->cpu_cache = (cfg->flags & HVX_VM_CPU_CACHE) ? 1 : 0;
 	vm->tsc_jitter = (cfg->flags & HVX_VM_TSC_JITTER) ? 1 : 0;	/* M454 */
+	vm->cmos_on = !!(cfg->flags & HVX_VM_CMOS_CLOCK);	/* M470 */
+	hvx_cmos_reset(vm);
 	if (vm->cpu_v3)
 		vm->cpu_v2 = 1;		/* v3 includes v2 */
 	vm->pmu_clock = (cfg->flags & HVX_VM_PMU_CLOCK) ? 1 : 0;
@@ -7485,6 +7642,7 @@ static void hvx_reset_vm(struct hvx_vm *vm)
 	memset(vm->input_buf, 0, sizeof(vm->input_buf));
 	vm->fuzz_len = vm->fuzz_off = 0;
 	memset(vm->fuzz_buf, 0, sizeof(vm->fuzz_buf));
+	hvx_cmos_reset(vm);			/* M470: the CMOS clock's start values */
 
 	spin_lock(&vm->map_lock);	/* the disk mmap fault handler reads disk_pages (M97) */
 	{
@@ -8833,6 +8991,11 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		ret = 0;
 		break;
 	}
+	case HVX_GET_CMOS:	/* M470: the CMOS clock's index and bytes */
+	case HVX_SET_CMOS:
+		if (!vm->n_guest_pages || !vm->cmos_on) { ret = -EINVAL; break; }
+		ret = hvx_cmos_ioctl(vm, cmd, uarg);
+		break;
 	default:
 		ret = -ENOTTY;
 	}

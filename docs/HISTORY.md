@@ -37505,3 +37505,203 @@ The tests of `hydo-engine-proto`, `hydo-hvm`, `hydo-kvm` (its unit tests), `hydo
 `-D warnings` on this Mac and for `x86_64-unknown-linux-musl` (`hydo-kvm`, `hydo-engine-proto`).
 
 **What stays open** is in open item 269.
+
+## Milestone 470 (tentative number): the CMOS clock and the RAM's tree hash on hvx, keyed on the fingerprint epoch 9
+
+Status: done on 2026-12-18, on hvx on the bare-metal machine, on the branch `m470-epoch9-hvx-boot`
+(from `m467-boot-speed`, with `main` at `601c887d` merged). The module change runs on the side
+module `hvxrtc`; the main module was not reloaded. Nothing recorded moved: both changes wait for
+the fingerprint epoch 9, and `hydo_image::EPOCH` stays 8.
+
+Milestone 467 measured the two largest costs of an hvx boot and run that a change of the host
+alone could not remove (open item 267):
+
+- The guest kernel waited about one second of guest time, twice in every boot, for the CMOS
+  clock. The module answered a read of the clock's port with all bits set, so the clock's
+  update-in-progress bit never cleared.
+- The fingerprints `wfp` and `fp` hashed guest RAM as one FNV-1a chain on one thread. Each took
+  about 2 s for Chatwoot's 3 GiB guest.
+
+Both changes give the guest or the fingerprint other values. So each is keyed on the image's own
+fingerprint epoch (`hydo_image::defaults`): an image built at the epoch 9 or later gets them, and
+every older image runs exactly as before.
+
+**1. The CMOS clock in the module.** The module has a new flag, `HVX_VM_CMOS_CLOCK`. It is bit
+12 of `struct hvx_config.flags`, because bit 11 is Milestone 454's flag on its own branch. A VM
+made with it answers the ports `0x70` (the index) and `0x71` (the data) as an MC146818 clock:
+
+- Register A reads its written value with the update-in-progress bit clear (`0x26` at the start).
+- Register B (`0x02` at the start: 24-hour, BCD) is kept as written. Its binary bit and its
+  24-hour bit choose how the time registers read.
+- Register C reads 0 (no interrupt flag; the clock raises no interrupt), and register D reads
+  `0x80` (valid RAM and time).
+- The time registers are the seconds, minutes, hours, day of the week, day, month, year, and the
+  century at `0x32`. They read the guest's virtual TSC over 1.6 GHz as seconds since 1970-01-01
+  00:00:00 UTC. That TSC is the value that RDTSC would give at that instruction, and the read
+  does not move it.
+- Every other byte of the 128 is plain storage, zero at the start.
+
+The clock reads midnight of 1970-01-01 during the first second of virtual time, and the kernel
+reads it in that second. So the guest's wall clock starts where the kernel's clock started
+before, when it found no clock. The clock moves only as the guest's own TSC moves, so every read
+is a pure function of the guest. The index and the 128 bytes are VM state outside `struct
+hvx_snapshot`, whose size the ioctl numbers carry. Two new ioctls carry them with a snapshot:
+`HVX_GET_CMOS` and `HVX_SET_CMOS` (72 and 73, `struct hvx_cmos`). `HVX_RESET_VM` gives the start
+values again. A VM without the flag answers the two ports as before (`hvx.c`, "unhandled port").
+The ioctls of the clock are a function of their own, so the stack frame of `hvx_ioctl` stays
+2,824 bytes in the debug kernel's build, as without the change.
+
+**2. The RAM's tree hash.** The Mac and KVM engines hash guest RAM by a tree of 4 KiB page hashes
+on half of the host's cores since the fingerprint epoch 4 (Milestone 294). The module that does
+it moved from hydo-hvm to `hydo_hvx::ramtree`, so that all three engines hash with one code;
+hydo-hvm names it as `hydo_hvm::ramtree`, and its pinned value did not change. For an image of
+the epoch 9 the hvx fingerprint hashes guest RAM with it (`hash_bytes_zskip`, which gives an
+all-zero page the zero page's hash without mixing its words). The fingerprint of such a VM also
+hashes the CMOS clock's index and bytes (`hvx-cmos-v1`). The data partition keeps its hash.
+
+**3. How an image gets them.** `hydo_image::EpochDefaults` has two new fields, `hvx_cmos_clock`
+and `hvx_ram_tree`, both true from the epoch 9. hydo-engine gives the hvx engine `--cmos-clock on`
+and `--ram-hash tree` (in process: `Start::cmos_clock` and `Start::ram_tree`) only for an image of
+the epoch 9 or later. So an engine program older than the milestone still runs every older image.
+The engine asks the module first (`HVX_GET_CAPS`). A module without the clock stops the run before
+its VM with `the image was built at the fingerprint epoch 9, whose guest has the CMOS clock, which
+this hvx.ko (...) does not give`. `hydo_image::EPOCH` stays 8, so `hydo build` writes no image of
+the epoch 9.
+
+**4. The proof with images of the epoch 9.** No hydo of this milestone builds an image of the
+epoch 9. A test image of the epoch 9 is a copy of an image of the epoch 8 whose record
+`/etc/hydo/image.json` says `"epoch":9`: the same bytes but one. The quickstart's Redis example,
+and the examples `vaultwarden` and `chatwoot` of Milestone 467, were built with this branch's
+`hydo` at the epoch 8. Each image and its copy then ran `hydo run "disk=none | run"` on
+`/dev/hvxrtc`, alternately, with `HVX_EXPLORE_PHASES=1`. The times are wall times on the
+bare-metal machine, in the final module's rounds (load average 2 to 4); the boot is the engine's
+`PHASES one boot` total:
+
+| example | epoch | boot (rounds) | boot's stops | fingerprint time (`wfp`, `fp`) | `hydo run` |
+|---|---|---|---|---|---|
+| Redis | 8 | 3.48 s, 3.51 s | 182,596 | 0.168 s, 0.168 s | 4.95 s, 4.93 s |
+| Redis | 9 | 1.12 s, 1.12 s | 8,662 | 0.050 s, 0.047 s | 2.32 s, 2.29 s |
+| Vaultwarden | 8 | 5.36 s, 5.36 s, 5.43 s | 186,248 | 0.28 s, 0.27 s, 0.28 s | 8.4 s to 8.5 s |
+| Vaultwarden | 9 | 3.01 s, 2.99 s, 3.06 s | 12,441 | 0.087 s | 5.7 s, 5.8 s |
+| Chatwoot | 8 | 78.5 s, 75.6 s | 290,309 | 2.02 s, 2.03 s | 175.8 s, 173.9 s |
+| Chatwoot | 9 | 73.5 s, 72.5 s | 115,830 | 0.231 s, 0.231 s | 167.5 s, 167.6 s |
+
+A first series of rounds ran on the module before its last change: three rounds of Redis, and
+three of Vaultwarden. It gave the same values and times. One Vaultwarden run of the epoch 9 took
+16.1 s of wall time with a boot of 3.0 s. Its engine took 9.4 s to read its image before the boot
+(`pre`), because the image was no longer in the host's page cache after Chatwoot's rounds.
+
+A boot with `HVX_EXPLORE_CMDLINE_EXTRA="ignore_loglevel initcall_debug"` (a diagnosis only) showed
+the waits go. With the image of the epoch 8 the kernel printed `Unable to read current time from
+RTC` at 1.14 s of guest time, and `early_resume_init` ended at 2.23 s with `returned 0 after
+1066000 usecs`. With the image of the epoch 9 it printed `PM: RTC time: 00:00:00, date:
+1970-01-01`, and `early_resume_init` ended at 0.14 s with `returned 0 after 0 usecs`. So the
+guest reaches its services 2.1 s of guest time earlier.
+
+Every run of the epoch 9 repeated its values:
+
+- Redis `4361e5ce0bcaeac8` (`wfp=be99afdc40c31590`, `ctl=780e7cc42ce3bb9b`, 9,411 stops) in seven
+  runs;
+- Vaultwarden `6bdf7c1ff806ef91` (`wfp=caa09f7140a9989a`, `ctl=9110a3201b817598`, 33,392 stops)
+  in six;
+- Chatwoot `3f186bc633209cd3` (`wfp=697d2f705241212a`, `ctl=fbde7fba4446250b`, 465,532 stops) in
+  two.
+
+Every run of the epoch 8 gave its value of before. These are Redis `261998c039e68075` (Milestone
+447's epoch-8 value), and Vaultwarden `8849edcefe1f3bc4` and Chatwoot `cd6cbebc298beaf1`
+(Milestone 467's). Each verdict was OK.
+Chatwoot's boot is mostly its own work (Milestone 467), so it gains 3 s to 5 s of its 73 s. Its
+two fingerprints gain 3.6 s per run.
+
+**5. Today's images keep their values.** The side module `hvxrtc` (`/dev/hvxrtc`, srcversion
+`957E7155B3CE0772E6C5336`) was built and loaded with `SIDE_DIR=hydo-m470/mod hv/hvx/m156/side.sh
+hvxrtc hv/hvx/hvx.c load`, next to the main module. On it, with this branch's programs (`hydo`
+`dca44f73…`, `hydo-hvx` `e7624ec6…`):
+
+- The module's full suite: `HVX_DEV=/dev/hvxrtc hv/hvx/gc/side-suite.sh off tests smp boots repro`
+  printed `ALL PASS (36 checks)`. These are the 27 hand-written tests with their recorded values
+  (`hvx_cmos_test` among them), the 4 several-vCPU tests (the sweep `39971eed9c2f35fe`), the 3
+  boots (`7a5559028ffbf52c`, `36583d533d7c989b`, `6584c954c2839491`), and both pinned
+  reproducers of `~/hydo/build/m204` twice each. `hvx_hugeram_test 8192` gave `b71aaf1096f96f02`.
+- The pinned reproducers through `~/bin/hvx-run` with `HVX_DEV=/dev/hvxrtc`: `a76d7fe857fdb37c`
+  and `efbde7b57264be0f` on `~/hydo/build/m204` (epoch 2), and `db33d71069816103` and
+  `c421af1ccb714225` on `~/hydo/build/rel080` (epoch 7), their recorded values.
+- `hydo-bench rebaseline --check` of `hvx/release-redis`, `hvx/redis-oci` and `hvx/voting`. The
+  0.13.0 release's programs built the three images at the epoch 8 (`--build-only`), each with
+  its recorded bytes. This branch's programs then ran their 13 schedules with
+  `HVX_DEV=/dev/hvxrtc` (`--no-build`, with the branch's programs in the work folder's prefix).
+  Every schedule gave its recorded fingerprint, `ctl=` value and verdict, and one schedule per
+  image ran both in the worker pool and from a fresh boot, with one result. A run of that prefix's
+  `hydo` with `HVX_DEV=/dev/hvx-nope` stopped at once, so the variable chose the device.
+- The images of the epoch 8 in section 4 gave their values of before on `hvxrtc`.
+
+**6. The safety net.** The debug kernel's run and a syzkaller smoke run ran on GitHub's Intel
+runners, through the runner mode of Milestone 465 (`safety.sh runner`, from its branch). Two
+bundles were built on the bare-metal machine against Milestone 465's debug kernel:
+
+- `debug`: this branch's `hvx.c` (`hvx.ko` `2fb2ffd57ba3e8a3`);
+- `debug-orig`: the `hvx.c` of `main`, the unchanged module (`f2ad9fe08550c153`). The syzkaller of the bundles describes the two new ioctls
+and the new flag, so the fuzzer calls them.
+
+- The smoke runs (run 50350441871) took 20 minutes with 2 VMs each, both on a Xeon 6975P-C. The
+  change ran 23,038 programs (corpus 317, coverage 8,574), and the unchanged module 32,079
+  (corpus 331, coverage 8,792). Each found one title, `suppressed report`, the fuzzing VM's own
+  out-of-memory kills, which Milestone 465 also found with the unchanged module. Neither found a
+  report of hvx.
+- The debug runs (run 50349599747): each job ran both bundles in turn on one host, under the
+  debug kernel (KASAN, UBSAN, kmemleak) in QEMU. Two jobs ran both bundles to the end, on a Xeon
+  6973P-C and a Xeon Platinum 8573C, and both gave the same table. With the change,
+  22 tests passed (`hvx_cmos_test` among them), 18 were skipped because the host's nested VMX
+  lacks the Monitor Trap Flag or a usable PMU, and 3 failed. There were no splat lines and
+  `KMEMLEAK objects=0`. The 3 failures (`hvx_linux`, `hvx_boot_verify`, `hvx_disk_boot_verify`,
+  each `rc=143`) fail with the unchanged module on the same host too, as in Milestone 465. The
+  job's comparison printed `no test fails that passes with the baseline` on both hosts.
+- Two more jobs got a Xeon 6975P-C, whose nested VMX has the Monitor Trap Flag. With the change
+  36 tests passed there, `hvx_cmos_test` and the three boots among them, with no splat line and
+  `KMEMLEAK objects=0`. The 7 that failed are the PMU and several-vCPU tests, which Milestone 465
+  found failing on that CPU's virtual PMU. The run was cancelled during the unchanged module's
+  turn, which had failed `hvx_pmu_test` and `hvx_sched_pmu_test` there too by then.
+- On the unchanged module of these runs `hvx_cmos_test` failed with `HVX_GET_CMOS: Not a tty`.
+  The baseline bundle builds the `hvx.c` of `main` with this branch's `hvx_abi.h`, so its
+  `HVX_GET_CAPS` names the new flag that its code does not have. The main module built from
+  `main` gives the test's `PASS (without the flag only)` (section 5).
+
+**Tests.** The new tests:
+
+- `hv/hvx/hvx_cmos_test.c`, in the hand-written suite of `deploy-metal.sh` and of
+  `side-suite.sh`. Without the flag every read of port `0x71` gives `0xff`. With it, the test
+  reads the clock at four values of the virtual TSC: the Unix epoch, 2000-02-29 23:59:59, a day
+  in 2026, and 2100-01-01. The registers and the time in BCD, binary and 12-hour form are those
+  that the host's `gmtime` gives, and writes that must not show do not. `HVX_GET_CMOS` reads the
+  state, `HVX_SET_CMOS` puts it into another VM, and `HVX_RESET_VM` gives the start values. Two
+  runs give the same bytes (`fp=3782dce07d7a0c25` on `hvxrtc`). On a module without the flag it checks the first part and prints `PASS (without
+  the flag only)`, as it did on the main module.
+- `hydo-hvx`: `tests/abi.rs` checks `struct hvx_cmos`, the two ioctl numbers, and the new
+  constants against the header. `engine::tests::the_epoch_9_options_take_their_words_only` checks
+  the words of `--cmos-clock` and `--ram-hash`. `ramtree::tests::skipping_zero_pages_gives_the_same_root`
+  checks the hash that skips zero pages against the plain tree hash.
+- `hydo-image`: `epoch_defaults` checks that the two defaults are off at every epoch up to 8 and on
+  at the epoch 9.
+- `hydo-engine`: `epoch_nine_tests::the_hvx_engine_gets_the_cmos_clock_and_the_ram_tree_from_the_epoch_9`
+  checks that only an image of the epoch 9 or later passes the two words, and only to hvx.
+
+**Goldens.** The merge of `main` left `hydo/crates/hydo-cli/tests/golden/agents.jsonl` with the
+guide's hash of before; `HYDO_BLESS=1` of `hydo --test it equivalence::` wrote it again. No other
+golden changed, and the configuration inventory did not change: the milestone adds no variable.
+
+**Checks.** These ran on the bare-metal machine, on this branch's final tree, with a target folder
+of its own. `cargo fmt --all -- --check` passed after `cargo fmt` changed two files, and clippy
+with `-D warnings` passed. These tests passed:
+
+- hydo-image (10 and 11), hydo-hvx (31 and 6), hydo-hvm (18) and hydo-kvm (24 and 61);
+- hydo-engine, hydo-config, hydo-engine-proto (5) and hydo-control (55 and 140);
+- hydo-explore (`--test it` 84, `--test fake_engine` 41) and `hydo --test it` (85);
+- hydo-agents (`--test it` 16) and hydo-release (`--test it` 21).
+
+In the first run of hydo-explore's `--test it`, `identity::local_outputs_are_no_inputs` failed.
+The synced tree had no `.git`, so git's ignore rules did not apply; it passed in a tree with one. `sh ci/vale.sh`
+found nothing in the changed pages.
+
+**What the epoch 9 moves** is in docs/REBASELINE.md section 42: every hvx value of the list, and
+the other engines' values by the images' records. Open item 105 has the line, and open item 270
+the steps that need the user.

@@ -107,6 +107,18 @@ in place of k.
 `hvx_tscjit_test` checks 1,024 reads against this model. 643 of 1,023 differences are distinct,
 none is stuck, and the low bytes pass both of Go's start-up tests.
 
+## The wall clock at boot
+
+At boot the guest kernel reads the wall clock from the CMOS clock at the ports `0x70` and `0x71`.
+Until Milestone 470 the module answered both ports with all bits set. The kernel then saw the
+clock's update-in-progress bit set, waited a second of guest time for it twice, and started its
+wall clock at 1970-01-01. With `HVX_VM_CMOS_CLOCK` (Milestone 470, tentative number) the module
+answers as a clock whose time is the guest's TSC over 1.6 GHz, as seconds since 1970-01-01. The
+kernel reads midnight of that day in its first second, so its wall clock starts where it started
+before, and the two waits are gone. An image gets the clock from the fingerprint epoch 9
+(`hydo_image::defaults`, `hvx_cmos_clock`); the measurements are in Milestone 470 of
+`docs/HISTORY.md`.
+
 ## The Mac and KVM engines
 
 Both engines read one counter for the clock and the timer, so they have no such gap:

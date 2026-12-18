@@ -200,8 +200,39 @@ struct hvx_config {
 #define HVX_VM_TSC_JITTER	(1u << 11)
 #define HVX_TSC_JITTER_KEY	0x6a69747465727473ULL	/* "jitterts" */
 #define HVX_TSC_JITTER_MASK	1023ULL			/* up to 640 ns of the 1.6 GHz TSC */
+/*
+ * HVX_VM_CMOS_CLOCK (milestone 470, tentative number): the MC146818 CMOS clock at the ports 0x70
+ * (the index; bit 7, the NMI mask, is ignored) and 0x71 (the data). Without it both ports are
+ * unhandled: a read gives all bits set, so the guest kernel finds the update-in-progress bit of
+ * register A always set and waits a second of guest time for it, twice at every boot
+ * ("Unable to read current time from RTC"). With it:
+ *   - register A reads its written value with the update-in-progress bit clear (0x26 at the
+ *     start: the 32.768 kHz divider, 1024 Hz);
+ *   - register B (0x02 at the start: 24-hour, BCD) is kept as written, and its data-mode bit
+ *     (0x04, binary) and 24-hour bit (0x02) choose how the time registers read;
+ *   - register C reads 0 (no interrupt flag; the clock raises no interrupt), register D 0x80 (the
+ *     battery is good);
+ *   - the time registers (0x00 seconds, 0x02 minutes, 0x04 hours, 0x06 day of the week, 0x07 day,
+ *     0x08 month, 0x09 year, 0x32 century) read the guest's own virtual TSC (the value RDTSC
+ *     would give at that instruction) over HVX_CMOS_TSC_HZ as seconds since 1970-01-01 00:00:00
+ *     UTC. So the clock reads midnight of that day during the first second of virtual time,
+ *     where the kernel's clock of a guest without it starts, and moves only as the guest's own
+ *     clock moves: a pure function of the guest;
+ *   - every other byte of the 128 is plain storage (zero at the start); a write to a time
+ *     register or to C or D is kept but not read back.
+ * The index and the 128 bytes are VM state outside struct hvx_snapshot (whose size the ioctl
+ * numbers carry): a host carries them with its snapshots through HVX_GET_CMOS and HVX_SET_CMOS,
+ * and HVX_RESET_VM gives the start values again. Guest-visible, so opt-in: a VM without the flag
+ * answers exactly as before. An older module ignores the flag; HVX_GET_CAPS tells.
+ */
+#define HVX_VM_CMOS_CLOCK	(1u << 12)	/* bit 11 is Milestone 454's HVX_VM_TSC_JITTER */
 /* every HVX_VM_* flag this module knows (HVX_GET_CAPS) */
-#define HVX_VM_KNOWN_FLAGS	((1u << 12) - 1)
+#define HVX_VM_KNOWN_FLAGS	((1u << 13) - 1)
+/* the CMOS clock's ports, size and time base (HVX_VM_CMOS_CLOCK) */
+#define HVX_CMOS_INDEX_PORT	0x70
+#define HVX_CMOS_DATA_PORT	0x71
+#define HVX_CMOS_SZ		128
+#define HVX_CMOS_TSC_HZ		1600000000ULL	/* the virtual TSC's rate (CPUID leaf 0x15) */
 /* the cache hierarchy of HVX_VM_CPU_CACHE. Leaf 2 EAX: one round, descriptor 0xff. */
 #define HVX_CPUID2_EAX		0x0000ff01u
 /* Leaf 4, sub-leaves 0..3 (4 and above: type 0, the end of the list), as {EAX, EBX, ECX, EDX}
@@ -1362,5 +1393,19 @@ struct hvx_disk_map {
 	__u64 present;		/* out: the pages that hold memory */
 };
 #define HVX_GET_DISK_MAP _IOWR(HVX_IOC_MAGIC, 71, struct hvx_disk_map)
+
+/*
+ * HVX_GET_CMOS / HVX_SET_CMOS (milestone 470, tentative number): the CMOS clock's state of a VM
+ * made with HVX_VM_CMOS_CLOCK (EINVAL without it): the index register and the 128 bytes as
+ * written. The time registers read the guest's virtual TSC, which struct hvx_snapshot carries,
+ * so these two and the snapshot give the clock exactly. SET refuses an index above 127.
+ */
+struct hvx_cmos {
+	__u32 index;		/* the selected register, 0..127 */
+	__u32 reserved;		/* 0 */
+	__u8 ram[HVX_CMOS_SZ];	/* the bytes as written (registers A and B included) */
+};
+#define HVX_GET_CMOS	_IOR(HVX_IOC_MAGIC, 72, struct hvx_cmos)
+#define HVX_SET_CMOS	_IOW(HVX_IOC_MAGIC, 73, struct hvx_cmos)
 
 #endif /* _HVX_ABI_H */

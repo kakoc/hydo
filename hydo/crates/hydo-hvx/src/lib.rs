@@ -44,6 +44,7 @@ pub mod pages;
 pub mod par;
 pub mod port;
 pub mod pt;
+pub mod ramtree;
 pub mod sched;
 pub mod text;
 
