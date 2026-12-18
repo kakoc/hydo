@@ -132,6 +132,35 @@ pub fn errln(io: &mut Io, s: &str) {
     let _ = io.err.flush();
 }
 
+/// Milestone 450 (tentative number): with `HYDO_BUILD_TIMES` set, the seconds since the last
+/// step (or the start) on standard error, as `hydo-build: time <s> s <what>`.
+pub fn step_time(ctx: &Ctx, io: &mut Io, what: &str) {
+    if let Some(l) = step_line(ctx, what) {
+        errln(io, &l);
+    }
+}
+
+/// [`step_time`] where no [`Io`] is at hand: the process's standard error.
+pub fn step_time_stderr(ctx: &Ctx, what: &str) {
+    if let Some(l) = step_line(ctx, what) {
+        eprintln!("{l}");
+    }
+}
+
+fn step_line(ctx: &Ctx, what: &str) -> Option<String> {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    if !ctx.inputs.times {
+        return None;
+    }
+    let mut l = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    let s = l
+        .map(|t| now.duration_since(t).as_secs_f64())
+        .unwrap_or(0.0);
+    *l = Some(now);
+    Some(format!("hydo-build: time {s:.1} s {what}"))
+}
+
 /// Python's text read: UTF-8, universal newlines.
 pub fn read_text(p: &Path) -> Result<String, Fail> {
     let b = std::fs::read(p).map_err(|e| fsx::io_fail("cannot read", p, e))?;
@@ -458,10 +487,14 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
         Ok(a) => a,
         Err(rc) => return rc,
     };
+    step_time(ctx, io, "start");
     let p = match prepare(ctx, &a.path, &a.arch, &a.sets, io) {
         Ok(p) => p,
         Err(f) => return report(io, &f),
     };
+    step_time(ctx, io, "the manifest and the images read");
+    // Milestone 450 (tentative number): the trees' sizes counted from the layers are kept
+    oci::keep_tree_bytes_in(&Path::new(&a.build_dir).join("tree-bytes"));
     let m = &p.data;
     let order = &p.loaded.service_order;
     let has = |f: &str| a.flags.iter().any(|x| x == f);
@@ -524,6 +557,7 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
     for w in fit.iter().chain(&owners) {
         errln(io, &format!("hydo-build: warning: {w}"));
     }
+    step_time(ctx, io, "the checks before the build (the disk's size)");
     let out = a
         .out
         .clone()

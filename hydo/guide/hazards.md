@@ -68,6 +68,11 @@ Check each item and report what you found.
   that much free memory for every guest that runs at once. `hydo run` refuses a guest that does
   not fit, and `hydo explore` sizes its pool from the guest's RAM: one 8 GiB worker on a 16 GiB
   machine.
+  A service that is killed needs its room again when it starts again. `hydo onboard --auto`
+  reads the services' resident memory after its run without faults (`resources.json` in the run
+  directory) and raises `guest.ram_mib` when they took more than the import's guess. Twenty's
+  server and worker took about 2,000 MiB beside a guess of 1,280 MiB. The run without faults
+  passed, but every restart of the server then waited for minutes in a guest out of memory.
 - **One CPU.** Set worker and thread counts to 1 or 2 where the program sizes them from the CPU
   count (Go: `GOMAXPROCS=1`; JVM: `-XX:ActiveProcessorCount=1`; database I/O threads).
 - **JVM services.** Use deterministic-friendly flags: one synchronous C1 compiler
@@ -101,6 +106,16 @@ Check each item and report what you found.
     programs instead of its Rust entrypoint `ak`).
 
   `hydo inspect diagnose` and `hydo run` name the cause when a service's log has either message.
+- **Programs that measure themselves for a fixed time.** The Mac and KVM engines move the guest's
+  clock only at VM exits, a few microseconds each. A program that computes for a fixed time of
+  its own clock between few exits then takes far longer in host time. Syncthing measures its
+  hashing speed at every start, three times for 150 ms of its clock. That took about an hour on
+  KVM, where the guest has no SHA instructions. Turn such a measurement off where the program
+  has a setting for it. Syncthing has none: its log level `WARN` did not stop it. Run such an
+  image on the Mac engine, whose guest has SHA instructions, or on hvx. The KVM engine ends such
+  a run as a SPIN after 300 s of host time with a crawling clock, and names the cause in the
+  engine's log. `HYDO_KVM_CRAWL_SECS` sets the time, and 0 turns it off. hvx counts the guest's branches and
+  has no such limit.
 - **Programs that signal their parent.** Some programs send their parent a signal when they are
   ready: gunicorn's `when_ready` hook in authentik sends SIGUSR1, and authentik's worker sends
   SIGUSR2. In a container the parent is the container's process 1, which takes the signal. In the

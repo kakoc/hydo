@@ -137,6 +137,8 @@ pub struct VmOpts {
     /// [`crate::branches::MARGIN`]): the steps cover the rest, so a run gives its fingerprint
     /// with any margin above the overflow's skid
     pub branch_margin: u64,
+    /// `HYDO_KVM_CRAWL_SECS` ([`crate::crawl`]; 0: off)
+    pub crawl_secs: f64,
 }
 
 /// What the watchdog calls to kick the current vCPU out of `KVM_RUN` (None between vCPUs).
@@ -226,6 +228,9 @@ pub struct Vmm {
     bt_margin: u64,
     /// the branch tick's counter and counts, opened at the first run (on the vCPUs' thread)
     pub bt: Option<Box<crate::branches::Bt>>,
+    /// a guest clock that crawls ([`crate::crawl`], Milestone 452): in no snapshot and no
+    /// fingerprint
+    crawl: crate::crawl::Crawl,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -426,6 +431,7 @@ impl Vmm {
             bt_period: o.branch_tick,
             bt_margin: o.branch_margin.max(32),
             bt: None,
+            crawl: crate::crawl::Crawl::new(o.crawl_secs),
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -1254,6 +1260,21 @@ impl Vmm {
                     self.gap_end("SPIN");
                     return STOP_SPIN;
                 }
+                // Milestone 452 (tentative number): a guest clock that crawls while the guest
+                // computes between exits gets a line, and in the end a SPIN that names it
+                if self.crawl.on() {
+                    let rip = self.cpu().rip();
+                    self.crawl.kick(rip);
+                    match self.crawl.look(self.free_secs(), self.m.vtime, self.step) {
+                        crate::crawl::Look::Fine => {}
+                        crate::crawl::Look::Note(l) => self.say(&l),
+                        crate::crawl::Look::Stop(l) => {
+                            self.say(&l);
+                            self.gap_end("SPIN");
+                            return STOP_SPIN;
+                        }
+                    }
+                }
                 // the branch tick (Milestone 274): a count that advances is the tick's
                 if self.bt.is_some() {
                     match self.bt_kick() {
@@ -1678,6 +1699,10 @@ impl Vmm {
 
     /// A new exit-free stretch starts (at an exit, or where a proven loop was resolved).
     fn new_stretch(&mut self) {
+        if self.crawl.kicked() {
+            let free = self.free_secs();
+            self.crawl.stretch_end(free);
+        }
         self.last_exit = Instant::now();
         self.look_secs = 0.0;
         let cur = self.cur;

@@ -34,6 +34,7 @@ fn main() {
         config,
         memory_hint: None,
         first_report: None,
+        first_run_done: None,
     };
     // Milestone 387: `hydo-explore shrink <explore dir> [--seed N]... [--errors]` shrinks what the
     // exploration did not shrink (everything without --seed and --errors); `hydo shrink` is its

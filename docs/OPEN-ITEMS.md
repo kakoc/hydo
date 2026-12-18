@@ -415,6 +415,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M447 (tentative number): the fingerprint epoch 8. Every value of
+      `hydo/onboard/recorded.json` moves, and its `epoch` becomes 8 at the pass before 0.13.0
+      (docs/REBASELINE.md section 40):
+      - hvx: all 43 images and 141 runs. The images `redis-oci`, `restate-oci`, `voting`,
+        `voting-generated` and `voting-loopback` also get the new launchers of their image
+        services.
+      - The Mac: all 21 images and 76 runs, with `redis-oci` and `voting` as the images with image
+        services.
+      - KVM: all 6 images and 19 runs.
+
+      Every image has a new record and `/etc/resolv.conf`, and every run that does not end OK
+      reads the services' logs (hvx 37, the Mac 22, KVM 7). On hvx the three examples that the
+      milestone built at epoch 8 kept their 13 verdicts. The pinned reproducers keep their images
+      and values. Every fingerprint of the examples' RESULTS.md files moves when an example is
+      built again, and the Zulip example's x86_64 image also records the kernels for containers.
+      AGENTS.md "Current state" changes to the epoch 8 with the pass.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2643,6 +2659,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Docker's `/dev/shm` comes from a mount only, until the next fingerprint epoch.
     - The launcher's own `/dev/shm` moves the bytes of every image with an image service. Until
       then, the check names the services without one.
+    - Done at epoch 8 by Milestone 447 (tentative number): an image built at the fingerprint
+      epoch 8 gets the launcher's own `/dev/shm`, and the check has nothing to name.
     - An image whose supervisor must be process 1 (s6-overlay's `/init`) needs a PID namespace
       of its own. Only the guest kernels for containers have PID namespaces. hvx's guest kernel
       was not checked. Such an image still runs as one service per program.
@@ -2733,7 +2751,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       for every tag on 2026-12-14). Bitnami's legacy image runs as uid 1001 without a passwd
       entry, which Docker puts in the group 0, while hydo's launcher does not; the run needed
       `user: "1001:0"` by hand. Such a fix in the launcher moves fingerprints, so it waits for
-      an epoch.
+      an epoch. Done at epoch 8 by Milestone 447 (tentative number). A user id without a group
+      that the image's `/etc/passwd` does not name then runs with the group 0. No Bitnami image
+      ran with it.
     - The home mount `dst: "~"` and `/var/tmp` are written by the import only; a hand-written
       manifest without them keeps the read-only root there.
     - `hydo report` printed "-0%" for the share of busy time spent on failures in an
@@ -2747,7 +2767,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       and KVM engines were not tried.
     - `own_parent:` and `guest.violation_logs` are on by default from the fingerprint epoch 8
       only. Before it, a project sets them in its manifest. `hydo compose` does not write
-      `own_parent: true`.
+      `own_parent: true`. Done at epoch 8 by Milestone 447 (tentative number): both are on
+      for an image built at the fingerprint epoch 8, so `hydo compose` needs to write nothing.
     - A program that sends its parent a stop signal (SIGTERM) stops itself with `own_parent:`,
       because the parent passes the signal on. In a container, process 1 decides that.
     - A service of the guest's own root (`cmd:`) has no `own_parent:`; its `cmd:` can keep a
@@ -2849,7 +2870,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       workarounds: `ERL_INETRC`, the readiness check through `su-exec`, and its own check
       `final_unique` beside `acked_outcome`. At the fingerprint epoch 8 the first two can go,
       and `final_unique` can become the claim `effects: at-most-one`, when `pnc readback` writes
-      the counts in `f=`.
+      the counts in `f=`. Milestone 447 (tentative number) raised the epoch to 8 and left the
+      example as it is. A change of the example needs a run of Plane at epoch 8. Its images take
+      several GB, which the bare-metal machine's free disk did not hold beside the milestone's
+      builds. The check through `su-exec` also needs `user: rabbitmq` (the next bullet), which
+      changes how RabbitMQ's entrypoint starts. Both belong to the re-recording pass of the
+      example's own values.
     - `guest.ready_as_user` takes the service's user from `user:` or the image's `User`.
       RabbitMQ's image runs as root and its entrypoint drops to `rabbitmq`, so its check still
       runs as root unless the manifest sets `user: rabbitmq`. Docker runs that check as root too,
@@ -3027,7 +3053,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       each first mount of a boot, not once as Docker does. An empty volume whose owner a service
       changed gets the image folder's owner back at the next mount of another service. The
       import avoids it only for a one-shot job and the service that runs it. A change in the
-      launcher moves fingerprints, so it belongs to the fingerprint epoch 8.
+      launcher moves fingerprints, so it belongs to the fingerprint epoch 8. Done at epoch 8 by
+      Milestone 447 (tentative number). The first mount that finds the image's folder fills an
+      empty volume and leaves a mark beside it. Later mounts leave the volume as it is.
 239. What `hydo onboard --auto` lacked on the four apps of campaign K (M436, tentative number). Each
     `--auto` ran in a copy of the app's newest release tag, on hvx. None reached its
     exploration, and each example's RESULTS.md has the run.
@@ -3126,7 +3154,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       example's hvx values move. Until then such an image needs `guest.kernel: containers` on
       KVM. Closed by Milestone 443 (tentative number): `record::kernel_variant` reads the image
       services on both architectures. The Zulip example's image record moved; no recorded value
-      holds it.
+      holds it. Milestone 447 (tentative number) keys the x86_64 part on the fingerprint epoch 8
+      (`hydo_image::EpochDefaults::kernel_of_services`), as the epoch rule asks for a change
+      of an image's record. From the merge of Milestone 443 to the merge of Milestone 447,
+      `main` built the Zulip example's x86_64 image with the new record at the epoch 7.
     - On the Mac, `hydo compose` and `hydo onboard --auto` guess `guest.ram_mib` from the services
       alone. The Mac engine's root lives in guest RAM too. So the run without faults of `--auto`
       stopped with `ERROR the root does not fit in guest RAM`. For Directus the guess was 1,024
@@ -3150,7 +3181,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       without the key (Linkding's supervisord in item 244, campaign L's php-fpm), and a pid
       file names other processes in the guest's `/proc`. The key as the default would bring the
       kernels for containers to every image service on the Mac and KVM. That moves
-      fingerprints, so it belongs to the fingerprint epoch 8 if at all.
+      fingerprints, so it belongs to the fingerprint epoch 8 if at all. Milestone 447 (tentative
+      number) left it out of epoch 8. Only the Mac engine ran the key (the next bullet). As a
+      default it would change the kernel of every image service on the Mac and KVM. It waits for
+      runs on hvx and KVM and for the next epoch.
     - Only the Mac engine ran the key. The kernels of hvx and KVM have PID namespaces, but no
       run there has proved it.
       Milestone 451 (tentative number) ran it on KVM: Redis under the key ran as process 1 of its
@@ -3305,6 +3339,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         reached no connection to Redis for 650 guest seconds (Milestone 445). To check: whether
         the server's network namespace reaches Redis after a kill (`nc -z redis 6379` there),
         and Redis's own log. Until then every schedule that kills Twenty's server fails.
+        Closed by Milestone 452 (tentative number): not the network. The guest ran out of
+        memory at the import's guess of 1,280 MiB. `--auto` now sizes guest RAM from the run
+        without faults, and a kill of Twenty's server passed on KVM.
       - Not started, because product work came first (2026-12-17):
         - a resource for Windmill's jobs;
         - `auth` as a word of the sign-in class (Actual Budget's
@@ -3445,8 +3482,31 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       does not.
     - The resource account does not measure a root in guest RAM. So the diagnosis cannot tell a
       full root from a full data disk, and it names both places.
+251. What Milestone 450 (tentative number) left of the work on speed:
+    - The unpacked layers are not kept between builds. Unpacking took 45 s of the Chatwoot
+      example's build of 302 s. A build after a change of the manifest unpacks them again.
+      A kept tree could share its files with the next root through hard links. Then every later
+      step must replace a file instead of rewriting it, and `root.fix_pyc` rewrites the Python
+      bytecode caches in place. A copy takes the root's size again on the build machine's disk.
+    - `hydo onboard --auto` boots and provisions the guest for its run without faults. Each
+      worker of its first exploration does it again, and that took 237 s for Chatwoot's worker
+      and 297 s for Twenty's. The run without faults could be the pool's first run, or the explorer
+      could start from its snapshot.
+    - `mke2fs` of the root and the two `debugfs` passes for owners and modes took 85 s of
+      Chatwoot's build. Merging the two passes or making the root inside the disk file must keep
+      the image's bytes; `debugfs` writes counters into the superblock, so it was not tried.
+    - The deadlines of `eventually` checks cost little wall time on hvx and on the Mac engine
+      (Milestone 450, section 1). KVM was not measured.
+    - The line of a new problem is on standard error only. `report.md` and `hydo report` show the
+      problem after every first run and re-run, as before.
+    - In Grafana's second exploration of campaign N, the job of seed 14 took 657 s, and its run
+      68.5 s. Where the other 590 s went is not known.
+    - Milestone 453 (tentative number) did the first three parts of this list. They are the
+      kept layers, one boot for `--auto`'s run and its exploration, and the file systems made in
+      the disk. It measured the Mac's build. What stays is in open item 254.
+
 252. What Milestone 451 (tentative number) left of the limits of the engines.
-    - Reload the main module with the sparse disks: this needs the user, after every other
+    - Reload the main module with the sparse disks. The user does it, after every other
       session is told. Only the side module `hvxbd` has them now, and it passed the whole suite
       and the pinned reproducers. With the main module `hydo build` keeps its limit of 4,096
       MiB, and Windmill's image of 4,133 MiB does not fit.
@@ -3465,15 +3525,64 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - No Windmill or Zulip image was built again with the larger disk.
     - `--auto` writes `guest.root: disk` for a Mac root that does not fit even at 8,192 MiB,
       and after the Mac engine's stop `the kernel or the initramfs does not fit in guest RAM`.
-      No run proved either case: the unit tests do.
+      Milestone 452 (tentative number) ran both on the Mac and fixed the bind mounts in the
+      initramfs of a root on the disk. Open item 253 has what is left.
     - `--auto` adds `writable: overlay` only after a run without faults that found no room, and
       only on the Mac. The import and `hydo build --check` still propose it for no image before
       the first run.
-    - On KVM an image that starts s6-overlay's `/init` under `pid_namespace: true` never
-      finished its boot. That happened on AMD runners and on Intel runners. That was Syncthing of the LinuxServer
-      project. Redis under the key passed, and the Mac ran the same image (Milestone 451 has the
-      runs). The next step
-      is a run with `HYDO_KVM_TRACE` on a KVM machine, to see where the guest is.
+    - Closed by Milestone 452 (tentative number). Syncthing's image under `pid_namespace: true`
+      did not finish its boot on KVM. Syncthing measures its hashing speed for a fixed time of
+      its own clock at start, and the KVM engine's clock moves only at exits. s6-overlay
+      and the key had no part in it. The engine now names such a crawling clock and ends the run
+      after `HYDO_KVM_CRAWL_SECS`.
+
+253. What Milestone 452 (tentative number) left of the engines' follow-ups. The number may change
+    when the branches of Milestones 445 to 452 are merged.
+    - Open item 245 (on the branch of Milestone 445) says that Twenty's restart may not reach
+      Redis. Milestone 452 found the cause. The guest ran out of memory at the import's guess
+      of 1,280 MiB. At the merge, that line of item 245 says that Milestone 452 closed it.
+    - `--auto` sizes guest RAM from one run without faults. A service whose memory grows with
+      the workload can still run out under faults. So can a restart that needs more than the
+      first start. The import's guess itself did not change, so `hydo compose` without `--auto` still
+      writes 1,280 MiB for Twenty.
+    - No run on hvx proved the RAM rule on Twenty, because the bare-metal machine's VM slots
+      were taken. KVM proved it on GitHub's runners.
+    - The Mac engine's clock also moves only at exits, and it has no crawl watcher. Syncthing's
+      image ran there in Milestone 443: its arm64 build hashes with the CPU's SHA instructions.
+      A program that measures itself for longer would wait there without a word.
+    - On KVM a benchmark of fixed time still costs up to `HYDO_KVM_CRAWL_SECS` and then ends the
+      run. Syncthing's image cannot pass there: no setting turns its measurement off, and its
+      log level `WARN` did not. A clock that counts the guest's work (as hvx counts its branches) would let it
+      finish. Only Intel hosts with a virtual PMU could give that count (`guest.branch_tick`).
+    - A Mac image whose root of 2,972 MiB goes on the disk was not built: its build needs about
+      four times the root of free disk. The Mac had less than that beyond its 15 GB that must
+      stay free.
+    - `hydo-build` keeps three large files at once while it makes a root on the disk: the
+      archive, the helper VM's disk and the root file system. Its peak is about four times the
+      root.
+254. What Milestone 453 (tentative number) left of the work on speed after open item 251:
+    - Only the first worker of an exploration skips its own boot in `hydo onboard --auto`. Each
+      other worker of an exploration with several workers boots and provisions the guest itself.
+      A copy of the first worker's snapshot after provisioning (S1) in the engine could start
+      them: hvx keeps S1 in memory, the Mac engine in files. No engine can copy a worker yet.
+    - `--auto` runs `hydo run` again when no worker of its exploration booted, to give the boot's
+      diagnosis. Then the guest boots twice, as before.
+    - `mke2fs -d` of the root itself took 86 s to 166 s of the Chatwoot example's builds. It
+      writes the root's 3.3 GB on the rotating disks of the bare-metal machine.
+    - The disk's hashes take about 30 s of Chatwoot's build: about 130 MB/s for 3.9 GB. The
+      bare-metal machine's CPU has no SHA instructions. The hash of the whole disk is one stream,
+      so more threads do not shorten it.
+    - The two `debugfs` passes (owners, then owners and modes) took 15 s of Chatwoot's build.
+      Merging them changes the bytes that `debugfs` counts in the super block, so a change there
+      needs the next fingerprint epoch.
+    - A disk with volumes (`storage:`) is still assembled from files of their own.
+    - Only the Linux release's x86_64 builds keep layers. The Mac's build unpacked the voting example's layers in
+      6 s. A person who edits a file of a root tree in the build folder changes the kept layer
+      too; a build notices only a kept file of another size.
+    - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at
+      level 9 on one thread, 353 MB. A faster compression changes the image's bytes, so it needs
+      the next fingerprint epoch.
+
 258. What Milestone 457 (tentative number) left of KVM fingerprints across CPU vendors.
     - The portable form is opt-in (`HYDO_KVM_PORTABLE_FP=1`). As the default it would move every
       recorded KVM value. So it needs a new fingerprint epoch, 9 at the earliest, because epoch 8

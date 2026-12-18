@@ -291,12 +291,25 @@ fn spawn(
             .append(true)
             .open(stderr_log)?,
     );
+    // Milestone 452 (tentative number): HYDO_KVM_ECHO copies the console into the run's engine
+    // log, as the hydo-kvm program copies it to its stderr; before, the engine in this process
+    // got no writer, and the variable did nothing under `hydo run`
+    let echo: Option<Box<dyn std::io::Write + Send>> = if o.echo {
+        Some(Box::new(
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(stderr_log)?,
+        ))
+    } else {
+        None
+    };
     let (htx, hrx) = std::sync::mpsc::channel::<HostMsg>();
     let (etx, erx) = std::sync::mpsc::channel::<EngineMsg>();
     let port = hydo_hvx::port::ChanPort::new(hrx, etx);
     let j = std::thread::Builder::new()
         .name("kvm-engine".into())
-        .spawn(move || run(start, &o, Box::new(port), diag, None, Box::new(hv)))
+        .spawn(move || run(start, &o, Box::new(port), diag, echo, Box::new(hv)))
         .map_err(EngineError::Io)?;
     Ok(crate::process::Started {
         proc: crate::process::Proc::Thread(Some(j)),

@@ -1778,6 +1778,32 @@ build machine, before 2026-10-13.
   `writable: overlay` for a program's own tree and says what to leave out of a disk too large.
   ntfy, Listmonk, Mealie, and Linkding now reach their exploration. Twenty's restarted server reached no
   connection to Redis (not a lock of its migrations). Nothing recorded moved
+- Milestone 450 (tentative number): speed. The logs of campaigns K to O showed where the time
+  went. Re-runs of failures of an already repeated finding took up to 40% of an exploration. The
+  first answer waited for the whole exploration. Image builds read and wrote the disk several
+  times. A check that waits out its deadline costs little wall time. `hydo explore`
+  runs one failure of each finding again (`same_as`, `--repro-each`) and prints each new problem
+  at once. `hydo build` assembles and hashes the disk in one pass and keeps the trees' counted
+  sizes; `HYDO_BUILD_TIMES` prints its steps. Nothing recorded moved (open item 251).
+- Milestone 453 (tentative number): speed, round 2. `hydo onboard --auto` runs its run without
+  faults on the first exploration's first worker (`hydo explore --first-run`), so the guest boots
+  and provisions once for both. An x86_64 build keeps the unpacked layers in its folder and links
+  them in the next build. It makes the root and data file systems in their partitions of the disk
+  file instead of copying them in. The Mac's build cost is its compressed initramfs. Nothing
+  recorded moved (open items 251 and 254).
+- Milestone 452 (tentative number): three engine follow-ups. Twenty's restart under `--auto`
+  failed because the guest ran out of memory at the import's guess. `--auto` now sizes guest
+  RAM from the run without faults, and doubles it after a SPIN at the guess. Syncthing on KVM
+  waited for its hashing benchmark under a clock that moves only at exits; the KVM engine now
+  names a crawling clock and ends such a run. `--auto` reached `guest.root: disk` on the Mac
+  both ways, and a root on the disk no longer carries the bind mounts in its initramfs. Nothing
+  recorded moved (open item 253).
+- M447 (tentative number): the fingerprint epoch 8. It turns on the defaults that M424 to M443
+  kept waiting for it. These are an image service's own `/dev/shm` and parent process, the
+  guest's `/etc/resolv.conf`, the checks as the service's user, and the logs of a failed run. It
+  adds three: a volume with `copy_up` is filled once, a user id without a name
+  runs with the group 0, and an x86_64 image's kernel choice reads its image services. An
+  epoch-7 image keeps its values; every value of `recorded.json` moves at the pass before 0.13.0
 - Milestone 457 (tentative number): KVM fingerprints across CPU vendors. A KVM run makes the
   same exits on AMD and Intel hosts; only bytes the CPU writes differ (MXCSR_MASK, the x87
   pointers, AF where it is undefined, unusable segments, DR6). `HYDO_KVM_PORTABLE_FP=1` hashes a

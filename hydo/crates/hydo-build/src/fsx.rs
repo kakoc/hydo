@@ -37,6 +37,53 @@ pub fn write_bytes(p: &Path, b: &[u8]) -> Result<(), Fail> {
     fs::write(p, b).map_err(|e| io_fail("cannot write", p, e))
 }
 
+/// The names under `root` of the regular files that have more than one name, by their file
+/// (device, inode); each list in walk order.
+pub fn linked_names(
+    root: &Path,
+) -> Result<std::collections::HashMap<(u64, u64), Vec<PathBuf>>, Fail> {
+    let mut m: std::collections::HashMap<(u64, u64), Vec<PathBuf>> = Default::default();
+    for w in walk(root)? {
+        for f in &w.files {
+            let p = w.dir.join(f);
+            if let Ok(md) = fs::symlink_metadata(&p) {
+                if md.is_file() && md.nlink() > 1 {
+                    m.entry((md.dev(), md.ino())).or_default().push(p);
+                }
+            }
+        }
+    }
+    Ok(m)
+}
+
+/// Milestone 453 (tentative number): new bytes `b` for the file at `p`, as an in-place write
+/// gives them to every name of the file, without changing the file: a file of one name is
+/// written in place, one of several names is replaced under each of `names` (its names in the
+/// tree, `p` among them; [`linked_names`]) by one new file with its mode. So a name outside the
+/// tree, such as a build's kept layer (`oci::LayerCache`), keeps its bytes.
+pub fn replace_file(p: &Path, b: &[u8], names: &[PathBuf]) -> Result<(), Fail> {
+    let md = fs::symlink_metadata(p).map_err(|e| io_fail("cannot read", p, e))?;
+    if md.nlink() <= 1 {
+        return write_bytes(p, b);
+    }
+    let name = p.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = p.with_file_name(format!(".{name}.hydo-new"));
+    write_bytes(&tmp, b)?;
+    fs::set_permissions(&tmp, md.permissions()).map_err(|e| io_fail("cannot chmod", &tmp, e))?;
+    let mut all: Vec<&Path> = names.iter().map(PathBuf::as_path).collect();
+    if !all.contains(&p) {
+        all.push(p);
+    }
+    for q in all {
+        let qn = q.file_name().unwrap_or_default().to_string_lossy();
+        let l = q.with_file_name(format!(".{qn}.hydo-link"));
+        let _ = fs::remove_file(&l);
+        fs::hard_link(&tmp, &l).map_err(|e| io_fail("cannot link", &l, e))?;
+        fs::rename(&l, q).map_err(|e| io_fail("cannot replace", q, e))?;
+    }
+    fs::remove_file(&tmp).map_err(|e| io_fail("cannot remove", &tmp, e))
+}
+
 pub fn chmod(p: &Path, mode: u32) -> Result<(), Fail> {
     fs::set_permissions(p, fs::Permissions::from_mode(mode))
         .map_err(|e| io_fail("cannot chmod", p, e))

@@ -186,8 +186,11 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 ## Fingerprints and epochs
 
-**Fingerprints.** The fingerprint epoch is 7 (M376; 6 from M353, 5 from M317, 4 from M269, 3
-from M234, 2 from M204, 1 from M155). An image built at epoch 7 boots the Mac and KVM guest
+**Fingerprints.** The fingerprint epoch is 8 (M447, tentative number; 7 from M376, 6 from M353,
+5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155). An image built at epoch 8 has
+the defaults that M424 to M443 kept waiting for it (below). `hydo/onboard/recorded.json` keeps its
+epoch-7 values until the re-recording pass before 0.13.0 (open item 105, docs/REBASELINE.md
+section 40). An image built at epoch 7 boots the Mac and KVM guest
 kernels with `/proc/<pid>/io` (M376, below). The pass of 0.8.0 re-recorded the list at epoch 7 on
 hvx, the Mac and KVM (docs/REBASELINE.md section 35), the Mac's voting image last, on
 2026-11-28. On hvx the epoch moved only the images' bytes. The runs that moved there are those of the
@@ -266,6 +269,29 @@ pass re-recorded `hydo/onboard/recorded.json` at epoch 7 (docs/REBASELINE.md sec
 item 105). The reference is MANIFEST.md "I/O accounting"; the details are in `docs/HISTORY.md`
 Milestone 376.
 
+**The fingerprint epoch 8 (M447, tentative number).** `hydo_image::EPOCH` is 8. An image built at
+epoch 8 or later has these defaults of `hydo_image::defaults`, each of which a project can still
+turn off by its key where it has one:
+
+- the guest's `/etc/resolv.conf` (`guest.resolv_conf`, M431);
+- each image service's own `/dev/shm` (M424) and own parent process (`own_parent:`, M428);
+- the readiness checks as the service's user (`guest.ready_as_user`, M431);
+- the services' logs in the run's directory after a verdict that is not OK
+  (`guest.violation_logs`, M428);
+- a `src:` folder with `copy_up` filled once, with a mark beside it, as Docker fills a named
+  volume (M447; open item 238);
+- the group 0 for a user id that the image's `/etc/passwd` does not name, as Docker gives it
+  (M447; open item 229);
+- the kernels for containers for an x86_64 image with a `writable: overlay` or `pid_namespace:
+  true` service (M443, keyed on the epoch by M447). An arm64 image has them at every epoch.
+
+An image built at epoch 7 or before keeps the defaults of its own epoch. With this hydo, the
+quickstart's Redis example, `redis-oci` and `voting` built by 0.12.0 at epoch 7 give their 13
+recorded values on hvx, and the pinned reproducers give theirs. The same examples built at epoch 8
+give their recorded verdicts with new fingerprints. Every value of `hydo/onboard/recorded.json`
+moves at the pass: hvx 141 runs, the Mac 76 and KVM 19 (docs/REBASELINE.md section 40). The
+details are in `docs/HISTORY.md` Milestone 447.
+
 ## The engines
 
 **The hvx engine.** The module (`hv/hvx/hvx.c`, ABI `hvx_abi.h`) boots Linux 6.6.35
@@ -340,8 +366,13 @@ leaves out what KVM keeps of a finished event. `HYDO_KVM_SPIN_STATE=0` turns the
 image built at epoch 1 runs as it did then (`hydo-kvm --image-epoch 1`). Since M451 (tentative
 number) KVM has run the image-service keys of M428 and M431, `writable: overlay` (M434) and
 `pid_namespace: true` (M443) with Redis, and `hydo onboard --auto` on Directus, on GitHub's AMD
-and Intel runners. An s6-overlay image under `pid_namespace: true` did not finish its boot there
-(open item 252).
+and Intel runners. An s6-overlay image under `pid_namespace: true` did not finish its boot there.
+M452 (tentative number) found the cause in Syncthing, not in s6-overlay. Syncthing measures its
+hashing speed for a fixed time of its own clock at start. The KVM engine's clock moves only at
+exits, so the measurement took about an hour. The engine now writes one line to `engine.log` when
+the guest's clock moves less than a thousandth as fast as the host time of its computing. After
+`HYDO_KVM_CRAWL_SECS` (300 s) of it the run ends as a SPIN that names the cause. `HYDO_KVM_ECHO` works under `hydo run` since M452 (open item
+253).
 
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
@@ -472,6 +503,27 @@ work. kine loops without VM exits, which an exit clock cannot interrupt, so k3s 
 on the Mac. On KVM with `guest.branch_tick` and 2 vCPUs it does since M274: the node is Ready, the
 pods elect a leader, and a schedule repeats its fingerprint (open items 13 and 119). The example is
 `hydo/onboard/examples/k3s-lease/containers`; `docs/design/k3s-in-guest.md` (open item 119).
+
+**Image builds that read each byte once (M450, tentative number).** `hydo build` makes the same
+bytes as before. Without volumes it assembles the disk in one pass. That pass reads each file system
+once and writes no chunk of zeros. It hashes the file systems and the disk (with a client partition,
+the part before it) from the bytes it copies. The build keeps the trees' sizes that the disk's check
+counts from the layers in `<build folder>/tree-bytes/`. So `hydo build --check` and the build after
+it count them once. `HYDO_BUILD_TIMES=1` prints each step's seconds. The Chatwoot example's image
+has a root of 3,328 MiB. With this change it kept its bytes, and two builds took 196 and 173
+seconds; two builds of `main` in the same folder took 558 and 254 seconds. Unpacking the layers (69
+seconds) and `mke2fs` (56 seconds) are now most of the time. The details are in `docs/HISTORY.md`
+Milestone 450 (open item 251).
+
+**Kept layers and file systems made in the disk (M453, tentative number).** An x86_64 build of the
+Linux release keeps the unpacked layers in its folder, in `layers/<the layer's uncompressed digest>/`.
+Each file there is a second name of a file in the root tree, and the next build links them. `HYDO_LAYER_CACHE=0` turns that off.
+`root.fix_pyc` and `tls:` write new files, so no step rewrites a kept file. On the Linux release and
+without volumes, `mke2fs` and `debugfs` make the root and data file systems in their partitions of
+the disk file (`-E offset=`, `<disk>?offset=`). The disk is then read once for its hashes, and the
+`*-ext4.img` and `*-data.img` files are gone. The images keep their bytes. The Chatwoot example's builds with kept layers took 164.7 s and 173.7 s. Three builds of the branch before took 257.6 s to 311.0 s. Unpacking went from 64 to 109 s to 8 s. On the Mac,
+the voting example's build took 102 s, 90 s of it the initramfs's deflate at level 9 on one thread
+(open item 254). The details are in `docs/HISTORY.md` Milestone 453.
 
 ## One service's own clock
 
@@ -864,7 +916,15 @@ build --check` warns about such an image without the key. Such an image boots th
 kernels for containers. An image with `writable: overlay` now does too, which M434 meant and the
 kernel choice missed. On the Mac, `hydo onboard --auto` raises `guest.ram_mib` by itself when the
 check says that the root does not fit. The new value is what the root needs at boot, or the
-import's value with the root on top. On Karakeep's own Compose file `--auto` passed both and
+import's value with the root on top. Since M452 (tentative number) `--auto` also reads the services'
+resident memory after its run without faults passed (`resources.json`). When they need more than
+their room, half again and 256 MiB for the kernel, it raises `guest.ram_mib`. Then it builds, and
+it runs once more. A run without faults that ended as a SPIN at the import's guess doubles the services'
+room once. Twenty's server and worker took about 2,000 MiB beside the import's 1,280 MiB, and
+every restart after a kill then ran out of memory. On KVM `--auto` went from 1,280 to 3,584 MiB
+in three runs, and the kill of the server then passed (open item 253). On the Mac a root on the disk
+no longer carries a Compose file's bind mounts in its initramfs, so `--auto`'s switch to
+`guest.root: disk` after the engine's `the kernel or the initramfs does not fit` helps. On Karakeep's own Compose file `--auto` passed both and
 booted all three services. Its run then stopped at the trial write of the route that the scan
 chose. With that resource taken out of the plan, 10 schedules of `--strategy process` found no
 failure, and 4 of them killed Karakeep's s6 tree. The details are in `docs/HISTORY.md` Milestone
@@ -2300,6 +2360,28 @@ made as the exploration went. On hvx, 60 seeds of the Redis example on one worke
 first report after 1.1 minutes and their final report after 2.1 minutes. Nothing recorded
 moved. The reference is `hydo guide workflow`, "The report comes before the shrinks"; the
 details are in `docs/HISTORY.md` Milestone 387 (open item 195).
+
+**Speed: one re-run per finding, each new problem at once (M450, tentative number).** The logs of
+campaigns K to O showed that re-runs of failures took 12% to 45% of the explorations with failures.
+Most of them repeated a finding that an earlier re-run had already repeated. A check that waits out
+its deadline costs little wall time, because hvx and the Mac engine pass an idle guest's time
+without waiting. `hydo explore` now runs one failure of each finding key again. A later failure of
+the key gets `same_as`, the earlier failure's seed, in `exploration.json` (a results addition), and
+`report.md` names it. A failure whose earlier failure did not repeat is run again after the first
+runs. `hydo explore --merge` gives the shards' failures as one exploration gives them, and
+`--repro-each` runs every one. Each first run that fails with a new finding key prints one line at
+once, with its seed, verdict, and replay command. On the Vaultwarden example's 20 seeds on hvx the
+first runs kept their fingerprints, and the re-runs went from 6 (34.1 s) to 1 (5.1 s). The first
+problem's line came 18.4 s after the start, and the report after 114 s. The reference is `hydo guide
+workflow`, "One failure of each finding runs again"; the details are in `docs/HISTORY.md` Milestone
+450 (open item 251).
+
+**One boot for the run without faults and the exploration (M453, tentative number).** `hydo explore
+--first-run S --first-out DIR` runs S on the first worker that booted, before any seed, and writes
+DIR as `hydo run --out DIR` does; the exploration goes on only when that run passed (else exit
+status 6). The run is not one of the exploration's runs. `hydo onboard --auto` runs its run
+without faults so, and the exploration of its step 5 goes on in the same command, so the guest
+boots and provisions once for both. On the Chatwoot example (seeds 1 to 4, one worker) the two steps took 823 s and 787 s instead of 923 s and 888 s, with the same fingerprints. The details are in `docs/HISTORY.md` Milestone 453.
 
 **An exploration without a fault kind or a known finding (M400, tentative number).** Eight
 onboardings kept copies of their manifest for this, and their shrinks spent hours on known causes.

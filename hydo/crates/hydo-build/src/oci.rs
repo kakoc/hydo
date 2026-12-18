@@ -326,6 +326,50 @@ fn opt_str(v: Option<&Value>) -> Option<String> {
     }
 }
 
+/// Milestone 450 (tentative number): the folder that keeps [`Image::tree_bytes_without`]'s
+/// counts (`<build folder>/tree-bytes`), set once by the build; none: nothing is kept.
+static TREE_CACHE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Keep [`Image::tree_bytes_without`]'s counts in `dir`.
+pub fn keep_tree_bytes_in(dir: &Path) {
+    let _ = TREE_CACHE.set(dir.to_path_buf());
+}
+
+/// The cache key of a tree's count: the layers' uncompressed digests in order, and the paths
+/// left out. None when a layer has no digest.
+fn tree_cache_key(diff_ids: &[Value], drop: &[String]) -> Option<String> {
+    let mut h = Sha256::new();
+    h.update(b"tree-bytes v1\n");
+    for d in diff_ids {
+        let d = d.as_str().filter(|d| d.starts_with("sha256:"))?;
+        h.update(d.as_bytes());
+        h.update(b"\n");
+    }
+    h.update(b"drop\n");
+    for p in drop {
+        h.update(p.as_bytes());
+        h.update(b"\n");
+    }
+    Some(fsx::hex(&h.finalize()))
+}
+
+fn tree_cache_get(key: &str) -> Option<u64> {
+    let d = TREE_CACHE.get()?;
+    fs::read_to_string(d.join(key)).ok()?.trim().parse().ok()
+}
+
+fn tree_cache_put(key: &str, n: u64) {
+    let Some(d) = TREE_CACHE.get() else { return };
+    if fs::create_dir_all(d).is_err() {
+        return;
+    }
+    // written whole, then renamed: a reader never sees a part
+    let tmp = d.join(format!("{key}.{}", std::process::id()));
+    if fs::write(&tmp, format!("{n}\n")).is_ok() {
+        let _ = fs::rename(&tmp, d.join(key));
+    }
+}
+
 /// The selected image: config, layers, digests.
 pub struct Image {
     pub path: String,
@@ -658,8 +702,19 @@ impl Image {
     /// [`Image::tree_bytes`] without the paths `drop` (relative to the root, Milestone 434's
     /// `drop:`), as the build leaves them out after the last layer.
     pub fn tree_bytes_without(&self, drop: &[String]) -> R<u64> {
+        // Milestone 450 (tentative number): the count of the same layers (by their diff_ids) and
+        // the same `drop:` is kept in the build folder, so `hydo build --check` and the build
+        // after it, or a build again, do not read every layer for it
+        let key = tree_cache_key(&self.diff_ids, drop);
+        if let Some(n) = key.as_deref().and_then(tree_cache_get) {
+            return Ok(n);
+        }
         // the root directory itself
-        Ok((self.tree_blocks(drop)?.values().sum::<u64>() + 1) * 4096)
+        let n = (self.tree_blocks(drop)?.values().sum::<u64>() + 1) * 4096;
+        if let Some(k) = key.as_deref() {
+            tree_cache_put(k, n);
+        }
+        Ok(n)
     }
 
     /// Milestone 445 (tentative number): the largest folders of the tree three levels deep (a
@@ -967,6 +1022,129 @@ struct Tree {
     odd_names: Vec<String>,
 }
 
+/// Where a regular file of a layer comes from or also goes (Milestone 453, tentative number).
+#[derive(Clone, Copy)]
+enum Blob<'a> {
+    /// The tar only.
+    None,
+    /// The tar, and the file is linked into a kept layer here.
+    Into(&'a Path),
+    /// A kept layer's file, linked into the tree.
+    From(&'a Path),
+}
+
+/// Milestone 453 (tentative number): the unpacked layers that an x86_64 build keeps for the next
+/// build in its folder (`<build folder>/layers/<the layer's uncompressed digest>/`), so a build
+/// after a change of the manifest links each layer's regular files instead of decompressing and
+/// writing them again. A kept file is the tree's own file under a second name, so it takes no
+/// room besides the root tree, and every name a build gives it is a name of one file whose bytes
+/// no step of the build rewrites in place (`root.fix_pyc` and `tls:` write a new file,
+/// [`fsx::replace_file`]). A layer that one build applies twice (two images that share it, each
+/// with its own tree) is linked once and unpacked as before the second time, so the two trees
+/// keep files of their own, as `mke2fs -d` then copies them. `HYDO_LAYER_CACHE=0` turns it off.
+pub struct LayerCache {
+    dir: PathBuf,
+    /// The layers this build applied, by their digest.
+    used: std::collections::HashSet<String>,
+    /// Layers applied from the kept files, and layers kept.
+    pub linked: usize,
+    pub kept: usize,
+}
+
+impl LayerCache {
+    /// The cache in `dir` for a tree under `root`; None when the two are on different file
+    /// systems (no hard links between them).
+    pub fn new(dir: &Path, root: &Path) -> Option<LayerCache> {
+        use std::os::unix::fs::MetadataExt;
+        fs::create_dir_all(dir).ok()?;
+        let a = fs::metadata(dir).ok()?.dev();
+        let b = fs::metadata(root.parent().unwrap_or(root)).ok()?.dev();
+        (a == b).then(|| LayerCache {
+            dir: dir.to_path_buf(),
+            used: Default::default(),
+            linked: 0,
+            kept: 0,
+        })
+    }
+
+    const MEMBERS: &'static str = "members.json";
+
+    fn write_members(dir: &Path, mems: &[Member]) -> R<()> {
+        let v: Vec<Value> = mems
+            .iter()
+            .map(|m| serde_json::json!([m.name, m.kind, m.mode, m.uid, m.gid, m.size, m.linkname]))
+            .collect();
+        let tmp = dir.join(".members.tmp");
+        fs::write(&tmp, Value::Array(v).to_string()).map_err(|e| e.to_string())?;
+        fs::rename(&tmp, dir.join(Self::MEMBERS)).map_err(|e| e.to_string())
+    }
+
+    /// The members of a kept layer when every regular file is there with its size; None for a
+    /// layer not kept, or kept incompletely.
+    fn read_members(dir: &Path) -> Option<Vec<Member>> {
+        let v: Vec<Value> =
+            serde_json::from_str(&fs::read_to_string(dir.join(Self::MEMBERS)).ok()?).ok()?;
+        let mut out = Vec::with_capacity(v.len());
+        for (i, x) in v.iter().enumerate() {
+            let a = x.as_array()?;
+            let m = Member {
+                name: a.first()?.as_str()?.to_string(),
+                kind: a.get(1)?.as_u64()? as u8,
+                mode: a.get(2)?.as_i64()?,
+                uid: a.get(3)?.as_i64()?,
+                gid: a.get(4)?.as_i64()?,
+                size: a.get(5)?.as_u64()?,
+                linkname: a.get(6)?.as_str()?.to_string(),
+                offset_data: 0,
+            };
+            if m.isreg()
+                && !Tree::odd(&m.name)
+                && !py::basename(m.name.trim_end_matches('/')).starts_with(".wh.")
+            {
+                let f = fs::symlink_metadata(dir.join("f").join(i.to_string())).ok()?;
+                if !f.is_file() || f.len() != m.size {
+                    return None;
+                }
+            }
+            out.push(m);
+        }
+        Some(out)
+    }
+
+    /// The folder of the layer `diff` (`sha256:<hex>`) for this build: Some((folder, members))
+    /// to link it, Some((folder, None)) to unpack and keep it, None to unpack it only (a second
+    /// use in this build, or no digest).
+    fn take(&mut self, diff: &str) -> Option<(PathBuf, Option<Vec<Member>>)> {
+        let hex = diff.strip_prefix("sha256:")?;
+        if hex.is_empty() || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        if !self.used.insert(hex.to_string()) {
+            return None;
+        }
+        let d = self.dir.join(hex);
+        match Self::read_members(&d) {
+            Some(m) => Some((d, Some(m))),
+            None => {
+                let _ = fs::remove_dir_all(&d);
+                Some((d, None))
+            }
+        }
+    }
+
+    /// Remove the kept layers this build did not use.
+    pub fn prune(&self) {
+        if let Ok(rd) = fs::read_dir(&self.dir) {
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().into_owned();
+                if !self.used.contains(&n) {
+                    let _ = fs::remove_dir_all(e.path());
+                }
+            }
+        }
+    }
+}
+
 fn rjoin(parts: &[String]) -> String {
     parts.join("/")
 }
@@ -1119,7 +1297,7 @@ impl Tree {
         Ok(())
     }
 
-    fn add(&mut self, tarf: &mut File, mi: &Member) -> R<()> {
+    fn add(&mut self, tarf: Option<&mut File>, mi: &Member, blob: Blob<'_>) -> R<()> {
         if Tree::odd(&mi.name) || ((mi.islnk() || mi.issym()) && Tree::odd(&mi.linkname)) {
             self.odd_names.push(mi.name.clone());
             return Ok(());
@@ -1198,34 +1376,76 @@ impl Tree {
             ));
             self.meta.insert(rel, m);
         } else {
-            tarf.seek(SeekFrom::Start(mi.offset_data))
-                .map_err(|e| e.to_string())?;
-            let fo = File::create(&dst).map_err(|e| e.to_string())?;
-            let mut w = std::io::BufWriter::with_capacity(1 << 20, fo);
-            let mut r = std::io::BufReader::with_capacity(1 << 20, (&mut *tarf).take(mi.size));
-            std::io::copy(&mut r, &mut w).map_err(|e| e.to_string())?;
-            w.flush().map_err(|e| e.to_string())?;
-            drop(w);
+            match (blob, tarf) {
+                // Milestone 453 (tentative number): the file a kept layer holds (see LayerCache)
+                (Blob::From(b), _) => fs::hard_link(b, &dst).map_err(|e| e.to_string())?,
+                (_, Some(tarf)) => {
+                    tarf.seek(SeekFrom::Start(mi.offset_data))
+                        .map_err(|e| e.to_string())?;
+                    let fo = File::create(&dst).map_err(|e| e.to_string())?;
+                    let mut w = std::io::BufWriter::with_capacity(1 << 20, fo);
+                    let mut r =
+                        std::io::BufReader::with_capacity(1 << 20, (&mut *tarf).take(mi.size));
+                    std::io::copy(&mut r, &mut w).map_err(|e| e.to_string())?;
+                    w.flush().map_err(|e| e.to_string())?;
+                }
+                (_, None) => return Err(format!("{}: no layer to read it from", mi.name)),
+            }
             let mode = 0o644 | if mi.mode & 0o111 != 0 { 0o111 } else { 0 };
             fsx::chmod(&dst, mode).map_err(|e| e.message())?;
+            if let Blob::Into(b) = blob {
+                fs::hard_link(&dst, b).map_err(|e| e.to_string())?;
+            }
             self.meta
                 .insert(rel, (S_IFREG, mi.mode & 0o7777, mi.uid, mi.gid));
         }
         Ok(())
     }
 
-    fn apply_layer(&mut self, path: &Path) -> R<()> {
+    /// Apply the layer tar `path`. With `keep`, the layer's regular files are also linked into
+    /// that folder of a [`LayerCache`] (`f/<member number>`), and its members listed there last.
+    fn apply_layer(&mut self, path: &Path, keep: Option<&Path>) -> R<()> {
         let mut f = File::open(path).map_err(|e| e.to_string())?;
         let mems = tarball::members(&mut f)?;
+        if let Some(k) = keep {
+            fs::create_dir_all(k.join("f")).map_err(|e| e.to_string())?;
+        }
         let base = |n: &str| -> String { py::basename(n.trim_end_matches('/')) };
         for mi in &mems {
             if base(&mi.name).starts_with(".wh.") {
                 self.whiteout(mi.name.trim_end_matches('/'))?;
             }
         }
-        for mi in &mems {
+        for (i, mi) in mems.iter().enumerate() {
             if !base(&mi.name).starts_with(".wh.") {
-                self.add(&mut f, mi)?;
+                let b = keep.map(|k| k.join("f").join(i.to_string()));
+                let blob = match &b {
+                    Some(b) => Blob::Into(b),
+                    None => Blob::None,
+                };
+                self.add(Some(&mut f), mi, blob)?;
+            }
+        }
+        if let Some(k) = keep {
+            LayerCache::write_members(k, &mems)?;
+        }
+        Ok(())
+    }
+
+    /// Milestone 453 (tentative number): apply a layer that a [`LayerCache`] keeps, member for
+    /// member as [`Tree::apply_layer`] applies its tar, each regular file linked from the kept
+    /// file instead of written from the tar.
+    fn apply_kept(&mut self, dir: &Path, mems: &[Member]) -> R<()> {
+        let base = |n: &str| -> String { py::basename(n.trim_end_matches('/')) };
+        for mi in mems {
+            if base(&mi.name).starts_with(".wh.") {
+                self.whiteout(mi.name.trim_end_matches('/'))?;
+            }
+        }
+        for (i, mi) in mems.iter().enumerate() {
+            if !base(&mi.name).starts_with(".wh.") {
+                let b = dir.join("f").join(i.to_string());
+                self.add(None, mi, Blob::From(&b))?;
             }
         }
         Ok(())
@@ -1261,6 +1481,22 @@ impl Tree {
             self.meta.insert(rel.to_string(), (S_IFDIR, mode, 0, 0));
         }
         Ok(())
+    }
+
+    /// Whether `user` is a user id alone (digits, no group) that the image's /etc/passwd does not
+    /// name ([`OciService::nameless_uid`]).
+    fn nameless_uid(&self, user: &str) -> bool {
+        if user.is_empty() || !user.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        let Ok(b) = fs::read(self.abs("etc/passwd")) else {
+            return true;
+        };
+        let t = String::from_utf8_lossy(&b);
+        !crate::splitlines(&t).iter().any(|line| {
+            let x: Vec<&str> = line.split(':').collect();
+            x.len() >= 3 && x[2] == user
+        })
     }
 
     /// The home directory of user (name or uid) from the image's /etc/passwd ("/" if unknown).
@@ -1338,6 +1574,25 @@ pub struct OciService {
     /// service's own readiness check (`HYDO_PROBE=<service>`) as the service's user; None: the
     /// image's fingerprint epoch decides ([`hydo_image::EpochDefaults::ready_as_user`]).
     pub ready_as_user: Option<bool>,
+    /// Whether `user` is a user id alone that the image's `/etc/passwd` does not name (Milestone
+    /// 447, tentative number): from the fingerprint epoch 8 such a user runs with the group 0, as
+    /// Docker runs it ([`hydo_image::EpochDefaults::oci_uid_root_group`], [`OciService::run_as`]).
+    /// The build sets it when it unpacks the tree.
+    pub nameless_uid: bool,
+}
+
+impl OciService {
+    /// The user and group that `chpst -u` gets: `user`, or `<uid>:0` for a user id that the
+    /// image does not name ([`OciService::nameless_uid`]) when `root_group` (the epoch's
+    /// [`hydo_image::EpochDefaults::oci_uid_root_group`]). busybox's `chpst` gives such a user
+    /// the group of its own number, Docker the group 0.
+    fn run_as(&self, root_group: bool) -> String {
+        if root_group && self.nameless_uid {
+            format!("{}:0", self.user)
+        } else {
+            self.user.clone()
+        }
+    }
 }
 
 /// The parent process of an image service's program (Milestone 428), a busybox `hush` script
@@ -2035,6 +2290,7 @@ fn one(
         pid_namespace,
         resolv_conf: None,
         ready_as_user: None,
+        nameless_uid: false,
     })
 }
 
@@ -2056,7 +2312,7 @@ fn mount_lines(o: &OciService) -> String {
 fn mount_lines_of(svc: &str, mounts: &[Mount]) -> String {
     let mut l = lock_open(svc);
     l.extend(fd_links());
-    l.extend(mount_body(svc, mounts));
+    l.extend(mount_body(svc, mounts, false));
     l.extend(lock_close(svc));
     l.join("\n") + "\n"
 }
@@ -2092,8 +2348,17 @@ fn fd_links() -> Vec<String> {
 }
 
 /// The service's own `mounts:`, in their order, each unless `/proc/mounts` has it already.
-fn mount_body(svc: &str, mounts: &[Mount]) -> Vec<String> {
-    mount_body_of(svc, mounts.iter().enumerate())
+fn mount_body(svc: &str, mounts: &[Mount], fill_once: bool) -> Vec<String> {
+    mount_body_of(svc, mounts.iter().enumerate(), fill_once)
+}
+
+/// The mark beside the folder `src` that says a mount with `copy_up` filled it
+/// ([`hydo_image::EpochDefaults::oci_copy_up_once`]): `/data/vol/.pgdata.hydo-filled` for
+/// `/data/vol/pgdata`. It is on the folder's own file system, so it lasts as long as the folder.
+fn filled_mark(src: &str) -> String {
+    let n = py::normpath(src);
+    let (dir, name) = n.rsplit_once('/').unwrap_or(("", n.as_str()));
+    format!("{dir}/.{name}.hydo-filled")
 }
 
 /// Whether a mount goes on the service's `/tmp` (Milestone 431).
@@ -2102,8 +2367,18 @@ fn on_tmp(mt: &Mount) -> bool {
 }
 
 /// [`mount_body`] of some of the mounts, each with its index in `mounts:` (which names its
-/// tmpfs).
-fn mount_body_of<'a>(svc: &str, mounts: impl Iterator<Item = (usize, &'a Mount)>) -> Vec<String> {
+/// tmpfs). `fill_once` (from the fingerprint epoch 8, Milestone 447, tentative number,
+/// [`hydo_image::EpochDefaults::oci_copy_up_once`]): a `src:` folder with `copy_up` is filled
+/// from the image only by the first mount that finds the image's folder, of any service at any
+/// boot, as Docker fills a named volume once, when it creates the container: that mount copies
+/// the files, owner and mode when the folder is empty, and leaves [`filled_mark`] beside it either
+/// way. Before, every first mount of a boot that found the folder empty filled it again (open item
+/// 238).
+fn mount_body_of<'a>(
+    svc: &str,
+    mounts: impl Iterator<Item = (usize, &'a Mount)>,
+    fill_once: bool,
+) -> Vec<String> {
     let mut l = Vec::new();
     for (k, mt) in mounts {
         let d = format!("$R{}", mt.dst);
@@ -2143,7 +2418,13 @@ fn mount_body_of<'a>(svc: &str, mounts: impl Iterator<Item = (usize, &'a Mount)>
         } else {
             let s = mt.src.clone().unwrap_or_default();
             l.push(format!("    if ! hmnt {d}; then"));
-            if mt.copy_up {
+            if mt.copy_up && fill_once {
+                let f = filled_mark(&s);
+                l.push(format!("      $BB mkdir -p {s}"));
+                l.push(format!(
+                    "      if [ ! -e {f} ] && [ -d {d} ]; then if [ -z \"$($BB ls -A {s})\" ]; then $BB cp -a {d}/. {s}/ 2>/dev/null; $BB chown $($BB stat -c %u:%g {d}) {s}; $BB chmod $($BB stat -c %a {d}) {s}; fi; : > {f}; fi"
+                ));
+            } else if mt.copy_up {
                 l.push(format!("      $BB mkdir -p {s}"));
                 l.push(format!(
                     "      if [ -d {d} ] && [ -z \"$($BB ls -A {s})\" ]; then $BB cp -a {d}/. {s}/ 2>/dev/null; $BB chown $($BB stat -c %u:%g {d}) {s}; $BB chmod $($BB stat -c %a {d}) {s}; fi"
@@ -2178,6 +2459,8 @@ fn mount_body_of<'a>(svc: &str, mounts: impl Iterator<Item = (usize, &'a Mount)>
 /// under it, so the service finds the cgroup2 files under `/sys/fs/cgroup` that the host
 /// controller mounted at boot (Milestone 283). A plain bind showed the empty folder (open item
 /// 144).
+///
+/// `fill_once` (from the fingerprint epoch 8): see [`mount_body_of`].
 fn once_lines(
     svc: &str,
     tmp_svc: &str,
@@ -2185,6 +2468,7 @@ fn once_lines(
     mounts: &[Mount],
     own_tmp: bool,
     sys_rbind: bool,
+    fill_once: bool,
 ) -> String {
     let mut l = lock_open(svc);
     let bind = |d: &str| {
@@ -2215,7 +2499,7 @@ fn once_lines(
         // Milestone 431: a mount of `mounts:` on /tmp (a tmpfs or a volume) takes the place of
         // the guest's folder; the run files and the guest's /tmp are bound on it as on the folder
         match mounts.iter().enumerate().find(|(_, m)| on_tmp(m)) {
-            Some(t) => l.extend(mount_body_of(svc, std::iter::once(t))),
+            Some(t) => l.extend(mount_body_of(svc, std::iter::once(t), fill_once)),
             None => l.push(format!(
                 "    hmnt $R/tmp || {{ $BB mkdir -p {own} && $BB chmod 1777 {own} && $BB mount --bind {own} $R/tmp; }} || exit 125"
             )),
@@ -2242,9 +2526,10 @@ fn once_lines(
             l.extend(mount_body_of(
                 svc,
                 mounts.iter().enumerate().filter(|(_, m)| !on_tmp(m)),
+                fill_once,
             ));
         } else {
-            l.extend(mount_body(svc, mounts));
+            l.extend(mount_body(svc, mounts, fill_once));
         }
     }
     l.extend(lock_close(svc));
@@ -2366,10 +2651,13 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
         "exec $BB chroot $R /.hydo/busybox env -i {} /.hydo/busybox sh -c",
         env.join(" ")
     );
+    // Milestone 447 (tentative number): a user id that the image does not name gets the group 0
+    // from the fingerprint epoch 8, as Docker gives it
+    let run_as = o.run_as(defaults.oci_uid_root_group);
     let user = if o.user.is_empty() {
         String::new()
     } else {
-        format!("/.hydo/busybox chpst -u {} ", shq(&o.user))
+        format!("/.hydo/busybox chpst -u {} ", shq(&run_as))
     };
     // Milestone 428: the program's own parent process, as the service's user
     let parent = if o.own_parent.unwrap_or(defaults.oci_own_parent) {
@@ -2402,7 +2690,7 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
             shq(&o.service),
             shq(&format!(
                 "cd \"$0\" || exit 127; exec /.hydo/busybox chpst -u {} \"$@\"",
-                shq(&o.user)
+                shq(&run_as)
             )),
             shq(&o.workdir)
         );
@@ -2415,7 +2703,10 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
             "#!/bin/busybox sh\n# generated by hvx/onboard/hydo_oci.py -- service {svc} from {}\nBB=/bin/busybox R={r}\n",
             o.img.config_digest
         );
-        let mounts = once_lines(svc, &o.service, shares, &mounts, own_tmp, sys_rbind);
+        let fill_once = defaults.oci_copy_up_once;
+        let mounts = once_lines(
+            svc, &o.service, shares, &mounts, own_tmp, sys_rbind, fill_once,
+        );
         return (
             format!("{top}{}{layer}{mounts}{run_tail}", marker(o)),
             format!("{top}{usage}{layer}{mounts}{ex_tail}"),
@@ -2479,6 +2770,7 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
         pid_namespace: false,
         resolv_conf: None,
         ready_as_user: None,
+        nameless_uid: false,
     }
 }
 
@@ -2567,15 +2859,33 @@ fn mounts_json(ms: &[Mount]) -> Value {
 
 /// Unpack a service's image into its tree: the layers in order, the bind mount points, hydo's
 /// busybox and /etc/hosts (`hosts`).
-fn unpack(o: &OciService, t: &mut Tree, tmpdir: &Path, busybox: &Path, hosts: &str) -> R<()> {
+fn unpack(
+    o: &OciService,
+    t: &mut Tree,
+    tmpdir: &Path,
+    busybox: &Path,
+    hosts: &str,
+    mut cache: Option<&mut LayerCache>,
+) -> R<()> {
     for (k, ((name, dig), diff)) in o.img.layers.iter().zip(o.img.diff_ids.iter()).enumerate() {
         let lt = tmpdir.join(format!("layer-{k:03}.tar"));
         let diff = diff
             .as_str()
             .map(str::to_string)
             .unwrap_or_else(|| py::str_of(diff));
+        let kept = cache.as_deref_mut().and_then(|c| c.take(&diff));
+        if let Some((d, Some(mems))) = &kept {
+            t.apply_kept(d, mems)?;
+            if let Some(c) = cache.as_deref_mut() {
+                c.linked += 1;
+            }
+            continue;
+        }
         layer_to_file(&o.img, name, dig.as_deref(), Some(&diff), &lt)?;
-        t.apply_layer(&lt)?;
+        t.apply_layer(&lt, kept.as_ref().map(|(d, _)| d.as_path()))?;
+        if let (Some(c), Some(_)) = (cache.as_deref_mut(), &kept) {
+            c.kept += 1;
+        }
         fs::remove_file(&lt).map_err(|e| e.to_string())?;
     }
     // Milestone 434: `drop:`, as a last layer that deletes each path would
@@ -3428,7 +3738,10 @@ pub fn stage(
     share: bool,
     io: &mut Io,
 ) -> Result<HashMap<String, MetaEntry>, Fail> {
-    stage_with(oci, root, busybox, tmpdir, netns, share, None, None, io).map(|(m, _)| m)
+    stage_with(
+        oci, root, busybox, tmpdir, netns, share, None, None, None, io,
+    )
+    .map(|(m, _)| m)
 }
 
 /// Owners and modes by path.
@@ -3449,6 +3762,7 @@ pub fn stage_with(
     share: bool,
     layers: Option<&Path>,
     tls: Option<&TlsTrust>,
+    mut cache: Option<&mut LayerCache>,
     io: &mut Io,
 ) -> Result<(Metas, Metas), Fail> {
     let mut lmeta: HashMap<String, MetaEntry> = HashMap::new();
@@ -3510,7 +3824,7 @@ pub fn stage_with(
         };
         let res = (|| -> R<String> {
             if shared.is_none() {
-                unpack(o, t, tmpdir, busybox, &hosts)?;
+                unpack(o, t, tmpdir, busybox, &hosts, cache.as_deref_mut())?;
                 if let Some(tt) = tls {
                     *bundle = Some(trust_image(t, tt)?);
                 }
@@ -3519,6 +3833,7 @@ pub fn stage_with(
                 trust_env(b, &mut o.env);
             }
             let home = t.home_of(&o.user);
+            o.nameless_uid = t.nameless_uid(&o.user);
             let big = bytes_over(&t.abs(home.trim_start_matches('/')), HOME_COPY_MAX);
             resolve_home(&mut o.mounts, &home, big);
             for mt in o.mounts.iter_mut() {
@@ -3793,7 +4108,7 @@ fn trust_image(t: &mut Tree, tt: &TlsTrust) -> R<String> {
     for b in crate::tls::BUNDLES {
         if let Some(r) = image_file(t, b)? {
             if !done.contains(&r) {
-                crate::tls::append_pem(&t.abs(&r), &tt.ca_pem).map_err(|e| e.message())?;
+                crate::tls::append_pem(&t.root, &t.abs(&r), &tt.ca_pem).map_err(|e| e.message())?;
                 done.push(r);
             }
         }
@@ -3835,13 +4150,15 @@ pub fn cpio_meta(meta: &HashMap<String, MetaEntry>) -> Meta {
 }
 
 /// `fix_ext4(meta, T, img, FAKE_TS)`: the image files' real owners and modes into the ext4 root
-/// with debugfs (the building user cannot chown), under the frozen clock.
+/// with debugfs (the building user cannot chown), under the frozen clock. The file system starts
+/// `at` bytes into `img` (Milestone 453, tentative number: a partition of the disk file).
 pub fn fix_ext4(
     meta: &HashMap<String, MetaEntry>,
     debugfs: &hydo_config::build::Input,
     mke2fs: &str,
     faketime: &str,
     img: &Path,
+    at: u64,
     io: &mut Io,
 ) -> Result<(), Fail> {
     if meta.is_empty() {
@@ -3888,7 +4205,7 @@ pub fn fix_ext4(
         .arg("-w")
         .arg("-f")
         .arg(&cmdf)
-        .arg(img)
+        .arg(crate::image::device(img, at))
         .env("TZ", crate::image::FAKE_TZ)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -4080,11 +4397,22 @@ mod tests {
             offset_data: 0,
         };
         // Ubuntu's systemd unit names escape a dash as \x2d
-        t.add(&mut tarf, &m("etc/sys\\x2dslice", b'0', "")).unwrap();
-        t.add(&mut tarf, &m("etc/a\"b", b'0', "")).unwrap();
-        t.add(&mut tarf, &m("etc/link", b'2', "sys\\x2dslice"))
+        t.add(
+            Some(&mut tarf),
+            &m("etc/sys\\x2dslice", b'0', ""),
+            Blob::None,
+        )
+        .unwrap();
+        t.add(Some(&mut tarf), &m("etc/a\"b", b'0', ""), Blob::None)
             .unwrap();
-        t.add(&mut tarf, &m("etc/ok", b'0', "")).unwrap();
+        t.add(
+            Some(&mut tarf),
+            &m("etc/link", b'2', "sys\\x2dslice"),
+            Blob::None,
+        )
+        .unwrap();
+        t.add(Some(&mut tarf), &m("etc/ok", b'0', ""), Blob::None)
+            .unwrap();
         t.whiteout("etc/.wh.sys\\x2dslice").unwrap();
         assert_eq!(t.odd_names, ["etc/sys\\x2dslice", "etc/a\"b", "etc/link"]);
         assert!(t.meta.contains_key("etc/ok"));
@@ -4235,6 +4563,7 @@ mod tests {
             pid_namespace: false,
             resolv_conf: None,
             ready_as_user: None,
+            nameless_uid: false,
         }
     }
 
@@ -4282,6 +4611,104 @@ mod tests {
             "exit $c",
         ] {
             assert!(PARENT.contains(part), "{part}");
+        }
+    }
+
+    /// Milestone 447 (tentative number): from the fingerprint epoch 8 a volume with `copy_up` is
+    /// filled once (open item 238). The first mount that finds the image's folder fills an empty
+    /// volume and leaves the mark beside it; a later mount leaves the volume as it is, also when it
+    /// is empty again. Before epoch 8 every first mount of a boot filled an empty volume.
+    #[test]
+    fn a_volume_is_filled_once_from_epoch_8() {
+        let o = postgres_like();
+        let mark = "/data/vol/.pgdata.hydo-filled";
+        assert_eq!(filled_mark("/data/vol/pgdata"), mark);
+        assert_eq!(filled_mark("/data/vol/pgdata/"), mark);
+        for (epoch, once) in [(7, false), (8, true)] {
+            let (run, ex) = scripts(&o, "/root", None, epoch);
+            assert_eq!(run.contains(mark), once, "epoch {epoch}:\n{run}");
+            assert_eq!(ex.contains(mark), once, "epoch {epoch}:\n{ex}");
+            // a tmpfs with copy_up is new at every boot and is filled as before
+            assert!(
+                run.contains("[ -d $R/run ] && $BB cp -a $R/run/. "),
+                "{run}"
+            );
+        }
+        // the lines run, with the system's programs and a folder of the test for the image's
+        // root and the data disk; the mounts and the owner are left out
+        let pg = o
+            .mounts
+            .iter()
+            .position(|m| m.dst == "/var/lib/postgresql/data")
+            .unwrap();
+        for once in [false, true] {
+            let t = std::env::temp_dir().join(format!("oci-fill-{}-{once}", std::process::id()));
+            let _ = fs::remove_dir_all(&t);
+            let img = t.join("img/var/lib/postgresql/data");
+            fs::create_dir_all(&img).unwrap();
+            fs::write(img.join("PG_VERSION"), "17").unwrap();
+            let ts = t.to_string_lossy().into_owned();
+            let lines = mount_body_of("db", std::iter::once((pg, &o.mounts[pg])), once)
+                .join("\n")
+                .replace("/data/vol", &format!("{ts}/vol"));
+            let script = format!(
+                "BB=\nR={ts}/img\nhmnt() {{ false; }}\nmount() {{ :; }}\nchown() {{ :; }}\nstat() {{ echo 755; }}\n{lines}\n"
+            );
+            let run = || {
+                let st = std::process::Command::new("sh")
+                    .arg("-c")
+                    .arg(&script)
+                    .status()
+                    .unwrap();
+                assert!(st.success(), "{script}");
+            };
+            let file = t.join("vol/pgdata/PG_VERSION");
+            run();
+            assert!(
+                file.is_file(),
+                "the first mount fills the volume:\n{script}"
+            );
+            assert_eq!(t.join("vol/.pgdata.hydo-filled").is_file(), once);
+            // the volume is empty again (a service removed its files): only the launcher before
+            // epoch 8 fills it again
+            fs::remove_file(&file).unwrap();
+            run();
+            assert_eq!(file.is_file(), !once, "once {once}:\n{script}");
+            let _ = fs::remove_dir_all(&t);
+        }
+    }
+
+    /// Milestone 447 (tentative number): from the fingerprint epoch 8 a user id that the image's
+    /// /etc/passwd does not name runs with the group 0, as Docker runs it (open item 229: Bitnami's
+    /// images run as 1001 without a name). A named id and a name keep their own group.
+    #[test]
+    fn a_user_id_without_a_name_gets_the_group_0_from_epoch_8() {
+        let root = std::env::temp_dir().join(format!("oci-uid-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc")).unwrap();
+        fs::write(
+            root.join("etc/passwd"),
+            "root:x:0:0:root:/root:/bin/sh\npostgres:x:70:70::/var/lib/postgresql:/bin/sh\n",
+        )
+        .unwrap();
+        let t = Tree::new(root.clone()).unwrap();
+        assert!(t.nameless_uid("1001"));
+        assert!(!t.nameless_uid("70"));
+        assert!(!t.nameless_uid("postgres"));
+        assert!(!t.nameless_uid("1001:1001"));
+        assert!(!t.nameless_uid(""));
+        let _ = fs::remove_dir_all(&root);
+        let mut o = postgres_like();
+        o.user = "1001".into();
+        o.ready_as_user = Some(true);
+        for (epoch, nameless, want) in [(7, true, "1001"), (8, true, "1001:0"), (8, false, "1001")]
+        {
+            o.nameless_uid = nameless;
+            let (run, ex) = scripts(&o, "/root", None, epoch);
+            let chpst = format!("chpst -u '\\''{want}'\\'' ");
+            assert!(run.contains(&chpst), "epoch {epoch}, {want}:\n{run}");
+            // the readiness check as the service's user (Milestone 431) runs as the same
+            assert!(ex.contains(&chpst), "epoch {epoch}, {want}:\n{ex}");
         }
     }
 
@@ -4777,7 +5204,7 @@ esac
             let mut o = test_service("mq", Value::Null, json!([]), false);
             o.resolv_conf = key;
             let mut t = Tree::new(root.clone()).unwrap();
-            unpack(&o, &mut t, &d.join("tmp"), &d.join("bb"), HOSTS).unwrap();
+            unpack(&o, &mut t, &d.join("tmp"), &d.join("bb"), HOSTS, None).unwrap();
             let got = fs::read_to_string(root.join("etc/resolv.conf")).unwrap();
             let on = key.unwrap_or(hydo_image::defaults(hydo_image::EPOCH, "x86_64").resolv_conf);
             if on {
@@ -4789,5 +5216,123 @@ esac
         let _ = fs::remove_dir_all(&d);
         assert!(crate::shell::RESOLV_CONF.contains("\noptions timeout:0 attempts:1\n"));
         assert!(!crate::shell::RESOLV_CONF.contains("nameserver"));
+    }
+
+    /// Milestone 453 (tentative number): a layer applied from a build folder's kept layer gives
+    /// the tree that its tar gives: the names, bytes, modes, links and owners; its regular files
+    /// are the kept ones under a second name, and `root.fix_pyc` changes the tree's cache file
+    /// without changing the kept one. A kept file of another size is no kept layer.
+    #[test]
+    fn a_kept_layer_gives_the_tree_its_tar_gives() {
+        use std::os::unix::fs::MetadataExt;
+        let d = std::env::temp_dir().join(format!("oci-kept-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let src = d.join("src");
+        fs::create_dir_all(src.join("a/__pycache__")).unwrap();
+        fs::create_dir_all(src.join("b")).unwrap();
+        fs::write(src.join("a/x"), "x bytes\n").unwrap();
+        fs::write(src.join("a/y"), "#!/bin/sh\n").unwrap();
+        fsx::chmod(&src.join("a/y"), 0o755).unwrap();
+        std::os::unix::fs::symlink("x", src.join("a/l")).unwrap();
+        fs::hard_link(src.join("a/x"), src.join("b/h")).unwrap();
+        fs::write(src.join("a/m.py"), "v = 1\n").unwrap();
+        let mut pyc = 3495u16.to_le_bytes().to_vec();
+        pyc.extend_from_slice(b"\r\n\0\0\0\0\x07\0\0\0\x63\0\0\0code");
+        fs::write(src.join("a/__pycache__/m.cpython-311.pyc"), &pyc).unwrap();
+        let tar = d.join("layer.tar");
+        // COPYFILE_DISABLE: no AppleDouble members from the Mac's tar
+        let ok = std::process::Command::new("tar")
+            .env("COPYFILE_DISABLE", "1")
+            .arg("-cf")
+            .arg(&tar)
+            .arg("-C")
+            .arg(&src)
+            .args(["a", "b"])
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let cache = d.join("layers");
+        let mut c = LayerCache::new(&cache, &d.join("r1")).unwrap();
+        let diff = "sha256:00ff";
+        let (kd, none) = c.take(diff).unwrap();
+        assert!(none.is_none());
+        let mut t1 = Tree::new(d.join("r1")).unwrap();
+        t1.apply_layer(&tar, Some(&kd)).unwrap();
+        // a second use in one build unpacks the tar
+        assert!(c.take(diff).is_none());
+        let mut c2 = LayerCache::new(&cache, &d.join("r2")).unwrap();
+        let (kd2, mems) = c2.take(diff).unwrap();
+        let mems = mems.expect("the kept layer");
+        let mut t2 = Tree::new(d.join("r2")).unwrap();
+        t2.apply_kept(&kd2, &mems).unwrap();
+        let mut t3 = Tree::new(d.join("r3")).unwrap();
+        t3.apply_layer(&tar, None).unwrap();
+        assert_eq!(t2.meta, t3.meta);
+        assert_eq!(t1.meta, t3.meta);
+        let look = |r: &Path| -> Vec<(String, u32, String)> {
+            let mut v = Vec::new();
+            for w in fsx::walk(r).unwrap() {
+                for f in w.files.iter().chain(w.dirs.iter()) {
+                    let p = w.dir.join(f);
+                    let m = fs::symlink_metadata(&p).unwrap();
+                    let what = if m.file_type().is_symlink() {
+                        format!("-> {}", fs::read_link(&p).unwrap().display())
+                    } else if m.is_file() {
+                        String::from_utf8_lossy(&fs::read(&p).unwrap()).into_owned()
+                    } else {
+                        "dir".into()
+                    };
+                    let rel = p.strip_prefix(r).unwrap().display().to_string();
+                    v.push((rel, m.mode(), what));
+                }
+            }
+            v.sort();
+            v
+        };
+        assert_eq!(look(&d.join("r2")), look(&d.join("r3")));
+        let ino = |p: &Path| fs::metadata(p).unwrap().ino();
+        let r2 = d.join("r2");
+        assert_eq!(
+            ino(&r2.join("a/x")),
+            ino(&r2.join("b/h")),
+            "the layer's hard link"
+        );
+        let kept_x = mems
+            .iter()
+            .position(|m| m.name.trim_start_matches("./") == "a/x")
+            .unwrap();
+        let blob = kd2.join("f").join(kept_x.to_string());
+        assert_eq!(
+            ino(&r2.join("a/x")),
+            ino(&blob),
+            "a second name of the kept file"
+        );
+        // root.fix_pyc writes a new file in the tree; the kept one keeps its bytes
+        let pi = mems
+            .iter()
+            .position(|m| m.name.ends_with("m.cpython-311.pyc"))
+            .unwrap();
+        let pblob = kd2.join("f").join(pi.to_string());
+        assert_eq!(crate::pyc::fix_tree(&r2, 1600000000).unwrap(), 1);
+        assert_eq!(fs::read(&pblob).unwrap(), pyc);
+        assert_ne!(
+            fs::read(r2.join("a/__pycache__/m.cpython-311.pyc")).unwrap(),
+            pyc
+        );
+        assert_eq!(
+            fs::metadata(r2.join("a/__pycache__/m.cpython-311.pyc"))
+                .unwrap()
+                .mode()
+                & 0o777,
+            fs::metadata(&pblob).unwrap().mode() & 0o777
+        );
+        // a kept file that changed size: the layer is not kept
+        fs::write(&blob, "longer bytes than before\n").unwrap();
+        assert!(LayerCache::read_members(&kd2).is_none());
+        // prune: only the layers of the build
+        fs::create_dir_all(cache.join("aa")).unwrap();
+        c2.prune();
+        assert!(!cache.join("aa").exists() && kd2.exists());
+        let _ = fs::remove_dir_all(&d);
     }
 }

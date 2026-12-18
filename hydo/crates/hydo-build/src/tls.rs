@@ -217,7 +217,7 @@ pub fn stage_root(r: &Path, eps: &[Endpoint], pki: &Pki) -> Result<(), Fail> {
     }
     let ssl = r.join("etc/ssl/certs");
     fsx::makedirs(&ssl)?;
-    append_pem(&r.join(BUNDLE.trim_start_matches('/')), &pki.ca_pem)?;
+    append_pem(r, &r.join(BUNDLE.trim_start_matches('/')), &pki.ca_pem)?;
     let cert_pem = r.join("etc/ssl/cert.pem");
     if !crate::fsx::lexists(&cert_pem) {
         std::os::unix::fs::symlink("certs/ca-certificates.crt", &cert_pem)
@@ -232,8 +232,10 @@ pub fn stage_root(r: &Path, eps: &[Endpoint], pki: &Pki) -> Result<(), Fail> {
     fsx::write_text(&hosts, &h)
 }
 
-/// Append a PEM block to a bundle file (made if missing), on a line of its own.
-pub fn append_pem(p: &Path, block: &str) -> Result<(), Fail> {
+/// Append a PEM block to a bundle file (made if missing), on a line of its own. A bundle of
+/// several names gets a new file under its names in the tree `root` (Milestone 453, tentative
+/// number: [`fsx::replace_file`]).
+pub fn append_pem(root: &Path, p: &Path, block: &str) -> Result<(), Fail> {
     let mut t = std::fs::read(p).unwrap_or_default();
     if !t.is_empty() && !t.ends_with(b"\n") {
         t.push(b'\n');
@@ -242,7 +244,16 @@ pub fn append_pem(p: &Path, block: &str) -> Result<(), Fail> {
     if let Some(d) = p.parent() {
         fsx::makedirs(d)?;
     }
-    std::fs::write(p, &t).map_err(|e| io_fail("cannot write", p, e))
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::symlink_metadata(p) {
+        Ok(m) if m.is_file() && m.nlink() > 1 => {
+            let names = fsx::linked_names(root)?
+                .remove(&(m.dev(), m.ino()))
+                .unwrap_or_default();
+            fsx::replace_file(p, &t, &names)
+        }
+        _ => std::fs::write(p, &t).map_err(|e| io_fail("cannot write", p, e)),
+    }
 }
 
 /// The manifest's top-level `env:` with the trust variables added (the manifest's own win).

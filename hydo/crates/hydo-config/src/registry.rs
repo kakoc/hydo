@@ -413,6 +413,11 @@ variables! {
     /// went: the guest's free running, the spin observer's looks, the engine thread's CPU time,
     /// page faults and steal, and KVM's counters (Milestone 265).
     HYDO_KVM_GAPS: Kvm, Developer, "number", "off", "hydo-kvm";
+    /// Host seconds in which the guest computes between VM exits while its clock moves less
+    /// than a thousandth as fast, after which the run ends as a SPIN that names the cause
+    /// (Milestone 452, tentative number); the first 30 s of it give one line in the engine's
+    /// log. 0: off.
+    HYDO_KVM_CRAWL_SECS: Kvm, Developer, "number", "300", "hydo-kvm";
     /// `0` turns off, and any other value turns on, the spin observer's full-state cycles: it
     /// also proves loops that store to memory and use the vector registers, when the whole
     /// machine state repeats (every store rewrites the bytes that are there), and resolves them
@@ -602,6 +607,10 @@ variables! {
     HYDO_DEBUGFS: Build, User, "path; empty = default", "next to mke2fs", "hydo-build";
     /// Set (not empty): keep the build user's file owners in a Linux release build.
     HYDO_KEEP_OWNERS: Build, User, "flag: set and not empty", "off", "hydo-build";
+    /// Set (not empty): print the seconds of each step of a build on standard error.
+    HYDO_BUILD_TIMES: Build, User, "flag: set and not empty", "off", "hydo-build";
+    /// `0`: an x86_64 build keeps no unpacked layers in its folder (`layers/`) for the next build.
+    HYDO_LAYER_CACHE: Build, User, "0 or 1", "1", "hydo-build";
 
     // ------------------------------------------------------------------ Tools
     /// The binary cache `hydo-nix-fetch` reads.
@@ -655,6 +664,12 @@ variables! {
     /// Not empty: the scripted engine plays the `guard_` scenarios (a reaction's delay whose
     /// cause changes below 20 ms, and storage faults the failure does not need, M368).
     HYDO_FAKE_GUARD: Tests, Test, "flag: not empty", "", "hydo-explore tests";
+    /// The scripted engine stops itself (SIGTERM) once, during the run of this tag (Milestone
+    /// 449: an engine that a person stops during a run).
+    HYDO_FAKE_STOP_AT: Tests, Test, "run tag", "", "hydo-explore tests";
+    /// The file that records that the scripted engine stopped itself (`HYDO_FAKE_STOP_AT`), so
+    /// that it stops once.
+    HYDO_FAKE_STOP_ONCE: Tests, Test, "path", "", "hydo-explore tests";
     /// Not empty: the scripted engine prints history records.
     HYDO_FAKE_HIST: Tests, Test, "flag: not empty", "", "hydo-explore tests";
     /// `1`: the scripted engine answers turn tokens in KVM's unit, VM exits, with the shape of
@@ -668,10 +683,6 @@ variables! {
     HYDO_FAKE_SLOW_SHRINKS: Tests, Test, "flag", "", "hydo-explore tests";
     /// Not empty: the scripted engine prints a steered distance and fails only at distance 0 (M209).
     HYDO_FAKE_STEER: Tests, Test, "flag: not empty", "", "hydo-explore tests";
-    /// The scripted engine stops itself at the run of this tag, as an engine that died (M449).
-    HYDO_FAKE_STOP_AT: Tests, Test, "text", "", "hydo-explore tests";
-    /// The scripted engine stops itself once: the file it makes when it does (M449).
-    HYDO_FAKE_STOP_ONCE: Tests, Test, "path", "", "hydo-explore tests";
     /// The history checker's dump directory.
     HYDO_HIST_DUMP: Tests, Test, "path", "", "hydo-history tests";
     /// Set: the history checker's full corpus.

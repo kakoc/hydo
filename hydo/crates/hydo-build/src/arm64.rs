@@ -205,6 +205,11 @@ pub fn root_on_disk(m: &serde_json::Value) -> bool {
 /// image whose root is on its disk carries copies of them.
 const HOST_READS: &[&str] = &["etc/hydo", "bin/busybox", "hydo/workload/helper_sql.conf"];
 
+/// Where `hydo compose` puts the sources of a Compose file's bind mounts in the root
+/// (`root.files` to `/etc/hydo/compose/bind/<n>-<name>`): under [`HOST_READS`]'s `etc/hydo`, but
+/// read only by the services, so the initramfs of a root on the disk leaves them out.
+pub const BIND_DIR: &str = "etc/hydo/compose/bind";
+
 /// The init of an image whose root is on its disk: mount the read-only ext4 root of /dev/vda1,
 /// move /dev into it, and hand PID 1 to the agent there.
 const DISK_ROOT_INIT: &str = "#!/bin/busybox sh\n\
@@ -271,6 +276,14 @@ fn disk_root(
         } else {
             copy_one(&src, &b.join(p))?;
         }
+    }
+    // Milestone 452 (tentative number): the sources of a Compose file's bind mounts live under
+    // /etc/hydo too, but the services read them from the root on the disk and the host never
+    // does: a bind-mounted folder of 920 MiB made this initramfs as large as the root it left
+    // out, and the Mac engine refused it again (`the kernel or the initramfs does not fit`)
+    let bind = b.join(BIND_DIR);
+    if lexists(&bind) {
+        fsx::force_remove(&bind)?;
     }
     fsx::write_text(&b.join("init"), DISK_ROOT_INIT)?;
     fsx::chmod(&b.join("init"), 0o755)?;
@@ -359,7 +372,7 @@ pub fn build(
     let netns_k = needs_netns_kernel(&m);
     let netns = shell::has_netns(&m);
     // guest.kernel (Milestone 256): the variant's kernel, which serves service networks too
-    let variant = crate::record::kernel_variant(&m, &p.oci);
+    let variant = crate::record::kernel_variant(&m, &p.oci, "arm64");
     let containers = variant.as_deref() == Some(hydo_image::kernels::CONTAINERS);
     // the record names the kernel the image boots: with cgroups since the fingerprint epoch 3
     // (Milestone 234), with /proc/<pid>/io since epoch 7 unless guest.proc_io: false (M376)
@@ -585,6 +598,7 @@ pub fn build(
         pyv::get(rootsec, "share_images")? == Some(&serde_json::Value::Bool(true)),
         None,
         trust.as_ref(),
+        None,
         io,
     )?;
     // `writable: true`: the launcher copies the tree to the data disk at the first start, so the
@@ -684,6 +698,7 @@ pub fn build(
             [(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
             &parts,
             &v,
+            false,
         )?;
     }
     match &rootfs {
@@ -854,5 +869,8 @@ mod tests {
         ));
         assert!(DISK_ROOT_INIT.starts_with("#!/bin/busybox sh\n"));
         assert!(DISK_ROOT_INIT.contains("switch_root /root /init"));
+        // Milestone 452 (tentative number): the bind mounts' sources are under what the host
+        // reads, and the initramfs of a root on the disk leaves them out
+        assert!(BIND_DIR.starts_with(&format!("{}/", HOST_READS[0])));
     }
 }

@@ -1083,6 +1083,7 @@ fn drawer(ctx: &Ctx, image: &Path, out: &Path, opts: &[String]) -> hydo_explore:
         },
         memory_hint: None,
         first_report: None,
+        first_run_done: None,
     };
     hydo_explore::Drawer::new(&full, &env)
         .unwrap_or_else(|e| die(&format!("hydo compare-versions --seeds: {e}")))

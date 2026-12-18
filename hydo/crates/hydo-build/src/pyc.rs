@@ -67,8 +67,19 @@ fn resolve(root: &Path, p: &Path) -> Option<PathBuf> {
 
 /// Rewrite the timestamp-checked Python caches under `root` to point at their sources' time
 /// `mtime` and size. Returns how many files changed.
+///
+/// Milestone 453 (tentative number): the new bytes go to a new file
+/// ([`crate::fsx::replace_file`]) when the cache has other names, so that the build's kept layer
+/// keeps its bytes. The caches are read and changed in the same order as before, each change on
+/// the bytes the earlier ones left, so a cache under two names of the tree gets the bytes it got
+/// from writes in place.
 pub fn fix_tree(root: &Path, mtime: i64) -> Result<usize, Fail> {
+    use std::os::unix::fs::MetadataExt;
     let mut n = 0;
+    // the new bytes of each changed file, by (device, inode), with a name of it
+    let mut changed: std::collections::BTreeMap<(u64, u64), (PathBuf, Vec<u8>)> =
+        Default::default();
+    let mut order: Vec<(u64, u64)> = Vec::new();
     for w in walk(root)? {
         if w.dir.file_name().is_none_or(|d| d != "__pycache__") {
             continue;
@@ -90,7 +101,12 @@ pub fn fix_tree(root: &Path, mtime: i64) -> Result<usize, Fail> {
             let size = fs::metadata(&src)
                 .map_err(|e| io_fail("cannot read", &src, e))?
                 .len();
-            let mut b = fs::read(&p).map_err(|e| io_fail("cannot read", &p, e))?;
+            let md = fs::metadata(&p).map_err(|e| io_fail("cannot read", &p, e))?;
+            let key = (md.dev(), md.ino());
+            let mut b = match changed.get(&key) {
+                Some((_, b)) => b.clone(),
+                None => fs::read(&p).map_err(|e| io_fail("cannot read", &p, e))?,
+            };
             let Some(at) = fields(&b) else { continue };
             let want_t = (mtime as u32).to_le_bytes();
             let want_s = (size as u32).to_le_bytes();
@@ -99,9 +115,25 @@ pub fn fix_tree(root: &Path, mtime: i64) -> Result<usize, Fail> {
             }
             b[at..at + 4].copy_from_slice(&want_t);
             b[at + 4..at + 8].copy_from_slice(&want_s);
-            fs::write(&p, &b).map_err(|e| io_fail("cannot write", &p, e))?;
+            if !changed.contains_key(&key) {
+                order.push(key);
+            }
+            changed.insert(key, (p, b));
             n += 1;
         }
+    }
+    let several = changed
+        .values()
+        .any(|(p, _)| fs::symlink_metadata(p).is_ok_and(|m| m.nlink() > 1));
+    let names = if several {
+        crate::fsx::linked_names(root)?
+    } else {
+        Default::default()
+    };
+    for key in order {
+        let (p, b) = &changed[&key];
+        let ns = names.get(&key).cloned().unwrap_or_default();
+        crate::fsx::replace_file(p, b, &ns)?;
     }
     Ok(n)
 }

@@ -108,6 +108,12 @@ pub struct Build {
     /// `HYDO_KEEP_OWNERS` set and not empty: keep the build user's owners (Linux release).
     /// Default off.
     pub keep_owners: bool,
+    /// `HYDO_BUILD_TIMES` set and not empty: print each build step's seconds (Milestone 450,
+    /// tentative number). Default off.
+    pub times: bool,
+    /// `HYDO_LAYER_CACHE=0`: an x86_64 build keeps no unpacked layers in its folder for the next
+    /// build (Milestone 453, tentative number). Default on.
+    pub layer_cache: bool,
     /// `HYDO_VERSION_CHECK=warn`: build a plan whose `hydo_version:` this hydo does not
     /// satisfy, with a warning. Default off (refuse).
     pub version_check_warn: bool,
@@ -153,6 +159,8 @@ impl Build {
             debugfs: Input::read(e, HYDO_DEBUGFS),
             agent_unpinned: e.is(HYDO_AGENT_UNPINNED, "1"),
             keep_owners: e.os(HYDO_KEEP_OWNERS).is_some_and(|v| !v.is_empty()),
+            times: e.os(HYDO_BUILD_TIMES).is_some_and(|v| !v.is_empty()),
+            layer_cache: !e.is(HYDO_LAYER_CACHE, "0"),
             version_check_warn: e.is(HYDO_VERSION_CHECK, "warn"),
         }
     }

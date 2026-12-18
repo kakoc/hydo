@@ -23,6 +23,8 @@
 | process | `VIOLATION front lost an order` | 12 | 21 23 25 26 27 28 29 31 | 12/12 |
 | process+timing | `VIOLATION front lost an order` | 8 | 22 24 30 33 34 35 36 39 | 8/8 |
 
+19 of these failures were not run again, because an earlier failure of the same finding was run again and repeated (seed 22 as 21, 23 as 21, 24 as 21, 25 as 21, 26 as 21, 27 as 21, 28 as 21, 29 as 21, 30 as 21, 31 as 21, 32 as 21, 33 as 21, 34 as 21, 35 as 21, 36 as 21, 37 as 21, 38 as 21, 39 as 21, 40 as 21); `hydo explore --repro-each` runs every failure again.
+
 ## Minimal reproducers
 
 ### process: `VIOLATION front lost an order`
