@@ -57,6 +57,30 @@ pub const VERSIONS_DOC: &str = "versions.json";
 /// the system, and what differs between the two runs of each.
 pub const COMPARE_DOC: &str = "compare.json";
 
+/// How the failing runs of an exploration were replayed (release 0.13.0's docs review): the
+/// failures that are not known findings, those of them that hydo ran again, and those whose
+/// every re-run gave the run's fingerprint. Since Milestone 450 (tentative number) a failure of a
+/// finding and class whose earlier failure repeated is not run again (`same_as`), and `--repro 0`
+/// runs none again, so a report counts the replays that ran, never the failures it skipped.
+pub fn replay_counts<'a>(
+    failures: impl IntoIterator<Item = &'a v1::Failure>,
+) -> (usize, usize, usize) {
+    let (mut n, mut replayed, mut repeated) = (0, 0, 0);
+    for f in failures {
+        if f.known.is_some() {
+            continue;
+        }
+        n += 1;
+        if !f.reproductions.is_empty() {
+            replayed += 1;
+            if f.reproduced {
+                repeated += 1;
+            }
+        }
+    }
+    (n, replayed, repeated)
+}
+
 /// The `compare.json` of a directory (`<dir>/compare.json`). None when there is none or it does
 /// not read.
 pub fn compare_of(dir: &std::path::Path) -> Option<(std::path::PathBuf, v1::CompareDoc)> {

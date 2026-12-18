@@ -12,7 +12,8 @@
 | worker_boot_s | 2.5 |
 | total_wall_s | N |
 | failures | 20 |
-| reproduced | 20 |
+| reproduced | 2 |
+| replayed | 2 |
 | error_kinds_new | 1 |
 | runs_with_new_error_kinds | 40 |
 
@@ -20,10 +21,10 @@
 
 | class | signature | runs | seeds | reproduced |
 |---|---|---|---|---|
-| process | `VIOLATION front lost an order` | 12 | 21 23 25 26 27 28 29 31 | 12/12 |
-| process+timing | `VIOLATION front lost an order` | 8 | 22 24 30 33 34 35 36 39 | 8/8 |
+| process | `VIOLATION front lost an order` | 12 | 21 23 25 26 27 28 29 31 | 1/1 run again |
+| process+timing | `VIOLATION front lost an order` | 8 | 22 24 30 33 34 35 36 39 | 1/1 run again |
 
-19 of these failures were not run again, because an earlier failure of the same finding was run again and repeated (seed 22 as 21, 23 as 21, 24 as 21, 25 as 21, 26 as 21, 27 as 21, 28 as 21, 29 as 21, 30 as 21, 31 as 21, 32 as 21, 33 as 21, 34 as 21, 35 as 21, 36 as 21, 37 as 21, 38 as 21, 39 as 21, 40 as 21); `hydo explore --repro-each` runs every failure again.
+18 of these failures were not run again, because an earlier failure of the same finding and class was run again and repeated (seed 23 as 21, 24 as 22, 25 as 21, 26 as 21, 27 as 21, 28 as 21, 29 as 21, 30 as 22, 31 as 21, 32 as 21, 33 as 22, 34 as 22, 35 as 22, 36 as 22, 37 as 21, 38 as 21, 39 as 22, 40 as 21); `hydo explore --repro-each` runs every failure again.
 
 ## Minimal reproducers
 

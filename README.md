@@ -30,7 +30,7 @@ makes the same failure happen again, tomorrow or on a colleague's laptop.
 - **The rules can be your business rules.** A rule is a command you write, such as a SQL query
   over your tables. Two such queries found the two Blnk bugs below.
 - **Your software runs unmodified:** Linux programs, plain files, or Docker images. A Docker
-  Compose file imports with one command.
+  Compose file imports with one command, `hydo onboard`.
 
 ## Watch it break a system
 
@@ -69,7 +69,8 @@ hydo setup
 
 `hydo setup` downloads the kernel and the tools of hydo's virtual machine, and `hydo doctor`
 checks your machine. hydo needs an Apple Silicon Mac, or an x86_64 Linux machine with KVM. `hydo
-update` updates hydo and its onboarding skill. [docs/INSTALL.md](docs/INSTALL.md) has the release
+update` updates hydo and its onboarding skill (instructions that teach an AI coding tool to set
+up hydo). [docs/INSTALL.md](docs/INSTALL.md) has the release
 archives, their checksums, and hydo's own kernel module for Intel machines.
 
 ## What hydo found in real projects
@@ -196,7 +197,7 @@ To install the skill as a Claude Code plugin without `hydo onboard`, type these 
   more.
 - [How hydo is built](docs/ARCHITECTURE.md) and [how to contribute](CONTRIBUTING.md).
 
-The current release is hydo 0.12.0. It is experimental: formats and commands can change between
+The current release is hydo 0.13.0. It is experimental: formats and commands can change between
 versions.
 
 ## License

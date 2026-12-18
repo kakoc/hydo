@@ -1,6 +1,6 @@
-# The ledger example (../ledger) with a user-space busy-wait in every request, to test the Mac
-# VMM's spin resolution end to end (hvx-mac/spin_observer.c). bin/spin_load and bin/spin_count
-# are hvx-mac/spin/spinvar.c built for arm64 (MODE=1 and MODE=5; see its header):
+# A ledger service with a user-space busy-wait in every request, to test end to end how the Mac
+# engine resolves a loop that makes no VM exits. bin/spin_load and bin/spin_count are one small C
+# program built for arm64: a plain busy-wait, and one that also counts its turns. To build the image:
 #   hvx/onboard/hydo-build hvx-mac/explore/examples/ledger-spin/hydo.yaml --arch arm64 --build-dir <dir>
 # The CGI is deliberately not idempotent: when a request is applied but its answer is lost
 # (the server paused or killed mid-request, the client timing out), the client's retry stores

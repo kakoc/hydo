@@ -31,11 +31,11 @@ Words this page uses:
 - VM exit: a moment when the guest stops and the engine (`hydo-hvm`) handles something for it.
   hydo's guest time on a Mac counts VM exits. A tick period is the time between two timer
   interrupts of the guest.
-- Agent and control channel: every image carries hydo's small program `hydo-agent`. hydo drives
-  the run through it, so each `hydo run` prints `hydo: an agent image: the host controller drives
-  the run (/etc/hydo/control)`.
+- Agent: every image carries hydo's small program `hydo-agent`. hydo drives the run through it,
+  so each `hydo run` prints `hydo: an agent image: the host controller drives the run
+  (/etc/hydo/control)`.
 - Fingerprint epoch: the generation of hydo's fingerprints. `hydo build` prints it, for example
-  `fingerprint epoch 7`. Runs of one epoch give the same fingerprints.
+  `fingerprint epoch 8`. Runs of one epoch give the same fingerprints.
 - `hydo inspect`: opens a finished run's last state to read its logs, files, and thread stacks.
   A failing run and `hydo report` name it; `hydo guide inspect` explains it.
 
@@ -49,25 +49,26 @@ hydo doctor
 ```
 
 The formula (in the tap https://github.com/kakoc/homebrew-tap) installs this release as it is
-into `$(brew --prefix hydo)/libexec`, puts `hydo` on your PATH and runs `hydo setup` there. With
+into `$(brew --prefix hydo)/libexec`, puts `hydo` on your PATH and runs `hydo setup` there.
+`hydo setup` checks and prepares the installed files; the list below says what it does. With
 Homebrew, `~/.hydo` in the rest of this guide is that `libexec` directory:
 `cp -R "$(brew --prefix hydo)/libexec/examples/redis" ~/hydo-redis` copies the first example.
 `brew uninstall hydo` removes it again.
 
 With `cargo install hydo` (the README), `hydo setup` puts the release into
-`~/.hydo/versions/0.12.0`, and `~/.hydo` in the rest of this guide is that folder:
-`cp -R ~/.hydo/versions/0.12.0/examples/redis ~/hydo-redis` copies the first example.
+`~/.hydo/versions/0.13.0`, and `~/.hydo` in the rest of this guide is that folder:
+`cp -R ~/.hydo/versions/0.13.0/examples/redis ~/hydo-redis` copies the first example.
 
 Without Homebrew, download the release and its checksums, check the tarball, unpack it, and run
 its installer. The installer copies hydo into `~/.hydo` and runs `hydo setup` there, then
 `hydo doctor`.
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.12.0/hydo-mac-0.12.0.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.12.0/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.13.0/hydo-mac-0.13.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.13.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
-tar xzf hydo-mac-0.12.0.tar.gz
-./hydo-mac-0.12.0/install.sh
+tar xzf hydo-mac-0.13.0.tar.gz
+./hydo-mac-0.13.0/install.sh
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
@@ -91,14 +92,16 @@ A damaged or incomplete download is refused with the name of each file that does
 The installer changes nothing outside `~/.hydo` and needs no sudo. The `hydo doctor` that it runs
 asks GitHub's release list for a newer hydo, at most once a day; `HYDO_UPDATE_CHECK=0` or
 `HYDO_OFFLINE=1` turns that off. When `gh` is on your PATH, the check uses its GitHub login
-(`gh auth token`), and `gh` can write its own state files under `~/.local/state/gh`. Add `--add-to-path` if you
-want it to put `~/.hydo/bin` on your PATH in your shell startup file (`~/.zshrc` for zsh,
-`~/.bash_profile` for bash). `hydo doctor` repeats the checks at any time, including what
-`hydo setup --check` would fix; on a complete installation it ends with
-`doctor: all checks passed`.
+(`gh auth token`), and `gh` can write its own state files under `~/.local/state/gh`. The
+installer's option `--add-to-path` puts `~/.hydo/bin` on your PATH in your shell startup file
+(`~/.zshrc` for zsh, `~/.bash_profile` for bash). `hydo doctor` repeats the checks at any time,
+including what `hydo setup --check` would fix; on a complete installation it ends with `doctor:
+all checks passed`.
 
 With `--prefix DIR`, the installer copies hydo into `DIR`: read `DIR` wherever this guide says
-`~/.hydo`. `rm -rf ~/.hydo` removes hydo again. If `--add-to-path` wrote a PATH line into your
+`~/.hydo`. hydo keeps its cache in `~/.hydo` with any prefix (`HYDO_HOME` names another
+folder), so a full removal deletes both: `rm -rf DIR ~/.hydo`. Without `--prefix`, `rm -rf
+~/.hydo` removes hydo again. If `--add-to-path` wrote a PATH line into your
 shell startup file (`~/.zshrc` or `~/.bash_profile`), delete that line by hand. `rm -rf hydo-out
 .hydo` removes a project's outputs.
 
@@ -127,7 +130,7 @@ twice, so the example's `hydo-out/` holds about 160 MB after the build. The 512 
 the `hydo init` skeleton (section 5) takes about 1 GB.
 
 Building the same `hydo.yaml` again gives the same bytes:
-`shasum -a 256 hydo-out/explore-ob-redis-arm64.cpio.gz` prints `efcacb4a3506b453…` before and after
+`shasum -a 256 hydo-out/explore-ob-redis-arm64.cpio.gz` prints `02fde293897aefe2…` before and after
 a second `hydo build hydo.yaml`. `appendfsync` is the Redis setting that
 decides when Redis writes its log to the disk: `always` (the example's default) after every
 write, `everysec` once a second.
@@ -146,14 +149,14 @@ is such a setting of the system that a guest token changes; the example's `hydo.
 knobs under `knobs:`. Each command prints a `RESULT` line. Its `verdict=` field is the outcome,
 and `HYDO-ORACLE:` marks the verdict of the invariants. `fp=` is the fingerprint; the other
 fields are hydo's own counters and hashes. The first ends `verdict=HYDO-ORACLE: OK invariants=1
-held (redis.acked_writes_survive: acked=20 all present)` (fingerprint `690ba17b113132a5`). The second prints a violation: an acknowledged key is gone after the power
-cut (`key k:0 lost`, fingerprint `620ef75eee122006`; the check stops at the first lost key).
+held (redis.acked_writes_survive: acked=20 all present)` (fingerprint `0633615e87f11cb1`). The second prints a violation: an acknowledged key is gone after the power
+cut (`key k:0 lost`, fingerprint `25a83acd0bcb9292`; the check stops at the first lost key).
 That is the window of `appendfsync everysec` that Redis documents
 (https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/), and the run
 reproduces it every time. Run either command again and the fingerprint
 (`fp=`) is the same. With the default `appendfsync always`, the same cut loses nothing:
 `hydo run "disk=cut | run C=12"` ends `OK` with `acked=12 all present` (fingerprint
-`7ba8e0d68df64e1d`).
+`b046370363085380`).
 
 `hydo run` exits with status 0 whenever the run finishes, whatever its verdict. A script tells a
 pass from a failure by `verdict.kind` in the run's `result.json` (in the folder under
@@ -169,13 +172,12 @@ hydo run "disk=none | run O=redis@5-10:resp:loss,100%"
 ```
 
 It ends `OK ... acked=15 all present`: the 15 writes the client saw acknowledged are all there.
-Again, a second run gives the same fingerprint (`4d39c8a41d2a86b5`).
+Again, a second run gives the same fingerprint (`c216b04fda3c60ee`).
 
 hydo can also vary thread timing. The host part of a schedule can delay the guest's timer
 interrupts by a seeded number of VM exits. That changes where the guest switches threads. In the
-schedule below, `tj=7` is the seed of the delays, `tjpm=500` is how many ticks in 1,000 are
-delayed, and `tjmax=500` is the longest delay in VM exits. So it delays about half of the ticks
-during the workload by up to 500 exits:
+schedule below, `tj=7` is the seed of the delays, `tjpm=500` is the chance of each tick, in
+1,000, to be delayed, and `tjmax=500` is the longest delay in VM exits:
 
 ```sh
 hydo run "disk=none tj=7 tjpm=500 tjmax=500 | run"
@@ -183,8 +185,8 @@ hydo run "disk=none tj=7 tjpm=500 tjmax=500 | run"
 
 The `RESULT` line gains `tjk=` (the first and last tick period touched) and `tjn=` (how many
 ticks were delayed). The fingerprint differs from the untimed run, because the timing changed
-the guest's state, and it is the same on every run of this schedule (`225423eca8ee85c5`, with
-`tjk=8-17 tjn=5`). `hydo explore --timing`
+the guest's state, and it is the same on every run of this schedule (`f153b427085d1b8a`, with
+`tjk=7-24 tjn=3`). `hydo explore --timing`
 adds such timing to the schedules it generates.
 
 ### A program that busy-waits
@@ -212,16 +214,17 @@ can compute. hydo switches to it on its own. The second pauses the example's web
 `front`, for two requests (`P=front@10+2`: a pause before step 10 that lasts two steps). The
 client's retry stores entry 10 twice, and the invariant catches it
 (`entry 10 stored 2 times`). This example's server is deliberately not idempotent. Each command
-gives the same fingerprint every time: `eb1097f702974e96` and `7d8a8c884920df19`. A busy-wait run takes several times as long as a run
+gives the same fingerprint every time: `13b145635926f8c5` and `6ee0de9f00ccc7f1`. A busy-wait run takes several times as long as a run
 without counter loops: about eight seconds instead of two on an idle M2 Pro. A failing run takes
 longer again, because `hydo run` replays it once more for its diagnosis.
 
 ## 3. Explore
 
 Go back to the Redis example first: the explorer explores the image of the folder it runs in.
-Let hydo generate schedules, run them, re-run every failure to check it reproduces, and shrink
-each failure to a minimal schedule. `--strategy swarm` turns whole kinds of faults on and off per
-schedule, which finds this example's few failure kinds in 20 schedules:
+Let hydo generate schedules, run them, run one failure of each finding and fault class again to
+check that it reproduces, and shrink each failure to a minimal schedule. `--strategy swarm` turns
+whole kinds of faults on and off per schedule, which finds this example's few failure kinds in 20
+schedules:
 
 ```sh
 cd ~/hydo-redis
@@ -229,9 +232,10 @@ hydo explore --seeds 1-20 --strategy swarm
 hydo report
 ```
 
-hydo runs one virtual machine per free performance core at once, and fewer when the Mac is
-busy; its `pool:` line names the number. `--workers N` sets it. In a terminal, `hydo explore` ends with how many runs failed,
-in how many ways, and whether each failing run failed again when hydo replayed it. Outside a
+hydo runs one virtual machine per free performance core at once; its `pool:` line names the
+number. `--workers N` sets it. In a terminal, `hydo explore` ends with how many runs failed and
+in how many ways. It also says how many failing runs hydo replayed (one of each finding and fault
+class), and whether each replay failed again the same way. Outside a
 terminal (a log file, CI) it ends with one JSON summary line instead.
 
 `hydo report` prints each problem it found:
@@ -246,10 +250,10 @@ terminal (a log file, CI) it ends with one JSON summary line instead.
   which the system itself detected damaged files or a damaged disk is not shrunk unless you ask
   (`--shrink-detected-damage`). Its command repeats the whole failing run, and the report says
   so;
-- `If it is expected: hydo ci accept <key>`: this line is for `hydo ci run`, which runs hydo in
-  your continuous integration (`hydo guide ci`). It changes nothing in `hydo report`. A key names
-  the failing check, so two problems that fail the same check share one key. A problem whose runs
-  failed in several ways has one key for each way.
+- `If it is expected: hydo ci accept <key> --reason "<why>"`: this line is for `hydo ci run`, which
+  runs hydo in your continuous integration (`hydo guide ci`). It changes nothing in `hydo report`. A
+  key names the failing check, so two problems that fail the same check share one key. A problem
+  whose runs failed in several ways has one key for each way.
 
 `hydo report --html` writes the same problems as one web page, with each failure's timeline.
 `hydo report --details` prints the technical report. It gives each failure's class (the cause),
@@ -298,7 +302,7 @@ hydo run "disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20"
 
 `disk=lying:3` is a disk that drops some writes it acknowledged, at the rate 3 (larger drops
 more), with the seed `dseed=`. It ends with the same verdict and the same fingerprint
-(`f7a668787021abba`) every time.
+(`57aa02f002da477e`) every time.
 The run's folder under `hydo-out/runs/` keeps the console, `one.log`, so you can read what the
 software printed, and the engine's log, `engine.log`. To run every failure of
 the exploration again and compare each fingerprint with the recorded one:
@@ -346,14 +350,13 @@ directory that tool reads skills from (`.claude/skills/` for Claude Code, `.agen
 the others), so the tool finds it by itself. Then, in the AI tool, review the checks that the
 skill proposes: that is the one step that needs your judgement.
 
-**Your programs must be arm64 Linux binaries**, because the guest is arm64 Linux. Three ways to
+**Your programs must be arm64 Linux binaries**, because the guest is arm64 Linux. Two ways to
 get them:
 - a static build (`GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build`, Rust with
   `--target aarch64-unknown-linux-musl`, or C with a musl cross compiler);
 - the files of an arm64 Linux package, for example exported from a Docker image
   (`docker create --platform linux/arm64 IMAGE` then `docker cp`), with the shared libraries
-  the program loads;
-- the aarch64-linux build from the nixpkgs binary cache, as the Redis example does.
+  the program loads.
 
 List each file under `root.files:` with a path relative to `hydo.yaml`. `root.nix:` (programs
 from a Nix store, the folder where the Nix package manager keeps its packages) is not supported
@@ -367,7 +370,9 @@ hydo.yaml` for a single file), `hydo run "disk=none | run"`, `hydo explore`. The
 `hydo/` folder goes to `.hydo/` instead of `hydo-out/`; the runs and explorations still go to
 `hydo-out/`.
 
-The release carries every guest file the arm64 build stages, so these work from it as well:
+The release carries every guest file the arm64 build stages, so these work from it as well. The
+repository's example `hydo/onboard/examples-mac/redis-bridge` (https://github.com/kakoc/hydo)
+uses `network: bridge`, `addr:` and `proxies:`:
 - `network: bridge`, `addr:` and `faults: [freeze]`. With them each service runs in its own
   network namespace, which is its own network stack and address. Faults then hit the links
   between services, and a freeze stops a service at the n-th packet it sends or receives. Such an image is built
@@ -401,7 +406,7 @@ third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-mac-0.12.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-mac-0.13.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and

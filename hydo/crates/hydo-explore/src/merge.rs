@@ -716,10 +716,11 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         .flat_map(|(i, p)| p.doc.failures.iter().map(move |f| (i, f.clone())))
         .collect();
     // Milestone 450 (tentative number): one exploration runs again only the first failure of
-    // each finding key; a part runs again the first of its own seeds. A later failure of a key
-    // whose first failure repeated is then `same_as` it, and its part's re-runs are left out.
+    // each finding key and class; a part runs again the first of its own seeds. A later failure
+    // of a key and class whose first failure repeated is then `same_as` it, and its part's
+    // re-runs are left out.
     let mut failures = failures;
-    let mut first_of: HashMap<String, (i64, bool)> = HashMap::new();
+    let mut first_of: HashMap<(String, String), (i64, bool)> = HashMap::new();
     let mut not_rerun: std::collections::HashSet<i64> = Default::default();
     // `--repro-each` (the same in every part) runs every failure again
     let each = parts.first().is_some_and(|p| p.args.repro_each);
@@ -731,6 +732,7 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         let key = crate::findkey::of_verdict(&f.run.verdict.text, &f.run.findings)
             .map(|(_, _, k)| k)
             .unwrap_or_else(|| f.signature.clone());
+        let key = (f.run.class.clone().unwrap_or_default(), key);
         match first_of.get(&key) {
             None => {
                 first_of.insert(key, (seed, f.reproduced));
