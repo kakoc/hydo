@@ -3474,3 +3474,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       project. Redis under the key passed, and the Mac ran the same image (Milestone 451 has the
       runs). The next step
       is a run with `HYDO_KVM_TRACE` on a KVM machine, to see where the guest is.
+258. What Milestone 457 (tentative number) left of KVM fingerprints across CPU vendors.
+    - The portable form is opt-in (`HYDO_KVM_PORTABLE_FP=1`). As the default it would move every
+      recorded KVM value. So it needs a new fingerprint epoch, 9 at the earliest, because epoch 8
+      comes with 0.13.0. It also needs the default keyed on the epoch in `hydo_image::defaults`,
+      and the re-recording pass of open item 105.
+    - A v3 guest (`guest.cpu: v3`) is not covered. Its XSAVE images hold a header that says which
+      components the core tracks as initial, and that differs between CPU kinds (Milestone 194).
+      The view does not read it alike, and no v3 run on both vendors was made.
+    - Several vCPUs ran with the portable form on the scripted vCPU only, not on KVM.
+    - The view finds an FXSAVE image by its mask. A stale copy whose first 32 bytes were written
+      over, but whose FIP was not, would still differ. No run showed one.
+    - The explorer's result cache still keys KVM runs by the CPU's vendor and model, also runs
+      with portable fingerprints. `hydo explore --merge` of parts from both vendors still says
+      that fingerprints compare only on one machine.
+    - `hydo repro` compares by verdict across vendors only when the record names the host's CPU.
+      A run recorded by hydo 0.2.0 or older has no `host_cpu`, and a merged exploration of both vendors has
+      none either.

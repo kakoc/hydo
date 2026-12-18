@@ -1778,3 +1778,10 @@ build machine, before 2026-10-13.
   `writable: overlay` for a program's own tree and says what to leave out of a disk too large.
   ntfy, Listmonk, Mealie, and Linkding now reach their exploration. Twenty's restarted server reached no
   connection to Redis (not a lock of its migrations). Nothing recorded moved
+- Milestone 457 (tentative number): KVM fingerprints across CPU vendors. A KVM run makes the
+  same exits on AMD and Intel hosts; only bytes the CPU writes differ (MXCSR_MASK, the x87
+  pointers, AF where it is undefined, unusable segments, DR6). `HYDO_KVM_PORTABLE_FP=1` hashes a
+  view that reads them alike: 13 Redis schedules and the stack's two reproducers gave one
+  fingerprint on three AMD and three Intel CPU models. `hydo repro` repeats a run in its recorded
+  form and compares a run of the other vendor by its verdict. Nothing recorded moved (open item
+  258).

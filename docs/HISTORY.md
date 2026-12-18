@@ -34337,3 +34337,122 @@ new warning text are not inside any recorded image or manifest. The images whose
 on the bare-metal machine; docs/BUILD-PINS.md), and none is recorded (open item 105). With this branch's `hydo` and
 `hydo-hvx`, the pinned reproducers of m204 gave their values on hvx: `a76d7fe857fdb37c` and
 `efbde7b57264be0f`.
+
+## Milestone 457 (tentative number): KVM fingerprints across CPU vendors
+
+Status: done on 2026-12-18 on the branch `m457-kvm-vendor` (from `main` at `9dd50be3`). Every KVM
+run was on GitHub's runners, from the one-off branch `tmp-m457-kvm`, deleted after the runs. No VM
+ran on the bare-metal machine or on the Mac. Nothing recorded moved, and the fingerprint epoch
+does not change.
+
+**Why.** The KVM engine gives the recorded fingerprints on AMD hosts, and other fingerprints with
+the same verdicts on Intel hosts. A finding found on one vendor replays bit for bit only on that
+vendor, and `hydo repro` of an AMD run on an Intel host said `DIFFERENT`.
+
+**Where the runs diverge.** The workflow ran the quickstart's Redis image (`245920356063…`, the
+recorded bytes) on an AMD EPYC 9V45 and on two Xeon 6975P-C runners (run 50232491562). Each run
+had `HYDO_KVM_DIAG=1` and `HYDO_KVM_TRACE`, which writes one line per VM exit. The diagnostics
+kept the guest's whole RAM at the snapshots S0 and S1 and at the end of the workload and of the
+run.
+
+- The exits are the same. `disk=none | run` made 26,432 exits after S1 on all three hosts, each
+  at the same instruction address, with the same interrupts at the same exits. The only lines
+  that differ are the spin observer's notes, which come from host-timed looks and change nothing
+  in the guest. The control transcripts (`ctl=`), the stops and the typed input were equal.
+- The CPUID table that KVM held, the MSRs, the machine state, the devices and the console were
+  equal.
+- The end states differ in bytes that the CPU writes. In the vCPU: DR6 (Milestone 252), the
+  hidden parts of the null segments DS, ES, FS, GS and LDT (AMD: limit 0 and no flags; Intel:
+  limit `0xffffffff`, D/B and G set), and FIP (Intel `0x617fb2`, AMD 0). In RAM at the end of
+  `disk=none | run`: 43 bytes in 21 pages. 27 of them are MXCSR_MASK at byte 28 of an FXSAVE image
+  (AMD `0x0002ffff`, Intel `0x0000ffff`), 15 are FIP in those images, and one is the guest
+  kernel's `mxcsr_feature_mask`, a word that it copies from the mask at boot.
+- A script that applies the view below to both RAM images left no page that differs, in each of
+  the four phases of both schedules.
+
+**What was built** (`hydo/crates/hydo-kvm/src/portable.rs`, docs/design/kvm-engine.md
+"Fingerprints across CPU vendors").
+
+- `HYDO_KVM_PORTABLE_FP=1` makes every fingerprint of the KVM engine portable. The engine hashes
+  the same parts as before, in a view. In the view the bytes that differ read as one value:
+  each 4-byte aligned word `0x0002ffff` of RAM as `0x0000ffff`, bytes 6 to 23 of each FXSAVE image as zeros,
+  the vCPU's FIP, FDP and FOP as zeros, an unusable segment's hidden parts as zeros, and DR6's
+  host bits as set. The hash starts with `hydo-kvm-p1`, so a portable fingerprint never equals
+  one of the host's form.
+- `hydo run` and `hydo explore` record the form in the engine arguments (`--fp portable`).
+  `hydo repro` repeats a run in its recorded form, whatever the environment says.
+- `hydo repro` of a KVM run of the host's form, recorded on a CPU of the other vendor, compares
+  the verdict and prints why. Before, it compared fingerprints and said `DIFFERENT`.
+- Without the variable nothing changes.
+
+**The flag AF.** Four schedules still gave two portable values in the first proof run
+(50235049762). They had a power cut (`disk=cut | run C=11 R=everysec`), a pause
+(`P=redis@4+3`), disk errors (`disk=ioerr:20 dseed=7`), and forced preemption points
+(`pct=99 pctn=4`). A second diag run (50240981956) showed the same exits and control transcripts
+on both vendors. After the view their RAM differed only in words that the guest kernel saved from
+RFLAGS on its stacks: `0x16` on AMD against `0x06` on Intel, and `0x56` against `0x46`. The
+vCPU's RFLAGS differed in the same bit. That bit is AF, which AND, OR, XOR and TEST leave
+undefined, and the vendors set it otherwise. The view now reads AF as 0 in the vCPU, and in each
+8-byte aligned word of RAM with the shape of RFLAGS. Such a word has bit 1 set, and bits 3, 5,
+12 to 15, 17, 19, 20, and 22 to 63 clear.
+
+**The proof** (run 50243617236, with this branch's `hydo`, `hydo-kvm` and `hydo-build` over the
+0.12.0 release). Six Redis jobs ran on four AMD runners (EPYC 9V74, two 9V45, 7763) and two Intel
+runners (Xeon 6975P-C, Xeon Platinum 8370C). Each built the Redis images with the recorded bytes
+(`245920356063…`, `157bbdfb9216…`) and ran every recorded KVM schedule of
+`hydo/onboard/recorded.json`: once in the host's form and twice with `HYDO_KVM_PORTABLE_FP=1`.
+
+- Each of the 13 schedules gave one portable fingerprint in all 12 runs on both vendors, for
+  example `3df343588c38f1f2` for `disk=none | run` and `7cf51c28072de89b` for
+  `disk=cut | run C=11 R=everysec`.
+- The host's form gave the recorded value of each schedule on every AMD runner, and the
+  recorded verdict on each Intel runner. The Intel runners gave their own values, for example
+  `4e1e56315b9bc02c` for `disk=none | run`.
+- An exploration with portable fingerprints (`--seeds 1-20 --strategy swarm`, 10 failures) and
+  `hydo repro` of it gave 15 of 15 with the recorded fingerprint on each runner.
+- A portable run takes as long as one of the host's form: 1.0 to 1.2 s for
+  `disk=none | run`, and the stack's 17 to 22 s below.
+
+Four stack jobs built the stack's two reproducer images with the recorded bytes (`7dd445a8…`,
+`d00c6481…`; `hydo-bench rebaseline --only kvm/stack-old,kvm/stack-fix`) and ran the pinned
+reproducer schedule `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`. The stack is a
+system of four services: Redis, MySQL, Kafka and an order service.
+
+| host | old image, host's form | old image, portable (twice) | fixed image, host's form | fixed image, portable (twice) |
+|---|---|---|---|---|
+| AMD EPYC 9V74 (two runners), EPYC 7763 | `8460a6161dd8cd55` (recorded) | `3c611d3eb9c20483` | `4c26ed448d1ad58d` (recorded) | `02e4e663ddb6460a` |
+| Intel Xeon 6975P-C, Xeon 6973P-C | `281428f1b26a79c1` | `3c611d3eb9c20483` | `e620be8c5e6ea663` | `02e4e663ddb6460a` |
+
+The verdicts were the recorded ones, VIOLATION (order 11) and OK. The first proof run had no AF
+rule yet. There the fixed image gave one portable value on AMD and on three Intel models (Xeon
+Platinum 8573C, 8370C, 6973P-C), and the old image did not.
+
+**hydo repro across vendors.** In the job `cross`, each runner built the Redis image at the
+recorded path and repeated the run directories and the exploration of two jobs of the other
+vendor.
+
+- In the second proof run all four `cross` jobs ran on AMD (EPYC 9V74 and 7763). They repeated
+  the runs and explorations of the Xeon 6975P-C and the Xeon Platinum 8370C. Each portable run
+  gave `REPRODUCED`, for `disk=none | run`, `K=redis@5+2` and `disk=cut | run C=11 R=everysec`.
+  Each exploration gave 15 of 15 with the recorded fingerprint. Each run of the host's form gave
+  `SAME VERDICT`, with the line that names both CPUs.
+- The first proof run (50235049762) had two `cross` jobs on Intel (Xeon 6975P-C, Xeon Platinum
+  8370C) that repeated AMD runs. The portable runs of `disk=none | run` and `K=redis@5+2` gave
+  `REPRODUCED` there too. Its four schedules with AF differences gave `DIFFERENT`, which led to
+  the AF rule.
+
+**Tests.** `portable::tests` (the view of an AMD and an Intel FXSAVE image, the lone mask word,
+an image across two pages, saved RFLAGS, the vCPU state) and
+`engine::portable_fingerprints_are_one_value_on_amd_and_intel_hosts`. The scripted vCPU writes an
+AMD or an Intel host's FXSAVE bytes, FIP and segments (`Script::host_fpu`), with one and two
+vCPUs. In the hydo CLI, `a_kvm_run_of_another_cpu_vendor_compares_by_verdict_unless_portable`.
+On the Mac `cargo fmt --all --check`, clippy with `-D warnings`, and the tests of hydo-kvm,
+hydo-config and `hydo-agents --test it` passed. The repository's CI passed on Linux and macOS for
+the code of the second proof run (run 50243617126). It checks the format, runs clippy on the
+workspace, and runs the tests of the packages that the change affects.
+
+**Fingerprints.** Nothing recorded moves: without `HYDO_KVM_PORTABLE_FP` every fingerprint is
+computed as before, and the AMD runners gave the recorded values above. The hvx and Mac engines do
+not change. Making the portable form the default needs a fingerprint epoch (open item 258).
+
+**What stays open** is in open item 258.

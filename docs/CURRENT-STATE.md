@@ -323,7 +323,13 @@ Its fingerprints are its own. They differ between CPU vendors, because the guest
 other bytes into its RAM on AMD. On Intel they differed between CPU models only in DR6's host
 bits, which leave the fingerprint of an image built at epoch 3 or later (M252). The AMD EPYC
 7763, 9V45, and 9V74 agree, and the recorded KVM values are theirs since M244, and at epoch 4 since M302. The verdicts are
-the same. Details:
+the same. Since M457 (tentative number) `HYDO_KVM_PORTABLE_FP=1` gives portable fingerprints, which
+are the same on AMD and Intel hosts. A run makes the same exits on both. The portable form reads
+each of the bytes that the CPU writes otherwise as one value. These are the mask of MXCSR, the x87
+pointers, the flag AF where it is undefined, the hidden parts of unusable segments, and DR6. `hydo run` and `hydo explore` record the form
+(`--fp portable`), and `hydo repro` repeats a run in it. A KVM run of the host's form from a CPU
+of the other vendor is compared by its verdict. The host's form stays the default, so every
+recorded value stays (open item 258). Details:
 `docs/design/kvm-engine.md`, Milestones 159, 161, 175 and 189, and open item 45 in
 `docs/HISTORY.md` Milestone 187. Some guest loops make no VM exits and store to memory, for
 example TigerBeetle's polling of io_uring. The full-state cycles prove such a loop by the whole

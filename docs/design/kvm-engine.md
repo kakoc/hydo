@@ -23,6 +23,8 @@ the Mac engine's (across engines only verdicts compare, and `hydo repro` says so
 fingerprints also differ between the performance and the efficiency cores of a hybrid CPU, so its
 vCPU runs on one kind ("x86-64-v3"). It has run on an Intel machine (the build machine) and, at v2 and
 v3, on GitHub's AMD runners (EPYC 7763, 9V74 and 9V45: one set of fingerprints on all three).
+With `HYDO_KVM_PORTABLE_FP=1` a v2 guest's fingerprints are the same on AMD and Intel hosts
+(Milestone 457, tentative number; "Fingerprints across CPU vendors").
 
 ## Why
 
@@ -627,7 +629,7 @@ re-recorded once (docs/REBASELINE.md section 19). The image's epoch decides both
 | the random pool | seeded only from the exit clock and the guest's own inputs; RDRAND/RDSEED absent | runs twice identical |
 | guest RAM's initial contents | anonymous zero pages | — |
 | a kick (the watchdog's signal) | not an exit: nothing changes in the guest, nothing is counted | the run loop |
-| the host's KVM version and CPU microarchitecture (undefined flag results, FPU pointers) | not closed: a fingerprint is this engine's on one kind of host; verdicts compare everywhere | see "Where fingerprints compare" |
+| the host's KVM version and CPU microarchitecture (undefined flag results, FPU pointers) | not closed in the host's form: a fingerprint is this engine's on one kind of host; verdicts compare everywhere. The portable form (`HYDO_KVM_PORTABLE_FP=1`, Milestone 457) reads the vendors' FXSAVE bytes, segments and DR6 alike | see "Where fingerprints compare" and "Fingerprints across CPU vendors" |
 | counter loops without exits (the state at a kick depends on when it came) | the rewind mode: back to a checkpoint, the same exits again, the interrupt at the first arrival at the loop's canonical instruction (M161); without the mode the run ends at once as a SPIN and the host runs it again in the mode | `counter_loop` tests; `a_counter_loop_is_...`; ledger-spin on KVM, each schedule twice on a performance and an efficiency core |
 | loops without exits that store (a polling loop that rewrites the same bytes, calls functions, uses AVX) | the full-state cycles (M194; on by default since the fingerprint epoch 2, M204; `HYDO_KVM_SPIN_STATE=0` turns them off): proven when the whole vCPU state and every page written in a pass repeat, resolved at the period's canonical state as an exact cycle; without them the run ends as SPIN | `saves_flags` test; TigerBeetle's single replica, five schedules twice each and from S1 |
 | what KVM keeps of a finished event (the last re-injected exception's vector and error code, the last interrupt's vector, reported with nothing injected or pending) | left out of every fingerprint since the fingerprint epoch 2 (`CpuState::without_stale_events`, M204); an image built before is fingerprinted as it was then | TigerBeetle: two fingerprints differing only there before, one after |
@@ -651,7 +653,8 @@ DR6 bits 11 (bus-lock detection) and 16 (RTM), status bits of features the guest
 offer. KVM on Intel reads DR6 back from the hardware, and a CPU with the feature keeps the 0 the
 guest wrote. Since the fingerprint epoch 3 the fingerprint hashes DR6 with both bits set, as a
 CPU without the features reads them (`CpuState::without_host_dr6`, Milestone 252). An image built
-before keeps the host's bits. Between AMD and Intel the guest's RAM differs (below).
+before keeps the host's bits. Between AMD and Intel the guest's RAM differs (below), and the
+portable form of the fingerprint reads both alike ("Fingerprints across CPU vendors").
 Other host differences the guest can see and CPUID cannot hide: the MXCSR_MASK the guest's own
 FXSAVE writes into its RAM (the engine leaves it out of the vCPU part of the fingerprint, but not
 out of RAM), and how a KVM version batches string I/O and splits MMIO accesses (the number of
@@ -670,6 +673,66 @@ a pending triple fault), the debug registers, the engine's machine state (the cl
 count, the timer, the PIC, the UART, the MSR model), the devices with the disk's volatile cache,
 and all guest RAM. The guest's TSC is not (the guest never reads it), and neither are SMM state
 and SIPI (no SMM, one vCPU).
+
+## Fingerprints across CPU vendors (Milestone 457, tentative number)
+
+A run of one schedule makes the same VM exits on an AMD host and on an Intel host. Milestone 457
+traced every exit of the quickstart's Redis schedules on an AMD EPYC 9V45 and on two Xeon
+6975P-C runners. Each schedule made the same exits at the same instruction addresses on all
+three, 26,432 exits for `disk=none | run`, and the same interrupts at the same exits. The control transcripts (`ctl=`), the stops and the typed input were equal, and
+so was the CPUID table that KVM held. Only the lines of the spin observer differ, because it
+looks at host-timed kicks and changes nothing in the guest. The end states differ only in bytes
+that the CPU writes, and the guest decides nothing by them:
+
+| part | AMD | Intel |
+|---|---|---|
+| MXCSR_MASK at byte 28 of every FXSAVE image in RAM (each task's saved FPU state, signal frames) | `0x0002ffff` (bit 17, the misaligned-SSE mode) | `0x0000ffff` |
+| the guest kernel's `mxcsr_feature_mask`, a 4-byte word it copies at boot | `0x0002ffff` | `0x0000ffff` |
+| FIP, FDP and FOP (bytes 6 to 23 of an FXSAVE image; the vCPU's own FPU state) | 0 unless an x87 exception is pending | the last x87 instruction's address, for example `0x617fb2` in a Redis task |
+| the hidden parts of unusable segments (a null DS, ES, FS, GS or LDT) | all 0 | limit `0xffffffff`, D/B and G set |
+| DR6 bits 11 and 16 | set | the CPU model's (Milestone 252) |
+| AF (RFLAGS bit 4) after an instruction that leaves it undefined, such as AND, OR, XOR and TEST: in the vCPU's RFLAGS and in RFLAGS that the guest kernel saved on its stacks | set in the runs measured, for example `0x16` | clear, for example `0x06` |
+
+With `HYDO_KVM_PORTABLE_FP=1` the engine hashes the same parts in a view where each of these
+reads as one value (`src/portable.rs`):
+
+- every 4-byte aligned word `0x0002ffff` in RAM reads as `0x0000ffff`;
+- bytes 6 to 23 of every FXSAVE image in RAM read as zeros. An image is a 16-byte aligned block
+  whose bytes 28 to 31 hold one of the two masks. Its MXCSR (bytes 24 to 27) has no bit outside
+  `0x0002ffff`, its byte 5 is 0, and its FCW has bits 13 to 15 clear. An image can begin in
+  the 16 bytes before a page, so a page's view reads its neighbours' edges;
+- AF reads as 0 in every 8-byte aligned word of RAM that has the shape of RFLAGS. Such a word
+  has bit 1 set, and bits 3, 5, 12 to 15, 17, 19, 20 and 22 to 63 clear;
+- the vCPU's FIP, FDP and FOP read as zeros, the hidden parts of an unusable segment as zeros,
+  AF in RFLAGS as 0, and DR6's host bits as set.
+
+The view is one function on every host, so two runs that differ only in those bytes give one
+portable fingerprint, and two runs that differ anywhere else give two. What it gives up: a change
+confined to such a word, or to those 18 bytes of a block that looks like an FXSAVE image, is not
+seen, and neither is a change of bit 4 alone in a small number that has the shape of RFLAGS.
+A portable fingerprint starts its hash with `hydo-kvm-p1` instead of `hydo-kvm-v1`, so it
+never equals a fingerprint of the host's form. It reads every nonzero page of RAM, also the pages
+of a RAM base whose page hashes the host's form takes from the base.
+
+`hydo run` and `hydo explore` record the form in the run's engine arguments (`--fp portable`).
+`hydo repro` repeats a run in the form it was recorded in, whatever the environment says. It
+compares a KVM run of the host's form from a CPU of the other vendor by its verdict, and prints a
+line that says why. Without the variable nothing changes: the host's form gives every recorded
+value.
+
+Measured on GitHub's runners (Milestone 457): each of the 13 recorded KVM schedules of the Redis
+quickstart gave one portable fingerprint, twice each, on AMD EPYC 9V74, 9V45 and 7763 and on Intel
+Xeon 6975P-C and Xeon Platinum 8370C. The stack's two reproducer images gave one portable
+fingerprint each on AMD EPYC 9V74 and 7763 and on Intel Xeon 6975P-C and 6973P-C. The host's
+form gave the recorded values on every AMD runner.
+
+Not covered (docs/OPEN-ITEMS.md, open item 258):
+
+- a v3 guest (`guest.cpu: v3`): its XSAVE header says which components a core tracks as
+  initial, and that differs between CPU kinds;
+- several vCPUs, which ran on the scripted vCPU only;
+- a guest program that reads its own FXSAVE image and branches on MXCSR_MASK or FIP. It would
+  run otherwise on the two vendors; no such program is known.
 
 ## The protocol
 
@@ -936,6 +999,7 @@ EPYC 7763, 9V74 and 9V45: `hv/kvm/v3-check.sh` 5 of 5, one fingerprint on all th
   `boot.rs`, `kernel.rs`; `hybrid.rs` which kind of core a v3 vCPU runs on;
 - `vmm.rs` the machine, the run loop (generic over the vCPU) and the rewind mode; `spin.rs` the
   spin observer's rules, the decoder's data flow and the counter-loop proof;
+- `portable.rs` the portable fingerprint's view of RAM and of the vCPU state (Milestone 457);
 - `serve.rs` the protocol; `bin/hydo-kvm.rs` the program.
 
 Everything but `sys.rs` builds and is tested on any system: the run loop, devices, interrupt rule,
