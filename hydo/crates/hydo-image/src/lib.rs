@@ -87,7 +87,9 @@ pub const VERSION: u64 = 1;
 /// ([`EpochDefaults::ready_as_user`]), a volume filled from the image once
 /// ([`EpochDefaults::oci_copy_up_once`]), the group 0 of a user id without a name
 /// ([`EpochDefaults::oci_uid_root_group`]), and the kernels for containers of an x86_64 image whose
-/// image services need them ([`EpochDefaults::kernel_of_services`]).
+/// image services need them ([`EpochDefaults::kernel_of_services`]). With it (Milestone 459,
+/// tentative number) the Mac engine delivers a timer interrupt that a guest's masked exits starve
+/// after one tick period, not one second ([`EpochDefaults::prompt_timer_irq`]).
 pub const EPOCH: u64 = 8;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
@@ -276,6 +278,13 @@ pub struct EpochDefaults {
     /// waits for the fingerprint epoch 8 (Milestone 447, tentative number). An arm64 image chooses
     /// so at every epoch (Milestones 440 and 443). It decides the bytes of a new image only.
     pub kernel_of_services: bool,
+    /// The Mac engine single-steps a guest to its unmask instruction once a due timer interrupt
+    /// has waited one tick period (4 ms) for an exit where the guest takes it; an older image
+    /// waits one second (Milestone 459, tentative number). A guest whose only exits come with
+    /// interrupts masked, such as MySQL's busy loop on `times()` at its start, never took the
+    /// timer interrupt before. Natural waits of a few milliseconds become shorter, so the
+    /// values of runs move.
+    pub prompt_timer_irq: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -310,6 +319,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_copy_up_once: epoch >= 8,
         oci_uid_root_group: epoch >= 8,
         kernel_of_services: epoch >= 8 || arch == "arm64",
+        prompt_timer_irq: epoch >= 8,
     }
 }
 
@@ -826,6 +836,9 @@ mod tests {
                 );
                 // the kernel choice from the image services: x86_64 from epoch 8, arm64 always
                 assert_eq!(d.kernel_of_services, arch == "arm64", "epoch {e} {arch}");
+                // Milestone 459 (tentative number): the Mac engine's starved timer interrupt
+                // after one second, not one tick period
+                assert!(!d.prompt_timer_irq, "epoch {e} {arch}");
             }
         }
         // epoch 8 (Milestone 447, tentative number): every default that waited for it
@@ -841,6 +854,7 @@ mod tests {
                 oci_copy_up_once: true,
                 oci_uid_root_group: true,
                 kernel_of_services: true,
+                prompt_timer_irq: true,
                 ..seven
             }
         );

@@ -202,6 +202,10 @@ pub struct VmOpts {
     /// The fingerprint hashes RAM by a tree of page hashes on several threads
     /// (`crate::ramtree`): an image built at the fingerprint epoch 4 or later (Milestone 294).
     pub ram_tree: bool,
+    /// How long a due timer interrupt waits for an exit where the guest takes it before the
+    /// guest is single-stepped to its unmask instruction, in virtual ticks (Milestone 459,
+    /// tentative number; `hydo_image::EpochDefaults::prompt_timer_irq`).
+    pub irq_starved_ticks: u64,
 }
 
 /// One VM held by this process (Hypervisor.framework allows one VM per process).
@@ -238,6 +242,8 @@ pub struct Vmm {
     pub ct: Option<Box<crate::contracts::Ct>>,
     /// [`VmOpts::ram_tree`]
     ram_tree: bool,
+    /// [`VmOpts::irq_starved_ticks`]
+    irq_starved_ticks: u64,
 }
 
 /// The guest RAM view the devices use.
@@ -326,6 +332,7 @@ impl Vmm {
             vm_live: false,
             ct: None,
             ram_tree: o.ram_tree,
+            irq_starved_ticks: o.irq_starved_ticks,
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -574,6 +581,17 @@ impl Vmm {
             }
         }
         lv
+    }
+
+    /// Whether the timer's interrupt has waited too long for an exit where the guest takes it
+    /// (Milestone 459, tentative number; [`crate::machine::timer_starved`]).
+    fn timer_starved(&self) -> bool {
+        crate::machine::timer_starved(
+            self.m.cntp_ctl,
+            self.m.vtime,
+            self.timer_due(),
+            self.irq_starved_ticks,
+        )
     }
 
     // ---------------- GICv2 ----------------
@@ -1310,7 +1328,14 @@ impl Vmm {
                 }
             }
             if !resume {
-                line = self.irq_line() && self.rd(HV_REG_CPSR) & 0x80 == 0;
+                let up = self.irq_line();
+                let masked = self.rd(HV_REG_CPSR) & 0x80 != 0;
+                line = up && !masked;
+                // a timer interrupt starved by exits with interrupts masked (Milestone 459,
+                // tentative number): step to the unmask instruction, as at an idle WFI
+                if up && masked && self.m.stepping == 0 && self.timer_starved() {
+                    self.start_stepping();
+                }
                 self.m.n_irq_line += line as u64;
                 if line && self.soft_irq && self.m.stepping == 0 && self.inject_irq_soft() {
                     line = false;

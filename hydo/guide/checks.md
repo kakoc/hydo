@@ -69,6 +69,12 @@ failed tries`. To stay inside the budget, let an `eventually_` check do little p
 at the first operation that is still open, and print the count of the rest, instead of asking
 about every operation.
 
+On the Mac engine of hydo 0.12.0 and before, a program used up the budget when it waited in a
+loop for the `times()` system call to change. MySQL 8.4 does so at its start. The guest's timer
+interrupt never came during such a loop, so the value never changed. A newer engine delivers the
+interrupt after one second of guest time for an image of an older hydo, and after 4 ms for an
+image that it builds itself.
+
 ## What the run did: `$HYDO_FAULTS`
 
 Some rules depend on the faults of the run. For example, a server that lost its power may lose

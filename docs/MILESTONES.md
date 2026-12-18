@@ -1804,3 +1804,9 @@ build machine, before 2026-10-13.
   adds three: a volume with `copy_up` is filled once, a user id without a name
   runs with the group 0, and an x86_64 image's kernel choice reads its image services. An
   epoch-7 image keeps its values; every value of `recorded.json` moves at the pass before 0.13.0
+- Milestone 459 (tentative number): the Mac engine delivers a timer interrupt that masked exits
+  starve. MySQL 8.4 in an image service waited in a loop on `times()` at its start, and each
+  call's only exit came with interrupts masked. The engine raised the IRQ line only at an
+  unmasked exit, so the tick count never moved and the run used up its exit budget. Now a timer
+  interrupt can wait one tick period. Then the engine single-steps the guest to its unmask
+  instruction. An image of the epoch 7 or before waits one second, so its recorded values stay.

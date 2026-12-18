@@ -1,0 +1,42 @@
+# A guest whose only VM exits come with interrupts masked (Milestone 459, tentative number). The
+# workload calls the shell's `times` builtin in a loop: each call is the times() system call, and
+# its one exit is the counter read under the runqueue lock, with interrupts masked. Before
+# Milestone 459 the Mac engine raised the IRQ line only at an exit with interrupts unmasked, so
+# the timer interrupt never came during the loop and the guest's tick count stood still. A
+# program that waits for the tick count to move, as MySQL does at its start, then spun until
+# the exit budget ran out. Now a timer interrupt that waited one tick period makes the engine
+# single-step the guest to the instruction that unmasks, and the guest takes it there.
+# An image of the fingerprint epoch 7 or before waits one second, so its recorded runs keep their
+# values; this loop is shorter than that.
+# Build and run on a Mac:
+#   hydo build hydo/onboard/examples-mac/times-loop/hydo.yaml
+#   hydo run "disk=none | run"
+#     epoch 8: OK, 71 timer interrupts during the loop (fp=b0ab7a6caab902ac)
+#     epoch 7 (hydo 0.12.0): VIOLATION, 5 timer interrupts (fp=3c75ea52b8e2bbfc)
+name: times-loop
+description: a busy loop on the times() system call; the timer must keep ticking during it.
+
+data:
+  size_mib: 64
+
+services:
+  - name: idle
+    cmd: sleep 100000
+    ready: "true"
+
+workload:
+  steps: 1
+  run: |
+    a=$(awk '/arch_timer/ { print $2 }' /proc/interrupts)
+    n=0
+    while [ $n -lt 200000 ]; do times > /dev/null; n=$((n + 1)); done
+    b=$(awk '/arch_timer/ { print $2 }' /proc/interrupts)
+    echo "$a $b" > /data/ticks
+
+invariants:
+  - id: timer.ticks_in_loop
+    msg: the timer interrupt keeps coming while the guest loops on times()
+    cmd: |
+      read a b < /data/ticks
+      echo "timer interrupts during the loop: $((b - a))"
+      [ $((b - a)) -ge 20 ]
