@@ -9,24 +9,24 @@
 
 use hydo_engine_proto::{escape, EngineMsg, HostCmd, HostMsg, Request};
 use std::sync::mpsc::{Receiver, RecvError, Sender, TryRecvError};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// The default of `HYDO_CHAN_SPIN_US` (Milestone 472, tentative number).
 pub const CHAN_SPIN_US: u64 = 200;
 
-/// `HYDO_CHAN_SPIN_US`: how long a receive on the channels between an engine in this process and
-/// its host looks for the next value before the thread sleeps (`0`: it sleeps at once).
+static SPIN_US: AtomicU64 = AtomicU64::new(CHAN_SPIN_US);
+
+/// Set `HYDO_CHAN_SPIN_US` for this process (`hydo_config::run::Control::chan_spin_us`, read by
+/// the program's `main`); unset, [`CHAN_SPIN_US`].
+pub fn set_chan_spin(us: Option<u64>) {
+    SPIN_US.store(us.unwrap_or(CHAN_SPIN_US), Ordering::Relaxed);
+}
+
+/// How long a receive on the channels between an engine in this process and its host looks for
+/// the next value before the thread sleeps ([`set_chan_spin`]; zero: it sleeps at once).
 pub fn chan_spin() -> Duration {
-    static SPIN: OnceLock<Duration> = OnceLock::new();
-    *SPIN.get_or_init(|| {
-        let e = hydo_config::Env::process();
-        let us = e
-            .text(hydo_config::registry::HYDO_CHAN_SPIN_US)
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(CHAN_SPIN_US);
-        Duration::from_micros(us)
-    })
+    Duration::from_micros(SPIN_US.load(Ordering::Relaxed))
 }
 
 /// A receive that first looks for the value for up to `spin` and only then sleeps (Milestone

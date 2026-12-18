@@ -27,6 +27,7 @@ fn root(paths: &hydo_config::run::Paths) -> PathBuf {
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let config = hydo_config::Config::process();
+    hydo_engine::set_chan_spin(config.control.chan_spin_us);
     let env = hydo_explore::Env {
         root: root(&config.paths),
         cli: false,

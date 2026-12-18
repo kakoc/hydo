@@ -95,6 +95,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub use link::{ChanLink, Link, TextLink};
+/// `HYDO_CHAN_SPIN_US` for this process (Milestone 472, tentative number): the program's `main`
+/// sets it from `hydo_config::run::Control::chan_spin_us`.
+pub use hydo_hvx::port::set_chan_spin;
 pub use lockstep::{DiskOff, Driver, Lockstep, LockstepStart};
 pub use process::{ControlledBoot, ControlledRun};
 pub use protocol::{EngineMsg, HostMsg, Ready, Request, RunResult};
