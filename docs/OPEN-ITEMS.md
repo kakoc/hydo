@@ -3673,3 +3673,30 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       so on these engines it is not reported as `TIMEOUT`.
     - The Mac engine has no watcher of a crawling clock, as KVM has since Milestone 452. It names
       a slow clock only at the limit.
+
+    Closed by Milestone 469 (tentative number):
+    - The KVM and Mac engines end a phase after 7,200 s of host time by default
+      (`hydo_engine_proto::DEFAULT_WALL_SECS`; `HYDO_KVM_WALL_SECS=0` or `HVM_WALL_SECS=0` turns it
+      off). The longest real runs on these engines, Twenty's on KVM, took 1,089 to 2,268 s for
+      the whole run (Milestone 452).
+    - The Mac engine has the crawl watcher (`HVM_CRAWL_SECS`, 300 s, 0 off). It is the KVM
+      engine's watcher, which moved to `hydo_engine_proto::crawl`. Both engines measure each phase
+      afresh, so a crawl of an earlier run of the same engine counts nothing.
+    - The middle point is kept by decision. A phase whose clock crawls cannot tell an endless
+      loop of the system from a program that waits for a time of its own clock. The system's own
+      limits count guest time, so it did not get the time that they need, and the run is not
+      run. When the watcher measured the crawl, the verdict names the address where the guest
+      computed, which tells whose code it is. A system that hangs and waits gets its guest time,
+      because an idle guest's clock jumps to its next timer. On the Mac a stopped Redis and a
+      check that waited for it ended with `TIMEOUT check`, after the guest's clock had moved
+      3,189,516 s in 60 s of host time.
+    - On KVM a crawling workload ended after 332 s, and on the Mac one ended after 338 s, each as
+      the watcher's SPIN. What stays open is in open item 269.
+269. What Milestone 469 (tentative number) left of the crawl watcher and the default limit:
+    - A window of 30 s with a faster clock restarts the count. On the Mac
+      a shell loop that crawled had such a window: the guest's kernel read its clock about
+      100,000 times in a row, 273 ms of guest time. The run then ended as a plain SPIN in the
+      kernel's memory reclaim, 10 s without an exit. An awk loop did neither. Neither the
+      kernel's reads nor the reclaim were traced to their cause.
+    - The default of 7,200 s rests on Twenty's runs of Milestone 452, which were not run again with
+      it. The longest recorded runs that ran with it took 85 s on KVM and 19 s on the Mac.

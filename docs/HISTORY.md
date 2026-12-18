@@ -35486,3 +35486,167 @@ recorded again with `HYDO_BLESS=1`: `hydo-config/INVENTORY.md` for the two new s
 changed. The merge of Milestone 461's branch needed no golden recorded again.
 
 **What stays open** is in open item 262 and open item 263.
+
+## Milestone 469 (tentative number): the crawl watcher on the Mac, a default limit of host time, and a hang told from a crawl
+
+Status: done on 2026-12-18, with the programs of the branch `m469-crawl-defaults` (from
+`m462-time-limit-parity` at `f47a9f59`). KVM ran on GitHub's runners from the one-off branch
+`tmp-m469-kvm`, deleted after the runs. The Mac ran on this Mac, one VM at a time, with
+`HVM_RAM_SHARE=0`. Nothing recorded moved, and the fingerprint epoch stays 8.
+
+**Why.** Open item 263 left three points of Milestone 462's limit of host time:
+
+- The KVM and Mac engines had no limit unless `--run-limit` gave one. A run whose guest clock
+  crawls went on for hours there: on KVM a crawling workload had not ended after 3,600 s.
+- A phase out of host time whose guest clock moved less than a hundredth of the host time counts
+  as not run. An endless loop of the system that computes between VM exits ends the same way, so
+  these engines do not report it as `TIMEOUT`.
+- The Mac engine had no watcher of a crawling clock, as KVM has had since Milestone 452.
+
+**1. The crawl watcher on the Mac.**
+
+- The decision: the Mac engine runs the KVM engine's watcher. Its rule and its default are KVM's.
+  The guest's clock crawls when it moves less than a thousandth as fast as the host time in which
+  the guest computed between VM exits. The first 30 s of it give one line in the engine's log,
+  with the address where the watchdog found the vCPU most often. After 300 s of it the run ends
+  as a SPIN, invalid, whose line names the cause.
+- The change: the watcher moved to `hydo_engine_proto::crawl` from the KVM engine. Each engine
+  gives its own words, `hydo-kvm` and `rip` or `hydo-hvm` and `pc`. The old path
+  `hydo_kvm::crawl` names the same module, and the KVM engine's lines keep their text. The Mac engine measures each exit-free
+  stretch from the last real exit, or from a loop that the spin observer resolved, and looks at
+  every kick of its watchdog (`HVM_SPIN_MS`, 5 ms). The stretch's host time includes the spin
+  observer's looks. `HVM_CRAWL_SECS` sets the time (300 s by default), and 0 turns it off.
+- Both engines now measure each phase afresh: at its start, and after a reboot. An engine serves
+  many runs, and before this change a crawl of one run counted in the next one, whose clock can
+  be behind. A phase of the Mac engine out of host time names a crawl that the watcher measured,
+  as KVM's does since Milestone 462. `hydo run`'s diagnosis reads the Mac engine's line too.
+
+The proof on KVM ran on an AMD EPYC 9V74, with this branch's `hydo` and `hydo-kvm` over the
+0.12.0 Linux release. Its workload computes 1,000,000 rounds of a shell loop between two reads of
+its clock. It does so until 20 s of its own clock have passed. Its Redis service is idle. This manifest was a
+one-off of the runner branch and is not kept. At the defaults the run ended after 332 s with
+`ERROR workload: SPIN (guest loops without exits; run invalid)`, and the engine's log held both
+lines:
+
+```text
+hydo-kvm: a crawling clock: the guest's clock moved 7.0 ms in 30 s of host time in which the guest computed between VM exits (the watchdog found it most often at rip 0x40b1a1). ...
+hydo-kvm: SPIN: the guest's clock moved 13.2 ms in 302 s of host time ... runs about 22778 times as long in host time; after 300 s of it (HYDO_KVM_CRAWL_SECS) this run ends and is invalid. ...
+```
+
+`hydo run` printed the SPIN line first as `hydo: likely: SPIN: the guest's clock moved 13.2 ms
+...`. With `--run-limit 120` the run ended after 123 s, and the verdict named the crawl:
+`ERROR host time workload: the workload did not end in 120 s of host time; the guest's clock
+moved 8.4 ms in 91 s of host time in which the guest computed between VM exits (the watchdog
+found it most often at rip 0x40b1a1). ...`
+
+The proof on the Mac (this branch's `hydo` and `hydo-hvm` over the 0.12.0 Mac release, images
+built by the 0.12.0 `hydo`):
+
+- The workload of awk loops instead of shell loops (`awk 'BEGIN { for (i = 0; i < 20000000;
+  i++) {} }'` between two reads of the clock) ended after 338 s at the defaults with
+  `ERROR workload: SPIN (guest loops without exits; run invalid)`. The engine's log held both
+  lines, and `hydo run` printed the SPIN line first as `hydo: likely: SPIN: ...`:
+
+```text
+hydo-hvm: a crawling clock: the guest's clock moved 0.4 ms in 30 s of host time in which the guest computed between VM exits (the watchdog found it most often at pc 0x4e12c8). This engine's clock moves only at exits, 2.7 µs each, ...
+hydo-hvm: SPIN: the guest's clock moved 3.9 ms in 305 s of host time ... runs about 78381 times as long in host time; after 300 s of it (HVM_CRAWL_SECS) this run ends and is invalid. ...
+```
+
+- The shell workload moved the Mac guest's clock 0.3 to 0.8 ms in each 30 s window. With
+  3,000,000 rounds the guest's kernel then read its clock about 100,000 times in a row
+  (`arch_counter_get_cntpct`, 1,486 reads per timer tick). That came about 51 ms of guest time
+  into the workload.
+  That one window moved the clock 273 ms, so it did not crawl, and the watcher counted from zero
+  again. The run ended after 392 s as a plain SPIN: the kernel ran 10 s without an exit in the
+  memory reclaim's shrinker (`0xffffffc0800e6c30`). The awk workload did neither, so the shell's
+  loop is the likely cause of the reclaim. `hydo run` still put the watcher's note first among
+  the likely causes. With `HVM_CRAWL_SECS=90` the same run ended after 125 s as the watcher's
+  SPIN (`the guest's clock moved 1.0 ms in 90 s ... after 90 s of it (HVM_CRAWL_SECS)`).
+- With `--run-limit 120` the shell run ended after 125 s, and the verdict named the crawl:
+  `ERROR host time workload: the workload did not end in 120 s of host time; the guest's clock
+  moved 0.7 ms in 60 s of host time in which the guest computed between VM exits (the watchdog
+  found it most often at pc 0x47fff4). ...`
+
+
+**2. A default limit of host time.**
+
+- The evidence: the longest real runs on these engines are Twenty's on KVM (Milestone 452). Its
+  runs without faults took 1,136 s and 1,089 s, and the kill `K=server@11+1` took 1,913 s. A run
+  at too little RAM ended as a SPIN after 2,268 s. These are whole runs, so no phase took longer.
+  On the Mac the longest recorded runs are the voting example's, 90 to 142 s in the 0.13.0
+  re-record. The quickstart's Redis runs take 2 to 6 s on both engines.
+- The decision: each phase on KVM and the Mac may take 7,200 s, about three times the longest
+  real run. The constant is `hydo_engine_proto::DEFAULT_WALL_SECS`. The limit is a backstop for a run that would never
+  end, not a measure of a slow one. The crawl watcher ends a crawling clock after 300 s, and a
+  slower clock that the watcher does not catch (between a hundredth and a thousandth) ends at the
+  limit with `ERROR host time`, which names it. hvx keeps its 900 s, because its clock counts the
+  guest's branches and does not crawl.
+- The change: `HYDO_KVM_WALL_SECS` and `HVM_WALL_SECS` default to 7,200, and 0 turns the limit
+  off (`hydo_engine_proto::wall_secs`). `--run-limit SECS` sets them as before. The limit decides
+  on host time, so a run that ends before it keeps every value; it is not keyed on the epoch.
+
+The proof that real runs keep their time: the longest examples of the recorded lists gave their
+recorded values. The new defaults were on: the limit of 7,200 s and the crawl watcher.
+
+- KVM: on four AMD hosts (EPYC 9V74 twice, EPYC 7763 twice), `hydo-bench rebaseline --platform
+  kvm --check --thorough` of the epoch-8 list ran every KVM image and schedule twice. The longest
+  run is the four-service stack, Kafka, MySQL, Redis and the order service, with
+  `K=redis@11+1 C=24`: 85 s for the old order service, 44 s for the fixed one.
+- The Mac: the workload of the 0.13.0 release's `ledger-spin` image spins. Its two schedules
+  took 10 s and 19 s.
+- Twenty's runs of up to 2,268 s were not run again. They need `hydo onboard --auto` of Twenty's
+  Compose file, which took 4,726 s in Milestone 452. The default is three times their longest.
+
+**3. A hang of the system and a crawl of the clock.**
+
+- The decision: a phase out of host time whose clock crawled stays not run. The guest's clock
+  cannot tell an endless loop of the system from a program that waits for a time of its own
+  clock: both compute, and the clock barely moves. The system's own limits, such as a workload's
+  `timeout` (300 s by default) and a readiness check's, count guest time, so the system did not
+  get the time that they need. A system that hangs and waits gets its guest time, because an idle
+  guest's clock jumps to its next timer, and its run ends as a finding.
+- The change: the verdict of such a phase on the Mac names the crawl, the address where the
+  guest computed included, as KVM's does. The address tells whose code computed: a program of
+  the system or the guest's kernel. The rule is shared (`hydo_engine_proto::host_time_end`), and
+  its comment records the decision.
+
+The proof on the Mac: a service that hangs, and a check that waits for it. The workload stops
+Redis with `SIGSTOP`, and the check runs `redis-cli ping`, which never returns. With
+`--run-limit 60` the run ended after 63 s with `TIMEOUT check`, and the engine's log said `the
+check ran out of its 60 s of host time (HVM_WALL_SECS, --run-limit); the guest's clock moved
+3189516.711 s in it`. The idle guest's clock jumped from timer to timer, so the hang got its
+guest time and is a finding. The diagnosis named `a stuck service`. A workload that only waits
+(`while :; do sleep 1; done`) passed its 300 s `timeout` of guest time in 3 s of host time.
+
+**Recorded values.**
+
+- KVM: on the same four AMD hosts, the 13 recorded schedules of the quickstart's Redis image
+  gave the recorded fingerprints and verdicts with the new defaults. The image is the one that
+  0.12.0 builds (epoch 7), as in Milestone 462. For example `disk=none | run` gave
+  `abe369f236f79c57`. Three AMD
+  hosts of an earlier run (EPYC 9V74 twice, 9V45 once) gave the same. The epoch-8 list's
+  check of the preceding section found 0 new values in 19 schedules on each host. The Intel hosts the runners
+  drew (Xeon 6975P-C) ran no values, because the recorded KVM values are AMD's.
+- The Mac: the quickstart's Redis image as 0.12.0 builds it (`efcacb4a…`) gave the recorded
+  `690ba17b113132a5` (`ctl` `4a1ab7a2081a474f`) for `disk=none | run` and `620ef75eee122006`
+  (`ctl` `c2e746bfb684946f`) for `disk=cut | run C=12 R=everysec`, twice each. The 0.13.0
+  release's Redis image (`02fde293…`) gave the recorded epoch-8 values of its 7 schedules, and its
+  `ledger-spin` image (`b8195695…`) those of its 2 schedules, for example `0633615e87f11cb1` and
+  `13b145635926f8c5`.
+
+**Tests.** The new unit tests are `crawl::tests::the_mac_engines_lines` and
+`crawl::tests::a_reset_forgets_an_earlier_crawl` of `hydo-engine-proto`. The KVM watcher's three
+tests moved there with it. Two more are a crawl that the Mac engine's verdict of a phase out of host time
+names (`serve::host_time_tests` of `hydo-hvm`), and the Mac engine's line in
+`diagnose::tests::the_crawl_line_of_the_kvm_engine`. On the Mac, `cargo fmt --all --check`,
+`cargo clippy -D warnings` of `hydo-engine-proto`, `hydo-hvm`, `hydo-config`, `hydo` and
+`hydo-kvm` (and of `hydo-kvm` and `hydo-engine-proto` for `x86_64-unknown-linux-musl`), and the
+tests of `hydo-engine-proto`, `hydo-hvm`, `hydo-kvm` (its unit tests), `hydo-engine`, `hydo-config`,
+`hydo` (the program and `--test it`, with the command-line golden), `hydo-agents --test it` and
+`hydo-explore` (`--test it`, `--test fake_engine`) passed. On a GitHub runner with `/dev/kvm`,
+`cargo fmt --all --check`, `cargo clippy -D warnings` of seven crates and the tests of `hydo-kvm`,
+`hydo-engine`, `hydo-engine-proto` and `hydo-hvx` passed in the runs 50342663859, 50344043364, and 50346452793. `hydo-config/INVENTORY.md`
+was recorded again with `HYDO_BLESS=1` for the new setting and the two defaults. No golden of the
+command-line tool changed.
+
+**What stays open** is in open items 263 and 269.

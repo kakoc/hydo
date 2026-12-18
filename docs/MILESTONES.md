@@ -1831,3 +1831,11 @@ build machine, before 2026-10-13.
   host time, which the explorer counts as not run. On KVM a workload that crawled ended after
   123 s, where it had not ended in an hour, and on the Mac after 60.7 s. The recorded Redis values
   stayed on 7 AMD hosts and on the Mac, with and without a limit (open item 263)
+- M469 (tentative number): the crawl watcher on the Mac, a default limit of host time on KVM and
+  the Mac, and a hang told from a crawl. The Mac engine runs KVM's watcher of a crawling clock
+  (`HVM_CRAWL_SECS`, 300 s), now shared in `hydo_engine_proto::crawl`, and both engines measure
+  each phase afresh. A phase on KVM and the Mac ends after 7,200 s of host time by default,
+  about three times Twenty's longest run. A crawling phase stays not run, because the system did
+  not get the guest time that its own limits count; its verdict names the address where the
+  guest computed. On the Mac an awk loop that crawled ended after 338 s as the
+  watcher's SPIN, and a stuck service ended with `TIMEOUT check`. Nothing recorded moved (open item 263)
