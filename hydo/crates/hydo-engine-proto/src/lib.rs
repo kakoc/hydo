@@ -35,6 +35,7 @@
 //!                             DISKOFF                            -> OK diskoff at=<n> cut=<0|1>
 //!                             CUT                                -> OK cut at=<n>
 //!                             DISK <host tokens>                 -> OK disk at=<n>
+//!                             QUIET                              -> OK quiet at=<n>
 //!                             CONT | END [<verdict>]             (refusals: ERR <reason>)
 //! ```
 //!
@@ -269,6 +270,15 @@ pub enum HostCmd {
     /// It only reads: the guest, its clock and the run's stops stay as they were. Answer `OK
     /// dump at=<n> bytes=<n>`; an engine without it answers `ERR dump ...`.
     Dump(String),
+    /// `QUIET` (Milestone 467): the host's promise that, from the `CONT` of this stop until the
+    /// engine's next reported stop, it would only continue at a stop where the engine has nothing
+    /// to tell it: no line, no send typed, no change of the disk's power, a stop that the cadence
+    /// or a host call made. The engine then goes on at such stops without reporting them and
+    /// without waiting for the host. The stops keep their numbers, so every reported stop has the
+    /// number, the time and the lines it had, and the guest runs the same run calls. Answer `OK
+    /// quiet at=<n>`; an engine that reports every stop refuses it, and the host goes on asking
+    /// at every stop.
+    Quiet,
     Cont,
     End(Option<String>),
 }
@@ -289,6 +299,7 @@ impl HostCmd {
             HostCmd::Time(t) => format!("TIME {t}"),
             HostCmd::Disk(t) => format!("DISK {t}"),
             HostCmd::Dump(p) => format!("DUMP {p}"),
+            HostCmd::Quiet => "QUIET".into(),
             HostCmd::Cont => "CONT".into(),
             HostCmd::End(None) => "END".into(),
             HostCmd::End(Some(v)) => format!("END {v}"),
@@ -300,6 +311,7 @@ impl HostCmd {
     pub fn parse(line: &str) -> Option<HostCmd> {
         match line {
             "CONT" => return Some(HostCmd::Cont),
+            "QUIET" => return Some(HostCmd::Quiet),
             "DISKOFF" => return Some(HostCmd::DiskOff),
             "CUT" => return Some(HostCmd::Cut),
             "REBOOT" => return Some(HostCmd::Reboot),
@@ -465,6 +477,11 @@ pub enum Answer {
         at: u64,
         bytes: u64,
     },
+    /// `OK quiet at=<n>` (Milestone 467): the engine skips the stops that bring nothing until its
+    /// next reported stop.
+    Quiet {
+        at: u64,
+    },
     /// `ERR <reason>`: the command was refused (the reason starts with the command's word, for
     /// example `snap s unacked=1,2`).
     Refused(String),
@@ -485,6 +502,7 @@ impl Answer {
             Answer::Time { at } => format!("OK time at={at}"),
             Answer::Disk { at } => format!("OK disk at={at}"),
             Answer::Dump { at, bytes } => format!("OK dump at={at} bytes={bytes}"),
+            Answer::Quiet { at } => format!("OK quiet at={at}"),
             Answer::Refused(r) => format!("ERR {r}"),
         }
     }
@@ -552,6 +570,9 @@ impl Answer {
             "dump" => Answer::Dump {
                 at: kv(w.next(), "at=")?,
                 bytes: kv(w.next(), "bytes=")?,
+            },
+            "quiet" => Answer::Quiet {
+                at: kv(w.next(), "at=")?,
             },
             _ => return None,
         };
@@ -977,6 +998,7 @@ mod tests {
             HostCmd::Time("pct=5 pctn=3 pctk=100".into()),
             HostCmd::Disk("lse=2048+8:rot".into()),
             HostCmd::Dump("/tmp/hydo inspect/state.dump".into()),
+            HostCmd::Quiet,
             HostCmd::Cont,
             HostCmd::End(None),
             HostCmd::End(Some("HYDO-ORACLE: OK".into())),

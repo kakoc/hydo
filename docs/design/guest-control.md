@@ -275,7 +275,12 @@ here are small and rare.
 
   The process engines (`hvx_explore`, `hvmx`) carry it over their stdio protocol in lock step:
   `EVENT <tag> at=<icount> <line>` and `STOP <tag> at=<icount>` from the engine, `SEND at=<icount>
-  <bytes>`, `SNAP <name>` and `CONT` from the host; the engine waits at each stop for `CONT`. The
+  <bytes>`, `SNAP <name>` and `CONT` from the host; the engine waits at each stop for `CONT`.
+  Since Milestone 467 the host can say `QUIET` before `CONT`. Until its next reported stop, the
+  hvx engine then goes on without asking at each stop that brings no line, no typed send and no
+  change of the disk's power. The skipped stops keep their numbers. Since Milestone 468
+  (tentative number) the KVM engine and the Mac engine do the same at the stops of their cadence
+  that bring no line and type no send. The
   planned in-process engine (crate documentation of `hydo-engine`) calls the controller directly.
   Strategies in `hydo-explore` then produce controllers instead of strings, and a run's resolved
   actions are printed back as schedule tokens where the language has them.

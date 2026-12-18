@@ -389,4 +389,13 @@ pub trait Controller {
     fn service_logs(&self) -> Vec<(String, String)> {
         Vec::new()
     }
+
+    /// Milestone 467: whether, after this stop, [`Controller::step`] at a stop that brings
+    /// nothing (an empty `seen`, a stop that the cadence or a host call made) would push no
+    /// action and change nothing, until the next stop that brings something. The runner then
+    /// lets the engine skip those stops ([`crate::runner::Link::cont_quiet`]). A controller that
+    /// acts on the stop's number or time alone says false, the default.
+    fn quiet(&self) -> bool {
+        false
+    }
 }

@@ -1819,3 +1819,22 @@ build machine, before 2026-10-13.
   twice to the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the
   Mac, and KVM, where a runner rebuilt the Linux tarball byte for byte. The tag's workflow
   published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names 0.13.0
+- Milestone 456 (tentative number): speed, round 3. `mke2fs` and `debugfs` run without waiting
+  for the disk. The layers are decompressed in parallel threads, the long hashes use the CPU's
+  faster code, and the last root tree is removed while the build goes on. A worker's boot that
+  ends before its snapshot gives `--auto`'s run folder, so the guest is not booted once more for
+  it, and the image is hashed once. `--auto` decides Milestone 452's RAM fit before the
+  exploration's first schedule. A second worker on hvx boots at the same time as the first, so
+  a copy of the first one's snapshot was not made. Nothing recorded moved (open items 254 and
+  257).
+- Milestone 467 (tentative number): speed of a boot on hvx. The engine measures a boot part by
+  part (`HVX_EXPLORE_PHASES=1`). The host says `QUIET` where its controller would only go on, and
+  the hvx engine then skips the stops that bring nothing, without the host. A boot makes
+  its disk, scans the image and takes its snapshots on up to four threads. The Vaultwarden
+  example's boot took 5.5 s instead of 8.2 s. Chatwoot's boot of 80 s to 100 s took 2 s to 13 s
+  less. The kernel's two waits for an unanswered CMOS clock remain. Nothing recorded moved (open
+  item 267).
+- Milestone 468 (tentative number): `QUIET` on the KVM engine and the Mac engine. A boot and run of
+  the Redis example make about 410 stops on them, against 183,000 on hvx. Their round trips to the
+  host cost 3 µs to 41 µs each. Skipping the stops that bring nothing saved 0.01 s per run on KVM
+  and 0.002 s on the Mac. Nothing recorded moved (open item 267).

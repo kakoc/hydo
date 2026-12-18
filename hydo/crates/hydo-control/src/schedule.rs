@@ -1055,6 +1055,13 @@ impl Controller for ScheduleController {
             .collect()
     }
 
+    /// Milestone 467: [`Controller::step`] at a stop that brings nothing returns at once while
+    /// the controller waits for the agent's hello or after it started, unless a `cf=`
+    /// schedule's disk went dark (then it counts the stops since).
+    fn quiet(&self) -> bool {
+        !self.flow.ended() && self.dark_stop.is_none() && (self.waiting_hello || self.started)
+    }
+
     fn step(&mut self, stop: &StopInfo, seen: &[Seen], out: &mut Out) {
         if self.flow.ended() {
             return;

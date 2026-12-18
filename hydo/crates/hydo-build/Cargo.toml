@@ -61,6 +61,13 @@ flate2 = { workspace = true, features = ["zlib"] }
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 sha2 = { workspace = true, features = ["asm"] }
 
+# Milestone 456 (tentative number): SHA-256 of the long streams on an x86_64 CPU without the SHA
+# instructions (src/sha.rs): ring's (already in the hydo program for its TLS) and sha2-asm's
+# compression, both compiled with the Linux release's pinned C compiler
+[target.'cfg(all(target_arch = "x86_64", target_os = "linux"))'.dependencies]
+ring = "0.17"
+sha2-asm = "0.6"
+
 # the integration tests, one program (ci/consolidate-tests.sh)
 [[test]]
 name = "it"

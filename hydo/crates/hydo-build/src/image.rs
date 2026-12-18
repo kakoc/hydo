@@ -41,6 +41,112 @@ pub struct MkfsTools {
     pub faketime: String,
 }
 
+/// Milestone 456 (tentative number): `cmd` runs with the system calls that wait for the disk
+/// (`fsync`, `fdatasync`, `sync_file_range`, `syncfs`, `sync`) answered at once with success,
+/// without the wait, as `systemd-nspawn --suppress-sync` does: a seccomp filter that the child
+/// installs before it starts the program. They change no byte of a file. mke2fs and debugfs
+/// call `fsync` when they close the file system. On the bare-metal machine's rotating disks that
+/// waited until the root's 3.3 GB of the Chatwoot example were on the disk, while the build only
+/// reads the file system back from the page cache to hash it. Without seccomp (another
+/// architecture or system, or a kernel without it) the program runs as before.
+pub fn without_sync_waits(cmd: &mut Command) -> &mut Command {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: the closure only calls prctl and seccomp, which are async-signal-safe, on a
+        // filter that lives in a static.
+        unsafe {
+            cmd.pre_exec(|| {
+                no_sync::install();
+                Ok(())
+            });
+        }
+    }
+    cmd
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod no_sync {
+    /// `struct sock_filter`.
+    #[repr(C)]
+    struct Insn {
+        code: u16,
+        jt: u8,
+        jf: u8,
+        k: u32,
+    }
+
+    /// `struct sock_fprog`.
+    #[repr(C)]
+    struct Prog {
+        len: u16,
+        filter: *const Insn,
+    }
+
+    const LD_W_ABS: u16 = 0x20;
+    const JEQ_K: u16 = 0x15;
+    const RET_K: u16 = 0x06;
+    const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
+    const RET_ALLOW: u32 = 0x7fff_0000;
+    /// SECCOMP_RET_ERRNO with errno 0: the call returns 0.
+    const RET_SUCCESS: u32 = 0x0005_0000;
+    const fn i(code: u16, jt: u8, jf: u8, k: u32) -> Insn {
+        Insn { code, jt, jf, k }
+    }
+
+    /// x86_64's fsync 74, fdatasync 75, sync 162, sync_file_range 277, syncfs 306; every other
+    /// call, and every call of another architecture, is allowed.
+    static FILTER: [Insn; 10] = [
+        i(LD_W_ABS, 0, 0, 4),
+        i(JEQ_K, 0, 6, AUDIT_ARCH_X86_64),
+        i(LD_W_ABS, 0, 0, 0),
+        i(JEQ_K, 5, 0, 74),
+        i(JEQ_K, 4, 0, 75),
+        i(JEQ_K, 3, 0, 162),
+        i(JEQ_K, 2, 0, 277),
+        i(JEQ_K, 1, 0, 306),
+        i(RET_K, 0, 0, RET_ALLOW),
+        i(RET_K, 0, 0, RET_SUCCESS),
+    ];
+
+    /// In the child, before exec: no new privileges (which seccomp needs without root), then
+    /// the filter. A failure leaves the calls as they are.
+    pub fn install() {
+        let prog = Prog {
+            len: FILTER.len() as u16,
+            filter: FILTER.as_ptr(),
+        };
+        // SAFETY: plain system calls with a valid filter program.
+        unsafe {
+            if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 {
+                libc::syscall(libc::SYS_seccomp, 1, 0, &prog as *const Prog);
+            }
+        }
+    }
+
+    /// The filter answers `fsync` of a closed descriptor with 0 (without it: EBADF), and leaves
+    /// another call alone (`close` of a closed descriptor still fails), in a child process.
+    #[test]
+    fn a_sync_call_returns_at_once() {
+        // SAFETY: the child makes plain system calls only and leaves with _exit.
+        unsafe {
+            let pid = libc::fork();
+            assert!(pid >= 0);
+            if pid == 0 {
+                let before = libc::fsync(-1);
+                install();
+                let after = libc::fsync(-1);
+                let other = libc::close(-1);
+                let ok = before == -1 && after == 0 && other == -1;
+                libc::_exit(if ok { 0 } else { 1 });
+            }
+            let mut st = 0;
+            assert_eq!(libc::waitpid(pid, &mut st, 0), pid);
+            assert!(libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0, "{st}");
+        }
+    }
+}
+
 fn run_checked(cmd: &mut Command, what: &str) -> Result<(), Fail> {
     let st = cmd
         .status()
@@ -157,6 +263,7 @@ pub fn mkfs(
     let make = |inodes: Option<u64>| -> Result<(), Fail> {
         truncate_new(out, mib)?;
         let mut cmd = Command::new(&t.faketime);
+        without_sync_waits(&mut cmd);
         cmd.arg(FAKE_TS).arg(&t.mke2fs);
         cmd.args(mke2fs_args("", uuid, seed, journal));
         if let Some(n) = inodes {
@@ -214,6 +321,7 @@ pub fn mkfs_into(
             zero_range(disk, at, mib << 20)?;
         }
         let mut cmd = Command::new(&t.faketime);
+        without_sync_waits(&mut cmd);
         cmd.arg(FAKE_TS).arg(&t.mke2fs);
         let mut a = mke2fs_args("", uuid, seed, journal);
         if let Some(e) = a.iter().position(|x| x == "-E") {
@@ -300,7 +408,7 @@ fn own_by_root(t: &MkfsTools, out: &Path, at: u64, src: &Path) -> Result<(), Fai
         .join("debugfs");
     let cmdf = format!("{}.owners", out.display());
     fsx::write_text(Path::new(&cmdf), &(lines.join("\n") + "\n"))?;
-    let r = Command::new(&t.faketime)
+    let r = without_sync_waits(&mut Command::new(&t.faketime))
         .arg(FAKE_TS)
         .arg(&dbg)
         .arg("-w")
@@ -991,11 +1099,11 @@ pub trait DiskObserver: Send {
 }
 
 /// The whole disk's sha256.
-pub struct WholeSha(Sha256);
+pub struct WholeSha(crate::sha::Sha);
 
 impl WholeSha {
     pub fn boxed() -> Box<dyn DiskObserver> {
-        Box::new(WholeSha(Sha256::new()))
+        Box::new(WholeSha(crate::sha::Sha::new()))
     }
 }
 
@@ -1004,7 +1112,7 @@ impl DiskObserver for WholeSha {
         self.0.update(b);
     }
     fn finish(self: Box<Self>) -> Vec<String> {
-        vec![fsx::hex(&self.0.finalize())]
+        vec![self.0.hex()]
     }
 }
 
@@ -1042,12 +1150,13 @@ pub fn assemble_disk_observed(
     std::thread::scope(|sc| -> Result<(Vec<String>, Vec<Vec<String>>), Fail> {
         let (tp, rp) = sync_channel::<(usize, Arc<Vec<u8>>)>(8);
         let jp = sc.spawn(move || {
-            let mut hs: Vec<Sha256> = (0..n_images).map(|_| Sha256::new()).collect();
+            let mut hs: Vec<crate::sha::Sha> =
+                (0..n_images).map(|_| crate::sha::Sha::new()).collect();
             for (k, b) in rp {
-                hs[k].update(&*b);
+                hs[k].update(&b);
             }
             hs.into_iter()
-                .map(|h| fsx::hex(&h.finalize()))
+                .map(crate::sha::Sha::hex)
                 .collect::<Vec<String>>()
         });
         let mut txs = Vec::new();
@@ -1166,12 +1275,13 @@ pub fn hash_disk_observed(
     std::thread::scope(|sc| -> Result<(Vec<String>, Vec<Vec<String>>), Fail> {
         let (tp, rp) = sync_channel::<(usize, Arc<Vec<u8>>, usize, usize)>(8);
         let jp = sc.spawn(move || {
-            let mut hs: Vec<Sha256> = (0..n_parts).map(|_| Sha256::new()).collect();
+            let mut hs: Vec<crate::sha::Sha> =
+                (0..n_parts).map(|_| crate::sha::Sha::new()).collect();
             for (k, b, from, to) in rp {
                 hs[k].update(&b[from..to]);
             }
             hs.into_iter()
-                .map(|h| fsx::hex(&h.finalize()))
+                .map(crate::sha::Sha::hex)
                 .collect::<Vec<String>>()
         });
         let mut txs = Vec::new();

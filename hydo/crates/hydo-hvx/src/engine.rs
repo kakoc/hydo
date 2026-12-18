@@ -233,6 +233,9 @@ struct Ctl {
     /// `hc_quiet` counts such calls since the last stop.
     hc_capped: bool,
     hc_quiet: u32,
+    /// Milestone 467: the host said `QUIET` at the last reported stop, so until the next
+    /// reported stop a stop with nothing to report is not reported (see [`Core::ctl_stop`]).
+    quiet: bool,
     boot_s1: bool,
     wdone: u8,
     cut: bool,
@@ -262,6 +265,7 @@ impl Ctl {
             capped: false,
             hc_capped: false,
             hc_quiet: 0,
+            quiet: false,
             boot_s1: false,
             wdone: 0,
             cut: false,
@@ -427,6 +431,25 @@ pub struct Core {
     /// M138: the non-zero pages of a fresh VM's RAM (the module's own default tables), which a
     /// fresh VM keeps under a restore's pages.
     fresh_tpl: Option<Pages>,
+    /// Milestone 467: where a controlled boot's host time goes (`HVX_EXPLORE_PHASES`).
+    bp: Option<BootProf>,
+}
+
+/// Milestone 467 (`HVX_EXPLORE_PHASES`): a controlled boot's host time, part by part. Only read
+/// and printed: nothing of it reaches the guest or the host's answers.
+#[derive(Default)]
+struct BootProf {
+    /// The VM's making (RAM, the disk's mapping, the kernel's loading).
+    setup: f64,
+    /// Waiting at stops for the host's next command (the host's work and the link).
+    host: f64,
+    /// Taking snapshots.
+    snap: f64,
+    stops: u64,
+    /// Stops not reported to the host (`QUIET`).
+    quiet: u64,
+    /// The module's counters after the VM was made.
+    c0: PhCtr,
 }
 
 /// `struct ph_ctr`: the counters PHASES reports.
@@ -1778,8 +1801,54 @@ impl Core {
         self.c.dark
     }
 
+    /// Milestone 467 (`HVX_EXPLORE_PHASES`): count a boot's stop, and at a stop that reports
+    /// lines print where the boot stands: host seconds since the boot began, the instruction
+    /// clock, the guest's virtual TSC, the run calls' and the host's seconds so far, and the
+    /// first line (`BOOTSTOP`); then each other line (`BOOTLINE`).
+    fn boot_prof_stop(&mut self, b: &Boot, evs: &[Event]) {
+        let Some(bp) = self.bp.as_mut() else {
+            return;
+        };
+        bp.stops += 1;
+        if evs.is_empty() {
+            return;
+        }
+        let (stops, host, snap) = (bp.stops, bp.host, bp.snap);
+        let c = self.ph_read(b);
+        let mut first = String::from_utf8_lossy(&evs[0].text).into_owned();
+        ccap(&mut first, 121);
+        diag!(
+            self,
+            "BOOTSTOP t={:.3} at={} n={} vtsc={} run_ioctl={:.3} drain={:.3} host={:.3} snap={:.3} runcalls={} stops={} lines={} first={:?}",
+            now() - self.ph_t0,
+            self.c.at,
+            self.c.k.nstop.wrapping_add(1),
+            c.vtsc,
+            self.ph[Ph::RunIoctl as usize],
+            self.ph[Ph::Drain as usize],
+            host,
+            snap,
+            self.ph_calls,
+            stops,
+            evs.len(),
+            first
+        );
+        for e in &evs[1..] {
+            let mut l = String::from_utf8_lossy(&e.text).into_owned();
+            ccap(&mut l, 121);
+            diag!(self, "BOOTLINE {l:?}");
+        }
+    }
+
     /// `ctl_stop`: report, then serve the host's commands until CONT (false) or END or a closed
     /// link (true).
+    ///
+    /// Milestone 467: after `QUIET`, a stop that the cadence or a host call made, at which
+    /// the guest wrote no complete line, no send was typed and the disk's power did not go, is
+    /// not reported: it keeps its number (and its work record), and the run goes on without the
+    /// host. The host promised that it would only continue there, so the run calls, the stops
+    /// that are reported, their numbers, times and lines, and the guest are the same as with
+    /// `CONT`. The first reported stop ends the promise; the host gives it again at each stop.
     fn ctl_stop(&mut self, b: &Boot, why: &str) -> bool {
         let mut p = self.c.k.evfrom;
         let mut evs = Vec::new();
@@ -1818,16 +1887,27 @@ impl Core {
             });
             p2 = q + 1;
         }
+        let quiet = self.c.quiet && evs.is_empty() && (why == "cadence" || why == "hostcall");
+        if self.bp.is_some() {
+            self.boot_prof_stop(b, &evs);
+        }
         for event in evs {
             let tag = self.c.tag.clone();
             self.emit(EngineMsg::Event { tag, event });
         }
         self.c.k.evfrom = p;
         self.c.k.pevfrom = p2;
-        self.ctl_deliver(b, true);
+        let typed = self.ctl_deliver(b, true);
         self.c.k.nstop = self.c.k.nstop.wrapping_add(1);
         self.work_record(b, why);
         let dark = self.ctl_dark(b);
+        if quiet && typed == 0 && !dark {
+            if let Some(bp) = self.bp.as_mut() {
+                bp.quiet += 1;
+            }
+            return false;
+        }
+        self.c.quiet = false;
         let stop = match (Phase::parse(self.c.phase), StopWhy::parse(why)) {
             (Some(phase), Some(why)) => EngineMsg::Stop {
                 tag: self.c.tag.clone(),
@@ -1847,7 +1927,12 @@ impl Core {
         self.emit(stop);
         let refuse = |me: &mut Core, why: String| me.emit(EngineMsg::Answer(Answer::Refused(why)));
         loop {
-            let c = match self.port.command() {
+            let tw = if self.bp.is_some() { now() } else { 0.0 };
+            let c = self.port.command();
+            if let Some(bp) = self.bp.as_mut() {
+                bp.host += now() - tw;
+            }
+            let c = match c {
                 Cmd::Closed => {
                     self.c.endv = "ERROR control channel closed".into();
                     return true;
@@ -1860,6 +1945,11 @@ impl Core {
             };
             match c {
                 HostCmd::Cont => return false,
+                HostCmd::Quiet => {
+                    self.c.quiet = true;
+                    let at = self.c.at;
+                    self.emit(EngineMsg::Answer(Answer::Quiet { at }));
+                }
                 HostCmd::End(v) => {
                     let mut v = v.unwrap_or_default();
                     ccap(&mut v, 256);
@@ -1911,7 +2001,13 @@ impl Core {
                         }
                     }
                 },
-                HostCmd::Snap { name, retype } => self.ctl_snap_cmd(b, &name, retype),
+                HostCmd::Snap { name, retype } => {
+                    let t = if self.bp.is_some() { now() } else { 0.0 };
+                    self.ctl_snap_cmd(b, &name, retype);
+                    if let Some(bp) = self.bp.as_mut() {
+                        bp.snap += now() - t;
+                    }
+                }
                 // the state search's timing switch (docs/design/state-search.md) is built on
                 // KVM only; hydo_engine::refusal refuses br= schedules for hvx before any VM
                 HostCmd::Time(_) => refuse(self, "time not on hvx".into()),
@@ -2842,9 +2938,20 @@ impl Core {
         let mut cmd = format!("{} quiet loglevel=1", self.e.cmdbase);
         ccap(&mut cmd, 1200);
         let hc = self.o.hostcall;
+        if self.o.phases {
+            self.ph_reset();
+        }
+        let t = self.pt();
         let Some(mut b) = self.boot_setup(Setup::Boot, &cmd, HVX_FAULT_DROP_UNFLUSHED, hc) else {
             return (-5, Boot::none());
         };
+        if self.o.phases {
+            self.bp = Some(BootProf {
+                setup: now() - t,
+                c0: self.ph_read(&b),
+                ..Default::default()
+            });
+        }
         self.ctl_begin(tag);
         self.c.phase = "boot";
         *self.c.sc = *sc;
@@ -2856,7 +2963,34 @@ impl Core {
         (r, b)
     }
 
+    /// Milestone 467 (`HVX_EXPLORE_PHASES`): the boot's `PHASES <tag> boot` line, once.
+    fn boot_prof_print(&mut self, b: &Boot, tag: &str) {
+        let Some(bp) = self.bp.take() else {
+            return;
+        };
+        if b.vm.is_some() {
+            let z = self.ph_read(b);
+            self.ph_delta("boot", &bp.c0, &z);
+        }
+        let rest = std::mem::take(&mut self.ph_extra);
+        diag!(
+            self,
+            "PHASES {tag} boot pre={:.3} total={:.3} setup={:.3} run_ioctl={:.3} drain={:.3} host={:.3} snap={:.3} runcalls={} stops={} quiet={}{rest} engine=rust",
+            self.ph_t0,
+            now() - self.ph_t0,
+            bp.setup,
+            self.ph[Ph::RunIoctl as usize],
+            self.ph[Ph::Drain as usize],
+            bp.host,
+            bp.snap,
+            self.ph_calls,
+            bp.stops,
+            bp.quiet
+        );
+    }
+
     fn agent_boot_result(&mut self, b: &mut Boot, tag: &str, r: i32, t0: f64) {
+        self.boot_prof_print(b, tag);
         let (mut wfp, mut ffp) = (0, 0);
         let verdict = if r == -3 {
             wfp = self.fingerprint(b);
@@ -3301,23 +3435,29 @@ fn create_vm(
         return None;
     }
     // the image's non-zero blocks (the page array is zero); a fresh VM leaves the data
-    // partition zero, the restore writes it
+    // partition zero, the restore writes it (Milestone 467: a boot's VM on several threads,
+    // crate::par; a fresh VM is mostly made on a helper thread while a run runs, so on one)
     {
         let base = e.base.bytes();
         let (lo, hi) = (p2_off, p2_off + p2_len);
-        let disk = vm.disk_mut();
+        let mut runs = Vec::with_capacity(e.base_runs.len() + 1);
         for &(o, n) in &e.base_runs {
             let (s, t) = (o, o + n);
             if mode == Setup::Boot || t <= lo || s >= hi {
-                disk[s..t].copy_from_slice(&base[s..t]);
+                runs.push((s, n));
                 continue;
             }
             if s < lo {
-                disk[s..lo].copy_from_slice(&base[s..lo]);
+                runs.push((s, lo - s));
             }
             if t > hi {
-                disk[hi..t].copy_from_slice(&base[hi..t]);
+                runs.push((hi, t - hi));
             }
+        }
+        if mode == Setup::Boot {
+            crate::par::copy_runs(vm.disk_mut(), base, &runs);
+        } else {
+            crate::par::copy_runs_on(vm.disk_mut(), base, &runs, 1);
         }
     }
     if fault_classes != 0 {
@@ -3598,12 +3738,38 @@ fn mem_available_mib() -> Option<u64> {
 
 /// The non-zero 4 KiB blocks of `p` as merged (offset, length) runs.
 fn nonzero_runs(p: &[u8]) -> Vec<(usize, usize)> {
+    // Milestone 467: a large image is read on several threads, each its own part; runs that
+    // meet at a part's end are joined, so the runs are one thread's
+    let n = crate::par::threads(p.len());
+    let part = p.len().div_ceil(n.max(1)).next_multiple_of(4096).max(4096);
+    let parts: Vec<Vec<(usize, usize)>> = std::thread::scope(|s| {
+        let hs: Vec<_> = p
+            .chunks(part)
+            .enumerate()
+            .map(|(k, c)| s.spawn(move || nonzero_runs_at(c, k * part)))
+            .collect();
+        hs.into_iter()
+            .map(|h| h.join().expect("a scan thread"))
+            .collect()
+    });
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for (o, l) in parts.into_iter().flatten() {
+        match runs.last_mut() {
+            Some((s, n)) if *s + *n == o => *n += l,
+            _ => runs.push((o, l)),
+        }
+    }
+    runs
+}
+
+/// The non-zero 4 KiB blocks of `p`, which starts at byte `base` of the image, as merged runs.
+fn nonzero_runs_at(p: &[u8], base: usize) -> Vec<(usize, usize)> {
     let mut runs: Vec<(usize, usize)> = Vec::new();
     for (i, blk) in p.chunks(4096).enumerate() {
         if crate::fnv::is_zero(blk) {
             continue;
         }
-        let o = i * 4096;
+        let o = base + i * 4096;
         match runs.last_mut() {
             Some((s, n)) if *s + *n == o => *n += blk.len(),
             _ => runs.push((o, blk.len())),
@@ -4008,6 +4174,7 @@ pub fn run(
         spare: Vec::new(),
         reuse_on: false,
         fresh_tpl: None,
+        bp: None,
         o,
     };
     if let Mode::One(schedule) = &start.mode {
@@ -4032,6 +4199,7 @@ pub fn run(
         }
         core.c.boot_s1 = false;
         core.c.phase = "workload";
+        core.boot_prof_print(&b, "one");
         if core.o.phases {
             core.ph_reset();
         }
@@ -4111,6 +4279,31 @@ mod tests {
     }
 
     /// `hydo run` finds the note by its mark, and the note names the module's limit.
+    #[test]
+    fn an_images_runs_on_threads_are_one_threads() {
+        // Milestone 467: a large image is read on several threads
+        let len = crate::par::PAR_MIN * 2 + 3 * 4096 + 5;
+        let mut p = vec![0u8; len];
+        let part = len.div_ceil(crate::par::PAR_MAX).next_multiple_of(4096);
+        for at in [
+            0,
+            4095,
+            4096 * 7,
+            part - 1,
+            part,
+            part + 4096,
+            len / 2,
+            len - 1,
+        ] {
+            p[at] = 1;
+        }
+        for b in p[part - 3 * 4096..part + 2 * 4096].iter_mut() {
+            *b = 2;
+        }
+        assert_eq!(super::nonzero_runs(&p), super::nonzero_runs_at(&p, 0));
+        assert_eq!(super::nonzero_runs(&[]), Vec::new());
+    }
+
     #[test]
     fn console_full_note_starts_with_its_mark() {
         let n = super::console_full_note(65536);

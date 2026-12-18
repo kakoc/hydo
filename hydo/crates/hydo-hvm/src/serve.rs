@@ -243,6 +243,10 @@ struct Ctl {
     k: Book,
     endv: String,
     rs: RunSt,
+    /// Milestone 468 (tentative number): the host said `QUIET` at the last reported stop, so
+    /// until the next reported stop a stop with nothing to report is not reported
+    /// ([`Host::ctl_stop`]).
+    quiet: bool,
 }
 
 impl Default for Ctl {
@@ -264,6 +268,7 @@ impl Default for Ctl {
             k: Book::default(),
             endv: String::new(),
             rs: RunSt::default(),
+            quiet: false,
         }
     }
 }
@@ -297,6 +302,9 @@ struct Host {
     g_ctl_one: bool,
     /// the host's S0 snapshot slot (the recovery VM's start after a CUT)
     g_s0: Option<usize>,
+    /// Milestone 468 (tentative number): the lines this engine gave the host, so that a stop
+    /// can tell whether it brought anything.
+    told: u64,
     spin_hit: bool,
 }
 
@@ -317,9 +325,11 @@ fn lossy(b: &[u8]) -> String {
 
 impl Host {
     fn emit(&mut self, m: EngineMsg) {
+        self.told += 1;
         self.port.emit(m);
     }
     fn answer(&mut self, a: Answer) {
+        self.told += 1;
         self.port.emit(EngineMsg::Answer(a));
     }
     fn refuse(&mut self, why: String) {
@@ -615,6 +625,7 @@ impl Host {
 
     /// one stop: report, then serve host commands until CONT (false) or END/EOF (true)
     fn ctl_stop(&mut self, vm: &mut Vmm, why: StopWhy) -> bool {
+        let told = self.told;
         let mut p = self.c.k.evfrom;
         let len = vm.m.console_len as usize;
         let mut q = p;
@@ -641,6 +652,14 @@ impl Host {
         self.c.k.evfrom = p;
         self.ctl_deliver(vm);
         self.c.k.nstop += 1;
+        // Milestone 468 (tentative number): after QUIET, a stop that the cadence or a host call
+        // made and that brought no line and typed no send is not reported. It keeps its number,
+        // and the run goes on without the host, which would only have continued here.
+        if self.c.quiet && self.told == told && matches!(why, StopWhy::Cadence | StopWhy::Hostcall)
+        {
+            return false;
+        }
+        self.c.quiet = false;
         let m = EngineMsg::Stop {
             tag: self.c.tag.clone(),
             stop: Stop {
@@ -666,6 +685,13 @@ impl Host {
             };
             match cmd {
                 HostCmd::Cont => return false,
+                // Milestone 468 (tentative number): the stops that bring nothing, until the next
+                // reported stop, go on without the host
+                HostCmd::Quiet => {
+                    self.c.quiet = true;
+                    let at = self.c.at;
+                    self.answer(Answer::Quiet { at });
+                }
                 HostCmd::End(v) => {
                     self.c.endv = lossy(&ccap(v.unwrap_or_default().into_bytes(), 256));
                     return true;
@@ -1891,6 +1917,7 @@ fn engine_main(
             snaps: (0..CTL_MAX_SNAPS).map(|_| CtlSnap::default()).collect(),
             g_ctl_one: false,
             g_s0: None,
+            told: 0,
             spin_hit: false,
         },
     };

@@ -51,6 +51,14 @@ pub trait Link {
     fn engine(&mut self, a: &EngineAction) -> Result<(), LinkError>;
     /// Run on to the next stop.
     fn cont(&mut self) -> Result<(), LinkError>;
+    /// Milestone 467: run on to the next stop, where the controller would only go on at the
+    /// stops before it that bring nothing (no line, no send typed, no change of the disk's
+    /// power). A link whose engine can skip such stops says so to the engine (`QUIET`) before `CONT`;
+    /// the default goes on as [`Link::cont`], which every link that wraps another and looks at
+    /// every stop keeps.
+    fn cont_quiet(&mut self) -> Result<(), LinkError> {
+        self.cont()
+    }
     /// End the run here; the engine's RESULT line.
     fn end(&mut self, e: &Ending) -> Result<String, LinkError>;
     /// A power cut at this stop ([`Ending::PowerCut`]): the stop is over, and the engine's next
@@ -566,7 +574,14 @@ pub fn run_with(
                 outputs: outs.finish(),
             });
         }
-        link.cont()?;
+        // Milestone 467: the controller would do nothing at the stops that bring nothing, and
+        // neither would the runner (no reply to acknowledge, no sync; `before_step` and
+        // `engine_ended` belong to links that keep `Link::cont`)
+        if ctl.quiet() {
+            link.cont_quiet()?;
+        } else {
+            link.cont()?;
+        }
     }
 }
 

@@ -327,6 +327,18 @@ impl<'a> Lockstep<'a> {
         self.cmd(HostCmd::Cont)
     }
 
+    /// From the next CONT to the next reported stop, let the engine go on without reporting the
+    /// stops at which it has nothing to report (`QUIET`, Milestone 467): the caller would only
+    /// continue at them. Err(reason) when the engine refuses (it reports every stop).
+    pub fn quiet(&mut self) -> Result<Result<u64, String>, EngineError> {
+        self.cmd(HostCmd::Quiet)?;
+        match self.answer()? {
+            Answer::Refused(e) => Ok(Err(e)),
+            Answer::Quiet { at } => Ok(Ok(at)),
+            a => Err(EngineError::Protocol(a.line())),
+        }
+    }
+
     /// End the run at this stop; `verdict` (one line) becomes the RESULT's verdict, otherwise the
     /// engine's own (the last HYDO-ORACLE line).
     pub fn end(&mut self, verdict: Option<&str>) -> Result<RunResult, EngineError> {

@@ -95,6 +95,9 @@ pub struct Control {
     /// use from guest memory at each service's exit and at the verdict (Milestone 406,
     /// docs/design/resource-account.md). Default on.
     pub resources: bool,
+    /// Not `HYDO_QUIET_STOPS=0`: the host lets the engine go on without asking at the stops where
+    /// it would only continue (`QUIET`, Milestone 467). Default on.
+    pub quiet_stops: bool,
 }
 
 impl Default for Control {
@@ -113,6 +116,7 @@ impl Control {
                 Some(_) => 1,
             },
             resources: !e.is(HYDO_RESOURCES, "0"),
+            quiet_stops: !e.is(HYDO_QUIET_STOPS, "0"),
         }
     }
 }

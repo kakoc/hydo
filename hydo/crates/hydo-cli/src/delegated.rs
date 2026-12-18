@@ -167,12 +167,16 @@ pub fn explore_with(ctx: &Ctx, argv: &[String], plain: bool) -> i32 {
     // Milestone 453 (tentative number): `--first-run S --first-out DIR` (hydo onboard --auto's
     // run without faults on the exploration's first worker): its folder as `hydo run` makes it
     let first = flag_value(&args, "--first-run").zip(flag_value(&args, "--first-out"));
+    // Milestone 456 (tentative number): `--first-fit FILE` (`--first-fit-again FILE` at the
+    // second measure) decides Milestone 452's fit of guest RAM after a passing first run
+    let fit = take_first_fit(&mut full);
     if let Some((s, _)) = &first {
         let _ = FIRST_RUN.set(FirstRun {
             image: image.clone(),
             sched: hydo_schedule::Schedule::canonical(s).unwrap_or_else(|| s.clone()),
             eargs: crate::runs::RunOpts::take(ctx, &mut Vec::new()).eargs(&image),
             backend: ctx.backend_name(),
+            fit,
         });
     }
     let rc = hydo_explore::main_with(&full, &env);
@@ -271,6 +275,28 @@ struct FirstRun {
     sched: String,
     eargs: Vec<String>,
     backend: &'static str,
+    /// `--first-fit FILE`: the manifest whose `guest.ram_mib` the run's measure may raise, and
+    /// whether it is the first measure (Milestone 456, tentative number)
+    fit: Option<(PathBuf, bool)>,
+}
+
+/// Take `--first-fit FILE` or `--first-fit-again FILE` out of the explorer's arguments
+/// (Milestone 456, tentative number): (FILE, whether it is the first measure). `hydo onboard
+/// --auto` gives it to step 4's `hydo explore --first-run`.
+fn take_first_fit(args: &mut Vec<String>) -> Option<(PathBuf, bool)> {
+    let mut fit = None;
+    for (flag, first) in [("--first-fit", true), ("--first-fit-again", false)] {
+        if let Some(i) = args.iter().position(|a| a == flag) {
+            let f = args.get(i + 1).cloned().unwrap_or_else(|| {
+                die(&format!(
+                    "hydo explore: {flag} takes the manifest (hydo/hydo.yaml)"
+                ))
+            });
+            args.drain(i..i + 2);
+            fit = Some((PathBuf::from(f), first));
+        }
+    }
+    fit
 }
 
 static FIRST_RUN: OnceLock<FirstRun> = OnceLock::new();
@@ -304,7 +330,26 @@ fn first_run_done(dir: &Path, r: &hydo_explore::pool::Res) -> bool {
         dir.display(),
         dir.display()
     );
-    run.verdict.kind == "ok"
+    if run.verdict.kind != "ok" {
+        return false;
+    }
+    // Milestone 456 (tentative number): Milestone 452's fit of guest RAM, before the first
+    // schedule. Its faults restart the services, which then need the room that the run measured;
+    // `hydo onboard --auto` decides the same fit from the same files, raises guest.ram_mib,
+    // builds again and runs again
+    if let Some((what, file)) = c.fit.as_ref().and_then(|(f, first)| {
+        let text = std::fs::read_to_string(f).ok()?;
+        let res = std::fs::read(dir.join("resources.json")).ok()?;
+        let res: serde_json::Value = serde_json::from_slice(&res).ok()?;
+        crate::autogen::fit_services_ram(&text, &res, *first).map(|(_, what)| (what, f))
+    }) {
+        println!(
+            "hydo explore: the run without faults passed, but {what} ({} is not changed here): the exploration stops before its first schedule",
+            file.display()
+        );
+        return false;
+    }
+    true
 }
 
 /// The first report in a terminal (Milestone 387): the problems found so far, before the

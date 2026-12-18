@@ -148,6 +148,9 @@ fn replay(name: &str, text: &str, chan: bool) {
                             s.cont().unwrap();
                             break;
                         }
+                        HostCmd::Quiet => {
+                            s.quiet().unwrap().unwrap();
+                        }
                         HostCmd::End(v) => {
                             let r = s.end(v.as_deref()).unwrap();
                             assert!(cmds.next().is_none());

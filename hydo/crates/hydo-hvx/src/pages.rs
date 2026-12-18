@@ -15,39 +15,80 @@ pub struct Pages {
 impl Pages {
     /// Save `src` (any length; the last block may be short).
     pub fn store(src: &[u8]) -> Pages {
-        let mut p = Pages {
-            len: src.len(),
-            idx: Vec::new(),
-            data: Vec::new(),
-        };
-        for (i, b) in src.chunks(BLOCK).enumerate() {
-            if !crate::fnv::is_zero(b) {
-                p.idx.push(i as u32);
-                p.data.extend_from_slice(b);
-            }
-        }
-        p
+        Pages::store_present(src, None)
     }
 
     /// [`Pages::store`] that leaves out, without reading them, the blocks that `present` marks
     /// absent (M451: a sparse disk's pages that were never written, which read as zero). `None`:
     /// every block is read. The result is [`Pages::store`]'s.
+    ///
+    /// Milestone 467: a large `src` is read on several threads ([`crate::par`]): each finds the
+    /// non-zero blocks of its part, then each copies its blocks into its own place of the saved
+    /// bytes. The blocks and their order are one thread's.
     pub fn store_present(src: &[u8], present: Option<&[bool]>) -> Pages {
-        let Some(present) = present else {
-            return Pages::store(src);
+        let nblocks = src.len().div_ceil(BLOCK);
+        let keep = |i: usize| {
+            present.is_none_or(|p| p.get(i).copied().unwrap_or(true))
+                && !crate::fnv::is_zero(&src[i * BLOCK..(i * BLOCK + BLOCK).min(src.len())])
         };
-        let mut p = Pages {
-            len: src.len(),
-            idx: Vec::new(),
-            data: Vec::new(),
-        };
-        for (i, b) in src.chunks(BLOCK).enumerate() {
-            if present.get(i).copied().unwrap_or(true) && !crate::fnv::is_zero(b) {
-                p.idx.push(i as u32);
-                p.data.extend_from_slice(b);
+        let n = crate::par::threads(src.len());
+        if n <= 1 {
+            let mut p = Pages {
+                len: src.len(),
+                idx: Vec::new(),
+                data: Vec::new(),
+            };
+            for i in 0..nblocks {
+                if keep(i) {
+                    p.idx.push(i as u32);
+                    p.data
+                        .extend_from_slice(&src[i * BLOCK..(i * BLOCK + BLOCK).min(src.len())]);
+                }
             }
+            return p;
         }
-        p
+        let per = nblocks.div_ceil(n);
+        let parts: Vec<Vec<u32>> = std::thread::scope(|s| {
+            let hs: Vec<_> = (0..n)
+                .map(|k| {
+                    s.spawn(move || {
+                        (k * per..((k + 1) * per).min(nblocks))
+                            .filter(|&i| keep(i))
+                            .map(|i| i as u32)
+                            .collect::<Vec<u32>>()
+                    })
+                })
+                .collect();
+            hs.into_iter()
+                .map(|h| h.join().expect("a scan thread"))
+                .collect()
+        });
+        let blen = |i: u32| BLOCK.min(src.len() - i as usize * BLOCK);
+        let sizes: Vec<usize> = parts
+            .iter()
+            .map(|v| v.iter().map(|&i| blen(i)).sum())
+            .collect();
+        let mut data = vec![0u8; sizes.iter().sum()];
+        std::thread::scope(|s| {
+            let mut rest: &mut [u8] = &mut data;
+            for (v, &sz) in parts.iter().zip(&sizes) {
+                let (d, r) = std::mem::take(&mut rest).split_at_mut(sz);
+                rest = r;
+                s.spawn(move || {
+                    let mut off = 0;
+                    for &i in v {
+                        let (a, l) = (i as usize * BLOCK, blen(i));
+                        d[off..off + l].copy_from_slice(&src[a..a + l]);
+                        off += l;
+                    }
+                });
+            }
+        });
+        Pages {
+            len: src.len(),
+            idx: parts.concat(),
+            data,
+        }
     }
 
     /// The saved length in bytes.
@@ -65,15 +106,36 @@ impl Pages {
     }
 
     /// Write the saved bytes into `dst`, which must be all zero (a fresh VM's RAM or disk).
+    /// Milestone 467: many saved bytes are written on several threads, each its own blocks.
     pub fn load_into_zero(&self, dst: &mut [u8]) {
         assert_eq!(dst.len(), self.len, "restore size");
-        let mut off = 0;
-        for &i in &self.idx {
-            let at = i as usize * BLOCK;
-            let n = BLOCK.min(self.len - at);
-            dst[at..at + n].copy_from_slice(&self.data[off..off + n]);
-            off += n;
+        let n = crate::par::threads(self.data.len());
+        // where each saved block's bytes start in `data`: every block but a short last one is
+        // BLOCK bytes, so block k of idx starts at k * BLOCK
+        let one = |idx: &[u32], first: usize, dst: &mut [u8], base: usize| {
+            for (k, &i) in idx.iter().enumerate() {
+                let at = i as usize * BLOCK;
+                let len = BLOCK.min(self.len - at);
+                let off = (first + k) * BLOCK;
+                dst[at - base..at - base + len].copy_from_slice(&self.data[off..off + len]);
+            }
+        };
+        if n <= 1 {
+            one(&self.idx, 0, dst, 0);
+            return;
         }
+        // equal parts of dst at block bounds; each thread writes the saved blocks in its part
+        let part = self.len.div_ceil(n).next_multiple_of(BLOCK).max(BLOCK);
+        std::thread::scope(|s| {
+            for (k, d) in dst.chunks_mut(part).enumerate() {
+                let (lo, hi) = ((k * part / BLOCK) as u32, ((k + 1) * part / BLOCK) as u32);
+                let a = self.idx.partition_point(|&i| i < lo);
+                let b = self.idx.partition_point(|&i| i < hi);
+                let idx = &self.idx[a..b];
+                let one = &one;
+                s.spawn(move || one(idx, a, d, k * part));
+            }
+        });
     }
 
     /// Write the saved bytes into `dst` whatever it holds (zero blocks are written as zeros).
@@ -183,6 +245,35 @@ mod tests {
         junk[BLOCK + 3] = 9;
         let q = Pages::store_present(&junk, Some(&[true, false, true, true]));
         assert_eq!(q.to_vec(), src);
+    }
+
+    #[test]
+    fn large_pages_on_threads_are_one_threads() {
+        // Milestone 467: above crate::par::PAR_MIN the work is on several threads
+        let len = crate::par::PAR_MIN + 5 * BLOCK + 123;
+        let mut src = vec![0u8; len];
+        for i in (0..len).step_by(3 * BLOCK + 17) {
+            src[i] = (i % 251) as u8 | 1;
+        }
+        src[len - 1] = 5;
+        let p = Pages::store(&src);
+        let mut idx = Vec::new();
+        let mut data = Vec::new();
+        for (i, b) in src.chunks(BLOCK).enumerate() {
+            if b.iter().any(|&x| x != 0) {
+                idx.push(i as u32);
+                data.extend_from_slice(b);
+            }
+        }
+        assert_eq!(p.idx(), &idx[..]);
+        assert!(p.data == data);
+        let present: Vec<bool> = (0..len.div_ceil(BLOCK)).map(|i| i % 5 != 0).collect();
+        let q = Pages::store_present(&src, Some(&present));
+        let want: Vec<u32> = idx.iter().copied().filter(|&i| i % 5 != 0).collect();
+        assert_eq!(q.idx(), &want[..]);
+        let mut z = vec![0u8; len];
+        p.load_into_zero(&mut z);
+        assert!(z == src);
     }
 
     #[test]

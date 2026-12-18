@@ -3551,6 +3551,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `hydo-build` keeps three large files at once while it makes a root on the disk: the
       archive, the helper VM's disk and the root file system. Its peak is about four times the
       root.
+
 254. What Milestone 453 (tentative number) left of the work on speed after open item 251:
     - Only the first worker of an exploration skips its own boot in `hydo onboard --auto`. Each
       other worker of an exploration with several workers boots and provisions the guest itself.
@@ -3573,6 +3574,28 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at
       level 9 on one thread, 353 MB. A faster compression changes the image's bytes, so it needs
       the next fingerprint epoch.
+    - Milestone 456 (tentative number) did the second, third, and fourth parts of this list. It
+      measured the first part on hvx. What stays is in open item 257.
+
+257. What Milestone 456 (tentative number) left of the work on speed after open item 254.
+    - Each other worker of an exploration still boots and provisions the guest. On hvx the
+      workers boot at the same time. Vaultwarden's two workers took 15.5 s and
+      13.5 s to start, and one worker alone 26.8 s to start. So a copy of the first worker's snapshot
+      after provisioning saves no wall time there. On the Mac engine the workers boot one after
+      the other when memory is short, and there a copy could help. No engine can copy a worker
+      yet. On the bare-metal machine each worker is an engine program of its own, run with sudo.
+    - A diagnosis replays a run that ended with an error. The replay reads the services' logs
+      at the failing stop, also when the run kept them. For Chatwoot's boot that could not start
+      rails, the replay took 278 seconds.
+    - Without the wait for the disk, `mke2fs` returns before its 3.3 GB reach the disk. The
+      kernel then slows the next steps that write, while it writes the data back. In one build,
+      the step of the data file system took 38.3 s, where it took 2.6 s with the wait. The
+      disk's speed still bounds the build when other programs also write to the disk.
+    - Chatwoot's first boot under `hydo onboard --auto` ended with `ERROR service start (rails)`:
+      rails could not write `/app/tmp` on its read-only root. `--auto` added a tmpfs there,
+      which took a second build and boot. The import does not propose that tmpfs before the
+      first build.
+
 260. What Milestone 459 (tentative number) left of the starved timer interrupt:
     - The report named an older hydo's image of the same project that passed. That image was
       built again before the milestone, so it was not checked. The milestone's MySQL loop is the
@@ -3586,3 +3609,32 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the explorer refuses fewer than 4 steps otherwise. That changes its image. Its fingerprints
       in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
       measure again on the Mac.
+
+267. What Milestone 467 (tentative number) left of the work on a boot's time on hvx.
+    - The guest kernel waits about one second of guest time, twice in every boot, for the CMOS
+      clock. The module answers a read of an unhandled port with all bits set. So the clock's
+      update-in-progress bit never clears, and the kernel prints `Unable to read current time
+      from RTC` after its wait. The two waits take about 175,600 of the 186,248 stops of the
+      Vaultwarden example's boot. After the milestone they take about 3 s of its 5.5 s.
+    - A clock port that answers is a change of the module that every guest sees. So it needs a
+      reload of the main module and the next fingerprint epoch.
+    - Since Milestone 468 (tentative number) the KVM engine and the Mac engine also skip the
+      stops after `QUIET`. They stop every 64 exits, so a boot and run of the Redis example make
+      about 410 stops. The skipped stops saved 0.01 s per run on KVM and 0.002 s on the Mac.
+      Their time is the guest's own. The engine's phase is 1.7 s of a KVM run of 1.9 s, and
+      1.0 s of a Mac run of 3 s. The host waits take 0.03 s and 0.02 s of it.
+    - Each stop is still a run call of the module: about 16 µs of host time for 16 events in the
+      kernel's wait. Fewer, longer run calls would move the stops at which the host sees a
+      line, so they need the next fingerprint epoch.
+    - Chatwoot's boot is mostly the guest's own work: 73 s of its 78 s are run calls. Of these,
+      17 s are the module's single steps that land a tick on its branch. A smaller landing
+      margin is a change of the module.
+    - The hvx fingerprints (`wfp`, `fp`) hash guest RAM as one FNV-1a chain on one thread. That
+      takes about 2 s each for Chatwoot's 3 GiB at every run's end. The Mac engine and KVM hash
+      a tree of page hashes on several cores since the fingerprint epoch 4. hvx could do the
+      same only at the next fingerprint epoch.
+    - An exploration's runs gain little. In two rounds of 12 seeds of the Vaultwarden example,
+      the runs took 76.4 s and 62.1 s before, and 77.2 s and 64.1 s after. A run's stops more
+      often bring lines, and its time is mostly the guest's.
+    - Other sessions used the bare-metal machine during the measurements. A run's guest then ran
+      up to 30 % slower in some rounds than in others, more than the change in a run's own time.
