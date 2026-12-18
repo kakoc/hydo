@@ -1838,3 +1838,8 @@ build machine, before 2026-10-13.
   the Redis example make about 410 stops on them, against 183,000 on hvx. Their round trips to the
   host cost 3 µs to 41 µs each. Skipping the stops that bring nothing saved 0.01 s per run on KVM
   and 0.002 s on the Mac. Nothing recorded moved (open item 267).
+- Milestone 463 (tentative number): speed, round 4. A failed run keeps the agent's events, which
+  hvx's console does not carry. Its diagnosis takes the kept logs and events as evidence and
+  replays the run only when they do not explain the failure. `hydo build --check` names the
+  folder that the Rails server makes at its start, and `--auto` gives it a tmpfs before the first
+  build. Chatwoot's `--auto` lost its failed try. Nothing recorded moved (open item 257).

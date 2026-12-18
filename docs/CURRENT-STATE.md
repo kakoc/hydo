@@ -2438,6 +2438,19 @@ worker starts from another's snapshot. On the Vaultwarden project, `--auto` took
 of 160.9 s. The run's folder came 0.5 s after its result instead of 10.7 s. On the Chatwoot project, `--auto` took 1,126 s instead of 1,234 s although it built the image and ran it once more for the RAM fit. The details
 are in `docs/HISTORY.md` Milestone 456 (open item 257).
 
+**A failed run diagnosed from what it kept, and the Rails server's folder (M463, tentative
+number).** A run whose verdict is not OK keeps the agent's events that its runner saw
+(`agent-events.jsonl`), which hvx's console does not carry. Its diagnosis takes the kept logs
+(`logs/`) and those events as its evidence (`evidence_status: kept`) when they explain the
+failure: a service that exited, a failed restart, or a failed check. It replays the run only
+when they are missing, or for a failure that needs what only the guest has, and
+`evidence_note` names the reason. `hydo build --check` warns about `<working directory>/tmp` of
+a service whose command starts the Rails server, and `hydo onboard --auto` gives it a tmpfs
+before its first build. On the Chatwoot project, the failed try of `--auto` took 327 and 299
+seconds instead of 533 and 502 seconds. With both changes `--auto` had no failed try, and it took
+974.7 and 771.0 seconds instead of 1,130.6 and 1,044.9 seconds. The details are in
+`docs/HISTORY.md` Milestone 463 (open item 257).
+
 **An exploration without a fault kind or a known finding (M400, tentative number).** Eight
 onboardings kept copies of their manifest for this, and their shrinks spent hours on known causes.
 Each part is its own commit; nothing recorded moved:

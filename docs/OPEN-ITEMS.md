@@ -3586,14 +3586,21 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       yet. On the bare-metal machine each worker is an engine program of its own, run with sudo.
     - A diagnosis replays a run that ended with an error. The replay reads the services' logs
       at the failing stop, also when the run kept them. For Chatwoot's boot that could not start
-      rails, the replay took 278 seconds.
+      rails, the replay took 278 seconds. Milestone 463 (tentative number) did this part. A
+      failed run keeps the agent's events. The diagnosis replays only when the kept files do
+      not explain the failure.
     - Without the wait for the disk, `mke2fs` returns before its 3.3 GB reach the disk. The
       kernel then slows the next steps that write, while it writes the data back. In one build,
       the step of the data file system took 38.3 s, where it took 2.6 s with the wait. The
       disk's speed still bounds the build when other programs also write to the disk.
+    - Chatwoot's `--auto` without its failed try (Milestone 463, tentative number) built the
+      image twice, about 170 seconds apart. `mke2fs` took 52.9 s to 243.3 s in those builds. In
+      the builds of the program before, which booted twice in between, it took 5.5 to 27.1 seconds.
     - Chatwoot's first boot under `hydo onboard --auto` ended with `ERROR service start (rails)`:
       rails could not write `/app/tmp` on its read-only root. `--auto` added a tmpfs there,
       which took a second build and boot. The import does not propose that tmpfs before the
+      first build. Milestone 463 (tentative number) did this part. `hydo build --check` names
+      the folder that the Rails server makes at its start. `--auto` gives it a tmpfs before the
       first build.
 
 260. What Milestone 459 (tentative number) left of the starved timer interrupt:
