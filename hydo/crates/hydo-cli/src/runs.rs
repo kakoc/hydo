@@ -151,6 +151,20 @@ pub fn engine_args(image: &Path, ram: Option<u64>, cpu: Option<String>, vcpus: u
     a
 }
 
+/// [`engine_args`] of `image` with the KVM engine's form of the fingerprint as [`RunOpts::eargs`]
+/// adds it (Milestone 474, tentative number): `--fp portable` on KVM when
+/// [`hydo_engine::kvm::portable_at`] says so, for the commands that run an image without
+/// [`RunOpts`] (the image's saved regressions, a transcript without recorded engine arguments).
+fn engine_args_of(ctx: &Ctx, image: &Path) -> Vec<String> {
+    let mut a = engine_args(image, None, None, 1);
+    if ctx.kvm
+        && hydo_engine::kvm::portable_at(&ctx.config.env, hydo_engine::image::image_epoch(image).0)
+    {
+        a.extend(PORTABLE_FP.map(String::from));
+    }
+    a
+}
+
 /// The vCPU options of `hydo run`, `hydo repro` and `hydo explain` (M205): `--vcpus N` (hvx
 /// only; default `HVX_EXPLORE_VCPUS`, else 1) and `--turn-margin N` (the in-kernel scheduler's
 /// turn-end margin, M85; hvx with several vCPUs). They become engine arguments, which the run's
@@ -164,6 +178,10 @@ pub struct RunOpts {
     /// The KVM engine's portable fingerprints (`HYDO_KVM_PORTABLE_FP`, Milestone 457, tentative
     /// number): the engine argument `--fp portable`, which the run records.
     pub portable_fp: bool,
+    /// The KVM engine without `HYDO_KVM_PORTABLE_FP`: the image's fingerprint epoch decides the
+    /// form ([`hydo_engine::kvm::portable_at`]; portable from epoch 9, Milestone 474, tentative
+    /// number), so [`RunOpts::eargs`] adds `--fp portable` for such an image.
+    pub portable_by_epoch: bool,
 }
 
 /// The vCPU and turn options' lines of the commands' help texts.
@@ -199,6 +217,11 @@ impl RunOpts {
                     .config
                     .env
                     .set_not_0(hydo_config::registry::HYDO_KVM_PORTABLE_FP),
+            portable_by_epoch: ctx.kvm
+                && !ctx
+                    .config
+                    .env
+                    .is_set(hydo_config::registry::HYDO_KVM_PORTABLE_FP),
         };
         if let Err(e) = o.check(ctx.platform, ctx.kvm) {
             die(&e);
@@ -241,7 +264,11 @@ impl RunOpts {
             a.push("--turn-margin".into());
             a.push(m.to_string());
         }
-        if self.portable_fp {
+        if self.portable_fp
+            || (self.portable_by_epoch
+                && hydo_image::defaults(hydo_engine::image::image_epoch(image).0, "x86_64")
+                    .kvm_portable_fp)
+        {
             a.extend(PORTABLE_FP.map(String::from));
         }
         a
@@ -259,6 +286,8 @@ impl RunOpts {
             vcpus: get("--vcpus").filter(|n| *n > 1).map(|n| n as u32),
             turn_margin: get("--turn-margin"),
             portable_fp: portable_fp(eargs),
+            // the recorded arguments name the form
+            portable_by_epoch: false,
         }
     }
 }
@@ -1798,7 +1827,7 @@ fn cmd_transcript(ctx: &Ctx, file: &str, mut args: Vec<String>) -> i32 {
     if !args.is_empty() {
         die("usage: hydo repro --transcript <control.jsonl> [--image IMG] [--out DIR]");
     }
-    let eargs = rec_eargs.unwrap_or_else(|| engine_args(&image, None, None, 1));
+    let eargs = rec_eargs.unwrap_or_else(|| engine_args_of(ctx, &image));
     // the recorded commands, stops and reports (a replay's header names its own controller)
     let want: Vec<_> = std::iter::once(run.records.clone())
         .chain(recovery.iter().map(|t| t.records.clone()))
@@ -2077,7 +2106,7 @@ pub fn left_out(g: &hydo_results::CiRegression) -> bool {
 pub fn replay_regressions(ctx: &Ctx, image: &Path, base: &Path) -> Vec<hydo_results::CiRegression> {
     let got = image_regressions(image);
     let (meta, regs) = (got.meta, got.regressions);
-    let eargs = engine_args(image, None, None, 1);
+    let eargs = engine_args_of(ctx, image);
     // Milestone 355: the image's build parameters, for a regression's `# params:` line
     let built = image_params(image);
     let mut out = Vec::new();
@@ -2126,7 +2155,7 @@ pub fn replay_regressions(ctx: &Ctx, image: &Path, base: &Path) -> Vec<hydo_resu
         let eargs = if on == image {
             &eargs
         } else {
-            other_args = engine_args(&on, None, None, 1);
+            other_args = engine_args_of(ctx, &on);
             &other_args
         };
         let (fp, v, error) =
@@ -2921,6 +2950,17 @@ mod tests {
             o.eargs(std::path::Path::new("/nonexistent-disk.img")),
             PORTABLE_FP
         );
+        // Milestone 474 (tentative number): without HYDO_KVM_PORTABLE_FP the image's epoch
+        // decides (hydo_engine::kvm::portable_at); an image without a record is of the epoch 1,
+        // which keeps the host's form
+        let by_epoch = RunOpts {
+            portable_by_epoch: true,
+            ..RunOpts::default()
+        };
+        assert!(by_epoch
+            .eargs(std::path::Path::new("/nonexistent-disk.img"))
+            .is_empty());
+        assert!(!RunOpts::of_eargs(&p.eargs).portable_by_epoch);
     }
 
     /// M205: `--vcpus` and `--turn-margin` become engine arguments, and a run's recorded
@@ -2931,7 +2971,7 @@ mod tests {
         let o = RunOpts {
             vcpus: Some(2),
             turn_margin: Some(160),
-            portable_fp: false,
+            ..RunOpts::default()
         };
         let a = ["--ram-mib", "2048", "--vcpus", "2", "--turn-margin", "160"].map(String::from);
         assert_eq!(RunOpts::of_eargs(&a), o);
@@ -2948,7 +2988,7 @@ mod tests {
         let kvm2 = RunOpts {
             vcpus: Some(2),
             turn_margin: None,
-            portable_fp: false,
+            ..RunOpts::default()
         };
         assert!(kvm2.check(Platform::Linux, true).is_ok());
         assert!(o
@@ -2958,7 +2998,7 @@ mod tests {
         let bad = |v, m| RunOpts {
             vcpus: Some(v),
             turn_margin: m,
-            portable_fp: false,
+            ..RunOpts::default()
         };
         assert!(bad(9, None).check(Platform::Linux, false).is_err());
         assert!(bad(0, None).check(Platform::Linux, false).is_err());

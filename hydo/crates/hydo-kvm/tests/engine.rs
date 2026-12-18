@@ -1574,7 +1574,7 @@ fn portable_fingerprints_are_one_value_on_amd_and_intel_hosts() {
         m.host_dr6 = Some(dr6);
         m.host_fpu = Some(mask);
         let o = KvmOptions {
-            portable_fp: portable,
+            portable_fp: Some(portable),
             ..KvmOptions::default()
         };
         let s = if vcpus == 1 {
@@ -1626,6 +1626,65 @@ fn portable_fingerprints_are_one_value_on_amd_and_intel_hosts() {
     }
 }
 
+/// Milestone 474 (tentative number): an image of the fingerprint epoch 9 or later has the portable
+/// fingerprint without HYDO_KVM_PORTABLE_FP, one value on AMD and Intel hosts; `0` keeps the
+/// host's form, which is then the value of an older epoch's image (the epoch 9 changes nothing else
+/// on KVM). An image of the epoch 8 keeps the host's form by default.
+#[test]
+fn the_epoch_9_makes_the_portable_fingerprint_the_default() {
+    use hydo_kvm::portable::{MASK_AMD, MASK_INTEL};
+    let run = |mask: u32, dr6: u64, portable: Option<bool>, epoch: u64| {
+        let mut m = Script::new(program(5));
+        m.host_dr6 = Some(dr6);
+        m.host_fpu = Some(mask);
+        let o = KvmOptions {
+            portable_fp: portable,
+            ..KvmOptions::default()
+        };
+        let (mut h, _) = Host::start_epoch(
+            Mode::Serve {
+                boot: Some(sched("rb=4 | run")),
+            },
+            m,
+            1,
+            o,
+            Some(epoch),
+        );
+        boot(&mut h);
+        h.recv();
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: "p".into(),
+            schedule: sched("rb=4 | run"),
+        }))
+        .unwrap();
+        let r = to_the_end(&mut h);
+        h.quit();
+        r.fp
+    };
+    let (amd, intel) = ((MASK_AMD, 0xffff_0ff0u64), (MASK_INTEL, 0xfffe_07f0u64));
+    let nine = run(amd.0, amd.1, None, 9);
+    assert_eq!(nine, run(intel.0, intel.1, None, 9), "one value on both");
+    assert_eq!(nine, run(amd.0, amd.1, Some(true), 9));
+    assert_eq!(
+        nine,
+        run(intel.0, intel.1, Some(true), 8),
+        "the portable form of the epoch 8"
+    );
+    let host8 = run(amd.0, amd.1, None, 8);
+    assert_ne!(
+        host8,
+        run(intel.0, intel.1, None, 8),
+        "the epoch 8: the host's form"
+    );
+    assert_ne!(nine, host8);
+    assert_eq!(
+        run(amd.0, amd.1, Some(false), 9),
+        host8,
+        "the opt-out: the host's form"
+    );
+    assert_eq!(run(amd.0, amd.1, None, 10), nine, "a later epoch too");
+}
+
 /// Milestone 460 (tentative number): a v3 guest's portable fingerprint is one value on hosts whose
 /// cores track the x87 and SSE state otherwise (the XSTATE_BV that XSAVE writes, in the vCPU's
 /// XSAVE image and in an XSAVE image in RAM whose header is in the page after its legacy area),
@@ -1642,7 +1701,7 @@ fn a_v3_guests_portable_fingerprints_are_one_value_on_cores_that_track_otherwise
         m.host_fpu = Some(mask);
         m.host_xinuse = Some(bv);
         let o = KvmOptions {
-            portable_fp: portable,
+            portable_fp: Some(portable),
             ..KvmOptions::default()
         };
         let s = if vcpus == 1 {

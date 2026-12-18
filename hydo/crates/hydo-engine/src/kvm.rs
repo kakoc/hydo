@@ -43,6 +43,18 @@ pub fn portable_fp(eargs: &[String]) -> bool {
         .any(|w| w[0] == PORTABLE_FP[0] && w[1] == PORTABLE_FP[1])
 }
 
+/// Whether the KVM engine gives a run of an image of fingerprint epoch `epoch` the portable
+/// fingerprints, as the engine decides it (`hydo_config::kvm::Options::portable_fp`):
+/// `HYDO_KVM_PORTABLE_FP` when it is set (`0` off, any other value on), else the epoch's default,
+/// on from epoch 9 (Milestone 474, tentative number;
+/// [`hydo_image::EpochDefaults::kvm_portable_fp`]). The commands that record a run's engine
+/// arguments add [`PORTABLE_FP`] by it.
+pub fn portable_at(env: &hydo_config::Env, epoch: u64) -> bool {
+    hydo_config::kvm::Options::from_env(env)
+        .portable_fp
+        .unwrap_or_else(|| hydo_image::defaults(epoch, "x86_64").kvm_portable_fp)
+}
+
 /// The program of a tree or a release at `root`: `$HYDO_KVM_ENGINE`, else the tree's
 /// `target/release/hydo-kvm` when it is there, else the release's `bin/hydo-kvm`.
 pub fn program(root: &Path, e: &hydo_config::kvm::Engine) -> PathBuf {
@@ -418,6 +430,30 @@ impl ControlledEngine for Kvm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 474 (tentative number): the portable fingerprints are the default of an image of
+    /// the fingerprint epoch 9 or later; HYDO_KVM_PORTABLE_FP decides when it is set.
+    #[test]
+    fn the_portable_form_is_the_default_from_the_epoch_9() {
+        use hydo_config::registry::HYDO_KVM_PORTABLE_FP;
+        let none = hydo_config::Env::default();
+        let off = hydo_config::Env::from_pairs([(HYDO_KVM_PORTABLE_FP, "0")]);
+        let on = hydo_config::Env::from_pairs([(HYDO_KVM_PORTABLE_FP, "1")]);
+        for e in 1..=8 {
+            assert!(!portable_at(&none, e), "epoch {e}");
+            assert!(!portable_at(&off, e), "epoch {e}");
+            assert!(portable_at(&on, e), "epoch {e}");
+        }
+        assert!(
+            !portable_at(&none, hydo_image::EPOCH),
+            "not this hydo's epoch yet"
+        );
+        for e in [9, 10] {
+            assert!(portable_at(&none, e), "epoch {e}");
+            assert!(!portable_at(&off, e), "epoch {e}: the opt-out");
+            assert!(portable_at(&on, e), "epoch {e}");
+        }
+    }
 
     #[test]
     fn the_twin_is_of_the_recorded_x86_kernel() {

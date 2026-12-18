@@ -137,6 +137,46 @@ impl Mem {
         })
     }
 
+    /// RAM's tree hash in the portable fingerprint's view ([`crate::portable::view`]) continued
+    /// from `h`, with `base` the base this memory was mapped from last: a page whose neighbours
+    /// and itself are the base's by the base's portable leaves ([`RamBase::portable_leaves`],
+    /// made once per base; Milestone 474, tentative number), a zero page by a zero page's hash,
+    /// and the others from their bytes on several threads. The view of a page reads the edges
+    /// of the pages next to it, so a page next to one of RAM's own is read again. The value is
+    /// the portable tree hash of the memory's bytes, whatever the base.
+    pub fn portable_tree_hash(&self, h: u64, base: Option<&RamBase>, xsave: bool) -> u64 {
+        use hydo_hvm::ramtree;
+        let n = self.len / PAGE;
+        let mut own = vec![0u64; n.div_ceil(64)];
+        for k in self.private_pages(base) {
+            own[k as usize / 64] |= 1 << (k % 64);
+        }
+        let is_own = |k: usize| k < n && own[k / 64] & (1 << (k % 64)) != 0;
+        let ram = self.bytes();
+        let page = |k: usize| -> Option<&[u8]> {
+            if k >= n {
+                None
+            } else if is_own(k) {
+                Some(&ram[k * PAGE..(k + 1) * PAGE])
+            } else {
+                base.filter(|b| b.nonzero(k)).map(|b| b.page(k))
+            }
+        };
+        let known = base.map(|b| (b, b.portable_leaves(xsave)));
+        let zero = ramtree::zero_leaf();
+        ramtree::tree_hash(h, ram.len(), ramtree::threads(), |k| {
+            if let Some((b, l)) = known {
+                if !is_own(k) && (k == 0 || !is_own(k - 1)) && !is_own(k + 1) {
+                    return if b.nonzero(k) { l[k] } else { zero };
+                }
+            }
+            match page(k) {
+                Some(p) => portable_leaf(k.checked_sub(1).and_then(page), p, page(k + 1), xsave),
+                None => zero,
+            }
+        })
+    }
+
     /// The page map's answer: present and not the file's page, or swapped out.
     #[cfg(target_os = "linux")]
     fn pagemap_private(&self) -> Option<Vec<u32>> {
@@ -176,6 +216,18 @@ impl Drop for Mem {
     }
 }
 
+/// A page's leaf in the portable fingerprint's tree: the tree's hash of the page as
+/// [`crate::portable::view`] reads it, given the page before (`prev`) and after it (`next`; None
+/// for a zero page or none).
+pub fn portable_leaf(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, xsave: bool) -> u64 {
+    let mut out = [0u8; PAGE];
+    if crate::portable::view(prev, page, next, xsave, &mut out) {
+        hydo_hvm::ramtree::leaf(&out)
+    } else {
+        hydo_hvm::ramtree::leaf(page)
+    }
+}
+
 /// A full RAM image that guest RAM and snapshots share (see the module documentation). Its
 /// zero pages are holes of the file and are hashed without being read ([`RamBase::nonzero`]).
 pub struct RamBase {
@@ -188,6 +240,10 @@ pub struct RamBase {
     nonzero: Vec<u64>,
     /// every page's tree hash (`hydo_hvm::ramtree::leaf`), made at the first fingerprint
     leaves: std::sync::OnceLock<Vec<u64>>,
+    /// every page's leaf in the portable fingerprint's tree with its neighbours from the base,
+    /// without and with a v3 guest's XSAVE rule ([`RamBase::portable_leaves`]), each made at the
+    /// first portable fingerprint
+    portable: [std::sync::OnceLock<Vec<u64>>; 2],
 }
 
 // SAFETY: the view is never written after the base is made
@@ -259,6 +315,7 @@ impl RamBase {
                 len,
                 nonzero,
                 leaves: Default::default(),
+                portable: Default::default(),
             })
         }
         #[cfg(not(target_os = "linux"))]
@@ -278,6 +335,7 @@ impl RamBase {
                 len,
                 nonzero,
                 leaves: Default::default(),
+                portable: Default::default(),
             })
         }
     }
@@ -309,6 +367,22 @@ impl RamBase {
                 } else {
                     zero
                 }
+            })
+        })
+    }
+    /// Every page's leaf in the portable fingerprint's tree as the base alone gives it
+    /// ([`portable_leaf`] of the page with the base's pages before and after it; Milestone 474,
+    /// tentative number), made at the first call on several threads: a zero page's without
+    /// reading it. `xsave`: a v3 guest's rule for XSAVE headers.
+    pub fn portable_leaves(&self, xsave: bool) -> &[u64] {
+        use hydo_hvm::ramtree;
+        self.portable[xsave as usize].get_or_init(|| {
+            let zero = ramtree::zero_leaf();
+            let n = self.len / PAGE;
+            let page = |k: usize| (k < n && self.nonzero(k)).then(|| self.page(k));
+            ramtree::leaves(self.len, ramtree::threads(), |k| match page(k) {
+                Some(p) => portable_leaf(k.checked_sub(1).and_then(page), p, page(k + 1), xsave),
+                None => zero,
             })
         })
     }
@@ -444,5 +518,58 @@ mod tests {
             ram.bytes_mut()[at] ^= 0x40;
         }
         assert_eq!(ram.tree_hash(OFFSET, Some(&base)), r0);
+    }
+
+    /// Milestone 474 (tentative number): the portable tree hash with a base's portable leaves is
+    /// the portable tree hash of the memory's bytes, also where RAM's own page is next to a base
+    /// page whose view reads that neighbour's edge (an FXSAVE image that begins 16 bytes before
+    /// a page), for both XSAVE rules.
+    #[test]
+    fn the_portable_tree_hash_with_the_base_is_that_of_the_bytes() {
+        use crate::portable::{MASK_AMD, MASK_INTEL};
+        use hydo_hvm::fnv::OFFSET;
+        let n = (3 << 20) + 256 * PAGE;
+        let mut boot = Mem::anon(n).unwrap();
+        for k in (0..n / PAGE).step_by(3) {
+            boot.bytes_mut()[k * PAGE..(k + 1) * PAGE].fill((k % 251) as u8 + 1);
+        }
+        // an FXSAVE image that begins 16 bytes before page 10: its mask is in page 10's first
+        // 32 bytes, and its x87 pointers in page 9's last 16
+        let at = 10 * PAGE - 16;
+        boot.bytes_mut()[at..at + 32].fill(0);
+        boot.bytes_mut()[at + 28..at + 32].copy_from_slice(&MASK_AMD.to_le_bytes());
+        boot.bytes_mut()[at + 8..at + 16].fill(0x61);
+        // a mask word in the middle of page 30
+        boot.bytes_mut()[30 * PAGE + 64..30 * PAGE + 68].copy_from_slice(&MASK_AMD.to_le_bytes());
+        let copy = |m: &Mem| {
+            let mut c = Mem::anon(n).unwrap();
+            c.bytes_mut().copy_from_slice(m.bytes());
+            c
+        };
+        let base = RamBase::build(n, |k, put| put(boot.page(k))).unwrap();
+        let mut ram = Mem::anon(n).unwrap();
+        ram.map_base(&base).unwrap();
+        for xsave in [false, true] {
+            let flat = |m: &Mem| m.portable_tree_hash(OFFSET, None, xsave);
+            let r0 = ram.portable_tree_hash(OFFSET, Some(&base), xsave);
+            assert_eq!(r0, flat(&copy(&boot)), "xsave {xsave}");
+            // the AMD mask reads as Intel's: the same value
+            let mut intel = copy(&boot);
+            intel.bytes_mut()[at + 28..at + 32].copy_from_slice(&MASK_INTEL.to_le_bytes());
+            assert_eq!(flat(&intel), r0);
+        }
+        // page 10 written (RAM's own): page 9, the base's, reads its edge again
+        ram.bytes_mut()[at + 28..at + 32].copy_from_slice(&[0, 0, 0, 0]);
+        ram.bytes_mut()[20 * PAGE + 7] = 0x5a;
+        ram.bytes_mut()[n - 1] = 9;
+        for xsave in [false, true] {
+            let r1 = ram.portable_tree_hash(OFFSET, Some(&base), xsave);
+            assert_eq!(
+                r1,
+                copy(&ram).portable_tree_hash(OFFSET, None, xsave),
+                "xsave {xsave}"
+            );
+            assert_ne!(r1, boot.portable_tree_hash(OFFSET, None, xsave));
+        }
     }
 }
