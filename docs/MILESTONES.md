@@ -1791,3 +1791,10 @@ build machine, before 2026-10-13.
   them in the next build. It makes the root and data file systems in their partitions of the disk
   file instead of copying them in. The Mac's build cost is its compressed initramfs. Nothing
   recorded moved (open items 251 and 254).
+- Milestone 452 (tentative number): three engine follow-ups. Twenty's restart under `--auto`
+  failed because the guest ran out of memory at the import's guess. `--auto` now sizes guest
+  RAM from the run without faults, and doubles it after a SPIN at the guess. Syncthing on KVM
+  waited for its hashing benchmark under a clock that moves only at exits; the KVM engine now
+  names a crawling clock and ends such a run. `--auto` reached `guest.root: disk` on the Mac
+  both ways, and a root on the disk no longer carries the bind mounts in its initramfs. Nothing
+  recorded moved (open item 253).

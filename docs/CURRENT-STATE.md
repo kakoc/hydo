@@ -334,8 +334,13 @@ leaves out what KVM keeps of a finished event. `HYDO_KVM_SPIN_STATE=0` turns the
 image built at epoch 1 runs as it did then (`hydo-kvm --image-epoch 1`). Since M451 (tentative
 number) KVM has run the image-service keys of M428 and M431, `writable: overlay` (M434) and
 `pid_namespace: true` (M443) with Redis, and `hydo onboard --auto` on Directus, on GitHub's AMD
-and Intel runners. An s6-overlay image under `pid_namespace: true` did not finish its boot there
-(open item 252).
+and Intel runners. An s6-overlay image under `pid_namespace: true` did not finish its boot there.
+M452 (tentative number) found the cause in Syncthing, not in s6-overlay. Syncthing measures its
+hashing speed for a fixed time of its own clock at start. The KVM engine's clock moves only at
+exits, so the measurement took about an hour. The engine now writes one line to `engine.log` when
+the guest's clock moves less than a thousandth as fast as the host time of its computing. After
+`HYDO_KVM_CRAWL_SECS` (300 s) of it the run ends as a SPIN that names the cause. `HYDO_KVM_ECHO` works under `hydo run` since M452 (open item
+253).
 
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
@@ -879,7 +884,15 @@ build --check` warns about such an image without the key. Such an image boots th
 kernels for containers. An image with `writable: overlay` now does too, which M434 meant and the
 kernel choice missed. On the Mac, `hydo onboard --auto` raises `guest.ram_mib` by itself when the
 check says that the root does not fit. The new value is what the root needs at boot, or the
-import's value with the root on top. On Karakeep's own Compose file `--auto` passed both and
+import's value with the root on top. Since M452 (tentative number) `--auto` also reads the services'
+resident memory after its run without faults passed (`resources.json`). When they need more than
+their room, half again and 256 MiB for the kernel, it raises `guest.ram_mib`. Then it builds, and
+it runs once more. A run without faults that ended as a SPIN at the import's guess doubles the services'
+room once. Twenty's server and worker took about 2,000 MiB beside the import's 1,280 MiB, and
+every restart after a kill then ran out of memory. On KVM `--auto` went from 1,280 to 3,584 MiB
+in three runs, and the kill of the server then passed (open item 253). On the Mac a root on the disk
+no longer carries a Compose file's bind mounts in its initramfs, so `--auto`'s switch to
+`guest.root: disk` after the engine's `the kernel or the initramfs does not fit` helps. On Karakeep's own Compose file `--auto` passed both and
 booted all three services. Its run then stopped at the trial write of the route that the scan
 chose. With that resource taken out of the plan, 10 schedules of `--strategy process` found no
 failure, and 4 of them killed Karakeep's s6 tree. The details are in `docs/HISTORY.md` Milestone

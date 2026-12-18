@@ -34753,3 +34753,161 @@ and the image builder writes the same bytes.
   `c9c0b6aeb17dba2a`, the recorded values of `hvm/voting` (docs/REBASELINE.md section 39). The
   Mac's builds keep no layers and make no file system in the disk.
 - Open item 105: no value to re-record.
+
+## Milestone 452 (tentative number): a restart without its RAM, a clock that crawls on KVM, and the Mac's root on the disk through `--auto`
+
+Status: done on 2026-12-17 on the branch `m452-engine-followups` (from `m451-engine-limits` at
+`cf7c113d`). The Mac engine ran on an M2 Pro with `HVM_RAM_SHARE=0`, one VM at a time. KVM ran
+on GitHub's runners from the one-off branches `tmp-m452-kvm`, `tmp-m452-kvm2` and
+`tmp-m452-kvm3`, deleted after the runs. No VM ran on the bare-metal machine. Nothing recorded
+moved, and the fingerprint epoch stays 7.
+
+**Why.** Three results of Milestones 445 and 451 looked like faults of hydo itself. Every
+schedule that killed Twenty's server under `hydo onboard --auto` ended `ERROR server restart
+failed` (open item 245 on the branch of Milestone 445). Syncthing's LinuxServer image under
+`pid_namespace: true` never finished its boot on KVM (open item 252). And `--auto`'s two paths to
+`guest.root: disk` on the Mac had only unit tests (open item 252).
+
+**1. Twenty's restart: the guest had no memory left.**
+
+- What Milestone 445 saw on hvx: after the kill, the restarted server sat in its first
+  entrypoint step for more than 650 guest seconds, Redis listed no client, and the node
+  processes used about a tenth of a CPU. It suspected the network after a restart.
+- The network is not the cause. A small Compose file of Redis and two Python clients on
+  `network: bridge`, with the server killed and started again (`disk=none | run K=server@3+1`),
+  passed on the Mac: both clients connected again at once (`4234b7263198411a`).
+- The guest's RAM is the cause. The import guesses `guest.ram_mib` from the images (1,280 MiB
+  for Twenty's four services), and `--auto` kept the guess on x86_64. In the run without faults
+  of `--auto`'s own Twenty manifest on the Mac (5,376 MiB, which the root in guest RAM needed),
+  `resources.json` measured the server at 945 MiB, the worker at 1,053 MiB, PostgreSQL at 120 MiB
+  and Redis at 28 MiB: about 2,100 MiB.
+- The same manifest at 1,280 MiB with its root on the disk, as on x86_64: 22 s after the boot the
+  guest had 10 MiB free and 38 MiB available. The server (608 MiB) and the worker (388 MiB, in
+  the state `D`) waited for pages. After the kill at step 11 the run ended `ERROR workload: SPIN`
+  in a kernel loop without VM exits. On hvx, whose clock counts the guest's branches, such a
+  guest goes on paging slowly. Milestone 445's runs there match that: a node process at a tenth
+  of a CPU, and no connection made for minutes. On KVM the run without faults at 1,280 MiB
+  ended `ERROR workload: SPIN` after 2,024 s.
+- The fix, in `hydo onboard --auto` (`autogen::fit_services_ram`, `autogen::ram_after_spin`):
+  - After a run without faults that passed, `--auto` reads the largest sum of the services'
+    resident memory in `resources.json`. The services need that, half again, and 256 MiB for the
+    kernel. At the first measure a sum above three quarters of the room was squeezed by the
+    guest, so the room at least doubles. The room is `guest.ram_mib`, or on the Mac the import's
+    share that `fit_ram`'s comment names. `--auto` then builds and runs once more, at most twice.
+  - A run without faults that ended as a SPIN while `guest.ram_mib` was the import's guess
+    doubles the room once, and the next run measures it.
+  - The choice: a measure of the system itself, not a table of images. A table guesses again,
+    and Twenty's two Node services share one image with different needs.
+
+The proof on KVM (AMD EPYC 7763, the branch's programs over the 0.12.0 release): `hydo onboard
+--auto --compose docker-compose.yml --no-explore` on Twenty's own Compose file of the tag
+`twenty/v2.72.0`, with the guide's `.env` and an `ENCRYPTION_KEY`, took 4,726 s:
+
+| run without faults | `guest.ram_mib` | result | what `--auto` did |
+|---|---|---|---|
+| 1 | 1,280 (the import's guess) | `ERROR workload: SPIN` after 2,268 s | doubled the services' room: 2,560 |
+| 2 | 2,560 | passed in 1,136 s, the services at 2,069 MiB | half again and 256 MiB: 3,584 |
+| 3 | 3,584 | passed in 1,089 s, 10 acknowledged writes read back | went on |
+
+Then `disk=none | run K=server@11+1`, with a check that printed the guest's memory and Redis's
+clients every 15th call, passed (`451a9cc82773d179`, 1,913 s). Two minutes after the boot the
+guest had 1,563 MiB available, and Redis listed the worker's eight BullMQ connections from
+`10.89.0.12`. Before the fix the same kill ended `ERROR server restart failed` on hvx in every
+schedule (Milestones 437 and 445), and on KVM the run without faults did not pass at all.
+
+**2. Syncthing on KVM: a benchmark under a clock that moves only at exits.**
+
+- `HYDO_KVM_ECHO` did nothing under `hydo run`, which runs the KVM engine in its own process
+  with no writer for the console. Now the console goes to the run's engine log (`one.engine.err`).
+- The echo of the stuck run (Intel Xeon 6975P-C): s6-overlay booted, and its `crond` wrote its
+  start lines. The readiness check (`nc -z` to port 8384) then never ended. `HYDO_KVM_TRACE`
+  through a FIFO kept 130,443 lines. From exit 43,129 on the guest never halted again. It read
+  the clock (port `0x5e0`) about once per kick of the watchdog, so it computed for at least 5 ms
+  of host time between two exits. The kicks found the vCPU at user addresses `0x1304b00` to
+  `0x1304c60`, which `go tool nm` of the image's `/usr/bin/syncthing` names
+  `crypto/internal/fips140/sha256.blockGeneric`.
+- The cause: Syncthing measures its hashing speed at every start (`ur.CpuBench`, three passes of
+  150 ms of its own clock, each hashing 2 MiB between two reads of the clock). The KVM engine's
+  clock moves 2.5 µs per exit, so a pass needs about 60,000 reads, each after 2 MiB of SHA-256
+  in Go's generic code: the guest CPU of level v2 has no SHA instructions. That is about an hour
+  of host time. s6-overlay and `pid_namespace: true` have no part in it. Without the key the
+  image stops at once, because s6-overlay runs only as process 1, so Syncthing never started.
+- The fix in the KVM engine (`hydo_kvm::crawl`): the engine sums the host time of the exit-free
+  stretches that the watchdog kicked and compares it with the guest time that passed. When the
+  clock moved less than a thousandth of that compute time over 30 s of it, `engine.log` gets one
+  line with the address where most kicks found the vCPU. After 300 s of such compute
+  (`HYDO_KVM_CRAWL_SECS`, 0 turns it off) the run ends as a SPIN, invalid, with a line that names
+  the cause. `hydo run`'s diagnosis puts that line first. It decides on host time, as the SPIN of
+  an exit-free stretch does, so no run that ends before it changes.
+- No setting of Syncthing turns the measurement off. Its code runs it only when the logger takes
+  `INFO` lines, but the log level `WARN` (`STLOGLEVEL: WARN`) did not stop it. `hydo guide
+  hazards` has the hazard "Programs that measure themselves for a fixed time".
+
+The proof on KVM (Intel Xeon 6975P-C, the branch's programs over the 0.12.0 release): the
+Syncthing image of Milestone 451 with `pid_namespace: true`, five runs. Each ended after 743 to
+751 s of host time with `ERROR boot: SPIN`, where it ran for 1,800 s before without a word. The
+engine's log held both lines, for example:
+
+```text
+hydo-kvm: a crawling clock: the guest's clock moved 17.8 ms in 30 s of host time in which the
+guest computed between VM exits (the watchdog found it most often at rip 0x1304b91). ...
+hydo-kvm: SPIN: the guest's clock moved 156.9 ms in 300 s of host time ... runs about 1913 times
+as long in host time; after 300 s of it (HYDO_KVM_CRAWL_SECS) this run ends and is invalid.
+```
+
+Four of the runs had `STLOGLEVEL: WARN` in the service's `env:`. Syncthing logged only warnings
+then, and still measured: the kicks found it at the same addresses. At about 1,900 host seconds
+per guest second, its three passes of 150 ms would take about 860 s of computing alone.
+
+**3. `guest.root: disk` on the Mac through `--auto`.** `hydo` and `hydo-build` of the branch over
+the 0.12.0 Mac release's files:
+
+- A root that does not fit in 8,192 MiB of guest RAM: a Compose file whose one service is
+  `redis:7.2.4` with a layer of 2,600 MiB of zeros on top (`hydo-m452/redis-big:1`, a local
+  archive given through `HYDO_FETCH_IMAGE`, `--no-resolve`). `--auto` printed `the root takes
+  about 2972 MiB, more than the Mac engine's guest RAM holds even at 8192 MiB: guest.root: disk
+  in hydo/hydo.yaml`, and the manifest got `root: disk   # the root on the image's disk: about
+  2972 MiB unpacked, more than guest RAM holds even at 8192 MiB (hydo build --check)`. The build
+  that followed needs about four times the root of free disk; the Mac's limit of 15 GB free
+  stopped it twice, so no run of this image was made.
+- A root that the check does not count, so the Mac engine refuses it: `redis:7.2.4` with a
+  bind-mounted folder of 920 MiB of random bytes, which the import copies into the root. The
+  first run without faults ended with the engine's `the kernel or the initramfs does not fit in
+  guest RAM`, and `--auto` printed `the run without faults did not pass: the kernel and the
+  compressed root do not fit in guest RAM; guest.root: disk in hydo/hydo.yaml, and the image and
+  the run once more`.
+- The second run failed the same way: a hydo fault. The initramfs of a root on the disk copies
+  every file under `/etc/hydo` that the host reads, and the import puts a bind mount's sources
+  under `/etc/hydo/compose/bind`. The archive stayed 966 MB. Now `hydo-build` leaves that folder
+  out of the initramfs (`arm64::BIND_DIR`); the services read it from the root on the disk.
+  After the fix the archive was 832,459 bytes, and `--auto` passed end to end in 80 s: the run
+  without faults read back 33 acknowledged writes (`3d6a80bc8f458cd4`).
+
+**Recorded values.** Nothing recorded moved, and the fingerprint epoch stays 7.
+
+- KVM: the quickstart's Redis example with the branch's `hydo`, `hydo-kvm` and `hydo-build` over
+  the 0.12.0 release built the recorded image bytes (`245920356063c32a…`, and `157bbdfb92162307…`
+  for netem). On two AMD EPYC 9V74 hosts all 13 runs of `kvm/release-redis` and
+  `kvm/release-redis-netem` gave the recorded fingerprints, for example `disk=none | run`
+  `abe369f236f79c57` and `disk=cut | run C=11 R=everysec` `ab57b0e096f95548`. An Intel Xeon
+  Platinum 8573C gave its own fingerprints with the recorded verdicts.
+- Mac: `hydo-bench rebaseline --platform hvm --check --jobs 1 --only
+  hvm/release-redis,hvm/redis-bridge` reported 0 images with new bytes and 0 runs with a new
+  fingerprint or `ctl` value in 16 schedules, for example `690ba17b113132a5` and
+  `620ef75eee122006` of the quickstart and `4c725b1bb225b57f` of `hvm/redis-bridge`.
+- The crawl watcher reads the vCPU's address only at a kick, which the spin observer reads
+  anyway, and ends only a run that crawled for 300 s. The bind-mount change touches only images
+  with the root on the disk and a bind mount; no recorded image has both.
+
+**Tests.** New unit tests: `crawl::tests` (hydo-kvm: a crawl gives the note and then the stop,
+a moving clock or a stretch without kicks says nothing, off is inert),
+`autogen::tests::services_that_need_more_ram_get_it` (the import's guess, the Mac's share, the
+second measure, the SPIN rule, the limit of 8,192 MiB),
+`diagnose::tests::the_crawl_line_of_the_kvm_engine`, and a line in hydo-build's test of the root
+on the disk. On the Mac: `cargo test` of hydo-kvm, hydo-engine, hydo-build (its library), `hydo`
+(its unit tests and `--test it`, with the CLI golden), `cargo test -p hydo-agents --test it` and
+`cargo test -p hydo-config` (its inventory written again for `HYDO_KVM_CRAWL_SECS`). `cargo
+clippy -D warnings` of the five crates on the Mac, and of hydo-kvm, hydo-engine and hydo-hvx for
+`x86_64-unknown-linux-musl`, where a line of Milestone 451 in hydo-hvx needed `is_multiple_of`.
+
+**What stays open** is in open item 253.
