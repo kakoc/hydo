@@ -184,8 +184,8 @@
         "hv/hvx/LICENSE.md"
       ],
       "repo": [
-        "hv/hvx/hvx.c",
-        "hv/hvx/hvx_abi.h",
+        "hydo/dist/linux/module/hvx.c",
+        "hydo/dist/linux/module/hvx_abi.h",
         "hv/hvx/Makefile",
         "hv/hvx/LICENSE-GPL-2.0",
         "hv/hvx/LICENSE.md"

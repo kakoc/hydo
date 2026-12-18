@@ -63,7 +63,7 @@ set -e
 umask 022
 D=$(cd "$(dirname "$0")" && pwd)
 TOP=$(cd "$D/../../.." && pwd)
-VERSION=${HYDO_VERSION:-0.12.0}
+VERSION=${HYDO_VERSION:-0.13.0}
 OUTDIR=${1:-$D/out}
 A=$D/assets
 GB=$TOP/target/dist-linux     # the guest programs built from this tree (not assets: they are not pinned here)
@@ -229,8 +229,12 @@ mkdir -p "$REL/hydo/sdk"
 cp "$TOP/hydo/stack/hydoassert/hydo_assert.sh" "$REL/hydo/sdk/"
 # the assertion protocol the SDKs write and the explorer's property table reads
 cp "$TOP/hydo/ASSERTIONS.md" "$REL/hydo/"
-# the kernel module's sources (hydo module build)
-cp "$TOP/hv/hvx/hvx.c" "$TOP/hv/hvx/hvx_abi.h" "$TOP/hv/hvx/Makefile" "$REL/module/"
+# the kernel module's sources (hydo module build). Since 0.13.0 the release ships the module source
+# of hydo/dist/linux/module/: 0.12.0's hvx.c and hvx_abi.h, the module loaded on the bare-metal
+# machine (srcversion 91D86B693F4D4035C368F9B). hv/hvx/ holds Milestone 451's sparse disks, which
+# have not had the safety net's run (docs/OPEN-ITEMS.md open item 252); the programs fall back to
+# disks of 4 GiB with this module (HVX_GET_CAPS says disk_flags 0).
+cp "$TOP/hydo/dist/linux/module/hvx.c" "$TOP/hydo/dist/linux/module/hvx_abi.h" "$TOP/hv/hvx/Makefile" "$REL/module/"
 mkdir -p "$REL/guest" "$REL/tools"
 ( cd "$A/guest" && tar cf - . ) | ( cd "$REL/guest" && tar xpf - )
 ( cd "$A/tools" && tar cf - . ) | ( cd "$REL/tools" && tar xpf - )

@@ -962,6 +962,14 @@
           "format": "int64",
           "default": 120
         },
+        "ready_while_output": {
+          "description": "Seconds that the readiness check may go on past `ready_timeout` while the service's\noutput still grows (a first start's migrations), a minute at a time (Milestone 437).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
         "port": {
           "description": "The port network faults act on.",
           "type": [
@@ -1219,6 +1227,13 @@
         },
         "own_parent": {
           "description": "true: the image service's program starts under a parent process of its own, which runs\nas the service's user, as a container's process 1 is the parent of the programs it\nstarts (Milestone 428). A program that tells its parent with a signal that it is ready\n(gunicorn's `when_ready` sends SIGUSR1 to its parent) then runs unchanged: the parent\nignores such a signal, passes SIGTERM, SIGINT and SIGQUIT on to the program, and ends\nas the program ends. Without it the program's parent is hydo's agent, which a program\nthat runs as another user may not signal. The default for images built at the\nfingerprint epoch 8 and later (MANIFEST.md \"The parent of an image service's program\").",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "pid_namespace": {
+          "description": "true: the image service's program is process 1 of a PID namespace of its own, with its\nown `/proc`, as Docker starts a container (Milestone 443, tentative number). s6-overlay's\n`/init` (Karakeep's image and the images of linuxserver.io) stops unless it is process 1.\nThe program's parent stays in the guest's PID namespace, so every fault reaches the\nservice as before, and the end of the program ends every process of the namespace, as\nthe end of a container does. The image then boots the Mac and KVM kernels for containers\n(MANIFEST.md \"Process 1 of its own PID namespace\").",
           "type": [
             "boolean",
             "null"

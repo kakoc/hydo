@@ -68,16 +68,16 @@ For the kernel module:
 Download the tarball, check it, and install it:
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.12.0/hydo-linux-0.12.0.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.12.0/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.13.0/hydo-linux-0.13.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.13.0/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
-tar xzf hydo-linux-0.12.0.tar.gz
-./hydo-linux-0.12.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
+tar xzf hydo-linux-0.13.0.tar.gz
+./hydo-linux-0.13.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
 The installer copies the release into `~/.hydo` (with `--prefix DIR`, read `DIR` wherever this
-page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.12.0`)
+page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.13.0`)
 and runs the steps below; you do not run them yourself after it. They are
 the `hydo` program's own commands, so you can run them again:
 
@@ -104,7 +104,7 @@ release list for a newer hydo once a day (`HYDO_UPDATE_CHECK=0` turns that off).
 your PATH, that check uses its GitHub login (`gh auth token`), and `gh` can write its own state
 files under `~/.local/state/gh`. Without `--no-module` it also builds and loads the
 kernel module. If the module is already
-loaded (a machine where someone else manages it), `./hydo-linux-0.12.0/install.sh --no-module`
+loaded (a machine where someone else manages it), `./hydo-linux-0.13.0/install.sh --no-module`
 skips `hydo module install`; `hydo doctor` then warns that `hvx.ko` was not built by this
 release. In that case run `hydo module build`, not `hydo module install`: it builds this
 release's module without loading it, and `hydo module status` then says whether the loaded module
@@ -400,7 +400,7 @@ and AMD CPUs. Its fingerprints differ between Intel and AMD CPUs; its
 verdicts do not.
 
 ```sh
-./hydo-linux-0.12.0/install.sh --no-module     # nothing to build or load
+./hydo-linux-0.13.0/install.sh --no-module     # nothing to build or load
 export PATH="$HOME/.hydo/bin:$PATH"
 hydo doctor --backend kvm
 cp -R ~/.hydo/examples/redis ~/hydo-redis && cd ~/hydo-redis
@@ -483,7 +483,7 @@ this third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-linux-0.12.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-linux-0.13.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and
