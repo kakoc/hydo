@@ -1810,3 +1810,8 @@ build machine, before 2026-10-13.
   unmasked exit, so the tick count never moved and the run used up its exit budget. Now a timer
   interrupt can wait one tick period. Then the engine single-steps the guest to its unmask
   instruction. An image of the epoch 7 or before waits one second, so its recorded values stay.
+- Milestone 465 (tentative number): hvx's safety net on GitHub's Intel runners. `safety.sh
+  runner` boots the debug kernel and runs syzkaller there, and each job compares a module change
+  with the baseline on its own host, because nested VMX differs by CPU model. Milestone 451's
+  sparse disks and Milestone 454's `HVX_VM_TSC_JITTER` passed: no splat, no leak, no crash in hvx,
+  and no test that fails with a change and passes with the baseline.

@@ -35151,3 +35151,102 @@ loop: 5` (`fp=3c75ea52b8e2bbfc`), with 0.12.0's engine and with this branch's al
 this branch (epoch 8) gave `OK` with 71 timer interrupts (`fp=b0ab7a6caab902ac`), twice.
 
 AGENTS.md now names macOS 27.2.1. The guide's section "The exit budget" says what changed.
+
+## Milestone 465 (tentative number): hvx's safety net on GitHub's runners
+
+**Why.** Milestones 451 and 454 changed `hvx.c`. Milestone 451 added sparse disks
+(`HVX_DISK_SPARSE`), and Milestone 454 added `HVX_VM_TSC_JITTER`. Open items 252 and 255 ask for
+the safety net before the main module is reloaded with them. The safety net is a debug kernel
+with KASAN, kmemleak, UBSAN and lockdep, the module's tests and reproducers under it, and a smoke
+run of syzkaller (`hv/hvx/SAFETY.md`). Its run steps need KVM with nested VMX on Intel. The build
+machine has that, but it did not answer during either milestone.
+
+**The probe.** GitHub's `ubuntu-24.04` runners are VMs with 4 CPUs and 16 GB. A workflow on a
+temporary orphan branch printed each runner's CPU and tried nested KVM (run 50285059369). The
+Intel runners have `kvm_intel nested=Y`. QEMU with `-cpu host` gives its guest VMX with EPT and
+VPID, and a KVM guest one level deeper ran its code. The AMD runners (EPYC 7763, 9V45, 9V74)
+have no VT-x, and hvx needs VT-x.
+
+**What was built.** `safety.sh runner` sends the bundles that the bare-metal machine built to the
+runners. It pushes a temporary orphan branch with `hv/hvx/safety/runner.yml` as its only
+workflow, the scripts, and the build outputs as a zstd tar in parts of 90 MB. It runs the jobs
+that got an AMD host again, downloads each job's results, and deletes the branch. The bare-metal
+machine built three bundles in `~/hydo-safety-m465` with Linux 6.8.12 and the debug options:
+
+- `debug`: `hvx.c` of `main`, with Milestone 451 (`hvx.ko` sha256 `97eec6978115759e`);
+- `debug-m454`: the branch `m454-compute-clock`, which has Milestone 451 too (`1898484d53175e21`);
+- `debug-orig`: `hvx.c` before Milestone 451, the baseline (`a557d28574034cb4`).
+
+The syzkaller descriptions now know `HVX_VM_CPU_CACHE` and `HVX_VM_TSC_JITTER`, and
+`build-debug.sh` builds `hvx_cpucache_test`, `hvx_sparse_test` and `hvx_tscjit_test` when the
+tree has them.
+
+**The first run and its bugs.** The first run (50289756588) reported 15 failures on a Xeon
+Platinum 8573C and 6 on a Xeon 6975P-C, and 0 crashes from syzkaller. Four bugs of the new
+script made that report wrong:
+
+- `runner.yml` did not set `DEBUG_OUT`, so the job named `debug-m454` booted the `debug` bundle.
+  Its log has no `hvx_tscjit_test`.
+- macOS's tar added an AppleDouble file `mod/._hvx.ko` to the bundle. `syz-manager` read it as a
+  module, stopped with `bad magic number` after 2 seconds, and `campaign.sh smoke` still exited 0.
+  Neither smoke job fuzzed anything.
+- `run-debug.sh` marked a failed test as `SKIP` when its output contained `pmu`, which every line
+  of `hvx_pmu_test` does.
+- The EXIT trap that deletes the branch named a local variable, so it failed with
+  `branch: unbound variable` and left `tmp-safety-20261218115045` behind. The branch was deleted
+  by hand.
+
+All four are fixed. A debug job now boots each bundle in turn on its host and compares each
+change with `debug-orig` there. `campaign.sh smoke` exits 1 when the manager stopped or executed
+nothing. `run-debug.sh --report DIR` reads a downloaded log again.
+
+**The comparison.** The nested VMX of a runner differs by CPU model, so each module change was
+compared with the baseline on the same host. Run 50316427773 gave 10 jobs. Six got AMD hosts,
+and four ran all three bundles: one on a Xeon Platinum 8573C (`7.0.0-1020-azure`) and three on a
+Xeon 6975P-C (`7.0.0-1018-aws`). With the first run, each bundle ran on both models.
+
+- On the 8573C, nested VMX has no Monitor Trap Flag, and the VM has no PMU. With all three
+  modules, the 12 tests that use `HVX_RUNC` failed with `EIO` after
+  `hvx: Monitor Trap Flag not supported by this CPU`, and the 6 tests of the PMU clock skipped.
+  `hvx_linux`, `hvx_boot_verify` and `hvx_disk_boot_verify` timed out after 900 seconds. The
+  guest Linux had panicked in `native_io_apic_read`. Every other test passed.
+- On the 6975P-C, in all three jobs, the VM has a PMU, but it counted 199,999,999 of the 200,000,000 branches of
+  `hvx_pmu_test`. With all three modules, `hvx_pmu_test` failed, and the 5 scheduler tests of the
+  PMU clock timed out after 900 seconds each. `hvx_bigram_test` failed with `HVX_EXIT_STALL`:
+  writing 3 GiB of guest RAM took more than 10 seconds without an exit. Every other test passed.
+  The Linux boots gave the same fingerprints with all three modules: `7a5559028ffbf52c` for
+  `hvx_boot_verify` and `36583d533d7c989b` for `hvx_disk_boot_verify`.
+- No test failed with a change and passed with the baseline on the same host.
+  `hvx_sparse_test` passed with `debug` and `debug-m454` on both models and skipped with
+  `debug-orig`, which has no sparse disks. `hvx_tscjit_test` passed with `debug-m454` on both.
+
+`run-debug.sh` now names these host properties. A test that ran while hvx printed the Monitor
+Trap Flag line is `SKIP (needs the Monitor Trap Flag; this host's nested VMX lacks it)`. When
+`hvx_pmu_test` reads another branch count than the guest ran, the 6 tests of the PMU clock are
+`SKIP (needs an exact PMU branch clock; ...)`. The Linux boots on the 8573C and
+`hvx_bigram_test` on the 6975P-C stay failures. `hv/hvx/SAFETY.md` has the table by model.
+
+**KASAN, kmemleak, and lockdep.** No splat came while `hvx.ko` was loaded, in any of the 14 debug
+VMs, and kmemleak found 0 objects after each `rmmod`. One debug VM of `debug-m454` on the 8573C
+had a KASAN report at 1.03 seconds of its boot: `wild-memory-access in do_raw_spin_lock` from
+`handle_edge_irq`, during `cpu_detect`. The module loaded at 5.57 seconds. A fuzzing VM of the
+`debug` bundle had the same report at 0.63 seconds. This comes from the debug kernel's early boot
+under QEMU on these hosts, and `run-debug.sh` now prints such a splat without counting it.
+
+**syzkaller.** Run 50315538788 fuzzed each bundle for 20 minutes with 2 VMs:
+
+| bundle | host | executions | coverage | crashes |
+|---|---|---|---|---|
+| `debug` | Xeon Platinum 8370C | 12,180 | 8,334 | none in hvx |
+| `debug-m454` | Xeon 6975P-C | 24,319 | 12,459 | none in hvx |
+| `debug-orig` | Xeon Platinum 8573C | 35,087 | 8,534 | none in hvx |
+
+Each bundle had a `suppressed report`. These were out-of-memory kills of the fuzzing programs
+inside a 3 GiB VM, which syzkaller does not count as crashes. The `debug` bundle also had the
+KASAN report of the previous paragraph, in a VM boot before the module loaded.
+
+**The verdict.** Both module changes passed the safety net. Neither change caused a splat or a
+leak under KASAN, kmemleak, UBSAN, or lockdep. Their tests failed only where the baseline failed
+on the same host. In 20 minutes of fuzzing, syzkaller found no crash in hvx for either change.
+The main module can be reloaded with Milestone 451's sparse disks. Milestone 454's
+`HVX_VM_TSC_JITTER` can follow after its branch is merged.

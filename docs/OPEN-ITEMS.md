@@ -3515,9 +3515,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       session is told. Only the side module `hvxbd` has them now, and it passed the whole suite
       and the pinned reproducers. With the main module `hydo build` keeps its limit of 4,096
       MiB, and Windmill's image of 4,133 MiB does not fit.
-    - Run the hvx safety net on the change before the reload: the smoke run of syzkaller and the
-      suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
-      during Milestone 451.
+    - Closed by Milestone 465 (tentative number): the hvx safety net ran on GitHub's Intel
+      runners. Under KASAN, kmemleak, UBSAN, and lockdep the module of `main` gave no splat and no
+      leak. Its tests failed only where `hvx.c` before Milestone 451 failed on the same host.
+      `hvx_sparse_test` passed on both models. syzkaller ran 20 minutes and found no crash in hvx.
     - A guest write to a sparse disk that finds no page ends the run with `ENOMEM`. No run
       reached that path: it needs a host that has no page left for the pool or for an atomic
       allocation.
@@ -3596,7 +3597,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       that waits on the tick count many times then makes one tick per second of guest time. It
       reaches its end, but slowly. Such an image gets the 4 ms rule only when it is built again
       at the epoch 8.
-    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge (the
-      explorer refuses fewer than 4 steps otherwise), which changes its image: its fingerprints
+    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge, because
+      the explorer refuses fewer than 4 steps otherwise. This changes its image. Its fingerprints
       in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
       measure again on the Mac.
