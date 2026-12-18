@@ -2829,16 +2829,11 @@ pub fn fit_services_ram(text: &str, resources: &Value, first: bool) -> Option<(S
 /// MiB on KVM after 2,024 s, and Twenty's kill run on the Mac at that RAM after 106 s. The
 /// services' room doubles ([`fit_services_ram`] with a measure that fills it), once: the next
 /// run without faults measures them. None when the line is not the import's guess.
-pub fn ram_after_spin(text: &str) -> Option<(String, String)> {
-    ram_after_starved(text, "ERROR workload: SPIN")
-}
-
-/// Milestone 472 (tentative number): [`ram_after_spin`] for a run without faults whose verdict
-/// `verdict` says that a guest out of memory may have ended it: a SPIN, or the engine's exit
-/// budget used up. At the import's 1,280 MiB on KVM the kernel's out-of-memory killer ended
-/// Twenty's server, and the guest then made 50 million exits in 994 s of the workload phase, 43
-/// million of them reads of the clock, until the engine ended the run. None for another verdict,
-/// or when the line is not the import's guess.
+///
+/// Milestone 472 (tentative number): the same for a verdict `verdict` of the engine's exit budget
+/// used up. At the import's 1,280 MiB on KVM the kernel's out-of-memory killer ended Twenty's
+/// server, and the guest then made 50 million exits in 994 s of the workload phase, 43 million of
+/// them reads of the clock, until the engine ended the run. None for another verdict.
 pub fn ram_after_starved(text: &str, verdict: &str) -> Option<(String, String)> {
     let how = if verdict.contains("SPIN") {
         "ended as a SPIN"
@@ -2855,7 +2850,7 @@ pub fn ram_after_starved(text: &str, verdict: &str) -> Option<(String, String)> 
 }
 
 /// Milestone 472 (tentative number): whether `hydo onboard --auto` raises `guest.ram_mib` after
-/// the failed run without faults whose verdict is `verdict` ([`ram_after_spin`]), so that the
+/// the failed run without faults whose verdict is `verdict` ([`ram_after_starved`]), so that the
 /// run's diagnosis need not replay it.
 pub fn ram_first(manifest: &str, verdict: &str) -> bool {
     ram_after_starved(manifest, verdict).is_some()
@@ -3967,19 +3962,20 @@ mod tests {
             "{i}"
         );
         // a run that ended as a SPIN at the import's guess: the room doubles, once
-        let (sp, said) = ram_after_spin(imp).unwrap();
+        const SPIN: &str = "ERROR workload: SPIN (guest loops without exits; run invalid)";
+        let (sp, said) = ram_after_starved(imp, SPIN).unwrap();
         assert!(sp.contains("\n  ram_mib: 2560   # 2560 MiB for the services and the kernel (hydo onboard --auto: the run without faults ended as a SPIN"), "{sp}");
         assert!(said.starts_with("the run ended as a SPIN"), "{said}");
-        assert!(ram_after_spin(&sp).is_none());
+        assert!(ram_after_starved(&sp, SPIN).is_none());
         // ... and a measure after it replaces its reason
         let (sp2, _) = fit_services_ram(&sp, &res(&[945_372, 1_172_988]), false).unwrap();
         assert!(sp2.contains("\n  ram_mib: 3584   # 3584 MiB for the services and the kernel (hydo onboard --auto: the services used about 2069 MiB in the run without faults, and a restart needs that room again; it was 2560)\n"), "{sp2}");
-        let (ms, _) = ram_after_spin(mac).unwrap();
+        let (ms, _) = ram_after_starved(mac, SPIN).unwrap();
         assert!(
             ms.contains("\n  ram_mib: 6656   # 2560 MiB for the services"),
             "{ms}"
         );
-        assert!(ram_after_spin(&ms).is_none());
+        assert!(ram_after_starved(&ms, SPIN).is_none());
         // Milestone 472 (tentative number): only a SPIN at the import's guess raises it first
         assert!(ram_first(
             imp,
