@@ -2821,17 +2821,6 @@ impl<'a> Importer<'a> {
                 svc.user = Some(u);
             }
         }
-        let user = match &svc.user {
-            Some(u) => u.clone(),
-            None => {
-                let u = cfg.getn("User");
-                if u.truthy() {
-                    pstr(u)
-                } else {
-                    String::new()
-                }
-            }
-        };
         // ports
         let ports = self.container_ports(s, &wh);
         let mut exposed: Vec<i128> = cfg
@@ -3096,7 +3085,7 @@ impl<'a> Importer<'a> {
         if is_job {
             svc.ready = "true".into();
         } else {
-            self.readiness(&mut svc, s, &cfg, &user, &wh)?;
+            self.readiness(&mut svc, s, &cfg, &wh)?;
         }
         // restart (or deploy.restart_policy) -> restart: and recovery (M134)
         let (rs, from) = self.restart_of(s, &wh);
@@ -3488,7 +3477,7 @@ impl<'a> Importer<'a> {
         }
     }
 
-    fn readiness(&mut self, svc: &mut Svc, s: &Y, cfg: &Y, user: &str, wh: &str) -> R<()> {
+    fn readiness(&mut self, svc: &mut Svc, s: &Y, cfg: &Y, wh: &str) -> R<()> {
         if let Some(r) = s
             .get("x-hydo-ready")
             .filter(|v| v.truthy() && self.o.origin.is_some())
@@ -3570,17 +3559,12 @@ impl<'a> Importer<'a> {
         if let Some(test) = test.filter(|t| !t.is_empty()) {
             let h = hc.unwrap_or(Y::Null);
             let to = duration_s(h.get("timeout"), 30)?;
-            let pre: Vec<String> = if !user.is_empty() && !matches!(user, "root" | "0" | "0:0") {
-                vec![
-                    "/.hydo/busybox".into(),
-                    "chpst".into(),
-                    "-u".into(),
-                    user.into(),
-                ]
-            } else {
-                Vec::new()
-            };
-            let words: Vec<String> = pre.iter().chain(&test).map(|x| shlex::quote(x)).collect();
+            // Milestone 472 (tentative number): no `chpst -u <user>` before the check. From the
+            // fingerprint epoch 8 the service's `hydo-oci` runs its own readiness check as the
+            // service's user (`guest.ready_as_user`, Milestone 431), and busybox `chpst -u` of a
+            // user that is not root stops at `setgroups` with status 1: Twenty's server, whose
+            // image runs as 1000, never passed its check, on hvx and on KVM alike
+            let words: Vec<String> = test.iter().map(|x| shlex::quote(x)).collect();
             svc.ready = format!("timeout {} hydo-oci {hn} {}", to.min(30), words.join(" "));
             let retries = {
                 let r = h.getn("retries");
