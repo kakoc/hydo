@@ -1942,3 +1942,9 @@ build machine, before 2026-10-13.
   portable leaves. The KVM guest kernel never reads the CMOS clock, so the engine gets no clock
   and its boot does not change. The epoch stays 8, so nothing recorded moved (open items 105,
   258, 261 and 270).
+- Milestone 472 (tentative number): speed of `hydo onboard --auto` on KVM. `HYDO_KVM_PHASES`
+  shows where a run's host time goes. The spin observer's full-state looks no longer
+  write-protect guest RAM before an arrival in the kick's state, and dumps write runs of pages.
+  The import no longer puts `chpst -u` before a check that epoch 8 runs as the user. Twenty's run
+  without faults took 285 s to 392 s instead of 714 s to 1,242 s, and Vaultwarden's `--auto`
+  about 97 s instead of 117 s. Nothing recorded moved (open item 272)

@@ -182,7 +182,17 @@ pub fn explore_with(ctx: &Ctx, argv: &[String], plain: bool) -> i32 {
     let rc = hydo_explore::main_with(&full, &env);
     hydo_engine::children::set_list(None);
     if let (Some((_, dir)), hydo_explore::FIRST_RUN_STOPPED) = (&first, rc) {
-        crate::runs::diagnose_run(ctx, Path::new(dir), diagnose);
+        // Milestone 472 (tentative number): when `hydo onboard --auto` will raise guest RAM
+        // after this failure (a SPIN or an exit budget used up at the import's guess, Milestones
+        // 452 and 472), the diagnosis reads
+        // only what the run kept: its replay boots the guest once more, to the SPIN, for an
+        // answer that --auto does not use (a replay of a failed boot of Twenty took 645 s and
+        // 908 s on KVM)
+        let raise = FIRST_RUN
+            .get()
+            .and_then(|f| f.fit.as_ref())
+            .is_some_and(|(manifest, _)| raise_ram_first(manifest, Path::new(dir)));
+        crate::runs::diagnose_run(ctx, Path::new(dir), diagnose && !raise);
     }
     if refusing {
         crate::ctx::DIE_CODE.store(1, Relaxed);
@@ -278,6 +288,18 @@ struct FirstRun {
     /// `--first-fit FILE`: the manifest whose `guest.ram_mib` the run's measure may raise, and
     /// whether it is the first measure (Milestone 456, tentative number)
     fit: Option<(PathBuf, bool)>,
+}
+
+/// Whether `hydo onboard --auto` raises `guest.ram_mib` of `manifest` after the failed first run
+/// in `dir` ([`crate::autogen::ram_first`]).
+fn raise_ram_first(manifest: &Path, dir: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(manifest) else {
+        return false;
+    };
+    let Ok(hydo_results::Results::Run { run, .. }) = hydo_results::read_dir(dir) else {
+        return false;
+    };
+    crate::autogen::ram_first(&text, &run.verdict.text)
 }
 
 /// Take `--first-fit FILE` or `--first-fit-again FILE` out of the explorer's arguments

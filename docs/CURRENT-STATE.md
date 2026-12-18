@@ -443,7 +443,16 @@ hashing speed for a fixed time of its own clock at start. The KVM engine's clock
 exits, so the measurement took about an hour. The engine now writes one line to `engine.log` when
 the guest's clock moves less than a thousandth as fast as the host time of its computing. After
 `HYDO_KVM_CRAWL_SECS` (300 s) of it the run ends as a SPIN that names the cause. `HYDO_KVM_ECHO` works under `hydo run` since M452 (open item
-253). Since M469 (tentative number) the Mac engine has the same watcher (`HVM_CRAWL_SECS`), shared
+253).
+
+**Speed on KVM (M472, tentative number).** `HYDO_KVM_PHASES=1` writes a line per boot and run into
+the engine's log with where the host time went (`docs/design/kvm-engine.md`, "Where a run's host
+time goes"). A full-state look of the spin observer turns KVM's dirty-page log on only at an
+arrival in the kick's whole state. So the looks that prove nothing no longer write-protect guest
+RAM. A `DUMP` for the resource account writes runs of pages. On GitHub's runners Twenty's run
+without faults took 285 s to 392 s instead of 714 s to 1,242 s, with the same fingerprints.
+Vaultwarden's `hydo onboard --auto` took about 97 s instead of 117 s. The recorded KVM values did not
+move (open item 272). Since M469 (tentative number) the Mac engine has the same watcher (`HVM_CRAWL_SECS`), shared
 in `hydo_engine_proto::crawl`, and both engines measure each phase afresh. Since M471 (tentative
 number) one window of 30 s in which the clock moved pauses a crawl, and two in a row end it. A
 guest kernel gets no timer tick while the guest computes between exits, so its work that waits

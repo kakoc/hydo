@@ -147,6 +147,9 @@ pub struct VmOpts {
     /// user-mode conditional branch the vCPU retired since its last exit, counted by the branch
     /// tick's counter; None: off, as every recorded value was taken
     pub work_clock: Option<u64>,
+    /// `HYDO_KVM_PHASES` (Milestone 472, tentative number): where the engine's host time goes
+    /// ([`crate::phases`]); false: the engine keeps no clock of its own work
+    pub phases: bool,
 }
 
 /// The largest seeded amount of a clock read with `guest.clock_jitter`, in ns (Milestone 454).
@@ -239,6 +242,8 @@ pub struct Vmm {
     pub state_cycles: u64,
     /// full-state looks that proved nothing (statistics)
     pub state_gave_up: u64,
+    /// the full-state looks' arrivals at their kick's instruction (statistics)
+    pub state_arrivals: u64,
     /// why the last full-state look proved nothing (the trace)
     state_why: &'static str,
     /// Function contracts (`HYDO_CONTRACTS`, Milestone 255): in no snapshot and no fingerprint.
@@ -264,6 +269,8 @@ pub struct Vmm {
     wc_ns: Option<u64>,
     /// the branches the work clock counted (statistics)
     pub wc_branches: u64,
+    /// `HYDO_KVM_PHASES` ([`crate::phases`]): in no snapshot and no fingerprint
+    pub ph: Option<Box<crate::phases::Phases>>,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -470,6 +477,7 @@ impl Vmm {
             portable_fp: o.portable_fp,
             state_cycles: 0,
             state_gave_up: 0,
+            state_arrivals: 0,
             state_why: "",
             ct: None,
             gaps: crate::gaps::Gaps::new(o.gaps),
@@ -481,6 +489,9 @@ impl Vmm {
             cj: o.clock_jitter,
             wc_ns: o.work_clock,
             wc_branches: 0,
+            ph: o
+                .phases
+                .then(|| Box::new(crate::phases::Phases::new(0, 0, Vec::new()))),
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -554,7 +565,22 @@ impl Vmm {
             .iter()
             .map(|c| crate::dump::vcpu_json(&c.regs(), &c.sregs(), x))
             .collect();
-        crate::dump::write(self.ram.bytes(), &cpus, path)
+        let t = self.ph.is_some().then(Instant::now);
+        // the pages that may hold a nonzero byte: the base's nonzero pages and RAM's own; any
+        // other page reads as zero (Milestone 472, tentative number)
+        let own = self.ram.private_pages(self.base.as_deref());
+        let mut mine = vec![0u64; (self.ram.len() / PAGE).div_ceil(64)];
+        for &k in &own {
+            mine[k as usize / 64] |= 1 << (k % 64);
+        }
+        let base = self.base.as_deref();
+        let maybe = |k: usize| {
+            mine.get(k / 64).is_some_and(|w| w & (1 << (k % 64)) != 0)
+                || base.is_some_and(|b| b.nonzero(k))
+        };
+        let r = crate::dump::write_some(self.ram.bytes(), &cpus, path, &maybe);
+        self.ph_add(crate::phases::Part::Dump, t);
+        r
     }
 
     /// The vCPU that runs now (0 with one vCPU).
@@ -924,6 +950,9 @@ impl Vmm {
         }
         let next = self.next_event();
         if next > self.m.vtime {
+            if let Some(ph) = self.ph.as_mut() {
+                ph.jump_ns += next - self.m.vtime;
+            }
             self.m.vtime = next;
             self.m.n_hlt_jump += 1;
             return None;
@@ -1250,7 +1279,10 @@ impl Vmm {
             let replaying = self.rw.replay_to.is_some_and(|x| self.m.exits <= x);
             if !replaying {
                 let n = self.stops;
-                if hook(self) {
+                let t_hook = self.ph.is_some().then(Instant::now);
+                let marker = hook(self);
+                self.ph_add(crate::phases::Part::Host, t_hook);
+                if marker {
                     return STOP_MARKER;
                 }
                 if self.stops != n {
@@ -1270,7 +1302,9 @@ impl Vmm {
                         return stop;
                     }
                 }
+                let t_del = self.ph.is_some().then(Instant::now);
                 self.deliver();
+                self.ph_add(crate::phases::Part::Deliver, t_del);
             }
             // the parking rule (Milestone 464, tentative number): a vCPU at the canonical state
             // of its proven cycle looks before it runs, so that a turn in which it only spins is
@@ -1287,7 +1321,7 @@ impl Vmm {
                 }
             }
             self.watch.armed.store(true, Ordering::Relaxed);
-            let t_run = self.gaps.on().then(Instant::now);
+            let t_run = (self.gaps.on() || self.ph.is_some()).then(Instant::now);
             if !synth {
                 let cur = self.cur;
                 if let Some(sm) = self.smp.as_mut() {
@@ -1304,7 +1338,16 @@ impl Vmm {
                 self.run_ct()
             };
             if let Some(t) = t_run {
-                self.gaps.t_run += t.elapsed().as_secs_f64();
+                let dt = t.elapsed().as_secs_f64();
+                self.gaps.t_run += dt;
+                if let Some(ph) = self.ph.as_mut() {
+                    let p = if e == Exit::Kick {
+                        crate::phases::Part::RunKick
+                    } else {
+                        crate::phases::Part::RunExit
+                    };
+                    ph.add(p, dt);
+                }
             }
             self.watch.armed.store(false, Ordering::Relaxed);
             if let Some(bt) = self.bt.as_mut() {
@@ -1432,6 +1475,9 @@ impl Vmm {
                 let bt0 = self.bt_count();
                 let mut seen = self.observe();
                 let dt = t_obs.elapsed().as_secs_f64();
+                if let Some(ph) = self.ph.as_mut() {
+                    ph.add(crate::phases::Part::Look, dt);
+                }
                 self.look_secs += dt;
                 self.gaps.t_obs += dt;
                 self.gaps.looks += 1;
@@ -1450,6 +1496,9 @@ impl Vmm {
                     let t_state = Instant::now();
                     seen = self.observe_state();
                     let dt = t_state.elapsed().as_secs_f64();
+                    if let Some(ph) = self.ph.as_mut() {
+                        ph.add(crate::phases::Part::State, dt);
+                    }
                     self.look_secs += dt;
                     self.gaps.t_state += dt;
                     self.gaps.states += 1;
@@ -1519,6 +1568,9 @@ impl Vmm {
                         }
                         let next = self.next_event();
                         if next > self.m.vtime {
+                            if let Some(ph) = self.ph.as_mut() {
+                                ph.jump_ns += next - self.m.vtime;
+                            }
                             self.m.vtime = next; // as at an idle HLT
                         } else if stuck {
                             let rip = self.cpu().rip();
@@ -1830,6 +1882,14 @@ impl Vmm {
                 return None; // not an exit of the guest
             }
             self.count(&e);
+            let t_ex = self.ph.is_some().then(Instant::now);
+            let part = match &e {
+                Exit::Io { port, .. } => crate::phases::Phases::port_part(*port),
+                Exit::Mmio { .. } => crate::phases::Part::Mmio,
+                Exit::RdMsr { .. } | Exit::WrMsr { .. } => crate::phases::Part::Msr,
+                Exit::Hlt => crate::phases::Part::Hlt,
+                _ => crate::phases::Part::Window,
+            };
             match e {
                 Exit::Io {
                     port,
@@ -1846,9 +1906,14 @@ impl Vmm {
                 } => self.handle_mmio(addr, len, write, data),
                 Exit::RdMsr { index } => self.handle_msr(index, None),
                 Exit::WrMsr { index, value } => self.handle_msr(index, Some(value)),
-                Exit::Hlt => return self.idle(),
+                Exit::Hlt => {
+                    let r = self.idle();
+                    self.ph_add(part, t_ex);
+                    return r;
+                }
                 Exit::IrqWindow => {
                     self.m.n_window += 1;
+                    self.ph_add(part, t_ex);
                     return None;
                 }
                 Exit::Shutdown => {
@@ -1867,12 +1932,36 @@ impl Vmm {
                     )
                 }
             }
+            self.ph_add(part, t_ex);
             // finish the instruction before anything else looks at the guest
-            match self.cpu_mut().complete() {
+            let t_c = self.ph.is_some().then(Instant::now);
+            let next = self.cpu_mut().complete();
+            self.ph_add(crate::phases::Part::Complete, t_c);
+            match next {
                 None => return None,
                 Some(next) => e = next,
             }
         }
+    }
+
+    /// `HYDO_KVM_PHASES`: the host time since `t0` to the part `p` ([`crate::phases`]).
+    fn ph_add(&self, p: crate::phases::Part, t0: Option<Instant>) {
+        if let (Some(ph), Some(t)) = (self.ph.as_ref(), t0) {
+            ph.add(p, t.elapsed().as_secs_f64());
+        }
+    }
+
+    /// `HYDO_KVM_PHASES`: the line of the parts since the last one ([`crate::phases`]).
+    pub fn phases_line(&mut self, tag: &str) -> Option<String> {
+        self.ph.as_ref()?;
+        let k = self.cpu().kvm_stats();
+        let (v, x, a) = (self.m.vtime, self.m.exits, self.state_arrivals);
+        self.ph.as_mut().map(|ph| {
+            let mut l = ph.line(tag, v, x, k);
+            l.push_str(&format!(" | state arrivals {}", a - ph.arrivals));
+            ph.arrivals = a;
+            l
+        })
     }
 
     fn wait(&self) -> f64 {
@@ -2377,17 +2466,15 @@ impl Vmm {
         self.state_why = "";
         // the rewind mode's log when it is on (its checkpoint then gets the pages too)
         let shared = self.rw.on && self.rw.valid;
-        if !shared {
-            self.cpu_mut().dirty_log(true);
-        }
-        let _ = self.state_dirty(shared);
         let s0 = self.cpu().save();
         let r0 = s0.regs.rip;
-        let mut copy: std::collections::BTreeMap<u64, Vec<u8>> = Default::default();
-        let mut matches = 0u32;
         let mut arrivals = 0u64;
-        let mut period: Vec<u64> = Vec::new();
-        let mut out = loop {
+        // Milestone 472 (tentative number): first to an arrival in the kick's whole state, without
+        // KVM's dirty-page log. A proof needs two such arrivals in a row with the same pages, so a
+        // stretch that never comes back to its state needs no log. Turning the log on
+        // write-protected all of guest RAM, so every page the guest then wrote took a fault: in
+        // Twenty's boot on KVM 44 million faults, in 12,166 looks that each proved nothing.
+        let first = loop {
             self.cpu_mut().step_to(Some(&Step { at: [r0, 0], n: 1 }));
             self.watch.armed.store(true, Ordering::Relaxed);
             let e = self.run_ct();
@@ -2397,49 +2484,95 @@ impl Vmm {
                 Exit::Kick => {
                     if t0.elapsed().as_secs_f64() > budget {
                         self.state_why = "out of time";
-                        break Outcome::GaveUp;
+                        break Some(Outcome::GaveUp);
                     }
                     continue;
                 }
-                e => break Outcome::Exit(e),
+                e => break Some(Outcome::Exit(e)),
             }
             arrivals += 1;
+            self.state_arrivals += 1;
             if arrivals > ARRIVALS || t0.elapsed().as_secs_f64() > budget {
                 self.state_why = "no repeat in time";
-                break Outcome::GaveUp;
+                break Some(Outcome::GaveUp);
             }
-            if self.cpu().regs() != s0.regs || self.cpu().save() != s0 {
-                continue;
+            if self.cpu().regs() == s0.regs && self.cpu().save() == s0 {
+                break None;
             }
-            let d = self.state_dirty(shared);
-            if d.len() > MAX_PAGES {
-                self.state_why = "a pass wrote too many pages";
-                break Outcome::GaveUp;
-            }
-            let ram = self.ram.bytes();
-            let page = |p: u64| &ram[p as usize * PAGE..(p as usize + 1) * PAGE];
-            if matches > 0
-                && d.iter()
-                    .all(|p| copy.get(p).is_some_and(|c| c[..] == *page(*p)))
-            {
-                period = d;
-                break Outcome::Resolved; // proven; the walk below finds the canonical state
-            }
-            for &p in &d {
-                copy.insert(p, page(p).to_vec());
-            }
-            matches += 1;
-            if matches > MATCHES {
-                self.state_why = "RAM did not repeat";
-                break Outcome::GaveUp;
+        };
+        let logged = first.is_none();
+        let mut copy: std::collections::BTreeMap<u64, Vec<u8>> = Default::default();
+        let mut matches = 0u32;
+        let mut period: Vec<u64> = Vec::new();
+        let mut out = match first {
+            Some(o) => o,
+            None => {
+                // the proof, from this arrival: the pages each pass writes, from KVM's log
+                if !shared {
+                    self.cpu_mut().dirty_log(true);
+                }
+                let _ = self.state_dirty(shared);
+                loop {
+                    self.cpu_mut().step_to(Some(&Step { at: [r0, 0], n: 1 }));
+                    self.watch.armed.store(true, Ordering::Relaxed);
+                    let e = self.run_ct();
+                    self.watch.armed.store(false, Ordering::Relaxed);
+                    match e {
+                        Exit::Debug => {}
+                        Exit::Kick => {
+                            if t0.elapsed().as_secs_f64() > budget {
+                                self.state_why = "out of time";
+                                break Outcome::GaveUp;
+                            }
+                            continue;
+                        }
+                        e => break Outcome::Exit(e),
+                    }
+                    arrivals += 1;
+                    self.state_arrivals += 1;
+                    if arrivals > ARRIVALS || t0.elapsed().as_secs_f64() > budget {
+                        self.state_why = "no repeat in time";
+                        break Outcome::GaveUp;
+                    }
+                    if self.cpu().regs() != s0.regs || self.cpu().save() != s0 {
+                        continue;
+                    }
+                    let d = self.state_dirty(shared);
+                    if d.len() > MAX_PAGES {
+                        self.state_why = "a pass wrote too many pages";
+                        break Outcome::GaveUp;
+                    }
+                    let ram = self.ram.bytes();
+                    let page = |p: u64| &ram[p as usize * PAGE..(p as usize + 1) * PAGE];
+                    if matches > 0
+                        && d.iter()
+                            .all(|p| copy.get(p).is_some_and(|c| c[..] == *page(*p)))
+                    {
+                        period = d;
+                        break Outcome::Resolved; // proven; the walk below finds the canonical state
+                    }
+                    for &p in &d {
+                        copy.insert(p, page(p).to_vec());
+                    }
+                    matches += 1;
+                    // one more than before Milestone 472: the log starts at an arrival here,
+                    // so the first pass gives the copies that the part of a pass from the kick
+                    // gave before
+                    if matches > MATCHES + 1 {
+                        self.state_why = "RAM did not repeat";
+                        break Outcome::GaveUp;
+                    }
+                }
             }
         };
         self.cpu_mut().step_to(None);
         if out == Outcome::Resolved {
             out = self.state_walk(&s0, &period, t0, budget);
         }
-        let _ = self.state_dirty(shared);
-        if !shared {
+        if logged || shared {
+            let _ = self.state_dirty(shared);
+        }
+        if logged && !shared {
             self.cpu_mut().dirty_log(false);
         }
         match out {
@@ -2681,6 +2814,12 @@ impl Vmm {
     /// keeps the pages that differ from the current base. The first snapshot of a boot is always
     /// a base.
     pub fn snapshot(&mut self, s: &mut XSnap, as_base: bool) {
+        let t = self.ph.is_some().then(Instant::now);
+        self.snapshot_inner(s, as_base);
+        self.ph_add(crate::phases::Part::Snap, t);
+    }
+
+    fn snapshot_inner(&mut self, s: &mut XSnap, as_base: bool) {
         s.cpu = self.cpus[0].save();
         s.flags = self.cpus[0].run_flags();
         s.aps = self.cpus[1..]
@@ -2787,6 +2926,18 @@ impl Vmm {
     /// guest RAM mapped from the snapshot's base again (every page the runs since wrote is
     /// dropped at once) and its own pages written back.
     pub fn restore(&mut self, s: &XSnap) {
+        let t = self.ph.is_some().then(Instant::now);
+        let old = (self.m.vtime, self.m.exits);
+        self.restore_inner(s);
+        self.ph_add(crate::phases::Part::Restore, t);
+        let new = (self.m.vtime, self.m.exits);
+        if let Some(ph) = self.ph.as_mut() {
+            // the guest's time and exits count on from the snapshot's
+            ph.rebase(old, new);
+        }
+    }
+
+    fn restore_inner(&mut self, s: &XSnap) {
         self.cpus.clear();
         match &s.ram.base {
             Some(b) => {
@@ -2919,6 +3070,15 @@ impl Vmm {
     /// The run engine's fingerprint (hydo-hvm's `xfp` with this machine's parts): the console,
     /// the vCPU, the machine state without statistics, the RAM size, the devices and all RAM.
     pub fn xfp(&self) -> u64 {
+        let t = self.ph.is_some().then(Instant::now);
+        let fp = self.xfp_inner();
+        if let (Some(ph), Some(t)) = (self.ph.as_ref(), t) {
+            ph.add(crate::phases::Part::Fp, t.elapsed().as_secs_f64());
+        }
+        fp
+    }
+
+    fn xfp_inner(&self) -> u64 {
         let mut s = self.cpus[0].save();
         if !self.stale_events || self.spin_state {
             // KVM's leftovers of a finished event depend on the host (CpuState docs): left out

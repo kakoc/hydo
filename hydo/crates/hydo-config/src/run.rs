@@ -98,6 +98,10 @@ pub struct Control {
     /// Not `HYDO_QUIET_STOPS=0`: the host lets the engine go on without asking at the stops where
     /// it would only continue (`QUIET`, Milestone 467). Default on.
     pub quiet_stops: bool,
+    /// `HYDO_CHAN_SPIN_US`: microseconds a receive on the channels between an engine in this
+    /// process and its host looks for the next value before its thread sleeps (Milestone 472,
+    /// tentative number). None: the engine crate's default.
+    pub chan_spin_us: Option<u64>,
 }
 
 impl Default for Control {
@@ -117,6 +121,9 @@ impl Control {
             },
             resources: !e.is(HYDO_RESOURCES, "0"),
             quiet_stops: !e.is(HYDO_QUIET_STOPS, "0"),
+            chan_spin_us: e
+                .text(HYDO_CHAN_SPIN_US)
+                .and_then(|v| v.trim().parse().ok()),
         }
     }
 }

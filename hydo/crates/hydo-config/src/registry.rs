@@ -437,6 +437,11 @@ variables! {
     /// went: the guest's free running, the spin observer's looks, the engine thread's CPU time,
     /// page faults and steal, and KVM's counters (Milestone 265).
     HYDO_KVM_GAPS: Kvm, Developer, "number", "off", "hydo-kvm";
+    /// Set and not `0`: at the boot's snapshot S1 and at each result, a `PHASES` line in the
+    /// engine's log with where the host time went since the last one: the guest's running, the
+    /// exits by kind, the spin observer's looks, the host's stops, snapshots, fingerprints, and
+    /// KVM's own counters (Milestone 472, tentative number).
+    HYDO_KVM_PHASES: Kvm, Developer, "flag: set and not `0`", "", "hydo-kvm";
     /// Host seconds in which the guest computes between VM exits while its clock moves less
     /// than a thousandth as fast, after which the run ends as a SPIN that names the cause
     /// (Milestone 452, tentative number); the first 30 s of it give one line in the engine's
@@ -488,6 +493,10 @@ variables! {
     /// docs/design/resource-account.md). Reading them writes the guest's RAM to a file once per
     /// stop read; no fingerprint depends on it.
     HYDO_RESOURCES: Control, User, "flag: exactly `0` turns it off", "on", "hydo-control";
+    /// Microseconds a receive on the channels between an engine in this process and its host
+    /// looks for the next value before its thread sleeps; a wake-up in a virtual machine costs
+    /// more (Milestone 472, tentative number). `0`: it sleeps at once.
+    HYDO_CHAN_SPIN_US: Control, Developer, "number", "200", "hydo-hvx, hydo-engine";
     /// Milestone 467: the host says `QUIET` at a stop where its controller would only
     /// go on at the stops that follow with nothing to report, so the engine (hvx; KVM and the Mac
     /// engine since Milestone 468) goes on there without asking. The run is the same; only the

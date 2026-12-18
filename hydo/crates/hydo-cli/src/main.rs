@@ -231,6 +231,7 @@ fn main() {
     }
     let mut argv: Vec<String> = std::env::args().collect();
     let mut ctx = Ctx::new(hydo_config::Config::process());
+    hydo_engine::set_chan_spin(ctx.config.control.chan_spin_us);
     // Milestone 315: every copy of the skill hydo writes is recorded, so `hydo update` finds it
     hydo_agents::copies::set_registry(Some(
         ctx.config

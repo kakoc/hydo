@@ -521,10 +521,13 @@ for images built at that epoch; `HYDO_KVM_SPIN_STATE=0` turns it off): when the 
 proved nothing, it proves that the whole machine repeats, then resolves the loop like an exact
 cycle.
 
-1. The proof. It saves the vCPU's whole state at the kick (registers, segment and control
-   registers, the XSAVE image, the KVM-owned MSRs, the pending events, the debug registers), turns
-   KVM's dirty-page log on (or shares the rewind mode's), and runs to a hardware breakpoint at the
-   kick's instruction. At each arrival whose whole vCPU state equals the saved one, the log names
+1. The proof. It saves the vCPU's whole state at the kick: the registers, the segment and
+   control registers, the XSAVE image, the KVM-owned MSRs, the pending events, and the debug
+   registers. It runs to a hardware breakpoint at the kick's instruction until an arrival has the
+   whole saved state. Only then does it turn KVM's dirty-page log on (or share the rewind mode's), and the
+   proof starts at that arrival (Milestone 472, tentative number). The log write-protects all of
+   guest RAM. In Twenty's boot, 12,166 looks that proved nothing made KVM handle 44 million page
+   faults. At each arrival whose whole vCPU state equals the saved one, the log names
    the pages written since the previous such arrival, and their bytes are compared with a copy
    taken then. When every page written since was in the copy with the same bytes, RAM and the vCPU
    are what they were one pass earlier. On one vCPU without an exit nothing else writes RAM or
@@ -598,6 +601,36 @@ fingerprint per schedule on every model, with the Intel verdicts. The mode and t
 without the stale event fields became the default together, so that the KVM values were
 re-recorded once (docs/REBASELINE.md section 19). The image's epoch decides both
 (`hydo_image::defaults`): an image built before keeps the mode off and the leftovers hashed.
+
+## Where a run's host time goes (Milestone 472, tentative number)
+
+`HYDO_KVM_PHASES=1` makes the engine add the host time of each part of its run loop to a part and
+count it (`src/phases.rs`). At the boot's snapshot S1 and at each `RESULT` the engine writes one
+`PHASES` line into its log, with the parts since the last line and KVM's own counters. The engine
+reads no clock for it when the variable is unset. A line of the boot of Twenty's worker on an AMD
+EPYC 9V45 before the change below, shortened:
+
+```text
+hydo-kvm: PHASES boot wall 631.16 s guest 330.04 s (idle jumps 317.95 s) exits 4832832 |
+run 370.52 s (to an exit 234.31 s, kicked 136.21 s n 12166) | complete 8.55 s n 4763010 | ...
+state 237.53 s n 12166 | host 1.09 s n 4843477 | ... | kvm pf_taken 44001268 ...
+```
+
+What Milestone 472 measured with it on GitHub's runners, and changed:
+
+- A full-state look turned the dirty-page log on at its start, which write-protected all of
+  guest RAM ("Loops that store"). Now the log starts at an arrival in the kick's whole state.
+  Twenty's run without faults took 285 s to 392 s instead of 714 s to 1,242 s, with the same
+  fingerprints.
+- A `DUMP` of a stop's state for the host's resource account wrote each page with data in a call
+  of its own, about 0.5 s a dump. It now writes runs of pages and reads only the pages that can
+  hold data: 35 dumps of Vaultwarden's exploration took 1.3 s.
+- The channels between an engine in `hydo` and its host: a receive looks for the next value for
+  up to 200 µs before its thread sleeps (`HYDO_CHAN_SPIN_US`), about 1.4 % of an exploration.
+- What stays is the guest's work and its exits. Vaultwarden's exploration makes 4.75 million
+  exits, 3.77 million of them bytes of the console. An exit costs about 13 µs in `KVM_RUN` and
+  1.8 µs for its completion on a runner, where KVM runs inside another hypervisor. Fewer exits
+  for the same guest would move every fingerprint (open item 272).
 
 ## Nondeterminism under KVM, and how each source is closed
 
@@ -870,7 +903,8 @@ at every tenth stop ended with the recorded fingerprint.
 - Variables (hydo-config's registry, group `Kvm`): `HYDO_BACKEND`, `HYDO_KVM`, `HYDO_KVM_ENGINE`,
   `HYDO_KVM_KERNEL`, `HYDO_KVM_DEV`, `HYDO_KVM_STEP`, `HYDO_KVM_RUN_EXITS`, `HYDO_KVM_SPIN_SECS`,
   `HYDO_KVM_SPIN_MS`, `HYDO_KVM_TRACE`, `HYDO_KVM_ECHO`, `HYDO_KVM_DIAG`, `HYDO_KVM_DIAG_RAM`,
-  `HYDO_KVM_TRACE_UNKNOWN`, `HYDO_KVM_SPIN_STATE` (`0` turns the full-state cycles off: "Loops
+  `HYDO_KVM_TRACE_UNKNOWN`, `HYDO_KVM_PHASES` (Milestone 472, tentative number: "Where a run's
+  host time goes"), `HYDO_KVM_SPIN_STATE` (`0` turns the full-state cycles off: "Loops
   that store"), `HYDO_KVM_CRAWL_SECS` (Milestone 452, tentative number: the host seconds of
   computing with a guest clock below a thousandth of host speed before the run ends as a SPIN;
   default 300, `0` off); the ABI probe's `HYDO_KVM_HEADERS` (tests). Since Milestone 452
@@ -1093,6 +1127,7 @@ EPYC 7763, 9V74 and 9V45: `hv/kvm/v3-check.sh` 5 of 5, one fingerprint on all th
 - `vmm.rs` the machine, the run loop (generic over the vCPU) and the rewind mode; `spin.rs` the
   spin observer's rules, the decoder's data flow and the counter-loop proof;
 - `portable.rs` the portable fingerprint's view of RAM and of the vCPU state (Milestone 457);
+- `phases.rs` where a run's host time goes (`HYDO_KVM_PHASES`, Milestone 472);
 - `serve.rs` the protocol; `bin/hydo-kvm.rs` the program.
 
 Everything but `sys.rs` builds and is tested on any system: the run loop, devices, interrupt rule,

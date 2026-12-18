@@ -507,6 +507,13 @@ impl Host {
         }
         // S0 and S1, which every run restores, become RAM bases of their own
         vm.snapshot(&mut x, name == "S0" || name == "S1");
+        if name == "S1" {
+            // HYDO_KVM_PHASES: the boot's line
+            let tag = format!("{} boot", self.c.tag);
+            if let Some(l) = vm.phases_line(&tag) {
+                self.say(&l);
+            }
+        }
         let mut k = self.c.k.clone();
         for s in &mut k.s {
             if s.state == Cs::Typed {
@@ -597,8 +604,18 @@ impl Host {
 
     /// One stop: report, then serve host commands until CONT (false) or END/EOF (true).
     fn ctl_stop(&mut self, vm: &mut Vmm, why: StopWhy) -> bool {
+        let t_stop = vm.ph.is_some().then(Instant::now);
+        let r = self.ctl_stop_inner(vm, why);
+        if let (Some(ph), Some(t)) = (vm.ph.as_ref(), t_stop) {
+            ph.add(crate::phases::Part::Stop, t.elapsed().as_secs_f64());
+        }
+        r
+    }
+
+    fn ctl_stop_inner(&mut self, vm: &mut Vmm, why: StopWhy) -> bool {
         let told = self.told;
         vm.stops += 1; // the rewind mode takes a checkpoint after a conversation
+        let t_lines = vm.ph.is_some().then(Instant::now);
         let mut p = self.c.k.evfrom;
         let len = vm.m.console_len as usize;
         let mut q = p;
@@ -623,6 +640,9 @@ impl Host {
             q += 1;
         }
         self.c.k.evfrom = p;
+        if let (Some(ph), Some(t)) = (vm.ph.as_ref(), t_lines) {
+            ph.add(crate::phases::Part::Lines, t.elapsed().as_secs_f64());
+        }
         self.ctl_deliver(vm);
         self.c.k.nstop += 1;
         // Milestone 468 (tentative number): after QUIET, a stop that the cadence or a host call
@@ -645,7 +665,12 @@ impl Host {
         };
         self.emit(m);
         loop {
-            let cmd = match self.port.command() {
+            let t_wait = vm.ph.is_some().then(Instant::now);
+            let got = self.port.command();
+            if let (Some(ph), Some(t)) = (vm.ph.as_ref(), t_wait) {
+                ph.add(crate::phases::Part::Wait, t.elapsed().as_secs_f64());
+            }
+            let cmd = match got {
                 Cmd::Closed => {
                     self.c.endv = "ERROR control channel closed".into();
                     return true;
@@ -1093,6 +1118,9 @@ impl Engine {
     }
 
     fn result(&mut self, tag: &str, fp: u64, wfp: u64, secs: f64, extras: &str, verdict: &str) {
+        if let Some(l) = self.vm.phases_line(tag) {
+            self.h.say(&l);
+        }
         let r = RunResult::new(
             tag,
             &format!("{fp:016x}"),
@@ -1608,6 +1636,7 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
             .unwrap_or(crate::crawl::DEFAULT_SECS),
         clock_jitter: o.clock_jitter,
         work_clock: o.work_clock,
+        phases: o.phases,
     }
 }
 

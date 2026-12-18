@@ -8,7 +8,51 @@
 //!   C engine's own leniency).
 
 use hydo_engine_proto::{escape, EngineMsg, HostCmd, HostMsg, Request};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvError, Sender, TryRecvError};
+use std::time::{Duration, Instant};
+
+/// The default of `HYDO_CHAN_SPIN_US` (Milestone 472, tentative number).
+pub const CHAN_SPIN_US: u64 = 200;
+
+static SPIN_US: AtomicU64 = AtomicU64::new(CHAN_SPIN_US);
+
+/// Set `HYDO_CHAN_SPIN_US` for this process (`hydo_config::run::Control::chan_spin_us`, read by
+/// the program's `main`); unset, [`CHAN_SPIN_US`].
+pub fn set_chan_spin(us: Option<u64>) {
+    SPIN_US.store(us.unwrap_or(CHAN_SPIN_US), Ordering::Relaxed);
+}
+
+/// How long a receive on the channels between an engine in this process and its host looks for
+/// the next value before the thread sleeps ([`set_chan_spin`]; zero: it sleeps at once).
+pub fn chan_spin() -> Duration {
+    Duration::from_micros(SPIN_US.load(Ordering::Relaxed))
+}
+
+/// A receive that first looks for the value for up to `spin` and only then sleeps (Milestone
+/// 472, tentative number). At a lock-step stop the engine and the host each wait for the other's
+/// answer, which usually comes within microseconds. A thread that sleeps must be woken, and in a
+/// virtual machine (a CI runner, a cloud machine) a wake-up costs tens of microseconds. The value
+/// and the order are those of [`Receiver::recv`]: only the wait differs.
+pub fn recv_soon<T>(rx: &Receiver<T>, spin: Duration) -> Result<T, RecvError> {
+    if !spin.is_zero() {
+        let t0 = Instant::now();
+        loop {
+            match rx.try_recv() {
+                Ok(v) => return Ok(v),
+                Err(TryRecvError::Disconnected) => return Err(RecvError),
+                Err(TryRecvError::Empty) => {}
+            }
+            if t0.elapsed() >= spin {
+                break;
+            }
+            for _ in 0..64 {
+                std::hint::spin_loop();
+            }
+        }
+    }
+    rx.recv()
+}
 
 /// What the engine reads between runs.
 #[derive(Debug)]
@@ -67,13 +111,43 @@ impl Port for ChanPort {
     }
 
     fn command(&mut self) -> Cmd {
-        match self.rx.recv() {
+        match recv_soon(&self.rx, chan_spin()) {
             Ok(HostMsg::Cmd(c)) => Cmd::Host(c),
             // a request at a stop: the text engine answers it as an unknown command
             Ok(HostMsg::Request(r)) => {
                 Cmd::Bad(format!("unknown command {}", escape(r.line().as_bytes())))
             }
             Err(_) => Cmd::Closed,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    #[test]
+    fn a_receive_that_spins_gives_what_recv_gives() {
+        for spin in [
+            Duration::ZERO,
+            Duration::from_micros(200),
+            Duration::from_secs(5),
+        ] {
+            let (tx, rx) = channel::<u32>();
+            let t = std::thread::spawn(move || {
+                for i in 0..1000 {
+                    tx.send(i).unwrap();
+                    if i % 100 == 0 {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                }
+            });
+            let got: Vec<u32> = (0..1000).map(|_| recv_soon(&rx, spin).unwrap()).collect();
+            assert_eq!(got, (0..1000).collect::<Vec<_>>());
+            t.join().unwrap();
+            // the sender is gone: an error, whether the receive spins or sleeps
+            assert!(recv_soon(&rx, spin).is_err());
         }
     }
 }

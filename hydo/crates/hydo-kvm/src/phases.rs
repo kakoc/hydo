@@ -1,0 +1,307 @@
+//! Where the host time of a boot or a run goes (`HYDO_KVM_PHASES`, Milestone 472, tentative
+//! number): a diagnostic of the host side only. Nothing of it reaches the guest, a snapshot or a
+//! fingerprint; with the variable unset the engine keeps no clock of its own work.
+//!
+//! The engine adds the host time of each part of its run loop to one of the [`Part`]s, and
+//! counts each part. At each `RESULT` and at the boot's snapshot S1 it prints one line into the
+//! engine's log with the parts since the last line:
+//!
+//! ```text
+//! hydo-kvm: PHASES <tag> wall 41.20 s guest 63.10 s (idle jumps 51.90 s) exits 4471020 |
+//!   run 25.10 s (to an exit 12.30 s, kicked 12.80 s) | complete 3.10 s | io-clock 0.40 s ... |
+//!   look 0.20 s (n 31) | host 1.20 s (n 70012) | kvm exits 9123411 pf_taken 801234 ...
+//! ```
+//!
+//! - `run`: host time inside `KVM_RUN` until an exit that reaches the engine (`to an exit`), or
+//!   until the watchdog's kick (`kicked`): the guest's own work, and the cost of the exits;
+//! - `complete`: the second `KVM_RUN` that finishes an I/O, MMIO or MSR instruction;
+//! - the exits by kind (`io-clock`, `io-pic`, `io-uart`, `io-timer`, `io-other`, `mmio`, `msr`,
+//!   `hlt`, `window`): the engine's handling of each, the devices' work included;
+//! - `deliver`: the interrupt rule at the loop's top (the devices' levels, the virtio queues);
+//! - `look`, `state`: the spin observer's looks and full-state looks;
+//! - `host`: the stop hook at every exit, with the conversation with the host at the lock-step
+//!   stops; its parts `stop` (the stops, one for each), `lines` (the console's lines sent to the
+//!   host at the stops) and `wait` (the waits for the host's next command, one for each command);
+//! - `snap`, `restore`, `fp`, `dump`: snapshots, restores, fingerprints, and the `DUMP`s of a
+//!   stop's state for the host's resource account;
+//! - `kvm`: KVM's own counters over the same time (`KVM_GET_STATS_FD`), among them the exits
+//!   that KVM handled in the kernel and the page faults of guest RAM.
+
+use std::cell::Cell;
+use std::time::Instant;
+
+/// The parts of the engine's host time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    RunExit,
+    RunKick,
+    Complete,
+    IoClock,
+    IoPic,
+    IoUart,
+    IoTimer,
+    IoOther,
+    Mmio,
+    Msr,
+    Hlt,
+    Window,
+    Deliver,
+    Look,
+    State,
+    Host,
+    Stop,
+    Lines,
+    Wait,
+    Snap,
+    Restore,
+    Fp,
+    Dump,
+}
+
+const N: usize = 23;
+
+/// The parts in their order (the index of a part is its number).
+const PARTS: [Part; N] = [
+    Part::RunExit,
+    Part::RunKick,
+    Part::Complete,
+    Part::IoClock,
+    Part::IoPic,
+    Part::IoUart,
+    Part::IoTimer,
+    Part::IoOther,
+    Part::Mmio,
+    Part::Msr,
+    Part::Hlt,
+    Part::Window,
+    Part::Deliver,
+    Part::Look,
+    Part::State,
+    Part::Host,
+    Part::Stop,
+    Part::Lines,
+    Part::Wait,
+    Part::Snap,
+    Part::Restore,
+    Part::Fp,
+    Part::Dump,
+];
+
+const NAMES: [&str; N] = [
+    "to an exit",
+    "kicked",
+    "complete",
+    "io-clock",
+    "io-pic",
+    "io-uart",
+    "io-timer",
+    "io-other",
+    "mmio",
+    "msr",
+    "hlt",
+    "window",
+    "deliver",
+    "look",
+    "state",
+    "host",
+    "stop",
+    "lines",
+    "wait",
+    "snap",
+    "restore",
+    "fp",
+    "dump",
+];
+
+/// KVM's counters a line shows (when they moved).
+const KVM_SHOWN: [&str; 14] = [
+    "exits",
+    "io_exits",
+    "mmio_exits",
+    "halt_exits",
+    "irq_exits",
+    "irq_window_exits",
+    "signal_exits",
+    "request_irq_exits",
+    "pf_taken",
+    "pf_fixed",
+    "pf_guest",
+    "nested_run",
+    "vm.pages_4k",
+    "vm.pages_2m",
+];
+
+/// The accumulated parts since the last line.
+pub struct Phases {
+    // cells: a fingerprint is taken through a shared reference
+    t: [Cell<f64>; N],
+    n: [Cell<u64>; N],
+    since: Instant,
+    vtime: u64,
+    exits: u64,
+    /// guest nanoseconds the clock jumped at idle HLTs and resolved loops
+    pub jump_ns: u64,
+    /// the guest time and exits of the stretches before a restore ([`Phases::rebase`])
+    done: (u64, u64),
+    /// the full-state looks' arrivals counted at the last line (the engine's own count)
+    pub arrivals: u64,
+    kvm: Vec<(String, u64)>,
+}
+
+impl Phases {
+    pub fn new(vtime: u64, exits: u64, kvm: Vec<(String, u64)>) -> Phases {
+        Phases {
+            t: std::array::from_fn(|_| Cell::new(0.0)),
+            n: std::array::from_fn(|_| Cell::new(0)),
+            since: Instant::now(),
+            vtime,
+            exits,
+            jump_ns: 0,
+            done: (0, 0),
+            arrivals: 0,
+            kvm,
+        }
+    }
+
+    /// Add `secs` of host time to `p`, and count it once.
+    pub fn add(&self, p: Part, secs: f64) {
+        let i = p as usize;
+        self.t[i].set(self.t[i].get() + secs);
+        self.n[i].set(self.n[i].get() + 1);
+    }
+
+    /// A restore: the guest's clock and exit count were `old` and go on from `new` (each a
+    /// pair of the clock and the exits). The line's guest time and exits add both stretches.
+    pub fn rebase(&mut self, old: (u64, u64), new: (u64, u64)) {
+        self.done.0 += old.0.wrapping_sub(self.vtime);
+        self.done.1 += old.1.wrapping_sub(self.exits);
+        self.vtime = new.0;
+        self.exits = new.1;
+    }
+
+    /// The part of a port's exit.
+    pub fn port_part(port: u16) -> Part {
+        match port {
+            crate::layout::PORT_CLOCK => Part::IoClock,
+            crate::layout::PORT_TIMER => Part::IoTimer,
+            p if crate::pic::Pic::handles(p) => Part::IoPic,
+            p if (crate::uart::BASE..crate::uart::BASE + 8).contains(&p) => Part::IoUart,
+            _ => Part::IoOther,
+        }
+    }
+
+    /// The line of the parts since the last one (then counted again from zero).
+    pub fn line(&mut self, tag: &str, vtime: u64, exits: u64, kvm: Vec<(String, u64)>) -> String {
+        let wall = self.since.elapsed().as_secs_f64();
+        let guest = (self.done.0 + vtime.wrapping_sub(self.vtime)) as f64 / 1e9;
+        let nx = self.done.1 + exits.wrapping_sub(self.exits);
+        let mut s = format!(
+            "hydo-kvm: PHASES {tag} wall {wall:.2} s guest {guest:.2} s (idle jumps {:.2} s) exits {nx}",
+            self.jump_ns as f64 / 1e9
+        );
+        let t = |i: usize| self.t[i].get();
+        let run = t(0) + t(1);
+        s.push_str(&format!(
+            " | run {run:.2} s ({} {:.2} s, {} {:.2} s n {})",
+            NAMES[0],
+            t(0),
+            NAMES[1],
+            t(1),
+            self.n[1].get()
+        ));
+        let mut rest = 0.0;
+        for i in 2..N {
+            let n = self.n[i].get();
+            if n != 0 {
+                s.push_str(&format!(" | {} {:.2} s n {n}", NAMES[i], t(i)));
+                if ![Part::Stop, Part::Lines, Part::Wait].contains(&PARTS[i]) {
+                    // the waits are a part of `host`
+                    rest += t(i);
+                }
+            }
+        }
+        let other = wall - run - rest;
+        s.push_str(&format!(" | other {other:.2} s"));
+        let old = |name: &str| {
+            self.kvm
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| *v)
+                .unwrap_or(0)
+        };
+        let mut kv = String::new();
+        for (k, v) in &kvm {
+            if KVM_SHOWN.contains(&k.as_str()) {
+                // a restore makes a fresh VM, whose counters start at 0
+                let o = old(k);
+                let d = if k.starts_with("vm.pages") || *v < o {
+                    *v
+                } else {
+                    v - o
+                };
+                if d != 0 {
+                    kv.push_str(&format!(" {k} {d}"));
+                }
+            }
+        }
+        if !kv.is_empty() {
+            s.push_str(" | kvm");
+            s.push_str(&kv);
+        }
+        let arrivals = self.arrivals;
+        *self = Phases::new(vtime, exits, kvm);
+        self.arrivals = arrivals;
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_has_each_part_once_and_starts_again() {
+        let mut p = Phases::new(1_000, 10, vec![("exits".into(), 5)]);
+        p.add(Part::RunExit, 1.5);
+        p.add(Part::RunKick, 0.5);
+        p.add(Part::IoClock, 0.25);
+        p.add(Part::IoClock, 0.25);
+        p.jump_ns = 2_000_000_000;
+        let l = p.line(
+            "boot",
+            3_000_001_000,
+            110,
+            vec![("exits".into(), 55), ("vm.pages_4k".into(), 7)],
+        );
+        assert!(l.starts_with("hydo-kvm: PHASES boot wall "), "{l}");
+        assert!(
+            l.contains("guest 3.00 s (idle jumps 2.00 s) exits 100"),
+            "{l}"
+        );
+        assert!(
+            l.contains("run 2.00 s (to an exit 1.50 s, kicked 0.50 s n 1)"),
+            "{l}"
+        );
+        assert!(l.contains("io-clock 0.50 s n 2"), "{l}");
+        assert!(!l.contains("mmio"), "{l}");
+        assert!(l.contains("kvm exits 50 vm.pages_4k 7"), "{l}");
+        p.rebase((5_000_001_000, 200), (1_000_001_000, 50));
+        let l2 = p.line("r1", 2_000_001_000, 60, vec![("exits".into(), 55)]);
+        // 2 s and 90 exits before the restore, 1 s and 10 exits after it
+        assert!(
+            l2.contains("guest 3.00 s (idle jumps 0.00 s) exits 100"),
+            "{l2}"
+        );
+        assert!(!l2.contains("io-clock"), "{l2}");
+        assert!(!l2.contains("| kvm"), "{l2}");
+    }
+
+    #[test]
+    fn ports_have_their_parts() {
+        assert_eq!(Phases::port_part(crate::layout::PORT_CLOCK), Part::IoClock);
+        assert_eq!(Phases::port_part(crate::layout::PORT_TIMER), Part::IoTimer);
+        assert_eq!(Phases::port_part(0x20), Part::IoPic);
+        assert_eq!(Phases::port_part(crate::uart::BASE + 5), Part::IoUart);
+        assert_eq!(Phases::port_part(0x80), Part::IoOther);
+    }
+}

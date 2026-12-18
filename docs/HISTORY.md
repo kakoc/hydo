@@ -37986,3 +37986,222 @@ fingerprint, and seed 8 was the tenth. Its 19 recorded keys already agreed acros
 **What stays open.** Open item 105 has the KVM values that the epoch 9 moves. Open item 261 keeps
 the stale FXSAVE copy, the flags after DIV, BSF and BSR, and runs recorded by hydo 0.2.0 or older.
 Open item 270 keeps the hvx steps that need the user.
+
+## Milestone 472 (tentative number): where `hydo onboard --auto`'s time goes on KVM, looks without a write-protected RAM, quicker dumps, and Twenty's readiness check
+
+Status: done on 2026-12-18, on GitHub's runners (AMD EPYC 7763, 9V45 and 9V74, Intel Xeon
+6975P-C, Platinum 8370C and 8573C), on the branch `m472-kvm-auto-speed` (from `main` at
+`601c887d`, with `main` at `7eb40ec8` merged). The runs used the one-off branch `tmp-m472-kvm`,
+deleted after them. No VM ran on the bare-metal machine or on the Mac. Nothing recorded moved.
+
+Speed is a product priority that the user chose. Most users without an Intel host with hvx or a
+Mac run the KVM engine, and Milestone 452's `hydo onboard --auto` on Twenty's Compose file took
+4,726 s there. This milestone measured where `--auto`'s time goes on KVM, for Twenty 2.72.0 and
+for Vaultwarden 1.37.5, and then removed the largest costs.
+
+**1. How a run's host time is measured.** With `HYDO_KVM_PHASES=1` the KVM engine adds the host
+time of each part of its run loop to a part, and counts each part. At the boot's snapshot S1 and
+at each `RESULT` it writes one `PHASES` line into the engine's log:
+
+- `run`: the time in `KVM_RUN` until an exit that reaches the engine, or until the watchdog's
+  kick. This is the guest's own work and the cost of its exits.
+- `complete`: the second `KVM_RUN` that finishes an I/O, MMIO, or MSR instruction.
+- the exits by kind (`io-clock`, `io-uart`, `mmio`, and others), and `deliver`, the interrupt
+  rule;
+- `look` and `state`: the spin observer's looks and its full-state looks, with their arrivals;
+- `host`: the stop hook at each exit. Its parts are `stop`, the lock-step stops, and `wait`, the
+  waits for the host's next command;
+- `snap`, `restore`, `fp` and `dump`;
+- `kvm`: KVM's own counters over the same time, among them the page faults that KVM handled.
+
+Nothing of it reaches the guest, a snapshot, or a fingerprint. The variable made Vaultwarden's
+`--auto` 1.5 % slower on an AMD EPYC 7763 runner. It took 117.5 s and 116.2 s with the variable,
+and 115.2 s twice without it.
+
+**2. Where the time went.** The runs of round 1 used the 0.13.0 release's guest files with this
+branch's `hydo`, `hydo-kvm` and `hydo-build`, which had only the measurement. Each ran `hydo
+onboard --auto --workers 1`, in a fresh folder:
+
+- Vaultwarden 1.37.5, with the Compose file of its README and the image
+  `vaultwarden/server:1.37.5` (20 seeds). It took 117 s on an AMD EPYC 7763 and 125 s on an Intel
+  Xeon 6975P-C. Milestone 456
+  measured 126 s to 148 s on hvx. The build took 3 s, and the worker's boot 3.4 s. Vaultwarden
+  is not slower on KVM.
+- Twenty 2.72.0, with the Compose file of the tag `twenty/v2.72.0`, `TAG=v2.72.0` and an
+  `ENCRYPTION_KEY` in `.env` (seeds 1 and 2): it failed on both runners. The build took 44 s
+  and 47 s. The first worker's boot ended with `ERROR service start (server)` after 631 s (AMD
+  EPYC 9V45) and 882 s (Intel Xeon Platinum 8573C). The diagnosis then replayed the boot for 645 s
+  and 908 s, and `--auto` stopped after 1,340 s and 1,858 s.
+
+The parts of the two boots and of Vaultwarden's exploration (the AMD runners):
+
+| part | Twenty's boot (EPYC 9V45) | Vaultwarden's 21 runs and boot (EPYC 7763) |
+|---|---|---|
+| the whole | 631 s | 110.8 s |
+| `run`, to an exit | 234 s | 61.5 s |
+| `run`, until a kick | 136 s | 5.0 s |
+| full-state looks | 238 s, 12,166 looks | 9.3 s, 324 looks |
+| completions | 8.6 s | 8.4 s |
+| the host's stops | 1.1 s | 22.1 s |
+| exits | 4.8 million | 4.8 million |
+| page faults that KVM handled | 44 million | not counted |
+
+Three costs belong to KVM:
+
+- The full-state looks of the spin observer (Milestone 194). A look turned on KVM's dirty-page
+  log, which write-protects all of guest RAM, and every page that the guest wrote after that
+  took a fault. In Twenty's boot 12,166 looks proved nothing, and KVM handled 44 million faults.
+  Twenty's Node.js services compute for long stretches without a VM exit, so the watchdog kicks
+  them often.
+- The host's stops of Vaultwarden's runs took 22.1 s, and the waits for the host 3 s of them.
+  Each run wrote the guest's RAM to a file twice or three times for the resource account
+  (`DUMP`, Milestone 406). It wrote each page that holds data with a call of its own, about 0.5 s
+  a dump.
+- Twenty's readiness check never passed, and its diagnosis booted the guest once more.
+
+A KVM boot has no wait for the CMOS clock, which took 2.5 guest seconds of an hvx boot (Milestone
+467). Twenty's boot on KVM made two exits on unknown ports.
+
+**3. Looks without a write-protected RAM.** A full-state look now runs first to an arrival at the
+kick's instruction whose whole vCPU state is the kick's, without the dirty-page log. Only from
+such an arrival does it turn the log on and prove the cycle, with one pass more than before,
+because the log starts at an arrival. A proof from a later pass of the same cycle is the same
+proof, and the cycle resolves at the same canonical state. A look that finds no such arrival
+proves nothing either way, and the guest goes on where free running would take it. The engine
+also no longer sets the same breakpoints again (`KVM_SET_GUEST_DEBUG`) at each arrival.
+
+The measurement used Milestone 452's `--auto` manifest of Twenty (3,584 MiB), built once on each
+runner. `hydo run 'disk=none | run'` ran with the programs of round 1 (before) and of this change
+(after), alternately. These runs failed at the readiness check of section 5, and the times
+include the diagnosis's replay:
+
+| runner | before | after |
+|---|---|---|
+| AMD EPYC 9V74 | 1,171 s, 1,131 s | 437 s, 441 s |
+| Intel Xeon Platinum 8370C | 1,099 s, 1,107 s | 475 s, 477 s |
+| AMD EPYC 7763 | 1,614 s, 1,613 s | 571 s, 561 s |
+
+Each pair gave one fingerprint, one `inh=`, and one stop count. The fingerprint was
+`1fa256b1fc43ee36` on both AMD models and `22cd64676191b7fc` on Intel. On the EPYC 9V74 the
+engine's phase of the first run took 572 s before and 217 s after:
+
+| part | before | after |
+|---|---|---|
+| full-state looks | 205 s | 42 s |
+| `run`, to an exit | 224 s | 129 s |
+| `run`, until a kick | 122 s | 30 s |
+| page faults that KVM handled | 34.8 million | 5.1 million |
+
+The guest's time and exits were the same: 354.6 s and 4,061,056 exits.
+
+**4. Quicker dumps.** A `DUMP` now reads only the pages that can hold data: the RAM base's
+nonzero pages, and the pages that the guest wrote since the base. It writes each run of such
+pages with one call. The file has the same bytes: a test compares it with the old file. In
+Vaultwarden's exploration the 35 dumps took 1.3 s in all, and the stop hook took 4.3 s instead of
+21.5 s.
+
+**5. Twenty's readiness check.** From the fingerprint epoch 8 a service's `hydo-oci` runs the
+service's own readiness check as the service's user (`guest.ready_as_user`, Milestone 431).
+`hydo compose` still put busybox `chpst -u <user>` before a Compose healthcheck of a service
+whose user is not root. `chpst` of a user that is not root stops at `setgroups` with status 1,
+as busybox 1.36.1 shows in a container:
+
+```text
+chpst: setgroups: Operation not permitted
+busybox chpst -u 1000 as 1000: status 1
+busybox chpst -u 1000 as root: status 0
+```
+
+Twenty's image runs as the user 1000, so its server's check failed 220 times, on every engine.
+The diagnosis's replay ran the check once as root, where it passed. The import now writes the
+check without `chpst`. Milestone 452's manifest with the check changed so, and with
+`guest.ready_as_user: false` instead, passed on an AMD EPYC 7763 (380 s and 382 s, and 366 s and
+373 s). Milestone 452's run without faults of the same manifest took 1,089 s on the same CPU
+model.
+
+The engine's change on a run that passes: the same manifest without `chpst`, `hydo run
+'disk=none | run'`, alternately with the programs of round 1 and the final ones:
+
+| runner | before | after |
+|---|---|---|
+| Intel Xeon Platinum 8573C | 799 s, 803 s | 315 s, 324 s |
+| AMD EPYC 9V74 | 714 s, 813 s | 285 s, 289 s |
+| AMD EPYC 9V74 | 1,087 s, 1,242 s | 392 s, 384 s |
+
+Each runner gave one fingerprint and `ctl=` before and after: `b8251dca88f8ad9d` on the AMD
+runners, the value of section 5's run on the EPYC 7763, and `fc2298e747a0dcef` on Intel.
+
+**6. The channels between an engine and its host.** An engine in the `hydo` process and its host
+exchange each stop's messages over channels, and each side slept until the other answered. A
+receive now looks for the value for up to 200 µs before its thread sleeps (`HYDO_CHAN_SPIN_US`,
+0 turns it off). Vaultwarden's `--auto` ran in two rounds on each of three Intel Xeon 6975P-C
+runners. It took 125.7 s on average with the spin and 127.5 s without it, and it was quicker in
+5 of the 6 pairs.
+
+**7. `--auto` at the import's guess of guest RAM.** With the check of section 5 fixed, Twenty's
+first run at the import's 1,280 MiB booted in 243 s on an AMD EPYC 9V74. Then the kernel's
+out-of-memory killer ended the server (`resources.json`), and the guest made 50 million exits in
+994 s of the workload phase, 43 million of them reads of the clock. The engine then ended the run
+(`ERROR workload: exit budget exhausted`). Milestone 452's rule raised the RAM only after a
+SPIN. Now an exit budget used up at the import's guess doubles the services' room too, once.
+In both cases the diagnosis of `hydo explore --first-run` reads only what the run kept, without
+a replay, because `--auto` builds and runs once more anyway.
+
+`--auto` on Twenty's Compose file with the final programs, on two Intel runners (Xeon 6975P-C
+and 6973P-C), with seeds 1 and 2 of the exploration:
+
+| part | Xeon 6975P-C | Xeon 6973P-C |
+|---|---|---|
+| the images and the build | 54 s | 44 s |
+| the first run at 1,280 MiB, to `ERROR workload: exit budget exhausted` | 1,511 s | 1,163 s |
+| the build at 2,560 MiB, and the run without faults, which passed | 275 s | 287 s |
+| the build at 3,584 MiB (the services used 2,082 MiB), the run without faults, and 2 seeds | 626 s | 825 s |
+| `--auto` in all | 2,467 s | 2,319 s |
+
+Both runners gave the same fingerprints, for example `1d94e11173ebf175` of the last run without
+faults. Before this milestone `--auto` on Twenty stopped at its first run without faults after
+1,340 s and 1,858 s (section 2). Milestone 452's `--auto` without an exploration took 4,726 s. The first run at the import's guess is now about half of the time (open item 272).
+
+**8. The parts after the changes.** Vaultwarden's `--auto` with the programs of round 1 (before)
+and of this branch (after), alternately on one runner:
+
+| runner | before | after |
+|---|---|---|
+| AMD EPYC 7763 | 116.4 s, 117.7 s, 116.5 s, 116.0 s | 95.8 s, 98.1 s, 96.4 s, 96.7 s |
+| AMD EPYC 9V74 | 122.8 s, 123.8 s | 100.8 s, 102.4 s |
+
+Each ended with 5 of 20 schedules failed. On the EPYC 7763 the engine's time of the exploration
+went from 110.2 s to 89.4 s. Most of it is the stop hook, which took 4.3 s instead of 21.5 s. The rest
+is the guest's work and its 4.75 million exits, 3.77 million of them the console's bytes (the
+agent's records). An exit took about 13 µs in `KVM_RUN` and 1.8 µs for its completion.
+
+**Tests.** `phases::tests` (a line has each part once and counts across a restore),
+`dump::tests::runs_of_pages_give_the_same_file`, `port::tests::a_receive_that_spins_gives_what_recv_gives`,
+and in `autogen::tests::services_that_need_more_ram_get_it` the exit budget and `ram_first`. The
+goldens of `hydo compose` (`tests/golden.json`, `tests/golden/k8s-cluster.yaml`) lost the
+readiness checks' `chpst -u`. hydo-config's inventory has `HYDO_KVM_PHASES` and
+`HYDO_CHAN_SPIN_US`.
+
+**Checks.** A GitHub runner checked this branch's tree after the merge of `main` at `7eb40ec8`.
+`cargo fmt --all --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings`
+passed. So did the tests of hydo-kvm, hydo-hvx, hydo-engine, hydo-engine-proto, hydo-compose and
+hydo-config, and of `hydo`: its programs' tests (330) and `--test it` (85, with the golden of the
+`hydo` command). The tests of hydo-agents (`--test it`, 16), hydo-explore (`--test it` and
+`--test fake_engine`) and hydo-control (56 and 140) passed too. The project's CI ran on the same tree on Linux and macOS and passed. Vale has no
+findings in its default scope and in this section.
+
+**Recorded values.** No recorded value moves, and the fingerprint epoch stays 8. The engine's
+changes are host-side. A look that proves a cycle proves it at the same canonical state. The
+dumps, the channels, and the phases change no guest state. The import's change touches manifests that it
+writes from now on, not recorded images.
+
+- `hydo-bench rebaseline --platform kvm --check --thorough` checked `main`'s epoch-8 list with the
+  0.13.0 release's files and this branch's `hydo`, `hydo-kvm` and `hydo-build`. It ran on two AMD
+  EPYC 7763 and three EPYC 9V74 runners: 6 images, 19 schedules, and 38 runs each. Each found 0
+  images with new bytes and 0 runs with a new fingerprint or `ctl=` value. Among them the 13 values of the
+  quickstart's Redis example, for example `disk=none | run` `9200380155100601`, and the stack's
+  pinned reproducers. After the merge of `main`, the same check on an AMD EPYC 9V74 gave the same answer.
+- The A/B runs of sections 3 and 5 gave one fingerprint per runner before and after.
+- Open item 105: no value to re-record.
+
+**What stays open** is in open item 272.
