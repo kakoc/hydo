@@ -219,6 +219,11 @@ pub struct Fake {
     /// Milestone 328: the engine ends the run by itself at this stop, as when a phase used up
     /// its exit budget (`ERROR check: exit budget exhausted`).
     pub end_at: Option<u64>,
+    /// Milestone 467: the host answered the last reported stop with `CONT quiet`, so the next
+    /// stops that bring nothing are not reported, as the hvx engine does.
+    quiet: bool,
+    /// Milestone 467: the stops not reported after `CONT quiet`.
+    pub skipped: u64,
 }
 
 impl Fake {
@@ -248,6 +253,8 @@ impl Fake {
             dark_at_mount: false,
             dark: false,
             end_at: None,
+            quiet: false,
+            skipped: 0,
         };
         f.emit(
             1,
@@ -297,6 +304,8 @@ impl Fake {
             dark_at_mount: false,
             dark: false,
             end_at: None,
+            quiet: false,
+            skipped: 0,
         }
     }
 
@@ -1208,8 +1217,9 @@ impl Fake {
     }
 }
 
-impl Link for Fake {
-    fn next_stop(&mut self) -> Result<LinkNext, LinkError> {
+impl Fake {
+    /// The next stop as the engine reaches it (every stop, also those `CONT quiet` skips).
+    fn one_stop(&mut self) -> Result<LinkNext, LinkError> {
         let why = match self.first.take() {
             Some(w) => w,
             None => {
@@ -1257,6 +1267,30 @@ impl Link for Fake {
             },
             lines,
         })
+    }
+}
+
+impl Link for Fake {
+    fn next_stop(&mut self) -> Result<LinkNext, LinkError> {
+        loop {
+            match self.one_stop()? {
+                // Milestone 467: after CONT quiet a cadence stop with nothing is not reported
+                LinkNext::Stop { stop, lines }
+                    if self.quiet && lines.is_empty() && stop.why == Why::Cadence && !self.dark =>
+                {
+                    self.skipped += 1;
+                }
+                next => {
+                    self.quiet = false;
+                    return Ok(next);
+                }
+            }
+        }
+    }
+
+    fn cont_quiet(&mut self) -> Result<(), LinkError> {
+        self.quiet = true;
+        Ok(())
     }
 
     fn send(&mut self, at: u64, bytes: &[u8]) -> Result<u64, LinkError> {

@@ -739,6 +739,8 @@ struct RunDriver<'b> {
     ran: Option<Ran>,
     /// Milestone 406: the resource account, given to the run's link and taken back after it.
     account: Option<crate::resources::Taker>,
+    /// Milestone 467: [`AgentEngine::quiet`].
+    quiet: bool,
 }
 
 /// End an engine run that the host cannot carry on (the engine waits at a stop) with an ERROR.
@@ -753,7 +755,9 @@ fn end_broken(ls: &mut Lockstep<'_>, e: &DriveError) -> Result<RunResult, Engine
 impl Driver for RunDriver<'_> {
     fn drive(&mut self, ls: &mut Lockstep<'_>) -> Result<RunResult, EngineError> {
         let r = {
-            let mut link = LockstepLink::new(ls).with_account(self.account.take());
+            let mut link = LockstepLink::new(ls)
+                .with_account(self.account.take())
+                .with_quiet(self.quiet);
             let r = drive::run(
                 &mut link,
                 self.booted,
@@ -792,6 +796,10 @@ pub struct AgentEngine {
     /// default on; `HYDO_RESOURCES=0` turns it off). It is taken only when the guest kernel's
     /// `System.map` is beside the kernel.
     pub resources: bool,
+    /// Milestone 467: `CONT quiet` where the controller allows it
+    /// (`hydo_config::run::Control::quiet_stops`, default on; `HYDO_QUIET_STOPS=0` turns it
+    /// off). The run is the same either way.
+    pub quiet: bool,
 }
 
 impl AgentEngine {
@@ -803,6 +811,7 @@ impl AgentEngine {
             cadence,
             spin_rewind: true,
             resources: true,
+            quiet: true,
         }
     }
 
@@ -811,6 +820,7 @@ impl AgentEngine {
         self.spin_rewind = c.spin_rewind;
         self.plan.cost = c.cost;
         self.resources = c.resources;
+        self.quiet = c.quiet_stops;
         self
     }
 
@@ -936,7 +946,9 @@ impl AgentEngine {
         let got = {
             let mut ls = cr.session(None);
             let r = {
-                let mut link = LockstepLink::new(&mut ls).with_account(taker);
+                let mut link = LockstepLink::new(&mut ls)
+                    .with_account(taker)
+                    .with_quiet(self.quiet);
                 let r = drive::one(&mut link, &self.plan, &full, policy)
                     .map(|x| (x, link.result.take()));
                 taken = link.account.take();
@@ -1022,7 +1034,9 @@ impl Engine for AgentEngine {
         });
         let booted = {
             let mut ls = cb.session(None);
-            let mut link = LockstepLink::new(&mut ls).with_account(taker);
+            let mut link = LockstepLink::new(&mut ls)
+                .with_account(taker)
+                .with_quiet(self.quiet);
             drive::boot(&mut link, &self.plan, &boot_s, RunOpts::default())
         };
         let boot_file = stderr_log.with_extension("control.boot.jsonl");
@@ -1038,6 +1052,7 @@ impl Engine for AgentEngine {
                     cadence: self.cadence,
                     outdir: spec.outdir.clone(),
                     spin_rewind: self.spin_rewind,
+                    quiet: self.quiet,
                     recs: std::collections::HashMap::new(),
                     prefix: crate::prefix::Store::new(crate::prefix::keep(self.inner.kind())),
                 }))
@@ -1096,6 +1111,8 @@ pub struct AgentWorker {
     cadence: u64,
     outdir: PathBuf,
     spin_rewind: bool,
+    /// Milestone 467: [`AgentEngine::quiet`].
+    quiet: bool,
     /// The state search's recordings: each snapshot's parent stops up to the snapshot
     /// (docs/design/state-search.md).
     recs: std::collections::HashMap<String, Arc<Vec<crate::search::RecStop>>>,
@@ -1226,6 +1243,7 @@ impl AgentWorker {
             account: self.resources.clone().map(|s| {
                 crate::resources::Taker::new(s, self.outdir.join(format!("{tag}.resources.dump")))
             }),
+            quiet: self.quiet,
         };
         let r = self.inner.run_controlled(tag, &eng, &mut d, None)?;
         if let Some(t) = d.account.take() {

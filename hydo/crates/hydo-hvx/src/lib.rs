@@ -41,6 +41,7 @@ pub mod ctl;
 pub mod fnv;
 pub mod hc;
 pub mod pages;
+pub mod par;
 pub mod port;
 pub mod pt;
 pub mod sched;

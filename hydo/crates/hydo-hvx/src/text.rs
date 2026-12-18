@@ -100,6 +100,9 @@ pub fn read_command(ln: &[u8]) -> Cmd {
     if ln == b"CONT" {
         return Cmd::Host(HostCmd::Cont);
     }
+    if ln == b"CONT quiet" {
+        return Cmd::Host(HostCmd::ContQuiet);
+    }
     if ln.starts_with(b"END") && (ln.len() == 3 || ln[3] == b' ') {
         return Cmd::Host(HostCmd::End((ln.len() > 3).then(|| lossy(&ln[4..]))));
     }
@@ -242,6 +245,7 @@ mod tests {
         };
         for l in [
             "CONT",
+            "CONT quiet",
             "END",
             "END HYDO-ORACLE: OK",
             "SEND at=5 ping\\n",

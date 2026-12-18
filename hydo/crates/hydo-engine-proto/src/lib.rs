@@ -35,7 +35,7 @@
 //!                             DISKOFF                            -> OK diskoff at=<n> cut=<0|1>
 //!                             CUT                                -> OK cut at=<n>
 //!                             DISK <host tokens>                 -> OK disk at=<n>
-//!                             CONT | END [<verdict>]             (refusals: ERR <reason>)
+//!                             CONT | CONT quiet | END [<verdict>] (refusals: ERR <reason>)
 //! ```
 //!
 //! # Adding to the protocol
@@ -270,6 +270,14 @@ pub enum HostCmd {
     /// dump at=<n> bytes=<n>`; an engine without it answers `ERR dump ...`.
     Dump(String),
     Cont,
+    /// `CONT quiet` (Milestone 467): as [`HostCmd::Cont`], and the host's promise that until the
+    /// engine's next reported stop it would only continue at a stop where the engine has nothing
+    /// to tell it: no line, no send typed, no change of the disk's power, a stop the cadence or a
+    /// host call made. The engine then goes on at such stops without reporting them and without
+    /// waiting for the host. The stops keep their numbers, so every reported stop has the
+    /// number, the time and the lines it had, and the guest runs the same run calls. An engine
+    /// that does not skip stops takes it as `CONT`.
+    ContQuiet,
     End(Option<String>),
 }
 
@@ -290,6 +298,7 @@ impl HostCmd {
             HostCmd::Disk(t) => format!("DISK {t}"),
             HostCmd::Dump(p) => format!("DUMP {p}"),
             HostCmd::Cont => "CONT".into(),
+            HostCmd::ContQuiet => "CONT quiet".into(),
             HostCmd::End(None) => "END".into(),
             HostCmd::End(Some(v)) => format!("END {v}"),
         }
@@ -300,6 +309,7 @@ impl HostCmd {
     pub fn parse(line: &str) -> Option<HostCmd> {
         match line {
             "CONT" => return Some(HostCmd::Cont),
+            "CONT quiet" => return Some(HostCmd::ContQuiet),
             "DISKOFF" => return Some(HostCmd::DiskOff),
             "CUT" => return Some(HostCmd::Cut),
             "REBOOT" => return Some(HostCmd::Reboot),
@@ -978,6 +988,7 @@ mod tests {
             HostCmd::Disk("lse=2048+8:rot".into()),
             HostCmd::Dump("/tmp/hydo inspect/state.dump".into()),
             HostCmd::Cont,
+            HostCmd::ContQuiet,
             HostCmd::End(None),
             HostCmd::End(Some("HYDO-ORACLE: OK".into())),
         ] {

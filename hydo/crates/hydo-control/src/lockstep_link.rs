@@ -25,6 +25,9 @@ pub struct LockstepLink<'a, 'b> {
     pub account: Option<crate::resources::Taker>,
     /// The number of the last stop.
     last_n: u64,
+    /// Milestone 467: [`Link::cont_quiet`] says `CONT quiet` to the engine
+    /// (`hydo_config::run::Control::quiet_stops`); off by default.
+    quiet: bool,
 }
 
 impl<'a, 'b> LockstepLink<'a, 'b> {
@@ -37,7 +40,14 @@ impl<'a, 'b> LockstepLink<'a, 'b> {
             result: None,
             account: None,
             last_n: 0,
+            quiet: false,
         }
+    }
+
+    /// With `CONT quiet` where the controller allows it (Milestone 467).
+    pub fn with_quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
+        self
     }
 
     /// With the resource account.
@@ -170,6 +180,14 @@ impl Link for LockstepLink<'_, '_> {
 
     fn cont(&mut self) -> Result<(), LinkError> {
         self.ls.cont().map_err(err)
+    }
+
+    fn cont_quiet(&mut self) -> Result<(), LinkError> {
+        if self.quiet {
+            self.ls.cont_quiet().map_err(err)
+        } else {
+            self.ls.cont().map_err(err)
+        }
     }
 
     fn before_step(&mut self, stop: &StopInfo, seen: &[Seen]) -> Result<(), LinkError> {

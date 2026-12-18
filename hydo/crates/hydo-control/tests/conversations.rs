@@ -189,6 +189,164 @@ fn the_lockstep_link_speaks_the_engine_protocol() {
     );
 }
 
+/// Milestone 467: [`Tiny`] that lets the engine skip the stops that bring nothing.
+struct TinyQuiet;
+
+impl Controller for TinyQuiet {
+    fn name(&self) -> &str {
+        "tiny"
+    }
+    fn step(&mut self, stop: &StopInfo, seen: &[Seen], out: &mut Out) {
+        Tiny.step(stop, seen, out)
+    }
+    fn quiet(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn the_lockstep_link_says_cont_quiet_where_the_controller_and_the_link_allow() {
+    let hello = frame(
+        &AgentLine::Event {
+            v: 1,
+            seq: 0,
+            ev: Event::Hello(Hello {
+                proto: 1,
+                agent: "0.1.0".into(),
+                ops: Command::NAMES.iter().map(|s| s.to_string()).collect(),
+                features: vec![],
+                pid1: true,
+            }),
+        }
+        .encode(),
+    );
+    let reply = frame(
+        &AgentLine::Reply {
+            v: 1,
+            seq: 1,
+            re: 1,
+            body: Reply::Syncfs(SyncfsOk {}),
+        }
+        .encode(),
+    );
+    // the engine skipped stops 2 to 4: the next reported stop is number 5
+    let engine = format!(
+        "EVENT a at=10 n=1 {}\n\
+         STOP a at=10 n=1 phase=workload why=start\n\
+         OK send id=1 sent=10\n\
+         EVENT a at=50 n=5 {}\n\
+         STOP a at=50 n=5 phase=workload why=cadence\n\
+         OK ack 1\n\
+         RESULT a fp=0000000000000001 wfp=0000000000000002 secs=1.0 stops=5 typed=1 inh=00000000000000aa verdict=HYDO-ORACLE: OK tiny\n",
+        escape(hello.trim_end().as_bytes()),
+        escape(reply.trim_end().as_bytes())
+    );
+    let host = |quiet_link: bool, ctl: &mut dyn Controller| {
+        let mut tl = TextLink::new(
+            std::io::Cursor::new(engine.clone().into_bytes()),
+            Vec::new(),
+        );
+        {
+            let mut ls = Lockstep::new(&mut tl);
+            let mut link = LockstepLink::new(&mut ls).with_quiet(quiet_link);
+            let fin = run(&mut link, ctl, Start::Boot, header("boot")).unwrap();
+            assert!(fin.result.contains("stops=5"), "{}", fin.result);
+        }
+        String::from_utf8(tl.writer().clone()).unwrap()
+    };
+    let send = "SEND at=10 {\"id\":1,\"op\":\"syncfs\",\"v\":1}\\n\n";
+    let end = "ACK 1\nEND HYDO-ORACLE: OK tiny\n";
+    assert_eq!(
+        host(true, &mut TinyQuiet),
+        format!("{send}CONT quiet\n{end}")
+    );
+    // a link without it, or a controller that acts at every stop, says CONT
+    assert_eq!(host(false, &mut TinyQuiet), format!("{send}CONT\n{end}"));
+    assert_eq!(host(true, &mut Tiny), format!("{send}CONT\n{end}"));
+}
+
+/// Milestone 467: a [`ScheduleController`] that never lets the engine skip a stop.
+struct Loud(ScheduleController);
+
+impl Controller for Loud {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn step(&mut self, stop: &StopInfo, seen: &[Seen], out: &mut Out) {
+        self.0.step(stop, seen, out)
+    }
+    fn engine_ended(&self, verdict: &str) -> Option<String> {
+        self.0.engine_ended(verdict)
+    }
+    fn ranges_started(&self) -> u64 {
+        self.0.ranges_started()
+    }
+    fn service_logs(&self) -> Vec<(String, String)> {
+        self.0.service_logs()
+    }
+}
+
+#[test]
+fn the_stops_an_engine_skips_after_cont_quiet_change_no_conversation() {
+    // the scripted engine skips them as hvx does; every conversation of the example's boot and
+    // runs is the one of a host that answered every stop
+    let plan = plan_of("hydo/onboard/examples/redis/hydo.yaml").unwrap();
+    let boot = |quiet: bool| {
+        let c = ScheduleController::boot(plan.clone()).unwrap();
+        let fake = Fake::boot("redis quiet", 16);
+        if quiet {
+            let mut c = c;
+            converse(fake, &mut c, Start::Boot, header("boot"))
+        } else {
+            converse(fake, &mut Loud(c), Start::Boot, header("boot"))
+        }
+    };
+    let (q, l) = (boot(true), boot(false));
+    assert_eq!(q.fin.transcript.to_jsonl(), l.fin.transcript.to_jsonl());
+    assert_eq!(q.fin.ending, l.fin.ending);
+    assert_eq!(q.fake.delivered, l.fake.delivered);
+    assert_eq!(q.fake.t, l.fake.t);
+    assert_eq!(l.fake.skipped, 0);
+    // the scripted agent answers each command at the next stop, so its boot has few empty stops
+    let b = support::boot(&plan, "redis quiet").unwrap();
+    let mut skipped = q.fake.skipped;
+    for text in [
+        "disk=none | run",
+        "disk=none | run K=redis@3+2 R=everysec",
+        "disk=cut dseed=5 | run P=redis@2~100:400 C=12",
+        "disk=none | run X=redis@4~120",
+    ] {
+        let s: hydo_schedule::Schedule = text.parse().unwrap();
+        let run = |quiet: bool| {
+            let c = ScheduleController::run_unchecked(b.plan.clone(), &s, &b.s1.2).unwrap();
+            let fake = Fake::resume(&b.s1.0, text, 16);
+            let h = Header {
+                schedule: Some(text.into()),
+                start: "resume S1".into(),
+                ..header("run")
+            };
+            let start = Start::Resume(b.s1.1.clone());
+            if quiet {
+                let mut c = c;
+                converse(fake, &mut c, start, h)
+            } else {
+                converse(fake, &mut Loud(c), start, h)
+            }
+        };
+        let (q, l) = (run(true), run(false));
+        assert_eq!(
+            q.fin.transcript.to_jsonl(),
+            l.fin.transcript.to_jsonl(),
+            "{text}"
+        );
+        assert_eq!(q.fin.ending, l.fin.ending, "{text}");
+        assert_eq!(q.fake.delivered, l.fake.delivered, "{text}");
+        assert_eq!(l.fake.skipped, 0, "{text}");
+        skipped += q.fake.skipped;
+    }
+    assert!(skipped > 100, "{skipped}");
+}
+
 #[test]
 fn a_periodic_check_keeps_the_environment_of_its_start() {
     // miniflux: postgres, then front (the last service started, so HYDO_SVC=front when
