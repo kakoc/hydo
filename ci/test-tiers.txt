@@ -196,6 +196,7 @@ hydo::compare                            fast
 hydo::configs                            fast
 hydo::docs                               fast
 hydo::equivalence                        fast
+hydo::explore_first_run                  fast
 hydo::explore_refusal                    fast
 hydo::findings                           fast
 hydo::inspect_explore                    fast
