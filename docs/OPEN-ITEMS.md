@@ -3931,3 +3931,30 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       A guest that sets the clock (an NTP daemon every 11 minutes) reads the virtual TSC's time.
     - Done at the merge of Milestones 465 and 470: `hv/hvx/safety/build-debug.sh` lists
       `hvx_cmos_test`.
+
+272. What Milestone 472 (tentative number) left of the speed of `hydo onboard --auto` on KVM.
+    - The import's guess of guest RAM is too small for Twenty: 1,280 MiB for services that use
+      about 2,100 MiB. The kernel's out-of-memory killer ended the server. On KVM the first run
+      then used up the engine's exit budget of 50 million exits in 994 s. Since the
+      milestone `--auto` doubles the RAM after it, but the 994 s stay. The host could end such
+      a run at the first kill that hydo did not send, or the import could guess from the
+      images' memory needs.
+    - Most of a run's time is now the guest's work and its exits. Vaultwarden's exploration
+      makes 4.75 million exits, 3.77 million of them bytes that the agent writes to the console.
+      On a runner an exit takes about 13 µs in `KVM_RUN` and 1.8 µs for its completion. Fewer exits
+      per byte (a console with a FIFO, or coalesced port writes) would move every KVM
+      fingerprint, so it waits for a fingerprint epoch.
+    - The completion of each I/O, MMIO and MSR exit is a second `KVM_RUN`: 4.2 % to 9.4 % of the
+      time in the runs measured. The engine could complete an instruction only before a decision
+      that needs it. Then it would see a string I/O instruction's next part at another place,
+      so that change needs a proof that no stop and no interrupt moves.
+    - The full-state looks still take 42 s of 217 s in Twenty's first run on an AMD EPYC 9V74,
+      3.1 million arrivals at the kicks' instructions. Each arrival is an exit to the engine.
+    - An exit-free stretch is kicked after 5 ms (`HYDO_KVM_SPIN_MS`). Its looks take about as
+      long as the stretch ran freely (Milestone 265), so a Node.js service's computing still
+      runs about twice as long on KVM.
+    - Manifests that the import wrote before the milestone keep `chpst -u <user>` in a
+      readiness check of a service whose user is not root. At the fingerprint epoch 8 that
+      check never passes. `hydo build --check` does not warn of it.
+    - `HYDO_KVM_PHASES` counts only the engine. The host's side of a stop (the controller, the
+      resource account's read of a dump) shows only as the engine's wait.
