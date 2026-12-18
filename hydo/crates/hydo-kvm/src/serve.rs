@@ -652,7 +652,12 @@ impl Host {
         };
         self.emit(m);
         loop {
-            let cmd = match self.port.command() {
+            let t_wait = vm.ph.is_some().then(Instant::now);
+            let got = self.port.command();
+            if let (Some(ph), Some(t)) = (vm.ph.as_ref(), t_wait) {
+                ph.add(crate::phases::Part::Wait, t.elapsed().as_secs_f64());
+            }
+            let cmd = match got {
                 Cmd::Closed => {
                     self.c.endv = "ERROR control channel closed".into();
                     return true;

@@ -19,7 +19,8 @@
 //!   `hlt`, `window`): the engine's handling of each, the devices' work included;
 //! - `deliver`: the interrupt rule at the loop's top (the devices' levels, the virtio queues);
 //! - `look`, `state`: the spin observer's looks and full-state looks;
-//! - `host`: the stop hook, the conversation with the host at the lock-step stops;
+//! - `host`: the stop hook, the conversation with the host at the lock-step stops; `wait`, a
+//!   part of it: the waits for the host's next command, one for each command;
 //! - `snap`, `restore`, `fp`: snapshots, restores, and fingerprints;
 //! - `kvm`: KVM's own counters over the same time (`KVM_GET_STATS_FD`), among them the exits
 //!   that KVM handled in the kernel and the page faults of guest RAM.
@@ -46,12 +47,13 @@ pub enum Part {
     Look,
     State,
     Host,
+    Wait,
     Snap,
     Restore,
     Fp,
 }
 
-const N: usize = 19;
+const N: usize = 20;
 
 const NAMES: [&str; N] = [
     "to an exit",
@@ -70,6 +72,7 @@ const NAMES: [&str; N] = [
     "look",
     "state",
     "host",
+    "wait",
     "snap",
     "restore",
     "fp",
@@ -103,6 +106,8 @@ pub struct Phases {
     exits: u64,
     /// guest nanoseconds the clock jumped at idle HLTs and resolved loops
     pub jump_ns: u64,
+    /// the guest time and exits of the stretches before a restore ([`Phases::rebase`])
+    done: (u64, u64),
     kvm: Vec<(String, u64)>,
 }
 
@@ -115,6 +120,7 @@ impl Phases {
             vtime,
             exits,
             jump_ns: 0,
+            done: (0, 0),
             kvm,
         }
     }
@@ -124,6 +130,15 @@ impl Phases {
         let i = p as usize;
         self.t[i].set(self.t[i].get() + secs);
         self.n[i].set(self.n[i].get() + 1);
+    }
+
+    /// A restore: the guest's clock and exit count were `old` and go on from `new` (each a
+    /// pair of the clock and the exits). The line's guest time and exits add both stretches.
+    pub fn rebase(&mut self, old: (u64, u64), new: (u64, u64)) {
+        self.done.0 += old.0.wrapping_sub(self.vtime);
+        self.done.1 += old.1.wrapping_sub(self.exits);
+        self.vtime = new.0;
+        self.exits = new.1;
     }
 
     /// The part of a port's exit.
@@ -140,8 +155,8 @@ impl Phases {
     /// The line of the parts since the last one (then counted again from zero).
     pub fn line(&mut self, tag: &str, vtime: u64, exits: u64, kvm: Vec<(String, u64)>) -> String {
         let wall = self.since.elapsed().as_secs_f64();
-        let guest = vtime.wrapping_sub(self.vtime) as f64 / 1e9;
-        let nx = exits.wrapping_sub(self.exits);
+        let guest = (self.done.0 + vtime.wrapping_sub(self.vtime)) as f64 / 1e9;
+        let nx = self.done.1 + exits.wrapping_sub(self.exits);
         let mut s = format!(
             "hydo-kvm: PHASES {tag} wall {wall:.2} s guest {guest:.2} s (idle jumps {:.2} s) exits {nx}",
             self.jump_ns as f64 / 1e9
@@ -161,7 +176,10 @@ impl Phases {
             let n = self.n[i].get();
             if n != 0 {
                 s.push_str(&format!(" | {} {:.2} s n {n}", NAMES[i], t(i)));
-                rest += t(i);
+                if i != Part::Wait as usize {
+                    // the waits are a part of `host`
+                    rest += t(i);
+                }
             }
         }
         let other = wall - run - rest;
@@ -221,8 +239,10 @@ mod tests {
         assert!(l.contains("io-clock 0.50 s n 2"), "{l}");
         assert!(!l.contains("mmio"), "{l}");
         assert!(l.contains("kvm exits 50 vm.pages_4k 7"), "{l}");
-        let l2 = p.line("r1", 3_000_001_000, 110, vec![("exits".into(), 55)]);
-        assert!(l2.contains("guest 0.00 s (idle jumps 0.00 s) exits 0"), "{l2}");
+        p.rebase((5_000_001_000, 200), (1_000_001_000, 50));
+        let l2 = p.line("r1", 2_000_001_000, 60, vec![("exits".into(), 55)]);
+        // 2 s and 90 exits before the restore, 1 s and 10 exits after it
+        assert!(l2.contains("guest 3.00 s (idle jumps 0.00 s) exits 100"), "{l2}");
         assert!(!l2.contains("io-clock"), "{l2}");
         assert!(!l2.contains("| kvm"), "{l2}");
     }

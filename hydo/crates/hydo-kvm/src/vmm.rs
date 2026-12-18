@@ -2847,8 +2847,14 @@ impl Vmm {
     /// dropped at once) and its own pages written back.
     pub fn restore(&mut self, s: &XSnap) {
         let t = self.ph.is_some().then(Instant::now);
+        let old = (self.m.vtime, self.m.exits);
         self.restore_inner(s);
         self.ph_add(crate::phases::Part::Restore, t);
+        let new = (self.m.vtime, self.m.exits);
+        if let Some(ph) = self.ph.as_mut() {
+            // the guest's time and exits count on from the snapshot's
+            ph.rebase(old, new);
+        }
     }
 
     fn restore_inner(&mut self, s: &XSnap) {

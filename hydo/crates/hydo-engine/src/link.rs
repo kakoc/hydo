@@ -153,8 +153,9 @@ impl Link for ChanLink {
     }
 
     fn recv(&mut self) -> Result<EngineMsg, EngineError> {
-        self.rx
-            .recv()
+        // Milestone 472 (tentative number): the engine's next report usually comes within
+        // microseconds of a command; a sleeping thread's wake-up costs more in a virtual machine
+        hydo_hvx::port::recv_soon(&self.rx, hydo_hvx::port::chan_spin())
             .map_err(|_| EngineError::Protocol("the engine exited".into()))
     }
 }

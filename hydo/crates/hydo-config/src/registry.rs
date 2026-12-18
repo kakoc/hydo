@@ -483,6 +483,10 @@ variables! {
     /// docs/design/resource-account.md). Reading them writes the guest's RAM to a file once per
     /// stop read; no fingerprint depends on it.
     HYDO_RESOURCES: Control, User, "flag: exactly `0` turns it off", "on", "hydo-control";
+    /// Microseconds a receive on the channels between an engine in this process and its host
+    /// looks for the next value before its thread sleeps; a wake-up in a virtual machine costs
+    /// more (Milestone 472, tentative number). `0`: it sleeps at once.
+    HYDO_CHAN_SPIN_US: Control, Developer, "number", "200", "hydo-hvx, hydo-engine";
     /// Milestone 467: the host says `QUIET` at a stop where its controller would only
     /// go on at the stops that follow with nothing to report, so the engine (hvx; KVM and the Mac
     /// engine since Milestone 468) goes on there without asking. The run is the same; only the
