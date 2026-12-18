@@ -157,6 +157,7 @@ input	hydo/onboard/examples-mac/redis/hydo-configs.yaml	8eba6d22361aba01d2be7df9
 input	hydo/onboard/examples-mac/redis/hydo-hist.yaml	03c50c67f26c1d2ce24f345a8a1d7a7cf46d343abdf65a96f0b4b76e13394f72
 input	hydo/onboard/examples-mac/redis/hydo-read.yaml	160a4c0a430464a37fd4ea0af6ebff72b451a402be1eb8ac28efc9440c0c85a8
 input	hydo/onboard/examples-mac/redis/hydo.yaml	4b085420e84e6e845bb37c4522dedba95fcd50c8d41ca20d8c3c5b68691fd388
+input	hydo/onboard/examples-mac/times-loop/hydo.yaml	4aff02d77ffdc30d6a13f54ea01e3971b9120c869deefb62dfe26dfa6b1c53f7
 manifest	hydo/onboard/examples/agent-workspace/hydo.yaml	core
 boot	hydo/onboard/examples/agent-workspace/hydo.yaml	hydo/onboard/examples/agent-workspace/hydo.yaml#0	snapshot	fb57d38f5fc670e7
 counts	hydo/onboard/examples/agent-workspace/hydo.yaml	identity=57 recovery:ok=24 recovery:violation=4 refused=1 run:cut=28 run:error=4 run:ok=31 run:violation=4 token:C=28 token:K=3 token:P=4 token:Q=1 token:T=50 token:X=4 token:Z=1 written=10
@@ -15609,4 +15610,10 @@ chunk	hydo/onboard/examples-mac/redis/hydo.yaml	51	500	e02ba73a9415c9ac4e7e25a04
 chunk	hydo/onboard/examples-mac/redis/hydo.yaml	52	500	8d00fac468029554551fba8d3992ca9d724791f31e8bf5eaa501ccc9186a8eba
 chunk	hydo/onboard/examples-mac/redis/hydo.yaml	53	500	e22eb348ab9122fa5e9f51a4e5178da4197e9b7a81f2ccfc684c8d4526a798bd
 chunk	hydo/onboard/examples-mac/redis/hydo.yaml	54	198	af95ed52789fee7243d56afd40ad8ad646c910c0e9ab9367d109dea204e4f5f0
-refused	other=84
+manifest	hydo/onboard/examples-mac/times-loop/hydo.yaml	core
+boot	hydo/onboard/examples-mac/times-loop/hydo.yaml	hydo/onboard/examples-mac/times-loop/hydo.yaml#0	snapshot	00e79b69025ffe99
+counts	hydo/onboard/examples-mac/times-loop/hydo.yaml	identity=1 recovery:ok=2 recovery:violation=1 refused=1 run:cut=3 run:error=1 run:ok=7 run:violation=1 token:C=4 token:K=3 token:P=4 token:Q=1 token:X=4 token:Z=1 written=11
+boot-transcript	hydo/onboard/examples-mac/times-loop/hydo.yaml	00e79b69025ffe99
+chunk	hydo/onboard/examples-mac/times-loop/hydo.yaml	0	500	a94022944ebd29e0640d63cfb0ab1398c1bbae742b70415107b199a701fc5998
+chunk	hydo/onboard/examples-mac/times-loop/hydo.yaml	1	106	0f119edae24efd8b54dc5bf47fcde9049df12957aaf937db93f974456bdada52
+refused	other=85
