@@ -45,7 +45,9 @@ pub mod branches;
 pub mod contracts;
 pub mod cpu;
 pub mod cpuid;
-pub mod crawl;
+/// The crawl watcher of Milestone 452 (tentative number), shared with the Mac engine since
+/// Milestone 469 (tentative number).
+pub use hydo_engine_proto::crawl;
 pub mod dump;
 pub mod gaps;
 pub mod hybrid;

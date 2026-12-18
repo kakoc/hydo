@@ -1425,12 +1425,14 @@ const FULL_DISK: &str = "a file system that it writes is full (`No space left on
      disk (MANIFEST.md, \"A writable root that keeps only the changes\"), and its other writes go \
      to the data disk (`data.size_mib`) or its own `storage:`; give the full one more room";
 
-/// The words of the KVM engine's lines about a guest clock that crawls (`hydo_kvm::crawl`,
-/// Milestone 452, tentative number): its note and the SPIN that ends the run.
+/// The words of the KVM and Mac engines' lines about a guest clock that crawls
+/// (`hydo_engine_proto::crawl`, Milestone 452 and Milestone 469, tentative numbers): its note and
+/// the SPIN that ends the run.
 pub const CRAWL_WORDS: [&str; 2] = ["a crawling clock: ", "SPIN: the guest's clock moved "];
 
-/// The KVM engine's line about a crawling guest clock in a run directory's engine logs, without
-/// its `hydo-kvm: ` prefix: the SPIN's when there is one, else the note's.
+/// The KVM or Mac engine's line about a crawling guest clock in a run directory's engine logs,
+/// without its `hydo-kvm: ` or `hydo-hvm: ` prefix: the SPIN's when there is one, else the
+/// note's.
 pub fn crawl_line(dir: &Path) -> Option<String> {
     let mut text = String::new();
     for f in ["engine.log", "one.engine.err", "boot.engine.err"] {
@@ -1441,10 +1443,13 @@ pub fn crawl_line(dir: &Path) -> Option<String> {
     }
     let lines: Vec<&str> = text.lines().collect();
     CRAWL_WORDS.iter().rev().find_map(|w| {
-        lines
-            .iter()
-            .find(|l| l.contains(w))
-            .map(|l| l.trim().trim_start_matches("hydo-kvm: ").to_string())
+        lines.iter().find(|l| l.contains(w)).map(|l| {
+            let l = l.trim();
+            l.strip_prefix("hydo-kvm: ")
+                .or_else(|| l.strip_prefix("hydo-hvm: "))
+                .unwrap_or(l)
+                .to_string()
+        })
     })
 }
 
@@ -1882,6 +1887,7 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
         ));
     }
     // Milestone 452 (tentative number): the KVM engine's line about a guest clock that crawled
+    // (the Mac engine's too since Milestone 469, tentative number)
     // while a program computed between VM exits (Syncthing's hashing benchmark at its start)
     if let Some(l) = crawl_line(dir) {
         d.likely.insert(0, l);
@@ -2346,6 +2352,16 @@ mod tests {
         assert_eq!(
             crawl_line(&dir).as_deref(),
             Some("SPIN: the guest's clock moved 70.0 ms in 300 s")
+        );
+        // Milestone 469 (tentative number): the Mac engine's lines
+        std::fs::write(
+            dir.join("engine.log"),
+            "hvm: x\nhydo-hvm: SPIN: the guest's clock moved 1.0 ms in 300 s\n",
+        )
+        .unwrap();
+        assert_eq!(
+            crawl_line(&dir).as_deref(),
+            Some("SPIN: the guest's clock moved 1.0 ms in 300 s")
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

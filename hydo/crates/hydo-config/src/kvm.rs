@@ -108,7 +108,8 @@ pub struct Options {
     /// a run ends as a SPIN (Milestone 452, tentative number; `0`: off).
     pub crawl_secs: Option<String>,
     /// `HYDO_KVM_WALL_SECS`: host seconds each phase of a run may take (`--run-limit SECS`,
-    /// Milestone 462, tentative number; unset or `0`: no limit).
+    /// Milestone 462, tentative number; unset: 7,200 since Milestone 469, tentative number; `0`:
+    /// no limit).
     pub wall_secs: Option<String>,
     /// `HYDO_KVM_SPIN_STATE`: the spin observer's full-state cycles; None (unset): the image's
     /// epoch decides (on from epoch 2, M204), `0` off, any other value on.

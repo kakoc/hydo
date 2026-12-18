@@ -842,17 +842,7 @@ fn stop_name(s: i32) -> &'static str {
 /// switches vCPUs at exits on one host thread, and the Redis example on 4 vCPUs took 2 s with
 /// `q=1` and 3 s at the default turn.
 fn host_time_end(phase: &str, wall_secs: f64, guest_secs: f64, crawl: Option<&str>) -> String {
-    let why = match crawl {
-        Some(w) => format!(
-            "{w}. Give more host time with --run-limit SECS, or turn the program's own \
-             measurement off"
-        ),
-        None => match hydo_engine_proto::slow_clock(guest_secs, wall_secs) {
-            Some(w) => w,
-            None => return format!("TIMEOUT {phase}"),
-        },
-    };
-    hydo_engine_proto::host_time_verdict(phase, wall_secs, &why)
+    hydo_engine_proto::host_time_end(phase, wall_secs, guest_secs, crawl)
 }
 
 fn tj_wanted(t: &Tjit) -> bool {
@@ -1262,6 +1252,8 @@ impl Engine {
             let moved = self.phase_guest_secs();
             self.vm.restore(&snap.x);
             self.h.ph_clock = (self.vm.m.vtime, moved);
+            // the clock went back to the boot's: the crawl watcher measures from here
+            self.vm.crawl_restart();
             if let (Some(d), Some(du)) = (&mut self.vm.vio.disk, durable) {
                 *d = du;
             }
@@ -1286,6 +1278,7 @@ impl Engine {
         self.vm.deadline =
             (w > 0.0).then(|| Instant::now() + std::time::Duration::from_secs_f64(w));
         self.h.ph_clock = (self.vm.m.vtime, 0.0);
+        self.vm.crawl_restart();
     }
 
     /// The guest seconds of the current phase, its earlier boots' included.
@@ -1791,11 +1784,7 @@ fn engine_main(
             .clone()
             .map(|v| cstr::strtoull0(v.as_bytes()))
             .unwrap_or(50_000_000),
-        wall_secs: o
-            .wall_secs
-            .clone()
-            .map(|v| cstr::atof(&v).max(0.0))
-            .unwrap_or(0.0),
+        wall_secs: hydo_engine_proto::wall_secs(o.wall_secs.as_deref().map(cstr::atof)),
         diag: o.diag,
         diag_ram_mib: o
             .diag_ram

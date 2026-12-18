@@ -51,7 +51,8 @@ pub struct Options {
     /// `HVM_RUN_EXITS`: the engine's exit budget per phase (default 50,000,000).
     pub run_exits: Option<String>,
     /// `HVM_WALL_SECS`: host seconds each phase of a run may take (`--run-limit SECS`, Milestone
-    /// 462, tentative number; unset or `0`: no limit).
+    /// 462, tentative number; unset: 7,200 since Milestone 469, tentative number; `0`: no
+    /// limit).
     pub wall_secs: Option<String>,
     /// `HVM_ECHO`, set: the console copied to stdout as it is written.
     pub echo: bool,
@@ -67,6 +68,9 @@ pub struct Options {
     pub spin_secs: Option<String>,
     /// `HVM_SPIN_MS`: exit-free host time before the spin observer looks (default 5).
     pub spin_ms: Option<String>,
+    /// `HVM_CRAWL_SECS`: host seconds of computing with a crawling guest clock after which a run
+    /// ends as a SPIN (Milestone 469, tentative number; `0`: off).
+    pub crawl_secs: Option<String>,
     /// `HVM_SPIN_OBSERVE`: `0` turns the spin observer off.
     pub spin_observe: Option<String>,
     /// `HVM_SPIN_REWIND`: `1` always the rewind mode, `0` never, `auto` (unset) on a SPIN.
@@ -152,6 +156,7 @@ impl Options {
             bootargs: t(HVM_BOOTARGS),
             spin_secs: t(HVM_SPIN_SECS),
             spin_ms: t(HVM_SPIN_MS),
+            crawl_secs: t(HVM_CRAWL_SECS),
             spin_observe: t(HVM_SPIN_OBSERVE),
             spin_rewind: t(HVM_SPIN_REWIND),
             splog: t(HVM_SPLOG),

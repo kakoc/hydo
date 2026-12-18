@@ -862,16 +862,21 @@ fn stop_name(s: i32) -> &'static str {
 
 /// Milestone 462 (tentative number): the verdict of a phase that the guest's stop `why` ended,
 /// in which the guest's clock moved `guest_secs`. A phase out of its host time (`HVM_WALL_SECS`,
-/// `--run-limit SECS`) whose guest clock moved less than [`hydo_engine_proto::SLOW_CLOCK`] of it
+/// `--run-limit SECS`) whose guest clock crawls (`crawl`, the crawl watcher's measure since
+/// Milestone 469, tentative number) or moved less than [`hydo_engine_proto::SLOW_CLOCK`] of it
 /// ran slow because the engine's clock moves only at VM exits: `ERROR host time <phase>: ...`,
 /// which the explorer counts as not run. Any other such phase ends as hvx's does at its default
-/// turn, `TIMEOUT <phase>`: the Mac engine runs one vCPU, so no turn made it slow.
-fn phase_end(why: i32, phase: &str, wall_secs: f64, guest_secs: f64) -> String {
+/// turn, `TIMEOUT <phase>`: the Mac engine runs one vCPU, so no turn made it slow
+/// ([`hydo_engine_proto::host_time_end`]).
+fn phase_end(
+    why: i32,
+    phase: &str,
+    wall_secs: f64,
+    guest_secs: f64,
+    crawl: Option<&str>,
+) -> String {
     if why == STOP_HOST_TIME {
-        return match hydo_engine_proto::slow_clock(guest_secs, wall_secs) {
-            Some(w) => hydo_engine_proto::host_time_verdict(phase, wall_secs, &w),
-            None => format!("TIMEOUT {phase}"),
-        };
+        return hydo_engine_proto::host_time_end(phase, wall_secs, guest_secs, crawl);
     }
     format!("ERROR {phase}: {}", stop_name(why))
 }
@@ -1402,6 +1407,8 @@ impl Engine {
             let moved = self.phase_guest_secs();
             xsnap_restore(&mut self.vm, &self.h.snaps[s0].x, self.h.o.check_restore);
             self.h.ph_clock = (self.vm.m.vtime, moved);
+            // the clock went back to the boot's: the crawl watcher measures from here
+            self.vm.crawl_restart();
             if let Some(ct) = self.vm.ct.as_mut() {
                 ct.cut();
             }
@@ -1427,6 +1434,7 @@ impl Engine {
         self.vm.deadline =
             (w > 0.0).then(|| std::time::Instant::now() + std::time::Duration::from_secs_f64(w));
         self.h.ph_clock = (self.vm.m.vtime, 0.0);
+        self.vm.crawl_restart();
     }
 
     /// The guest seconds of the current phase, its earlier boots' included.
@@ -1445,7 +1453,13 @@ impl Engine {
                 self.h.o.wall_secs, self.vm.m.exits
             ));
         }
-        phase_end(why, phase, self.h.o.wall_secs, guest)
+        phase_end(
+            why,
+            phase,
+            self.h.o.wall_secs,
+            guest,
+            self.vm.crawl.crawling(),
+        )
     }
 
     /// the rest of a run, from the workload's start: a CTL goes on here, a RESUME starts here
@@ -1732,6 +1746,11 @@ pub fn opts_from(o: &HvmOptions, hvmx: bool) -> VmOpts {
         // the engine sets it by the image's epoch; hvm's boot probes keep every byte
         ram_tree: false,
         irq_starved_ticks: IRQ_STARVED_TICKS_OLD,
+        crawl_secs: o
+            .crawl_secs
+            .as_deref()
+            .map(cstr::atof)
+            .unwrap_or(hydo_engine_proto::crawl::DEFAULT_SECS),
     }
 }
 
@@ -1907,11 +1926,7 @@ fn engine_main(
             .clone()
             .map(|v| cstr::strtoull0(v.as_bytes()))
             .unwrap_or(50_000_000),
-        wall_secs: o
-            .wall_secs
-            .clone()
-            .map(|v| cstr::atof(&v).max(0.0))
-            .unwrap_or(0.0),
+        wall_secs: hydo_engine_proto::wall_secs(o.wall_secs.as_deref().map(cstr::atof)),
         snap_dir: o.snap_dir.clone().unwrap_or_else(|| "/tmp/hvm-snap".into()),
         diag: o.diag,
         diag_chunks: o.diag_chunks.clone(),
@@ -2011,26 +2026,37 @@ mod host_time_tests {
     #[test]
     fn a_phase_out_of_host_time_is_a_timeout() {
         assert_eq!(
-            phase_end(STOP_HOST_TIME, "workload", 60.0, 30.0),
+            phase_end(STOP_HOST_TIME, "workload", 60.0, 30.0, None),
             "TIMEOUT workload"
         );
         assert_eq!(
-            phase_end(STOP_HOST_TIME, "check", 60.0, 0.6),
+            phase_end(STOP_HOST_TIME, "check", 60.0, 0.6, None),
             "TIMEOUT check"
         );
         assert_eq!(
-            phase_end(STOP_LIMIT, "workload", 60.0, 0.0),
+            phase_end(STOP_LIMIT, "workload", 60.0, 0.0, None),
             "ERROR workload: exit budget exhausted"
         );
         assert!(!hydo_engine_proto::is_host_time(&phase_end(
             STOP_HOST_TIME,
             "workload",
             60.0,
-            30.0
+            30.0,
+            None
         )));
         // a guest clock that moved less than a hundredth of the host time names it
-        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.2);
+        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.2, None);
         assert!(hydo_engine_proto::is_host_time(&v), "{v}");
         assert!(v.contains("300 times slower than the host's"), "{v}");
+        // Milestone 469 (tentative number): a crawl that the watcher measured names it, the
+        // address where the guest computed included
+        let w = "the guest's clock moved 40.0 ms in 60 s of host time in which the guest computed \
+                 between VM exits (the watchdog found it most often at pc 0x4012a0)";
+        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.04, Some(w));
+        assert!(hydo_engine_proto::is_host_time(&v), "{v}");
+        assert!(
+            v.contains("at pc 0x4012a0") && v.contains("--run-limit SECS"),
+            "{v}"
+        );
     }
 }
