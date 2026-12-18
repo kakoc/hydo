@@ -1305,6 +1305,7 @@ input	hydo/onboard/examples-mac/redis/hydo-configs.yaml	8eba6d22361aba01d2be7df9
 input	hydo/onboard/examples-mac/redis/hydo-hist.yaml	03c50c67f26c1d2ce24f345a8a1d7a7cf46d343abdf65a96f0b4b76e13394f72
 input	hydo/onboard/examples-mac/redis/hydo-read.yaml	160a4c0a430464a37fd4ea0af6ebff72b451a402be1eb8ac28efc9440c0c85a8
 input	hydo/onboard/examples-mac/redis/hydo.yaml	4b085420e84e6e845bb37c4522dedba95fcd50c8d41ca20d8c3c5b68691fd388
+input	hydo/onboard/examples-mac/times-loop/hydo.yaml	4aff02d77ffdc30d6a13f54ea01e3971b9120c869deefb62dfe26dfa6b1c53f7
 chunk	fc_table	0	5	46aa15cfd502f8ea7b3fcf7b5f3cbbf18e04824da5638aa0308cc01eb87da7c9
 chunk	None/hvx	0	256	c3c4d4708cbebd3e56297d994bf549beb5c53416264013cd4c17b0cfc0cb9ca2
 chunk	None/hvx	1	155	3c0d74a1bc728cf1fd3d6de7ded2dac489e022c1995f546acbe786e63847b1f5
