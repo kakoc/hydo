@@ -628,8 +628,9 @@ impl Cpu for ScriptCpu {
             _ => return None,
         };
         // where the operation can end: the next operation, and a jump's target
+        // (an AP's instructions are at its CS base: Milestone 464 observes APs too)
         let pc = self.pc();
-        let at = |p: usize| ENTRY + p as u64;
+        let at = |p: usize| (self.origin() + p as u64).wrapping_sub(self.s.sregs.cs.base);
         let step = match self.p.ops[pc] {
             Op::Jmp(t) => crate::spin::Step {
                 at: [at(t), 0],

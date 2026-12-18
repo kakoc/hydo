@@ -1296,6 +1296,87 @@ fn two_vcpus_start_by_ipi_interleave_by_turn_length_and_repeat() {
     assert!(qn(&r[2]) > qn(&r[4]), "q=1 takes more turns than q=3");
 }
 
+/// Milestone 464 (tentative number): both vCPUs wait in exit-free loops that only their own
+/// APIC timer's interrupt ends. vCPU 0 starts vCPU 1, arms its timer and spins; vCPU 1 arms a
+/// later timer and spins too. Each look of the spin observer proves a cycle, and another vCPU is
+/// runnable, so before the parking rule each turn ended at a proven cycle without a clock jump,
+/// and the two vCPUs took turns forever while the clock stood still (the stack's `mysqld
+/// --initialize` on 2 and 4 vCPUs). With the rule, once every vCPU that can run spins in a cycle
+/// over memory no vCPU changed since, the clock jumps to the next event, as at one vCPU's idle.
+fn parked_bsp() -> Program {
+    use Op::*;
+    let ops = vec![
+        WrMsr(SVR, 0x1ff),
+        WrMsr(ICR, 0x1_0000_4500),
+        WrMsr(ICR, 0x1_0000_0608),
+        WrMsr(LVT_TIMER, AP_TIMER_VECTOR as u64),
+        WrMsr(TDCR, 0xb),
+        WrMsr(TMICT, 50_000),
+        Sti,
+        JmpIfCountBelow(1, 7), // 7: the spin, until the timer's handler counts
+        Print(b"HYDO-ORACLE: OK parked\n".to_vec()),
+        Cli,
+        Hlt,
+        WrMsr(EOI, 0), // 11: the timer's handler
+        Inc,
+        Iret,
+    ];
+    Program {
+        ops,
+        handlers: HashMap::from([(AP_TIMER_VECTOR, 11)]),
+    }
+}
+
+fn parked_ap() -> Program {
+    use Op::*;
+    let ops = vec![
+        WrMsr(SVR, 0x1ff),
+        WrMsr(LVT_TIMER, AP_TIMER_VECTOR as u64),
+        WrMsr(TDCR, 0xb),
+        WrMsr(TMICT, 90_000),
+        Sti,
+        JmpIfCountBelow(1, 5), // 5: the spin
+        Cli,
+        Hlt,
+        WrMsr(EOI, 0), // 8: the timer's handler
+        Inc,
+        Iret,
+    ];
+    Program {
+        ops,
+        handlers: HashMap::from([(AP_TIMER_VECTOR, 8)]),
+    }
+}
+
+#[test]
+fn two_vcpus_that_both_spin_get_the_clock_s_next_event() {
+    let mut out = Vec::new();
+    for _ in 0..2 {
+        let mut m = Script::new(parked_bsp());
+        m.aps = vec![Arc::new(parked_ap())];
+        let (mut h, _) = Host::start_machine(
+            Mode::Serve {
+                boot: Some(sched("rb=4 | run")),
+            },
+            m,
+            2,
+            KvmOptions::default(),
+        );
+        boot(&mut h);
+        h.recv();
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: "c".into(),
+            schedule: sched("rb=4 | run"),
+        }))
+        .unwrap();
+        let r = to_the_end(&mut h);
+        assert_eq!(r.verdict, "HYDO-ORACLE: OK parked", "{}", h.log.join("\n"));
+        out.push((r.fp, r.wfp, r.extras));
+        h.quit();
+    }
+    assert_eq!(out[0], out[1], "the same run twice");
+}
+
 /// The two-vCPU guest with S1 at boot stop `k`: from the worker's S1, and from a fresh boot.
 fn smp_s1_and_fresh_at(k: u64, s: &str) -> (RunResult, RunResult, String) {
     smp_s1_and_fresh_on(two_vcpus(), k, s)
