@@ -45,7 +45,28 @@ pub fn cmd_build(ctx: &Ctx, argv: &[String]) -> i32 {
     }
     let manifest = argv[0].clone();
     let mut rest = argv[1..].to_vec();
-    let out = take(&mut rest, "--out").unwrap_or_else(|| project_out(&manifest).to_string());
+    let arch = if ctx.platform == Platform::Mac {
+        "arm64"
+    } else {
+        "x86_64"
+    };
+    // Milestone 461 (tentative number): `--set` without `--out` builds into a folder of its own
+    // values beside the default build, so every variant keeps its image
+    let out_flag = take(&mut rest, "--out");
+    let varied = match out_flag {
+        Some(_) => Vec::new(),
+        None => varied_sets(ctx, &manifest, arch, &rest),
+    };
+    let out = out_flag.unwrap_or_else(|| {
+        let base = project_out(&manifest);
+        if varied.is_empty() {
+            base.to_string()
+        } else {
+            crate::runs::params_folder(Path::new(base), &varied)
+                .display()
+                .to_string()
+        }
+    });
     let out_dir = out.clone();
     let guest = ctx.guest();
     let mut inputs = ctx.config.build.clone();
@@ -121,11 +142,6 @@ pub fn cmd_build(ctx: &Ctx, argv: &[String]) -> i32 {
             )
         }
     };
-    let arch = if ctx.platform == Platform::Mac {
-        "arm64"
-    } else {
-        "x86_64"
-    };
     // also for --check: the build reads every image service's image, an emulator's too
     if let Err(e) = fetch_emulators(ctx, &hb_argv[0], arch, &rest) {
         die(&e);
@@ -142,16 +158,61 @@ pub fn cmd_build(ctx: &Ctx, argv: &[String]) -> i32 {
     // every image is an agent image (M136): hydo run, repro and explore drive it through the host
     // controller (the image's /etc/hydo/control decides; older shell images still run)
     if rc == 0 && no_print_flag(&rest) {
-        println!("{}", next_hint(ctx, Path::new(&out_dir)));
+        println!("{}", next_hint(ctx, Path::new(&out_dir), &varied));
     }
     rc
+}
+
+/// The `--set KEY=VALUE` values of `rest`, the last of each name.
+fn sets_of(rest: &[String]) -> Vec<(String, String)> {
+    let mut sets: Vec<(String, String)> = Vec::new();
+    let mut it = rest.iter();
+    while let Some(a) = it.next() {
+        if a == "--set" {
+            if let Some((k, v)) = it.next().and_then(|kv| kv.split_once('=')) {
+                sets.retain(|(n, _)| n != k);
+                sets.push((k.to_string(), v.to_string()));
+            }
+        }
+    }
+    sets
+}
+
+/// Milestone 461 (tentative number): the `--set` values that differ from the manifest's own
+/// `params:` values. They name the folder `params-<name>-<value>...` of the build, beside the
+/// default build ([`crate::runs::params_folder`]); a value the same as the default's builds the
+/// default image. Empty for a build without `--set`, or when the manifest does not load (the
+/// build then says why).
+fn varied_sets(ctx: &Ctx, manifest: &str, arch: &str, rest: &[String]) -> Vec<(String, String)> {
+    let sets = sets_of(rest);
+    if sets.is_empty() {
+        return sets;
+    }
+    let opts = hydo_manifest::LoadOptions {
+        arch: arch.to_string(),
+        sets: Vec::new(),
+        onboard_dir: ctx.onboard(),
+        version_check_warn: false,
+    };
+    let Ok(loaded) = hydo_manifest::load_until_images(Path::new(manifest), &opts).0 else {
+        return Vec::new();
+    };
+    differing(&sets, &loaded.params)
+}
+
+/// The values of `sets` that `defaults` does not have.
+fn differing(sets: &[(String, String)], defaults: &[(String, String)]) -> Vec<(String, String)> {
+    sets.iter()
+        .filter(|(k, v)| !defaults.iter().any(|(n, d)| n == k && d == v))
+        .cloned()
+        .collect()
 }
 
 /// The `hydo: next:` line after a build. Since 0.3.0 it names the image when the output folder
 /// holds more than one (`hydo run` without `--image` then refuses), and on a Linux machine whose
 /// only engine is KVM (no `/dev/hvx`, a `/dev/kvm`) it carries `--backend kvm` (without it the
 /// commands run hvx, which needs the kernel module and sudo).
-fn next_hint(ctx: &Ctx, out: &Path) -> String {
+fn next_hint(ctx: &Ctx, out: &Path, varied: &[(String, String)]) -> String {
     let (built, _) = crate::runs::image_pattern(ctx);
     let mut imgs: Vec<std::path::PathBuf> = std::fs::read_dir(out)
         .map(|rd| {
@@ -163,7 +224,13 @@ fn next_hint(ctx: &Ctx, out: &Path) -> String {
         .unwrap_or_default();
     // the newest is the one this build wrote
     imgs.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
-    let image = if imgs.len() > 1 {
+    let image = if !varied.is_empty() {
+        // Milestone 461: the build of these values, in its own folder
+        varied
+            .iter()
+            .map(|(k, v)| format!("--set {k}={v} "))
+            .collect::<String>()
+    } else if imgs.len() > 1 {
         imgs.last()
             .map(|p| format!("--image {} ", p.display()))
             .unwrap_or_default()
@@ -185,15 +252,7 @@ fn next_hint(ctx: &Ctx, out: &Path) -> String {
 /// `emulators/<file>-<arch>.docker.tar` beside the manifest, as `hydo-fetch-image` fetches an
 /// image service's. A manifest that does not load is left to the build, which says why.
 fn fetch_emulators(ctx: &Ctx, manifest: &str, arch: &str, rest: &[String]) -> Result<(), String> {
-    let mut sets = Vec::new();
-    let mut it = rest.iter();
-    while let Some(a) = it.next() {
-        if a == "--set" {
-            if let Some((k, v)) = it.next().and_then(|kv| kv.split_once('=')) {
-                sets.push((k.to_string(), v.to_string()));
-            }
-        }
-    }
+    let sets = sets_of(rest);
     let opts = hydo_manifest::LoadOptions {
         arch: arch.to_string(),
         sets,
@@ -297,4 +356,53 @@ fn fetch_emulators(ctx: &Ctx, manifest: &str, arch: &str, rest: &[String]) -> Re
         std::fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_set_names_the_folder_only_when_it_differs_from_the_default() {
+        let a = |v: &[&str]| -> Vec<String> { v.iter().map(|s| s.to_string()).collect() };
+        let sets = sets_of(&a(&[
+            "--set",
+            "variant=fixed",
+            "--set",
+            "count=1",
+            "--set",
+            "count=20",
+        ]));
+        assert_eq!(
+            sets,
+            vec![
+                ("variant".to_string(), "fixed".to_string()),
+                ("count".to_string(), "20".to_string())
+            ],
+            "the last value of a name"
+        );
+        let defaults = vec![
+            ("count".to_string(), "20".to_string()),
+            ("variant".to_string(), "buggy".to_string()),
+        ];
+        let d = differing(&sets, &defaults);
+        assert_eq!(d, vec![("variant".to_string(), "fixed".to_string())]);
+        assert_eq!(
+            crate::runs::params_folder(Path::new("hydo-out"), &d),
+            Path::new("hydo-out/params-variant-fixed")
+        );
+        let two = vec![
+            ("workers".to_string(), "4".to_string()),
+            ("variant".to_string(), "56.0.0".to_string()),
+        ];
+        assert_eq!(
+            crate::runs::params_folder(Path::new(".hydo"), &two),
+            Path::new(".hydo/params-variant-56.0.0-workers-4"),
+            "the names in order"
+        );
+        assert!(
+            differing(&sets[1..], &defaults).is_empty(),
+            "the default build"
+        );
+    }
 }

@@ -37,7 +37,11 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
                     [--workers N] [--out DIR] [--json]{backend} [any other explorer option]
   generates schedules from seeds, runs each from a fresh boot, runs every failure again to check
   that it reproduces, and shrinks it to the fewest faults that still cause it.
-  IMG defaults to {img} that `hydo build` wrote in ./hydo-out (or ./.hydo).
+  IMG defaults to {img} that `hydo build` wrote in ./hydo-out (or ./.hydo); --set KEY=VALUE
+  takes the image built with that build parameter (`hydo build --set`). A test program
+  (workload.kind: test) on one vCPU gets --preempt --timing when no option varies its timing.
+  --run-limit SECS ends a run phase after that much host time (hvx: default 900; KVM and the
+  Mac engine: no limit by default).
   Without --out the results go to hydo-out/explore; without --seeds, --schedule or --sweep the
   seeds are 1-20; without --workers the pool is sized from the machine and the image.
   In a terminal it ends with how many runs failed and in how many ways. When its output is not a
@@ -165,7 +169,9 @@ The explorer's options (hydo explore passes them on; --image and --out have the 
             "usage: hydo build [hydo.yaml] [--out DIR] [--set KEY=VALUE ...] [--check] [--full]
   compiles the project file into a guest image ({}). Without a file it uses ./hydo/hydo.yaml.
   The image goes to --out DIR, by default ./.hydo for a file in a hydo/ folder and ./hydo-out
-  otherwise.
+  otherwise. A build with --set values other than the file's own goes into the folder
+  params-<key>-<value> there, so each variant keeps its image; `hydo run --set KEY=VALUE` and
+  `hydo explore --set KEY=VALUE` take it.
   --set KEY=VALUE  sets one key of the project file for this build (repeat it for more)
   --check          checks the project file and its commands, and builds nothing
   --full           builds every part of an image with client.partition: true, also when only

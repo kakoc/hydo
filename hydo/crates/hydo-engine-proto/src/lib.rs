@@ -730,6 +730,45 @@ pub fn is_host_error(verdict: &str) -> bool {
     verdict.starts_with(HOST_OOM)
 }
 
+/// Milestone 461 (tentative number): the start of the hvx engine's verdict of a run that ran out
+/// of host time because its vCPU turns `q=` are shorter than the default (`ERROR host time
+/// <phase>: ...`). The turn that hydo set made the run slow, so the run tells nothing of the
+/// system: the explorer counts it as not run, and does not run it again or shrink it.
+pub const HOST_TIME: &str = "ERROR host time ";
+
+/// Whether a verdict is [`HOST_TIME`]'s.
+pub fn is_host_time(verdict: &str) -> bool {
+    verdict.starts_with(HOST_TIME)
+}
+
+/// Milestone 462 (tentative number): a phase that ran out of host time on the KVM or the Mac
+/// engine, whose guest clock moved less than this share of that host time, ran slow because of
+/// the engine's clock: it moves only at VM exits, so a guest that computes between exits gets
+/// little guest time for much host time.
+pub const SLOW_CLOCK: f64 = 0.01;
+
+/// Milestone 462 (tentative number): the verdict of a phase that ran out of its host time
+/// (`wall_secs`) for a reason that the engine names (`why`): [`HOST_TIME`]'s.
+pub fn host_time_verdict(phase: &str, wall_secs: f64, why: &str) -> String {
+    format!("{HOST_TIME}{phase}: the {phase} did not end in {wall_secs:.0} s of host time; {why}")
+}
+
+/// Milestone 462 (tentative number): the reason of [`host_time_verdict`] when the guest's clock
+/// moved `guest_secs` in the phase's `wall_secs` of host time, less than [`SLOW_CLOCK`] of it
+/// (an engine whose clock moves only at VM exits); None when it moved more.
+pub fn slow_clock(guest_secs: f64, wall_secs: f64) -> Option<String> {
+    if wall_secs <= 0.0 || guest_secs >= wall_secs * SLOW_CLOCK {
+        return None;
+    }
+    Some(format!(
+        "the guest's clock moved {guest_secs:.3} s in it, {:.0} times slower than the host's. \
+         The guest computed between VM exits, and this engine's clock moves only at exits, so a \
+         program that waits for a time of its own clock runs that much longer. Give more host \
+         time with --run-limit SECS",
+        wall_secs / guest_secs.max(1e-9)
+    ))
+}
+
 /// The words of a verdict (after `ERROR <phase>: `) of a run that the Mac or the KVM engine ended
 /// because the guest ran without a VM exit for too long and no loop could be proven. The rewind
 /// mode does not change such a run, so the host does not run it again (Milestone 449).
@@ -921,6 +960,20 @@ mod tests {
         assert!(is_host_error(&v));
         assert_eq!(verdict_kind(&v), "error");
         assert!(!is_host_error("ERROR harness recovery vm"));
+        assert!(is_host_time(
+            "ERROR host time workload: the workload did not end"
+        ));
+        assert!(!is_host_time("TIMEOUT workload"));
+        // Milestone 462: a slow guest clock is named; a clock that keeps up is not
+        let v = host_time_verdict("workload", 120.0, &slow_clock(0.3, 120.0).unwrap());
+        assert!(is_host_time(&v), "{v}");
+        assert!(
+            v.starts_with("ERROR host time workload: the workload did not end in 120 s of host time; the guest's clock moved 0.300 s in it, 400 times slower"),
+            "{v}"
+        );
+        assert_eq!(slow_clock(1.2, 120.0), None);
+        assert_eq!(slow_clock(0.0, 0.0), None);
+        assert!(!is_host_error("ERROR host time workload: x") && !is_host_time(HOST_OOM));
     }
 
     #[test]

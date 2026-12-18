@@ -1,0 +1,5 @@
+bin/
+client/target/
+hydo/images/
+hydo/.hydo/
+hydo-out/

@@ -244,6 +244,10 @@ pub struct Vmm {
     ram_tree: bool,
     /// [`VmOpts::irq_starved_ticks`]
     irq_starved_ticks: u64,
+    /// Milestone 462 (tentative number): the host time at which the run loop ends the current
+    /// phase with [`STOP_HOST_TIME`] (`HVM_WALL_SECS`, `--run-limit`; None: no limit, as every
+    /// recorded value was taken). In no snapshot and no fingerprint.
+    pub deadline: Option<std::time::Instant>,
 }
 
 /// The guest RAM view the devices use.
@@ -333,6 +337,7 @@ impl Vmm {
             ct: None,
             ram_tree: o.ram_tree,
             irq_starved_ticks: o.irq_starved_ticks,
+            deadline: None,
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -1305,6 +1310,14 @@ impl Vmm {
             }
             if self.m.exits >= self.max_exits {
                 return STOP_LIMIT;
+            }
+            // Milestone 462 (tentative number): the phase's host time is used up; decided on host
+            // time, so it changes no run that ends before it
+            if self
+                .deadline
+                .is_some_and(|d| std::time::Instant::now() >= d)
+            {
+                return STOP_HOST_TIME;
             }
             // Milestone 313: a request of hang= that never completes, waited on long enough
             if self

@@ -61,6 +61,9 @@ pub struct Crawl {
     noted: bool,
     /// where the kicks of this window found the vCPU, with their counts (at most [`RIPS`])
     rips: Vec<(u64, u32)>,
+    /// what the last window that crawled measured, while the crawl goes on (empty: the clock
+    /// does not crawl); the verdict of a phase out of host time names it (Milestone 462)
+    what: String,
 }
 
 /// Different addresses kept per window.
@@ -77,6 +80,12 @@ impl Crawl {
 
     pub fn on(&self) -> bool {
         self.limit > 0.0
+    }
+
+    /// Milestone 462 (tentative number): what the clock's crawl measured, while it goes on (the
+    /// last window of kicked compute crawled); None when it does not crawl or the watcher is off.
+    pub fn crawling(&self) -> Option<&str> {
+        (!self.what.is_empty()).then_some(self.what.as_str())
     }
 
     /// Whether the watchdog kicked the current stretch (the only stretches that count).
@@ -132,6 +141,7 @@ impl Crawl {
         self.rips.clear();
         if !crawls {
             self.crawled = 0.0;
+            self.what.clear();
             return Look::Fine;
         }
         if self.crawled == 0.0 {
@@ -150,6 +160,7 @@ impl Crawl {
             step as f64 / 1e3,
             (self.crawled / since.max(1e-9)).min(1e9),
         );
+        self.what.clone_from(&what);
         if self.crawled >= self.limit {
             return Look::Stop(format!(
                 "hydo-kvm: SPIN: {what}; after {:.0} s of it (HYDO_KVM_CRAWL_SECS) this run \
@@ -203,6 +214,13 @@ mod tests {
             s.starts_with("hydo-kvm: SPIN: ") && s.contains("HYDO_KVM_CRAWL_SECS"),
             "{s}"
         );
+        // Milestone 462: the crawl goes on, and a phase out of host time can name it
+        assert!(
+            c.crawling()
+                .is_some_and(|w| w.contains("rip 0x1304c0a") && w.contains("computed")),
+            "{:?}",
+            c.crawling()
+        );
     }
 
     /// A clock that moves with the compute (an idle jump, many exits) never crawls, and a
@@ -217,6 +235,7 @@ mod tests {
             assert_eq!(c.look(0.005, v, 2500), Look::Fine);
             c.stretch_end(0.01);
         }
+        assert_eq!(c.crawling(), None);
         let mut c = Crawl::new(60.0);
         for _ in 0..20_000 {
             c.stretch_end(1.0); // never kicked

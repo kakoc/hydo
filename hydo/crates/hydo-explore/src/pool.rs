@@ -1024,6 +1024,8 @@ fn worker_main(
         // Milestone 420: the runs that the host's lack of memory ended, run again after a wait
         let mut host_tries = 0usize;
         let mut attempt = 0usize;
+        // Milestone 461 (tentative number): a line on stderr while the run takes long
+        let _watch = crate::slow::Watch::start(i, &job.tag, &job.text, spec.vcpus, engine.kind());
         while attempt < 2 {
             let Some(wk) = w.as_mut() else { break };
             let r = match Schedule::parse(&job.text) {

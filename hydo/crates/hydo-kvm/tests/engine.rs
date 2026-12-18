@@ -2021,3 +2021,62 @@ fn the_stops_skipped_after_quiet_change_no_line_and_no_result() {
         );
     }
 }
+
+/// One run of `prog` from S1 with `s` and the options `o`: the result and how long the run took.
+/// The host ends the run at the guest's exit stop (`end`), or says CONT there too, as the host
+/// controller does, so that the engine gives its own verdict.
+fn run_with(prog: &Program, s: &str, o: KvmOptions, end: bool) -> (RunResult, std::time::Duration) {
+    let (mut h, _out) = Host::start_with(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        prog.clone(),
+        o,
+    );
+    boot(&mut h);
+    h.recv();
+    let t0 = std::time::Instant::now();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "c".into(),
+        schedule: sched(s),
+    }))
+    .unwrap();
+    let r = if end {
+        to_the_end(&mut h)
+    } else {
+        h.drive(|_, _, _, _| false)
+    };
+    let took = t0.elapsed();
+    h.quit();
+    (r, took)
+}
+
+#[test]
+fn a_phase_out_of_its_host_time_ends_as_a_timeout() {
+    // Milestone 462 (tentative number): `HYDO_KVM_WALL_SECS` (`--run-limit`) ends a workload that
+    // does not end, here a guest that waits for more ticks than it will ever get, after that
+    // much host time. On one vCPU no turn made it slow, so the verdict is hvx's TIMEOUT.
+    let o = KvmOptions {
+        wall_secs: Some("1".into()),
+        run_exits: Some("1000000000".into()),
+        ..KvmOptions::default()
+    };
+    let (r, took) = run_with(&program(u64::MAX), "rb=4 | run", o, false);
+    assert_eq!(r.verdict, "TIMEOUT workload");
+    assert!(
+        took >= std::time::Duration::from_secs(1) && took < std::time::Duration::from_secs(30),
+        "{took:?}"
+    );
+    // a run that ends before the limit keeps its values
+    let o = KvmOptions {
+        wall_secs: Some("600".into()),
+        ..KvmOptions::default()
+    };
+    let (on, _) = run_with(&program(6), "rb=4 | run", o, true);
+    let (off, _) = run_with(&program(6), "rb=4 | run", KvmOptions::default(), true);
+    assert_eq!(on.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!(
+        (&on.fp, &on.wfp, &on.verdict),
+        (&off.fp, &off.wfp, &off.verdict)
+    );
+}

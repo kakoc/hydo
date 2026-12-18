@@ -279,6 +279,9 @@ pub struct Opts {
     pub vm: VmOpts,
     pub ram_mib: u64,
     pub run_exits: u64,
+    /// `HVM_WALL_SECS` (`--run-limit SECS`, Milestone 462, tentative number): the host seconds
+    /// each phase of a run may take; 0: no limit (the default)
+    pub wall_secs: f64,
     pub snap_dir: String,
     pub diag: bool,
     pub diag_chunks: Option<String>,
@@ -306,6 +309,9 @@ struct Host {
     /// can tell whether it brought anything.
     told: u64,
     spin_hit: bool,
+    /// Milestone 462 (tentative number): the guest's clock (counter ticks) where the current phase
+    /// or its current boot started, and the guest seconds of its earlier boots
+    ph_clock: (u64, f64),
 }
 
 /// The engine: one VM and the explorer's state around it.
@@ -875,8 +881,25 @@ fn stop_name(s: i32) -> &'static str {
         STOP_SPIN => hydo_engine_proto::SPIN_WORDS,
         STOP_SPIN_COUNTER => hydo_engine_proto::SPIN_COUNTER_WORDS,
         STOP_HUNG => crate::virtio::HUNG_WORDS,
+        STOP_HOST_TIME => "the limit of host time",
         _ => "?",
     }
+}
+
+/// Milestone 462 (tentative number): the verdict of a phase that the guest's stop `why` ended,
+/// in which the guest's clock moved `guest_secs`. A phase out of its host time (`HVM_WALL_SECS`,
+/// `--run-limit SECS`) whose guest clock moved less than [`hydo_engine_proto::SLOW_CLOCK`] of it
+/// ran slow because the engine's clock moves only at VM exits: `ERROR host time <phase>: ...`,
+/// which the explorer counts as not run. Any other such phase ends as hvx's does at its default
+/// turn, `TIMEOUT <phase>`: the Mac engine runs one vCPU, so no turn made it slow.
+fn phase_end(why: i32, phase: &str, wall_secs: f64, guest_secs: f64) -> String {
+    if why == STOP_HOST_TIME {
+        return match hydo_engine_proto::slow_clock(guest_secs, wall_secs) {
+            Some(w) => hydo_engine_proto::host_time_verdict(phase, wall_secs, &w),
+            None => format!("TIMEOUT {phase}"),
+        };
+    }
+    format!("ERROR {phase}: {}", stop_name(why))
 }
 
 fn tj_wanted(t: &Tjit) -> bool {
@@ -1402,7 +1425,9 @@ impl Engine {
             let Some(s0) = self.h.g_s0 else {
                 fatal(3, "hvmx: a reboot without the host's S0 snapshot");
             };
+            let moved = self.phase_guest_secs();
             xsnap_restore(&mut self.vm, &self.h.snaps[s0].x, self.h.o.check_restore);
+            self.h.ph_clock = (self.vm.m.vtime, moved);
             if let Some(ct) = self.vm.ct.as_mut() {
                 ct.cut();
             }
@@ -1421,6 +1446,34 @@ impl Engine {
         (r, rchain)
     }
 
+    /// Milestone 462 (tentative number): a phase of the run starts now; with `HVM_WALL_SECS` the
+    /// run loop ends it after that much host time.
+    fn phase_limit(&mut self) {
+        let w = self.h.o.wall_secs;
+        self.vm.deadline =
+            (w > 0.0).then(|| std::time::Instant::now() + std::time::Duration::from_secs_f64(w));
+        self.h.ph_clock = (self.vm.m.vtime, 0.0);
+    }
+
+    /// The guest seconds of the current phase, its earlier boots' included.
+    fn phase_guest_secs(&self) -> f64 {
+        let (v0, before) = self.h.ph_clock;
+        before + self.vm.m.vtime.saturating_sub(v0) as f64 / CNTFRQ as f64
+    }
+
+    /// [`phase_end`] of this run; a phase out of its host time gets a line in the engine's log.
+    fn phase_end(&self, why: i32, phase: &str) -> String {
+        let guest = self.phase_guest_secs();
+        if why == STOP_HOST_TIME {
+            self.h.say(&format!(
+                "hydo-hvm: the {phase} ran out of its {:.0} s of host time (HVM_WALL_SECS, \
+                 --run-limit); the guest's clock moved {guest:.3} s in it, at exit {}",
+                self.h.o.wall_secs, self.vm.m.exits
+            ));
+        }
+        phase_end(why, phase, self.h.o.wall_secs, guest)
+    }
+
     /// the rest of a run, from the workload's start: a CTL goes on here, a RESUME starts here
     fn run_rest(&mut self, rs: RunSt) {
         let tag = rs.tag.clone();
@@ -1435,6 +1488,7 @@ impl Engine {
         let mut from = rs.from;
         let dpol = rs.dpol;
         self.h.c.rs = rs; // lock-step: what a SNAP in this run carries
+        self.phase_limit();
         let r = self.run_to(&mut why);
         // Milestone 263: each reboot the host asked for ends a boot; the run goes on in a new one
         let (r2, rchain) = self.reboots(r, &mut why, &mut from, &tag, dpol);
@@ -1476,7 +1530,7 @@ impl Engine {
         'out: {
             if r < 0 && r != -3 {
                 self.h.spin_hit |= why == STOP_SPIN || why == STOP_SPIN_COUNTER;
-                verdict = format!("ERROR workload: {}", stop_name(why));
+                verdict = self.phase_end(why, "workload");
                 break 'out;
             }
             wfp = self.vm.xfp();
@@ -1497,10 +1551,11 @@ impl Engine {
                     self.h.c.phase = Phase::Check;
                     self.h.c.start = 1;
                 }
+                self.phase_limit();
                 r = self.run_to(&mut why);
                 if r < 0 && r != -3 {
                     self.h.spin_hit |= why == STOP_SPIN || why == STOP_SPIN_COUNTER;
-                    verdict = format!("ERROR check: {}", stop_name(why));
+                    verdict = self.phase_end(why, "check");
                     break 'out;
                 }
                 ffp = self.vm.xfp();
@@ -1538,13 +1593,14 @@ impl Engine {
                 self.h.c.start = 1;
                 self.h.c.k.evfrom = from;
             }
+            self.phase_limit();
             r = self.run_to(&mut why);
             // Milestone 263: reboots the guest asks for in the recovery boot
             let (r2, rc) = self.reboots(r, &mut why, &mut from, &tag, (0, 0, 0));
             r = r2;
             if r < 0 && r != -3 {
                 self.h.spin_hit |= why == STOP_SPIN || why == STOP_SPIN_COUNTER;
-                verdict = format!("ERROR recovery: {}", stop_name(why));
+                verdict = self.phase_end(why, "recovery");
             } else {
                 ffp = self.vm.xfp();
                 if let Some(ch) = rc {
@@ -1555,6 +1611,7 @@ impl Engine {
             }
             log_tag = format!("{tag}.recovery");
         }
+        self.vm.deadline = None;
         self.save_log(&log_tag, from);
         // Milestone 313: what the block faults did, beside the logs
         self.vm.vio.write_block_notes(&self.h.outdir, &tag);
@@ -1876,6 +1933,11 @@ fn engine_main(
             .clone()
             .map(|v| cstr::strtoull0(v.as_bytes()))
             .unwrap_or(50_000_000),
+        wall_secs: o
+            .wall_secs
+            .clone()
+            .map(|v| cstr::atof(&v).max(0.0))
+            .unwrap_or(0.0),
         snap_dir: o.snap_dir.clone().unwrap_or_else(|| "/tmp/hvm-snap".into()),
         diag: o.diag,
         diag_chunks: o.diag_chunks.clone(),
@@ -1919,6 +1981,7 @@ fn engine_main(
             g_s0: None,
             told: 0,
             spin_hit: false,
+            ph_clock: (0, 0.0),
         },
     };
     e.vm.max_exits = 200_000_000;
@@ -1963,5 +2026,38 @@ fn engine_main(
         e.h.emit(EngineMsg::Ready(Ready::new(now_s() - t0)));
         e.serve_loop();
         0
+    }
+}
+
+#[cfg(test)]
+mod host_time_tests {
+    use super::*;
+
+    /// Milestone 462 (tentative number): a phase out of its host time (`HVM_WALL_SECS`,
+    /// `--run-limit`) ends as hvx's does at its default turn; every other stop keeps its ERROR.
+    #[test]
+    fn a_phase_out_of_host_time_is_a_timeout() {
+        assert_eq!(
+            phase_end(STOP_HOST_TIME, "workload", 60.0, 30.0),
+            "TIMEOUT workload"
+        );
+        assert_eq!(
+            phase_end(STOP_HOST_TIME, "check", 60.0, 0.6),
+            "TIMEOUT check"
+        );
+        assert_eq!(
+            phase_end(STOP_LIMIT, "workload", 60.0, 0.0),
+            "ERROR workload: exit budget exhausted"
+        );
+        assert!(!hydo_engine_proto::is_host_time(&phase_end(
+            STOP_HOST_TIME,
+            "workload",
+            60.0,
+            30.0
+        )));
+        // a guest clock that moved less than a hundredth of the host time names it
+        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.2);
+        assert!(hydo_engine_proto::is_host_time(&v), "{v}");
+        assert!(v.contains("300 times slower than the host's"), "{v}");
     }
 }

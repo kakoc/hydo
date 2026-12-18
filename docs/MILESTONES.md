@@ -1868,3 +1868,24 @@ build machine, before 2026-10-13.
   `stacks-at-end.json`. `hydo inspect stacks` and the diagnosis name each vCPU's thread and the
   threads that wait for a vCPU. MySQL's hung starts were named without help: `IB_thread::start` on
   KVM and `__arm64_sys_times` on the Mac. Nothing recorded moved (open item 265).
+- M458 (tentative number): bug campaign Q took Apache DataFusion and its Ballista. The flaky
+  doctest of DataFusion issue 20027 fails on every run of one schedule. The schedule runs one vCPU
+  with two tokio worker threads and forced ticks. The test passes with pull request 20159, which
+  already fixes it. A turn
+  sweep on several vCPUs found nothing. Issue 26354's memory test did not fail on up to 8 vCPUs.
+  Ballista 56.0.0 returned no wrong answer and ended every job in 110 explored schedules.
+  `hydo onboard --auto` stopped at its first step (open item 259). One candidate, none posted;
+  nothing recorded moved
+- M461 (tentative number): the flaky-test gaps of campaign Q. `hydo explore` of a test program on
+  one vCPU draws `--preempt --timing` by default. DataFusion's flaky doctest then failed after
+  8 s, where the same command drew one schedule before. On hvx a run that a short turn makes too
+  slow ends with `ERROR host time` and counts as not run. `--run-limit SECS` sets the limit, and
+  the explorer prints each run that takes long. `hydo build --set` writes each variant
+  into its own folder, and `hydo run --set` takes it. The guide has a Rust test program. Nothing
+  recorded moved (open item 262)
+- M462 (tentative number): the limit of host time on the KVM and Mac engines. `--run-limit SECS`
+  sets `HYDO_KVM_WALL_SECS` and `HVM_WALL_SECS`, off by default. A phase out of its time ends with
+  `TIMEOUT`, or with `ERROR host time` when the guest's clock moved less than a hundredth of the
+  host time, which the explorer counts as not run. On KVM a workload that crawled ended after
+  123 s, where it had not ended in an hour, and on the Mac after 60.7 s. The recorded Redis values
+  stayed on 7 AMD hosts and on the Mac, with and without a limit (open item 263)

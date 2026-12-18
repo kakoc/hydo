@@ -1,0 +1,64 @@
+# A flaky Rust doctest: DataFusion issue 20027, the example of spill::spill_pool::channel in the
+# crate datafusion-physical-plan. A writer task pushes 5 batches into a spill file and a reader
+# task reads them; the test asserts that the reader read 5. No services: the workload runs the
+# example as a program of its own 20 times (build-test.sh) with two tokio worker threads, and the
+# invariant turns a failed assertion into a violation with the count it read.
+# Build the programs first: sh build-test.sh (bin/spill-buggy, bin/spill-fixed, bin/spill-56.0.0,
+# bin/lib/ with the C library they load).
+#   hydo build hydo.yaml                         # the commit before pull request 20159
+#   hydo build hydo.yaml --set variant=fixed     # pull request 20159 "Fix Arrow Spill Underrun"
+#   hydo run "disk=none dseed=0 tjx=246:373896,248:109901 | run"    # fails on the first image
+#   hydo explore --preempt --timing --seeds 1-60
+# RESULTS.md has the schedules and fingerprints; `hydo guide flaky-tests` the method.
+name: datafusion-flaky-20027
+description: DataFusion's flaky spill_pool::channel doctest (issue 20027), 20 program runs per run on two tokio workers.
+
+params:
+  variant: buggy      # buggy | fixed | 56.0.0: which program of build-test.sh runs
+  count: "20"         # how many times the program runs in the one step
+  workers: "2"        # TOKIO_WORKER_THREADS for the program; empty: tokio's default (the guest's CPUs)
+
+guest:
+  ram_mib: 512
+
+root:
+  files:
+    - {src: "bin/spill-{{variant}}", dst: /bin/spill-channel, mode: "0755"}
+    - {src: bin/lib/ld-linux-x86-64.so.2, dst: /lib64/ld-linux-x86-64.so.2, mode: "0755"}
+    - {src: bin/lib/libc.so.6, dst: /lib/x86_64-linux-gnu/libc.so.6, mode: "0755"}
+    - {src: bin/lib/libm.so.6, dst: /lib/x86_64-linux-gnu/libm.so.6, mode: "0644"}
+    - {src: bin/lib/libgcc_s.so.1, dst: /lib/x86_64-linux-gnu/libgcc_s.so.1, mode: "0644"}
+
+data:
+  size_mib: 128
+  dirs: [t]
+
+workload:
+  kind: test              # a test program run once: one step, no service faults, class test-failed
+  steps: 1
+  run: |
+    [ "$HYDO_FROM" = 0 ] || exit 0    # the test runs once, in step 0
+    workers="{{workers}}"
+    [ -n "$workers" ] && export TOKIO_WORKER_THREADS=$workers
+    echo "hydo-datafusion: cpus=$(grep -c ^processor /proc/cpuinfo) TOKIO_WORKER_THREADS=${TOKIO_WORKER_THREADS:-default} variant={{variant}} count={{count}}" > /dev/console
+    mkdir -p /data/t/tmp && cd /data/t
+    : > out
+    i=0
+    while [ $i -lt {{count}} ]; do
+      LD_LIBRARY_PATH=/lib/x86_64-linux-gnu TMPDIR=/data/t/tmp /bin/spill-channel >> out 2>&1
+      echo "rc=$?" >> out
+      i=$((i+1))
+    done
+    grep -E 'batches_read|panicked|left|right|^rc=' out | sort | uniq -c | sed 's/^/hydo-datafusion: /' | head -20 > /dev/console
+    sync
+    echo 0 >> $HYDO_ACKED
+
+invariants:
+  - id: datafusion.spill_channel_reads_all
+    msg: the reader of spill_pool::channel reads all 5 batches the writer pushed
+    cmd: |
+      [ -s /data/t/out ] || { echo "no output"; exit 1; }
+      n=$(grep -c '^rc=' /data/t/out)
+      bad=$(grep '^rc=' /data/t/out | grep -c -v '^rc=0$' || true)
+      if [ "$bad" = 0 ]; then echo "passed $n of $n: $(grep -m1 batches_read /data/t/out)"; exit 0; fi
+      echo "failed $bad of $n: $(grep -v -e '^rc=0' -e 'batches_read: 5' -e '^$' /data/t/out | grep -m3 -e batches_read -e left -e right | tr '\n' ' ')"; exit 1

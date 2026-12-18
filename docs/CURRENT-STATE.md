@@ -428,6 +428,17 @@ overflow reach the count, and the timer comes there as at an idle HLT. It needs 
 guest; of GitHub's runners only the Xeon 6975P-C hosts do. The Mac engine refuses the key, and
 hvx ignores it. The design and the measurements are in `docs/design/exit-free-loops.md`.
 
+**A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
+a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine
+(`HYDO_KVM_WALL_SECS`) and the Mac engine (`HVM_WALL_SECS`) have the same limit since M462, off by
+default. `--run-limit SECS` of `hydo run`, `hydo repro` and `hydo explore` sets it on every engine.
+A phase that runs out of it ends with `TIMEOUT <phase>`, or with `ERROR host time <phase>` when the
+engine made it slow. On hvx the cause is a turn `q=` shorter than the default on several vCPUs.
+On KVM and the Mac it is a guest clock that moved less than a hundredth of the host time. The explorer counts the ERROR
+as not run (`hydo_engine::is_host_time`). On KVM a workload that computed between reads of its
+clock ended after 123 s with `--run-limit 120`, where it had not ended in an hour. Proof:
+`docs/HISTORY.md` Milestones 461 and 462; open items 262 and 263.
+
 **The guest's clock on hvx (M319 and M323, tentative numbers).** Without a word on its command
 line, hvx's guest kernel keeps time with `refined-jiffies`, which counts a tick as 999,848 ns.
 Its periodic tick sets each next tick 1 ms after the one before. After t seconds of uptime a tick
@@ -773,6 +784,21 @@ Since M211 the example `hydo/onboard/examples/etcd-flaky-22796` has a test that 
 when its whole process gets no CPU for about 40 ms. hydo's timing tokens alone never reach it.
 It fails on hvx under a CPU limit in the guest (the manifest's `limit` and `busy`), and so does
 the test outside hydo.
+
+**Flaky tests of real projects (M461, tentative number).** `hydo explore` of a test program
+(`workload.kind: test`, no `faults:`) on one vCPU draws `--preempt --timing` when the command
+names no option that varies the timing, and prints a line that says so. Before, every seed drew
+the same schedule. On DataFusion's flaky doctest (`hydo/onboard/examples/datafusion-flaky-20027`)
+`hydo explore --seeds 1-30` failed in 5 schedules, the first after 8 s. `hydo guide flaky-tests`
+starts with that setting and has a section for a Rust test program. On hvx a phase that runs out
+of host time with turns `q=` shorter than the default ends with `ERROR host time <phase>`, which
+names the turn. The explorer counts such a run as not run (`hydo_engine::is_host_time`). The
+option `--run-limit SECS` on `hydo run`, `hydo repro` and `hydo explore` sets the limit (default
+900 s). Each explorer worker prints a run that takes longer than 60 s. A build with
+`hydo build --set` and without `--out` whose values differ from the manifest's goes into
+`params-<name>-<value>` of the output folder, and `hydo run --set` and `hydo explore --set` take
+it. Proof: `docs/HISTORY.md` Milestone
+461; open item 262 keeps the rest.
 
 **Refused schedules and the preemption record (M208).** An engine refuses a host part it
 cannot arm before any VM: `hydo_engine::refusal`. For hvx this is the module's rule in

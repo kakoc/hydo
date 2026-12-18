@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=170
+# one SQL query of five (picked by HYDO_SEED) through the scheduler; exit 100 when the answer
+# differs from the one computed from the data set; an error or no answer within 150 s is allowed
+exec /bin/bq query

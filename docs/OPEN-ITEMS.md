@@ -3129,6 +3129,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       an item still has no final state, and the check ends in `ERROR`.
     - The aarch64 `hydo-drive` (`739f0d3e…`) was built on the bare-metal machine only. Its
       second build on the Mac, which must give the same bytes, is to do before the release.
+
 241. What Milestone 440 (tentative number) left of the Mac engine's proofs:
     - The x86_64 build records the KVM engine's default kernel for an image with a `writable:
       overlay` service. The arm64 build did the same before this milestone. `oci::prepare` takes
@@ -3158,6 +3159,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Three things did not run on the Mac. They are Strapi's plan of Milestone 432, whose image
       needs a Docker build, Go's resolver with `guest.resolv_conf`, and an exploration of
       Mastodon's plan.
+
 242. What Milestone 443 (tentative number) left of s6-overlay and of the guest RAM of `--auto`
     on the Mac. The branches of campaign M and Milestone 437 use the numbers 239 to 241. So
     this number may change at their merge.
@@ -3196,6 +3198,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       at the trial write of the route that the scan chose, the crawler sandbox's `POST
       /archive-page` (item 244's route scan). The exploration ran with that resource taken out
       of the plan by hand.
+
 243. What `hydo onboard --auto` lacked on the four apps of campaign N (Milestone 444, tentative
     number; the number can change when the campaigns' branches are merged). Each `--auto` ran on
     hvx, in a copy of the app's newest release tag with the project's own Compose file. Open
@@ -3227,6 +3230,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The Compose import ignores `read_only: true` (Navidrome) and says so. The named volume
       `navidrome_data` on `/data` was not mounted, because the image's `/data` is the data
       disk's root. The image's `VOLUME /data` got an anonymous folder in its place.
+
 244. What `hydo onboard --auto` lacked on the four apps of campaign M (Milestone 442, tentative
     number), the first `--auto` runs on the Mac engine. Each ran in a copy of the app's newest
     release tag with the project's own Compose file. Open items 239 and 240 have the gaps of
@@ -3278,6 +3282,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `--auto`'s client `hydo-drive` ran on the Mac for the first time, in the trial writes of
       step 4 (Actual Budget, Mealie, Linkding). `hydo guide capabilities` still says "not run on
       the Mac yet" for it.
+
 245. What Milestone 445 (tentative number) left of the `hydo onboard --auto` gaps of campaigns L
     (open item 248), M (open item 244) and N (open item 243). Each of those items also says which
     of its gaps Milestone 445 closed.
@@ -3334,6 +3339,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         - a run of Firefly III and Karakeep with Milestone 443's s6-overlay support.
       - The Mac's second build of this re-pin's aarch64 `hydo-drive`, which must give the same
         bytes, is to do before the release.
+
 246. What `hydo onboard --auto` and the Mac engine lacked in campaign O (Milestone 446,
     tentative number), the first `--auto` runs on images of the LinuxServer project. Each ran on
     the Mac engine, in a copy of the app's newest release tag with the image's documented Compose
@@ -3381,6 +3387,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       whole exploration (exit status 141) instead of that schedule.
     - `disk=ioerr:<p>` also reaches the client's own files on the data disk. FreshRSS's client
       lost its list of articles, so `eventually_serves` failed in every such run.
+
 247. Two saved regressions of campaign J pass since Milestone 441 (tentative number). The bugs
     stay, but each schedule caught its moment by chance, and the clients' longer history records
     moved the moment.
@@ -3394,6 +3401,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A regression that needs a fault inside one request would hold with a fault at an event of
       the program (`A=`), not at a round. An example is the worker's first query of the mention.
       Each needs a new schedule from an exploration of the folder as it is now.
+
 248. What `hydo onboard --auto` lacked on the four apps of campaign L (M438, tentative number). Each
     `--auto` ran on hvx, in a copy of the app's newest release tag with the project's own Compose
     file. Open item 239 has the gaps of campaign K, and this item names only new ones. Each
@@ -3452,6 +3460,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - ntfy answers `429` after 60 requests at once from one address. `hydo-drive` and a client
       are one visitor, so their writes fail under load unless
       `NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS` names the guest's network.
+
 250. What Milestone 449 (tentative number) left of the faults of hydo itself in open item 246. Open
     items 240 to 249 are on other branches, so this number may change at their merge.
     - The logs at the engine's end need the guest kernel's `System.map` beside the kernel, as
@@ -3467,6 +3476,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       does not.
     - The resource account does not measure a root in guest RAM. So the diagnosis cannot tell a
       full root from a full data disk, and it names both places.
+
 251. What Milestone 450 (tentative number) left of the work on speed:
     - The unpacked layers are not kept between builds. Unpacking took 45 s of the Chatwoot
       example's build of 302 s. A build after a change of the manifest unpacks them again.
@@ -3603,20 +3613,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the folder that the Rails server makes at its start. `--auto` gives it a tmpfs before the
       first build.
 
-260. What Milestone 459 (tentative number) left of the starved timer interrupt:
-    - The report named an older hydo's image of the same project that passed. That image was
-      built again before the milestone, so it was not checked. The milestone's MySQL loop is the
-      same with the kernels of the epochs 6 and 7 and with 4 GiB of RAM. So neither the kernel
-      nor the RAM explains it.
-    - An image of the epoch 7 or before waits one second for a starved timer interrupt. A guest
-      that waits on the tick count many times then makes one tick per second of guest time. It
-      reaches its end, but slowly. Such an image gets the 4 ms rule only when it is built again
-      at the epoch 8.
-    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge, because
-      the explorer refuses fewer than 4 steps otherwise. That changes its image. Its fingerprints
-      in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
-      measure again on the Mac.
-
 258. What Milestone 457 (tentative number) left of KVM fingerprints across CPU vendors.
     Milestone 460 (tentative number) closed four of its parts and moved the rest to open item
     261.
@@ -3631,6 +3627,61 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       it.
     - Moved to open item 261: the portable form as the default, the stale FXSAVE copy, and runs
       recorded by hydo 0.2.0 or older.
+
+259. What hydo lacked in campaign Q (Milestone 458, tentative number).
+    - The campaign took two flaky tests of Apache DataFusion and ran Ballista under faults. The
+      examples `datafusion-flaky-20027`, `datafusion-flaky-26354` and `ballista` have the runs.
+    - The flaky-test guide's method for a race between threads is a turn sweep on several vCPUs.
+      DataFusion's `spill_pool::channel` doctest failed 0 of 93 schedules that way on 2 and 4
+      vCPUs. It failed 21 of 60 on one vCPU with two tokio worker threads and `--preempt
+      --timing`. The guide does not say when to use one vCPU with more runtime threads than
+      vCPUs.
+      Closed by Milestone 461 (tentative number): the guide starts with that setting, and `hydo
+      explore` of a test program on one vCPU draws `--preempt --timing` by default.
+    - A run with a short turn on several vCPUs has no limit in wall time. A test that takes 11.8 s
+      at the default turn did not end in 900 s with `hydo run --vcpus 4 "disk=none q=1024 | run"`.
+      And `hydo explore --vcpus 4 --turns --timing` ran 0 schedules in 10
+      minutes and printed neither the schedule that ran nor its turn length.
+      Closed by Milestone 461 (tentative number) on hvx: `--run-limit SECS`, the verdict `ERROR
+      host time` that names the short turn, and a line for each run that takes long. The KVM
+      and Mac engines stay in open item 262.
+    - A guest has at most 8 vCPUs, and nothing makes a program see more CPUs. DataFusion's
+      `smj_with_mem_limit_1` fails only on 32-CPU hosts in its report, and no run here failed.
+      Moved to open item 262.
+    - A parameter of `hydo.yaml` is fixed when the image is built, and `hydo build --set` writes the
+      image of every value to the same path. Each variant of a test program, and each setting,
+      needed a copy of the example's folder.
+      Closed by Milestone 461 (tentative number): such a build goes into the folder
+      `params-<name>-<value>`, and `hydo run --set` and `hydo explore --set` take it.
+    - The guide's build section shows a Go test only. A Rust test program that loads the C library
+      needs the library files in the image, and each Rust example has its own script that fetches
+      them from Ubuntu's packages.
+      Closed by Milestone 461 (tentative number): the guide has a section for a Rust test. Each
+      example still has its own script, and open item 262 keeps a shared one.
+    - `hydo onboard --auto` on Ballista 56.0.0's `docker-compose.yml` stopped at its first step,
+      2 s after the start, because no service had a resource for `hydo-drive`:
+      - The Compose file names `apache/datafusion-ballista-*:latest` on Docker Hub, which has no
+        such tag. The project publishes its release images on ghcr.io with the version as the
+        tag. The import fell back to a local build, and the machine had no Docker.
+      - `deploy.replicas: 2` became one executor, with a warning only.
+      - The scheduler serves its OpenAPI description at `/api/openapi.json` while it runs. The
+        scan reads only files, and the repository holds none.
+      - A query engine has no place to write items and read them back. `hydo-drive` has no
+        resource of a query whose right answer it knows from a data set it wrote.
+
+260. What Milestone 459 (tentative number) left of the starved timer interrupt:
+    - The report named an older hydo's image of the same project that passed. That image was
+      built again before the milestone, so it was not checked. The milestone's MySQL loop is the
+      same with the kernels of the epochs 6 and 7 and with 4 GiB of RAM. So neither the kernel
+      nor the RAM explains it.
+    - An image of the epoch 7 or before waits one second for a starved timer interrupt. A guest
+      that waits on the tick count many times then makes one tick per second of guest time. It
+      reaches its end, but slowly. Such an image gets the 4 ms rule only when it is built again
+      at the epoch 8.
+    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge, because
+      the explorer refuses fewer than 4 steps otherwise. That changes its image. Its fingerprints
+      in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
+      measure again on the Mac.
 
 261. What Milestone 460 (tentative number) left of portable KVM fingerprints.
     - The portable form is opt-in (`HYDO_KVM_PORTABLE_FP=1`). As the default it would move every
@@ -3656,6 +3707,41 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       needed a timer tick, and the engine's turns never moved the clock. Since the parking rule
       the pinned schedule gives its verdict on 2 and 4 vCPUs, and one portable fingerprint on AMD
       and Intel runners. Open item 265 keeps what the rule does not cover.
+
+262. What Milestone 461 (tentative number) left of the flaky tests of open item 259:
+    - A guest has at most 8 vCPUs, and nothing makes a program see more CPUs. DataFusion's
+      `smj_with_mem_limit_1` fails only on 32-CPU hosts in its report (issue 26354), and no run
+      on 1 to 8 vCPUs failed.
+    - The option `--run-limit` is the hvx engine's. On KVM a run ends at its exit budget or at
+      `HYDO_KVM_CRAWL_SECS`. No run of a short KVM turn was measured.
+      Closed by Milestone 462 (tentative number): `--run-limit` sets the KVM engine's
+      `HYDO_KVM_WALL_SECS` and the Mac engine's `HVM_WALL_SECS`. A phase whose guest clock moved
+      less than a hundredth of the host time ends with `ERROR host time`. On KVM the Redis example
+      on 4 vCPUs took 2 s with `q=1` and 3 s at the default turn, so a short turn is no reason
+      there. What stays open is in open item 263.
+    - The limit counts each phase of a run (the workload, the checks, the recovery), not the whole
+      run. A run at the default turn that reaches it still ends with `TIMEOUT <phase>`, which the
+      explorer shrinks.
+    - On the 26354 example, `--turns` on 4 vCPUs drew 4 turns in 20 schedules that did not end in
+      120 s: `q=91`, `q=1262`, `q=6218` and `q=9096`. The explorer draws turns of 1 to 10,000
+      branches for one schedule in ten, whatever the test's length.
+    - Each Rust example fetches the C library's files with a script of its own (`build-test.sh` of
+      `datafusion-flaky-20027`, `datafusion-flaky-26354` and `qdrant-flaky-10200`). hydo has no
+      shared command or manifest key for them.
+    - The explorer's default `--preempt --timing` applies only to a test program on one vCPU. A
+      test program explored on several vCPUs without an option still draws one schedule.
+
+263. What Milestone 462 (tentative number) left of the limit of host time on the KVM and Mac
+    engines:
+    - The KVM and Mac engines have no limit unless `--run-limit` gives one. Without it, a run whose
+      guest clock crawls goes on for hours. On KVM a workload that computed until 20 s of its own
+      clock had passed had not ended after 3,600 s. A default such as hvx's 900 s would end real
+      runs, for example Twenty's runs of 1,089 to 1,913 s on KVM (Milestone 452).
+    - A phase out of host time whose guest clock moved less than a hundredth of the host time is
+      not run. An endless loop of the system that computes between VM exits ends the same way,
+      so on these engines it is not reported as `TIMEOUT`.
+    - The Mac engine has no watcher of a crawling clock, as KVM has since Milestone 452. It names
+      a slow clock only at the limit.
 
 265. What Milestone 464 (tentative number) left of spinning vCPUs on KVM.
     - The parking rule parks a vCPU only at a loop that the spin observer proves by its registers.

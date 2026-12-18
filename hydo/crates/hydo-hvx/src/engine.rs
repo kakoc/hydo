@@ -121,6 +121,34 @@ fn phase_end(r: i32, phase: &str) -> String {
     }
 }
 
+/// The module's default vCPU turn in guest branches (hvx.c `HVX_SCHED_QUANTUM`).
+const SCHED_QUANTUM: u64 = 1 << 20;
+
+/// Milestone 461 (tentative number): the verdict of a phase that ran out of its host time
+/// (`wall_secs`, `HVX_EXPLORE_WALL_SECS`, `--run-limit`) on several vCPUs whose turns `q` are
+/// shorter than the VM's own `default_q`. Each turn's end makes the host switch the vCPUs, so a
+/// short turn makes a run that much slower; the verdict is an ERROR that names the turn, not a
+/// `TIMEOUT` of the system (which the explorer shrinks). None for every other run: its phase
+/// keeps `TIMEOUT <phase>`.
+fn short_turn_end(
+    phase: &str,
+    wall_secs: f64,
+    vcpus: u32,
+    q: u64,
+    default_q: u64,
+) -> Option<String> {
+    if vcpus < 2 || q == 0 || q >= default_q {
+        return None;
+    }
+    Some(format!(
+        "ERROR host time {phase}: the {phase} did not end in {wall_secs:.0} s of host time; its \
+         vCPU turns of q={q} guest branches on {vcpus} vCPUs are {} times shorter than the \
+         default of {default_q}, and every turn's end costs the host a switch of vCPUs. Give a \
+         longer q=, or more host time with --run-limit SECS",
+        default_q / q
+    ))
+}
+
 /// M138: the snapshot a reusable VM was restored to: its RAM pages and its data partition's,
 /// so that the next in-place restore knows which pages may differ beside the dirty ones.
 struct Tgt {
@@ -2163,6 +2191,24 @@ impl Core {
         }
     }
 
+    /// [`phase_end`] of this run: a phase that ran out of host time with turns shorter than the
+    /// VM's default ends with [`short_turn_end`]'s ERROR (Milestone 461, tentative number).
+    fn phase_verdict(&self, r: i32, phase: &str) -> String {
+        let sc = &*self.c.sc;
+        if r == -2 && sc.q_on {
+            let default_q = if self.q_old_quantum != 0 {
+                self.q_old_quantum
+            } else {
+                SCHED_QUANTUM
+            };
+            if let Some(v) = short_turn_end(phase, self.o.wall_secs, self.o.vcpus, sc.q, default_q)
+            {
+                return v;
+            }
+        }
+        phase_end(r, phase)
+    }
+
     /// `run_until_any` (the C engine's, without the shell images' console markers): -1 VM error,
     /// -2 wall limit, -3 the host ended the run, -4 the host took S1 in a `--control boot one`
     /// boot, -7 the host said DISKOFF or CUT, [`LINES_FULL`] the agent's lines filled
@@ -2520,7 +2566,7 @@ impl Core {
         }
         let end: End = 'body: {
             if r < 0 && r != -3 {
-                verdict = phase_end(r, "workload");
+                verdict = self.phase_verdict(r, "workload");
                 break 'body End::Out;
             }
             if self.o.phases {
@@ -2648,7 +2694,7 @@ impl Core {
                 let r = self.run_until_any(&mut b);
                 self.padd(Ph::Check, pht);
                 if r < 0 && r != -3 {
-                    verdict = phase_end(r, "check");
+                    verdict = self.phase_verdict(r, "check");
                     break 'body End::OutSave;
                 }
                 if self.o.phases {
@@ -2730,7 +2776,7 @@ impl Core {
             from = self.c.from; // Milestone 263: the last boot's console after reboots
             self.padd(Ph::Recov, pht);
             if r < 0 && r != -3 {
-                verdict = phase_end(r, "recovery");
+                verdict = self.phase_verdict(r, "recovery");
                 break 'body End::OutSave;
             }
             if self.o.phases {
@@ -4270,6 +4316,24 @@ mod tests {
         assert_eq!(GuestClock::Tsc.tsc_step(), FINE_TSC_STEP);
         assert_eq!(FINE_TSC_STEP, 1_600);
         assert_eq!(BOOT_TSC_STEP, 0x10000);
+    }
+
+    /// Milestone 461 (tentative number): a phase out of host time with short turns on several
+    /// vCPUs names the turn; at the default turn, or on one vCPU, it stays `TIMEOUT <phase>`.
+    #[test]
+    fn a_short_turn_out_of_host_time_is_named() {
+        use super::short_turn_end;
+        let v = short_turn_end("workload", 900.0, 4, 1024, 1 << 20).unwrap();
+        assert!(v.starts_with("ERROR host time workload: "), "{v}");
+        assert!(hydo_engine_proto::is_host_time(&v), "{v}");
+        assert!(
+            v.contains("q=1024 guest branches on 4 vCPUs are 1024 times shorter"),
+            "{v}"
+        );
+        assert!(v.contains("--run-limit"), "{v}");
+        assert_eq!(short_turn_end("check", 900.0, 1, 1024, 1 << 20), None);
+        assert_eq!(short_turn_end("check", 900.0, 2, 1 << 20, 1 << 20), None);
+        assert_eq!(short_turn_end("check", 900.0, 2, 0, 1 << 20), None);
     }
 
     /// Milestone 348: a boot whose agent lines filled the buffer ends with an ERROR that says

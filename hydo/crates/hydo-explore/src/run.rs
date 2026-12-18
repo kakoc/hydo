@@ -662,6 +662,11 @@ fn setup(a: Args, env: &Env) -> Cx {
     if a.bursts && !a.turns {
         die("hydo explore: --bursts needs --turns (and --vcpus N > 1)");
     }
+    if let Some(n) = a.run_limit {
+        if n < 1 {
+            die("hydo explore: --run-limit is a whole number of seconds, 1 or more");
+        }
+    }
     if let Some(tm) = a.turn_margin {
         if a.vcpus < 2 || !(8..=(1 << 20)).contains(&tm) {
             die("hydo explore: --turn-margin needs --vcpus N > 1 and a value in [8, 2^20]");
@@ -886,6 +891,18 @@ fn setup(a: Args, env: &Env) -> Cx {
         .filter_map(|v| v.trim().parse().ok())
         .collect();
     cx.steer = steer_source(&a, m.as_ref()).unwrap_or_else(|e| die(&e));
+    // Milestone 461 (tentative number): a test program whose seeds would draw nothing
+    if test_default_applies(&a, cx.ex.space.as_ref()) {
+        let kind = crate::refuse::kind_of(&cx.ex, cx.kvm);
+        let mut with = cx.ex.clone();
+        with.timing = true;
+        with.preempt = true;
+        if crate::refuse::refusals(&with, &a.strategy, kind, cx.vcpus as u32, cx.epoch).is_empty() {
+            cx.ex.timing = true;
+            cx.ex.preempt = true;
+            eprintln!("{TEST_DEFAULT_NOTE}");
+        }
+    }
     // Milestone 345: the options the engine or the image cannot use, all at once
     let kind = crate::refuse::kind_of(&cx.ex, cx.kvm);
     let mut lines = crate::refuse::refusals(&cx.ex, &a.strategy, kind, cx.vcpus as u32, cx.epoch);
@@ -907,6 +924,35 @@ fn setup(a: Args, env: &Env) -> Cx {
         die(&lines.join("\n"));
     }
     cx
+}
+
+/// Milestone 461 (tentative number): the line of [`test_default_applies`]'s default.
+pub const TEST_DEFAULT_NOTE: &str = "hydo explore: a test program (workload.kind: test) on one \
+     vCPU, and no option that varies its timing: drawing --preempt --timing, which move the \
+     guest's timer ticks and add ticks that preempt its threads (hydo guide flaky-tests). Give the \
+     test's runtime more threads than vCPUs (TOKIO_WORKER_THREADS=2, GOMAXPROCS=2) so that a \
+     tick can switch between them";
+
+/// Milestone 461 (tentative number): whether an exploration of a test program gets `--preempt
+/// --timing` by default. Without an option that varies the timing, the seeds of a test program
+/// without `faults:` all draw the same schedule, so every run of `hydo explore` was the same run.
+/// In bug campaign Q, one vCPU, two tokio worker threads and `--preempt --timing` made DataFusion's
+/// flaky doctest fail in 21 of 60 schedules, where turn sweeps on 2 and 4 vCPUs failed in none
+/// of 93. The default applies to a seeded exploration on one vCPU of an image whose manifest has
+/// `workload.kind: test` and no fault kinds, when none of `--timing`, `--preempt`, `--turns`,
+/// `--pause-workload`, `--pause-thread`, `--reactive` and `--reactive-at` is given.
+pub fn test_default_applies(a: &crate::args::Args, sp: Option<&Space>) -> bool {
+    sp.is_some_and(|sp| sp.test && sp.faults.is_empty())
+        && a.vcpus == 1
+        && a.sweep.is_none()
+        && a.schedule.is_none()
+        && !a.timing
+        && !a.preempt
+        && !a.turns
+        && !a.workload_pauses
+        && a.pause_threads.is_none()
+        && a.reactive.is_none()
+        && a.reactive_at.is_none()
 }
 
 /// `--reactive-at` (Milestone 345, [`crate::aim`]): the grid of aimed reactions, and the seeds
@@ -1110,8 +1156,18 @@ fn make_pool(cx: &Cx) -> Pool {
     if let Some(tm) = cx.a.turn_margin {
         extra.push(format!("{}={tm}", hydo_config::registry::HVX_TURN_MARGIN));
     }
+    // Milestone 461 (tentative number): `--run-limit SECS`, the host time for each phase (on
+    // every engine since Milestone 462)
+    let limit = |kind| {
+        cx.a.run_limit
+            .map(|n| hydo_engine::run_limit_env(kind, n as u64))
+    };
+    if let Some((k, v)) = limit(hydo_engine::EngineKind::Hvx) {
+        extra.push(format!("{k}={v}"));
+    }
     let (engine, spec): (Arc<dyn ControlledEngine + Send + Sync>, BootSpec) = if cx.kvm {
-        let e = hydo_engine::kvm::Kvm::for_release(&cx.env.root, cx.env.config.env.clone());
+        let mut e = hydo_engine::kvm::Kvm::for_release(&cx.env.root, cx.env.config.env.clone());
+        e.env.extend(limit(hydo_engine::EngineKind::Kvm));
         let image = cx.build.join(&cx.image);
         let mut spec = BootSpec {
             image,
@@ -1152,7 +1208,7 @@ fn make_pool(cx: &Cx) -> Pool {
     } else if cx.ex.backend == Backend::Hvm {
         let e = hvm::Hvm {
             hvmx: hvm::program(&cx.env.root, &cx.env.config.hvm),
-            env: Vec::new(),
+            env: limit(hydo_engine::EngineKind::Hvm).into_iter().collect(),
             config: cx.env.config.env.clone(),
         };
         let spec = BootSpec {
@@ -3272,11 +3328,12 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                     .and_then(|s| s.runs.get(&format!("seed-{sd}")).cloned());
                 let v = py_str(&rec["verdict"]);
                 // a schedule the engine refused tested nothing: not a failure (M208); nor did a
-                // run that the host's lack of memory ended (Milestone 420: not run)
+                // run that the host's lack of memory ended (Milestone 420: not run), nor one
+                // that a short turn made run out of host time (Milestone 461)
                 let refused = hydo_engine::not_run(&v);
                 if refused {
                     run.class = Some(
-                        if hydo_engine::is_host_error(&v) {
+                        if hydo_engine::is_host_error(&v) || hydo_engine::is_host_time(&v) {
                             "not-run"
                         } else {
                             "refused"
@@ -3838,9 +3895,10 @@ impl Cx {
             summary.refused = Some(nrefused);
             if d.warn {
                 eprintln!(
-                    "hydo: warning: {nrefused} schedules did not run: the engine refused them, or \
-                     the host had no memory for their VM (their run records in events.jsonl have \
-                     the class refused or not-run); they are not failures"
+                    "hydo: warning: {nrefused} schedules did not run: the engine refused them, \
+                     the host had no memory for their VM, or they ran out of host time for a \
+                     reason of the engine's (ERROR host time); their run records in events.jsonl \
+                     have the class refused or not-run; they are not failures"
                 );
             }
         }

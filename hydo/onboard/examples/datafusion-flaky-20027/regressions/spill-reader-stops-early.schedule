@@ -1,0 +1,6 @@
+# DataFusion issue 20027: the reader of spill_pool::channel ends after 2 of 5 batches, because a
+# delayed timer tick lets it read the spill file before the writer flushes it. The default image
+# (variant=buggy, the commit before pull request 20159) fails; build with --set variant=fixed and
+# it passes. Fingerprint on hvx: 565f815471b96eff at epoch 7, feffde8b9cb18520 at epoch 8.
+# expect: violation
+disk=none dseed=0 tjx=246:373896,248:109901 | run

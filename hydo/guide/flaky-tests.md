@@ -6,8 +6,38 @@ is the same on every run, so a failing run fails again every time. You can then 
 setting, such as the vCPU count or the turn length, and see the verdict change. This page shows
 how to set up such a project, which settings reach a race, and how to find the turn length where
 the verdict changes.
-The worked example is `hydo/onboard/examples/nats-flaky-8363` in hydo's repository (a Go test of
-nats-server).
+The worked examples are in hydo's repository: `hydo/onboard/examples/nats-flaky-8363` (a Go test
+of nats-server) and `hydo/onboard/examples/datafusion-flaky-20027` (a Rust doctest of Apache
+DataFusion).
+
+## The first setting to try: more runtime threads than vCPUs
+
+Start with this setting when the test runs on an async runtime: tokio in Rust, or the Go
+runtime.
+
+1. Run the test on one vCPU, the default of `hydo run` and `hydo explore`.
+2. Give the runtime two worker threads: `TOKIO_WORKER_THREADS=2` for tokio, `GOMAXPROCS=2` for Go.
+3. Let the explorer move the guest's timer ticks: `hydo explore --preempt --timing`.
+
+A timer tick then can stop one thread between two of its steps and run the other one, as a
+busy machine does. DataFusion's flaky `spill_pool::channel` doctest failed in 5 of 30 schedules
+of this setting, the first after 8 s. Each run started the program 20 times. Turn sweeps and
+drawn turns on 2 and 4 vCPUs failed in 0 of 93 schedules. On several vCPUs, hvx runs one vCPU at a
+time for a whole turn, and the doctest's writer task pushed all five of its batches in one turn.
+
+`hydo explore` uses `--preempt --timing` by default for a test program on one vCPU. The default
+applies when the manifest has `workload.kind: test`, no `faults:`, and the command names no
+option that varies the timing:
+
+```text
+hydo explore: a test program (workload.kind: test) on one vCPU, and no option that varies its timing: drawing --preempt --timing, ...
+```
+
+Without this default, every seed of such an exploration drew the same schedule: on the DataFusion
+example, `hydo explore --seeds 1-30` ran `disk=none dseed=0 | run` once and counted 29 repeats.
+With it, the same command failed in seeds 1, 3, 4, 26 and 27, and shrank the first failure to
+`disk=none dseed=0 tjx=246:373896,248:109901 | run`. Use the turn lengths of several vCPUs (the
+next sections) when one vCPU does not fail the test.
 
 ## The project: `workload.kind: test`
 
@@ -48,7 +78,12 @@ With `workload.kind: test`:
 
 ## Build the test program
 
-Build one static program that runs the test, with the toolchain the project pins. For Go:
+Build one program that runs the test, with the toolchain the project pins. The guest has no
+compiler and no network, so the program and every file it loads go into the image.
+
+### A Go test
+
+Build a static program:
 
 ```sh
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -trimpath -o bin/pkg.test ./pkg
@@ -56,8 +91,86 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -trimpath -o bin/pkg.test ./pkg
 
 - Run the test at least twice in one process (`-test.count=2`) when its failure depends on what
   an earlier iteration leaves behind, such as a goroutine that has not exited yet.
-- Leave `GOMAXPROCS` unset. Go then uses one processor per vCPU of the guest.
-- A `-race` program needs cgo, so it needs a dynamic program and the C library in the image.
+- Set `GOMAXPROCS=2` in the workload for the setting of the first section. Without it, Go uses
+  one processor per vCPU of the guest.
+- A `-race` program needs cgo, so it needs a dynamic program and the C library in the image, as
+  a Rust program does.
+
+### A Rust test
+
+`cargo test --no-run` builds one test program for each test target and prints its path. Use the
+profile that the project's CI uses, for example `--profile ci` for DataFusion. A doctest has no
+program of its own: copy its code into `examples/<name>.rs` of its crate and build it with
+`cargo build --example <name>`. The DataFusion example does that in its `build-test.sh`.
+
+```sh
+cargo test --release -p <crate> --test <target> --no-run --locked \
+  --target x86_64-unknown-linux-gnu --message-format=json-render-diagnostics > build.json
+strip -o bin/pkg.test "$(grep -o '"executable":"[^"]*"' build.json | tail -1 | cut -d'"' -f4)"
+```
+
+The program loads the C library of the build machine. Put the same files into the image, from
+the distribution's packages:
+
+- `ld-linux-x86-64.so.2`, `libc.so.6` and `libm.so.6` from the package `libc6`.
+- `libgcc_s.so.1` from the package `libgcc-s1`.
+- Any other library that `ldd bin/pkg.test` lists, from its own package.
+
+Take the packages of the release that built the program, so that the library is not older than
+the one the program was linked against. `build-test.sh` of the DataFusion example downloads Ubuntu
+24.04's packages from a fixed snapshot and checks each sha256, so the image is the same on every
+machine. Copy its function `fetch_deb`, the lines `SNAP=` to
+`LIBGCC_DEB_SHA=` that name the packages, and its two calls of `fetch_deb`. The manifest then lists the
+files:
+
+```yaml
+root:
+  files:
+    - {src: bin/pkg.test, dst: /bin/pkg.test, mode: "0755"}
+    - {src: bin/lib/ld-linux-x86-64.so.2, dst: /lib64/ld-linux-x86-64.so.2, mode: "0755"}
+    - {src: bin/lib/libc.so.6, dst: /lib/x86_64-linux-gnu/libc.so.6, mode: "0755"}
+    - {src: bin/lib/libm.so.6, dst: /lib/x86_64-linux-gnu/libm.so.6, mode: "0644"}
+    - {src: bin/lib/libgcc_s.so.1, dst: /lib/x86_64-linux-gnu/libgcc_s.so.1, mode: "0644"}
+```
+
+Run the program with `LD_LIBRARY_PATH=/lib/x86_64-linux-gnu`, as the Rust examples do. Set `TOKIO_WORKER_THREADS=2` for a test on tokio's runtime of several
+threads (`#[tokio::main]`, `#[tokio::test(flavor = "multi_thread")]`). The workload of the
+DataFusion example runs the program 20 times in one step, because one run of it fails rarely:
+
+```yaml
+workload:
+  kind: test
+  steps: 1
+  run: |
+    [ "$HYDO_FROM" = 0 ] || exit 0
+    export TOKIO_WORKER_THREADS=2
+    cd /data/t
+    i=0
+    while [ $i -lt 20 ]; do
+      LD_LIBRARY_PATH=/lib/x86_64-linux-gnu TMPDIR=/data/t /bin/pkg.test >> out 2>&1
+      echo "rc=$?" >> out
+      i=$((i+1))
+    done
+    echo 0 >> $HYDO_ACKED
+```
+
+The invariant then fails when a line `rc=` is not `rc=0`.
+
+## Several builds of one test: `hydo build --set`
+
+A parameter of `hydo.yaml` (`params:`) picks a value when the image is built, for example the
+program of the commit before a fix or after it. `hydo build --set` with a value other than the
+manifest's own writes the image into a folder of its own, next to the default build:
+
+```sh
+hydo build hydo.yaml                         # hydo-out/explore-ob-<name>-disk.img
+hydo build hydo.yaml --set variant=fixed     # hydo-out/params-variant-fixed/explore-ob-<name>-disk.img
+hydo run --set variant=fixed "disk=none | run"
+hydo explore --set variant=fixed --seeds 1-60
+```
+
+`--set` on `hydo run` and `hydo explore` takes the image whose build parameters have those
+values. Without `--set`, they take the default build.
 
 ## Threads on one processor or on several
 
@@ -204,6 +317,51 @@ refuses a jitter delay of a tick period or more. The engine refuses a schedule i
 before any VM, for example a hand-written `tjmax=500000` with `pp=65536`. `hydo run` stops with
 the reason. The explorer records such a run with the class `refused` and counts it in
 `refused`, never as a failure.
+
+## A run that takes long: `--run-limit`
+
+A short turn makes a run slow on hvx. Each turn's end makes the host switch the vCPUs, so a turn
+of 1,024 branches costs about a thousand times more switches than the default turn. A memory test
+of DataFusion ran for 10.8 s at the default turn on 4 vCPUs, and did not end in 900 s with
+`q=1024`.
+`--turns` draws turns of 1 to 10,000 branches for one schedule in ten.
+
+hvx ends a phase of a run (the workload, the checks, the recovery) after 900 s of host time.
+The KVM and Mac engines have no such limit by default, so a phase there ends only at the engine's
+exit budget. `--run-limit SECS` on `hydo run`, `hydo repro` and `hydo explore` sets the limit on
+every engine. A phase that runs out of it ends the run with `TIMEOUT workload` (or `check`,
+`recovery`). When the run's turns are shorter than the default on several vCPUs, the verdict names
+the turn instead. The explorer counts such a run with the class `not-run`, as a schedule that
+tested nothing, and does not run it again:
+
+```text
+ERROR host time workload: the workload did not end in 120 s of host time; its vCPU turns of q=1024 guest branches on 4 vCPUs are 1024 times shorter than the default of 1048576, and every turn's end costs the host a switch of vCPUs. Give a longer q=, or more host time with --run-limit SECS
+```
+
+On the KVM and Mac engines a short turn costs little, and the slow runs come from the clock. Their
+guest clock moves only at VM exits, so a program that computes between reads of its own clock gets
+little guest time for much host time. At the limit these engines compare the guest's seconds with
+the host's. When the guest's clock moved less than a hundredth of the host time, the verdict says
+so, and the explorer counts the run as not run. A workload that computed until 20 s of its own
+clock had passed ended like this on KVM with `--run-limit 120`:
+
+```text
+ERROR host time workload: the workload did not end in 120 s of host time; the guest's clock moved 0.098 s in it, 1222 times slower than the host's. The guest computed between VM exits, and this engine's clock moves only at exits, so a program that waits for a time of its own clock runs that much longer. Give more host time with --run-limit SECS
+```
+
+Without a limit, the same run had not ended after an hour.
+
+While a run takes long, `hydo explore` prints a line for it after 60 s and each time that time
+doubles:
+
+```text
+worker 0: seed-14 has run for 60 s: disk=none dseed=0 q=91 qs=7733f65d4857efe | run (turns of q=91 guest branches on 4 vCPUs, 11522 times shorter than the default 1048576: each turn's end costs the host a switch, so such a run is slow; --run-limit SECS ends it sooner)
+```
+
+On that memory test, one run at the default turn takes about 11 s. `hydo explore --vcpus 4 --turns
+--timing --seeds 1-20 --workers 1 --run-limit 120` ran 18 schedules in its first 10 minutes,
+and counted 4 of them as not run. Without a limit, the exploration of seeds 1 to 30 ran no schedule in 10
+minutes, because seed 1 draws `q=1262`.
 
 ## A test that fails when its whole process stops
 
