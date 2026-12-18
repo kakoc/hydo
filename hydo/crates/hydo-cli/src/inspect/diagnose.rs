@@ -1420,6 +1420,29 @@ const FULL_DISK: &str = "a file system that it writes is full (`No space left on
      disk (MANIFEST.md, \"A writable root that keeps only the changes\"), and its other writes go \
      to the data disk (`data.size_mib`) or its own `storage:`; give the full one more room";
 
+/// The words of the KVM engine's lines about a guest clock that crawls (`hydo_kvm::crawl`,
+/// Milestone 452, tentative number): its note and the SPIN that ends the run.
+pub const CRAWL_WORDS: [&str; 2] = ["a crawling clock: ", "SPIN: the guest's clock moved "];
+
+/// The KVM engine's line about a crawling guest clock in a run directory's engine logs, without
+/// its `hydo-kvm: ` prefix: the SPIN's when there is one, else the note's.
+pub fn crawl_line(dir: &Path) -> Option<String> {
+    let mut text = String::new();
+    for f in ["engine.log", "one.engine.err", "boot.engine.err"] {
+        if let Ok(b) = std::fs::read(dir.join(f)) {
+            text.push_str(&String::from_utf8_lossy(&b));
+            text.push('\n');
+        }
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    CRAWL_WORDS.iter().rev().find_map(|w| {
+        lines
+            .iter()
+            .find(|l| l.contains(w))
+            .map(|l| l.trim().trim_start_matches("hydo-kvm: ").to_string())
+    })
+}
+
 /// What [`KNOWN_HAZARDS`] says about a log's text, the first entry whose words are all in it.
 fn known_hazard(text: &str) -> Option<&'static str> {
     KNOWN_HAZARDS
@@ -1852,6 +1875,11 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
              ended the run: {} in the run directory",
             names.join(", ")
         ));
+    }
+    // Milestone 452 (tentative number): the KVM engine's line about a guest clock that crawled
+    // while a program computed between VM exits (Syncthing's hashing benchmark at its start)
+    if let Some(l) = crawl_line(dir) {
+        d.likely.insert(0, l);
     }
     // a violation in the recovery boot whose consoles carry no agent lines (hvx): only the
     // replay can tell a service that did not come back from lost data (Milestone 192)
@@ -2286,6 +2314,35 @@ mod tests {
         // the first boot's start has no claim about data to correct
         assert!(!d(shm, Conv::Boot).summary.contains("environment"));
         assert_eq!(environment_cause(&[]), None);
+    }
+
+    /// Milestone 452 (tentative number): the KVM engine's lines about a crawling guest clock,
+    /// the SPIN's before the note's, without the engine's prefix.
+    #[test]
+    fn the_crawl_line_of_the_kvm_engine() {
+        let dir = std::env::temp_dir().join(format!("hydo-diag-crawl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(crawl_line(&dir), None);
+        std::fs::write(
+            dir.join("one.engine.err"),
+            "hydo-kvm boot: x\nhydo-kvm: a crawling clock: the guest's clock moved 7.5 ms\n",
+        )
+        .unwrap();
+        assert_eq!(
+            crawl_line(&dir).as_deref(),
+            Some("a crawling clock: the guest's clock moved 7.5 ms")
+        );
+        std::fs::write(
+            dir.join("engine.log"),
+            "hydo-kvm: SPIN: the guest's clock moved 70.0 ms in 300 s\nRESULT one\n",
+        )
+        .unwrap();
+        assert_eq!(
+            crawl_line(&dir).as_deref(),
+            Some("SPIN: the guest's clock moved 70.0 ms in 300 s")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

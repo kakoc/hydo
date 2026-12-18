@@ -45,6 +45,7 @@ pub mod branches;
 pub mod contracts;
 pub mod cpu;
 pub mod cpuid;
+pub mod crawl;
 pub mod dump;
 pub mod gaps;
 pub mod hybrid;

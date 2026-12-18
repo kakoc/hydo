@@ -3305,6 +3305,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         reached no connection to Redis for 650 guest seconds (Milestone 445). To check: whether
         the server's network namespace reaches Redis after a kill (`nc -z redis 6379` there),
         and Redis's own log. Until then every schedule that kills Twenty's server fails.
+        Closed by Milestone 452 (tentative number): not the network. The guest ran out of
+        memory at the import's guess of 1,280 MiB; `--auto` now sizes guest RAM from the run
+        without faults, and a kill of Twenty's server passed on KVM.
       - Not started, because product work came first (2026-12-17):
         - a resource for Windmill's jobs;
         - `auth` as a word of the sign-in class (Actual Budget's
@@ -3469,7 +3472,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the disk. It measured the Mac's build. What stays is in open item 254.
 
 252. What Milestone 451 (tentative number) left of the limits of the engines.
-    - Reload the main module with the sparse disks: this needs the user, after every other
+    - Reload the main module with the sparse disks. The user does it, after every other
       session is told. Only the side module `hvxbd` has them now, and it passed the whole suite
       and the pinned reproducers. With the main module `hydo build` keeps its limit of 4,096
       MiB, and Windmill's image of 4,133 MiB does not fit.
@@ -3488,16 +3491,41 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - No Windmill or Zulip image was built again with the larger disk.
     - `--auto` writes `guest.root: disk` for a Mac root that does not fit even at 8,192 MiB,
       and after the Mac engine's stop `the kernel or the initramfs does not fit in guest RAM`.
-      No run proved either case: the unit tests do.
+      Milestone 452 (tentative number) ran both on the Mac and fixed the bind mounts in the
+      initramfs of a root on the disk. Open item 253 has what is left.
     - `--auto` adds `writable: overlay` only after a run without faults that found no room, and
       only on the Mac. The import and `hydo build --check` still propose it for no image before
       the first run.
-    - On KVM an image that starts s6-overlay's `/init` under `pid_namespace: true` never
-      finished its boot. That happened on AMD runners and on Intel runners. That was Syncthing of the LinuxServer
-      project. Redis under the key passed, and the Mac ran the same image (Milestone 451 has the
-      runs). The next step
-      is a run with `HYDO_KVM_TRACE` on a KVM machine, to see where the guest is.
+    - Closed by Milestone 452 (tentative number). Syncthing's image under `pid_namespace: true`
+      did not finish its boot on KVM. Syncthing measures its hashing speed for a fixed time of
+      its own clock at start, and the KVM engine's clock moves only at exits. s6-overlay
+      and the key had no part in it. The engine now names such a crawling clock and ends the run
+      after `HYDO_KVM_CRAWL_SECS`.
 
+253. What Milestone 452 (tentative number) left of the engines' follow-ups. The number may change
+    when the branches of Milestones 445 to 452 are merged.
+    - Open item 245 (on the branch of Milestone 445) says that Twenty's restart may not reach
+      Redis. Milestone 452 found the cause. The guest ran out of memory at the import's guess
+      of 1,280 MiB. At the merge, that line of item 245 says that Milestone 452 closed it.
+    - `--auto` sizes guest RAM from one run without faults. A service whose memory grows with
+      the workload can still run out under faults. So can a restart that needs more than the
+      first start. The import's guess itself did not change, so `hydo compose` without `--auto` still
+      writes 1,280 MiB for Twenty.
+    - No run on hvx proved the RAM rule on Twenty, because the bare-metal machine's VM slots
+      were taken. KVM proved it on GitHub's runners.
+    - The Mac engine's clock also moves only at exits, and it has no crawl watcher. Syncthing's
+      image ran there in Milestone 443: its arm64 build hashes with the CPU's SHA instructions.
+      A program that measures itself for longer would wait there without a word.
+    - On KVM a benchmark of fixed time still costs up to `HYDO_KVM_CRAWL_SECS` and then ends the
+      run. Syncthing's image cannot pass there: no setting turns its measurement off, and its
+      log level `WARN` did not. A clock that counts the guest's work (as hvx counts its branches) would let it
+      finish. Only Intel hosts with a virtual PMU could give that count (`guest.branch_tick`).
+    - A Mac image whose root of 2,972 MiB goes on the disk was not built: its build needs about
+      four times the root of free disk. The Mac had less than that beyond its 15 GB that must
+      stay free.
+    - `hydo-build` keeps three large files at once while it makes a root on the disk: the
+      archive, the helper VM's disk and the root file system. Its peak is about four times the
+      root.
 254. What Milestone 453 (tentative number) left of the work on speed after open item 251:
     - Only the first worker of an exploration skips its own boot in `hydo onboard --auto`. Each
       other worker of an exploration with several workers boots and provisions the guest itself.

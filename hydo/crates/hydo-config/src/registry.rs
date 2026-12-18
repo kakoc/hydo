@@ -413,6 +413,11 @@ variables! {
     /// went: the guest's free running, the spin observer's looks, the engine thread's CPU time,
     /// page faults and steal, and KVM's counters (Milestone 265).
     HYDO_KVM_GAPS: Kvm, Developer, "number", "off", "hydo-kvm";
+    /// Host seconds in which the guest computes between VM exits while its clock moves less
+    /// than a thousandth as fast, after which the run ends as a SPIN that names the cause
+    /// (Milestone 452, tentative number); the first 30 s of it give one line in the engine's
+    /// log. 0: off.
+    HYDO_KVM_CRAWL_SECS: Kvm, Developer, "number", "300", "hydo-kvm";
     /// `0` turns off, and any other value turns on, the spin observer's full-state cycles: it
     /// also proves loops that store to memory and use the vector registers, when the whole
     /// machine state repeats (every store rewrites the bytes that are there), and resolves them
