@@ -35121,6 +35121,9 @@ of the recorded Mac list moved. A wait of one second appears in no recorded run,
   (`fp=3ef8542c5dbf1888`); the step started twice.
 - A private copy of the user's own image, built by 0.12.0, passed with `secs=5.1`
   (`fp=8fb4e084c6585dd2`). The user's project stays private.
+- Built again by this branch (epoch 8), the generic image passed twice with the same values
+  (`fp=709706ceae551ee9`, `secs=12.3` and `12.2`). The copy of the user's project passed too, with
+  the user's two commands for the build and the run (`fp=3689389dd936759d`, `secs=4.1`).
 - The recorded Mac values of docs/REBASELINE.md section 39 stay. This branch's engine change was
   applied to the release commit `d9daf22b` (epoch 7). With its programs, `hydo-bench rebaseline
   --check` ran the whole Mac list, one VM at a time and with `HVM_RAM_SHARE=0`. All 21 images
