@@ -1677,3 +1677,131 @@ fn contract_breakpoints_record_every_call_and_move_nothing() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Milestone 468 (tentative number): one run of `prog` from S1 with `schedule`. At the first stop
+/// the host sends `send`, due `after` exits later. At every other stop it says CONT, and with
+/// `quiet` it says QUIET first. The engine's lines of the run (without the answers to QUIET), the
+/// reported stops, and the RESULT.
+fn quiet_run(
+    prog: &Program,
+    schedule: &str,
+    send: Option<(u64, &[u8])>,
+    quiet: bool,
+) -> (Vec<String>, u64, RunResult) {
+    let mut h = Host::start_program(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        prog.clone(),
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "q".into(),
+        schedule: sched(schedule),
+    }))
+    .unwrap();
+    let from = h.log.len();
+    let mut stops = 0;
+    let r = loop {
+        match h.recv() {
+            EngineMsg::Stop { stop, .. } => {
+                stops += 1;
+                if stops == 1 {
+                    if let Some((after, bytes)) = send {
+                        h.cmd(HostCmd::Send {
+                            at: stop.at + after,
+                            bytes: bytes.to_vec(),
+                        });
+                        match h.answer() {
+                            Answer::Send(_) => {}
+                            a => panic!("{a:?}"),
+                        }
+                    }
+                }
+                if stop.why == StopWhy::Exit {
+                    h.cmd(HostCmd::End(None));
+                    continue;
+                }
+                if quiet {
+                    h.cmd(HostCmd::Quiet);
+                    match h.answer() {
+                        Answer::Quiet { at } => assert_eq!(at, stop.at),
+                        a => panic!("QUIET: {a:?}"),
+                    }
+                }
+                h.cmd(HostCmd::Cont);
+            }
+            EngineMsg::Result(r) => break *r,
+            _ => {}
+        }
+    };
+    // the RESULT's host seconds differ from run to run
+    let lines = h.log[from..]
+        .iter()
+        .filter(|l| !l.starts_with("< ") && !l.starts_with("OK quiet"))
+        .map(|l| {
+            l.split(' ')
+                .filter(|w| !w.starts_with("secs="))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    h.quit();
+    (lines, stops, r)
+}
+
+#[test]
+fn the_stops_skipped_after_quiet_change_no_line_and_no_result() {
+    // Milestone 468 (tentative number): after QUIET the engine goes on at the cadence's stops
+    // that bring no line and type no send, until its next reported stop. The run with QUIET at
+    // every stop is the run with CONT alone, less exactly those stops: the same lines, the same
+    // numbers and times of the reported stops, and the same RESULT (fingerprints, stops=,
+    // typed=, inh=). A guest that prints at its ticks, one that waits for a send that is due
+    // later, and a counter loop in the rewind mode.
+    type Case = (Program, &'static str, Option<(u64, &'static [u8])>);
+    let cases: [Case; 3] = [
+        (program(6), "rb=4 | run", None),
+        (
+            reader_program(12),
+            "rb=4 | run",
+            Some((200, b"hello world\n")),
+        ),
+        (counter_program(), "spin=rewind rb=4 | run", None),
+    ];
+    for (prog, s, send) in cases {
+        let (loud, loud_stops, lr) = quiet_run(&prog, s, send, false);
+        let (quiet, quiet_stops, qr) = quiet_run(&prog, s, send, true);
+        assert!(lr.verdict.starts_with("HYDO-ORACLE: OK"), "{s}: {loud:?}");
+        assert_eq!(
+            (&qr.fp, &qr.wfp, &qr.verdict, &qr.extras),
+            (&lr.fp, &lr.wfp, &lr.verdict, &lr.extras),
+            "{s}"
+        );
+        // the loud run less its cadence stops that came after nothing
+        let mut want = Vec::new();
+        let mut brought = false;
+        for l in &loud {
+            if l.starts_with("EVENT ") || l.starts_with("SENT ") {
+                brought = true;
+            }
+            if l.starts_with("STOP ") {
+                let skip = !brought && l.ends_with(" why=cadence");
+                brought = false;
+                if skip {
+                    continue;
+                }
+            }
+            want.push(l.clone());
+        }
+        assert_eq!(quiet, want, "{s}");
+        // the send due later was typed at a stop of its own, which was reported
+        if send.is_some() {
+            assert!(quiet.iter().any(|l| l.starts_with("SENT ")), "{quiet:?}");
+        }
+        assert!(
+            quiet_stops * 2 < loud_stops,
+            "{s}: {quiet_stops} of {loud_stops} stops reported"
+        );
+    }
+}
