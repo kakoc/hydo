@@ -1825,3 +1825,7 @@ build machine, before 2026-10-13.
   example's boot took 5.5 s instead of 8.2 s. Chatwoot's boot of 80 s to 100 s took 2 s to 13 s
   less. The kernel's two waits for an unanswered CMOS clock remain. Nothing recorded moved (open
   item 267).
+- Milestone 468 (tentative number): `QUIET` on the KVM engine and the Mac engine. A boot and run of
+  the Redis example make about 410 stops on them, against 183,000 on hvx. Their round trips to the
+  host cost 3 µs to 41 µs each. Skipping the stops that bring nothing saved 0.01 s per run on KVM
+  and 0.002 s on the Mac. Nothing recorded moved (open item 267).

@@ -315,7 +315,10 @@ every 16 events of the instruction clock, and at each stop the engine waited for
 answer. Now the host says `QUIET` at a stop while the schedule's controller would do nothing at the
 next stops that bring no line. The hvx engine then goes on at such stops without asking. The
 skipped stops keep their numbers, so the transcripts and the fingerprints stay the same.
-`HYDO_QUIET_STOPS=0` turns it off, and the Mac engine and KVM refuse `QUIET`. A boot
+`HYDO_QUIET_STOPS=0` turns it off. Since M468 (tentative number) the KVM engine and the Mac
+engine skip such stops too. They stop every 64 exits, so the Redis example's boot and run make
+about 410 stops on them. The skipped stops saved 0.01 s per run on KVM and 0.002 s on the Mac.
+A boot
 also makes its disk, scans the image and takes its snapshots on up to four threads. The
 Vaultwarden example's boot took 5.5 s instead of 8.2 s. Most of what remains is the kernel's two
 one-second waits for a CMOS clock that the module does not answer. With `HVX_EXPLORE_PHASES=1` the

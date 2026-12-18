@@ -3632,8 +3632,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Vaultwarden example's boot. After the milestone they take about 3 s of its 5.5 s.
     - A clock port that answers is a change of the module that every guest sees. So it needs a
       reload of the main module and the next fingerprint epoch.
-    - Only the hvx engine skips the stops after `QUIET`. The Mac engine and KVM stop every 64
-      exits and refuse `QUIET`, so the host asks them at every stop.
+    - Since Milestone 468 (tentative number) the KVM engine and the Mac engine also skip the
+      stops after `QUIET`. They stop every 64 exits, so a boot and run of the Redis example make
+      about 410 stops. The skipped stops saved 0.01 s per run on KVM and 0.002 s on the Mac.
+      Their time is the guest's own. The engine's phase is 1.7 s of a KVM run of 1.9 s, and
+      1.0 s of a Mac run of 3 s. The host waits take 0.03 s and 0.02 s of it.
     - Each stop is still a run call of the module: about 16 µs of host time for 16 events in the
       kernel's wait. Fewer, longer run calls would move the stops at which the host sees a
       line, so they need the next fingerprint epoch.

@@ -35591,3 +35591,96 @@ programs (`hydo` `3c9673c3…`, `hydo-hvx` `ee083a43…`) gave:
 - Every comparison of sections 4 to 8 gave one fingerprint and one `ctl=` per example and
   schedule. The quickstart's Redis example gave the epoch-8 value of Milestone 447.
 - Open item 105: no value to re-record.
+
+## Milestone 468 (tentative number): stops without the host on the KVM engine and the Mac engine
+
+Status: done on 2026-12-18, on GitHub's runners (KVM) and on this Mac, on the branch
+`m468-quiet-kvm-mac` (from `m467-boot-speed`). Nothing recorded moved.
+
+Milestone 467 taught the hvx engine `QUIET`. At a stop that brings nothing, the engine goes on
+without the host until its next reported stop, and each stop keeps its number. On hvx a boot
+makes about 183,000 stops, and the change took 2 s to 3 s off a boot. The KVM engine and the Mac
+engine refused `QUIET`. This milestone first measured how many stops their boots and runs make
+and what a stop's round trip to the host costs. Then both engines got `QUIET`. It saves little
+time on them, because they make few stops.
+
+**1. How it was measured.** A measuring patch, used only for these runs and not in the branch,
+made each engine count its stops and the stops it reported. It also added the seconds that the
+engine waited for the host at its stops. It printed the counts in the engine's log at each
+`RESULT` line. The image was the quickstart's Redis example, as the 0.12.0 release built it at
+the fingerprint epoch 7, with its recorded bytes. Each round ran `hydo run "disk=none | run"`
+once with `HYDO_QUIET_STOPS=0` (before) and once with the default (after).
+
+**2. KVM.** Two runners with an Intel Xeon 6975P-C ran three rounds each. The KVM engine runs on a
+thread of `hydo` by default and exchanges the protocol's values over channels. With
+`HYDO_KVM=process` it is the program `hydo-kvm` over pipes. A `hydo run` is one phase of the
+engine, from the boot to the run's end:
+
+| form | stops | reported before | after | host waits before | after | the phase |
+|---|---|---|---|---|---|---|
+| in `hydo` | 415 | 415 | 53 | 0.030 s to 0.060 s, mean 0.041 s | 0.026 s to 0.036 s, mean 0.031 s | 1.72 s to 1.81 s |
+| the program | 415 | 415 | 53 | 0.035 s to 0.061 s, mean 0.046 s | 0.027 s to 0.033 s, mean 0.031 s | 1.71 s to 1.81 s |
+
+The KVM engine stops every 64 exits, so the Redis example's boot and run make about 26,500
+exits. Each of the 362 skipped stops saved about 29 µs in `hydo` and 41 µs over pipes. That is 0.010
+s to 0.015 s of a run of 1.9 s. The remaining waits are the stops where the host works: it starts
+the services, types the commands, and reads their replies. The whole `hydo run` took 1.89 s to
+2.04 s either way. `hydo explore --seeds 1-10 --no-shrink --workers 1` ran 12 runs. Its worker
+was busy 15.5, 15.4, 15.1 and 15.1 s before, and 15.3, 15.2, 15.0 and 14.9 s after. The four
+explorations took 20.8 s to 21.4 s before and 20.6 s to 21.3 s after.
+
+**3. The Mac engine.** This Mac, an M2 Pro with macOS 27.2.1, ran three rounds. Each run had
+`HVM_RAM_SHARE=0` in its environment. The Mac engine is the program `hydo-hvm` over pipes. The
+0.12.0 release built the release's Redis example with its recorded bytes. The `hydo run` made
+409 stops, and 36 were reported after the change. The engine's phase took 0.90 s to 1.10 s. Its
+host waits took 0.021, 0.022 and 0.020 s before, and 0.020, 0.021 and 0.017 s after. So a skipped
+stop saved 3 µs to 7 µs.
+
+`hydo explore --seeds 1-8 --no-shrink --workers 1` on the Mac ran 9 runs. Its worker was busy
+10.2 s and 10.5 s before, and 10.3 s and 10.5 s after.
+
+**4. The change.** The KVM engine (`hydo-kvm/src/serve.rs`) and the Mac engine
+(`hydo-hvm/src/serve.rs`) now answer `QUIET` with `OK quiet at=<n>`, as hvx does. Then the
+engine skips some stops until its next reported stop. A skipped stop is one that the cadence or a
+host call made, and at which the engine sent the host nothing: no line and no typed send. The engine counts the lines it
+sends to tell. A skipped stop keeps its number and everything the engine does at a stop. So every
+reported stop has the number, the time and the lines it had, and the guest runs the same exits.
+The host's side is that of Milestone 467 and did not change: it says `QUIET` where the schedule's
+controller allows it, and `HYDO_QUIET_STOPS=0` turns it off. An engine program older than this
+milestone still refuses `QUIET`, and the host then asks it no more for the rest of the run.
+
+**Tests.** `hydo-kvm --test it engine::the_stops_skipped_after_quiet_change_no_line_and_no_result`
+runs three guests on the engine's scripted vCPU, which needs no KVM:
+
+- a guest that prints at its timer ticks;
+- a guest that waits for a send that the host makes due 200 exits later;
+- a counter loop in the rewind mode (`spin=rewind`).
+
+Each guest runs once with `CONT` alone and once with `QUIET` before every `CONT`. The second run's
+lines are those of the first run less its cadence stops that brought nothing. The two `RESULT`
+lines have the same fingerprints, `stops=`, `typed=` and `inh=`. The host's tests of Milestone 467
+cover an engine that accepts `QUIET`, one that refuses it, and transcripts that stay the same
+(`hydo-control --test it conversations::`).
+
+**Recorded values.** No recorded value moves, and the fingerprint epoch stays.
+
+- KVM: the published 0.12.0 release built the Redis images (`245920356063c32a…` and the network
+  image). This milestone's `hydo` ran all 13 recorded KVM schedules with and without `QUIET`. On
+  two AMD runners (EPYC 7763 and EPYC 9V74), each of the 26 runs gave its recorded fingerprint,
+  `ctl=` value and verdict. On two Intel runners (Xeon 6975P-C), the runs with and without
+  `QUIET` gave one fingerprint per schedule, the Intel value, with the recorded `ctl=` and
+  verdict.
+- The Mac: the 0.12.0 release built `hvm/release-redis` and `hvm/release-ledger-spin` with their
+  recorded bytes (`efcacb4a3506b453…`, `c7f0c2fdf6455f68…`). This milestone's `hydo` and
+  `hydo-hvm` ran their 9 recorded schedules with and without `QUIET`. Each of the 18 runs gave its
+  recorded fingerprint, `ctl=` value and verdict.
+- The explorations of sections 2 and 3 gave the same schedules, fingerprints, `ctl=` values and
+  verdicts with and without `QUIET`.
+- Open item 105: no value to re-record.
+
+**Checks.** On a GitHub runner, on this milestone's code, `cargo fmt --all --check` and clippy
+with `-D warnings` of the changed and dependent crates passed. The tests of hydo-kvm (61 and 25),
+hydo-hvx (25 and 6), hydo-engine, hydo-engine-proto, hydo-config, hydo-control (55 and 140) and
+hydo-agents (`--test it`, 16) passed. On this Mac, the tests of hydo-hvm (26), hydo-kvm and
+hydo-config passed. `HYDO_BLESS=1` of hydo-config's inventory changed the text of
+`HYDO_QUIET_STOPS`, which now names all three engines.

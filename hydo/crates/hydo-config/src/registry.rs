@@ -452,8 +452,9 @@ variables! {
     /// stop read; no fingerprint depends on it.
     HYDO_RESOURCES: Control, User, "flag: exactly `0` turns it off", "on", "hydo-control";
     /// Milestone 467: the host says `QUIET` at a stop where its controller would only
-    /// go on at the stops that follow with nothing to report, so an engine that can (hvx) goes on
-    /// there without asking. The run is the same; only the host's time changes.
+    /// go on at the stops that follow with nothing to report, so the engine (hvx; KVM and the Mac
+    /// engine since Milestone 468) goes on there without asking. The run is the same; only the
+    /// host's time changes.
     HYDO_QUIET_STOPS: Control, Developer, "flag: exactly `0` turns it off", "on", "hydo-control";
 
     // ------------------------------------------------------------------ Cli
