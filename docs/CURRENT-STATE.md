@@ -485,7 +485,7 @@ Milestone 450 (open item 251).
 
 **Kept layers and file systems made in the disk (M453, tentative number).** An x86_64 build of the
 Linux release keeps the unpacked layers in its folder (`layers/<the layer's uncompressed digest>/`, a second name of
-each file in the root tree) and links them in the next build; `HYDO_LAYER_CACHE=0` turns that off.
+each file in the root tree). It links them in the next build, and `HYDO_LAYER_CACHE=0` turns that off.
 `root.fix_pyc` and `tls:` write new files, so no step rewrites a kept file. On the Linux release and
 without volumes, `mke2fs` and `debugfs` make the root and data file systems in their partitions of
 the disk file (`-E offset=`, `<disk>?offset=`). The disk is then read once for its hashes, and the
@@ -2372,7 +2372,7 @@ hash, and `hydo run` hashes while the guest runs. `--auto` gives step 4 `--first
 hydo/hydo.yaml`, so Milestone 452's RAM fit stops the exploration before its first schedule when
 the services need more room. On hvx a second worker boots at the same time as the first, so no
 worker starts from another's snapshot. On the Vaultwarden project, `--auto` took 136.2 s instead
-of 160.9 s. The run's folder came 0.5 s after its result instead of 10.7 s. On the Chatwoot project, `--auto` took 1,126 s instead of 1,234 s, with one more build and run for the RAM fit. The details
+of 160.9 s. The run's folder came 0.5 s after its result instead of 10.7 s. On the Chatwoot project, `--auto` took 1,126 s instead of 1,234 s although it built the image and ran it once more for the RAM fit. The details
 are in `docs/HISTORY.md` Milestone 456 (open item 257).
 
 **An exploration without a fault kind or a known finding (M400, tentative number).** Eight

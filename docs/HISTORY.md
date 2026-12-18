@@ -35063,10 +35063,31 @@ no build used. The hydo-build tests left that folder in the source tree. Now `--
 names or that is already there. `hydo build --check` names its own build folder, so the check and
 the build after it still share the counts.
 
+**11. `--auto` from start to end.** `hydo onboard --auto` ran on both projects of section 1,
+alternately with the base branch's programs (`before`) and this milestone's (`after`). The runs:
+
+- Chatwoot, one round, in folders of their own: 1,234.1 s before and 1,126.0 s after. The run
+  after the change built the image and ran it once more than the run before. Its first run passed with 1,304
+  MiB used of the import's 1,280 MiB, so the RAM fit of section 9 stopped the exploration and
+  raised `guest.ram_mib`. The first build took 167 s before and 113 s after. In both, the first
+  worker's boot ended with `ERROR service start (rails)`. Step 4 then took 692 s before, with
+  `hydo run` and the diagnosis's replay, and 435 s after, with the replay only (section 6). The
+  second build took 83 s before and 37 s after. The first run's folder came 17.5 s after its
+  result before, and 1.6 s and 0.3 s after (section 7). Neither exploration of 4 seeds failed.
+- Vaultwarden, two rounds, in one folder, so that both programs built the same manifest: 129.8 s
+  and 148.0 s before, 126.3 s and 131.6 s after. The build took 22 s and 25 s before, and 16 s
+  and 7 s after. The first run's folder came 7.0 s and 8.4 s after its result before, and 0.2 s
+  after. All four runs gave the disk `a1d4c1a7c1859352…` and the run without faults
+  `88da2aa957ee1632`. Each of the 20 seeds, and the repeat of seed 1, had the same schedule,
+  fingerprints and verdict in all four; 6 of the 20 failed. A first round in two folders of
+  their own (160.9 s before, 136.2 s after) gave other fingerprints in each folder, because the
+  manifest's name is the folder's name.
+
 **Tests.** The new tests:
 
-- `sha::tests::the_fast_code_is_sha2s`: the digests and states of the fast code are `sha2`'s, for
-  every length up to 130 bytes and three lengths around 1 MiB, in one update or in pieces.
+- `sha::tests::the_fast_code_is_sha2s`: the digests and states of the fast code are `sha2`'s for
+  every length up to 130 bytes and three lengths around 1 MiB. Each length is hashed in one update
+  and in pieces.
 - `image::no_sync::a_sync_call_returns_at_once`: under the filter, `fsync` of a closed descriptor
   returns 0 (without it, `EBADF`), and `close` of one still fails.
 - `oci::tests::parallel_answers_keep_their_order`: the answers of the threads come in the items'
@@ -35081,15 +35102,27 @@ the build after it still share the counts.
 **Goldens.** The agents golden's hash of the skill's archive changed (`HYDO_BLESS=1`): the merge of
 Milestone 452 changed the guide's `hazards.md`, which is in the archive. hydo-config's inventory
 counts Milestone 452's `HYDO_KVM_CRAWL_SECS` after the merge. No other golden changed; the
-explorer's usage and the CLI's output are as before.
+explorer's usage and the output of the `hydo` command are as before.
 
-**Checks.** On the bare-metal machine, on this branch's tree: `cargo fmt --all -- --check`, and the tests of hydo-build (36 and 56), hydo-engine, hydo-config, hydo-explore (`--lib` 68, `--test it` 84, `--test fake_engine` 41), `hydo` (`--test it` 85, with `explore_first_run::` 5), hydo-agents (`--test it` 16) and hydo-control (138 and 55) passed. Clippy found one `explicit_auto_deref`, fixed; its run again, and the tests after the last changes, were still running at the hand-off (see the branch's last commit).
+**Checks.** On the bare-metal machine, on this branch's tree, `cargo fmt --all -- --check` passed.
+The tests of hydo-build (36 and 57), hydo-engine, hydo-config and hydo-explore (`--lib` 68,
+`--test it` 84, `--test fake_engine` 41) passed. So did the tests of `hydo` (`--test it` 85, with
+`explore_first_run::` 5), hydo-agents (`--test it` 16) and hydo-control (138 and 55). Clippy with `-D warnings` found one
+`explicit_auto_deref` and passed after its fix. After the last changes of the code and the guide,
+`cargo fmt`, clippy, and the tests of hydo-build, hydo-agents and `hydo --test it` passed again.
+The agents golden's hash of the skill's archive changed once more (`HYDO_BLESS=1`), because the
+guide's `workflow.md` has two new sentences about `--auto`.
 
 **Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The engines, the
 host controller's conversation, the agent and the guest files did not change: `hydo-hvx` built from
 this branch has the bytes of the base branch's (`ddbf1e89…`). The image builder writes the same
 bytes, and the explorer and `--auto` change which commands run, not a run.
 
-- The pinned reproducers with this branch's `hydo` and `hydo-hvx` through `~/bin/hvx-run`: `a76d7fe857fdb37c` and `efbde7b57264be0f` on `~/hydo/build/m204`, and `db33d71069816103` on `~/hydo/build/rel080`, their recorded values. The fourth (`c421af1ccb714225`) and `hydo-bench rebaseline --check` of `hvx/voting`, `hvx/voting-loopback`, `hvx/redis-oci` and `hvx/restate-oci` were still running at the hand-off.
+- The pinned reproducers with this branch's `hydo` and `hydo-hvx` through `~/bin/hvx-run`:
+  `a76d7fe857fdb37c` and `efbde7b57264be0f` on `~/hydo/build/m204`, and `db33d71069816103` and
+  `c421af1ccb714225` on `~/hydo/build/rel080`, their recorded values.
+- `hydo-bench rebaseline --check` of `hvx/redis-oci`, `hvx/restate-oci`, `hvx/voting` and
+  `hvx/voting-loopback` (440 s): no image with new bytes, and each of the 12 schedules gave its
+  recorded fingerprint and verdict.
 - Eight builds of the Chatwoot image, four with each program, gave the disk `3ce7fb36fdb992c1…` (section 5).
 - Open item 105: no value to re-record.
