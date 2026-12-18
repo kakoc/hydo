@@ -14,7 +14,9 @@ use hydo_agent_proto::msg::Exit;
 use hydo_contracts::stacks::resources as res;
 use hydo_engine::lockstep::Lockstep;
 use hydo_engine::EngineError;
-use hydo_results::{FileSystemUse, ResourceAccount, RunResources, ServiceResources};
+use hydo_results::{
+    FileSystemUse, Inspect, ResourceAccount, RunPoint, RunResources, ServiceResources,
+};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -26,6 +28,23 @@ pub const MAX_ACCOUNTS: usize = 8;
 pub fn file_name(prefix: &str) -> String {
     format!("{prefix}resources.json")
 }
+
+/// Milestone 466: the file of the stacks at the engine's end beside a run's other files
+/// (`<prefix>stacks-at-end.json`), an `inspect` document of the op `stacks`.
+pub fn stacks_file_name(prefix: &str) -> String {
+    format!("{prefix}{STACKS_AT_END}")
+}
+
+/// Milestone 466: the name of the stacks at the engine's end in a run's directory.
+pub const STACKS_AT_END: &str = "stacks-at-end.json";
+
+/// The most frames of one stack at the engine's end (`hydo inspect stacks`'s default).
+pub const STACK_FRAMES: usize = 48;
+
+/// Milestone 466: the note of the stacks at the engine's end.
+pub const STACKS_NOTE: &str =
+    "read where the engine ended the run (a SPIN, its exit budget or its \
+     time limit), from the guest's memory at that stop; nothing was sent to the guest";
 
 /// One file system the account names: its device, its mount point and the services whose
 /// storage is on it.
@@ -46,6 +65,9 @@ pub struct Setup {
     /// Each service and its log.
     services: Vec<(String, String)>,
     fs: Vec<FsPlace>,
+    /// Milestone 466: the image's root tree on the host (`<name>-root`, which `hydo build`
+    /// keeps), whose programs name the frames of the stacks at the engine's end.
+    root: Option<PathBuf>,
 }
 
 /// The kernel's name of a device (`/dev/vda5` -> `vda5`).
@@ -97,7 +119,14 @@ impl Setup {
             kernel_btf,
             services,
             fs,
+            root: None,
         })
+    }
+
+    /// Milestone 466: the image whose root tree names the programs' frames.
+    pub fn with_image(mut self, image: &Path) -> Setup {
+        self.root = hydo_contracts::stacks::root_of(image);
+        self
     }
 
     /// For tests: a setup with these services (name, log) and file systems.
@@ -107,6 +136,7 @@ impl Setup {
             kernel_btf: None,
             services,
             fs,
+            root: None,
         }
     }
 }
@@ -201,6 +231,8 @@ pub struct Taker {
     /// Milestone 449: false for a taker that reads only the logs at the engine's end (a
     /// worker's boot), and takes no account.
     accounts: bool,
+    /// Milestone 466: where the stacks at the engine's end go ([`Taker::at_engine_end`]).
+    stacks: Option<PathBuf>,
 }
 
 impl Taker {
@@ -213,11 +245,19 @@ impl Taker {
             exits: BTreeSet::new(),
             more: 0,
             accounts: true,
+            stacks: None,
         }
     }
 
+    /// Milestone 466: at a stop where the engine ended the run, every thread's stack goes to
+    /// `file` too ([`Taker::at_engine_end`]).
+    pub fn with_stacks(mut self, file: PathBuf) -> Taker {
+        self.stacks = Some(file);
+        self
+    }
+
     /// Milestone 449: a taker that only reads the logs at the engine's end
-    /// ([`Taker::logs_at_engine_end`]).
+    /// ([`Taker::at_engine_end`]).
     pub fn logs_only(mut self) -> Taker {
         self.accounts = false;
         self
@@ -286,12 +326,17 @@ impl Taker {
     /// (the path, the file's size, its last [`crate::outputs::KEEP`] bytes). A run whose boot
     /// spent the engine's exit budget saved no log before (Firefly III's in campaign O), because
     /// the guest's agent cannot read a file once the guest does not run. What fails is a note.
-    pub fn logs_at_engine_end(
+    ///
+    /// Milestone 466: the same state gives every thread's stack, written to the taker's stacks
+    /// file ([`Taker::with_stacks`]) as `hydo inspect stacks` answers at the stop `at`. A run
+    /// that ended as a SPIN has no later stop where a replay could read them.
+    pub fn at_engine_end(
         &mut self,
         ls: &mut Lockstep<'_>,
         paths: &[String],
+        at: RunPoint,
     ) -> Vec<(String, u64, Vec<u8>)> {
-        if self.off || paths.is_empty() {
+        if self.off || (paths.is_empty() && self.stacks.is_none()) {
             return Vec::new();
         }
         let path = self.dump.display().to_string();
@@ -309,6 +354,13 @@ impl Taker {
                     .push(format!("the engine wrote no state of its last stop: {e}"));
                 return Vec::new();
             }
+        }
+        if let Some(f) = self.stacks.clone() {
+            self.stacks_at_end(&f, at);
+        }
+        if paths.is_empty() {
+            let _ = std::fs::remove_file(&self.dump);
+            return Vec::new();
         }
         let r = hydo_contracts::stacks::files::read_tails(
             &self.dump,
@@ -337,6 +389,47 @@ impl Taker {
                 ));
                 Vec::new()
             }
+        }
+    }
+
+    /// Milestone 466: the stacks of the dump at the engine's end into `file`, as the answer of
+    /// `hydo inspect stacks` at the stop `at` (the user threads, [`STACK_FRAMES`] frames each).
+    fn stacks_at_end(&mut self, file: &Path, at: RunPoint) {
+        let root = self.setup.root.clone();
+        let find = |g: &str| hydo_contracts::stacks::find_program(root.as_deref(), &[], g);
+        let inp = hydo_contracts::stacks::Inputs {
+            kernel_map: &self.setup.kernel_map,
+            kernel_btf: self.setup.kernel_btf.as_deref(),
+            find_program: &find,
+            pid: None,
+            kernel_threads: false,
+            max_frames: STACK_FRAMES,
+        };
+        let mut s = match hydo_contracts::stacks::read(&self.dump, &inp) {
+            Ok(s) => s,
+            Err(why) => {
+                self.out.notes.push(format!(
+                    "the stacks at the engine's end could not be read: {why}"
+                ));
+                return;
+            }
+        };
+        if root.is_none() {
+            s.notes.push(
+                "the image's root tree is not beside it, so the programs' frames are not named"
+                    .into(),
+            );
+        }
+        let doc = Inspect {
+            op: "stacks".into(),
+            at: Some(at),
+            notes: vec![STACKS_NOTE.into()],
+            stacks: Some(s),
+            ..Inspect::default()
+        };
+        if let Ok(mut text) = serde_json::to_string_pretty(&doc) {
+            text.push('\n');
+            let _ = std::fs::write(file, text);
         }
     }
 

@@ -30,6 +30,19 @@ pub struct Kvm {
     pub config: hydo_config::Env,
 }
 
+/// The engine arguments that record the KVM engine's portable fingerprints (Milestone 457,
+/// tentative number; `HYDO_KVM_PORTABLE_FP`). Only the records, `hydo repro` and the explorer
+/// read them: the engine itself takes the setting from its environment.
+pub const PORTABLE_FP: [&str; 2] = ["--fp", "portable"];
+
+/// Whether recorded engine arguments say the run's fingerprints are portable: the same on AMD
+/// and Intel hosts, so that runs from either vendor compare as runs of one machine.
+pub fn portable_fp(eargs: &[String]) -> bool {
+    eargs
+        .windows(2)
+        .any(|w| w[0] == PORTABLE_FP[0] && w[1] == PORTABLE_FP[1])
+}
+
 /// The program of a tree or a release at `root`: `$HYDO_KVM_ENGINE`, else the tree's
 /// `target/release/hydo-kvm` when it is there, else the release's `bin/hydo-kvm`.
 pub fn program(root: &Path, e: &hydo_config::kvm::Engine) -> PathBuf {

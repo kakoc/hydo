@@ -2342,6 +2342,12 @@ impl Core {
                 return LINES_FULL;
             }
             if now() - t0 > self.o.wall_secs {
+                // Milestone 466: the host-time limit ends the run at a stop of its own, as a
+                // guest that stopped does (`exit`), so that the host reads the guest's state
+                // there (every thread's stack). The stop only reads the guest.
+                if self.c.on && self.ctl_stop(b, "exit") {
+                    return -3;
+                }
                 return -2;
             }
         }

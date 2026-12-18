@@ -1843,3 +1843,28 @@ build machine, before 2026-10-13.
   replays the run only when they do not explain the failure. `hydo build --check` names the
   folder that the Rails server makes at its start, and `--auto` gives it a tmpfs before the first
   build. Chatwoot's `--auto` lost its failed try. Nothing recorded moved (open item 257).
+- Milestone 457 (tentative number): KVM fingerprints across CPU vendors. A KVM run makes the
+  same exits on AMD and Intel hosts; only bytes the CPU writes differ (MXCSR_MASK, the x87
+  pointers, AF where it is undefined, unusable segments, DR6). `HYDO_KVM_PORTABLE_FP=1` hashes a
+  view that reads them alike: 13 Redis schedules and the stack's two reproducers gave one
+  fingerprint on three AMD and three Intel CPU models. `hydo repro` repeats a run in its recorded
+  form and compares a run of the other vendor by its verdict. Nothing recorded moved (open item
+  258).
+- Milestone 460 (tentative number): portable KVM fingerprints on several vCPUs and at
+  x86-64-v3. On 4 vCPUs the guest kernel saved RFLAGS after MUL, whose ZF and PF the vendors set
+  otherwise; at v3 the XSAVE headers' x87 bit differs. The view reads SF, ZF, AF, and PF as 0, and
+  the x87 and SSE bits as set. Then 35 schedules, a two-service system on 1, 2 and 4 vCPUs, and the
+  stack on 1 vCPU gave one portable fingerprint on AMD and Intel runners. The explorer's cache and `--merge` treat portable runs of both vendors as one
+  machine. Nothing recorded moved (open items 258 and 261).
+- Milestone 464 (tentative number): the stack on several vCPUs on KVM. In `mysqld
+  --initialize-insecure` two InnoDB threads spun on two vCPUs, each waiting for a thread that
+  needed a timer tick. Each proven loop ended its turn, so the vCPUs took turns forever and the
+  clock stood still. The parking rule jumps the clock when every vCPU that can run spins over
+  unchanged memory. On AMD and Intel runners the stack's reproducers gave their verdicts on 2 and 4
+  vCPUs, each twice with one fingerprint. Nothing recorded moved (open items 261 and 265).
+- Milestone 466 (tentative number): every thread's stack where the engine ended the run. A SPIN,
+  the exit budget and hvx's time limit end a run without a verdict, so no replay reached a stop
+  to read. At the engine's last stop the host reads every user thread's stack and keeps it as
+  `stacks-at-end.json`. `hydo inspect stacks` and the diagnosis name each vCPU's thread and the
+  threads that wait for a vCPU. MySQL's hung starts were named without help: `IB_thread::start` on
+  KVM and `__arm64_sys_times` on the Mac. Nothing recorded moved (open item 265).

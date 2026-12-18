@@ -3617,6 +3617,60 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
       measure again on the Mac.
 
+258. What Milestone 457 (tentative number) left of KVM fingerprints across CPU vendors.
+    Milestone 460 (tentative number) closed four of its parts and moved the rest to open item
+    261.
+    - Closed: a v3 guest's XSAVE headers. The view reads their x87 and SSE bits as set, and the
+      v3 images gave one portable fingerprint on AMD and Intel runners.
+    - Closed: several vCPUs. The view reads the flags that MUL leaves undefined. Since then the
+      Redis image and a system of two services gave one portable fingerprint on both vendors on 2
+      and 4 vCPUs.
+    - Closed: the explorer's result cache and `hydo explore --merge`. Runs of the portable form
+      share cache entries across vendors, and the merge names no vendors for them.
+    - Closed for merged explorations: `hydo repro` takes each failure's CPU from the part that ran
+      it.
+    - Moved to open item 261: the portable form as the default, the stale FXSAVE copy, and runs
+      recorded by hydo 0.2.0 or older.
+
+261. What Milestone 460 (tentative number) left of portable KVM fingerprints.
+    - The portable form is opt-in (`HYDO_KVM_PORTABLE_FP=1`). As the default it would move every
+      recorded KVM value. So it needs a new fingerprint epoch, 9 at the earliest, the default
+      keyed on the epoch in `hydo_image::defaults`, and the re-recording pass of open item 105.
+    - A stale copy of an FXSAVE image whose mask was written over, but whose x87 pointers were
+      not, still reads otherwise on the two vendors. Milestone 460 found no sound rule: without
+      the mask the pointers are ordinary 8-byte words. Only a guest kernel that clears them
+      before each save would remove the source, and that needs a fingerprint epoch. No run showed
+      such a copy.
+    - The view's blind spots grew. A change of bits 2, 4, 6 or 7 alone in a small number with
+      the shape of RFLAGS is not seen, for example 2 against 6. Neither is a change of the x87 or
+      SSE bit alone in a v3 guest's XSAVE header.
+    - DIV, BSF, and BSR leave CF and OF undefined too. The view reads both as they are, and no run
+      showed a difference there.
+    - The proof ran the Redis image, the stack, and two v3 images on GitHub's runners, with AMD
+      EPYC and Intel Xeon CPUs (Milestone 460 names the models). No run on a hybrid Intel CPU
+      and no run on 8 vCPUs was made in the portable form.
+    - `hydo repro` compares by verdict across vendors only when the record names the host's CPU.
+      A run recorded by hydo 0.2.0 or older has none.
+    - Closed by Milestone 464 (tentative number): the stack's reproducer images did not run on 2
+      or 4 vCPUs on KVM. Two mysqld threads spun on two vCPUs, each waiting for a thread that
+      needed a timer tick, and the engine's turns never moved the clock. Since the parking rule
+      the pinned schedule gives its verdict on 2 and 4 vCPUs, and one portable fingerprint on AMD
+      and Intel runners. Open item 265 keeps what the rule does not cover.
+
+265. What Milestone 464 (tentative number) left of spinning vCPUs on KVM.
+    - The parking rule parks a vCPU only at a loop that the spin observer proves by its registers.
+      Such a loop stores nothing. A loop that the full-state cycles prove stores the same bytes in
+      each pass, and a counter loop changes a register in each pass. When every vCPU that can run
+      waits in such loops, the vCPUs still take turns without moving the clock. The run then ends
+      as a SPIN after `HYDO_KVM_CRAWL_SECS`. No run showed it. Milestone 466 (tentative number)
+      left it open. A parked vCPU looks again before each turn. For such a loop that look is a
+      full-state proof, with a dirty-page log and a single-stepped period.
+      That proof also counts on one vCPU: no other vCPU writes RAM during a pass. With several
+      vCPUs the rule needs a proof that holds while the other vCPUs run.
+    - Closed by Milestone 466 (tentative number): `hydo inspect stacks <run dir> --at end` refused
+      a run that the engine ended as a SPIN. Now such a run keeps every thread's stack from the
+      engine's last stop (`stacks-at-end.json`), and the command and the diagnosis read it.
+
 267. What Milestone 467 (tentative number) left of the work on a boot's time on hvx.
     - The guest kernel waits about one second of guest time, twice in every boot, for the CMOS
       clock. The module answers a read of an unhandled port with all bits set. So the clock's

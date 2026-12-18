@@ -379,14 +379,27 @@ module or root, with one vCPU and a patched guest kernel (`bzImage-kvm`). With `
 builds with cgroups, `bzImage-kvm-cg` and `bzImage-kvm-smp-cg` (M234; `hydo_kvm::kernel` picks by
 the image's epoch). An image built at epoch 7 or later boots their builds with `/proc/<pid>/io`,
 `bzImage-kvm-io` and `bzImage-kvm-smp-io` (M376). `hydo explore --turns` and `--sweep turns`
-draw and search those turns (M227). The vCPU is at the
+draw and search those turns (M227). Since M464 (tentative number) the clock jumps to its next
+event when every vCPU that can run spins in a loop that the spin observer proved. Before, the
+vCPUs took turns forever and the clock stood still. The stack's reproducers then gave their
+verdicts on 2 and 4 vCPUs (`docs/design/kvm-vcpus.md`, "The parking rule"). The vCPU is at the
 x86-64-v2 level, or at x86-64-v3 for `guest.cpu: v3` on a host whose KVM has AVX2 (M189;
 `hv/kvm/v3-check.sh`). It runs on Intel and on AMD (GitHub's ubuntu-24.04 runners, 2026-11-08).
 Its fingerprints are its own. They differ between CPU vendors, because the guest's FXSAVE writes
 other bytes into its RAM on AMD. On Intel they differed between CPU models only in DR6's host
 bits, which leave the fingerprint of an image built at epoch 3 or later (M252). The AMD EPYC
 7763, 9V45, and 9V74 agree, and the recorded KVM values are theirs since M244, and at epoch 4 since M302. The verdicts are
-the same. Details:
+the same. Since M457 (tentative number) `HYDO_KVM_PORTABLE_FP=1` gives portable fingerprints, which
+are the same on AMD and Intel hosts. A run makes the same exits on both. The portable form reads
+each of the bytes that the CPU writes otherwise as one value. These are the mask of MXCSR, the x87
+pointers, the flags that MUL leaves undefined, the hidden parts of unusable segments, and DR6. At
+x86-64-v3 they include the x87 and SSE bits of each XSAVE header. Since M460 (tentative
+number) this holds on 1, 2 and 4 vCPUs and at x86-64-v3. `hydo run` and `hydo explore` record the form
+(`--fp portable`), and `hydo repro` repeats a run in it. A KVM run of the host's form from a CPU
+of the other vendor is compared by its verdict. The explorer's result cache keys a portable run
+by its form instead of the CPU, and `hydo explore --merge` treats portable parts from both vendors
+as one machine. The host's form stays the default, so every recorded value stays (open items 258
+and 261). Details:
 `docs/design/kvm-engine.md`, Milestones 159, 161, 175 and 189, and open item 45 in
 `docs/HISTORY.md` Milestone 187. Some guest loops make no VM exits and store to memory, for
 example TigerBeetle's polling of io_uring. The full-state cycles prove such a loop by the whole
@@ -1805,6 +1818,23 @@ the example built for arm64 gave the same locks, holders, and cycles. There `--c
 10` kept the fingerprints of its two failing runs and of the quickstart's Redis run. The design is
 `docs/design/inspect-stacks.md`, the how-to `hydo guide inspect` section 5; the details are in
 `docs/HISTORY.md` Milestones 383, 398 and 418 (open items 194 and 219).
+
+**The stacks where the engine ended the run (M466, tentative number; hvx, KVM, and the Mac).** A
+SPIN, an exit budget and hvx's time limit of a phase end a run without the controller's verdict,
+so `--at end` had no stop to replay to. At the stop where the engine ended the run, the host now
+reads every user thread's stack from the dump that M449 reads the logs from. It keeps the answer
+as `stacks-at-end.json` in the run directory, and `hydo inspect stacks <run dir>` answers from
+it. Every answer has `vcpus` (each vCPU's task and its innermost named function) and each
+thread's `runnable` (on a run queue, on no vCPU). The diagnosis puts a line about each vCPU
+first among its conclusions. hvx's time limit ends the phase at a stop of its own. C++ names are
+demangled (`IB_thread::start`), and a program in the Nix store is named from the same path on
+the host.
+
+On KVM a SPIN of MySQL on 2 vCPUs named `IB_thread::start` on one vCPU, and the
+threads that waited for a vCPU. On hvx a phase that ran out of time named mysqld's thread in
+`set_timespec_nsec`. On the Mac MySQL's loop on `times()` that used up the exit budget named
+`__arm64_sys_times` in the kernel stack. The details are in `docs/HISTORY.md` Milestone 466
+(open item 265).
 
 **Each service's resources at its exit and at the verdict (M406 and M418, tentative numbers; hvx
 and the Mac).** At

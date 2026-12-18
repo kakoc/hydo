@@ -68,6 +68,25 @@ pub struct Smp {
     pub end: bool,
     /// statistics, not hashed: each vCPU's counted exits
     pub exits: Vec<u64>,
+    /// the parking rule (Milestone 464, tentative number): free runs of any vCPU since the boot.
+    /// Not hashed: a function of the run, and it only decides between a clock jump and a run of
+    /// turns in which no vCPU can change anything.
+    pub work: u64,
+    /// the parking rule: for each vCPU, the register state (its hash and CR3) of the proven
+    /// register cycle its last look stopped it at, and [`Smp::work`] then; None when it ran
+    /// freely or took an interrupt since. Not hashed, as `work`.
+    pub spun: Vec<Option<Parked>>,
+}
+
+/// Where the spin observer left a vCPU: the canonical state of a proven cycle that stores nothing
+/// (the parking rule, Milestone 464, tentative number).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parked {
+    /// [`crate::spin::state_hash`] of the canonical state
+    pub hash: u64,
+    pub cr3: u64,
+    /// [`Smp::work`] when the cycle was proven
+    pub work: u64,
 }
 
 /// Where an IPI goes, as vCPU indexes.
@@ -105,7 +124,32 @@ impl Smp {
             qs: 0,
             end: false,
             exits: vec![0; n],
+            work: 0,
+            spun: vec![None; n],
         }
+    }
+
+    /// The parking rule: vCPU `i` runs freely (a `KVM_RUN` that is not a look's step) or takes
+    /// an interrupt. It may store, so every proof made before is stale.
+    pub fn ran(&mut self, i: usize) {
+        self.work += 1;
+        self.spun[i] = None;
+    }
+
+    /// The parking rule: vCPU `i` is at the canonical state (`hash`, `cr3`) of a proven cycle
+    /// that stores nothing.
+    pub fn park(&mut self, i: usize, hash: u64, cr3: u64) {
+        self.spun[i] = Some(Parked {
+            hash,
+            cr3,
+            work: self.work,
+        });
+    }
+
+    /// The parking rule: vCPU `i` is parked and no vCPU ran freely since its cycle was proven,
+    /// so memory is what the proof read and the cycle still cannot end without an interrupt.
+    pub fn quiet(&self, i: usize) -> bool {
+        self.spun[i].is_some_and(|p| p.work == self.work)
     }
 
     pub fn n(&self) -> usize {
@@ -218,6 +262,31 @@ mod tests {
             a.len_of(4),
             1 + mix(0x1f_u64.wrapping_add(5_u64.wrapping_mul(GOLDEN))) % 100
         );
+    }
+
+    #[test]
+    fn the_parking_rule_s_state() {
+        let mut s = Smp::new(3);
+        let before = s.bytes();
+        s.ran(0);
+        s.park(1, 0xabc, 0x1000);
+        assert!(s.quiet(1), "parked after the last free run");
+        assert!(!s.quiet(0) && !s.quiet(2));
+        s.park(2, 0xdef, 0x1000);
+        assert!(s.quiet(1) && s.quiet(2), "a proof is no free run");
+        s.ran(0);
+        assert!(
+            !s.quiet(1) && !s.quiet(2),
+            "a free run makes every proof stale"
+        );
+        assert_eq!(
+            s.spun[1].map(|p| p.hash),
+            Some(0xabc),
+            "stale, still parked"
+        );
+        s.ran(1);
+        assert_eq!(s.spun[1], None, "it ran: no longer parked");
+        assert_eq!(s.bytes(), before, "not in the fingerprint");
     }
 
     #[test]

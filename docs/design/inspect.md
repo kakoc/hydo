@@ -72,6 +72,13 @@ non-deterministic tool cannot: bring a failed run back to any of its stops and l
    consoles have none of them. The evidence replay records the agent events it sees before the stop,
    rebuilds the host layer from them, and `hydo run` keeps them in `agent-events.jsonl` in the run
    directory it is making, which `hydo inspect events` reads.
+9. **A run that the engine ended is read at its last stop (Milestone 466).** A SPIN, an exit
+   budget and hvx's time limit of a phase end a run without the controller's verdict. Such a run
+   has no end record, so no replay reaches a stop after it, and `--at end` has no target. At that
+   last stop the engine writes its state (`DUMP`, as the logs of Milestone 449 are read), and
+   `hydo run` keeps every user thread's stack in `stacks-at-end.json`. `hydo inspect stacks <run
+   dir>` answers from that file, and the diagnosis names what each vCPU ran there. The other calls
+   still refuse such a run, and their `try` names `hydo inspect stacks`.
 
 ## The timeline
 
