@@ -1810,3 +1810,11 @@ build machine, before 2026-10-13.
   unmasked exit, so the tick count never moved and the run used up its exit budget. Now a timer
   interrupt can wait one tick period. Then the engine single-steps the guest to its unmask
   instruction. An image of the epoch 7 or before waits one second, so its recorded values stay.
+- Milestone 456 (tentative number): speed, round 3. `mke2fs` and `debugfs` run without waiting
+  for the disk. The layers are decompressed in parallel threads, the long hashes use the CPU's
+  faster code, and the last root tree is removed while the build goes on. A worker's boot that
+  ends before its snapshot gives `--auto`'s run folder, so the guest is not booted once more for
+  it, and the image is hashed once. `--auto` decides Milestone 452's RAM fit before the
+  exploration's first schedule. A second worker on hvx boots at the same time as the first, so
+  a copy of the first one's snapshot was not made. Nothing recorded moved (open items 254 and
+  257).

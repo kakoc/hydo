@@ -525,6 +525,17 @@ the disk file (`-E offset=`, `<disk>?offset=`). The disk is then read once for i
 the voting example's build took 102 s, 90 s of it the initramfs's deflate at level 9 on one thread
 (open item 254). The details are in `docs/HISTORY.md` Milestone 453.
 
+**Builds without waits for the disk (M456, tentative number).** On Linux x86_64, `mke2fs` and
+`debugfs` run under a seccomp filter that answers `fsync` and the other calls that wait for the
+disk at once; they change no byte. The layers of an image are decompressed and checked in up to
+four threads, for the build and for `hydo build --check`'s count, and applied in order. On an
+x86_64 CPU without the SHA instructions the long hashes use `ring`'s SHA-256 and `sha2-asm`'s
+compression. The last build's root tree is renamed aside and removed in a thread. Four builds of
+the Chatwoot example's image took 108.0 s, 38.8 s, 106.2 s and 127.4 s. Four builds of the base
+branch took 128.0 s to 160.8 s. All eight gave the disk `3ce7fb36…`. `hydo-build --check` without
+`--build-dir` no longer writes `build/tree-bytes/` into the current folder. The details are in
+`docs/HISTORY.md` Milestone 456 (open item 257).
+
 ## One service's own clock
 
 **One service's own wall clock (M372, tentative number; a prototype on hvx).** `services[].clock:
@@ -2382,6 +2393,19 @@ DIR as `hydo run --out DIR` does; the exploration goes on only when that run pas
 status 6). The run is not one of the exploration's runs. `hydo onboard --auto` runs its run
 without faults so, and the exploration of its step 5 goes on in the same command, so the guest
 boots and provisions once for both. On the Chatwoot example (seeds 1 to 4, one worker) the two steps took 823 s and 787 s instead of 923 s and 888 s, with the same fingerprints. The details are in `docs/HISTORY.md` Milestone 453.
+
+**A failed boot read once, the image hashed once, and the RAM fit first (M456, tentative
+number).** When no worker of `hydo explore --first-run` booted, the first worker whose boot ended
+before S1 gives the run folder. The folder holds its boot transcript, console, engine log, the
+services' logs and commands, and its RESULT line (`worker-<n>.boot.result`). `hydo onboard --auto` then reads that
+folder and boots no `hydo run`. One process hashes an image once
+(`hydo_engine::image::sha256_file_once`), so the first run's `result.json` takes the explorer's
+hash, and `hydo run` hashes while the guest runs. `--auto` gives step 4 `--first-fit
+hydo/hydo.yaml`, so Milestone 452's RAM fit stops the exploration before its first schedule when
+the services need more room. On hvx a second worker boots at the same time as the first, so no
+worker starts from another's snapshot. On the Vaultwarden project, `--auto` took 136.2 s instead
+of 160.9 s. The run's folder came 0.5 s after its result instead of 10.7 s. On the Chatwoot project, `--auto` took 1,126 s instead of 1,234 s although it built the image and ran it once more for the RAM fit. The details
+are in `docs/HISTORY.md` Milestone 456 (open item 257).
 
 **An exploration without a fault kind or a known finding (M400, tentative number).** Eight
 onboardings kept copies of their manifest for this, and their shrinks spent hours on known causes.

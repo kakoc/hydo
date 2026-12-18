@@ -401,6 +401,42 @@ pub fn embedded_manifest(image: &Path) -> Result<String, ImageError> {
     embedded_file(image, "etc/hydo/hydo.yaml")
 }
 
+/// Milestone 456 (tentative number): [`sha256_file`] of an image once in this process. A second
+/// call for the same file, also while the first one still hashes, gets the first one's answer. The
+/// file is the same file, under any name, when its device, inode, size, and modification and change
+/// times in nanoseconds are the same; a file written since gets hashed again. `hydo explore
+/// --first-run` hashed the image twice at once (the explorer's thread for its record, and the run's
+/// `result.json` while every worker waited), about 25 s for the Chatwoot example's 3.9 GB on the
+/// bare-metal machine.
+pub fn sha256_file_once(path: &Path) -> std::io::Result<String> {
+    use std::collections::HashMap;
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Slot = Arc<OnceLock<Result<String, String>>>;
+    static DONE: OnceLock<Mutex<HashMap<[i64; 7], Slot>>> = OnceLock::new();
+    let m = std::fs::metadata(path)?;
+    let id = [
+        m.dev() as i64,
+        m.ino() as i64,
+        m.size() as i64,
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    ];
+    let slot = DONE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(id)
+        .or_default()
+        .clone();
+    // the first caller hashes; the others wait in get_or_init for its answer
+    slot.get_or_init(|| sha256_file(path).map_err(|e| e.to_string()))
+        .clone()
+        .map_err(std::io::Error::other)
+}
+
 /// Lower-case hex sha256 of a file.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     let mut f = std::fs::File::open(path)?;
@@ -419,6 +455,33 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::{parse_control, ImageError};
+
+    /// Milestone 456 (tentative number): one hash for both callers, and a new one after a write.
+    #[test]
+    fn an_image_is_hashed_once_until_it_changes() {
+        let d = std::env::temp_dir().join(format!("hydo-sha-once-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("disk.img");
+        std::fs::write(&f, b"abc").unwrap();
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let both: Vec<String> = std::thread::scope(|s| {
+            let a = s.spawn(|| super::sha256_file_once(&f).unwrap());
+            let b = s.spawn(|| super::sha256_file_once(&f).unwrap());
+            vec![a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(both, vec![abc.to_string(), abc.to_string()]);
+        // another file under the same name is hashed again
+        std::fs::remove_file(&f).unwrap();
+        std::fs::write(&f, b"abcd").unwrap();
+        assert_eq!(
+            super::sha256_file_once(&f).unwrap(),
+            super::sha256_file(&f).unwrap()
+        );
+        assert_ne!(super::sha256_file_once(&f).unwrap(), abc);
+        assert!(super::sha256_file_once(&d.join("none")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn control_file() {

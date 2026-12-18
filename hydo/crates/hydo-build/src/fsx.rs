@@ -237,6 +237,62 @@ pub fn force_remove(p: &Path) -> Result<(), Fail> {
     }
 }
 
+/// Milestone 456 (tentative number): [`force_remove`] in a thread while the build goes on. The
+/// path is renamed at once to a hidden name in the folder `aside` (`.<name>.removing-<pid>-<n>`),
+/// which no step reads, so it is gone for every later step; [`finish_removals`] waits for the threads before the build ends.
+/// Removing the last build's root tree (64,000 files of the Chatwoot example) took 34 to 57 s of
+/// its builds on the bare-metal machine's rotating disks, before anything else of the build. When
+/// the rename fails, the path is removed here, as before.
+pub fn remove_later(p: &Path, aside: &Path) -> Result<(), Fail> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let name = basename_str(p);
+    let trash = aside.join(format!(
+        ".{name}.removing-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    if fs::rename(p, &trash).is_err() {
+        return force_remove(p);
+    }
+    let h = std::thread::spawn(move || {
+        let _ = force_remove(&trash);
+    });
+    removals().lock().unwrap_or_else(|e| e.into_inner()).push(h);
+    Ok(())
+}
+
+fn removals() -> &'static std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> {
+    static R: std::sync::OnceLock<std::sync::Mutex<Vec<std::thread::JoinHandle<()>>>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+/// The names that [`remove_later`] of another process left in `aside` when it ended before its
+/// threads did (a killed build), removed in threads as [`remove_later`] removes.
+pub fn remove_leftovers(aside: &Path) {
+    let Ok(rd) = fs::read_dir(aside) else { return };
+    let mine = format!(".removing-{}-", std::process::id());
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with('.') && n.contains(".removing-") && !n.contains(&mine) {
+            let p = e.path();
+            let h = std::thread::spawn(move || {
+                let _ = force_remove(&p);
+            });
+            removals().lock().unwrap_or_else(|e| e.into_inner()).push(h);
+        }
+    }
+}
+
+/// Wait for every [`remove_later`] of this process.
+pub fn finish_removals() {
+    let hs: Vec<_> = std::mem::take(&mut *removals().lock().unwrap_or_else(|e| e.into_inner()));
+    for h in hs {
+        let _ = h.join();
+    }
+}
+
 /// One step of `os.walk(top)` (top-down, links to directories listed with the directories but
 /// not entered): (dir, dirs, files), every list in the order `sort_names` gives.
 pub struct WalkEntry {
@@ -302,11 +358,10 @@ pub fn fix_mtimes(root: &Path) -> Result<(), Fail> {
 
 /// `hashlib.sha256` of a file, hex.
 pub fn sha(p: &Path) -> Result<String, Fail> {
-    use sha2::{Digest, Sha256};
     let mut f = fs::File::open(p).map_err(|e| io_fail("cannot read", p, e))?;
-    let mut h = Sha256::new();
+    let mut h = crate::sha::Sha::new();
     io::copy(&mut f, &mut h).map_err(|e| io_fail("cannot read", p, e))?;
-    Ok(hex(&h.finalize()))
+    Ok(h.hex())
 }
 
 pub fn hex(b: &[u8]) -> String {
@@ -317,4 +372,35 @@ pub fn basename_str(p: &Path) -> String {
     p.file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Milestone 456 (tentative number): a tree removed later is gone from its place at once, and
+    /// gone from the folder aside after [`finish_removals`]; so is a leftover of a killed build.
+    #[test]
+    fn a_tree_removed_later_is_gone_at_once() {
+        let d = std::env::temp_dir().join(format!("hydo-remove-later-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let root = d.join("x-root");
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::write(root.join("a/b/f"), "x").unwrap();
+        // a folder its owner cannot write, as image trees have
+        fs::set_permissions(root.join("a/b"), fs::Permissions::from_mode(0o555)).unwrap();
+        let old = d.join(".y-root.removing-1-0");
+        fs::create_dir_all(old.join("c")).unwrap();
+        remove_later(&root, &d).unwrap();
+        assert!(!root.exists());
+        remove_leftovers(&d);
+        finish_removals();
+        let left: Vec<_> = fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = fs::remove_dir_all(&d);
+    }
 }

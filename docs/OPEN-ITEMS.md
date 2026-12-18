@@ -3565,6 +3565,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `hydo-build` keeps three large files at once while it makes a root on the disk: the
       archive, the helper VM's disk and the root file system. Its peak is about four times the
       root.
+
 254. What Milestone 453 (tentative number) left of the work on speed after open item 251:
     - Only the first worker of an exploration skips its own boot in `hydo onboard --auto`. Each
       other worker of an exploration with several workers boots and provisions the guest itself.
@@ -3587,6 +3588,28 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at
       level 9 on one thread, 353 MB. A faster compression changes the image's bytes, so it needs
       the next fingerprint epoch.
+    - Milestone 456 (tentative number) did the second, third, and fourth parts of this list. It
+      measured the first part on hvx. What stays is in open item 257.
+
+257. What Milestone 456 (tentative number) left of the work on speed after open item 254.
+    - Each other worker of an exploration still boots and provisions the guest. On hvx the
+      workers boot at the same time. Vaultwarden's two workers took 15.5 s and
+      13.5 s to start, and one worker alone 26.8 s to start. So a copy of the first worker's snapshot
+      after provisioning saves no wall time there. On the Mac engine the workers boot one after
+      the other when memory is short, and there a copy could help. No engine can copy a worker
+      yet. On the bare-metal machine each worker is an engine program of its own, run with sudo.
+    - A diagnosis replays a run that ended with an error. The replay reads the services' logs
+      at the failing stop, also when the run kept them. For Chatwoot's boot that could not start
+      rails, the replay took 278 seconds.
+    - Without the wait for the disk, `mke2fs` returns before its 3.3 GB reach the disk. The
+      kernel then slows the next steps that write, while it writes the data back. In one build,
+      the step of the data file system took 38.3 s, where it took 2.6 s with the wait. The
+      disk's speed still bounds the build when other programs also write to the disk.
+    - Chatwoot's first boot under `hydo onboard --auto` ended with `ERROR service start (rails)`:
+      rails could not write `/app/tmp` on its read-only root. `--auto` added a tmpfs there,
+      which took a second build and boot. The import does not propose that tmpfs before the
+      first build.
+
 260. What Milestone 459 (tentative number) left of the starved timer interrupt:
     - The report named an older hydo's image of the same project that passed. That image was
       built again before the milestone, so it was not checked. The milestone's MySQL loop is the
