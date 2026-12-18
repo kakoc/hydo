@@ -78,7 +78,9 @@ fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>) -> bool {
             v == MASK_INTEL || v == MASK_AMD
         })
     };
-    has(page) || prev.is_some_and(has) || next.is_some_and(has)
+    has(page)
+        || prev.is_some_and(|p| has(&p[p.len() - 16..]))
+        || next.is_some_and(|n| has(&n[..16]))
 }
 
 /// The page `page` of guest RAM as the portable fingerprint reads it, given the last 16 bytes of
