@@ -19,8 +19,9 @@
 //!   `hlt`, `window`): the engine's handling of each, the devices' work included;
 //! - `deliver`: the interrupt rule at the loop's top (the devices' levels, the virtio queues);
 //! - `look`, `state`: the spin observer's looks and full-state looks;
-//! - `host`: the stop hook, the conversation with the host at the lock-step stops; `wait`, a
-//!   part of it: the waits for the host's next command, one for each command;
+//! - `host`: the stop hook at every exit, with the conversation with the host at the lock-step
+//!   stops; its parts `stop` (the stops, one for each), `lines` (the console's lines sent to the
+//!   host at the stops) and `wait` (the waits for the host's next command, one for each command);
 //! - `snap`, `restore`, `fp`: snapshots, restores, and fingerprints;
 //! - `kvm`: KVM's own counters over the same time (`KVM_GET_STATS_FD`), among them the exits
 //!   that KVM handled in the kernel and the page faults of guest RAM.
@@ -47,13 +48,41 @@ pub enum Part {
     Look,
     State,
     Host,
+    Stop,
+    Lines,
     Wait,
     Snap,
     Restore,
     Fp,
 }
 
-const N: usize = 20;
+const N: usize = 22;
+
+/// The parts in their order (the index of a part is its number).
+const PARTS: [Part; N] = [
+    Part::RunExit,
+    Part::RunKick,
+    Part::Complete,
+    Part::IoClock,
+    Part::IoPic,
+    Part::IoUart,
+    Part::IoTimer,
+    Part::IoOther,
+    Part::Mmio,
+    Part::Msr,
+    Part::Hlt,
+    Part::Window,
+    Part::Deliver,
+    Part::Look,
+    Part::State,
+    Part::Host,
+    Part::Stop,
+    Part::Lines,
+    Part::Wait,
+    Part::Snap,
+    Part::Restore,
+    Part::Fp,
+];
 
 const NAMES: [&str; N] = [
     "to an exit",
@@ -72,6 +101,8 @@ const NAMES: [&str; N] = [
     "look",
     "state",
     "host",
+    "stop",
+    "lines",
     "wait",
     "snap",
     "restore",
@@ -176,7 +207,7 @@ impl Phases {
             let n = self.n[i].get();
             if n != 0 {
                 s.push_str(&format!(" | {} {:.2} s n {n}", NAMES[i], t(i)));
-                if i != Part::Wait as usize {
+                if ![Part::Stop, Part::Lines, Part::Wait].contains(&PARTS[i]) {
                     // the waits are a part of `host`
                     rest += t(i);
                 }
