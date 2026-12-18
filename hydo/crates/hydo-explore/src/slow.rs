@@ -46,7 +46,9 @@ pub fn line(
         } else {
             "guest branches"
         };
-        if q > 0 && q < d {
+        // Milestone 462 (tentative number): on KVM a short turn does not make a run slow (the
+        // engine switches vCPUs at exits on one thread), so the line only names it there
+        if q > 0 && q < d && kind != EngineKind::Kvm {
             // every engine has the option since Milestone 462 (tentative number)
             l.push_str(&format!(
                 " (turns of q={q} {unit} on {vcpus} vCPUs, {} times shorter than the default \
@@ -110,10 +112,9 @@ mod tests {
         assert!(l.contains("--run-limit"), "{l}");
         let k = line(1, "seed-9", "disk=none q=16 | run", 120, 2, EngineKind::Kvm);
         assert!(
-            k.contains("q=16 counted exits on 2 vCPUs, 16 times shorter than the default 256"),
+            k.ends_with(" (turns of q=16 counted exits on 2 vCPUs)"),
             "{k}"
         );
-        assert!(k.contains("--run-limit"), "every engine's option: {k}");
         let long = line(
             0,
             "seed-1",

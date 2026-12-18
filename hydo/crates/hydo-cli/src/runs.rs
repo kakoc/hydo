@@ -389,8 +389,8 @@ static RUN_LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 pub const RUN_LIMIT_HELP: &str =
     "  --run-limit SECS the host time that each phase of a run (the workload, the checks) may take\n                   \
      (hvx: default 900; KVM and the Mac: no limit by default); a phase that takes longer ends\n                   \
-     the run with TIMEOUT, or with an ERROR that names a turn q= shorter than the default (or\n                   \
-     on KVM a crawling clock) when that made it slow";
+     the run with TIMEOUT, or with ERROR host time when the engine made it slow: on hvx a turn\n                   \
+     q= shorter than the default, on KVM and the Mac a guest clock that moved too little";
 
 /// Take `--run-limit SECS` from `args` (Milestone 461); dies on a value that is not a whole number
 /// of seconds from 1 up.
