@@ -632,6 +632,17 @@ branch took 128.0 s to 160.8 s. All eight gave the disk `3ce7fb36…`. `hydo-bui
 `--build-dir` no longer writes `build/tree-bytes/` into the current folder. The details are in
 `docs/HISTORY.md` Milestone 456 (open item 257).
 
+**The Mac's arm64 build in parallel (M473, tentative number).** `HYDO_BUILD_TIMES=1` prints each
+step of an arm64 build. The root's archive goes to zlib in pieces while it is made. For a root in
+memory, a thread makes the disk (the helper VM's data file system, the volumes, the hash) while
+the initramfs is compressed. The trees of image services that share no tree are unpacked on up to
+four threads. The images keep their bytes: two builds of the voting example took 193 s instead of
+233 s. zlib's level 9 on one thread still takes 86 s of each. From the fingerprint epoch 9
+(`hydo_image::EpochDefaults::cpio_parallel_gzip`) the initramfs is one gzip member made from
+pieces of 1 MiB at level 6 on every thread, 0.5% larger. The arm64 guest kernels read only gzip.
+A test build at the epoch 9 built the voting example twice in 30 s and repeated its runs. The
+epoch stays 8, so no image changes yet. The details are in `docs/HISTORY.md` Milestone 473.
+
 ## One service's own clock
 
 **One service's own wall clock (M372, tentative number; a prototype on hvx).** `services[].clock:

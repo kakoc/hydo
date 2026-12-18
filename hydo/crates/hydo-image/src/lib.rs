@@ -170,6 +170,14 @@ pub struct EpochDefaults {
     /// the guest's RAM (open item 162). From epoch 5 (Milestone 338). It decides the bytes of a
     /// new image only. An x86_64 root is made by `mke2fs -d`, which has always kept them.
     pub cpio_hard_links: bool,
+    /// hydo-build compresses the arm64 root's newc archive (the initramfs) on every thread: one
+    /// gzip member whose deflate stream is the archive's pieces of 1 MiB, each compressed at
+    /// level 6 on its own and ended with a sync flush (`hydo_build::cpio::Gzip::Parallel`).
+    /// Before, zlib compressed it at level 9 on one thread, as Python's gzip module did: 90 s of
+    /// the 102 s that the Mac took to build the voting example (Milestone 453, open item 254).
+    /// The guest kernel reads both. From epoch 9 (Milestone 473, tentative number). It decides
+    /// the bytes of a new arm64 image only.
+    pub cpio_parallel_gzip: bool,
     /// hydo-build writes each image service's launcher and `hydo-oci` helper so that they bind
     /// the guest's `/sys` into the service's root recursively, so that the service's programs
     /// find the cgroup2 files under `/sys/fs/cgroup` beside their `0::/` line. Before, a plain
@@ -321,6 +329,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_own_tmp: epoch >= 5,
         exact_tick: epoch >= 5 && arch == "x86_64",
         cpio_hard_links: epoch >= 5,
+        cpio_parallel_gzip: epoch >= 9 && arch == "arm64",
         oci_sys_rbind: epoch >= 5,
         pause_largest_session: epoch >= 5,
         command_path: epoch >= 6,
@@ -902,6 +911,18 @@ mod tests {
                 ..eight
             }
         );
+    }
+
+    /// Milestone 473 (tentative number): the parallel gzip of the arm64 initramfs waits for the
+    /// epoch 9, and an x86_64 image (a disk, no initramfs) never takes it.
+    #[test]
+    fn the_parallel_initramfs_waits_for_the_epoch_9() {
+        for e in 1..=8 {
+            assert!(!defaults(e, "arm64").cpio_parallel_gzip, "epoch {e}");
+        }
+        assert!(!defaults(EPOCH, "arm64").cpio_parallel_gzip);
+        assert!(defaults(9, "arm64").cpio_parallel_gzip);
+        assert!(!defaults(9, "x86_64").cpio_parallel_gzip);
     }
 
     #[test]

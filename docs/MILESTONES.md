@@ -1929,3 +1929,9 @@ build machine, before 2026-10-13.
   (`HVX_VM_CMOS_CLOCK`, side module `hvxrtc`), so the guest kernel no longer waits two seconds of
   guest time at boot. An image of the epoch 9 also has its RAM hashed by the tree of the Mac and
   KVM engines. The epoch stays 8, so nothing recorded moved (open items 105, 267 and 270).
+- Milestone 473 (tentative number): speed of the Mac's arm64 build. The archive goes to zlib
+  while it is made, the disk is made beside the initramfs, and the image services' trees are
+  unpacked on up to four threads. Two builds of the voting example took 193 s instead of 233 s,
+  with every recorded byte. From the fingerprint epoch 9 the initramfs is one gzip member made on
+  every thread at level 6. A test build at the epoch 9 took 30 s for the same two builds. The
+  epoch stays 8, so nothing recorded moved (open items 105 and 254).

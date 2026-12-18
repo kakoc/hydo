@@ -37705,3 +37705,160 @@ found nothing in the changed pages.
 **What the epoch 9 moves** is in docs/REBASELINE.md section 42: every hvx value of the list, and
 the other engines' values by the images' records. Open item 105 has the line, and open item 270
 the steps that need the user.
+
+## Milestone 473 (tentative number): the Mac's arm64 build in parallel, and a parallel gzip of the initramfs for the fingerprint epoch 9
+
+Milestone 453 measured that the Mac took 102 s to build the voting example's image, and 90 s of it
+was one thread that compressed the initramfs (open item 254). The initramfs is the arm64 guest's
+root: a newc cpio archive of the root's files, compressed with gzip. This milestone measures the
+arm64 build step by step and makes it faster in two parts. The first part keeps every byte of
+every image. The second part changes the compression for images of the fingerprint epoch 9, and
+`hydo_image::EPOCH` stays 8, so no image built today changes.
+
+**How it was measured.** All builds ran on this Mac, an M2 Pro with 8 performance cores and 4
+efficiency cores. They used the guest files and `hydo-hvm` of the signed 0.13.0 Mac tarball, with
+`HVM_RAM_SHARE=0` and one VM at a time. `hydo-bench rebaseline --platform hvm
+--build-only --check` built each image from its staged inputs. With `--thorough` it built each
+image twice and compared the bytes. Other sessions used the Mac at the same time (load 6 to 16), so
+each time has an error of a few seconds. The arm64 build printed only its first steps with
+`HYDO_BUILD_TIMES=1` before; it now prints each step, as the x86_64 build does.
+
+**The steps before** (the code of 0.13.0, `main` at `601c887d`, one build each). A temporary switch
+timed the archive and its gzip apart; it is not in the commit.
+
+| Step | Voting | Redis (image service) | Quickstart Redis |
+| --- | --- | --- | --- |
+| The images unpacked | 8.1 s | 0.9 s | 0.0 s |
+| The data file system (the helper VM) | 5.0 s | 1.0 s | 0.9 s |
+| The file times fixed | 1.3 s | 0.2 s | 0.0 s |
+| The disk assembled | 1.7 s | 0.1 s | 0.1 s |
+| The archive made | 2.7 s | 0.1 s | 0.0 s |
+| The archive's gzip (zlib, level 9, one thread) | 87.8 s | 13.6 s | 2.8 s |
+| The hashes | 1.6 s | 0.1 s | 0.0 s |
+| The whole build (`hydo-bench`) | 114 s | 17 s | 4 s |
+
+The voting example's archive is 1,027,367,764 bytes, and its gzip is 353,120,236 bytes. The archive
+of `hvm/redis-oci` is 145,545,620 bytes. The helper VM's own initramfs took 0.3 s of each data
+file system.
+
+**Part 1: the same bytes, sooner.** Three changes, each of which leaves every byte as it was:
+
+- The archive goes to zlib in pieces of 1 MiB while it is made, on a thread of its own
+  (`hydo_build::cpio::Gzip::Python`), so making the archive overlaps its compression. zlib's
+  output does not depend on how its input is split into calls.
+- For a root in memory, a thread makes the disk while the initramfs is compressed. The disk is the
+  data file system in the helper VM, the volumes, the disk's assembly and its hash. The initramfs and the
+  disk read no file of each other. A root on the disk (`guest.root: disk`) keeps the order of
+  before, because its own helper VM must not run beside the data file system's.
+- The image services' trees that no other service shares are unpacked before the staging loop,
+  on up to four threads, each with a scratch folder of its own (`oci::unpack_early`). The folders
+  `/oci/<service>` are made first, in the services' order, as the loop made them. So `mke2fs -d`
+  on Linux reads the root's folders in the same order as before. A build that
+  keeps layers (the Linux release's x86_64 build) unpacks as before.
+
+With these changes, the voting example's images unpacked in 2.6 s and its file times took 1.3 s.
+The archive with its gzip took 86.0 s, and the disk's thread took 7.3 s beside it. Two builds of
+each image took:
+
+| Image | 0.13.0 | Part 1 |
+| --- | --- | --- |
+| `hvm/voting` | 233 s | 193 s |
+| `hvm/redis-oci` | 34 s | 30 s |
+| `hvm/release-redis` (the quickstart's) | 8 s | 6 s |
+
+Each of these images was built twice, and every build gave the recorded bytes:
+
+- `hvm/voting` `5535c00b…`, with the data disk `120e7088…` as before.
+- `hvm/redis-oci` `874b6bf8…`.
+- `hvm/release-redis`, the quickstart's Redis image, `02fde293…`.
+- `hvm/redis` `aa9e1347…`, `hvm/redis-bridge` `90f14636…` and `hvm/redis-composed` `05ade5ab…`.
+- `hvm/ledger` `7dacd764…` and `hvm/ledger-spin` `1e8553e2…`.
+
+**The guest kernel decides the compression.** The arm64 guest kernels have one decompressor for an
+initramfs. Their configuration (`hv/hvm/linux/hvm.config`, on top of `allnoconfig`) sets only
+`CONFIG_RD_GZIP`. The symbol maps of the epoch 8 kernels (`Image-explore-io.System.map` and the
+others) have `gunzip` and no other decompressor. So zstd, lz4, and xz need new kernels. The kernel's unpacker
+(`init/initramfs.c`) reads one gzip member per archive and stops with "junk at the end of
+compressed archive" when the member ends inside a file. A parallel gzip must therefore be one
+member: one deflate stream, made from pieces.
+
+**Part 2: the parallel gzip of the epoch 9** (`hydo_build::cpio::Gzip::Parallel`). The archive is
+cut into pieces of 1 MiB. Each piece is compressed on its own at level 6 by zlib's raw deflate and
+ends with a sync flush, an empty stored block that ends on a byte. The pieces' outputs are joined in
+order, an empty last block (`03 00`) ends the stream, and the gzip header and trailer (CRC-32 and
+size) frame it. The bytes depend on the archive, the piece size and the level, and not on the
+count of threads. The guest's gunzip reads it as any gzip file. The choice was measured on the
+voting example's archive, with every output read back to the same bytes:
+
+| Compression | Time | Size |
+| --- | --- | --- |
+| zlib level 9, one thread (epoch 8) | 87.1 s | 353,120,218 |
+| pieces of 1 MiB, level 9, 12 threads | 10.2 s | 353,080,026 |
+| pieces of 1 MiB, level 6, 12 threads, each with the 32 KiB before it as dictionary | 3.2 s | 354,420,462 |
+| pieces of 1 MiB, level 6, 12 threads, no dictionary (chosen) | 3.1 s | 354,997,651 |
+| pieces of 1 MiB, level 6, one thread | 27.5 s | 354,420,462 |
+| pieces of 1 MiB, level 1, 12 threads | 1.1 s | 385,566,185 |
+
+Level 6 without a dictionary is 0.5% larger than the epoch 8's gzip and 28 times faster. A
+dictionary saves 0.16% and needs a call that only zlib's backends of `flate2` have. The new default
+is `hydo_image::EpochDefaults::cpio_parallel_gzip`, on for an arm64 image from the epoch 9. It
+applies to the initramfs, the small initramfs of a root on the disk and the client's archive
+(`client.partition`). The helper VMs' own initramfs keeps zlib's level 9, because its bytes decide
+how the helper VM runs.
+
+**The proof at the epoch 9.** A build of this branch with `EPOCH = 9` in `hydo-image` (local,
+not committed) built and ran three images with `hydo-bench rebaseline --check --thorough`: two
+builds of each image, and every recorded schedule run twice from fresh boots.
+
+| Image | 0.13.0, two builds | Epoch 9, two builds | Epoch 9 image |
+| --- | --- | --- | --- |
+| `hvm/voting` | 233 s | 30 s | `36233cf9…` (354,997,657 bytes) |
+| `hvm/redis-oci` | 34 s | 5 s | `16fd0181…` |
+| `hvm/release-redis` | 8 s | 3 s | `f5c5eb18…` |
+
+One voting build at the epoch 9 took 15 s. The images unpacked in 2.5 s, the file times in 1.3 s,
+and the initramfs in 4.0 s. Then the build waited 2.2 s for the disk's thread, which took 7.5 s. The
+helper VM's data file system is now the longest step. Each image's two builds gave the same bytes.
+The 14 schedules of the three images, each run twice from fresh boots (1,046 s with the builds),
+gave the recorded verdicts. Each schedule gave one fingerprint twice, and every fingerprint moved,
+because the initramfs is in guest RAM:
+
+| Image | Schedule | Epoch 8 (recorded) | Epoch 9 |
+| --- | --- | --- | --- |
+| `hvm/voting` | `disk=none \| run` | `f91d968799d1791c` | `2f17284980d7cb16` |
+| `hvm/voting` | `disk=none \| run K=worker@5+5` | `8189d86f49cd70ea` | `c90f63da710129da` |
+| `hvm/voting` | `disk=cut \| run C=12` | `813ac6cabe961393` | `5d2bc1a77d0f9b55` |
+| `hvm/voting` | `disk=none \| run N=vote-redis@5-12:loss,100%` | `3ea65f7d2c373674` | `1f85ba6f4b3c93bb` |
+| `hvm/redis-oci` | `disk=none \| run` | `6c21e6597c7f10f7` | `993a7b1d582eee11` |
+| `hvm/redis-oci` | `disk=cut \| run C=12 R=everysec` | `c07b2126f70da7fd` | `8fe47e227626c9ec` |
+| `hvm/redis-oci` | `disk=none \| run K=redis@5+2` | `4a6c8d65ac0a5185` | `b6e103400c61f86b` |
+| `hvm/release-redis` | `disk=none \| run` | `0633615e87f11cb1` | `4d071625ac4f1129` |
+| `hvm/release-redis` | `disk=cut \| run C=12 R=everysec` | `25a83acd0bcb9292` | `01a2e88ce21a98ba` |
+| `hvm/release-redis` | `disk=cut \| run C=12` | `b046370363085380` | `a557fadb3d13ad92` |
+| `hvm/release-redis` | `disk=none \| run O=redis@5-10:resp:loss,100%` | `c216b04fda3c60ee` | `3ecb623ac2fe8915` |
+| `hvm/release-redis` | `disk=none tj=7 tjpm=500 tjmax=500 \| run` | `f153b427085d1b8a` | `2797f770fd570c86` |
+| `hvm/release-redis` | `disk=lying:3 dseed=eac0b527c5ac67d9 \| run C=20` | `57aa02f002da477e` | `200c87607cb1b5f7` |
+| `hvm/release-redis` | `disk=cut dseed=1f16055b6d41c6d9 \| run C=9 R=no` | `0dc1f60cafc757bd` | `4343e05f63cc9be1` |
+
+The voting example's `disk=cut | run C=12` still ends 60.66 s after the heal, as recorded, and the
+quickstart's `R=everysec` run still loses `k:0`.
+
+**Tests.** These unit tests are new:
+
+- `cpio::tests::the_archive_in_pieces_has_the_bytes_of_the_whole` compares the archive in pieces
+  with the archive compressed at once.
+- `cpio::tests::the_parallel_gzip_is_one_member_whatever_the_threads` compresses with 1 and 7
+  threads to the same bytes. A reader of one gzip member reads them back. It also checks an
+  archive shorter than a piece and an empty one.
+- `hydo-image`'s `the_parallel_initramfs_waits_for_the_epoch_9` keeps the default off to the
+  epoch 8 and for x86_64.
+
+**Checks.** `cargo fmt --all --check` and `cargo clippy -D warnings` of `hydo-build` and
+`hydo-image` pass. The tests of `hydo-build` (57 and 35), `hydo-image`, `hydo-config`, `hydo --test
+it` (83) and `hydo-agents --test it` (16) pass. `git merge-tree` merges the branch with `main` at
+`9142f2f8` and with the branch of Milestone 470 without a conflict. `hydo-build`'s 62 unit tests
+pass on the merge with `main`.
+
+**What stays.** Open item 254 keeps the rest of the work on speed. When a release raises the epoch
+to 9, every Mac image gets new bytes and every Mac value moves (docs/REBASELINE.md section 43, open
+item 105).

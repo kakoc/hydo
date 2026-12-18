@@ -188,6 +188,12 @@ fn links() -> bool {
     hydo_image::defaults(hydo_image::EPOCH, "arm64").cpio_hard_links
 }
 
+/// How this hydo compresses an arm64 root's archives (Milestone 473, tentative number: on every
+/// thread from the fingerprint epoch 9, [`hydo_image::EpochDefaults::cpio_parallel_gzip`]).
+fn gzip() -> crate::cpio::Gzip {
+    crate::cpio::Gzip::of_epoch(hydo_image::EPOCH)
+}
+
 /// `guest.root` (Milestone 284): the root is a read-only file system on the disk, not the
 /// initramfs. The default is the disk for an image with `browser:` (the Playwright image is
 /// about 3 GB unpacked, more than guest RAM should hold), else memory, as before.
@@ -288,7 +294,15 @@ fn disk_root(
     fsx::write_text(&b.join("init"), DISK_ROOT_INIT)?;
     fsx::chmod(&b.join("init"), 0o755)?;
     fsx::fix_mtimes(&b)?;
-    crate::cpio::write_cpio_gz(&b, cpio, fsx::FIXED_MTIME as u64, None, true, links())?;
+    crate::cpio::write_cpio_gz_as(
+        &b,
+        cpio,
+        fsx::FIXED_MTIME as u64,
+        None,
+        true,
+        links(),
+        gzip(),
+    )?;
     fsx::force_remove(&b)?;
     // the tree is in the archive now: a root of gigabytes is not kept beside the helper VM's disk
     fsx::force_remove(r)?;
@@ -307,6 +321,45 @@ fn disk_root(
     made?;
     image::zero_times(&rootfs, false)?;
     Ok((rootfs, mib))
+}
+
+/// The arm64 disk: p1 the root file system `rootfs` (file, MiB) or a 1 MiB placeholder, p2 the
+/// data file system `data` of `dmib` MiB, then the volumes `vols`.
+fn assemble(
+    disk: &Path,
+    rootfs: Option<(&Path, u64)>,
+    data: &Path,
+    dmib: u64,
+    vols: &[(PathBuf, u64)],
+) -> Result<(), Fail> {
+    let (p1, n1) = match rootfs {
+        Some((_, mib)) => (2048u64, mib * 2048),
+        None => (2048u64, 2048u64),
+    };
+    let (p2, n2) = (p1 + n1, dmib * 2048);
+    let mut parts: Vec<(&Path, u64)> = Vec::new();
+    if let Some((f, _)) = rootfs {
+        parts.push((f, p1));
+    }
+    parts.push((data, p2));
+    if vols.is_empty() {
+        image::assemble_disk(
+            disk,
+            p2 + n2,
+            &[(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
+            &parts,
+        )
+    } else {
+        let v: Vec<(&Path, u64)> = vols.iter().map(|(p, n)| (p.as_path(), *n)).collect();
+        image::assemble_disk_volumes(
+            disk,
+            [(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
+            &parts,
+            &v,
+            false,
+        )
+        .map(|_| ())
+    }
 }
 
 /// hydo_build_arm64's `build(m, manifest_path, out, bdir, H, oci, params)`.
@@ -582,6 +635,7 @@ pub fn build(
         ip: ip.clone(),
     };
     x86::write_compiled(ctx, p, manifest_path, &r, &tools, "arm64")?;
+    crate::step_time(ctx, io, "the root's files");
     let (agent_bin, agent_sha) = crate::agent::binary(ctx, bdir, true, io)?;
     let cdir = bdir.join(format!("{out}-arm64-client-tree"));
     if client {
@@ -601,6 +655,7 @@ pub fn build(
         None,
         io,
     )?;
+    crate::step_time(ctx, io, "the images unpacked");
     // `writable: true`: the launcher copies the tree to the data disk at the first start, so the
     // data disk gets room for it besides data.size_mib
     let mut layer_mib: i128 = 0;
@@ -637,134 +692,144 @@ pub fn build(
     let name = py::str_of(&m["name"]);
     let data = bdir.join(format!("{out}-arm64-data.img"));
     let mk = MkfsTools { mke2fs, faketime };
-    image::mkfs(
-        ctx,
-        &mk,
-        &data,
-        dmib as u64,
-        &image::uuid_from(&name, "data"),
-        &image::uuid_from(&name, "data-hash"),
-        None,
-        true,
-    )?;
-    image::zero_times(&data, true)?;
+    let data_fs = || -> Result<(), Fail> {
+        image::mkfs(
+            ctx,
+            &mk,
+            &data,
+            dmib as u64,
+            &image::uuid_from(&name, "data"),
+            &image::uuid_from(&name, "data-hash"),
+            None,
+            true,
+        )?;
+        image::zero_times(&data, true)
+    };
+    let volumes = || x86::volume_images(ctx, &mk, &m, &name, bdir, &format!("{out}-arm64-vol"));
     // root.fix_pyc (Milestone 202): Python's bytecode caches point at the fixed time below; on
     // unless the manifest says false (fingerprint epoch 2, Milestone 204)
-    if pyv::get(rootsec, "fix_pyc")? != Some(&serde_json::Value::Bool(false)) {
-        crate::pyc::fix_tree(&r, fsx::FIXED_MTIME)?;
-    }
-    fsx::fix_mtimes(&r)?;
+    let fix_pyc = pyv::get(rootsec, "fix_pyc")? != Some(&serde_json::Value::Bool(false));
+    let fix_times = |io: &mut Io| -> Result<(), Fail> {
+        if fix_pyc {
+            crate::pyc::fix_tree(&r, fsx::FIXED_MTIME)?;
+        }
+        fsx::fix_mtimes(&r)?;
+        crate::step_time(ctx, io, "the file times fixed");
+        Ok(())
+    };
     let meta = (!oci_meta.is_empty()).then(|| crate::oci::cpio_meta(&oci_meta));
-    // guest.root: disk (Milestone 284): the root is a read-only ext4 file system in p1, and the
-    // initramfs only mounts it; else p1 is a 1 MiB placeholder and the root is the initramfs
     let mut kept = None;
-    let rootfs = if root_on_disk(&m) {
-        Some(disk_root(
-            ctx,
-            rootsec,
-            &r,
-            &name,
-            bdir,
-            out,
-            &cpio,
-            meta.as_ref(),
+    let shas = if root_on_disk(&m) {
+        // guest.root: disk (Milestone 284): the root is a read-only ext4 file system in p1, and
+        // the initramfs only mounts it. Its helper VM runs after the data file system's, one VM
+        // at a time.
+        data_fs()?;
+        crate::step_time(ctx, io, "the data file system (the helper VM)");
+        fix_times(io)?;
+        let (f, mib) = disk_root(ctx, rootsec, &r, &name, bdir, out, &cpio, meta.as_ref(), io)?;
+        crate::step_time(ctx, io, "the root file system (the helper VM)");
+        let vols = volumes()?;
+        assemble(&disk, Some((&f, mib)), &data, dmib as u64, &vols)?;
+        crate::step_time(ctx, io, "the disk assembled");
+        // the file system is in the disk now; a root of gigabytes is not kept twice
+        let _ = std::fs::remove_file(&f);
+        outln(
             io,
-        )?)
+            &format!(
+                "hydo-build: {} (arm64 initramfs that mounts the root) + {} (root {} MiB, data {} MiB)",
+                cpio.display(),
+                disk.display(),
+                mib,
+                dmib
+            ),
+        );
+        image::print_shas(io, &[&cpio, &disk])?
     } else {
-        None
-    };
-    let (p1, n1) = match &rootfs {
-        Some((_, mib)) => (2048u64, *mib * 2048),
-        None => (2048u64, 2048u64),
-    };
-    let (p2, n2) = (p1 + n1, dmib as u64 * 2048);
-    let mut parts: Vec<(&Path, u64)> = Vec::new();
-    if let Some((f, _)) = &rootfs {
-        parts.push((f.as_path(), p1));
-    }
-    parts.push((&data, p2));
-    let vols = crate::x86::volume_images(ctx, &mk, &m, &name, bdir, &format!("{out}-arm64-vol"))?;
-    if vols.is_empty() {
-        image::assemble_disk(
-            &disk,
-            p2 + n2,
-            &[(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
-            &parts,
-        )?;
-    } else {
-        let v: Vec<(&Path, u64)> = vols.iter().map(|(p, n)| (p.as_path(), *n)).collect();
-        image::assemble_disk_volumes(
-            &disk,
-            [(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
-            &parts,
-            &v,
-            false,
-        )?;
-    }
-    match &rootfs {
-        Some((f, mib)) => {
-            // the file system is in the disk now; a root of gigabytes is not kept twice
-            let _ = std::fs::remove_file(f);
-            outln(
-                io,
-                &format!(
-                    "hydo-build: {} (arm64 initramfs that mounts the root) + {} (root {} MiB, data {} MiB)",
-                    cpio.display(),
-                    disk.display(),
-                    mib,
-                    dmib
-                ),
-            );
-        }
-        None => {
-            crate::cpio::write_cpio_gz(
-                &r,
-                &cpio,
-                fsx::FIXED_MTIME as u64,
-                meta.as_ref(),
-                true,
-                links(),
-            )?;
-            if client {
-                let a = crate::client::client_archive(
-                    &cdir,
-                    &bdir.join(format!("{out}-arm64-client")),
+        // p1 is a 1 MiB placeholder and the root is the initramfs. Milestone 473 (tentative
+        // number): the disk (the helper VM's data file system, the volumes, the disk's hash) is
+        // made in a thread while the initramfs is compressed; neither reads the other's files.
+        let (made, side) = std::thread::scope(|s| {
+            let side = s.spawn(|| -> Result<(String, f64), Fail> {
+                let t = std::time::Instant::now();
+                data_fs()?;
+                let vols = volumes()?;
+                assemble(&disk, None, &data, dmib as u64, &vols)?;
+                Ok((fsx::sha(&disk)?, t.elapsed().as_secs_f64()))
+            });
+            let made = (|| -> Result<String, Fail> {
+                fix_times(io)?;
+                crate::cpio::write_cpio_gz_as(
+                    &r,
+                    &cpio,
+                    fsx::FIXED_MTIME as u64,
+                    meta.as_ref(),
+                    true,
                     links(),
+                    gzip(),
                 )?;
-                kept = Some(crate::client::append_arm64(&cpio, &a)?);
-            }
-            // Milestone 338: the staged root itself against the guest's RAM, also without image
-            // services (root.files, root.nix), unless the estimate before the build warned
-            if !p.fit_warned {
-                let ram = pyv::get(section(&m, "guest")?, "ram_mib")?
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(1024);
-                let zipped = std::fs::metadata(&cpio)
-                    .map_err(|e| io_fail("cannot stat", &cpio, e))?
-                    .len()
-                    .div_ceil(1 << 20);
-                let unpacked = crate::oci::tmpfs_mib(&r)?;
-                if let Some(w) = crate::oci::initramfs_warning(
-                    unpacked,
-                    zipped,
-                    ram,
-                    "measured on the staged root",
-                ) {
-                    crate::errln(io, &format!("hydo-build: warning: {w}"));
+                crate::step_time(ctx, io, "the initramfs (the archive and its gzip)");
+                if client {
+                    let a = crate::client::client_archive(
+                        &cdir,
+                        &bdir.join(format!("{out}-arm64-client")),
+                        links(),
+                        gzip(),
+                    )?;
+                    kept = Some(crate::client::append_arm64(&cpio, &a)?);
                 }
-            }
-            outln(
+                fsx::sha(&cpio)
+            })();
+            let side = side
+                .join()
+                .unwrap_or_else(|_| Err(Fail::Crash("the thread of the disk panicked".into())));
+            (made, side)
+        });
+        let cpio_sha = made?;
+        let (disk_sha, secs) = side?;
+        crate::step_time(ctx, io, "the disk's thread joined, the initramfs hashed");
+        if ctx.inputs.times {
+            crate::errln(
                 io,
                 &format!(
-                    "hydo-build: {} (arm64 initramfs) + {} (data {} MiB)",
-                    cpio.display(),
-                    disk.display(),
-                    dmib
+                    "hydo-build: time {secs:.1} s the data file system (the helper VM), the volumes, the disk assembled and hashed (in a thread beside the initramfs)"
                 ),
             );
         }
-    }
-    let shas = image::print_shas(io, &[&cpio, &disk])?;
+        // Milestone 338: the staged root itself against the guest's RAM, also without image
+        // services (root.files, root.nix), unless the estimate before the build warned
+        if !p.fit_warned {
+            let ram = pyv::get(section(&m, "guest")?, "ram_mib")?
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(1024);
+            let zipped = std::fs::metadata(&cpio)
+                .map_err(|e| io_fail("cannot stat", &cpio, e))?
+                .len()
+                .div_ceil(1 << 20);
+            let unpacked = crate::oci::tmpfs_mib(&r)?;
+            if let Some(w) =
+                crate::oci::initramfs_warning(unpacked, zipped, ram, "measured on the staged root")
+            {
+                crate::errln(io, &format!("hydo-build: warning: {w}"));
+            }
+        }
+        outln(
+            io,
+            &format!(
+                "hydo-build: {} (arm64 initramfs) + {} (data {} MiB)",
+                cpio.display(),
+                disk.display(),
+                dmib
+            ),
+        );
+        let shas = vec![
+            (fsx::basename_str(&cpio), cpio_sha),
+            (fsx::basename_str(&disk), disk_sha),
+        ];
+        for (n, h) in &shas {
+            outln(io, &format!("  sha256({n})={h}"));
+        }
+        shas
+    };
     let (kfile, ksha) = (record.kernel.file.clone(), record.kernel.sha256.clone());
     crate::record::write_sidecar(&cpio, Some(&disk), record, manifest_path, &p.oci, &shas, io)?;
     crate::contracts::write_plan(&m, manifest_path, &cpio, io)?;
@@ -824,8 +889,12 @@ fn quick(
     let m = &p.data;
     let cdir = bdir.join(format!("{out}-arm64-client-tree"));
     crate::client::stage_tree(m, manifest_path, None, &cdir, "arm64")?;
-    let a =
-        crate::client::client_archive(&cdir, &bdir.join(format!("{out}-arm64-client")), links())?;
+    let a = crate::client::client_archive(
+        &cdir,
+        &bdir.join(format!("{out}-arm64-client")),
+        links(),
+        gzip(),
+    )?;
     let Some(csha) = crate::client::replace_arm64(cpio, last, &a)? else {
         return Ok(false);
     };
