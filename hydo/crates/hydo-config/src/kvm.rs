@@ -132,6 +132,9 @@ pub struct Options {
     pub clock_jitter: bool,
     /// `HYDO_WORK_CLOCK`: nanoseconds per user-mode conditional branch (Milestone 454).
     pub work_clock: Option<u64>,
+    /// `HYDO_KVM_PHASES`, set and not `0`: a line per boot and run in the engine's log with where
+    /// its host time went (Milestone 472, tentative number).
+    pub phases: bool,
 }
 
 impl Options {
@@ -163,6 +166,7 @@ impl Options {
             work_clock: t(HYDO_WORK_CLOCK)
                 .and_then(|p| p.trim().parse().ok())
                 .filter(|&n| n > 0),
+            phases: e.set_not_0(HYDO_KVM_PHASES),
         }
     }
 }

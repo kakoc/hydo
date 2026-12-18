@@ -430,6 +430,11 @@ variables! {
     /// went: the guest's free running, the spin observer's looks, the engine thread's CPU time,
     /// page faults and steal, and KVM's counters (Milestone 265).
     HYDO_KVM_GAPS: Kvm, Developer, "number", "off", "hydo-kvm";
+    /// Set and not `0`: at the boot's snapshot S1 and at each result, a `PHASES` line in the
+    /// engine's log with where the host time went since the last one: the guest's running, the
+    /// exits by kind, the spin observer's looks, the host's stops, snapshots, fingerprints, and
+    /// KVM's own counters (Milestone 472, tentative number).
+    HYDO_KVM_PHASES: Kvm, Developer, "flag: set and not `0`", "", "hydo-kvm";
     /// Host seconds in which the guest computes between VM exits while its clock moves less
     /// than a thousandth as fast, after which the run ends as a SPIN that names the cause
     /// (Milestone 452, tentative number); the first 30 s of it give one line in the engine's

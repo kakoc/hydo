@@ -507,6 +507,13 @@ impl Host {
         }
         // S0 and S1, which every run restores, become RAM bases of their own
         vm.snapshot(&mut x, name == "S0" || name == "S1");
+        if name == "S1" {
+            // HYDO_KVM_PHASES: the boot's line
+            let tag = format!("{} boot", self.c.tag);
+            if let Some(l) = vm.phases_line(&tag) {
+                self.say(&l);
+            }
+        }
         let mut k = self.c.k.clone();
         for s in &mut k.s {
             if s.state == Cs::Typed {
@@ -1103,6 +1110,9 @@ impl Engine {
     }
 
     fn result(&mut self, tag: &str, fp: u64, wfp: u64, secs: f64, extras: &str, verdict: &str) {
+        if let Some(l) = self.vm.phases_line(tag) {
+            self.h.say(&l);
+        }
         let r = RunResult::new(
             tag,
             &format!("{fp:016x}"),
@@ -1615,6 +1625,7 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
             .unwrap_or(crate::crawl::DEFAULT_SECS),
         clock_jitter: o.clock_jitter,
         work_clock: o.work_clock,
+        phases: o.phases,
     }
 }
 

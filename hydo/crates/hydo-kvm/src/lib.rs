@@ -56,6 +56,7 @@ pub mod layout;
 pub mod machine;
 pub mod mem;
 pub mod msr;
+pub mod phases;
 pub mod pic;
 pub mod portable;
 pub mod script;
