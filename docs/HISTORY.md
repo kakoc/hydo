@@ -35151,3 +35151,84 @@ loop: 5` (`fp=3c75ea52b8e2bbfc`), with 0.12.0's engine and with this branch's al
 this branch (epoch 8) gave `OK` with 71 timer interrupts (`fp=b0ab7a6caab902ac`), twice.
 
 AGENTS.md now names macOS 27.2.1. The guide's section "The exit budget" says what changed.
+
+## Milestone 458 (tentative number): two flaky tests of Apache DataFusion, and Ballista under faults
+
+Status: done on 2026-12-18, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-q` (from `9dd50be3`; no code of hydo changed). One candidate, a comment that issue 20027 is fixed,
+none posted; nothing recorded moved.
+
+Bug campaign Q took Apache DataFusion, a query engine library in Rust. It also took Apache
+DataFusion Ballista, the library's distributed scheduler and executors. It wrote three examples:
+`hydo/onboard/examples/datafusion-flaky-20027`, `datafusion-flaky-26354` and `ballista`, each with
+RESULTS.md. The candidates' facts are outside the repository, for the user's decision.
+
+**The projects' rules.** Before any work, the campaign read the Apache Software Foundation's
+generative tooling guidance, both projects' contribution guides, issue forms and `AGENTS.md`, and
+DataFusion's AI policy. DataFusion welcomes AI-assisted contributions and refuses fully
+autonomous ones: an agent without task-specific human supervision must not open issues or pull
+requests, nor comment. Its policy asks for a high-quality issue with a minimal reproducible
+example. Ballista has no rule about AI text. Both follow the Apache code of conduct. So a person
+who read and understood a candidate may post it in their own words.
+
+**DataFusion's flaky tests.** Two GitHub issues name an open flaky test: 26354
+(`smj_with_mem_limit_1`) and 20027 (the doctest of `spill_pool::channel`). Issue 22180 is about
+CI's runners. Reruns of the CI on main in December were the runners' shutdowns, and the failures
+of the merge queue were combinations of pull requests that broke the build.
+
+- Issue 20027: the doctest's reader stops after 1 to 4 of 5 batches. Under hydo it failed 0 of 93
+  schedules on 2 and 4 vCPUs. Those runs used a turn sweep or drawn turns. On one vCPU with two tokio worker
+  threads (`TOKIO_WORKER_THREADS=2`) and `--preempt --timing`, 21 of 60 schedules failed and all
+  21 failed again. The explorer shrank a failure to `disk=none dseed=0
+  tjx=246:373896,248:109901 | run`, which fails with `batches_read: 2` and the fingerprint
+  `565f815471b96eff` in 3 runs on the final image. The same schedule passes on pull request
+  20159's commit (`1799c314`, `4a960be93a55764b` in 2 runs), and 60 seeds failed 0 times on it and
+  on 56.0.0. The cause: before 20159 the writer did not flush its batches and the reader read the file ahead in a
+  background task (`spill_pool.rs:196` and `:538` at `1799c314~1`). 56.0.0 and main have the fix
+  (`spill_pool.rs:244` and `:617`). Natively the commit before the fix failed 4 of 300 runs on one
+  CPU with two worker threads.
+- Issue 26354: the test asserts that a sort-merge join's growth of the peak RSS stays below
+  152.6 MB. Its report sees about 200 MB on 32-CPU hosts. It passed every run. 15 native runs grew by
+  92.8 to 103.3 MB, also with glibc's arena settings. 5 runs on 1 to 8 vCPUs grew by 92.9 to
+  95.6 MB, and 30 schedules with drawn timing by 94.1 to 97.5 MB. The report's hosts have 32 CPUs, and a guest
+  has at most 8.
+
+**Ballista under faults.** `hydo onboard --auto` on the Compose file of the tag `56.0.0` stopped
+at its first step after 2 s. The Compose file's images are not on Docker Hub, and no service had
+a place for `hydo-drive` to write to (open item 259). The example `ballista` runs a scheduler and
+two executors from the release's images on ghcr.io. Its client `bq` is a Rust program of the
+crate `ballista` 56.0.0. It writes a data set of 1,200,000 rows and knows the right answer of each
+of its five queries. The queries are aggregates, joins, a sort with a limit, and a self-join. A wrong answer is a
+violation. So is a job that the scheduler accepted and then forgot or ended while the client
+still waited. An error is allowed. Two checks ask after the heal that every job ended and that
+every query returns its right answer.
+
+Ballista held in every run. The explorations ran 110 schedules:
+
+- the process strategy;
+- reactions at the client's event `bq.job_running`: kills, stops, and power losses of one service;
+- the random strategy with `--new-faults`;
+- the same on an image whose scheduler declares an executor dead after 20 s instead of 180 s.
+
+ 11 schedules of the last one cut the power of the whole guest. The runs returned 2,910 right
+answers, 154 errors, and no wrong answer, and every job ended. A kill of an executor leaves its query running until the executor
+timeout, 180 s by default. A pause of an executor past a timeout of 20 s cost the query in flight
+20.9 s, and it returned its right answer (`10876bc84b5e19ce`). The client's loop
+(`distributed_query.rs:947-953`) waits without end for a job that the scheduler does not know, as
+after a restart of the scheduler. No run reached it, because the client's poll fails while the
+scheduler is down, so it is not a candidate.
+
+**What hydo lacked.** Open item 259 lists each gap with its evidence. The flaky-test guide does
+not say when one vCPU with more runtime threads than vCPUs finds a race that a turn sweep does
+not. A short turn on several vCPUs has no limit in wall time: a test of 11.8 s did not end in
+900 s at `q=1024`.
+
+**The checks.** The runs without faults of the final images: `datafusion-flaky-20027` passes
+`disk=none | run` (`a0bcda373e282d3f`), and `ballista` returns 30 right answers
+(`372089ef579e8046`, twice). `hydo repro --regressions` gave `1 of 1` and `2 of 2 regressions as
+expected`. Before the commit, `cargo test -p hydo-agents --test it` (16 tests) and the
+`every_example_reads` tests of `hydo-manifest` and `hydo-image` passed on the bare-metal machine.
+
+**Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
+no values. Their images were built at the fingerprint epoch 7, because the branch starts before
+the epoch 8.
