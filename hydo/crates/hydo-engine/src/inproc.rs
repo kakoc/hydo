@@ -152,6 +152,8 @@ fn start_of(spec: &BootSpec, mode: hydo_hvx::engine::Mode) -> hydo_hvx::engine::
             .and_then(hydo_hvx::engine::GuestClock::parse)
             .unwrap_or_default(),
         clock_jitter: crate::image::clock_jitter(&spec.image),
+        cmos_clock: spec.hvx_epoch_options().0,
+        ram_tree: spec.hvx_epoch_options().1,
     }
 }
 

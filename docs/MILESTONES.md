@@ -1904,3 +1904,34 @@ build machine, before 2026-10-13.
   one document, and Appsmith 2.8.2 saves two queries of one name. A power cut loses Payload's
   acknowledged writes, because MongoDB keeps its default write concern. Five candidates, none
   posted; nothing recorded moved
+- Milestone 465 (tentative number): hvx's safety net on GitHub's Intel runners. `safety.sh
+  runner` boots the debug kernel and runs syzkaller there, and each job compares a module change
+  with the baseline on its own host, because nested VMX differs by CPU model. Milestone 451's
+  sparse disks and Milestone 454's `HVX_VM_TSC_JITTER` passed: no splat, no leak, no crash in hvx,
+  and no test that fails with a change and passes with the baseline.
+- M469 (tentative number): the crawl watcher on the Mac, a default limit of host time on KVM and
+  the Mac, and a hang told from a crawl. The Mac engine runs KVM's watcher of a crawling clock
+  (`HVM_CRAWL_SECS`, 300 s), now shared in `hydo_engine_proto::crawl`, and both engines measure
+  each phase afresh. A phase on KVM and the Mac ends after 7,200 s of host time by default,
+  about three times Twenty's longest run. A crawling phase stays not run, because the system did
+  not get the guest time that its own limits count; its verdict names the address where the
+  guest computed. On the Mac an awk loop that crawled ended after 338 s as the
+  watcher's SPIN, and a stuck service ended with `TIMEOUT check`. Nothing recorded moved (open item 263)
+- M471 (tentative number): why a shell loop's crawl on the Mac had a fast window and a SPIN in
+  memory reclaim. The loop unmapped memory, and the guest kernel frees its records of each
+  unmapped region after a timer tick, which the loop's work between exits does not bring. When a
+  tick came, the kernel's catch-up read the clock 100,000 times and moved it 273 ms. Without a
+  tick the records filled the guest's 1 GiB, and the reclaim ran 10 s without an exit. One window
+  whose clock moved now pauses a crawl instead of ending it, and a SPIN after a crawl comes with
+  the watcher's own line, which `hydo run` names first. Nothing recorded moved (open item 269)
+- Milestone 470 (tentative number): the CMOS clock and the RAM's tree hash on hvx, keyed on the
+  fingerprint epoch 9. The module answers the CMOS clock's ports with the guest's virtual TSC
+  (`HVX_VM_CMOS_CLOCK`, side module `hvxrtc`), so the guest kernel no longer waits two seconds of
+  guest time at boot. An image of the epoch 9 also has its RAM hashed by the tree of the Mac and
+  KVM engines. The epoch stays 8, so nothing recorded moved (open items 105, 267 and 270).
+- Milestone 473 (tentative number): speed of the Mac's arm64 build. The archive goes to zlib
+  while it is made, the disk is made beside the initramfs, and the image services' trees are
+  unpacked on up to four threads. Two builds of the voting example took 193 s instead of 233 s,
+  with every recorded byte. From the fingerprint epoch 9 the initramfs is one gzip member made on
+  every thread at level 6. A test build at the epoch 9 took 30 s for the same two builds. The
+  epoch stays 8, so nothing recorded moved (open items 105 and 254).

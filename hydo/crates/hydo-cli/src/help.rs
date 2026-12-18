@@ -41,7 +41,7 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
   takes the image built with that build parameter (`hydo build --set`). A test program
   (workload.kind: test) on one vCPU gets --preempt --timing when no option varies its timing.
   --run-limit SECS ends a run phase after that much host time (hvx: default 900; KVM and the
-  Mac engine: no limit by default).
+  Mac engine: default 7200).
   Without --out the results go to hydo-out/explore; without --seeds, --schedule or --sweep the
   seeds are 1-20; without --workers the pool is sized from the machine and the image.
   In a terminal it ends with how many runs failed and in how many ways. When its output is not a

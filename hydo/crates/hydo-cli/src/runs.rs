@@ -398,13 +398,14 @@ pub fn memory_refusal(ctx: &Ctx, eargs: &[String]) -> Option<String> {
 /// Mac). Dies with `hydo: ` when the engine or the image's kernel is missing.
 /// Milestone 461 (tentative number): `--run-limit SECS` of `hydo run` and `hydo repro`, the host
 /// time each phase of a run may take on hvx (`HVX_EXPLORE_WALL_SECS`, default 900); since
-/// Milestone 462 (tentative number) on the KVM and Mac engines too (no limit by default).
+/// Milestone 462 (tentative number) on the KVM and Mac engines too (7,200 s by default since
+/// Milestone 469, tentative number).
 static RUN_LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
 /// The help line of `--run-limit`.
 pub const RUN_LIMIT_HELP: &str =
     "  --run-limit SECS the host time that each phase of a run (the workload, the checks) may take\n                   \
-     (hvx: default 900; KVM and the Mac: no limit by default); a phase that takes longer ends\n                   \
+     (hvx: default 900; KVM and the Mac: default 7200); a phase that takes longer ends\n                   \
      the run with TIMEOUT, or with ERROR host time when the engine made it slow: on hvx a turn\n                   \
      q= shorter than the default, on KVM and the Mac a guest clock that moved too little";
 

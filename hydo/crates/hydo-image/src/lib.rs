@@ -89,7 +89,10 @@ pub const VERSION: u64 = 1;
 /// ([`EpochDefaults::oci_uid_root_group`]), and the kernels for containers of an x86_64 image whose
 /// image services need them ([`EpochDefaults::kernel_of_services`]). With it (Milestone 459,
 /// tentative number) the Mac engine delivers a timer interrupt that a guest's masked exits starve
-/// after one tick period, not one second ([`EpochDefaults::prompt_timer_irq`]).
+/// after one tick period, not one second ([`EpochDefaults::prompt_timer_irq`]). Epoch 9 is not
+/// this hydo's yet: Milestone 470 (tentative number) keys two defaults of the hvx engine on it, the
+/// CMOS clock ([`EpochDefaults::hvx_cmos_clock`]) and the tree hash of guest RAM
+/// ([`EpochDefaults::hvx_ram_tree`]), so that a later release turns them on by raising the epoch.
 pub const EPOCH: u64 = 8;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
@@ -167,6 +170,14 @@ pub struct EpochDefaults {
     /// the guest's RAM (open item 162). From epoch 5 (Milestone 338). It decides the bytes of a
     /// new image only. An x86_64 root is made by `mke2fs -d`, which has always kept them.
     pub cpio_hard_links: bool,
+    /// hydo-build compresses the arm64 root's newc archive (the initramfs) on every thread: one
+    /// gzip member whose deflate stream is the archive's pieces of 1 MiB, each compressed at
+    /// level 6 on its own and ended with a sync flush (`hydo_build::cpio::Gzip::Parallel`).
+    /// Before, zlib compressed it at level 9 on one thread, as Python's gzip module did: 90 s of
+    /// the 102 s that the Mac took to build the voting example (Milestone 453, open item 254).
+    /// The guest kernel reads both. From epoch 9 (Milestone 473, tentative number). It decides
+    /// the bytes of a new arm64 image only.
+    pub cpio_parallel_gzip: bool,
     /// hydo-build writes each image service's launcher and `hydo-oci` helper so that they bind
     /// the guest's `/sys` into the service's root recursively, so that the service's programs
     /// find the cgroup2 files under `/sys/fs/cgroup` beside their `0::/` line. Before, a plain
@@ -285,6 +296,18 @@ pub struct EpochDefaults {
     /// timer interrupt before. Natural waits of a few milliseconds become shorter, so the
     /// values of runs move.
     pub prompt_timer_irq: bool,
+    /// The hvx engine makes the guest's VM with the CMOS clock (`HVX_VM_CMOS_CLOCK`, Milestone
+    /// 470, tentative number): the ports 0x70 and 0x71 answer, and the time registers read the
+    /// guest's virtual TSC. Before, the module answered a read of the clock's port with all bits
+    /// set, so the guest kernel waited one second of guest time for the update-in-progress bit,
+    /// twice in every boot (open item 267). A guest that sees the clock runs another path, so
+    /// every fingerprint of hvx moves, and the main module needs a reload: from epoch 9.
+    pub hvx_cmos_clock: bool,
+    /// The hvx engine's fingerprints hash guest RAM by its tree of 4 KiB page hashes on several
+    /// threads (`hydo_hvx::ramtree`, the Mac and KVM engines' [`EpochDefaults::ram_tree`]),
+    /// instead of one FNV-1a chain over every byte (Milestone 470, tentative number). Every hvx
+    /// fingerprint moves: from epoch 9.
+    pub hvx_ram_tree: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -306,6 +329,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_own_tmp: epoch >= 5,
         exact_tick: epoch >= 5 && arch == "x86_64",
         cpio_hard_links: epoch >= 5,
+        cpio_parallel_gzip: epoch >= 9 && arch == "arm64",
         oci_sys_rbind: epoch >= 5,
         pause_largest_session: epoch >= 5,
         command_path: epoch >= 6,
@@ -320,6 +344,8 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_uid_root_group: epoch >= 8,
         kernel_of_services: epoch >= 8 || arch == "arm64",
         prompt_timer_irq: epoch >= 8,
+        hvx_cmos_clock: epoch >= 9,
+        hvx_ram_tree: epoch >= 9,
     }
 }
 
@@ -841,6 +867,14 @@ mod tests {
                 assert!(!d.prompt_timer_irq, "epoch {e} {arch}");
             }
         }
+        // Milestone 470 (tentative number): the hvx engine's CMOS clock and RAM tree wait for
+        // the epoch 9
+        for e in 1..=8 {
+            for arch in ["x86_64", "arm64"] {
+                let d = defaults(e, arch);
+                assert!(!d.hvx_cmos_clock && !d.hvx_ram_tree, "epoch {e} {arch}");
+            }
+        }
         // epoch 8 (Milestone 447, tentative number): every default that waited for it
         let eight = defaults(8, "x86_64");
         assert_eq!(
@@ -867,6 +901,28 @@ mod tests {
             }
         );
         assert_eq!(defaults(EPOCH, "x86_64"), eight);
+        // epoch 9 (Milestone 470, tentative number; not this hydo's epoch yet): the hvx engine's
+        // CMOS clock and RAM tree; the rest as at epoch 8
+        assert_eq!(
+            defaults(9, "x86_64"),
+            EpochDefaults {
+                hvx_cmos_clock: true,
+                hvx_ram_tree: true,
+                ..eight
+            }
+        );
+    }
+
+    /// Milestone 473 (tentative number): the parallel gzip of the arm64 initramfs waits for the
+    /// epoch 9, and an x86_64 image (a disk, no initramfs) never takes it.
+    #[test]
+    fn the_parallel_initramfs_waits_for_the_epoch_9() {
+        for e in 1..=8 {
+            assert!(!defaults(e, "arm64").cpio_parallel_gzip, "epoch {e}");
+        }
+        assert!(!defaults(EPOCH, "arm64").cpio_parallel_gzip);
+        assert!(defaults(9, "arm64").cpio_parallel_gzip);
+        assert!(!defaults(9, "x86_64").cpio_parallel_gzip);
     }
 
     #[test]

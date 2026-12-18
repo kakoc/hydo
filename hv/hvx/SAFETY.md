@@ -11,8 +11,11 @@ ioctl interface and of the device models a guest program drives. Everything live
 | step | machine | why |
 |---|---|---|
 | build: debug kernel, `hvx.ko` for it, tests, syzkaller, fuzzing image | the bare-metal machine (`~/hydo-safety`, nice 19, 6 jobs, paused while `/var/tmp/hydo-QUIET` exists) or the build machine | building is safe anywhere |
-| run: the debug VM, the syzkaller VMs | the build machine only (`~/hydo-safety`) | needs KVM with nested VMX; on the bare-metal machine KVM would turn VMX on next to the shared `hvx.ko` |
+| run: the debug VM, the syzkaller VMs | a GitHub runner with an Intel CPU (`safety.sh runner`, Milestone 465), or the build machine (`~/hydo-safety`) | needs KVM with nested VMX; on the bare-metal machine KVM would turn VMX on next to the shared `hvx.ko` |
 | prove a fix inert | the bare-metal machine, side module `/dev/hvxsafe` | real hardware, recorded fingerprints |
+
+Each machine keeps the files in `~/$SAFETY_TREE`, by default `~/hydo-safety`. Set `SAFETY_TREE`
+to use another folder, for example while another session's files are in `~/hydo-safety`.
 
 Never start a KVM guest on the bare-metal machine. Boot it into a debug kernel only with the
 user's approval, and only by the method that runs on the bare-metal machine below (Milestone 140). On the
@@ -94,6 +97,59 @@ management, crash detection and deduplication, reproduction and minimisation to 
 and it handles races between threads; a structure-aware fuzzer of our own would have to rebuild
 all of that. The one thing it lacks for a hypervisor — guest programs that reach the device
 models — is the `syz_ext_hvx_guest` extension above.
+
+## Hosted runners
+
+`safety.sh runner` runs the debug VM and the fuzzer on GitHub's hosted runners (Milestone 465).
+It needs no build machine. The bare-metal machine builds the bundles first (`safety.sh build`, or
+`build-debug.sh` with `DEBUG_OUT` for each bundle). A bundle is one `hvx.c` built for the debug
+kernel, with its tests and its initramfs, in `~/$SAFETY_TREE/<bundle>`.
+
+```
+SAFETY_TREE=hydo-safety SAFETY_BUNDLES="debug debug-orig" SAFETY_REPS=6 \
+  RUNNER_MIN_OK=2 safety.sh runner both 20
+```
+
+- The script packs the bundles, the debug kernel's `vmlinux` and syzkaller into a temporary
+  orphan branch `tmp-safety-<time>`. The branch holds `runner.yml` as its only workflow, so no
+  other workflow of the repository runs. The script deletes the branch at the end.
+- A debug job runs every bundle of `SAFETY_BUNDLES` in turn on its host. The nested VMX of a
+  runner depends on its CPU model, so a change is compared with its baseline in one job.
+- A smoke job fuzzes one bundle for the given minutes (default 20).
+- GitHub gives each job a random host, and many are AMD. A job on an AMD host fails at once.
+  The script runs the failed jobs again, up to `RUNNER_TRIES` attempts (default 8). It stops
+  earlier when `RUNNER_MIN_OK` jobs passed.
+- The results land in `$SAFETY_STAGE/results/<branch>/`, one folder per job. Each folder has
+  `summary.txt` first, then each bundle's serial log and test output.
+
+`run-debug.sh --report DIR` prints the report again from a downloaded `DIR/serial.log.gz`.
+
+Nested VMX on a runner depends on its CPU model and its cloud. Milestone 465 ran three modules on
+the same hosts: `main` with Milestone 451, Milestone 454's branch, and `hvx.c` before Milestone 451.
+Each test below failed or skipped with all three modules alike, so these results come from the
+host and not from the module:
+
+| CPU model (runner kernel) | what the host lacks | tests that skip or fail with every module |
+|---|---|---|
+| Xeon Platinum 8573C (`-azure`) | the Monitor Trap Flag in nested VMX, and a PMU in the VM | 12 tests that use `HVX_RUNC` skip. 6 tests of the PMU clock skip. The 3 Linux boots fail: the guest panics in `native_io_apic_read`, and the test times out. |
+| Xeon 6975P-C (`-aws`) | an exact PMU: it counted 199,999,999 of 200,000,000 guest branches | 6 tests of the PMU clock skip. `hvx_bigram_test` fails with `HVX_EXIT_STALL`: writing 3 GiB of guest RAM takes more than 10 seconds there. |
+
+On the 6975P-C every other test passes, and the three Linux boots give the same fingerprints
+with all three modules. A debug VM takes about 50 minutes on the 8573C. On the 6975P-C it takes
+about 95 minutes, because the 5 tests of the PMU clock time out after 900 seconds each.
+`run-debug.sh` names the reason of each skip:
+
+- `SKIP (needs the Monitor Trap Flag; this host's nested VMX lacks it)`: hvx printed
+  `Monitor Trap Flag not supported by this CPU` while the test ran.
+- `SKIP (needs an exact PMU branch clock; ...)`: `hvx_pmu_test` read another branch count than
+  the one the guest ran.
+
+A splat before `hvx.ko` loads is printed but not counted. Milestone 465 saw a KASAN report in
+`handle_edge_irq` in 2 boots of the debug kernel. Both came during `cpu_detect`, before the
+module loaded.
+
+The AMD runners (EPYC 7763, 9V45, 9V74) have no VT-x. Many jobs get one, so a debug job of
+several bundles needs `SAFETY_REPS` of 6 or more to reach two Intel hosts.
 
 ## Proving a fix inert
 

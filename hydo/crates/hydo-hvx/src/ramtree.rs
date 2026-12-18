@@ -1,10 +1,13 @@
-//! **The guest RAM's tree hash** (Milestone 294: the fingerprint of an image built at the
-//! fingerprint epoch 4 or later, [`tree_hash`]). The RAM's part of a fingerprint is a hash of
-//! hashes, in the shape of the disks' tree of Milestone 290 (`crate::disk`). Each 4 KiB page has a
+//! **The guest RAM's tree hash** (Milestone 294: the Mac and KVM engines' fingerprint of an image
+//! built at the fingerprint epoch 4 or later, [`tree_hash`]; Milestone 470, tentative number: the
+//! hvx engine's of an image built at the fingerprint epoch 9 or later). The RAM's part of a
+//! fingerprint is a hash of hashes, in the shape of the Mac engine's disks' tree of Milestone 290
+//! (`hydo_hvm::disk`). The module lived in hydo-hvm until Milestone 470, which moved it here so
+//! that all three engines hash with one code; hydo-hvm names it as `hydo_hvm::ramtree`. Each 4 KiB page has a
 //! hash ([`leaf`]), each 2 MiB chunk a hash over its pages' hashes in order, and the root covers
 //! the RAM's length and the chunks' hashes in order.
 //!
-//! The leaf is the word-wise mix of `crate::fnv::mix64` in eight lanes: word `i` of the page goes
+//! The leaf is the word-wise mix of `hydo_hvm::fnv::mix64` in eight lanes: word `i` of the page goes
 //! into lane `i % 8`, and the lanes' values are mixed in order at the end. The eight lanes are
 //! independent chains that the core runs at once, so one core hashes about five times as many
 //! bytes per second as the single chain of `mix64`. The pages are hashed on several threads, a
@@ -18,8 +21,18 @@
 //! the odd FNV prime, `h ^= h >> 29`, and FNV-1a's bytes), so a change of any one byte of the RAM
 //! always changes the root. An image of an older epoch keeps `mix64` over every byte.
 
-use crate::fnv::{fnv, fnv_u64, OFFSET, PRIME};
+use crate::fnv::{BASIS as OFFSET, PRIME};
 use std::sync::{Mutex, OnceLock};
+
+/// FNV-1a of `b` continued from `h` (hydo-hvm's argument order, [`crate::fnv::fnv`]'s value).
+fn fnv(b: &[u8], h: u64) -> u64 {
+    crate::fnv::fnv(h, b)
+}
+
+/// [`fnv`] of a little-endian u64.
+fn fnv_u64(v: u64, h: u64) -> u64 {
+    fnv(&v.to_le_bytes(), h)
+}
 
 /// The size of a leaf of the tree.
 pub const PAGE: usize = 4096;
@@ -156,6 +169,21 @@ pub fn hash_bytes(h: u64, ram: &[u8], threads: usize) -> u64 {
     })
 }
 
+/// [`hash_bytes`] that gives an all-zero page [`zero_leaf`] without mixing its words (the same
+/// value): the hvx engine's guest RAM, whose pages the guest never wrote are zero (Milestone 470,
+/// tentative number).
+pub fn hash_bytes_zskip(h: u64, ram: &[u8], threads: usize) -> u64 {
+    let zero = zero_leaf();
+    tree_hash(h, ram.len(), threads, |k| {
+        let p = &ram[k * PAGE..((k + 1) * PAGE).min(ram.len())];
+        if p.len() == PAGE && crate::fnv::is_zero(p) {
+            zero
+        } else {
+            leaf(p)
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,6 +268,17 @@ mod tests {
             hash_bytes(OFFSET, &vec![0u8; 8 << 20], 3),
             hash_bytes(OFFSET, &vec![0u8; 4 << 20], 3)
         );
+    }
+
+    #[test]
+    fn skipping_zero_pages_gives_the_same_root() {
+        // a nonzero first half, zeros after, and a short last page
+        for len in [70 << 20, (5 << 20) + 100, PAGE] {
+            let b = ram(len, 11);
+            for t in [1, 3] {
+                assert_eq!(hash_bytes_zskip(OFFSET, &b, t), hash_bytes(OFFSET, &b, t));
+            }
+        }
     }
 
     #[test]

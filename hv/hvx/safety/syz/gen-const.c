@@ -10,6 +10,11 @@
 #include <stdio.h>
 #include "hvx_abi.h"
 
+/* Milestone 454's flag, for a header that is older (a module without it ignores the bit) */
+#ifndef HVX_VM_TSC_JITTER
+#define HVX_VM_TSC_JITTER (1u << 11)
+#endif
+
 #define C(x) printf("%s = %llu\n", #x, (unsigned long long)(x))
 #define S(t) printf("HVX_SIZEOF_%s = %zu\n", #t, sizeof(struct t))
 
@@ -29,6 +34,7 @@ int main(void)
 	C(HVX_SET_TURNCTL); C(HVX_GET_TURNCTL); C(HVX_GET_DISK_MAP);
 	C(HVX_VM_IDLE_HEARTBEAT); C(HVX_VM_X86_64_V2); C(HVX_VM_PMU_CLOCK); C(HVX_VM_PAUSE_EXIT);
 	C(HVX_VM_PT_TRACE); C(HVX_VM_SMP_SCHED); C(HVX_VM_SMP_BOOT); C(HVX_VM_X86_64_V3);
+	C(HVX_VM_CPU_CACHE); C(HVX_VM_TSC_JITTER);
 	C(HVX_RUN_SINGLE_STEP); C(HVX_RUN_RESET_ICOUNT); C(HVX_TSC_COUNTER); C(HVX_TSC_ICOUNT);
 	C(HVX_DISK_NO_IDMAP); C(HVX_DISK_SPARSE); C(HVX_DISK_MAX); C(HVX_DISK_MAX_SPARSE); C(HVX_NET_NO_IDMAP); C(HVX_NET_PACED);
 	C(HVX_FAULT_DELAY); C(HVX_FAULT_ERROR); C(HVX_FAULT_DROP); C(HVX_FAULT_REORDER);

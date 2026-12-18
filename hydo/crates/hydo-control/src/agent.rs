@@ -1748,7 +1748,8 @@ mod tests {
         }
         std::fs::write(d.join("boot.jsonl"), "boot").unwrap();
         let n = move_run_as_one(&from, "first", Some(&d.join("boot.jsonl")), &to);
-        assert_eq!(n, 9);
+        // the tag's nine files of Milestones 453 and 466 and the agent events of Milestone 463
+        assert_eq!(n, 10);
         for (name, was) in [
             ("one.log", "first.log"),
             ("one.agent.log", "first.agent.log"),

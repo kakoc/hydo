@@ -959,9 +959,15 @@ pub fn replace_x86(
 
 // ------------------------------------------------------------------ arm64: a second archive
 
-/// The client's archive: the tree `c` as `hydo/...` in a gzip'd newc cpio of its own. `wrap` is
-/// a scratch folder of the build directory, removed afterwards (with the tree).
-pub fn client_archive(c: &Path, wrap: &Path, links: bool) -> Result<Vec<u8>, Fail> {
+/// The client's archive: the tree `c` as `hydo/...` in a gzip'd newc cpio of its own, compressed
+/// as `gz` (the root's archive's compression). `wrap` is a scratch folder of the build directory,
+/// removed afterwards (with the tree).
+pub fn client_archive(
+    c: &Path,
+    wrap: &Path,
+    links: bool,
+    gz: crate::cpio::Gzip,
+) -> Result<Vec<u8>, Fail> {
     if lexists(wrap) {
         fsx::force_remove(wrap)?;
     }
@@ -971,9 +977,9 @@ pub fn client_archive(c: &Path, wrap: &Path, links: bool) -> Result<Vec<u8>, Fai
         fsx::makedirs(&w)?;
         std::fs::rename(c, w.join("hydo")).map_err(|e| io_fail("cannot move", c, e))?;
         fsx::fix_mtimes(&w)?;
-        let gz = wrap.join("client.cpio.gz");
-        crate::cpio::write_cpio_gz(&w, &gz, fsx::FIXED_MTIME as u64, None, true, links)?;
-        std::fs::read(&gz).map_err(|e| io_fail("cannot read", &gz, e))
+        let out = wrap.join("client.cpio.gz");
+        crate::cpio::write_cpio_gz_as(&w, &out, fsx::FIXED_MTIME as u64, None, true, links, gz)?;
+        std::fs::read(&out).map_err(|e| io_fail("cannot read", &out, e))
     })();
     let _ = fsx::force_remove(wrap);
     res

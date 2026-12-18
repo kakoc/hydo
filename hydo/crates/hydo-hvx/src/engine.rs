@@ -64,6 +64,13 @@ struct Env {
     /// The virtual TSC's step of a fresh VM: [`BOOT_TSC_STEP`], or [`FINE_TSC_STEP`] with the
     /// guest's TSC clock (Milestone 323).
     tsc_step: u64,
+    /// Milestone 470 (tentative number): the VM has the CMOS clock (`--cmos-clock on`,
+    /// HVX_VM_CMOS_CLOCK; an image of the fingerprint epoch 9).
+    cmos_clock: bool,
+    /// Milestone 470: the fingerprint hashes guest RAM by its tree of page hashes on several
+    /// threads ([`crate::ramtree`], `--ram-hash tree`; an image of the fingerprint epoch 9), not by
+    /// one FNV-1a chain.
+    ram_tree: bool,
 }
 
 /// `struct boot`: one VM and its reconstructed console.
@@ -237,6 +244,8 @@ struct Snap {
     hc: Option<(hvx_hc_state, Vec<u8>)>,
     /// M261: the Boot's `hc_staged`, so that a restored run pads as the fresh one does.
     hc_staged: u32,
+    /// Milestone 470 (tentative number): the CMOS clock's index and bytes (a VM with it).
+    cmos: Option<hvx_cmos>,
     /// M138: a number of its own, so a reused VM knows whether its RAM already holds this
     /// snapshot's pages outside the ones the last run wrote.
     id: u64,
@@ -1259,7 +1268,13 @@ impl Core {
             h = self.fnv_smp(h, b);
         }
         h = fnv(h, &self.e.mem_size.to_le_bytes());
-        h = fnv_zskip(h, b.vm().mem());
+        h = if self.e.ram_tree {
+            // Milestone 470 (an image of the fingerprint epoch 9): the tree of page hashes on
+            // several threads, the Mac and KVM engines' scheme since the epoch 4
+            crate::ramtree::hash_bytes_zskip(h, b.vm().mem(), crate::ramtree::threads())
+        } else {
+            fnv_zskip(h, b.vm().mem())
+        };
         h = fnv(h, &(b.p2_len as u64).to_le_bytes());
         h = fnv_zskip_present(h, b.p2(), b.p2_present().as_deref());
         // M138: an agent on the host-call port: its records and the port's buffers too (a VM
@@ -1274,6 +1289,15 @@ impl Core {
                 h = fnv(h, &st.in_len.to_le_bytes());
                 h = fnv(h, &st.flags.to_le_bytes());
                 h = fnv(h, &bytes);
+            }
+        }
+        // Milestone 470: the CMOS clock's index and bytes (a VM without the clock: nothing, as
+        // before)
+        if b.vm().cmos {
+            if let Ok(c) = b.vm().cmos_state() {
+                h = fnv(h, b"hvx-cmos-v1");
+                h = fnv(h, &c.index.to_le_bytes());
+                h = fnv(h, &c.ram);
             }
         }
         h
@@ -1359,6 +1383,17 @@ impl Core {
         } else {
             None
         };
+        let cmos = if b.vm().cmos {
+            match b.vm().cmos_state() {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    diag!(self, "HVX_GET_CMOS: {e}");
+                    return None;
+                }
+            }
+        } else {
+            None
+        };
         Some(Snap {
             s,
             smp,
@@ -1371,6 +1406,7 @@ impl Core {
             hc_active: b.hc_active,
             hc,
             hc_staged: b.hc_staged.get(),
+            cmos,
             id: next_snap_id(),
         })
     }
@@ -1459,6 +1495,14 @@ impl Core {
             };
             if let Err(e) = b.vm().hc_set_state(&st, bytes) {
                 diag!(self, "HVX_HC_SET_STATE: {e}");
+                return Err(());
+            }
+        }
+        // Milestone 470: the CMOS clock's index and bytes (a snapshot of a VM without the clock
+        // has none: the VM keeps the start values its make or reset gave)
+        if let (true, Some(c)) = (b.vm().cmos, &sn.cmos) {
+            if let Err(e) = b.vm().cmos_set_state(c) {
+                diag!(self, "HVX_SET_CMOS: {e}");
                 return Err(());
             }
         }
@@ -3374,6 +3418,26 @@ fn create_vm(
             }
         }
     }
+    if e.cmos_clock {
+        // Milestone 470: a module that does not know the flag ignores it, and its guest would
+        // wait for the CMOS clock as before, with other fingerprints: ask it first
+        match vm.caps() {
+            Ok(Some(f)) if f & HVX_VM_CMOS_CLOCK != 0 => cfg.flags |= HVX_VM_CMOS_CLOCK,
+            Ok(_) => {
+                say!(
+                    "HVX_CREATE_VM: the image was built at the fingerprint epoch 9, whose guest \
+                     has the CMOS clock, which this hvx.ko ({}) does not give (it is older than \
+                     Milestone 470); load a module built from this hydo (hydo module install)",
+                    o.dev
+                );
+                return None;
+            }
+            Err(e) => {
+                say!("HVX_GET_CAPS: {e}");
+                return None;
+            }
+        }
+    }
     if o.pt_trace_vm {
         cfg.flags |= HVX_VM_PT_TRACE;
     }
@@ -3438,6 +3502,7 @@ fn create_vm(
     if cfg.flags & HVX_VM_DIRTY_LOG != 0 {
         vm.dl = vm.get_dirty(&mut [], &mut [], false).is_ok();
     }
+    vm.cmos = cfg.flags & HVX_VM_CMOS_CLOCK != 0;
     if let Err(e) = vm.map_ram(e.mem_size as usize) {
         say!("mmap RAM: {e}");
         return None;
@@ -3718,6 +3783,7 @@ fn empty_snap() -> Snap {
         hc_active: false,
         hc: None,
         hc_staged: 0,
+        cmos: None,
         id: next_snap_id(),
     }
 }
@@ -3910,6 +3976,16 @@ pub struct Start {
     /// `--clock-jitter on` (Milestone 454: `guest.clock_jitter`, `HVX_VM_TSC_JITTER`): each TSC
     /// read first moves the clock by a seeded amount.
     pub clock_jitter: bool,
+    /// `--cmos-clock on` (Milestone 470, tentative number; an image of the fingerprint epoch 9,
+    /// `hydo_image::EpochDefaults::hvx_cmos_clock`): the VM has the CMOS clock
+    /// (HVX_VM_CMOS_CLOCK), so the guest kernel reads the time at once instead of waiting a second
+    /// of guest time, twice per boot, for an update that never ends.
+    pub cmos_clock: bool,
+    /// `--ram-hash tree` (Milestone 470; an image of the fingerprint epoch 9,
+    /// `hydo_image::EpochDefaults::hvx_ram_tree`): the fingerprints hash guest RAM by its tree of
+    /// page hashes on several threads ([`crate::ramtree`]); `chain`, the default, by one FNV-1a
+    /// chain, as before.
+    pub ram_tree: bool,
 }
 
 /// How the guest kernel keeps time (`--exact-tick`, from the image's `/etc/hydo/exact-tick`;
@@ -3970,6 +4046,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
     let (mut ram_mib, mut vcpus, mut cpu_v3, mut cpu_cache) = (None, None, false, false);
     let mut clock = GuestClock::Kernel;
     let mut clock_jitter = false;
+    let (mut cmos_clock, mut ram_tree) = (false, false);
     while a.len() > 2
         && matches!(
             a[1].as_str(),
@@ -3979,6 +4056,8 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
                 | "--cpu-cache"
                 | "--exact-tick"
                 | "--clock-jitter"
+                | "--cmos-clock"
+                | "--ram-hash"
                 | "--control"
         )
     {
@@ -4021,6 +4100,22 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
                     return 2;
                 }
             },
+            "--cmos-clock" => match a[2].as_str() {
+                "on" => cmos_clock = true,
+                "off" => cmos_clock = false,
+                v => {
+                    let _ = writeln!(io.diag, "hydo-hvx: --cmos-clock {v}: expected on or off");
+                    return 2;
+                }
+            },
+            "--ram-hash" => match a[2].as_str() {
+                "tree" => ram_tree = true,
+                "chain" => ram_tree = false,
+                v => {
+                    let _ = writeln!(io.diag, "hydo-hvx: --ram-hash {v}: expected tree or chain");
+                    return 2;
+                }
+            },
             "--exact-tick" => match GuestClock::parse(&a[2]) {
                 Some(c) => clock = c,
                 None => {
@@ -4040,7 +4135,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         a.drain(1..3);
     }
     if a.len() < 6 {
-        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] [--clock-jitter on|off] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
+        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] [--clock-jitter on|off] [--cmos-clock on|off] [--ram-hash tree|chain] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
         return 2;
     }
     if !control_boot || control_one {
@@ -4085,6 +4180,8 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         cpu_cache,
         clock,
         clock_jitter,
+        cmos_clock,
+        ram_tree,
     };
     let port = Box::new(crate::text::TextPort::new(io.input, io.out));
     run(start, o, port, io.diag)
@@ -4138,6 +4235,18 @@ pub fn run(
         let _ = writeln!(
             diag,
             "hydo-hvx: the guest's CPUID describes its caches (HVX_VM_CPU_CACHE)"
+        );
+    }
+    if start.cmos_clock {
+        let _ = writeln!(
+            diag,
+            "hydo-hvx: the guest has the CMOS clock (HVX_VM_CMOS_CLOCK, the fingerprint epoch 9)"
+        );
+    }
+    if start.ram_tree {
+        let _ = writeln!(
+            diag,
+            "hydo-hvx: the fingerprints hash guest RAM by its tree of page hashes (the fingerprint epoch 9)"
         );
     }
     let outdir = start.outdir.clone();
@@ -4239,6 +4348,8 @@ pub fn run(
             cmdbase,
             base_runs,
             tsc_step: start.clock.tsc_step(),
+            cmos_clock: start.cmos_clock,
+            ram_tree: start.ram_tree,
         }),
         outdir,
         port,
@@ -4393,6 +4504,54 @@ mod tests {
         let v = phase_end(LINES_FULL, "check");
         assert!(v.starts_with("ERROR agent lines full check: "), "{v}");
         assert!(v.contains("16 MiB") && v.contains("errors: false"), "{v}");
+    }
+
+    /// Milestone 470 (tentative number): `--cmos-clock on|off` and `--ram-hash tree|chain` (an
+    /// image of the fingerprint epoch 9: hydo-engine passes `on` and `tree`); another word stops
+    /// the program before any VM with a message that names the option.
+    #[test]
+    fn the_epoch_9_options_take_their_words_only() {
+        use std::io::Write;
+        use std::sync::{Arc, Mutex};
+        #[derive(Clone, Default)]
+        struct Buf(Arc<Mutex<Vec<u8>>>);
+        impl Write for Buf {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        for (opt, bad, want) in [
+            (
+                "--cmos-clock",
+                "yes",
+                "--cmos-clock yes: expected on or off",
+            ),
+            (
+                "--ram-hash",
+                "fnv",
+                "--ram-hash fnv: expected tree or chain",
+            ),
+        ] {
+            let d = Buf::default();
+            let io = super::Io {
+                out: Box::new(std::io::sink()),
+                input: Box::new(std::io::Cursor::new(Vec::new())),
+                diag: Box::new(d.clone()),
+            };
+            let args: Vec<String> = ["hydo-hvx", opt, bad, "--control", "boot", "serve"]
+                .iter()
+                .map(|s| s.to_string())
+                .chain(["k", "i", "d", "o"].iter().map(|s| s.to_string()))
+                .collect();
+            let o = super::Options::from_env(&hydo_config::Env::default());
+            assert_eq!(super::main_with(&args, o, io), 2);
+            let m = String::from_utf8(d.0.lock().unwrap().clone()).unwrap();
+            assert!(m.contains(want), "{m}");
+        }
     }
 
     /// `hydo run` finds the note by its mark, and the note names the module's limit.

@@ -45,7 +45,9 @@ pub mod fdt;
 pub mod fnv;
 pub mod layout;
 pub mod machine;
-pub mod ramtree;
+/// The guest RAM's tree hash (Milestone 294), in hydo-hvx since Milestone 470 (tentative number),
+/// whose hvx engine hashes with it too.
+pub use hydo_hvx::ramtree;
 pub mod virtio;
 
 /// Function contracts: breakpoints and reads (Milestone 241).

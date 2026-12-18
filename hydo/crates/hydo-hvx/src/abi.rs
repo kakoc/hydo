@@ -44,8 +44,16 @@ pub const HVX_VM_TSC_JITTER: u32 = 1 << 11;
 pub const HVX_TSC_JITTER_KEY: u64 = 0x6a69_7474_6572_7473;
 /// Milestone 454: the largest seeded amount, in TSC units (`HVX_TSC_JITTER_MASK`).
 pub const HVX_TSC_JITTER_MASK: u64 = 1023;
+/// Milestone 470 (tentative number): the CMOS clock at the ports 0x70 and 0x71 (hvx_abi.h), so
+/// the guest kernel reads the time from the guest's virtual TSC instead of waiting a second for
+/// an update bit that never clears.
+pub const HVX_VM_CMOS_CLOCK: u32 = 1 << 12;
 /// M203: every flag a module of this ABI knows (`HVX_GET_CAPS`).
-pub const HVX_VM_KNOWN_FLAGS: u32 = (1 << 12) - 1;
+pub const HVX_VM_KNOWN_FLAGS: u32 = (1 << 13) - 1;
+/// Milestone 470: the CMOS clock's bytes (`HVX_CMOS_SZ`).
+pub const HVX_CMOS_SZ: usize = 128;
+/// Milestone 470: the virtual TSC's rate that the CMOS clock reads seconds by.
+pub const HVX_CMOS_TSC_HZ: u64 = 1_600_000_000;
 /// M203: CPUID leaf 2 EAX with `HVX_VM_CPU_CACHE`: one round, descriptor 0xff ("see leaf 4").
 pub const HVX_CPUID2_EAX: u32 = 0x0000_ff01;
 /// M203: CPUID leaf 4, sub-leaves 0..3 (L1 data, L1 instruction, L2, L3), `[EAX, EBX, ECX,
@@ -616,6 +624,18 @@ pub struct hvx_caps {
 }
 
 pub const HVX_GET_DISK_MAP: u64 = iowr::<hvx_disk_map>(71);
+pub const HVX_GET_CMOS: u64 = ior::<hvx_cmos>(72);
+pub const HVX_SET_CMOS: u64 = iow::<hvx_cmos>(73);
+
+/// `struct hvx_cmos` (Milestone 470, tentative number): the CMOS clock's index register and its
+/// bytes as written.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct hvx_cmos {
+    pub index: u32,
+    pub reserved: u32,
+    pub ram: [u8; HVX_CMOS_SZ],
+}
 
 /// `struct hvx_disk_map` (M451).
 #[repr(C)]
@@ -731,7 +751,8 @@ pod!(
     hvx_hc_state,
     hvx_dirty,
     hvx_caps,
-    hvx_disk_map
+    hvx_disk_map,
+    hvx_cmos
 );
 
 /// The bytes of a field of a Pod struct (for the fingerprint's field-by-field hashing).

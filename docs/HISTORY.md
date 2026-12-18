@@ -37104,3 +37104,761 @@ run without faults, which gave its fingerprint twice. Before the record's commit
 
 **Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
 no values.
+
+## Milestone 465 (tentative number): hvx's safety net on GitHub's runners
+
+**Why.** Milestones 451 and 454 changed `hvx.c`. Milestone 451 added sparse disks
+(`HVX_DISK_SPARSE`), and Milestone 454 added `HVX_VM_TSC_JITTER`. Open items 252 and 255 ask for
+the safety net before the main module is reloaded with them. The safety net is a debug kernel
+with KASAN, kmemleak, UBSAN and lockdep, the module's tests and reproducers under it, and a smoke
+run of syzkaller (`hv/hvx/SAFETY.md`). Its run steps need KVM with nested VMX on Intel. The build
+machine has that, but it did not answer during either milestone.
+
+**The probe.** GitHub's `ubuntu-24.04` runners are VMs with 4 CPUs and 16 GB. A workflow on a
+temporary orphan branch printed each runner's CPU and tried nested KVM (run 50285059369). The
+Intel runners have `kvm_intel nested=Y`. QEMU with `-cpu host` gives its guest VMX with EPT and
+VPID, and a KVM guest one level deeper ran its code. The AMD runners (EPYC 7763, 9V45, 9V74)
+have no VT-x, and hvx needs VT-x.
+
+**What was built.** `safety.sh runner` sends the bundles that the bare-metal machine built to the
+runners. It pushes a temporary orphan branch with `hv/hvx/safety/runner.yml` as its only
+workflow, the scripts, and the build outputs as a zstd tar in parts of 90 MB. It runs the jobs
+that got an AMD host again, downloads each job's results, and deletes the branch. The bare-metal
+machine built three bundles in `~/hydo-safety-m465` with Linux 6.8.12 and the debug options:
+
+- `debug`: `hvx.c` of `main`, with Milestone 451 (`hvx.ko` sha256 `97eec6978115759e`);
+- `debug-m454`: the branch `m454-compute-clock`, which has Milestone 451 too (`1898484d53175e21`);
+- `debug-orig`: `hvx.c` before Milestone 451, the baseline (`a557d28574034cb4`).
+
+The syzkaller descriptions now know `HVX_VM_CPU_CACHE` and `HVX_VM_TSC_JITTER`, and
+`build-debug.sh` builds `hvx_cpucache_test`, `hvx_sparse_test` and `hvx_tscjit_test` when the
+tree has them.
+
+**The first run and its bugs.** The first run (50289756588) reported 15 failures on a Xeon
+Platinum 8573C and 6 on a Xeon 6975P-C, and 0 crashes from syzkaller. Four bugs of the new
+script made that report wrong:
+
+- `runner.yml` did not set `DEBUG_OUT`, so the job named `debug-m454` booted the `debug` bundle.
+  Its log has no `hvx_tscjit_test`.
+- macOS's tar added an AppleDouble file `mod/._hvx.ko` to the bundle. `syz-manager` read it as a
+  module, stopped with `bad magic number` after 2 seconds, and `campaign.sh smoke` still exited 0.
+  Neither smoke job fuzzed anything.
+- `run-debug.sh` marked a failed test as `SKIP` when its output contained `pmu`, which every line
+  of `hvx_pmu_test` does.
+- The EXIT trap that deletes the branch named a local variable, so it failed with
+  `branch: unbound variable` and left `tmp-safety-20261218115045` behind. The branch was deleted
+  by hand.
+
+All four are fixed. A debug job now boots each bundle in turn on its host and compares each
+change with `debug-orig` there. `campaign.sh smoke` exits 1 when the manager stopped or executed
+nothing. `run-debug.sh --report DIR` reads a downloaded log again.
+
+**The comparison.** The nested VMX of a runner differs by CPU model, so each module change was
+compared with the baseline on the same host. Run 50316427773 gave 10 jobs. Six got AMD hosts,
+and four ran all three bundles: one on a Xeon Platinum 8573C (`7.0.0-1020-azure`) and three on a
+Xeon 6975P-C (`7.0.0-1018-aws`). With the first run, each bundle ran on both models.
+
+- On the 8573C, nested VMX has no Monitor Trap Flag, and the VM has no PMU. With all three
+  modules, the 12 tests that use `HVX_RUNC` failed with `EIO` after
+  `hvx: Monitor Trap Flag not supported by this CPU`, and the 6 tests of the PMU clock skipped.
+  `hvx_linux`, `hvx_boot_verify` and `hvx_disk_boot_verify` timed out after 900 seconds. The
+  guest Linux had panicked in `native_io_apic_read`. Every other test passed.
+- On the 6975P-C, in all three jobs, the VM has a PMU, but it counted 199,999,999 of the 200,000,000 branches of
+  `hvx_pmu_test`. With all three modules, `hvx_pmu_test` failed, and the 5 scheduler tests of the
+  PMU clock timed out after 900 seconds each. `hvx_bigram_test` failed with `HVX_EXIT_STALL`:
+  writing 3 GiB of guest RAM took more than 10 seconds without an exit. Every other test passed.
+  The Linux boots gave the same fingerprints with all three modules: `7a5559028ffbf52c` for
+  `hvx_boot_verify` and `36583d533d7c989b` for `hvx_disk_boot_verify`.
+- No test failed with a change and passed with the baseline on the same host.
+  `hvx_sparse_test` passed with `debug` and `debug-m454` on both models and skipped with
+  `debug-orig`, which has no sparse disks. `hvx_tscjit_test` passed with `debug-m454` on both.
+
+`run-debug.sh` now names these host properties. A test that ran while hvx printed the Monitor
+Trap Flag line is `SKIP (needs the Monitor Trap Flag; this host's nested VMX lacks it)`. When
+`hvx_pmu_test` reads another branch count than the guest ran, the 6 tests of the PMU clock are
+`SKIP (needs an exact PMU branch clock; ...)`. The Linux boots on the 8573C and
+`hvx_bigram_test` on the 6975P-C stay failures. `hv/hvx/SAFETY.md` has the table by model.
+
+**KASAN, kmemleak, and lockdep.** No splat came while `hvx.ko` was loaded, in any of the 14 debug
+VMs, and kmemleak found 0 objects after each `rmmod`. One debug VM of `debug-m454` on the 8573C
+had a KASAN report at 1.03 seconds of its boot: `wild-memory-access in do_raw_spin_lock` from
+`handle_edge_irq`, during `cpu_detect`. The module loaded at 5.57 seconds. A fuzzing VM of the
+`debug` bundle had the same report at 0.63 seconds. This comes from the debug kernel's early boot
+under QEMU on these hosts, and `run-debug.sh` now prints such a splat without counting it.
+
+**syzkaller.** Run 50315538788 fuzzed each bundle for 20 minutes with 2 VMs:
+
+| bundle | host | executions | coverage | crashes |
+|---|---|---|---|---|
+| `debug` | Xeon Platinum 8370C | 12,180 | 8,334 | none in hvx |
+| `debug-m454` | Xeon 6975P-C | 24,319 | 12,459 | none in hvx |
+| `debug-orig` | Xeon Platinum 8573C | 35,087 | 8,534 | none in hvx |
+
+Each bundle had a `suppressed report`. These were out-of-memory kills of the fuzzing programs
+inside a 3 GiB VM, which syzkaller does not count as crashes. The `debug` bundle also had the
+KASAN report of the previous paragraph, in a VM boot before the module loaded.
+
+**The verdict.** Both module changes passed the safety net. Neither change caused a splat or a
+leak under KASAN, kmemleak, UBSAN, or lockdep. Their tests failed only where the baseline failed
+on the same host. In 20 minutes of fuzzing, syzkaller found no crash in hvx for either change.
+The main module can be reloaded with Milestone 451's sparse disks. Milestone 454's
+`HVX_VM_TSC_JITTER` can follow after its branch is merged.
+
+## Milestone 469 (tentative number): the crawl watcher on the Mac, a default limit of host time, and a hang told from a crawl
+
+Status: done on 2026-12-18, with the programs of the branch `m469-crawl-defaults` (from
+`m462-time-limit-parity` at `f47a9f59`). KVM ran on GitHub's runners from the one-off branch
+`tmp-m469-kvm`, deleted after the runs. The Mac ran on this Mac, one VM at a time, with
+`HVM_RAM_SHARE=0`. Nothing recorded moved, and the fingerprint epoch stays 8.
+
+**Why.** Open item 263 left three points of Milestone 462's limit of host time:
+
+- The KVM and Mac engines had no limit unless `--run-limit` gave one. A run whose guest clock
+  crawls went on for hours there: on KVM a crawling workload had not ended after 3,600 s.
+- A phase out of host time whose guest clock moved less than a hundredth of the host time counts
+  as not run. An endless loop of the system that computes between VM exits ends the same way, so
+  these engines do not report it as `TIMEOUT`.
+- The Mac engine had no watcher of a crawling clock, as KVM has had since Milestone 452.
+
+**1. The crawl watcher on the Mac.**
+
+- The decision: the Mac engine runs the KVM engine's watcher. Its rule and its default are KVM's.
+  The guest's clock crawls when it moves less than a thousandth as fast as the host time in which
+  the guest computed between VM exits. The first 30 s of it give one line in the engine's log,
+  with the address where the watchdog found the vCPU most often. After 300 s of it the run ends
+  as a SPIN, invalid, whose line names the cause.
+- The change: the watcher moved to `hydo_engine_proto::crawl` from the KVM engine. Each engine
+  gives its own words, `hydo-kvm` and `rip` or `hydo-hvm` and `pc`. The old path
+  `hydo_kvm::crawl` names the same module, and the KVM engine's lines keep their text. The Mac engine measures each exit-free
+  stretch from the last real exit, or from a loop that the spin observer resolved, and looks at
+  every kick of its watchdog (`HVM_SPIN_MS`, 5 ms). The stretch's host time includes the spin
+  observer's looks. `HVM_CRAWL_SECS` sets the time (300 s by default), and 0 turns it off.
+- Both engines now measure each phase afresh: at its start, and after a reboot. An engine serves
+  many runs, and before this change a crawl of one run counted in the next one, whose clock can
+  be behind. A phase of the Mac engine out of host time names a crawl that the watcher measured,
+  as KVM's does since Milestone 462. `hydo run`'s diagnosis reads the Mac engine's line too.
+
+The proof on KVM ran on an AMD EPYC 9V74, with this branch's `hydo` and `hydo-kvm` over the
+0.12.0 Linux release. Its workload computes 1,000,000 rounds of a shell loop between two reads of
+its clock. It does so until 20 s of its own clock have passed. Its Redis service is idle. This manifest was a
+one-off of the runner branch and is not kept. At the defaults the run ended after 332 s with
+`ERROR workload: SPIN (guest loops without exits; run invalid)`, and the engine's log held both
+lines:
+
+```text
+hydo-kvm: a crawling clock: the guest's clock moved 7.0 ms in 30 s of host time in which the guest computed between VM exits (the watchdog found it most often at rip 0x40b1a1). ...
+hydo-kvm: SPIN: the guest's clock moved 13.2 ms in 302 s of host time ... runs about 22778 times as long in host time; after 300 s of it (HYDO_KVM_CRAWL_SECS) this run ends and is invalid. ...
+```
+
+`hydo run` printed the SPIN line first as `hydo: likely: SPIN: the guest's clock moved 13.2 ms
+...`. With `--run-limit 120` the run ended after 123 s, and the verdict named the crawl:
+`ERROR host time workload: the workload did not end in 120 s of host time; the guest's clock
+moved 8.4 ms in 91 s of host time in which the guest computed between VM exits (the watchdog
+found it most often at rip 0x40b1a1). ...`
+
+The proof on the Mac (this branch's `hydo` and `hydo-hvm` over the 0.12.0 Mac release, images
+built by the 0.12.0 `hydo`):
+
+- The workload of awk loops instead of shell loops (`awk 'BEGIN { for (i = 0; i < 20000000;
+  i++) {} }'` between two reads of the clock) ended after 338 s at the defaults with
+  `ERROR workload: SPIN (guest loops without exits; run invalid)`. The engine's log held both
+  lines, and `hydo run` printed the SPIN line first as `hydo: likely: SPIN: ...`:
+
+```text
+hydo-hvm: a crawling clock: the guest's clock moved 0.4 ms in 30 s of host time in which the guest computed between VM exits (the watchdog found it most often at pc 0x4e12c8). This engine's clock moves only at exits, 2.7 µs each, ...
+hydo-hvm: SPIN: the guest's clock moved 3.9 ms in 305 s of host time ... runs about 78381 times as long in host time; after 300 s of it (HVM_CRAWL_SECS) this run ends and is invalid. ...
+```
+
+- The shell workload moved the Mac guest's clock 0.3 to 0.8 ms in each 30 s window. With
+  3,000,000 rounds the guest's kernel then read its clock about 100,000 times in a row
+  (`arch_counter_get_cntpct`, 1,486 reads per timer tick). That came about 51 ms of guest time
+  into the workload.
+  That one window moved the clock 273 ms, so it did not crawl, and the watcher counted from zero
+  again. The run ended after 392 s as a plain SPIN: the kernel ran 10 s without an exit in the
+  memory reclaim's shrinker (`0xffffffc0800e6c30`). The awk workload did neither, so the shell's
+  loop is the likely cause of the reclaim. `hydo run` still put the watcher's note first among
+  the likely causes. With `HVM_CRAWL_SECS=90` the same run ended after 125 s as the watcher's
+  SPIN (`the guest's clock moved 1.0 ms in 90 s ... after 90 s of it (HVM_CRAWL_SECS)`).
+- With `--run-limit 120` the shell run ended after 125 s, and the verdict named the crawl:
+  `ERROR host time workload: the workload did not end in 120 s of host time; the guest's clock
+  moved 0.7 ms in 60 s of host time in which the guest computed between VM exits (the watchdog
+  found it most often at pc 0x47fff4). ...`
+
+
+**2. A default limit of host time.**
+
+- The evidence: the longest real runs on these engines are Twenty's on KVM (Milestone 452). Its
+  runs without faults took 1,136 s and 1,089 s, and the kill `K=server@11+1` took 1,913 s. A run
+  at too little RAM ended as a SPIN after 2,268 s. These are whole runs, so no phase took longer.
+  On the Mac the longest recorded runs are the voting example's, 90 to 142 s in the 0.13.0
+  re-record. The quickstart's Redis runs take 2 to 6 s on both engines.
+- The decision: each phase on KVM and the Mac may take 7,200 s, about three times the longest
+  real run. The constant is `hydo_engine_proto::DEFAULT_WALL_SECS`. The limit is a backstop for a run that would never
+  end, not a measure of a slow one. The crawl watcher ends a crawling clock after 300 s, and a
+  slower clock that the watcher does not catch (between a hundredth and a thousandth) ends at the
+  limit with `ERROR host time`, which names it. hvx keeps its 900 s, because its clock counts the
+  guest's branches and does not crawl.
+- The change: `HYDO_KVM_WALL_SECS` and `HVM_WALL_SECS` default to 7,200, and 0 turns the limit
+  off (`hydo_engine_proto::wall_secs`). `--run-limit SECS` sets them as before. The limit decides
+  on host time, so a run that ends before it keeps every value; it is not keyed on the epoch.
+
+The proof that real runs keep their time: the longest examples of the recorded lists gave their
+recorded values. The new defaults were on: the limit of 7,200 s and the crawl watcher.
+
+- KVM: on four AMD hosts (EPYC 9V74 twice, EPYC 7763 twice), `hydo-bench rebaseline --platform
+  kvm --check --thorough` of the epoch-8 list ran every KVM image and schedule twice. The longest
+  run is the four-service stack, Kafka, MySQL, Redis and the order service, with
+  `K=redis@11+1 C=24`: 85 s for the old order service, 44 s for the fixed one.
+- The Mac: the workload of the 0.13.0 release's `ledger-spin` image spins. Its two schedules
+  took 10 s and 19 s.
+- Twenty's runs of up to 2,268 s were not run again. They need `hydo onboard --auto` of Twenty's
+  Compose file, which took 4,726 s in Milestone 452. The default is three times their longest.
+
+**3. A hang of the system and a crawl of the clock.**
+
+- The decision: a phase out of host time whose clock crawled stays not run. The guest's clock
+  cannot tell an endless loop of the system from a program that waits for a time of its own
+  clock: both compute, and the clock barely moves. The system's own limits, such as a workload's
+  `timeout` (300 s by default) and a readiness check's, count guest time, so the system did not
+  get the time that they need. A system that hangs and waits gets its guest time, because an idle
+  guest's clock jumps to its next timer, and its run ends as a finding.
+- The change: the verdict of such a phase on the Mac names the crawl, the address where the
+  guest computed included, as KVM's does. The address tells whose code computed: a program of
+  the system or the guest's kernel. The rule is shared (`hydo_engine_proto::host_time_end`), and
+  its comment records the decision.
+
+The proof on the Mac: a service that hangs, and a check that waits for it. The workload stops
+Redis with `SIGSTOP`, and the check runs `redis-cli ping`, which never returns. With
+`--run-limit 60` the run ended after 63 s with `TIMEOUT check`, and the engine's log said `the
+check ran out of its 60 s of host time (HVM_WALL_SECS, --run-limit); the guest's clock moved
+3189516.711 s in it`. The idle guest's clock jumped from timer to timer, so the hang got its
+guest time and is a finding. The diagnosis named `a stuck service`. A workload that only waits
+(`while :; do sleep 1; done`) passed its 300 s `timeout` of guest time in 3 s of host time.
+
+**Recorded values.**
+
+- KVM: on the same four AMD hosts, the 13 recorded schedules of the quickstart's Redis image
+  gave the recorded fingerprints and verdicts with the new defaults. The image is the one that
+  0.12.0 builds (epoch 7), as in Milestone 462. For example `disk=none | run` gave
+  `abe369f236f79c57`. Three AMD
+  hosts of an earlier run (EPYC 9V74 twice, 9V45 once) gave the same. The epoch-8 list's
+  check of the preceding section found 0 new values in 19 schedules on each host. The Intel hosts the runners
+  drew (Xeon 6975P-C) ran no values, because the recorded KVM values are AMD's.
+- The Mac: the quickstart's Redis image as 0.12.0 builds it (`efcacb4a…`) gave the recorded
+  `690ba17b113132a5` (`ctl` `4a1ab7a2081a474f`) for `disk=none | run` and `620ef75eee122006`
+  (`ctl` `c2e746bfb684946f`) for `disk=cut | run C=12 R=everysec`, twice each. The 0.13.0
+  release's Redis image (`02fde293…`) gave the recorded epoch-8 values of its 7 schedules, and its
+  `ledger-spin` image (`b8195695…`) those of its 2 schedules, for example `0633615e87f11cb1` and
+  `13b145635926f8c5`.
+
+**Tests.** The new unit tests are `crawl::tests::the_mac_engines_lines` and
+`crawl::tests::a_reset_forgets_an_earlier_crawl` of `hydo-engine-proto`. The KVM watcher's three
+tests moved there with it. Two more are a crawl that the Mac engine's verdict of a phase out of host time
+names (`serve::host_time_tests` of `hydo-hvm`), and the Mac engine's line in
+`diagnose::tests::the_crawl_line_of_the_kvm_engine`. On the Mac, `cargo fmt --all --check`,
+`cargo clippy -D warnings` of `hydo-engine-proto`, `hydo-hvm`, `hydo-config`, `hydo` and
+`hydo-kvm` (and of `hydo-kvm` and `hydo-engine-proto` for `x86_64-unknown-linux-musl`), and the
+tests of `hydo-engine-proto`, `hydo-hvm`, `hydo-kvm` (its unit tests), `hydo-engine`, `hydo-config`,
+`hydo` (the program and `--test it`, with the command-line golden), `hydo-agents --test it` and
+`hydo-explore` (`--test it`, `--test fake_engine`) passed. On a GitHub runner with `/dev/kvm`,
+`cargo fmt --all --check`, `cargo clippy -D warnings` of seven crates and the tests of `hydo-kvm`,
+`hydo-engine`, `hydo-engine-proto` and `hydo-hvx` passed in the runs 50342663859, 50344043364, and 50346452793. `hydo-config/INVENTORY.md`
+was recorded again with `HYDO_BLESS=1` for the new setting and the two defaults. No golden of the
+command-line tool changed.
+
+**What stays open** is in open items 263 and 269.
+
+## Milestone 471 (tentative number): why a shell loop's crawl on the Mac had a fast window and a SPIN in memory reclaim
+
+Status: done on 2026-12-18, with the programs of the branch `m471-mac-noexit` (from
+`m469-crawl-defaults` at `f1df1126`). The Mac ran on this Mac, one VM at a time, with
+`HVM_RAM_SHARE=0`. Nothing recorded moved, and the fingerprint epoch stays 8.
+
+**Why.** Open item 269 named an anomaly of Milestone 469's proof on the Mac. A workload that
+computes 3,000,000 passes of a shell loop (`i=$((i + 1))`) between two reads of its clock
+crawled, but it did not end through the crawl watcher at the default 300 s:
+
+- About 51 ms of guest time into the workload, the guest's kernel read its clock about 100,000
+  times in a row. That window of 30 s moved the clock 273 ms, so it did not crawl, and the
+  watcher counted from zero again.
+- The run ended after 392 s as a plain SPIN: the kernel ran 10 s without a VM exit in its memory
+  reclaim. A loop of awk did neither.
+
+**How it was traced.** A temporary build of the Mac engine, not committed, wrote the guest's frame
+chain to a file: the return addresses that the kernel's frame pointers link. It wrote one at
+every thirty-seventh read of the counter in a row of more than 300 reads. It also wrote one at
+the watchdog's kicks in the kernel and at the SPIN. The symbol file of the guest kernel names the
+addresses. The image is Milestone 469's shell crawl. The image and the symbol file come from the
+release 0.12.0 for the Mac. The run gave Milestone 469's numbers again. The reads went on from
+51.35 ms to about 325 ms of guest time, and the SPIN came at the same exit, 117,424.
+
+**1. The 100,000 reads of the clock.** 385 of the 387 sampled reads had one caller:
+
+```text
+sched_clock <- rcu_core+0x37c <- rcu_core_si <- handle_softirqs <- (an interrupt's exit, or ksoftirqd)
+```
+
+- `rcu_core` runs the kernel's RCU callbacks. RCU (read-copy-update) frees memory that readers may
+  still use only after a grace period, a time in which every CPU passed a point where it holds no
+  such reference. A callback is the function that frees one object after it.
+- Linux 6.6 runs the callbacks in `rcu_do_batch`, inlined in `rcu_core`. It reads the clock once
+  per 32 callbacks to keep within its time limit. On the Mac every read is a VM exit worth
+  2.7 µs, so 100,000 reads are about 3 million callbacks and 273 ms of guest time.
+- So the guest did not wait for time to pass, as mysqld did in Milestone 459. Its kernel caught
+  up on freeing memory, and the reads of its time limit moved the clock.
+
+**2. Where the callbacks came from.** The kicks in the kernel found the shell in `munmap`
+(`__split_vma`, `do_vmi_munmap`), in `mmap` (`vma_expand`), and in page faults at one address in
+every sample. The shell's memory allocator maps and unmaps memory while the loop runs. An
+`munmap` frees the mapping's `vm_area_struct` and the nodes of the process's maple tree through
+RCU. These system calls make no VM exit. The guest's clock moves only at exits, so its 4 ms timer
+tick does not come while the loop runs, and a grace period needs ticks. A variant with 300,000
+passes per round wrote `/proc/meminfo` and `/proc/slabinfo` to the console after each round:
+
+| rounds | `Slab` | `vm_area_struct` objects | `maple_node` objects |
+|---|---|---|---|
+| after round 1002 | 5,732 kB | 3,094 | 5,935 |
+| after round 1014 | 28,528 kB | 35,490 | 71,279 |
+| after round 1015 | 5,688 kB | 3,094 | 5,936 |
+
+Each round left about 2,940 objects of `vm_area_struct` and 5,940 maple nodes (about 2 MiB)
+until a tick came, every 11 to 13 rounds. Then the kernel freed them all. That run ended with
+`ERROR host time` after 900 s (`--run-limit 900`): its writes to the console are exits, so its
+clock moved 2.983 s, too much for a crawl.
+
+**3. The SPIN in memory reclaim.** The frame chain at the SPIN:
+
+```text
+list_lru_count_one <- super_cache_count <- shrink_slab <- shrink_node <- try_to_free_pages
+  <- __alloc_pages <- __folio_alloc <- vma_alloc_zeroed_movable_folio <- __handle_mm_fault
+  <- handle_mm_fault <- do_page_fault <- do_mem_abort <- el0_da    (the shell)
+```
+
+- With 3,000,000 passes between two reads of the clock, ticks came minutes apart in host time.
+  The memory that waited for the callbacks filled the guest's 1 GiB. The shell's next page fault
+  needed a page, and the kernel reclaimed memory directly.
+- No reclaim frees memory that waits for a grace period, and the guest has no swap. The kernel
+  went through its shrinkers for 10 s without an exit, and the engine's watchdog ended the run.
+- On a real machine the tick comes every 4 ms of the loop's work, so the callbacks run long
+  before the memory fills. Milestone 469's awk loop piled nothing up: it had neither a fast
+  window nor a SPIN in reclaim.
+
+**Is this a starved tick, as in Milestone 459?** Not in the same way. In Milestone 459 the tick
+was due, and the engine did not deliver it while the guest had interrupts masked. Here the tick
+is not due: the guest's clock does not move while the guest computes between exits. That is the
+Mac and KVM engines' clock by design. The engine cannot move the clock at the watchdog's kick.
+The kick comes at a host time, so the run would then depend on the host's speed (Milestone 454,
+"The alternative for hosts without a counter, not built"). An M2 has no counter
+of the guest's work (open item 13), so the Mac has no work clock as KVM has on some Intel hosts.
+A larger guest RAM only delays the reclaim, because the pile grows until a tick comes. So the
+crawl itself is the cause, and both behaviours are its effects.
+
+**4. The fix: the watcher's rule and the SPIN's line.** What was a hydo bug is how the engines
+reported it:
+
+- The rule of the crawl watcher (`hydo_engine_proto::crawl`, both engines). One window of 30 s in
+  which the clock did not crawl now pauses a crawl and counts nothing. Two such windows in a row
+  end it, as one did before. The line's guest time and host time count only the windows that
+  crawled. A kernel's late work after a tick no longer starts the count again.
+- A SPIN of one stretch without an exit after a crawl is named as the crawl's. When the watcher
+  measured a crawl in its last window, the Mac and KVM engines first write the watcher's own
+  SPIN line, then their line of the stretch as before:
+
+```text
+hydo-hvm: SPIN: the guest's clock moved ... ms in ... s of host time in which the guest computed between VM exits (...). Then the guest ran without a VM exit for the engine's limit (the next line): its kernel gets no timer tick while the guest computes between exits, so its work that waits for the tick piles up, such as memory freed after an RCU grace period. This run is invalid
+```
+
+  `hydo run` and `hydo inspect diagnose` take this line as the watcher's SPIN and name it first
+  among the likely causes.
+- The guide's "Programs that measure themselves for a fixed time" (`hydo guide hazards`) says
+  that such a loop can fill the guest's RAM first.
+
+The test `crawl::tests::one_fast_window_pauses_a_crawl_and_two_end_it` checks the rule. With a
+limit of 120 s, 4 crawling windows end a run, and one fast window between them adds one window.
+Two fast windows in a row start the count again. `crawl::tests::a_crawl_is_noted_then_ends_the_run`
+checks the new line, and `off_is_inert` checks that an engine without the watcher writes none.
+The KVM engine's change is the same shared code, and it was not run on a KVM host.
+
+**Proof** on this Mac, with this branch's `hydo` and `hydo-hvm` over the 0.12.0 and 0.13.0 Mac
+releases, images built by the releases' own `hydo`:
+
+| workload, at the defaults | before (Milestone 469's programs) | this branch |
+|---|---|---|
+| shell loop, 3,000,000 passes | plain SPIN at exit 117,424 after 392 s; `hydo run` named the note of the first window | SPIN at exit 117,424 after 373 s; the watcher's SPIN line first (`the guest's clock moved 2.7 ms in 186 s ...`), and `hydo run` names it first as `likely: SPIN: the guest's clock moved ...` |
+| shell loop, 8,000,000 passes | plain SPIN after 205 s (a debug run) | SPIN at exit 13,791 after 215 s, with the watcher's line (`moved 1.1 ms in 154 s`), named first |
+| awk loop, 20,000,000 passes | the watcher's SPIN after 338 s | the watcher's SPIN after 342 s (`moved 3.9 ms in 308 s`), as before |
+
+- Both shell loops still end in the kernel's reclaim. The reclaim comes at a fixed exit, and
+  the guest reaches it before 300 s of crawling compute. Their verdict stays `ERROR workload:
+  SPIN (guest loops without exits; run invalid)`, which counts as not run.
+- A first version of this change had the new rule without the new line. With it the
+  3,000,000-pass loop had counted 274 s of crawl when the reclaim's SPIN came, and the final run
+  186 s. The windows end at host times, so the count differs from run to run.
+- The recorded values stayed. The quickstart's Redis image built by 0.12.0 (`efcacb4a…`) gave
+  `690ba17b113132a5` (`ctl=4a1ab7a2…`, OK) and `620ef75eee122006` (`ctl=c2e746bf…`, `k:0` lost).
+  The 0.13.0 Redis image (`02fde293…`) gave its 7 recorded schedules, and the ledger-spin image
+  (`b8195695…`) its 2, with the recorded fingerprints, `ctl` values and verdicts.
+  Both sets ran with the first version of the change too, with the same values.
+
+The tests of `hydo-engine-proto`, `hydo-hvm`, `hydo-kvm` (its unit tests), `hydo-config`, `hydo
+--test it` and `hydo-agents --test it` passed, with `cargo fmt --all --check` and clippy with
+`-D warnings` on this Mac and for `x86_64-unknown-linux-musl` (`hydo-kvm`, `hydo-engine-proto`).
+
+**What stays open** is in open item 269.
+
+## Milestone 470 (tentative number): the CMOS clock and the RAM's tree hash on hvx, keyed on the fingerprint epoch 9
+
+Status: done on 2026-12-18, on hvx on the bare-metal machine, on the branch `m470-epoch9-hvx-boot`
+(from `m467-boot-speed`, with `main` at `601c887d` merged). The module change runs on the side
+module `hvxrtc`; the main module was not reloaded. Nothing recorded moved: both changes wait for
+the fingerprint epoch 9, and `hydo_image::EPOCH` stays 8.
+
+Milestone 467 measured the two largest costs of an hvx boot and run that a change of the host
+alone could not remove (open item 267):
+
+- The guest kernel waited about one second of guest time, twice in every boot, for the CMOS
+  clock. The module answered a read of the clock's port with all bits set, so the clock's
+  update-in-progress bit never cleared.
+- The fingerprints `wfp` and `fp` hashed guest RAM as one FNV-1a chain on one thread. Each took
+  about 2 s for Chatwoot's 3 GiB guest.
+
+Both changes give the guest or the fingerprint other values. So each is keyed on the image's own
+fingerprint epoch (`hydo_image::defaults`): an image built at the epoch 9 or later gets them, and
+every older image runs exactly as before.
+
+**1. The CMOS clock in the module.** The module has a new flag, `HVX_VM_CMOS_CLOCK`. It is bit
+12 of `struct hvx_config.flags`, because bit 11 is Milestone 454's flag on its own branch. A VM
+made with it answers the ports `0x70` (the index) and `0x71` (the data) as an MC146818 clock:
+
+- Register A reads its written value with the update-in-progress bit clear (`0x26` at the start).
+- Register B (`0x02` at the start: 24-hour, BCD) is kept as written. Its binary bit and its
+  24-hour bit choose how the time registers read.
+- Register C reads 0 (no interrupt flag; the clock raises no interrupt), and register D reads
+  `0x80` (valid RAM and time).
+- The time registers are the seconds, minutes, hours, day of the week, day, month, year, and the
+  century at `0x32`. They read the guest's virtual TSC over 1.6 GHz as seconds since 1970-01-01
+  00:00:00 UTC. That TSC is the value that RDTSC would give at that instruction, and the read
+  does not move it.
+- Every other byte of the 128 is plain storage, zero at the start.
+
+The clock reads midnight of 1970-01-01 during the first second of virtual time, and the kernel
+reads it in that second. So the guest's wall clock starts where the kernel's clock started
+before, when it found no clock. The clock moves only as the guest's own TSC moves, so every read
+is a pure function of the guest. The index and the 128 bytes are VM state outside `struct
+hvx_snapshot`, whose size the ioctl numbers carry. Two new ioctls carry them with a snapshot:
+`HVX_GET_CMOS` and `HVX_SET_CMOS` (72 and 73, `struct hvx_cmos`). `HVX_RESET_VM` gives the start
+values again. A VM without the flag answers the two ports as before (`hvx.c`, "unhandled port").
+The ioctls of the clock are a function of their own, so the stack frame of `hvx_ioctl` stays
+2,824 bytes in the debug kernel's build, as without the change.
+
+**2. The RAM's tree hash.** The Mac and KVM engines hash guest RAM by a tree of 4 KiB page hashes
+on half of the host's cores since the fingerprint epoch 4 (Milestone 294). The module that does
+it moved from hydo-hvm to `hydo_hvx::ramtree`, so that all three engines hash with one code;
+hydo-hvm names it as `hydo_hvm::ramtree`, and its pinned value did not change. For an image of
+the epoch 9 the hvx fingerprint hashes guest RAM with it (`hash_bytes_zskip`, which gives an
+all-zero page the zero page's hash without mixing its words). The fingerprint of such a VM also
+hashes the CMOS clock's index and bytes (`hvx-cmos-v1`). The data partition keeps its hash.
+
+**3. How an image gets them.** `hydo_image::EpochDefaults` has two new fields, `hvx_cmos_clock`
+and `hvx_ram_tree`, both true from the epoch 9. hydo-engine gives the hvx engine `--cmos-clock on`
+and `--ram-hash tree` (in process: `Start::cmos_clock` and `Start::ram_tree`) only for an image of
+the epoch 9 or later. So an engine program older than the milestone still runs every older image.
+The engine asks the module first (`HVX_GET_CAPS`). A module without the clock stops the run before
+its VM with `the image was built at the fingerprint epoch 9, whose guest has the CMOS clock, which
+this hvx.ko (...) does not give`. `hydo_image::EPOCH` stays 8, so `hydo build` writes no image of
+the epoch 9.
+
+**4. The proof with images of the epoch 9.** No hydo of this milestone builds an image of the
+epoch 9. A test image of the epoch 9 is a copy of an image of the epoch 8 whose record
+`/etc/hydo/image.json` says `"epoch":9`: the same bytes but one. The quickstart's Redis example,
+and the examples `vaultwarden` and `chatwoot` of Milestone 467, were built with this branch's
+`hydo` at the epoch 8. Each image and its copy then ran `hydo run "disk=none | run"` on
+`/dev/hvxrtc`, alternately, with `HVX_EXPLORE_PHASES=1`. The times are wall times on the
+bare-metal machine, in the final module's rounds (load average 2 to 4); the boot is the engine's
+`PHASES one boot` total:
+
+| example | epoch | boot (rounds) | boot's stops | fingerprint time (`wfp`, `fp`) | `hydo run` |
+|---|---|---|---|---|---|
+| Redis | 8 | 3.48 s, 3.51 s | 182,596 | 0.168 s, 0.168 s | 4.95 s, 4.93 s |
+| Redis | 9 | 1.12 s, 1.12 s | 8,662 | 0.050 s, 0.047 s | 2.32 s, 2.29 s |
+| Vaultwarden | 8 | 5.36 s, 5.36 s, 5.43 s | 186,248 | 0.28 s, 0.27 s, 0.28 s | 8.4 s to 8.5 s |
+| Vaultwarden | 9 | 3.01 s, 2.99 s, 3.06 s | 12,441 | 0.087 s | 5.7 s, 5.8 s |
+| Chatwoot | 8 | 78.5 s, 75.6 s | 290,309 | 2.02 s, 2.03 s | 175.8 s, 173.9 s |
+| Chatwoot | 9 | 73.5 s, 72.5 s | 115,830 | 0.231 s, 0.231 s | 167.5 s, 167.6 s |
+
+A first series of rounds ran on the module before its last change: three rounds of Redis, and
+three of Vaultwarden. It gave the same values and times. One Vaultwarden run of the epoch 9 took
+16.1 s of wall time with a boot of 3.0 s. Its engine took 9.4 s to read its image before the boot
+(`pre`), because the image was no longer in the host's page cache after Chatwoot's rounds.
+
+A boot with `HVX_EXPLORE_CMDLINE_EXTRA="ignore_loglevel initcall_debug"` (a diagnosis only) showed
+the waits go. With the image of the epoch 8 the kernel printed `Unable to read current time from
+RTC` at 1.14 s of guest time, and `early_resume_init` ended at 2.23 s with `returned 0 after
+1066000 usecs`. With the image of the epoch 9 it printed `PM: RTC time: 00:00:00, date:
+1970-01-01`, and `early_resume_init` ended at 0.14 s with `returned 0 after 0 usecs`. So the
+guest reaches its services 2.1 s of guest time earlier.
+
+Every run of the epoch 9 repeated its values:
+
+- Redis `4361e5ce0bcaeac8` (`wfp=be99afdc40c31590`, `ctl=780e7cc42ce3bb9b`, 9,411 stops) in seven
+  runs;
+- Vaultwarden `6bdf7c1ff806ef91` (`wfp=caa09f7140a9989a`, `ctl=9110a3201b817598`, 33,392 stops)
+  in six;
+- Chatwoot `3f186bc633209cd3` (`wfp=697d2f705241212a`, `ctl=fbde7fba4446250b`, 465,532 stops) in
+  two.
+
+Every run of the epoch 8 gave its value of before. These are Redis `261998c039e68075` (Milestone
+447's epoch-8 value), and Vaultwarden `8849edcefe1f3bc4` and Chatwoot `cd6cbebc298beaf1`
+(Milestone 467's). Each verdict was OK.
+Chatwoot's boot is mostly its own work (Milestone 467), so it gains 3 s to 5 s of its 73 s. Its
+two fingerprints gain 3.6 s per run.
+
+**5. Today's images keep their values.** The side module `hvxrtc` (`/dev/hvxrtc`, srcversion
+`957E7155B3CE0772E6C5336`) was built and loaded with `SIDE_DIR=hydo-m470/mod hv/hvx/m156/side.sh
+hvxrtc hv/hvx/hvx.c load`, next to the main module. On it, with this branch's programs (`hydo`
+`dca44f73…`, `hydo-hvx` `e7624ec6…`):
+
+- The module's full suite: `HVX_DEV=/dev/hvxrtc hv/hvx/gc/side-suite.sh off tests smp boots repro`
+  printed `ALL PASS (36 checks)`. These are the 27 hand-written tests with their recorded values
+  (`hvx_cmos_test` among them), the 4 several-vCPU tests (the sweep `39971eed9c2f35fe`), the 3
+  boots (`7a5559028ffbf52c`, `36583d533d7c989b`, `6584c954c2839491`), and both pinned
+  reproducers of `~/hydo/build/m204` twice each. `hvx_hugeram_test 8192` gave `b71aaf1096f96f02`.
+- The pinned reproducers through `~/bin/hvx-run` with `HVX_DEV=/dev/hvxrtc`: `a76d7fe857fdb37c`
+  and `efbde7b57264be0f` on `~/hydo/build/m204` (epoch 2), and `db33d71069816103` and
+  `c421af1ccb714225` on `~/hydo/build/rel080` (epoch 7), their recorded values.
+- `hydo-bench rebaseline --check` of `hvx/release-redis`, `hvx/redis-oci` and `hvx/voting`. The
+  0.13.0 release's programs built the three images at the epoch 8 (`--build-only`), each with
+  its recorded bytes. This branch's programs then ran their 13 schedules with
+  `HVX_DEV=/dev/hvxrtc` (`--no-build`, with the branch's programs in the work folder's prefix).
+  Every schedule gave its recorded fingerprint, `ctl=` value and verdict, and one schedule per
+  image ran both in the worker pool and from a fresh boot, with one result. A run of that prefix's
+  `hydo` with `HVX_DEV=/dev/hvx-nope` stopped at once, so the variable chose the device.
+- The images of the epoch 8 in section 4 gave their values of before on `hvxrtc`.
+
+**6. The safety net.** The debug kernel's run and a syzkaller smoke run ran on GitHub's Intel
+runners, through the runner mode of Milestone 465 (`safety.sh runner`, from its branch). Two
+bundles were built on the bare-metal machine against Milestone 465's debug kernel:
+
+- `debug`: this branch's `hvx.c` (`hvx.ko` `2fb2ffd57ba3e8a3`);
+- `debug-orig`: the `hvx.c` of `main`, the unchanged module (`f2ad9fe08550c153`). The syzkaller of the bundles describes the two new ioctls
+and the new flag, so the fuzzer calls them.
+
+- The smoke runs (run 50350441871) took 20 minutes with 2 VMs each, both on a Xeon 6975P-C. The
+  change ran 23,038 programs (corpus 317, coverage 8,574), and the unchanged module 32,079
+  (corpus 331, coverage 8,792). Each found one title, `suppressed report`, the fuzzing VM's own
+  out-of-memory kills, which Milestone 465 also found with the unchanged module. Neither found a
+  report of hvx.
+- The debug runs (run 50349599747): each job ran both bundles in turn on one host, under the
+  debug kernel (KASAN, UBSAN, kmemleak) in QEMU. Two jobs ran both bundles to the end, on a Xeon
+  6973P-C and a Xeon Platinum 8573C, and both gave the same table. With the change,
+  22 tests passed (`hvx_cmos_test` among them), 18 were skipped because the host's nested VMX
+  lacks the Monitor Trap Flag or a usable PMU, and 3 failed. There were no splat lines and
+  `KMEMLEAK objects=0`. The 3 failures (`hvx_linux`, `hvx_boot_verify`, `hvx_disk_boot_verify`,
+  each `rc=143`) fail with the unchanged module on the same host too, as in Milestone 465. The
+  job's comparison printed `no test fails that passes with the baseline` on both hosts.
+- Two more jobs got a Xeon 6975P-C, whose nested VMX has the Monitor Trap Flag. With the change
+  36 tests passed there, `hvx_cmos_test` and the three boots among them, with no splat line and
+  `KMEMLEAK objects=0`. The 7 that failed are the PMU and several-vCPU tests, which Milestone 465
+  found failing on that CPU's virtual PMU. The run was cancelled during the unchanged module's
+  turn, which had failed `hvx_pmu_test` and `hvx_sched_pmu_test` there too by then.
+- On the unchanged module of these runs `hvx_cmos_test` failed with `HVX_GET_CMOS: Not a tty`.
+  The baseline bundle builds the `hvx.c` of `main` with this branch's `hvx_abi.h`, so its
+  `HVX_GET_CAPS` names the new flag that its code does not have. The main module built from
+  `main` gives the test's `PASS (without the flag only)` (section 5).
+
+**Tests.** The new tests:
+
+- `hv/hvx/hvx_cmos_test.c`, in the hand-written suite of `deploy-metal.sh` and of
+  `side-suite.sh`. Without the flag every read of port `0x71` gives `0xff`. With it, the test
+  reads the clock at four values of the virtual TSC: the Unix epoch, 2000-02-29 23:59:59, a day
+  in 2026, and 2100-01-01. The registers and the time in BCD, binary and 12-hour form are those
+  that the host's `gmtime` gives, and writes that must not show do not. `HVX_GET_CMOS` reads the
+  state, `HVX_SET_CMOS` puts it into another VM, and `HVX_RESET_VM` gives the start values. Two
+  runs give the same bytes (`fp=3782dce07d7a0c25` on `hvxrtc`). On a module without the flag it checks the first part and prints `PASS (without
+  the flag only)`, as it did on the main module.
+- `hydo-hvx`: `tests/abi.rs` checks `struct hvx_cmos`, the two ioctl numbers, and the new
+  constants against the header. `engine::tests::the_epoch_9_options_take_their_words_only` checks
+  the words of `--cmos-clock` and `--ram-hash`. `ramtree::tests::skipping_zero_pages_gives_the_same_root`
+  checks the hash that skips zero pages against the plain tree hash.
+- `hydo-image`: `epoch_defaults` checks that the two defaults are off at every epoch up to 8 and on
+  at the epoch 9.
+- `hydo-engine`: `epoch_nine_tests::the_hvx_engine_gets_the_cmos_clock_and_the_ram_tree_from_the_epoch_9`
+  checks that only an image of the epoch 9 or later passes the two words, and only to hvx.
+
+**Goldens.** The merge of `main` left `hydo/crates/hydo-cli/tests/golden/agents.jsonl` with the
+guide's hash of before; `HYDO_BLESS=1` of `hydo --test it equivalence::` wrote it again. No other
+golden changed, and the configuration inventory did not change: the milestone adds no variable.
+
+**Checks.** These ran on the bare-metal machine, on this branch's final tree, with a target folder
+of its own. `cargo fmt --all -- --check` passed after `cargo fmt` changed two files, and clippy
+with `-D warnings` passed. These tests passed:
+
+- hydo-image (10 and 11), hydo-hvx (31 and 6), hydo-hvm (18) and hydo-kvm (24 and 61);
+- hydo-engine, hydo-config, hydo-engine-proto (5) and hydo-control (55 and 140);
+- hydo-explore (`--test it` 84, `--test fake_engine` 41) and `hydo --test it` (85);
+- hydo-agents (`--test it` 16) and hydo-release (`--test it` 21).
+
+In the first run of hydo-explore's `--test it`, `identity::local_outputs_are_no_inputs` failed.
+The synced tree had no `.git`, so git's ignore rules did not apply; it passed in a tree with one. `sh ci/vale.sh`
+found nothing in the changed pages.
+
+**What the epoch 9 moves** is in docs/REBASELINE.md section 42: every hvx value of the list, and
+the other engines' values by the images' records. Open item 105 has the line, and open item 270
+the steps that need the user.
+
+## Milestone 473 (tentative number): the Mac's arm64 build in parallel, and a parallel gzip of the initramfs for the fingerprint epoch 9
+
+Milestone 453 measured that the Mac took 102 s to build the voting example's image, and 90 s of it
+was one thread that compressed the initramfs (open item 254). The initramfs is the arm64 guest's
+root: a newc cpio archive of the root's files, compressed with gzip. This milestone measures the
+arm64 build step by step and makes it faster in two parts. The first part keeps every byte of
+every image. The second part changes the compression for images of the fingerprint epoch 9, and
+`hydo_image::EPOCH` stays 8, so no image built today changes.
+
+**How it was measured.** All builds ran on this Mac, an M2 Pro with 8 performance cores and 4
+efficiency cores. They used the guest files and `hydo-hvm` of the signed 0.13.0 Mac tarball, with
+`HVM_RAM_SHARE=0` and one VM at a time. `hydo-bench rebaseline --platform hvm
+--build-only --check` built each image from its staged inputs. With `--thorough` it built each
+image twice and compared the bytes. Other sessions used the Mac at the same time (load 6 to 16), so
+each time has an error of a few seconds. The arm64 build printed only its first steps with
+`HYDO_BUILD_TIMES=1` before; it now prints each step, as the x86_64 build does.
+
+**The steps before** (the code of 0.13.0, `main` at `601c887d`, one build each). A temporary switch
+timed the archive and its gzip apart; it is not in the commit.
+
+| Step | Voting | Redis (image service) | Quickstart Redis |
+| --- | --- | --- | --- |
+| The images unpacked | 8.1 s | 0.9 s | 0.0 s |
+| The data file system (the helper VM) | 5.0 s | 1.0 s | 0.9 s |
+| The file times fixed | 1.3 s | 0.2 s | 0.0 s |
+| The disk assembled | 1.7 s | 0.1 s | 0.1 s |
+| The archive made | 2.7 s | 0.1 s | 0.0 s |
+| The archive's gzip (zlib, level 9, one thread) | 87.8 s | 13.6 s | 2.8 s |
+| The hashes | 1.6 s | 0.1 s | 0.0 s |
+| The whole build (`hydo-bench`) | 114 s | 17 s | 4 s |
+
+The voting example's archive is 1,027,367,764 bytes, and its gzip is 353,120,236 bytes. The archive
+of `hvm/redis-oci` is 145,545,620 bytes. The helper VM's own initramfs took 0.3 s of each data
+file system.
+
+**Part 1: the same bytes, sooner.** Three changes, each of which leaves every byte as it was:
+
+- The archive goes to zlib in pieces of 1 MiB while it is made, on a thread of its own
+  (`hydo_build::cpio::Gzip::Python`), so making the archive overlaps its compression. zlib's
+  output does not depend on how its input is split into calls.
+- For a root in memory, a thread makes the disk while the initramfs is compressed. The disk is the
+  data file system in the helper VM, the volumes, the disk's assembly and its hash. The initramfs and the
+  disk read no file of each other. A root on the disk (`guest.root: disk`) keeps the order of
+  before, because its own helper VM must not run beside the data file system's.
+- The image services' trees that no other service shares are unpacked before the staging loop,
+  on up to four threads, each with a scratch folder of its own (`oci::unpack_early`). The folders
+  `/oci/<service>` are made first, in the services' order, as the loop made them. So `mke2fs -d`
+  on Linux reads the root's folders in the same order as before. A build that
+  keeps layers (the Linux release's x86_64 build) unpacks as before.
+
+With these changes, the voting example's images unpacked in 2.6 s and its file times took 1.3 s.
+The archive with its gzip took 86.0 s, and the disk's thread took 7.3 s beside it. Two builds of
+each image took:
+
+| Image | 0.13.0 | Part 1 |
+| --- | --- | --- |
+| `hvm/voting` | 233 s | 193 s |
+| `hvm/redis-oci` | 34 s | 30 s |
+| `hvm/release-redis` (the quickstart's) | 8 s | 6 s |
+
+Each of these images was built twice, and every build gave the recorded bytes:
+
+- `hvm/voting` `5535c00b…`, with the data disk `120e7088…` as before.
+- `hvm/redis-oci` `874b6bf8…`.
+- `hvm/release-redis`, the quickstart's Redis image, `02fde293…`.
+- `hvm/redis` `aa9e1347…`, `hvm/redis-bridge` `90f14636…` and `hvm/redis-composed` `05ade5ab…`.
+- `hvm/ledger` `7dacd764…` and `hvm/ledger-spin` `1e8553e2…`.
+
+**The guest kernel decides the compression.** The arm64 guest kernels have one decompressor for an
+initramfs. Their configuration (`hv/hvm/linux/hvm.config`, on top of `allnoconfig`) sets only
+`CONFIG_RD_GZIP`. The symbol maps of the epoch 8 kernels (`Image-explore-io.System.map` and the
+others) have `gunzip` and no other decompressor. So zstd, lz4, and xz need new kernels. The kernel's unpacker
+(`init/initramfs.c`) reads one gzip member per archive and stops with "junk at the end of
+compressed archive" when the member ends inside a file. A parallel gzip must therefore be one
+member: one deflate stream, made from pieces.
+
+**Part 2: the parallel gzip of the epoch 9** (`hydo_build::cpio::Gzip::Parallel`). The archive is
+cut into pieces of 1 MiB. Each piece is compressed on its own at level 6 by zlib's raw deflate and
+ends with a sync flush, an empty stored block that ends on a byte. The pieces' outputs are joined in
+order, an empty last block (`03 00`) ends the stream, and the gzip header and trailer (CRC-32 and
+size) frame it. The bytes depend on the archive, the piece size and the level, and not on the
+count of threads. The guest's gunzip reads it as any gzip file. The choice was measured on the
+voting example's archive, with every output read back to the same bytes:
+
+| Compression | Time | Size |
+| --- | --- | --- |
+| zlib level 9, one thread (epoch 8) | 87.1 s | 353,120,218 |
+| pieces of 1 MiB, level 9, 12 threads | 10.2 s | 353,080,026 |
+| pieces of 1 MiB, level 6, 12 threads, each with the 32 KiB before it as dictionary | 3.2 s | 354,420,462 |
+| pieces of 1 MiB, level 6, 12 threads, no dictionary (chosen) | 3.1 s | 354,997,651 |
+| pieces of 1 MiB, level 6, one thread | 27.5 s | 354,420,462 |
+| pieces of 1 MiB, level 1, 12 threads | 1.1 s | 385,566,185 |
+
+Level 6 without a dictionary is 0.5% larger than the epoch 8's gzip and 28 times faster. A
+dictionary saves 0.16% and needs a call that only zlib's backends of `flate2` have. The new default
+is `hydo_image::EpochDefaults::cpio_parallel_gzip`, on for an arm64 image from the epoch 9. It
+applies to the initramfs, the small initramfs of a root on the disk and the client's archive
+(`client.partition`). The helper VMs' own initramfs keeps zlib's level 9, because its bytes decide
+how the helper VM runs.
+
+**The proof at the epoch 9.** A build of this branch with `EPOCH = 9` in `hydo-image` (local,
+not committed) built and ran three images with `hydo-bench rebaseline --check --thorough`: two
+builds of each image, and every recorded schedule run twice from fresh boots.
+
+| Image | 0.13.0, two builds | Epoch 9, two builds | Epoch 9 image |
+| --- | --- | --- | --- |
+| `hvm/voting` | 233 s | 30 s | `36233cf9…` (354,997,657 bytes) |
+| `hvm/redis-oci` | 34 s | 5 s | `16fd0181…` |
+| `hvm/release-redis` | 8 s | 3 s | `f5c5eb18…` |
+
+One voting build at the epoch 9 took 15 s. The images unpacked in 2.5 s, the file times in 1.3 s,
+and the initramfs in 4.0 s. Then the build waited 2.2 s for the disk's thread, which took 7.5 s. The
+helper VM's data file system is now the longest step. Each image's two builds gave the same bytes.
+The 14 schedules of the three images, each run twice from fresh boots (1,046 s with the builds),
+gave the recorded verdicts. Each schedule gave one fingerprint twice, and every fingerprint moved,
+because the initramfs is in guest RAM:
+
+| Image | Schedule | Epoch 8 (recorded) | Epoch 9 |
+| --- | --- | --- | --- |
+| `hvm/voting` | `disk=none \| run` | `f91d968799d1791c` | `2f17284980d7cb16` |
+| `hvm/voting` | `disk=none \| run K=worker@5+5` | `8189d86f49cd70ea` | `c90f63da710129da` |
+| `hvm/voting` | `disk=cut \| run C=12` | `813ac6cabe961393` | `5d2bc1a77d0f9b55` |
+| `hvm/voting` | `disk=none \| run N=vote-redis@5-12:loss,100%` | `3ea65f7d2c373674` | `1f85ba6f4b3c93bb` |
+| `hvm/redis-oci` | `disk=none \| run` | `6c21e6597c7f10f7` | `993a7b1d582eee11` |
+| `hvm/redis-oci` | `disk=cut \| run C=12 R=everysec` | `c07b2126f70da7fd` | `8fe47e227626c9ec` |
+| `hvm/redis-oci` | `disk=none \| run K=redis@5+2` | `4a6c8d65ac0a5185` | `b6e103400c61f86b` |
+| `hvm/release-redis` | `disk=none \| run` | `0633615e87f11cb1` | `4d071625ac4f1129` |
+| `hvm/release-redis` | `disk=cut \| run C=12 R=everysec` | `25a83acd0bcb9292` | `01a2e88ce21a98ba` |
+| `hvm/release-redis` | `disk=cut \| run C=12` | `b046370363085380` | `a557fadb3d13ad92` |
+| `hvm/release-redis` | `disk=none \| run O=redis@5-10:resp:loss,100%` | `c216b04fda3c60ee` | `3ecb623ac2fe8915` |
+| `hvm/release-redis` | `disk=none tj=7 tjpm=500 tjmax=500 \| run` | `f153b427085d1b8a` | `2797f770fd570c86` |
+| `hvm/release-redis` | `disk=lying:3 dseed=eac0b527c5ac67d9 \| run C=20` | `57aa02f002da477e` | `200c87607cb1b5f7` |
+| `hvm/release-redis` | `disk=cut dseed=1f16055b6d41c6d9 \| run C=9 R=no` | `0dc1f60cafc757bd` | `4343e05f63cc9be1` |
+
+The voting example's `disk=cut | run C=12` still ends 60.66 s after the heal, as recorded, and the
+quickstart's `R=everysec` run still loses `k:0`.
+
+**Tests.** These unit tests are new:
+
+- `cpio::tests::the_archive_in_pieces_has_the_bytes_of_the_whole` compares the archive in pieces
+  with the archive compressed at once.
+- `cpio::tests::the_parallel_gzip_is_one_member_whatever_the_threads` compresses with 1 and 7
+  threads to the same bytes. A reader of one gzip member reads them back. It also checks an
+  archive shorter than a piece and an empty one.
+- `hydo-image`'s `the_parallel_initramfs_waits_for_the_epoch_9` keeps the default off to the
+  epoch 8 and for x86_64.
+
+**Checks.** `cargo fmt --all --check` and `cargo clippy -D warnings` of `hydo-build` and
+`hydo-image` pass. The tests of `hydo-build` (57 and 35), `hydo-image`, `hydo-config`, `hydo --test
+it` (83) and `hydo-agents --test it` (16) pass. `git merge-tree` merges the branch with `main` at
+`9142f2f8` and with the branch of Milestone 470 without a conflict. `hydo-build`'s 62 unit tests
+pass on the merge with `main`.
+
+**What stays.** Open item 254 keeps the rest of the work on speed. When a release raises the epoch
+to 9, every Mac image gets new bytes and every Mac value moves (docs/REBASELINE.md section 43, open
+item 105).

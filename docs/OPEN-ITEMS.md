@@ -416,6 +416,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M470 (tentative number): nothing moves at the epoch 8. When a release raises the
+      fingerprint epoch to 9, every hvx value of `hydo/onboard/recorded.json` moves. Each image
+      gets a record of the epoch 9, and each boot reads the CMOS clock instead of waiting for it.
+      Each fingerprint hashes RAM by its tree (docs/REBASELINE.md section 42). The values of the
+      Mac and KVM engines move only by the images' records.
+    - M473 (tentative number): nothing moves at the epoch 8; eight recorded Mac images kept their
+      bytes. When a release raises the fingerprint epoch to 9, every Mac image of
+      `hydo/onboard/recorded.json` gets a new initramfs (the parallel gzip). Its bytes and every
+      Mac run's fingerprint move then (docs/REBASELINE.md section 43). No hvx or KVM value moves
+      for it.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -3547,9 +3557,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       session is told. Only the side module `hvxbd` has them now, and it passed the whole suite
       and the pinned reproducers. With the main module `hydo build` keeps its limit of 4,096
       MiB, and Windmill's image of 4,133 MiB does not fit.
-    - Run the hvx safety net on the change before the reload: the smoke run of syzkaller and the
-      suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
-      during Milestone 451.
+    - Closed by Milestone 465 (tentative number): the hvx safety net ran on GitHub's Intel
+      runners. Under KASAN, kmemleak, UBSAN, and lockdep the module of `main` gave no splat and no
+      leak. Its tests failed only where `hvx.c` before Milestone 451 failed on the same host.
+      `hvx_sparse_test` passed on both models. syzkaller ran 20 minutes and found no crash in hvx.
     - Ship the module with the sparse disks. The 0.13.0 release ships the module source of 0.12.0
       (`hydo/dist/linux/module/`, the module loaded on the bare-metal machine) because the
       safety net had not run. After the safety net and the reload,
@@ -3625,7 +3636,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       too; a build notices only a kept file of another size.
     - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at
       level 9 on one thread, 353 MB. A faster compression changes the image's bytes, so it needs
-      the next fingerprint epoch.
+      the next fingerprint epoch. Milestone 473 (tentative number) keyed a parallel gzip of the
+      initramfs on the fingerprint epoch 9: a test build at the epoch 9 built the image in 15 s.
+      Until a release raises the epoch, zlib's level 9 takes 86 s of each such build. The helper
+      VM's data file system (5 s) is then the longest step.
     - Milestone 456 (tentative number) did the second, third, and fourth parts of this list. It
       measured the first part on hvx. What stays is in open item 257.
 
@@ -3811,6 +3825,25 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The Mac engine has no watcher of a crawling clock, as KVM has since Milestone 452. It names
       a slow clock only at the limit.
 
+    Closed by Milestone 469 (tentative number):
+    - The KVM and Mac engines end a phase after 7,200 s of host time by default
+      (`hydo_engine_proto::DEFAULT_WALL_SECS`; `HYDO_KVM_WALL_SECS=0` or `HVM_WALL_SECS=0` turns it
+      off). The longest real runs on these engines, Twenty's on KVM, took 1,089 to 2,268 s for
+      the whole run (Milestone 452).
+    - The Mac engine has the crawl watcher (`HVM_CRAWL_SECS`, 300 s, 0 off). It is the KVM
+      engine's watcher, which moved to `hydo_engine_proto::crawl`. Both engines measure each phase
+      afresh, so a crawl of an earlier run of the same engine counts nothing.
+    - The middle point is kept by decision. A phase whose clock crawls cannot tell an endless
+      loop of the system from a program that waits for a time of its own clock. The system's own
+      limits count guest time, so it did not get the time that they need, and the run is not
+      run. When the watcher measured the crawl, the verdict names the address where the guest
+      computed, which tells whose code it is. A system that hangs and waits gets its guest time,
+      because an idle guest's clock jumps to its next timer. On the Mac a stopped Redis and a
+      check that waited for it ended with `TIMEOUT check`, after the guest's clock had moved
+      3,189,516 s in 60 s of host time.
+    - On KVM a crawling workload ended after 332 s, and on the Mac one ended after 338 s, each as
+      the watcher's SPIN. What stays open is in open item 269.
+
 265. What Milestone 464 (tentative number) left of spinning vCPUs on KVM.
     - The parking rule parks a vCPU only at a loop that the spin observer proves by its registers.
       Such a loop stores nothing. A loop that the full-state cycles prove stores the same bytes in
@@ -3832,7 +3865,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       from RTC` after its wait. The two waits take about 175,600 of the 186,248 stops of the
       Vaultwarden example's boot. After the milestone they take about 3 s of its 5.5 s.
     - A clock port that answers is a change of the module that every guest sees. So it needs a
-      reload of the main module and the next fingerprint epoch.
+      reload of the main module and the next fingerprint epoch. Milestone 470 (tentative number)
+      added the clock to the module (`HVX_VM_CMOS_CLOCK`) and keyed it on the fingerprint epoch
+      9. The main module's reload and the epoch are open item 270.
     - Since Milestone 468 (tentative number) the KVM engine and the Mac engine also skip the
       stops after `QUIET`. They stop every 64 exits, so a boot and run of the Redis example make
       about 410 stops. The skipped stops saved 0.01 s per run on KVM and 0.002 s on the Mac.
@@ -3847,7 +3882,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The hvx fingerprints (`wfp`, `fp`) hash guest RAM as one FNV-1a chain on one thread. That
       takes about 2 s each for Chatwoot's 3 GiB at every run's end. The Mac engine and KVM hash
       a tree of page hashes on several cores since the fingerprint epoch 4. hvx could do the
-      same only at the next fingerprint epoch.
+      same only at the next fingerprint epoch. Milestone 470 keyed the tree hash on the epoch 9
+      (open item 270).
     - An exploration's runs gain little. In two rounds of 12 seeds of the Vaultwarden example,
       the runs took 76.4 s and 62.1 s before, and 77.2 s and 64.1 s after. A run's stops more
       often bring lines, and its time is mostly the guest's.
@@ -3858,3 +3894,40 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       project. Redis under the key passed, and the Mac ran the same image (Milestone 451 has the
       runs). The next step
       is a run with `HYDO_KVM_TRACE` on a KVM machine, to see where the guest is.
+
+269. What Milestone 469 (tentative number) left of the crawl watcher and the default limit:
+    - A window of 30 s with a faster clock restarts the count. On the Mac
+      a shell loop that crawled had such a window: the guest's kernel read its clock about
+      100,000 times in a row, 273 ms of guest time. The run then ended as a plain SPIN in the
+      kernel's memory reclaim, 10 s without an exit. An awk loop did neither. Neither the
+      kernel's reads nor the reclaim were traced to their cause.
+      Closed by Milestone 471 (tentative number): the shell's loop unmapped memory, and the
+      guest's kernel frees its records of each unmapped region through RCU after a timer tick.
+      The tick needs guest time, which the loop's work between exits does not give. When a tick
+      came, the kernel ran about 3 million RCU callbacks and read its clock once per 32 of them,
+      an exit each. Without a tick for minutes the records filled the guest's RAM, and the
+      kernel's reclaim, which cannot free them, ran without an exit. Both are effects of the crawl.
+      One window whose clock moved now pauses a crawl, and two in a row end it. A SPIN of one
+      stretch without an exit after a crawl comes with the watcher's own SPIN line, which names
+      the crawl. The engine cannot give the loop's work guest time on the Mac (open item 13).
+    - The default of 7,200 s rests on Twenty's runs of Milestone 452, which were not run again with
+      it. The longest recorded runs that ran with it took 85 s on KVM and 19 s on the Mac.
+
+270. What Milestone 470 (tentative number) left of the CMOS clock and the RAM's tree on hvx.
+    - The user must reload the main module with the clock. Until then only the side module
+      `hvxrtc` has it. The main module refuses each run of an image of the epoch 9. So the
+      reload must come before a release raises the epoch to 9.
+    - Raise `hydo_image::EPOCH` to 9 in a release, with the re-recording pass of every hvx value
+      (open item 105, docs/REBASELINE.md section 42). Until then no hydo builds an image of the
+      epoch 9; the milestone's proof used copies of images of the epoch 8 whose record says 9.
+    - The KVM engine answers the CMOS clock's port with all bits set, as hvx did. So its guest
+      kernel finds no clock either (`port_in` of `hydo-kvm`). The milestone did not measure the
+      wait there. A clock there would move every KVM fingerprint, so it also waits for a
+      fingerprint epoch.
+    - The data partition's part of an hvx fingerprint is still one FNV-1a chain. With
+      Chatwoot's image the whole fingerprint took 0.23 s with the RAM's tree, so the partition
+      costs little there.
+    - The clock raises no interrupt, and it keeps a write of the time without reading it back.
+      A guest that sets the clock (an NTP daemon every 11 minutes) reads the virtual TSC's time.
+    - Done at the merge of Milestones 465 and 470: `hv/hvx/safety/build-debug.sh` lists
+      `hvx_cmos_test`.
