@@ -62,6 +62,19 @@ pub fn vcpu_json(r: &kvm_regs, sr: &kvm_sregs, exits: u64) -> String {
 /// Write the dump of guest RAM `ram` (the engine's buffer, laid out by [`ram_blocks`]) and of the
 /// vCPUs `cpus` (vCPU 0 first, as JSON objects of [`vcpu_json`]) to `path`; the file's length.
 pub fn write(ram: &[u8], cpus: &[String], path: &str) -> Result<u64, String> {
+    write_some(ram, cpus, path, &|_| true)
+}
+
+/// [`write`], reading only the pages of `ram` for which `maybe(k)` is true (by page number in
+/// `ram`): the engine knows the others hold zeros, and a read of a page the guest never touched
+/// would give it memory. Runs of nonzero pages are written with one call each (Milestone 472,
+/// tentative number: a page a call made Vaultwarden's dumps take about 0.5 s each on KVM).
+pub fn write_some(
+    ram: &[u8],
+    cpus: &[String],
+    path: &str,
+    maybe: &dyn Fn(usize) -> bool,
+) -> Result<u64, String> {
     let mut off = PAGE as u64;
     let mut ranges = Vec::new();
     let mut place = Vec::new();
@@ -82,17 +95,41 @@ pub fn write(ram: &[u8], cpus: &[String], path: &str) -> Result<u64, String> {
     f.write_all(head.as_bytes())
         .map_err(|e| format!("{path}: {e}"))?;
     for (at, len, foff) in place {
+        let first = at as usize / PAGE;
         let src = &ram[at as usize..(at + len) as usize];
-        for (i, page) in src.chunks(PAGE).enumerate() {
-            if page.iter().all(|&b| b == 0) {
-                continue;
+        // the run of nonzero pages being gathered: (its first page, its pages)
+        let mut run: Option<(usize, usize)> = None;
+        let n = src.len().div_ceil(PAGE);
+        for i in 0..=n {
+            let nonzero = i < n && maybe(first + i) && {
+                let page = &src[i * PAGE..((i + 1) * PAGE).min(src.len())];
+                !is_zero(page)
+            };
+            match (nonzero, run) {
+                (true, None) => run = Some((i, 1)),
+                (true, Some((s, k))) => run = Some((s, k + 1)),
+                (false, Some((s, k))) => {
+                    let bytes = &src[s * PAGE..((s + k) * PAGE).min(src.len())];
+                    f.write_all_at(bytes, foff + (s * PAGE) as u64)
+                        .map_err(|e| format!("{path}: {e}"))?;
+                    run = None;
+                }
+                (false, None) => {}
             }
-            f.write_all_at(page, foff + (i * PAGE) as u64)
-                .map_err(|e| format!("{path}: {e}"))?;
         }
     }
     f.set_len(off).map_err(|e| format!("{path}: {e}"))?;
     Ok(off)
+}
+
+/// Whether `b` holds only zero bytes, compared a word at a time.
+fn is_zero(b: &[u8]) -> bool {
+    let words = b.chunks_exact(8);
+    let tail = words.remainder();
+    words
+        .map(|c| u64::from_ne_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
+        .all(|w| w == 0)
+        && tail.iter().all(|&x| x == 0)
 }
 
 #[cfg(test)]
@@ -143,6 +180,42 @@ mod tests {
             use std::os::unix::fs::MetadataExt;
             assert!(std::fs::metadata(&p).unwrap().blocks() * 512 < n);
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 472 (tentative number): runs of pages written with one call each, and the pages
+    /// the engine says are zero not read, give the file the one-page writes gave.
+    #[test]
+    fn runs_of_pages_give_the_same_file() {
+        let d = std::env::temp_dir().join(format!("hydo-kvm-dump-runs-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let mut ram = vec![0u8; 12 * PAGE];
+        for (k, v) in [(0, 1u8), (1, 2), (2, 3), (5, 4), (6, 5), (11, 6)] {
+            ram[k * PAGE + 7] = v;
+        }
+        let cpus = vec![vcpu_json(&kvm_regs::default(), &kvm_sregs::default(), 1)];
+        let (a, b) = (d.join("a.dump"), d.join("b.dump"));
+        // the old form: one write a nonzero page
+        let mut f = File::create(&a).unwrap();
+        let head = format!(
+            "HYDODUMP 1\n{{\"arch\":\"x86_64\",\"engine\":\"kvm\",\"vcpus\":[{}],\"ram\":[{{\"gpa\":0,\"len\":{},\"off\":{PAGE}}}]}}\n",
+            cpus[0],
+            ram.len()
+        );
+        f.write_all(head.as_bytes()).unwrap();
+        for (i, page) in ram.chunks(PAGE).enumerate() {
+            if page.iter().any(|&x| x != 0) {
+                f.write_all_at(page, (PAGE + i * PAGE) as u64).unwrap();
+            }
+        }
+        f.set_len((PAGE + ram.len()) as u64).unwrap();
+        drop(f);
+        // the engine knows page 3 and 4 and 7 to 10 are zero: they are not read
+        let maybe = |k: usize| !matches!(k, 3 | 4 | 7..=10);
+        let n = write_some(&ram, &cpus, b.to_str().unwrap(), &maybe).unwrap();
+        assert_eq!(n, (PAGE + ram.len()) as u64);
+        assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+        assert!(is_zero(&[0; 13]) && !is_zero(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

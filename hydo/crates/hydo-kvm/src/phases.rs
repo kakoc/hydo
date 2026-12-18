@@ -22,7 +22,8 @@
 //! - `host`: the stop hook at every exit, with the conversation with the host at the lock-step
 //!   stops; its parts `stop` (the stops, one for each), `lines` (the console's lines sent to the
 //!   host at the stops) and `wait` (the waits for the host's next command, one for each command);
-//! - `snap`, `restore`, `fp`: snapshots, restores, and fingerprints;
+//! - `snap`, `restore`, `fp`, `dump`: snapshots, restores, fingerprints, and the `DUMP`s of a
+//!   stop's state for the host's resource account;
 //! - `kvm`: KVM's own counters over the same time (`KVM_GET_STATS_FD`), among them the exits
 //!   that KVM handled in the kernel and the page faults of guest RAM.
 
@@ -54,9 +55,10 @@ pub enum Part {
     Snap,
     Restore,
     Fp,
+    Dump,
 }
 
-const N: usize = 22;
+const N: usize = 23;
 
 /// The parts in their order (the index of a part is its number).
 const PARTS: [Part; N] = [
@@ -82,6 +84,7 @@ const PARTS: [Part; N] = [
     Part::Snap,
     Part::Restore,
     Part::Fp,
+    Part::Dump,
 ];
 
 const NAMES: [&str; N] = [
@@ -107,6 +110,7 @@ const NAMES: [&str; N] = [
     "snap",
     "restore",
     "fp",
+    "dump",
 ];
 
 /// KVM's counters a line shows (when they moved).

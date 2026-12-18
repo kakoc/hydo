@@ -557,7 +557,22 @@ impl Vmm {
             .iter()
             .map(|c| crate::dump::vcpu_json(&c.regs(), &c.sregs(), x))
             .collect();
-        crate::dump::write(self.ram.bytes(), &cpus, path)
+        let t = self.ph.is_some().then(Instant::now);
+        // the pages that may hold a nonzero byte: the base's nonzero pages and RAM's own; any
+        // other page reads as zero (Milestone 472, tentative number)
+        let own = self.ram.private_pages(self.base.as_deref());
+        let mut mine = vec![0u64; (self.ram.len() / PAGE).div_ceil(64)];
+        for &k in &own {
+            mine[k as usize / 64] |= 1 << (k % 64);
+        }
+        let base = self.base.as_deref();
+        let maybe = |k: usize| {
+            mine.get(k / 64).is_some_and(|w| w & (1 << (k % 64)) != 0)
+                || base.is_some_and(|b| b.nonzero(k))
+        };
+        let r = crate::dump::write_some(self.ram.bytes(), &cpus, path, &maybe);
+        self.ph_add(crate::phases::Part::Dump, t);
+        r
     }
 
     /// The vCPU that runs now (0 with one vCPU).
