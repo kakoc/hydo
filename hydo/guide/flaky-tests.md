@@ -327,9 +327,9 @@ of DataFusion ran for 10.8 s at the default turn on 4 vCPUs, and did not end in 
 `--turns` draws turns of 1 to 10,000 branches for one schedule in ten.
 
 hvx ends a phase of a run (the workload, the checks, the recovery) after 900 s of host time.
-The KVM and Mac engines have no such limit by default, so a phase there ends only at the engine's
-exit budget. `--run-limit SECS` on `hydo run`, `hydo repro` and `hydo explore` sets the limit on
-every engine. A phase that runs out of it ends the run with `TIMEOUT workload` (or `check`,
+The KVM and Mac engines end a phase after 7,200 s. That limit is for a run that would never end.
+The longest real runs there, Twenty's on KVM, took up to 2,268 s. `--run-limit SECS` on `hydo run`,
+`hydo repro` and `hydo explore` sets the limit on every engine. A phase that runs out of it ends the run with `TIMEOUT workload` (or `check`,
 `recovery`). When the run's turns are shorter than the default on several vCPUs, the verdict names
 the turn instead. The explorer counts such a run with the class `not-run`, as a schedule that
 tested nothing, and does not run it again:
@@ -350,6 +350,20 @@ ERROR host time workload: the workload did not end in 120 s of host time; the gu
 ```
 
 Without a limit, the same run had not ended after an hour.
+
+The KVM and Mac engines also watch the clock while the guest computes between VM exits. When the
+clock moves less than a thousandth as fast as the host time of that computing for 30 s, the engine
+writes one line to its log. The line names the address where the guest computed most often. After
+300 s of such computing the run ends as a SPIN, an invalid run, and `hydo run` names the cause
+first among the likely causes. `HYDO_KVM_CRAWL_SECS` and `HVM_CRAWL_SECS` set that
+time, and 0 turns the watcher off.
+
+A crawling clock cannot tell an endless loop of the system from a program that waits for a time
+of its own clock: both compute, and the clock barely moves. The system's own limits, such as a
+workload's `timeout`, count guest time, so neither gets the time that its limits need. That is
+why such a run tells nothing of the system. A system that hangs and waits gets its time, because an idle guest's
+clock jumps to its next timer. Its run ends with `TIMEOUT` or with a violation, and the explorer
+shrinks it.
 
 While a run takes long, `hydo explore` prints a line for it after 60 s and each time that time
 doubles:

@@ -319,9 +319,11 @@ variables! {
     /// The engine's exit budget per phase of a run.
     HVM_RUN_EXITS: Hvm, Developer, "number", "50000000", "hydo-hvm";
     /// Host seconds each phase of a run (the workload, the checks, the recovery) may take; a
-    /// phase that takes longer ends the run with `TIMEOUT <phase>` (`--run-limit SECS`,
-    /// Milestone 462, tentative number). Unset or 0: no limit.
-    HVM_WALL_SECS: Hvm, Developer, "number", "no limit", "hydo-hvm";
+    /// phase that takes longer ends the run with `TIMEOUT <phase>`, or with `ERROR host time
+    /// <phase>` when a crawling clock made it slow (`--run-limit SECS`, Milestone 462, tentative
+    /// number). The default is a backstop for a run that would never end (Milestone 469,
+    /// tentative number). 0: no limit.
+    HVM_WALL_SECS: Hvm, Developer, "number", "7200", "hydo-hvm";
     /// Set: copy the console to stdout as it is written.
     HVM_ECHO: Hvm, Developer, "flag: set", "", "hydo-hvm";
     /// One line per VM exit into this file (and the interrupted PC at each acknowledge).
@@ -336,6 +338,11 @@ variables! {
     HVM_SPIN_SECS: Hvm, Developer, "number", "10", "hydo-hvm";
     /// Milliseconds of exit-free host time before the spin observer looks (a hint only).
     HVM_SPIN_MS: Hvm, Developer, "number", "5", "hydo-hvm";
+    /// Host seconds in which the guest computes between VM exits while its clock moves less
+    /// than a thousandth as fast, after which the run ends as a SPIN that names the cause
+    /// (Milestone 469, tentative number, as `HYDO_KVM_CRAWL_SECS`); the first 30 s of it give one
+    /// line in the engine's log. 0: off.
+    HVM_CRAWL_SECS: Hvm, Developer, "number", "300", "hydo-hvm";
     /// `0`: no spin observer (the bare watchdog).
     HVM_SPIN_OBSERVE: Hvm, Developer, "flag: not `0`", "on", "hydo-hvm";
     /// The spin observer's log file.
@@ -438,8 +445,9 @@ variables! {
     /// Host seconds each phase of a run (the workload, the checks, the recovery) may take; a
     /// phase that takes longer ends the run with `TIMEOUT <phase>`, or with `ERROR host time
     /// <phase>` when short turns or a crawling clock made it slow (`--run-limit SECS`, Milestone
-    /// 462, tentative number). Unset or 0: no limit.
-    HYDO_KVM_WALL_SECS: Kvm, Developer, "number", "no limit", "hydo-kvm";
+    /// 462, tentative number). The default is a backstop for a run that would never end
+    /// (Milestone 469, tentative number). 0: no limit.
+    HYDO_KVM_WALL_SECS: Kvm, Developer, "number", "7200", "hydo-kvm";
     /// `0` turns off, and any other value turns on, the spin observer's full-state cycles: it
     /// also proves loops that store to memory and use the vector registers, when the whole
     /// machine state repeats (every store rewrites the bytes that are there), and resolves them

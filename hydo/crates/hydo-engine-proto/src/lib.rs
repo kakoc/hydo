@@ -50,6 +50,8 @@
 //! `hydo-engine/tests/lockstep.rs` (every line of the recorded transcripts of both engines prints
 //! back byte for byte) keep the two forms one.
 
+pub mod crawl;
+
 use hydo_schedule::Schedule;
 
 // ------------------------------------------------------------------------------------ escaping
@@ -747,6 +749,21 @@ pub fn is_host_time(verdict: &str) -> bool {
 /// little guest time for much host time.
 pub const SLOW_CLOCK: f64 = 0.01;
 
+/// Milestone 469 (tentative number): the host seconds each phase of a run may take on the KVM and
+/// Mac engines when `--run-limit` (`HYDO_KVM_WALL_SECS`, `HVM_WALL_SECS`) gives none; `0` there
+/// turns the limit off. It is a backstop for a run that would never end, not a measure of a
+/// slow run: the longest real runs on these engines took 1,089 to 2,268 s of host time for the
+/// whole run (Twenty on KVM, Milestone 452), and the crawl watcher ([`crawl`]) ends a guest
+/// that computes with a crawling clock after 300 s. It decides on host time, so it changes no
+/// run that ends before it.
+pub const DEFAULT_WALL_SECS: f64 = 7200.0;
+
+/// The host seconds of a phase from an engine's setting (`HYDO_KVM_WALL_SECS`, `HVM_WALL_SECS`):
+/// unset gives [`DEFAULT_WALL_SECS`], `0` or less no limit (0).
+pub fn wall_secs(setting: Option<f64>) -> f64 {
+    setting.map(|v| v.max(0.0)).unwrap_or(DEFAULT_WALL_SECS)
+}
+
 /// Milestone 462 (tentative number): the verdict of a phase that ran out of its host time
 /// (`wall_secs`) for a reason that the engine names (`why`): [`HOST_TIME`]'s.
 pub fn host_time_verdict(phase: &str, wall_secs: f64, why: &str) -> String {
@@ -767,6 +784,32 @@ pub fn slow_clock(guest_secs: f64, wall_secs: f64) -> Option<String> {
          time with --run-limit SECS",
         wall_secs / guest_secs.max(1e-9)
     ))
+}
+
+/// Milestone 462 (tentative number), on the Mac since Milestone 469 (tentative number): the
+/// verdict of a phase of the KVM or the Mac engine that ran out of its host time (`wall_secs`),
+/// in which the guest's clock moved `guest_secs`; `crawl` is what the crawl watcher measured
+/// while the clock crawls ([`crawl::Crawl::crawling`]).
+///
+/// A clock that crawls, or one that moved less than [`SLOW_CLOCK`] of the host time, made the
+/// run slow: `ERROR host time <phase>: ...`, which the explorer counts as not run. The guest's
+/// own limits (a workload's `timeout`, a readiness check's) count guest time, so the system did
+/// not get the time they need, and such a run cannot tell a hang of the system from a program
+/// that waits for a time of its own clock (open item 263). Any other phase ends as hvx's does,
+/// `TIMEOUT <phase>`: its guest clock moved, and the system did not end in it, which is a
+/// finding.
+pub fn host_time_end(phase: &str, wall_secs: f64, guest_secs: f64, crawl: Option<&str>) -> String {
+    let why = match crawl {
+        Some(w) => format!(
+            "{w}. Give more host time with --run-limit SECS, or turn the program's own \
+             measurement off"
+        ),
+        None => match slow_clock(guest_secs, wall_secs) {
+            Some(w) => w,
+            None => return format!("TIMEOUT {phase}"),
+        },
+    };
+    host_time_verdict(phase, wall_secs, &why)
 }
 
 /// The words of a verdict (after `ERROR <phase>: `) of a run that the Mac or the KVM engine ended

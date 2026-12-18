@@ -388,6 +388,12 @@ impl Vmm {
         self.crawl.crawling()
     }
 
+    /// Milestone 469 (tentative number): a phase of a run starts; the crawl watcher measures it
+    /// from here, so a crawl of an earlier run that this engine served counts nothing.
+    pub fn crawl_restart(&mut self) {
+        self.crawl.reset(self.m.vtime);
+    }
+
     /// The VM with the kernel, the initramfs and the command line loaded, the devices, and a
     /// vCPU at the kernel's 64-bit entry.
     pub fn new(
@@ -470,7 +476,7 @@ impl Vmm {
             bt_period: o.branch_tick,
             bt_margin: o.branch_margin.max(32),
             bt: None,
-            crawl: crate::crawl::Crawl::new(o.crawl_secs),
+            crawl: crate::crawl::Crawl::new(crate::crawl::KVM, o.crawl_secs),
             deadline: None,
             cj: o.clock_jitter,
             wc_ns: o.work_clock,

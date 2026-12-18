@@ -423,7 +423,8 @@ hashing speed for a fixed time of its own clock at start. The KVM engine's clock
 exits, so the measurement took about an hour. The engine now writes one line to `engine.log` when
 the guest's clock moves less than a thousandth as fast as the host time of its computing. After
 `HYDO_KVM_CRAWL_SECS` (300 s) of it the run ends as a SPIN that names the cause. `HYDO_KVM_ECHO` works under `hydo run` since M452 (open item
-253).
+253). Since M469 (tentative number) the Mac engine has the same watcher (`HVM_CRAWL_SECS`), shared
+in `hydo_engine_proto::crawl`, and both engines measure each phase afresh.
 
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
@@ -437,14 +438,16 @@ hvx ignores it. The design and the measurements are in `docs/design/exit-free-lo
 
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine
-(`HYDO_KVM_WALL_SECS`) and the Mac engine (`HVM_WALL_SECS`) have the same limit since M462, off by
-default. `--run-limit SECS` of `hydo run`, `hydo repro` and `hydo explore` sets it on every engine.
+(`HYDO_KVM_WALL_SECS`) and the Mac engine (`HVM_WALL_SECS`) have the same limit since M462. Since
+M469 (tentative number) its default there is 7,200 s, a limit for a run that would never end.
+The longest real runs there took up to 2,268 s (Twenty on KVM). The crawl watcher ends a crawling
+clock after 300 s. `--run-limit SECS` of `hydo run`, `hydo repro` and `hydo explore` sets it on every engine.
 A phase that runs out of it ends with `TIMEOUT <phase>`, or with `ERROR host time <phase>` when the
 engine made it slow. On hvx the cause is a turn `q=` shorter than the default on several vCPUs.
 On KVM and the Mac it is a guest clock that moved less than a hundredth of the host time. The explorer counts the ERROR
 as not run (`hydo_engine::is_host_time`). On KVM a workload that computed between reads of its
 clock ended after 123 s with `--run-limit 120`, where it had not ended in an hour. Proof:
-`docs/HISTORY.md` Milestones 461 and 462; open items 262 and 263.
+`docs/HISTORY.md` Milestones 461, 462 and 469 (tentative numbers); open items 262 and 263.
 
 **Programs that time their own work (M454, tentative number).** `guest.clock_jitter: true` (a
 format-1 addition) moves the guest's clock by a seeded amount at each read. On hvx that is 0 to
