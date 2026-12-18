@@ -122,6 +122,10 @@ pub struct VmOpts {
     /// written since the base by their known hashes, the others on several threads. An image
     /// built at the fingerprint epoch 4 or later (Milestone 294).
     pub ram_tree: bool,
+    /// The portable fingerprint ([`crate::portable`], Milestone 457, tentative number): the same
+    /// value on AMD and Intel hosts. Off (the host's form) unless `HYDO_KVM_PORTABLE_FP` or the
+    /// image's epoch asks for it.
+    pub portable_fp: bool,
     pub cmdline: String,
     pub virtio: virtio::Config,
     /// the vCPUs (1: the machine of every recorded value; more: [`crate::smp`])
@@ -206,6 +210,8 @@ pub struct Vmm {
     host_dr6: bool,
     /// [`VmOpts::ram_tree`]
     ram_tree: bool,
+    /// [`VmOpts::portable_fp`]
+    portable_fp: bool,
     /// full-state cycles proven and resolved (statistics)
     pub state_cycles: u64,
     /// full-state looks that proved nothing (statistics)
@@ -416,6 +422,7 @@ impl Vmm {
             stale_events: o.stale_events,
             host_dr6: o.host_dr6,
             ram_tree: o.ram_tree,
+            portable_fp: o.portable_fp,
             state_cycles: 0,
             state_gave_up: 0,
             state_why: "",
@@ -689,6 +696,9 @@ impl Vmm {
         } else if let Some(sm) = self.smp.as_mut() {
             sm.apic[i].ack();
         }
+        if let Some(sm) = self.smp.as_mut() {
+            sm.spun[i] = None;
+        }
         self.m.n_irq += 1;
         if self.trace.is_some() {
             let (ex, rip) = (self.m.exits, self.cpu().rip());
@@ -730,6 +740,17 @@ impl Vmm {
                 return None;
             }
             let next = (1..=n).map(|k| (cur + k) % n).find(|&j| self.runnable(j));
+            if self.trace.is_some() {
+                let (ex, v) = (self.m.exits, self.m.vtime);
+                let runs = self
+                    .smp
+                    .as_ref()
+                    .map(|sm| format!("{:?} turns {}", sm.run, sm.turns))
+                    .unwrap_or_default();
+                self.trace_line(&format!(
+                    "{ex} TURN vCPU {cur} -> {next:?} vtime {v} {runs}"
+                ));
+            }
             if let Some(j) = next {
                 if let Some(sm) = self.smp.as_mut() {
                     sm.switch_to(j);
@@ -761,6 +782,37 @@ impl Vmm {
     fn others_runnable(&mut self) -> bool {
         let n = self.smp.as_ref().map_or(1, |sm| sm.n());
         (0..n).any(|j| j != self.cur && self.runnable(j))
+    }
+
+    /// The parking rule (Milestone 464, tentative number): whether a vCPU other than the running
+    /// one can run and change something: it is runnable and not quiet (parked in a proven cycle
+    /// over memory no vCPU changed since, with no interrupt it can take).
+    fn others_progress(&mut self) -> bool {
+        let n = self.smp.as_ref().map_or(1, |sm| sm.n());
+        (0..n).any(|j| {
+            if j == self.cur || !self.runnable(j) {
+                return false;
+            }
+            let quiet = self.smp.as_ref().is_some_and(|sm| sm.quiet(j));
+            if !quiet {
+                return true;
+            }
+            // a parked vCPU with interrupts on takes a pending interrupt at its turn
+            self.pending_for(j).is_some() && self.cpus[j].regs().rflags & (1 << 9) != 0
+        })
+    }
+
+    /// The parking rule: the running vCPU is where its last look parked it, and nothing ran or
+    /// was delivered to it since.
+    fn at_parked(&mut self) -> bool {
+        if self.smp.is_none() || self.bt.is_some() || self.rw.on || self.ct.is_some() {
+            return false;
+        }
+        let Some(p) = self.smp.as_ref().and_then(|sm| sm.spun[self.cur]) else {
+            return false;
+        };
+        let r = self.cpu().regs();
+        crate::spin::state_hash(&r) == p.hash && self.cpu().cr3() == p.cr3
     }
 
     /// Several vCPUs: end the running vCPU's turn at the next loop top.
@@ -1161,6 +1213,10 @@ impl Vmm {
                 }
                 self.deliver();
             }
+            // the parking rule (Milestone 464, tentative number): a vCPU at the canonical state
+            // of its proven cycle looks before it runs, so that a turn in which it only spins is
+            // known to have stored nothing
+            let synth = !resume && self.at_parked();
             resume = false;
             if let Some(t) = self.rw.target {
                 if !self.rw.armed && self.rw.replay_to == Some(self.m.exits) {
@@ -1173,7 +1229,15 @@ impl Vmm {
             }
             self.watch.armed.store(true, Ordering::Relaxed);
             let t_run = self.gaps.on().then(Instant::now);
-            let e = if self.ct.is_none() {
+            if !synth {
+                let cur = self.cur;
+                if let Some(sm) = self.smp.as_mut() {
+                    sm.ran(cur);
+                }
+            }
+            let e = if synth {
+                Exit::Kick
+            } else if self.ct.is_none() {
                 self.cpu_mut().run()
             } else {
                 // the function contracts (Milestone 255): a breakpoint's stop is no exit of
@@ -1239,7 +1303,9 @@ impl Vmm {
                     self.spin_rips.push(rip);
                 }
                 let wall = self.last_exit.elapsed().as_secs_f64();
-                if self.free_secs() > self.spin_secs || wall > SPIN_WALL * self.spin_secs {
+                if !synth
+                    && (self.free_secs() > self.spin_secs || wall > SPIN_WALL * self.spin_secs)
+                {
                     let (rip, free) = (self.cpu().rip(), self.free_secs());
                     self.say(&format!(
                         "hydo-kvm: SPIN: no VM exit for {free:.2} s of the guest's own running ({wall:.2} s of host time) at exit {}, rip {rip:#x} -- \
@@ -1250,12 +1316,13 @@ impl Vmm {
                         let d = self.spin_report();
                         self.say(&d);
                     }
+                    self.trace_vcpus();
                     self.gap_end("SPIN");
                     return STOP_SPIN;
                 }
                 // Milestone 452 (tentative number): a guest clock that crawls while the guest
                 // computes between exits gets a line, and in the end a SPIN that names it
-                if self.crawl.on() {
+                if self.crawl.on() && !synth {
                     let rip = self.cpu().rip();
                     self.crawl.kick(rip);
                     match self.crawl.look(self.free_secs(), self.m.vtime, self.step) {
@@ -1263,6 +1330,7 @@ impl Vmm {
                         crate::crawl::Look::Note(l) => self.say(&l),
                         crate::crawl::Look::Stop(l) => {
                             self.say(&l);
+                            self.trace_vcpus();
                             self.gap_end("SPIN");
                             return STOP_SPIN;
                         }
@@ -1302,7 +1370,17 @@ impl Vmm {
                 self.look_secs += dt;
                 self.gaps.t_obs += dt;
                 self.gaps.looks += 1;
-                if seen == crate::spin::Outcome::GaveUp && self.spin_state {
+                if synth && matches!(seen, crate::spin::Outcome::Counter(_)) {
+                    // a look before the vCPU ran: a counter loop is not proven to last (the
+                    // kick's look after free running decides it, as before)
+                    seen = crate::spin::Outcome::GaveUp;
+                }
+                let by_regs = seen == crate::spin::Outcome::Resolved;
+                if seen == crate::spin::Outcome::GaveUp && self.spin_state && !synth {
+                    let cur = self.cur;
+                    if let Some(sm) = self.smp.as_mut() {
+                        sm.ran(cur); // the full-state look runs the guest, which stores
+                    }
                     // HYDO_KVM_SPIN_STATE: a loop that stores, when the whole machine repeats
                     let t_state = Instant::now();
                     seen = self.observe_state();
@@ -1321,20 +1399,51 @@ impl Vmm {
                     // comes at a count fixed by the guest; the observer's look is only running
                     seen = crate::spin::Outcome::GaveUp;
                 }
+                if self.trace.is_some() {
+                    let (ex, rip, cur, v) =
+                        (self.m.exits, self.cpu().rip(), self.cur, self.m.vtime);
+                    let runs = self
+                        .smp
+                        .as_ref()
+                        .map(|sm| format!("{:?}", sm.run))
+                        .unwrap_or_default();
+                    self.trace_line(&format!(
+                        "{ex} LOOK vCPU {cur} {seen:?} rip {rip:x} vtime {v} {runs} look {dt:.4}"
+                    ));
+                }
                 match seen {
                     crate::spin::Outcome::Resolved => {
                         self.m.n_spin += 1;
                         self.set_wait(self.spin_look);
                         self.gap_end("a cycle resolved");
                         self.new_stretch();
-                        if self.smp.is_some() && self.others_runnable() {
-                            // the loop waits for another vCPU: the turn ends at its canonical
-                            // state, which the guest alone fixes
-                            self.end_turn();
-                            resume = false;
-                            continue;
+                        if by_regs {
+                            let (cur, r, cr3) = (self.cur, self.cpu().regs(), self.cpu().cr3());
+                            if let Some(sm) = self.smp.as_mut() {
+                                sm.park(cur, crate::spin::state_hash(&r), cr3);
+                            }
                         }
-                        if self.smp.is_some() && self.cpu().regs().rflags & (1 << 9) == 0 {
+                        let mut stuck = false;
+                        if self.smp.is_some() && self.others_runnable() {
+                            if self.others_progress() {
+                                // the loop waits for another vCPU: the turn ends at its
+                                // canonical state, which the guest alone fixes
+                                self.end_turn();
+                                resume = false;
+                                continue;
+                            }
+                            // the parking rule: every vCPU that can run spins in a proven cycle
+                            // over memory no vCPU changed since; only an interrupt ends one
+                            stuck = true;
+                            if self.trace.is_some() {
+                                let (ex, v, cur) = (self.m.exits, self.m.vtime, self.cur);
+                                self.trace_line(&format!(
+                                    "{ex} PARKED all vCPUs that can run, at vCPU {cur}, vtime {v}"
+                                ));
+                            }
+                        }
+                        if !stuck && self.smp.is_some() && self.cpu().regs().rflags & (1 << 9) == 0
+                        {
                             // no other vCPU can run and this one cannot take an interrupt
                             let rip = self.cpu().rip();
                             self.say(&format!(
@@ -1345,6 +1454,12 @@ impl Vmm {
                         let next = self.next_event();
                         if next > self.m.vtime {
                             self.m.vtime = next; // as at an idle HLT
+                        } else if stuck {
+                            let rip = self.cpu().rip();
+                            self.say(&format!(
+                                "hydo-kvm: spin: every vCPU that can run is in a proven cycle and no event can end one (deadlock) at rip {rip:#x}"
+                            ));
+                            return STOP_IDLE;
                         } else if self.irq_pending().is_none() {
                             // nothing armed, or an event that is due but cannot interrupt (its
                             // line masked or in service): nothing can end the cycle
@@ -1384,10 +1499,16 @@ impl Vmm {
                         resume = self.rw_rewind(canon);
                     }
                     crate::spin::Outcome::GaveUp => {
-                        let w = (self.wait() * 2.0).min(self.spin_secs / 4.0);
-                        self.set_wait(w);
+                        if !synth {
+                            let w = (self.wait() * 2.0).min(self.spin_secs / 4.0);
+                            self.set_wait(w);
+                        }
                     }
                     crate::spin::Outcome::Exit(e) => {
+                        let cur = self.cur;
+                        if let Some(sm) = self.smp.as_mut() {
+                            sm.ran(cur);
+                        }
                         self.set_wait(self.spin_look);
                         self.gap_end("an exit while observing");
                         self.new_stretch();
@@ -2388,13 +2509,36 @@ impl Vmm {
     /// sampled instruction pointers, the registers, and the code and stack bytes through the
     /// guest's page tables.
     fn spin_report(&self) -> String {
+        self.vcpu_report(self.cur)
+    }
+
+    /// Diagnostics (`HYDO_KVM_TRACE`): every vCPU's report into the trace file.
+    fn trace_vcpus(&mut self) {
+        if self.trace.is_none() {
+            return;
+        }
+        for i in 0..self.cpus.len() {
+            let r = self.vcpu_report(i);
+            self.trace_line(&r);
+        }
+        let _ = self.trace.as_mut().map(std::io::Write::flush);
+    }
+
+    /// [`Vmm::spin_report`] of vCPU `i` (with several vCPUs, each one's at a SPIN).
+    fn vcpu_report(&self, i: usize) -> String {
         use std::fmt::Write as _;
-        let s = self.cpu().save();
+        let s = self.cpus[i].save();
         let r = &s.regs;
         let mut t = String::new();
-        let _ = write!(t, "hydo-kvm: spin samples");
-        for x in &self.spin_rips {
-            let _ = write!(t, " {x:#x}");
+        let _ = write!(t, "hydo-kvm: vCPU {i}");
+        if let Some(sm) = &self.smp {
+            let _ = write!(t, " ({:?}, {} exits)", sm.run[i], sm.exits[i]);
+        }
+        if i == self.cur {
+            let _ = write!(t, " spin samples");
+            for x in &self.spin_rips {
+                let _ = write!(t, " {x:#x}");
+            }
         }
         let _ = write!(
             t,
@@ -2405,7 +2549,7 @@ impl Vmm {
         let ram = self.ram.bytes();
         for (what, va, n) in [
             ("code", r.rip.wrapping_sub(32), 80u64),
-            ("stack", r.rsp, 64),
+            ("stack", r.rsp, 512),
             ("rdi", r.rdi, 64),
             ("rsi", r.rsi, 64),
         ] {
@@ -2620,6 +2764,55 @@ impl Vmm {
         h
     }
 
+    /// All of guest RAM into the portable fingerprint ([`crate::portable::view`]): each page as
+    /// the view reads it, by the tree of page hashes (an image of epoch 4 or later) or page by
+    /// page. Every nonzero page is read (the base's page hashes are of the host's bytes), so it
+    /// costs more than [`Vmm::ram_hash`] when much of RAM is the base's.
+    fn ram_hash_portable(&self, h: u64, xsave: bool) -> u64 {
+        use crate::portable::view;
+        let n = self.ram.len() / PAGE;
+        let mut own = vec![0u64; n.div_ceil(64)];
+        for k in self.ram.private_pages(self.base.as_deref()) {
+            own[k as usize / 64] |= 1 << (k % 64);
+        }
+        let base = self.base.as_deref();
+        let ram = self.ram.bytes();
+        let page = |k: usize| -> Option<&[u8]> {
+            if k >= n {
+                None
+            } else if own[k / 64] & (1 << (k % 64)) != 0 {
+                Some(&ram[k * PAGE..(k + 1) * PAGE])
+            } else {
+                base.filter(|b| b.nonzero(k)).map(|b| b.page(k))
+            }
+        };
+        let leaf = |k: usize, f: &dyn Fn(&[u8]) -> u64| -> Option<u64> {
+            let p = page(k)?;
+            let prev = k.checked_sub(1).and_then(page);
+            let mut out = [0u8; PAGE];
+            Some(if view(prev, p, page(k + 1), xsave, &mut out) {
+                f(&out)
+            } else {
+                f(p)
+            })
+        };
+        if self.ram_tree {
+            use hydo_hvm::ramtree;
+            let zero = ramtree::zero_leaf();
+            let ram_len = self.ram.len();
+            return ramtree::tree_hash(h, ram_len, ramtree::threads(), |k| {
+                leaf(k, &ramtree::leaf).unwrap_or(zero)
+            });
+        }
+        static ZERO: [u8; PAGE] = [0; PAGE];
+        let mut h = h;
+        for k in 0..n {
+            let before = h;
+            h = leaf(k, &|p| mix64(p, before)).unwrap_or_else(|| mix64(&ZERO, before));
+        }
+        h
+    }
+
     /// The run engine's fingerprint (hydo-hvm's `xfp` with this machine's parts): the console,
     /// the vCPU, the machine state without statistics, the RAM size, the devices and all RAM.
     pub fn xfp(&self) -> u64 {
@@ -2635,7 +2828,18 @@ impl Vmm {
             // (open item 102): left out since fingerprint epoch 3
             s = s.without_host_dr6(self.cpus[0].host_dr6_bits());
         }
-        let mut h = fnv(b"hydo-kvm-v1", OFFSET);
+        if self.portable_fp {
+            // Milestone 457: what the CPU writes otherwise on AMD and Intel reads as one value
+            s = s.portable();
+        }
+        let mut h = fnv(
+            if self.portable_fp {
+                crate::portable::PREFIX
+            } else {
+                b"hydo-kvm-v1"
+            },
+            OFFSET,
+        );
         h = fnv_u64(self.m.console_len, h);
         h = fnv(&self.console[..self.m.console_len as usize], h);
         h = s.hash(h);
@@ -2644,7 +2848,12 @@ impl Vmm {
         if self.vio.attached() {
             h = self.vio.hash(h);
         }
-        let mut h = self.ram_hash(h);
+        let mut h = if self.portable_fp {
+            // a v3 guest (XCR0 is 0 at v2) saves XSAVE images in its RAM
+            self.ram_hash_portable(h, s.xcr0 != 0)
+        } else {
+            self.ram_hash(h)
+        };
         if let Some(sm) = &self.smp {
             self.tsd_guard(sm);
             // several vCPUs: the other vCPUs and the several-vCPU state, after every part of a
@@ -2654,6 +2863,9 @@ impl Vmm {
                 let mut s = c.save().without_stale_events();
                 if !self.host_dr6 {
                     s = s.without_host_dr6(c.host_dr6_bits());
+                }
+                if self.portable_fp {
+                    s = s.portable();
                 }
                 h = s.hash(h);
             }
@@ -2779,6 +2991,15 @@ impl Vmm {
             let _ = writeln!(t, "{phase} vio {:016x}", self.vio.hash(OFFSET));
         }
         let _ = writeln!(t, "{phase} ram-all {:016x}", self.ram_hash(OFFSET));
+        if self.portable_fp {
+            // the RAM as the portable fingerprint reads it (Milestone 460, tentative number)
+            let _ = writeln!(
+                t,
+                "{phase} ram-portable {:016x} cpu-portable {:016x}",
+                self.ram_hash_portable(OFFSET, s.xcr0 != 0),
+                s.clone().portable().hash(OFFSET)
+            );
+        }
         let _ = writeln!(
             t,
             "{phase} mach {:016x} exits {} vtime {}",
@@ -2804,6 +3025,20 @@ impl Vmm {
                     t,
                     "{phase} vcpu{i} apic {:016x}",
                     fnv(&sm.apic[i].bytes(), OFFSET)
+                );
+                // the vCPU as the portable fingerprint reads it, and its XSAVE header's
+                // XSTATE_BV (a v3 guest; Milestone 460, tentative number)
+                let bv = s
+                    .xsave
+                    .get(crate::cpu::XSTATE_BV_WORD)
+                    .copied()
+                    .unwrap_or(0);
+                let _ = writeln!(
+                    t,
+                    "{phase} vcpu{i} portable {:016x} xstate_bv {bv:#x} fpu fip {:#x} fop {:#x}",
+                    s.clone().portable().hash(OFFSET),
+                    s.fpu.last_ip,
+                    s.fpu.last_opcode
                 );
             }
             let _ = writeln!(

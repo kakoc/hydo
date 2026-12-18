@@ -1296,6 +1296,87 @@ fn two_vcpus_start_by_ipi_interleave_by_turn_length_and_repeat() {
     assert!(qn(&r[2]) > qn(&r[4]), "q=1 takes more turns than q=3");
 }
 
+/// Milestone 464 (tentative number): both vCPUs wait in exit-free loops that only their own
+/// APIC timer's interrupt ends. vCPU 0 starts vCPU 1, arms its timer and spins; vCPU 1 arms a
+/// later timer and spins too. Each look of the spin observer proves a cycle, and another vCPU is
+/// runnable, so before the parking rule each turn ended at a proven cycle without a clock jump,
+/// and the two vCPUs took turns forever while the clock stood still (the stack's `mysqld
+/// --initialize` on 2 and 4 vCPUs). With the rule, once every vCPU that can run spins in a cycle
+/// over memory no vCPU changed since, the clock jumps to the next event, as at one vCPU's idle.
+fn parked_bsp() -> Program {
+    use Op::*;
+    let ops = vec![
+        WrMsr(SVR, 0x1ff),
+        WrMsr(ICR, 0x1_0000_4500),
+        WrMsr(ICR, 0x1_0000_0608),
+        WrMsr(LVT_TIMER, AP_TIMER_VECTOR as u64),
+        WrMsr(TDCR, 0xb),
+        WrMsr(TMICT, 50_000),
+        Sti,
+        JmpIfCountBelow(1, 7), // 7: the spin, until the timer's handler counts
+        Print(b"HYDO-ORACLE: OK parked\n".to_vec()),
+        Cli,
+        Hlt,
+        WrMsr(EOI, 0), // 11: the timer's handler
+        Inc,
+        Iret,
+    ];
+    Program {
+        ops,
+        handlers: HashMap::from([(AP_TIMER_VECTOR, 11)]),
+    }
+}
+
+fn parked_ap() -> Program {
+    use Op::*;
+    let ops = vec![
+        WrMsr(SVR, 0x1ff),
+        WrMsr(LVT_TIMER, AP_TIMER_VECTOR as u64),
+        WrMsr(TDCR, 0xb),
+        WrMsr(TMICT, 90_000),
+        Sti,
+        JmpIfCountBelow(1, 5), // 5: the spin
+        Cli,
+        Hlt,
+        WrMsr(EOI, 0), // 8: the timer's handler
+        Inc,
+        Iret,
+    ];
+    Program {
+        ops,
+        handlers: HashMap::from([(AP_TIMER_VECTOR, 8)]),
+    }
+}
+
+#[test]
+fn two_vcpus_that_both_spin_get_the_clock_s_next_event() {
+    let mut out = Vec::new();
+    for _ in 0..2 {
+        let mut m = Script::new(parked_bsp());
+        m.aps = vec![Arc::new(parked_ap())];
+        let (mut h, _) = Host::start_machine(
+            Mode::Serve {
+                boot: Some(sched("rb=4 | run")),
+            },
+            m,
+            2,
+            KvmOptions::default(),
+        );
+        boot(&mut h);
+        h.recv();
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: "c".into(),
+            schedule: sched("rb=4 | run"),
+        }))
+        .unwrap();
+        let r = to_the_end(&mut h);
+        assert_eq!(r.verdict, "HYDO-ORACLE: OK parked", "{}", h.log.join("\n"));
+        out.push((r.fp, r.wfp, r.extras));
+        h.quit();
+    }
+    assert_eq!(out[0], out[1], "the same run twice");
+}
+
 /// The two-vCPU guest with S1 at boot stop `k`: from the worker's S1, and from a fresh boot.
 fn smp_s1_and_fresh_at(k: u64, s: &str) -> (RunResult, RunResult, String) {
     smp_s1_and_fresh_on(two_vcpus(), k, s)
@@ -1473,6 +1554,141 @@ fn the_hosts_dr6_bits_leave_the_fingerprint_from_epoch_3() {
             old[0].fp,
             fp(hosts[0], Some(3)).fp,
             "{vcpus} vCPUs: the AMD form"
+        );
+    }
+}
+
+/// Milestone 457 (tentative number): an AMD and an Intel host write their own MXCSR_MASK, FIP and
+/// hidden segment parts into the guest's state and RAM. The host's form of the fingerprint
+/// differs between them; the portable form (HYDO_KVM_PORTABLE_FP) is one value on both, for
+/// every DR6 and at every epoch, and it never equals the host's form.
+#[test]
+fn portable_fingerprints_are_one_value_on_amd_and_intel_hosts() {
+    use hydo_kvm::portable::{MASK_AMD, MASK_INTEL};
+    let run = |mask: u32, dr6: u64, portable: bool, epoch: Option<u64>, vcpus: usize| {
+        let mut m = if vcpus == 1 {
+            Script::new(program(5))
+        } else {
+            two_vcpus()
+        };
+        m.host_dr6 = Some(dr6);
+        m.host_fpu = Some(mask);
+        let o = KvmOptions {
+            portable_fp: portable,
+            ..KvmOptions::default()
+        };
+        let s = if vcpus == 1 {
+            "rb=4 | run"
+        } else {
+            "rb=1 q=2 | run"
+        };
+        let (mut h, _) = Host::start_epoch(
+            Mode::Serve {
+                boot: Some(sched("rb=4 | run")),
+            },
+            m,
+            vcpus,
+            o,
+            epoch,
+        );
+        boot(&mut h);
+        h.recv();
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: "p".into(),
+            schedule: sched(s),
+        }))
+        .unwrap();
+        let r = to_the_end(&mut h);
+        h.quit();
+        r
+    };
+    let (amd, intel) = ((MASK_AMD, 0xffff_0ff0u64), (MASK_INTEL, 0xfffe_07f0u64));
+    for vcpus in [1, 2] {
+        for epoch in [None, Some(2)] {
+            let ha = run(amd.0, amd.1, false, epoch, vcpus);
+            let hi = run(intel.0, intel.1, false, epoch, vcpus);
+            assert_ne!(
+                ha.fp, hi.fp,
+                "{vcpus} vCPUs, epoch {epoch:?}: the host's form"
+            );
+            let pa = run(amd.0, amd.1, true, epoch, vcpus);
+            let pi = run(intel.0, intel.1, true, epoch, vcpus);
+            assert_eq!(
+                (&pa.fp, &pa.wfp, &pa.verdict),
+                (&pi.fp, &pi.wfp, &pi.verdict),
+                "{vcpus} vCPUs, epoch {epoch:?}: the portable form"
+            );
+            assert_eq!(pa.verdict, ha.verdict);
+            assert_ne!(pa.fp, ha.fp, "the portable form never equals the host's");
+            // twice the same
+            assert_eq!(run(intel.0, intel.1, true, epoch, vcpus).fp, pi.fp);
+        }
+    }
+}
+
+/// Milestone 460 (tentative number): a v3 guest's portable fingerprint is one value on hosts whose
+/// cores track the x87 and SSE state otherwise (the XSTATE_BV that XSAVE writes, in the vCPU's
+/// XSAVE image and in an XSAVE image in RAM whose header is in the page after its legacy area),
+/// with one and two vCPUs. AVX's bit still counts.
+#[test]
+fn a_v3_guests_portable_fingerprints_are_one_value_on_cores_that_track_otherwise() {
+    use hydo_kvm::portable::{MASK_AMD, MASK_INTEL};
+    let run = |mask: u32, bv: u8, portable: bool, vcpus: usize| {
+        let mut m = if vcpus == 1 {
+            Script::new(program(5))
+        } else {
+            two_vcpus()
+        };
+        m.host_fpu = Some(mask);
+        m.host_xinuse = Some(bv);
+        let o = KvmOptions {
+            portable_fp: portable,
+            ..KvmOptions::default()
+        };
+        let s = if vcpus == 1 {
+            "rb=4 | run"
+        } else {
+            "rb=1 q=2 | run"
+        };
+        let (mut h, _) = Host::start_epoch(
+            Mode::Serve {
+                boot: Some(sched("rb=4 | run")),
+            },
+            m,
+            vcpus,
+            o,
+            None,
+        );
+        boot(&mut h);
+        h.recv();
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: "p".into(),
+            schedule: sched(s),
+        }))
+        .unwrap();
+        let r = to_the_end(&mut h);
+        h.quit();
+        r
+    };
+    for vcpus in [1, 2] {
+        for (amd_bv, intel_bv) in [(3u8, 2u8), (7, 6)] {
+            let ha = run(MASK_AMD, amd_bv, false, vcpus);
+            let hi = run(MASK_INTEL, intel_bv, false, vcpus);
+            assert_ne!(ha.fp, hi.fp, "{vcpus} vCPUs: the host's form");
+            let pa = run(MASK_AMD, amd_bv, true, vcpus);
+            let pi = run(MASK_INTEL, intel_bv, true, vcpus);
+            assert_eq!(
+                (&pa.fp, &pa.wfp, &pa.verdict),
+                (&pi.fp, &pi.wfp, &pi.verdict),
+                "{vcpus} vCPUs, XSTATE_BV {amd_bv:#x} and {intel_bv:#x}: the portable form"
+            );
+            assert_eq!(pa.verdict, ha.verdict);
+        }
+        // the AVX state in use or not is the guest's, and counts
+        assert_ne!(
+            run(MASK_INTEL, 3, true, vcpus).fp,
+            run(MASK_INTEL, 7, true, vcpus).fp,
+            "{vcpus} vCPUs: AVX's bit"
         );
     }
 }

@@ -138,6 +138,8 @@ pub struct Layout {
     pub d_name: u64,
     pub d_parent: u64,
     pub pcpu_current: Option<u64>,
+    /// `task_struct.on_rq` (Milestone 466): a `running` task on a run queue.
+    pub on_rq: Option<u64>,
     pub frame_bp: u64,
     pub frame_ret: u64,
     pub frame_size: u64,
@@ -223,6 +225,7 @@ impl Layout {
             d_name: need("dentry", "d_name.name")?,
             d_parent: need("dentry", "d_parent")?,
             pcpu_current: b.off("pcpu_hot", "current_task"),
+            on_rq: b.off("task_struct", "on_rq"),
             frame_bp: b.off("inactive_task_frame", "bp").unwrap_or(40),
             frame_ret: b.off("inactive_task_frame", "ret_addr").unwrap_or(48),
             frame_size: b.struct_size("inactive_task_frame").unwrap_or(56),
@@ -246,6 +249,8 @@ pub struct Task {
     pub tid: u64,
     pub comm: String,
     pub state: u32,
+    /// `on_rq` (None: the layouts do not name it).
+    pub on_rq: Option<u32>,
     pub kthread: bool,
     pub stack: u64,
     pub mm: u64,
@@ -301,6 +306,7 @@ pub fn tasks(k: &dyn Space, l: &Layout, init_task: u64) -> Vec<Task> {
             tid: k.u32(t + l.pid)? as u64,
             comm: String::from_utf8_lossy(&comm[..e]).into_owned(),
             state: k.u32(t + l.state)?,
+            on_rq: l.on_rq.and_then(|o| k.u32(t + o)),
             kthread: k.u32(t + l.flags)? & PF_KTHREAD != 0,
             stack: k.u64(t + l.stack)?,
             mm: k.u64(t + l.mm)?,

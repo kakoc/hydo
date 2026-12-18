@@ -1603,6 +1603,10 @@ pub struct InspectStacks {
     /// The guest kernel's release, as its `linux_banner` says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel: Option<String>,
+    /// What each vCPU ran at the stop (added in Milestone 466): its task and where, also an
+    /// idle vCPU's and a kernel thread's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vcpus: Vec<StackVcpu>,
     pub threads: Vec<StackThread>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub goroutines: Vec<StackGoroutine>,
@@ -1614,6 +1618,23 @@ pub struct InspectStacks {
     pub cycles: Vec<StackCycle>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+}
+
+/// What one vCPU ran at the stop (added in Milestone 466).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StackVcpu {
+    pub vcpu: u64,
+    /// The task the vCPU runs (`tid 0` is the CPU's idle task).
+    pub pid: u64,
+    pub tid: u64,
+    pub comm: String,
+    /// `user`, `kernel`, or `idle` (the CPU's idle task).
+    pub mode: String,
+    /// The program counter, in hexadecimal.
+    pub pc: String,
+    /// The innermost named function: the program's in user mode, the kernel's otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub function: Option<String>,
 }
 
 /// One guest thread (a task of the guest kernel).
@@ -1635,6 +1656,10 @@ pub struct StackThread {
     /// The vCPU the thread runs on at the stop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vcpu: Option<u64>,
+    /// A `running` thread that no vCPU runs: it is on a run queue and waits for a CPU (added in
+    /// Milestone 466).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runnable: bool,
     /// The system call the thread is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub syscall: Option<StackSyscall>,

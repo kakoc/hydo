@@ -92,64 +92,7 @@ pub fn kernel_btf(kernel: &Path, given: Option<&str>) -> Result<Option<Vec<u8>>,
     Ok(std::fs::read(PathBuf::from(k)).ok())
 }
 
-/// The image's root tree on the host: `<name>-root` beside `<name>-disk.img` or, on the Mac
-/// engine, beside `<name>.cpio.gz` (hydo build keeps it).
-pub fn root_of(image: &Path) -> Option<PathBuf> {
-    let name = image.file_name()?.to_string_lossy().into_owned();
-    let stem = name
-        .strip_suffix("-disk.img")
-        .or_else(|| name.strip_suffix(".cpio.gz"))?;
-    let r = image.with_file_name(format!("{stem}-root"));
-    r.is_dir().then_some(r)
-}
-
-/// The host's copy of the guest program at `guest`: a `--program GUEST=HOST` pair, the image's
-/// root tree at that path, or a file of that name in the tree (an image service's own root).
-pub fn find_program(
-    root: Option<&Path>,
-    pairs: &[(String, String)],
-    guest: &str,
-) -> Option<String> {
-    for (g, h) in pairs {
-        let base = Path::new(guest)
-            .file_name()
-            .map(|b| b.to_string_lossy().into_owned());
-        // the path itself, its last name, or its end: an image service's program is in the
-        // service's own root (`/oci/<svc>/usr/bin/x` for `/usr/bin/x`)
-        if g == guest
-            || Some(g.as_str()) == base.as_deref()
-            || (g.starts_with('/') && guest.ends_with(g.as_str()))
-        {
-            return Some(h.clone());
-        }
-    }
-    let root = root?;
-    let direct = root.join(guest.trim_start_matches('/'));
-    if direct.is_file() {
-        return Some(direct.display().to_string());
-    }
-    let base = Path::new(guest).file_name()?.to_os_string();
-    let mut stack = vec![root.to_path_buf()];
-    let mut n = 0;
-    while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else {
-            continue;
-        };
-        for e in rd.flatten() {
-            n += 1;
-            if n > 200_000 {
-                return None;
-            }
-            let Ok(ft) = e.file_type() else { continue };
-            if ft.is_dir() {
-                stack.push(e.path());
-            } else if ft.is_file() && e.file_name() == base {
-                return Some(e.path().display().to_string());
-            }
-        }
-    }
-    None
-}
+pub use hydo_contracts::stacks::{find_program, root_of};
 
 /// The options of a `stacks` call.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -193,6 +136,79 @@ pub fn read(o: &Opts) -> Result<InspectStacks, Problem> {
     Ok(s)
 }
 
+/// Milestone 466: `hydo inspect stacks <run dir> --at end` of a run that the engine ended (a
+/// SPIN, its exit budget, its time limit). Such a run has no stop where the verdict was given,
+/// so no replay can reach its end; the run read every thread's stack from the guest's memory
+/// where the engine ended it (`stacks-at-end.json`). None: the run has no such file, or it has
+/// an end where a replay reads.
+pub fn at_engine_end(dir: &Path, o: &Opts) -> Option<Result<hydo_results::Inspect, Problem>> {
+    let file = dir.join(hydo_control::resources::STACKS_AT_END);
+    if !file.is_file() {
+        return None;
+    }
+    if crate::inspect::drive::Recorded::load(dir)
+        .ok()
+        .is_some_and(|r| r.end().is_some())
+    {
+        return None;
+    }
+    let text = match std::fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(e) => {
+            return Some(Err(Problem::new(
+                "engine",
+                format!("{}: {e}", file.display()),
+                vec![],
+            )))
+        }
+    };
+    let mut a: hydo_results::Inspect = match serde_json::from_str(&text) {
+        Ok(a) => a,
+        Err(e) => {
+            return Some(Err(Problem::new(
+                "engine",
+                format!("{}: {e}", file.display()),
+                vec![],
+            )))
+        }
+    };
+    if let Some(s) = a.stacks.as_mut() {
+        if let Some(pid) = o.pid {
+            s.threads.retain(|t| t.pid == pid);
+            s.goroutines.retain(|g| g.pid == pid);
+            s.locks.retain(|l| l.pid == pid);
+        }
+        let n = o.max_frames as usize;
+        for t in &mut s.threads {
+            t.user.truncate(n);
+            t.kernel.truncate(n);
+        }
+        for g in &mut s.goroutines {
+            g.frames.truncate(n);
+        }
+    }
+    if o.kernel_threads {
+        a.notes.push(
+            "the reading where the engine ended the run keeps the user threads; `vcpus` names \
+             the task of each vCPU, a kernel thread's too"
+                .into(),
+        );
+    }
+    if !o.programs.is_empty() || o.kernel_map.is_some() || o.kernel_btf.is_some() {
+        a.notes.push(
+            "--program, --kernel-map and --kernel-btf take effect at a stop that a replay \
+             reaches; this reading was made with the image's own files when the engine ended \
+             the run"
+                .into(),
+        );
+    }
+    a.cost = Some(hydo_results::InspectCost {
+        wall_ms: 0,
+        stops: 0,
+    });
+    Some(Ok(a))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +248,63 @@ mod tests {
             root_of(&d.join("explore-y-arm64.cpio.gz")),
             Some(d.join("explore-y-arm64-root"))
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 466: a run that the engine ended answers `--at end` from the stacks it read
+    /// there, with `--pid` and `--frames` applied.
+    #[test]
+    fn a_run_that_the_engine_ended_answers_from_its_stacks_at_end() {
+        use hydo_results::{Inspect, InspectStacks, RunPoint, StackFrame, StackThread};
+        let d = std::env::temp_dir().join(format!("hydo-stacks-end-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let o = Opts {
+            max_frames: 1,
+            pid: Some(7),
+            ..Opts::default()
+        };
+        assert!(at_engine_end(&d, &o).is_none(), "no file, no answer");
+        let fr = |f: &str| StackFrame {
+            pc: "0x1".into(),
+            function: Some(f.into()),
+            how: "cfi".into(),
+            ..StackFrame::default()
+        };
+        let th = |pid: u64, tid: u64| StackThread {
+            pid,
+            tid,
+            comm: "mysqld".into(),
+            state: "running".into(),
+            user: vec![fr("IB_thread::start"), fr("log_start_background_threads")],
+            ..StackThread::default()
+        };
+        let doc = Inspect {
+            op: "stacks".into(),
+            at: Some(RunPoint {
+                point: "boot:812".into(),
+                conversation: "boot".into(),
+                stop: 812,
+                at: Some(99),
+            }),
+            stacks: Some(InspectStacks {
+                engine: "kvm".into(),
+                arch: "x86_64".into(),
+                threads: vec![th(7, 7), th(7, 9), th(8, 8)],
+                ..InspectStacks::default()
+            }),
+            ..Inspect::default()
+        };
+        std::fs::write(
+            d.join(hydo_control::resources::STACKS_AT_END),
+            serde_json::to_string(&doc).unwrap(),
+        )
+        .unwrap();
+        let a = at_engine_end(&d, &o).unwrap().unwrap();
+        assert_eq!(a.at.as_ref().unwrap().point, "boot:812");
+        let s = a.stacks.unwrap();
+        assert_eq!(s.threads.iter().map(|t| t.tid).collect::<Vec<_>>(), [7, 9]);
+        assert_eq!(s.threads[0].user.len(), 1);
         let _ = std::fs::remove_dir_all(&d);
     }
 

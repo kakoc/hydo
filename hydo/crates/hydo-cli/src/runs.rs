@@ -161,6 +161,9 @@ pub struct RunOpts {
     /// None: not given (one vCPU).
     pub vcpus: Option<u32>,
     pub turn_margin: Option<u64>,
+    /// The KVM engine's portable fingerprints (`HYDO_KVM_PORTABLE_FP`, Milestone 457, tentative
+    /// number): the engine argument `--fp portable`, which the run records.
+    pub portable_fp: bool,
 }
 
 /// The vCPU and turn options' lines of the commands' help texts.
@@ -191,6 +194,11 @@ impl RunOpts {
         let o = RunOpts {
             vcpus: vcpus.map(|n| n.min(u32::MAX as u64) as u32),
             turn_margin,
+            portable_fp: ctx.kvm
+                && ctx
+                    .config
+                    .env
+                    .set_not_0(hydo_config::registry::HYDO_KVM_PORTABLE_FP),
         };
         if let Err(e) = o.check(ctx.platform, ctx.kvm) {
             die(&e);
@@ -233,6 +241,9 @@ impl RunOpts {
             a.push("--turn-margin".into());
             a.push(m.to_string());
         }
+        if self.portable_fp {
+            a.extend(PORTABLE_FP.map(String::from));
+        }
         a
     }
 
@@ -247,9 +258,14 @@ impl RunOpts {
         RunOpts {
             vcpus: get("--vcpus").filter(|n| *n > 1).map(|n| n as u32),
             turn_margin: get("--turn-margin"),
+            portable_fp: portable_fp(eargs),
         }
     }
 }
+
+/// The engine arguments that record the KVM engine's portable fingerprints, and whether recorded
+/// engine arguments hold them (Milestone 457, tentative number; shared with the explorer).
+pub use hydo_engine::kvm::{portable_fp, PORTABLE_FP};
 
 /// Engine options (as argv words) -> a BootSpec.
 fn spec_from_args(
@@ -369,7 +385,18 @@ pub fn controlled_engine(
                 eprintln!("hydo: {n}");
             }
             let spec = spec_from_args(eargs, image, b.kernel, Some(b.initrd), &abspath(outdir));
-            let k = hydo_engine::kvm::Kvm::for_release(&ctx.root, ctx.config.env.clone());
+            // Milestone 457: the fingerprint's form as the engine arguments record it, whatever
+            // this process's environment says, so that `hydo repro` repeats a run in its form
+            let form = if portable_fp(eargs) { "1" } else { "0" };
+            let env = ctx
+                .config
+                .env
+                .with([(hydo_config::registry::HYDO_KVM_PORTABLE_FP, form)]);
+            let mut k = hydo_engine::kvm::Kvm::for_release(&ctx.root, env);
+            k.env.push((
+                hydo_config::registry::HYDO_KVM_PORTABLE_FP.to_string(),
+                form.to_string(),
+            ));
             (Arc::new(k), spec)
         }
         Platform::Linux => {
@@ -1298,10 +1325,19 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
             if let Some(l) = d.likely.first() {
                 println!("hydo: likely: {l}");
             }
+            // Milestone 466: a run that the engine ended has no stop where a session starts,
+            // but its stacks from where it ended
+            let look = if outdir
+                .join(hydo_control::resources::STACKS_AT_END)
+                .is_file()
+            {
+                format!("hydo inspect stacks {} --text", outdir.display())
+            } else {
+                format!("hydo inspect start {} --at end", outdir.display())
+            };
             println!(
-                "hydo: details in {} (\"diagnosis\"); look inside: hydo inspect start {} --at end",
+                "hydo: details in {} (\"diagnosis\"); look inside: {look}",
                 outdir.join(hydo_results::RUN_DOC).display(),
-                outdir.display()
             );
             let mut run = run;
             run.diagnosis = Some(d);
@@ -1334,6 +1370,42 @@ struct ReproItem {
     verdict: String,
     /// The engine that recorded it (`hvx`, `hvm`, `kvm`; None: not recorded).
     backend: Option<String>,
+    /// The vendor of the CPU that recorded it (`GenuineIntel`, `AuthenticAMD`; None: not
+    /// recorded).
+    vendor: Option<String>,
+}
+
+/// The recorded host CPU's vendor and this host's, when a KVM run in the host's form of the
+/// fingerprint was recorded on a CPU of another vendor (Milestone 457, tentative number): the
+/// KVM engine's fingerprints of that form differ between AMD and Intel hosts, so only verdicts
+/// compare. A run with portable fingerprints (`--fp portable`) compares fingerprints anywhere.
+fn other_vendor(it: &ReproItem, now: &str, here: Option<&str>) -> Option<(String, String)> {
+    if now != "kvm" || it.backend.as_deref() != Some("kvm") || portable_fp(&it.eargs) {
+        return None;
+    }
+    match (it.vendor.as_deref(), here) {
+        (Some(r), Some(h)) if !r.is_empty() && !h.is_empty() && r != h => {
+            Some((r.to_string(), h.to_string()))
+        }
+        _ => None,
+    }
+}
+
+/// This host's CPU vendor (`hydo_engine::host_cpu`).
+fn host_vendor() -> Option<String> {
+    hydo_engine::host_cpu().map(|c| c.0)
+}
+
+/// The plain sentence for a KVM run recorded on a CPU of another vendor, once.
+fn vendor_note(it: &ReproItem, now: &str, here: Option<&str>) -> Option<String> {
+    other_vendor(it, now, here).map(|(r, h)| {
+        format!(
+            "hydo: the recorded run is from a host with an {r} CPU and this host's CPU is {h}: \
+             the KVM engine's fingerprints differ between CPU vendors, so the verdicts are \
+             compared instead (a run recorded with HYDO_KVM_PORTABLE_FP=1 has fingerprints that \
+             compare on every host)"
+        )
+    })
 }
 
 /// The recorded engine when it is not the one this hydo runs (each engine has its own
@@ -1356,8 +1428,14 @@ fn engine_note(recorded: Option<&str>, now: &str) -> Option<String> {
 /// Whether a repeated run gives the recorded one's answer: the fingerprint within one epoch and
 /// one engine, the verdict's class across epochs (M155) or engines. Returns (same, the label for
 /// the line).
-fn repro_same(it: &ReproItem, now: &str, fp: &str, verdict: &str) -> (bool, &'static str) {
-    if other_engine(it.backend.as_deref(), now).is_some() {
+fn repro_same(
+    it: &ReproItem,
+    now: &str,
+    here: Option<&str>,
+    fp: &str,
+    verdict: &str,
+) -> (bool, &'static str) {
+    if other_engine(it.backend.as_deref(), now).is_some() || other_vendor(it, now, here).is_some() {
         let ok = verdict_kind(verdict) == verdict_kind(&it.verdict);
         return (ok, if ok { "SAME VERDICT" } else { "DIFFERENT" });
     }
@@ -1400,6 +1478,24 @@ pub fn exploration_of(d: &Path) -> hydo_results::Exploration {
     }
 }
 
+/// The CPU vendor of the part of a merged exploration (`hydo explore --merge`) that ran `seed`:
+/// the part whose seeds (`lo-hi`) hold it (Milestone 460, tentative number). None: no seed, no
+/// such part, or a part without a recorded CPU.
+fn shard_vendor(shards: &[hydo_results::MergedShard], seed: Option<i64>) -> Option<String> {
+    let seed = seed?;
+    shards.iter().find_map(|sh| {
+        let (lo, hi) = sh.seeds.split_once('-').unwrap_or((&sh.seeds, &sh.seeds));
+        let (lo, hi) = (
+            lo.trim().parse::<i64>().ok()?,
+            hi.trim().parse::<i64>().ok()?,
+        );
+        (lo..=hi)
+            .contains(&seed)
+            .then(|| sh.host_cpu.as_ref().map(|c| c.vendor.clone()))
+            .flatten()
+    })
+}
+
 fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
     let doc = match hydo_results::read_dir(d).unwrap_or_else(|e| die(&e.0)) {
         hydo_results::Results::Run { run, .. } => {
@@ -1434,6 +1530,11 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
                 epoch: run.epoch,
                 verdict: run.verdict.text.clone(),
                 backend: run.engine.as_ref().and_then(|e| e.backend.clone()),
+                vendor: run
+                    .engine
+                    .as_ref()
+                    .and_then(|e| e.host_cpu.as_ref())
+                    .map(|c| c.vendor.clone()),
             }];
         }
         hydo_results::Results::Exploration { .. } => exploration_of(d),
@@ -1450,12 +1551,22 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
         e.vcpus.unwrap_or(1),
     );
     // M205: the exploration's turn margin (recorded in its engine arguments)
-    if let Some(m) = RunOpts::of_eargs(e.args.as_deref().unwrap_or(&[])).turn_margin {
+    let recorded = RunOpts::of_eargs(e.args.as_deref().unwrap_or(&[]));
+    if let Some(m) = recorded.turn_margin {
         eargs.push("--turn-margin".into());
         eargs.push(m.to_string());
     }
+    // Milestone 457: the exploration's form of the fingerprint
+    if recorded.portable_fp {
+        eargs.extend(PORTABLE_FP.map(String::from));
+    }
+    let vendor = e.host_cpu.as_ref().map(|c| c.vendor.clone());
     let mut out = Vec::new();
     for f in &doc.failures {
+        // a merged exploration names no CPU of its own: each failure's is its part's
+        let vendor = vendor
+            .clone()
+            .or_else(|| shard_vendor(&doc.shards, f.run.seed));
         out.push(ReproItem {
             // a turn sweep's failure has no seed: its tag names the turn length (M205)
             label: match (f.run.seed, f.run.tag.as_deref()) {
@@ -1470,6 +1581,7 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
             epoch: doc.epoch,
             verdict: f.run.verdict.text.clone(),
             backend: e.backend.clone(),
+            vendor: vendor.clone(),
         });
     }
     for x in &doc.shrinks {
@@ -1491,6 +1603,10 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
                 .and_then(|c| c.verdict.clone())
                 .unwrap_or_default(),
             backend: e.backend.clone(),
+            // a merged exploration's shrink: the CPU of the part that ran its failure
+            vendor: vendor
+                .clone()
+                .or_else(|| shard_vendor(&doc.shards, Some(x.from_seed))),
         });
     }
     out
@@ -1517,7 +1633,11 @@ pub fn cmd_repro(ctx: &Ctx, argv: &[String]) -> i32 {
         }
         let base = d.join(format!("repro-{}", strftime("%Y%m%d-%H%M%S")));
         let now = ctx.backend_name();
+        let here = host_vendor();
         let by_verdict = if let Some(n) = engine_note(items[0].backend.as_deref(), now) {
+            println!("{n}");
+            true
+        } else if let Some(n) = vendor_note(&items[0], now, here.as_deref()) {
             println!("{n}");
             true
         } else if let Some(n) = epoch_note(items[0].epoch) {
@@ -1545,7 +1665,7 @@ pub fn cmd_repro(ctx: &Ctx, argv: &[String]) -> i32 {
             write_run_document(&dir, &run);
             print_warnings(&run);
             let fp = py_str(&res["fp"]);
-            let (ok, word) = repro_same(it, now, &fp, &py_str(&res["verdict"]));
+            let (ok, word) = repro_same(it, now, here.as_deref(), &fp, &py_str(&res["verdict"]));
             same += ok as usize;
             println!(
                 "{:<12} {}  fp={} (recorded {})  {}\n             {}",
@@ -2692,6 +2812,117 @@ mod tests {
         );
     }
 
+    /// Milestone 460 (tentative number): each failure of a merged exploration takes the CPU vendor
+    /// of the part that ran its seed.
+    #[test]
+    fn a_merged_explorations_failure_takes_its_parts_cpu_vendor() {
+        use super::shard_vendor;
+        let part = |seeds: &str, vendor: Option<&str>| hydo_results::MergedShard {
+            index: None,
+            seeds: seeds.into(),
+            schedules: 10,
+            failures: 1,
+            host_cpu: vendor.map(|v| hydo_results::HostCpu {
+                vendor: v.into(),
+                model: String::new(),
+            }),
+            workers: None,
+            sweep_wall_s: None,
+            total_wall_s: None,
+            dir: None,
+            could_not_run: None,
+        };
+        let parts = [
+            part("1-10", Some("AuthenticAMD")),
+            part("11-20", Some("GenuineIntel")),
+            part("21-30", None),
+        ];
+        assert_eq!(
+            shard_vendor(&parts, Some(1)).as_deref(),
+            Some("AuthenticAMD")
+        );
+        assert_eq!(
+            shard_vendor(&parts, Some(10)).as_deref(),
+            Some("AuthenticAMD")
+        );
+        assert_eq!(
+            shard_vendor(&parts, Some(11)).as_deref(),
+            Some("GenuineIntel")
+        );
+        assert_eq!(shard_vendor(&parts, Some(25)), None);
+        assert_eq!(shard_vendor(&parts, Some(31)), None);
+        assert_eq!(shard_vendor(&parts, None), None);
+        assert_eq!(
+            shard_vendor(&[part("7", Some("GenuineIntel"))], Some(7)).as_deref(),
+            Some("GenuineIntel")
+        );
+    }
+
+    /// Milestone 457 (tentative number): a KVM run recorded on a CPU of another vendor compares
+    /// by its verdict, unless its fingerprints are portable; `--fp portable` goes through the
+    /// recorded engine arguments.
+    #[test]
+    fn a_kvm_run_of_another_cpu_vendor_compares_by_verdict_unless_portable() {
+        use super::{other_vendor, portable_fp, repro_same, ReproItem, RunOpts, PORTABLE_FP};
+        let ok = "HYDO-ORACLE: OK invariants=1 held (x)";
+        let item = |vendor: &str, eargs: &[&str]| ReproItem {
+            label: "run".into(),
+            image: "x-disk.img".into(),
+            sched: "disk=none | run".into(),
+            fp: "abe369f236f79c57".into(),
+            eargs: eargs.iter().map(|w| w.to_string()).collect(),
+            epoch: Some(hydo_image::EPOCH),
+            verdict: ok.into(),
+            backend: Some("kvm".into()),
+            vendor: Some(vendor.into()),
+        };
+        let (amd, intel) = ("AuthenticAMD", "GenuineIntel");
+        let host = item(amd, &[]);
+        // the same vendor: fingerprints
+        assert_eq!(other_vendor(&host, "kvm", Some(amd)), None);
+        assert_eq!(
+            repro_same(&host, "kvm", Some(amd), "4e1e56315b9bc02c", ok),
+            (false, "DIFFERENT")
+        );
+        // another vendor: verdicts
+        assert_eq!(
+            other_vendor(&host, "kvm", Some(intel)),
+            Some((amd.to_string(), intel.to_string()))
+        );
+        assert_eq!(
+            repro_same(&host, "kvm", Some(intel), "4e1e56315b9bc02c", ok),
+            (true, "SAME VERDICT")
+        );
+        // portable fingerprints compare on every host
+        let p = item(amd, &PORTABLE_FP);
+        assert!(portable_fp(&p.eargs));
+        assert!(RunOpts::of_eargs(&p.eargs).portable_fp);
+        assert_eq!(other_vendor(&p, "kvm", Some(intel)), None);
+        assert_eq!(
+            repro_same(&p, "kvm", Some(intel), "abe369f236f79c57", ok),
+            (true, "REPRODUCED")
+        );
+        assert_eq!(
+            repro_same(&p, "kvm", Some(intel), "4e1e56315b9bc02c", ok),
+            (false, "DIFFERENT")
+        );
+        // an unknown vendor and the other engines keep their rules
+        assert_eq!(other_vendor(&host, "kvm", None), None);
+        let hvx = ReproItem {
+            backend: Some("hvx".into()),
+            ..item(intel, &[])
+        };
+        assert_eq!(other_vendor(&hvx, "hvx", Some(amd)), None);
+        let o = RunOpts {
+            portable_fp: true,
+            ..RunOpts::default()
+        };
+        assert_eq!(
+            o.eargs(std::path::Path::new("/nonexistent-disk.img")),
+            PORTABLE_FP
+        );
+    }
+
     /// M205: `--vcpus` and `--turn-margin` become engine arguments, and a run's recorded
     /// arguments give them back (`hydo repro <run dir>`, `hydo explain <run dir>`).
     #[test]
@@ -2700,6 +2931,7 @@ mod tests {
         let o = RunOpts {
             vcpus: Some(2),
             turn_margin: Some(160),
+            portable_fp: false,
         };
         let a = ["--ram-mib", "2048", "--vcpus", "2", "--turn-margin", "160"].map(String::from);
         assert_eq!(RunOpts::of_eargs(&a), o);
@@ -2716,6 +2948,7 @@ mod tests {
         let kvm2 = RunOpts {
             vcpus: Some(2),
             turn_margin: None,
+            portable_fp: false,
         };
         assert!(kvm2.check(Platform::Linux, true).is_ok());
         assert!(o
@@ -2725,6 +2958,7 @@ mod tests {
         let bad = |v, m| RunOpts {
             vcpus: Some(v),
             turn_margin: m,
+            portable_fp: false,
         };
         assert!(bad(9, None).check(Platform::Linux, false).is_err());
         assert!(bad(0, None).check(Platform::Linux, false).is_err());

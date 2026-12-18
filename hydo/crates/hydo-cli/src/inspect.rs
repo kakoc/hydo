@@ -1025,6 +1025,18 @@ pub fn target_of(rec: &Recorded, at: &str) -> Result<Target, Problem> {
         if rec.end().is_some() {
             t.push(format!("hydo inspect start {} --at end", rec.dir.display()));
         }
+        // Milestone 466: the engine ended the run, and the run kept every thread's stack there
+        if rec.end().is_none()
+            && rec
+                .dir
+                .join(hydo_control::resources::STACKS_AT_END)
+                .is_file()
+        {
+            t.push(format!(
+                "hydo inspect stacks {} --text   (every thread's stack where the engine ended the run)",
+                rec.dir.display()
+            ));
+        }
         t
     };
     let t = if at == "end" {
@@ -1368,6 +1380,12 @@ fn call(ctx: &Ctx, op: &str, rest: &[String]) -> Result<Value, Problem> {
         let at = a.val("--at")?.unwrap_or_else(|| "end".into());
         let words: Vec<String> = a.v.clone();
         let req = Req::from_args(op, &words)?;
+        // Milestone 466: a run that the engine ended has its stacks from where it ended
+        if let (Req::Stacks(o), "end") = (&req, at.as_str()) {
+            if let Some(r) = stacks::at_engine_end(p, o) {
+                return r.map(|a| serde_json::to_value(&a).unwrap_or(Value::Null));
+            }
+        }
         if matches!(req, Req::Status | Req::Stop) {
             return Err(Problem::new(
                 "usage",

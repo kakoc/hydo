@@ -112,6 +112,9 @@ pub struct Options {
     pub spin_state: Option<bool>,
     /// `HYDO_KVM_NO_FP`, set: no fingerprints (they read as 0), to measure what they cost.
     pub no_fp: bool,
+    /// `HYDO_KVM_PORTABLE_FP`, set and not `0`: portable fingerprints, the same on AMD and Intel
+    /// hosts (Milestone 457, tentative number).
+    pub portable_fp: bool,
     /// `HYDO_PREEMPT_RECORD`, set and not `0`: a record per forced preemption point.
     pub preempt_record: bool,
     /// `HYDO_CONTRACTS`: the function contracts' plan (Milestone 255).
@@ -142,6 +145,7 @@ impl Options {
             crawl_secs: t(HYDO_KVM_CRAWL_SECS),
             spin_state: e.text(HYDO_KVM_SPIN_STATE).map(|v| v != "0"),
             no_fp: e.is_set(HYDO_KVM_NO_FP),
+            portable_fp: e.set_not_0(HYDO_KVM_PORTABLE_FP),
             preempt_record: e.set_not_0(HYDO_PREEMPT_RECORD),
             contracts: t(HYDO_CONTRACTS).filter(|p| !p.is_empty()),
             guest_disks: t(HYDO_GUEST_DISKS).filter(|p| !p.is_empty()),

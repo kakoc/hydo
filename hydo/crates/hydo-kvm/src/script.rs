@@ -71,7 +71,30 @@ pub struct Script {
     /// DR6's host bits come from the host ([`Cpu::host_dr6_bits`]), as KVM's vCPU does. None:
     /// DR6 0 and no host bits, as before.
     pub host_dr6: Option<u64>,
+    /// A host CPU's FPU form (Milestone 457, tentative number): its MXCSR_MASK
+    /// ([`crate::portable::MASK_AMD`] or [`crate::portable::MASK_INTEL`]). Some: every fresh VM's
+    /// RAM gets an FXSAVE image as that CPU writes it at [`HOST_FXSAVE_AT`] and the mask alone at
+    /// [`HOST_MASK_AT`], as the guest kernel's saved FPU state and `mxcsr_feature_mask` hold it;
+    /// on Intel the vCPUs' FIP is set and their null DS keeps Intel's hidden parts. None: as
+    /// before.
+    pub host_fpu: Option<u32>,
+    /// A v3 host's XSAVE form (Milestone 460, tentative number): the XSTATE_BV its core writes
+    /// for the guest's state, which says whether it tracks x87 and SSE as initial. Some, with
+    /// [`Script::host_fpu`]: every vCPU is a v3 vCPU (XCR0 7) whose XSAVE image has that header,
+    /// and every fresh VM's RAM gets an XSAVE image with it at [`HOST_XSAVE_AT`]. None: as before.
+    pub host_xinuse: Option<u8>,
 }
+
+/// Where [`Script::host_xinuse`] writes its XSAVE image: its legacy area at the end of one page
+/// and its header at the start of the next.
+pub const HOST_XSAVE_AT: usize = 0x30_1000 - 512;
+
+/// Where [`Script::host_fpu`] writes its FXSAVE image (16-byte aligned).
+pub const HOST_FXSAVE_AT: usize = 0x10_0000;
+/// Where [`Script::host_fpu`] writes the mask alone.
+pub const HOST_MASK_AT: usize = 0x20_0000;
+/// The FIP an Intel host's FXSAVE stores ([`Script::host_fpu`]; AMD stores 0).
+pub const HOST_INTEL_FIP: u64 = 0x61_7fb2;
 
 impl Script {
     /// One vCPU running `program`.
@@ -81,14 +104,36 @@ impl Script {
             aps: Vec::new(),
             load_quirk: false,
             host_dr6: None,
+            host_fpu: None,
+            host_xinuse: None,
         }
     }
 }
 
-fn cpu_of(p: Arc<Program>, quirk: bool, host_dr6: Option<u64>) -> Box<dyn Cpu> {
+fn cpu_of(
+    p: Arc<Program>,
+    quirk: bool,
+    host_dr6: Option<u64>,
+    host_fpu: Option<u32>,
+    host_xinuse: Option<u8>,
+) -> Box<dyn Cpu> {
     let mut s = CpuState::default();
+    if let Some(bv) = host_xinuse {
+        s.xcr0 = 7;
+        s.xsave = vec![0u32; 1024];
+        s.xsave[crate::cpu::XSTATE_BV_WORD] = bv as u32;
+    }
     if let Some(v) = host_dr6 {
         s.debugregs.dr6 = v;
+    }
+    if let Some(mask) = host_fpu {
+        s.sregs.ds.unusable = 1;
+        if mask == crate::portable::MASK_INTEL {
+            s.fpu.last_ip = HOST_INTEL_FIP;
+            s.sregs.ds.limit = 0xffff_ffff;
+            s.sregs.ds.db = 1;
+            s.sregs.ds.g = 1;
+        }
     }
     Box::new(ScriptCpu {
         p,
@@ -107,25 +152,82 @@ fn cpu_of(p: Arc<Program>, quirk: bool, host_dr6: Option<u64>) -> Box<dyn Cpu> {
     })
 }
 
+impl Script {
+    /// [`Script::host_fpu`]: the host CPU's FXSAVE image and mask in RAM.
+    ///
+    /// # Safety
+    /// `ram` must be valid for writes of `len` bytes.
+    unsafe fn write_host_fpu(&self, ram: *mut u8, len: usize) {
+        let Some(mask) = self.host_fpu else {
+            return;
+        };
+        if ram.is_null() || len < HOST_MASK_AT + 4 {
+            return;
+        }
+        // SAFETY: the caller's RAM, `len` bytes, checked above
+        let r = unsafe { std::slice::from_raw_parts_mut(ram, len) };
+        let img = &mut r[HOST_FXSAVE_AT..HOST_FXSAVE_AT + 512];
+        img.fill(0);
+        img[0..2].copy_from_slice(&0x037fu16.to_le_bytes());
+        if mask == crate::portable::MASK_INTEL {
+            img[8..16].copy_from_slice(&HOST_INTEL_FIP.to_le_bytes());
+        }
+        img[24..28].copy_from_slice(&0x1f80u32.to_le_bytes());
+        img[28..32].copy_from_slice(&mask.to_le_bytes());
+        r[HOST_MASK_AT..HOST_MASK_AT + 4].copy_from_slice(&mask.to_le_bytes());
+        if let Some(bv) = self.host_xinuse {
+            if len >= HOST_XSAVE_AT + 832 {
+                let legacy: [u8; 512] = r[HOST_FXSAVE_AT..HOST_FXSAVE_AT + 512].try_into().unwrap();
+                let x = &mut r[HOST_XSAVE_AT..HOST_XSAVE_AT + 832];
+                x.fill(0);
+                x[..512].copy_from_slice(&legacy);
+                x[crate::portable::HEADER] = bv;
+            }
+        }
+    }
+}
+
 impl Hypervisor for Script {
     unsafe fn fresh_n(
         &mut self,
-        _ram: *mut u8,
-        _len: usize,
+        ram: *mut u8,
+        len: usize,
         n: usize,
     ) -> Result<Vec<Box<dyn Cpu>>, String> {
-        let mut v = vec![cpu_of(self.program.clone(), self.load_quirk, self.host_dr6)];
+        // SAFETY: the caller's RAM of `len` bytes
+        unsafe { self.write_host_fpu(ram, len) };
+        let mut v = vec![cpu_of(
+            self.program.clone(),
+            self.load_quirk,
+            self.host_dr6,
+            self.host_fpu,
+            self.host_xinuse,
+        )];
         for i in 1..n {
             let p = self.aps.get(i - 1).or(self.aps.last());
             let Some(p) = p else {
                 return Err(format!("hydo-kvm: the script has no program for vCPU {i}"));
             };
-            v.push(cpu_of(p.clone(), self.load_quirk, self.host_dr6));
+            v.push(cpu_of(
+                p.clone(),
+                self.load_quirk,
+                self.host_dr6,
+                self.host_fpu,
+                self.host_xinuse,
+            ));
         }
         Ok(v)
     }
-    unsafe fn fresh(&mut self, _ram: *mut u8, _len: usize) -> Result<Box<dyn Cpu>, String> {
-        Ok(cpu_of(self.program.clone(), self.load_quirk, self.host_dr6))
+    unsafe fn fresh(&mut self, ram: *mut u8, len: usize) -> Result<Box<dyn Cpu>, String> {
+        // SAFETY: the caller's RAM of `len` bytes
+        unsafe { self.write_host_fpu(ram, len) };
+        Ok(cpu_of(
+            self.program.clone(),
+            self.load_quirk,
+            self.host_dr6,
+            self.host_fpu,
+            self.host_xinuse,
+        ))
     }
     fn describe(&self) -> String {
         "hydo-kvm: a scripted vCPU".into()
@@ -526,8 +628,9 @@ impl Cpu for ScriptCpu {
             _ => return None,
         };
         // where the operation can end: the next operation, and a jump's target
+        // (an AP's instructions are at its CS base: Milestone 464 observes APs too)
         let pc = self.pc();
-        let at = |p: usize| ENTRY + p as u64;
+        let at = |p: usize| (self.origin() + p as u64).wrapping_sub(self.s.sregs.cs.base);
         let step = match self.p.ops[pc] {
             Op::Jmp(t) => crate::spin::Step {
                 at: [at(t), 0],

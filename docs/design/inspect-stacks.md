@@ -112,6 +112,20 @@ hydo inspect stacks <run dir> --check-run --every 25        # the proof that rea
     compares the replay's fingerprint with the recorded run's. Equal values mean that the guest's
     RAM, disk, registers and console ended the same with the reads and without them.
 
+11. **A run that the engine ended keeps its stacks from its last stop (Milestone 466).** A SPIN,
+    an exit budget and hvx's time limit of a phase end a run at a stop where the engine ended it
+    (`why=exit`), and the run has no later stop. There the host writes the dump that Milestone
+    449 reads the services' logs from. From the same dump it reads every user thread's stack,
+    with 48 frames each, and writes the answer to `stacks-at-end.json` in the run directory
+    (`<tag>.stacks-at-end.json` in an exploration's `consoles/`). `hydo inspect stacks <run dir>`
+    answers from that file. The answer also has `vcpus`, the task that each vCPU runs and where,
+    and each thread's `runnable`: a running task on a run queue that no vCPU runs. Before this,
+    Milestones 459 and 464 named MySQL's spinning threads by hand from the engines' traces.
+    hvx's time limit ends the phase at a stop of its own since this milestone. A program in the
+    Nix store is named from the same store path on the host when the image keeps no root tree.
+    C++ names are demangled to their qualified names (`IB_thread::start`), with each template's
+    arguments as `<…>`.
+
 ## The dump
 
 ```text

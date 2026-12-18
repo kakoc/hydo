@@ -26,6 +26,8 @@
 //!   anything else that runs without exits ends the run as a SPIN.
 //!
 //! Its fingerprints are its own (`hydo-kvm-v1`): not comparable with hvx's or hvm's.
+//! With `HYDO_KVM_PORTABLE_FP=1` they are portable (`hydo-kvm-p1`, [`portable`]): the same on AMD
+//! and Intel hosts.
 //!
 //! Two ways to use it: in-process ([`serve::run`] over a [`hydo_hvx::port::Port`], which
 //! hydo-engine does on a thread of its own process; KVM allows several VMs per process), or the
@@ -55,6 +57,7 @@ pub mod machine;
 pub mod mem;
 pub mod msr;
 pub mod pic;
+pub mod portable;
 pub mod script;
 pub mod serve;
 pub mod smp;

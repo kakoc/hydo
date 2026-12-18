@@ -1507,6 +1507,8 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         host_dr6: false,
         // the engine sets it by the image's epoch
         ram_tree: false,
+        // the engine sets it by HYDO_KVM_PORTABLE_FP and the image's epoch
+        portable_fp: false,
         cmdline: CMDLINE.to_string(),
         virtio: virt,
         vcpus: 1,
@@ -1712,6 +1714,14 @@ fn engine_main(
     let d = hydo_image::defaults(start.image_epoch.unwrap_or(hydo_image::EPOCH), "x86_64");
     vo.virtio.disk_tree = d.disk_tree;
     vo.ram_tree = d.ram_tree;
+    // Milestone 457: the portable fingerprint, the same on AMD and Intel hosts (opt-in)
+    vo.portable_fp = o.portable_fp;
+    if vo.portable_fp {
+        say(
+            &diag,
+            "hydo-kvm: portable fingerprints, the same on AMD and Intel hosts (HYDO_KVM_PORTABLE_FP)",
+        );
+    }
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {
