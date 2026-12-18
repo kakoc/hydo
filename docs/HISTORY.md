@@ -35885,13 +35885,18 @@ and the new flag, so the fuzzer calls them.
   out-of-memory kills, which Milestone 465 also found with the unchanged module. Neither found a
   report of hvx.
 - The debug runs (run 50349599747): each job ran both bundles in turn on one host, under the
-  debug kernel (KASAN, UBSAN, kmemleak) in QEMU. Two jobs got Intel hosts by the time of this
-  record, a Xeon 6973P-C and a Xeon Platinum 8573C, and both gave the same table. With the change,
+  debug kernel (KASAN, UBSAN, kmemleak) in QEMU. Two jobs ran both bundles to the end, on a Xeon
+  6973P-C and a Xeon Platinum 8573C, and both gave the same table. With the change,
   22 tests passed (`hvx_cmos_test` among them), 18 were skipped because the host's nested VMX
   lacks the Monitor Trap Flag or a usable PMU, and 3 failed. There were no splat lines and
   `KMEMLEAK objects=0`. The 3 failures (`hvx_linux`, `hvx_boot_verify`, `hvx_disk_boot_verify`,
   each `rc=143`) fail with the unchanged module on the same host too, as in Milestone 465. The
   job's comparison printed `no test fails that passes with the baseline` on both hosts.
+- Two more jobs got a Xeon 6975P-C, whose nested VMX has the Monitor Trap Flag. With the change
+  36 tests passed there, `hvx_cmos_test` and the three boots among them, with no splat line and
+  `KMEMLEAK objects=0`. The 7 that failed are the PMU and several-vCPU tests, which Milestone 465
+  found failing on that CPU's virtual PMU. The run was cancelled during the unchanged module's
+  turn, which had failed `hvx_pmu_test` and `hvx_sched_pmu_test` there too by then.
 - On the unchanged module of these runs `hvx_cmos_test` failed with `HVX_GET_CMOS: Not a tty`.
   The baseline bundle builds the `hvx.c` of `main` with this branch's `hvx_abi.h`, so its
   `HVX_GET_CAPS` names the new flag that its code does not have. The main module built from
