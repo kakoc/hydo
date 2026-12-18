@@ -585,6 +585,7 @@ pub fn build(
         pyv::get(rootsec, "share_images")? == Some(&serde_json::Value::Bool(true)),
         None,
         trust.as_ref(),
+        None,
         io,
     )?;
     // `writable: true`: the launcher copies the tree to the data disk at the first start, so the

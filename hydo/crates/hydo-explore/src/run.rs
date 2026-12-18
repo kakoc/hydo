@@ -67,6 +67,11 @@ pub struct Env {
     /// re-runs, before any shrink ends), with the exploration's folder: `hydo explore` in a
     /// terminal prints the problems found so far. None: nothing.
     pub first_report: Option<fn(&Path)>,
+    /// Milestone 453 (tentative number): called after the run of `--first-run` with the folder
+    /// `--first-out` (its files under the names of `hydo run`'s, and `engine.log`) and its
+    /// result; `hydo explore` writes the folder's `result.json` as `hydo run` does. It answers
+    /// whether the exploration goes on. None: it goes on when the run's verdict is OK.
+    pub first_run_done: Option<fn(&Path, &crate::pool::Res) -> bool>,
 }
 
 pub mod shrinks;
@@ -1269,6 +1274,69 @@ fn make_pool(cx: &Cx) -> Pool {
     pool
 }
 
+/// The tag of the run of `--first-run` in the pool (Milestone 453, tentative number).
+pub const FIRST_RUN_TAG: &str = "first-run";
+
+/// Milestone 453 (tentative number): `--first-run S --first-out DIR` runs the schedule S on the
+/// first worker that has booted, before any schedule of the exploration, and moves its files
+/// into DIR under the names of `hydo run`'s ([`hydo_control::agent::move_run_as_one`]). `hydo
+/// onboard --auto` runs its run without faults so: the exploration's workers then boot and
+/// provision the guest once for both, where `hydo run` and the exploration each did it before.
+/// The run is the worker's run from S1, as every run of an exploration is, so its result is the
+/// one `hydo run` gives. It is not one of the exploration's runs: no event, no statistics, no
+/// failure. Whether the exploration goes on: [`Env::first_run_done`]'s answer, else whether the
+/// verdict is OK.
+fn first_run(cx: &Cx, pool: &Pool, sched: &str) -> bool {
+    let t = Instant::now();
+    let res = pool.run_all(&[(FIRST_RUN_TAG.to_string(), sched.to_string())], true);
+    let r = match res.get(FIRST_RUN_TAG) {
+        Some((_, r)) => r.clone(),
+        None => return false,
+    };
+    // not one of the exploration's runs
+    pool.ledger.lock().expect("lock").jobs.remove(FIRST_RUN_TAG);
+    let dir = PathBuf::from(cx.a.first_out.clone().unwrap_or_default());
+    let boot = r
+        .get("worker")
+        .and_then(Value::as_u64)
+        .map(|w| cx.out.join(format!("worker-{w}.control.boot.jsonl")))
+        .filter(|p| p.is_file());
+    hydo_control::agent::move_run_as_one(
+        &cx.out.join("consoles"),
+        FIRST_RUN_TAG,
+        boot.as_deref(),
+        &dir,
+    );
+    let line = r
+        .get("line")
+        .map(crate::py::py_str)
+        .unwrap_or_default()
+        .replacen(&format!("RESULT {FIRST_RUN_TAG} "), "RESULT one ", 1);
+    let _ = std::fs::write(
+        dir.join("engine.log"),
+        format!(
+            "hydo explore: the run of --first-run on worker {} of {}, {:.1} s after the explorer started\n{line}\n",
+            r.get("worker").and_then(Value::as_u64).unwrap_or(0),
+            cx.out.display(),
+            t.elapsed().as_secs_f64(),
+        ),
+    );
+    let mut r = r;
+    r.insert("line".into(), Value::String(line));
+    let goes_on = match cx.env.first_run_done {
+        Some(f) => f(&dir, &r),
+        None => results::verdict_of(&r).kind == "ok",
+    };
+    if !goes_on {
+        eprintln!(
+            "hydo explore: the first run ({sched}) ended {}; the exploration stops before its first schedule (its files: {})",
+            results::verdict_of(&r).text,
+            dir.display()
+        );
+    }
+    goes_on
+}
+
 /// Whether shrink candidates continue from snapshots on engine `kind` when neither the options
 /// nor `HYDO_SHRINK_SNAPSHOTS` say (Milestone 340, docs/design/shrink-snapshots.md): on for an
 /// engine where every continued candidate of the proofs gave its run from S1's RESULT, consoles
@@ -1609,6 +1677,12 @@ fn run(mut cx: Cx) -> i32 {
                  with the exploration)"
             ),
             Err(e) => eprintln!("hydo explore: --live: {e}"),
+        }
+    }
+    if let Some(first) = cx.a.first_run.clone() {
+        if !first_run(&cx, &pool, &first) {
+            pool.close();
+            return crate::FIRST_RUN_STOPPED;
         }
     }
     if let Some(sch) = cx.a.schedule.clone() {

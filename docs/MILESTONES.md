@@ -1785,3 +1785,9 @@ build machine, before 2026-10-13.
   runs one failure of each finding again (`same_as`, `--repro-each`) and prints each new problem
   at once. `hydo build` assembles and hashes the disk in one pass and keeps the trees' counted
   sizes; `HYDO_BUILD_TIMES` prints its steps. Nothing recorded moved (open item 251).
+- Milestone 453 (tentative number): speed, round 2. `hydo onboard --auto` runs its run without
+  faults on the first exploration's first worker (`hydo explore --first-run`), so the guest boots
+  and provisions once for both. An x86_64 build keeps the unpacked layers in its folder and links
+  them in the next build. It makes the root and data file systems in their partitions of the disk
+  file instead of copying them in. The Mac's build cost is its compressed initramfs. Nothing
+  recorded moved (open items 251 and 254).

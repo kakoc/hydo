@@ -34561,3 +34561,195 @@ it makes again, not a run, and the image builder writes the same bytes.
   gave the same fingerprints with both (section 2).
 - Open item 105: no value to re-record. The Mac engine was not run; its builds go through
   `arm64.rs`, which this milestone did not change.
+
+## Milestone 453 (tentative number): one boot for `--auto`'s run without faults and its exploration, kept layers, and file systems made in the disk
+
+Status: done on 2026-12-17, on hvx on the bare-metal machine and on the Mac, on the branch
+`m453-speed-2` (from `m450-speed`, `77d54de7`). Nothing recorded moved.
+
+Speed is a product priority that the user chose. Milestone 450 measured where the time of an
+onboarding goes and left four parts in open item 251. This milestone takes them in the order of
+their measured cost. Every time below is wall time on the bare-metal machine, whose disks are
+rotating disks in RAID 1 that other sessions used at the same time. So each comparison alternates
+the two programs: `before` is the base branch's (`77d54de7`), `after` this milestone's.
+
+**1. One boot for the run without faults and the exploration.** `hydo onboard --auto` ran `hydo
+run "disk=none | run"` (its step 4) and then `hydo explore` (its step 5). Each command boots the
+guest and provisions its services before it runs anything. The run of an exploration's worker
+starts from the worker's snapshot after provisioning (S1), and it gives the fingerprints of `hydo
+run` of the same schedule: `hydo repro` relies on that. So the exploration's worker can run the
+run without faults itself.
+
+- `hydo explore --first-run S --first-out DIR` runs the schedule S on the first worker that has
+  booted, before any seed. Its files go to DIR under the names that `hydo run --out DIR` gives
+  them (`one.log`, `control.jsonl`, `resources.json`, `logs/`, `commands/`), with the worker's boot
+  transcript as `control.boot.jsonl`. `hydo explore` then writes DIR's `result.json` as `hydo run`
+  writes it: the host's checks, the contracts, the error logs, the warnings, and the resources.
+- The exploration goes on when that run passed. Else it stops before its first seed, with exit
+  status 6 and no report, and `hydo explore` adds the diagnosis to DIR as `hydo run` does.
+- The run is not one of the exploration's runs: it has no event in `events.jsonl`, no statistics
+  of its own, and no failure.
+- `--auto` runs its step 4 so, and the exploration of step 5 goes on in the same command. When no
+  worker booted, nothing ran, and `--auto` runs `hydo run` as before for the boot's diagnosis.
+
+The measurement ran the two commands of steps 4 and 5 on the Chatwoot example's image (a root of
+3,328 MiB, four services). The exploration was seeds 1 to 4 of the process strategy without
+shrinks on one worker, as `--auto` runs it. Each form ran twice, alternately.
+
+| round | before: `hydo run`, then `hydo explore` | after: `hydo explore --first-run` | the run's result came after |
+|---|---|---|---|
+| 1 | 254.6 s + 668.2 s = 922.8 s | 823.3 s | 254.6 s before, 263 s after |
+| 2 | 244.9 s + 642.9 s = 887.8 s | 787.5 s | 244.9 s before, 257 s after |
+
+The two steps took 99.4 s and 100.4 s less. That is the boot and provisioning of the exploration's
+worker, which took 93.7 s and 89.3 s in the `before` explorations. The run's result came 8 to 12 s
+later: the explorer starts its pool and its image's hash first.
+
+The run without faults gave the same values from `hydo run` and from the explorer's worker in
+all four commands: `fp=d4623fb7f44bac81 wfp=af4872c8941dcd28 ctl=f94e1aff6d613484`, the verdict,
+and the history checks. The two `result.json` files differ only in the run's seconds and in the
+hash of the boot's control transcript. A worker's boot takes the snapshots without the run's
+schedule, so its conversation differs from the boot of `hydo run`; its sends and stops are the
+same count. The folder also has no `one.engine.err`. The four seeds gave the same fingerprints and
+verdicts in all four explorations. During campaign K, Milestone 450 measured 237 s for the boot of
+Chatwoot's worker.
+
+**2. Kept layers.** An x86_64 build unpacked every layer of every image again: it decompressed the
+layer into a tar file and wrote its files into the root tree. Now the build keeps the unpacked
+layers in its folder, in `layers/<the layer's uncompressed digest>/`, and the next build links
+them.
+
+- A kept layer is the list of its tar's members and a second name (a hard link) of each regular
+  file that the build wrote into the root. It takes no room besides the root tree.
+- The next build applies the members in the same order with the same code, and links each regular
+  file instead of writing it. So the root tree has the same names, bytes, modes, and owners.
+- A layer whose kept files are missing, or one of another size, is unpacked and kept again. A
+  build removes the kept layers that it did not use.
+- A file of the root is then also a file of the kept layer, so no later step of the build may
+  rewrite a file in place. Two steps did: `root.fix_pyc` (Milestone 202) rewrote the header of
+  each Python bytecode cache, and the manifest's `tls:` appended its certificate to an image's
+  CA bundle. Each now writes a new file under every name that the file has in the tree. A cache
+  under two names of the tree gets the bytes it got from the writes in place, in the same order.
+- A layer that one build applies twice, in two images that do not share their tree, is linked
+  once and unpacked the second time. Two names of one file in the root become a hard link in the
+  image, so each tree keeps files of its own, as before.
+- `HYDO_LAYER_CACHE=0` turns it off. Only the Linux release's x86_64 builds keep layers: the
+  arm64 build (the Mac engine's images) and the Mac release's x86_64 build do not.
+
+**3. The file systems made in the disk.** The build made the root file system in a file of its
+own: `mke2fs -d` of the staged tree, then two `debugfs` passes for the owners and modes. It made
+the data file system in another file. Then it copied both into the disk file. Now, on the Linux release
+and without volumes, `mke2fs` makes each file system in its partition of the disk file (`-E
+offset=`, with the partition's block count), and `debugfs` writes it as `<disk>?offset=<bytes>`.
+The partition table comes last. Then one read of the disk gives the hashes of the two file systems
+and of the disk. Nothing is copied, and the root's 3.3 GB is written once. The files
+`*-ext4.img` and `*-data.img` are no longer made; a build removes an earlier build's.
+
+A check before the change: `mke2fs -d` of Chatwoot's staged root gave the same file system in a
+file of its own and in a disk file at 1 MiB. Both were 3,489,660,928 bytes with sha256
+`a8683aba…`. The two `debugfs` passes were not merged. `debugfs` counts the bytes it wrote in the
+super block (`s_kbytes_written`), so another order of the same changes gives other bytes. The
+passes took 15 s of Chatwoot's 243 s.
+
+The measurement: the Chatwoot example's image built with `--full` alternately with the two
+programs, three times each, in one folder. The first `after` build found no kept layers.
+
+| round | before | after | after: the layers |
+|---|---|---|---|
+| 1 | 311.0 s | 297.4 s | 30 unpacked and kept |
+| 2 | 296.2 s | 164.7 s | 30 linked |
+| 3 | 257.6 s | 173.7 s | 30 linked |
+
+Every build gave the disk `9c6c43833d87b011…`. The steps, from `HYDO_BUILD_TIMES`:
+
+| step | before (three builds) | after (three builds) |
+|---|---|---|
+| the images unpacked | 94.1, 109.4, 64.0 s | 55.7 s (kept), 8.1 s, 7.3 s (linked) |
+| `mke2fs` of the root, and the owners pass of `debugfs` | 122.4, 133.7, 148.7 s | 173.8, 91.6, 100.1 s |
+| the owners and modes of the images (`debugfs`) | 8.4, 5.7, 6.9 s | 6.5, 5.7, 5.8 s |
+| the disk assembled and hashed (before), the disk hashed (after) | 45.3, 31.7, 30.5 s | 30.9, 30.9, 30.0 s |
+
+So the kept layers save the unpacking, 64 to 109 s of these builds. Making the file systems in the
+disk saves little time here. The time of `mke2fs` varied by a factor of two between builds of
+either kind. The read of the disk for its hashes takes about 30 s, as the assembly with its hashes
+did. The hashes run at about 130 MB/s, so they, not the copy, set that step's time. It
+saves room: the build folder held 5.2 GB after a build, where the files of their own took 3.8 GB
+more. On the voting example the folder of a rebaseline's build took 2.2 GB instead of 3.3 GB.
+
+The rebaseline's tree of the voting example (`hydo.yaml` and `hydo-loopback.yaml`, five images
+each) was built three times in one folder. The first build unpacked and kept 43 layers, and the
+next two linked them. `hydo.yaml` took 64.4, 67.4 and 44.0 s, and `hydo-loopback.yaml` 73.4, 41.8
+and 42.9 s. Each gave the same bytes all three times.
+
+**4. The Mac's builds.** The arm64 build did not get Milestone 450's one-pass assembly. The 0.12.0
+release built the voting example's Mac image on the Mac in 102 s (`hydo-mac.yaml`, five images).
+Unpacking took 6 s and the data file system about 5 s. The process then ran one thread for about
+90 s: it wrote the initramfs, compressed with deflate at level 9 to 353 MB. The disk's assembly and
+the hashes took about 1 s. So the one-pass assembly would save about a second there, and it was
+not ported. The initramfs is the Mac build's cost, and another compression changes its bytes
+(open item 254). The build gave the recorded `68e52fe5…`.
+
+**Tests.** The new tests:
+
+- `hydo --test it explore_first_run::`: a passing first run is a run folder, and the exploration
+  goes on. A failing one stops it with status 6. `--first-run` needs `--first-out`.
+- The scripted engine's scenario `first_run_on_the_first_worker`: the exploration with and without
+  `--first-run` has the same runs, failures, re-runs, shrinks, and run counts.
+- `agent::tests::a_workers_run_moves_under_the_names_of_a_fresh_boots_run`.
+- `oci::tests::a_kept_layer_gives_the_tree_its_tar_gives`: the tree from a kept layer is the tree
+  from its tar. `root.fix_pyc` leaves the kept file as it was, and a kept file of another size is
+  not used.
+- `image::tests::the_disk_made_in_place_hashes_as_the_assembled_disk`.
+
+**Goldens.** The agents golden's hash of the skill's archive changed (`HYDO_BLESS=1`), because
+the guide's paragraph on `--auto` is in the archive. No other golden changed: the scripted
+engine's scenarios gave their goldens, and the new scenario compares two explorations instead of
+a golden. `hydo explore`'s usage names `--first-run S --first-out DIR`, and hydo-config's
+inventory has `HYDO_LAYER_CACHE`.
+
+**Checks.** On the bare-metal machine, on the tree after the merge of `main` (`4f52cdbd`), these
+passed:
+
+- `cargo fmt --all -- --check` and `cargo clippy --locked --workspace --all-targets -- -D
+  warnings`. Clippy stopped first on Milestone 451's `p2_off % 4096 != 0` in hydo-hvx
+  (`manual_is_multiple_of`); `main` then wrote it as `is_multiple_of(4096)`, as this branch did.
+- The tests of hydo-build (35 and 53), hydo-config, hydo-explore (`--lib` 68, `--test it` 84,
+  `--test fake_engine` 41 scenarios), `hydo` (`--test it` 83), hydo-agents (`--test it` 16),
+  hydo-control (138 and 55), and hydo-hvx (22 and 6).
+
+After the merge of `main`'s merge of Milestone 450 (`fa9a66fc`), the tests of hydo-config,
+hydo-build, `hydo` (`--test it`) and hydo-agents (`--test it`) passed again. The copy of the tree
+there has no `.git`, so `git init` and `git add -A` gave the tests that read the index what they
+need. Vale has no findings in its default scope and in this section.
+
+**Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The engines, the
+host controller, the agent and the guest files did not change. The explorer runs one more run,
+and the image builder writes the same bytes.
+
+- The pinned reproducers gave their recorded values with the programs of the merged tree, through
+  `~/bin/hvx-run` on the bare-metal machine: `a76d7fe857fdb37c`
+  (VIOLATION) and `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and `db33d71069816103`
+  (VIOLATION) and `c421af1ccb714225` (OK) on `~/hydo/build/rel080`.
+- `hydo-bench rebaseline --check --jobs 1` with the 0.12.0 Linux release as `--release` built
+  `hvx/voting` and `hvx/voting-loopback` to their recorded bytes (`ec96fab8…`, `0bcaba64…`), and
+  their 6 schedules gave their recorded fingerprints, exit status 0. The vote service is a Python
+  image, so its build passes through `root.fix_pyc` with kept layers. The same check with this
+  milestone's 0.11.0 install as `--release` built `hvx/redis-oci` and `hvx/restate-oci` to their
+  recorded bytes (`0d6c9cbf…`, `7cd3e8d0…`), and their 6 schedules gave their recorded values.
+  With those 0.11.0 guest files, the voting images came out as `10f11017…` and `505c960b…`. The
+  base branch's programs gave the same bytes, on this tree and on the base branch's tree, so the
+  guest files and not this milestone made the difference. `hvx/qdrant-flaky-buggy` was not
+  checked, because its staged test program is not on the bare-metal machine.
+- Builds again in one folder, with the kept layers: the rebaseline's trees of `hvx/voting` and
+  `hvx/voting-loopback`, with the 0.12.0 release, built three times each in one folder. The first
+  build unpacked and kept 43 layers, the next two linked them, and all six builds gave the
+  recorded bytes.
+- The Chatwoot image built to `9c6c43833d87b011…` with the base branch's programs and with this
+  milestone's, with and without kept layers (section 3). The run without faults and the four
+  seeds gave the same fingerprints both ways (section 1).
+- On the Mac, this milestone's `hydo` and `hydo-build` over the 0.12.0 release built the voting
+  example's Mac image to its recorded `68e52fe5…`. With `HVM_RAM_SHARE=0`, one VM at a time,
+  `disk=none | run` gave `5c8cb2c9421677b2` and `disk=none | run K=worker@5+5` gave
+  `c9c0b6aeb17dba2a`, the recorded values of `hvm/voting` (docs/REBASELINE.md section 39). The
+  Mac's builds keep no layers and make no file system in the disk.
+- Open item 105: no value to re-record.

@@ -478,6 +478,16 @@ seconds; two builds of `main` in the same folder took 558 and 254 seconds. Unpac
 seconds) and `mke2fs` (56 seconds) are now most of the time. The details are in `docs/HISTORY.md`
 Milestone 450 (open item 251).
 
+**Kept layers and file systems made in the disk (M453, tentative number).** An x86_64 build of the
+Linux release keeps the unpacked layers in its folder (`layers/<the layer's uncompressed digest>/`, a second name of
+each file in the root tree) and links them in the next build; `HYDO_LAYER_CACHE=0` turns that off.
+`root.fix_pyc` and `tls:` write new files, so no step rewrites a kept file. On the Linux release and
+without volumes, `mke2fs` and `debugfs` make the root and data file systems in their partitions of
+the disk file (`-E offset=`, `<disk>?offset=`). The disk is then read once for its hashes, and the
+`*-ext4.img` and `*-data.img` files are gone. The images keep their bytes. The Chatwoot example's builds with kept layers took 164.7 s and 173.7 s. Three builds of the branch before took 257.6 s to 311.0 s. Unpacking went from 64 to 109 s to 8 s. On the Mac,
+the voting example's build took 102 s, 90 s of it the initramfs's deflate at level 9 on one thread
+(open item 254). The details are in `docs/HISTORY.md` Milestone 453.
+
 ## One service's own clock
 
 **One service's own wall clock (M372, tentative number; a prototype on hvx).** `services[].clock:
@@ -2320,6 +2330,13 @@ first runs kept their fingerprints, and the re-runs went from 6 (34.1 s) to 1 (5
 problem's line came 18.4 s after the start, and the report after 114 s. The reference is `hydo guide
 workflow`, "One failure of each finding runs again"; the details are in `docs/HISTORY.md` Milestone
 450 (open item 251).
+
+**One boot for the run without faults and the exploration (M453, tentative number).** `hydo explore
+--first-run S --first-out DIR` runs S on the first worker that booted, before any seed, and writes
+DIR as `hydo run --out DIR` does; the exploration goes on only when that run passed (else exit
+status 6). The run is not one of the exploration's runs. `hydo onboard --auto` runs its run
+without faults so, and the exploration of its step 5 goes on in the same command, so the guest
+boots and provisions once for both. On the Chatwoot example (seeds 1 to 4, one worker) the two steps took 823 s and 787 s instead of 923 s and 888 s, with the same fingerprints. The details are in `docs/HISTORY.md` Milestone 453.
 
 **An exploration without a fault kind or a known finding (M400, tentative number).** Eight
 onboardings kept copies of their manifest for this, and their shrinks spent hours on known causes.

@@ -3195,6 +3195,43 @@ pub fn verdict_service(verdict: &str, text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The schedule of `hydo onboard --auto`'s run without faults.
+const CLEAN_RUN: &str = "disk=none | run";
+
+/// The options of `hydo onboard --auto`'s first exploration, after `explore` (hydo guide
+/// workflow, "The first hour of exploring").
+fn explore_args(hydo: &Path, seeds: &str, workers: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "--seeds",
+        seeds,
+        "--strategy",
+        "process",
+        "--no-shrink",
+        "--out",
+        "hydo-out/auto/explore",
+    ]
+    .iter()
+    .map(|x| x.to_string())
+    .collect();
+    let groups = std::fs::read_to_string(hydo.join("hydo.yaml"))
+        .map(|t| t.lines().any(|l| l.starts_with("groups:")))
+        .unwrap_or(false);
+    if groups {
+        args.insert(4, "--cluster-faults".into());
+    }
+    if let Some(w) = workers {
+        args.extend(["--workers".to_string(), w.to_string()]);
+    }
+    // Milestone 429: the losses that the systems document are known findings, not failures
+    if hydo.join("known-findings.yaml").is_file() {
+        args.extend([
+            "--known-findings".to_string(),
+            "hydo/known-findings.yaml".to_string(),
+        ]);
+    }
+    args
+}
+
 /// `hydo onboard --auto` after the import: generate, fetch, build, one clean run, explore.
 pub fn run_auto(
     dir: &Path,
@@ -3204,6 +3241,7 @@ pub fn run_auto(
     explore: bool,
 ) -> i32 {
     let t0 = std::time::Instant::now();
+    let t0w = Some(std::time::SystemTime::now());
     let hydo = dir.join("hydo");
     let of = if explore { 5 } else { 4 };
     // 1. the client
@@ -3323,10 +3361,13 @@ pub fn run_auto(
             }
         }
     }
+    // 5. the first exploration's command (hydo guide workflow, "The first hour of exploring")
+    let exp = dir.join("hydo-out/auto/explore");
+    let explore_args = explore.then(|| explore_args(&hydo, seeds, workers));
     // Milestone 437 (tentative number): a run whose service could not write to its read-only
     // root gets a tmpfs there and runs once more, as a person does with the diagnosis
     let mut tries = 0;
-    let (text, run_s) = loop {
+    let (text, run_s, explored) = loop {
         tries += 1;
         let (ok, _) = step(
             3,
@@ -3340,22 +3381,58 @@ pub fn run_auto(
             println!("hydo: auto: the build stopped (above): a person must fix what it names in hydo/hydo.yaml, then run `hydo onboard --auto` again");
             return 1;
         }
-        // 4. one run without faults
+        // 4. one run without faults. Milestone 453 (tentative number): with an exploration, the
+        // exploration's first worker runs it (`hydo explore --first-run`), so the guest boots
+        // and provisions once for both; the exploration goes on when it passes. A worker that
+        // did not boot ran nothing, and `hydo run` then gives the boot's diagnosis as before.
         let clean = dir.join("hydo-out/auto/clean");
         let _ = std::fs::remove_dir_all(&clean);
-        let (_, run_s) = step(
-            4,
-            of,
-            "one run without faults",
-            dir,
-            "hydo",
-            &[
-                "run".into(),
-                "disk=none | run".into(),
-                "--out".into(),
+        let mut explored = false;
+        let mut run_s = 0.0;
+        if let Some(args) = &explore_args {
+            let _ = std::fs::remove_dir_all(&exp);
+            let mut a: Vec<String> = vec![
+                "explore".into(),
+                "--first-run".into(),
+                CLEAN_RUN.into(),
+                "--first-out".into(),
                 "hydo-out/auto/clean".into(),
-            ],
-        );
+            ];
+            a.extend(args.iter().cloned());
+            let t = std::time::SystemTime::now();
+            step(
+                4,
+                of,
+                "one run without faults, on the first exploration's first worker (its guest boots once for both)",
+                dir,
+                "hydo",
+                &a,
+            );
+            explored = exp.join("exploration.json").is_file();
+            // the seconds from the command's start to the run's result
+            run_s = std::fs::metadata(clean.join("result.json"))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|m| m.duration_since(t).ok())
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+        }
+        if !clean.join("result.json").is_file() {
+            let (_, s) = step(
+                4,
+                of,
+                "one run without faults",
+                dir,
+                "hydo",
+                &[
+                    "run".into(),
+                    CLEAN_RUN.into(),
+                    "--out".into(),
+                    "hydo-out/auto/clean".into(),
+                ],
+            );
+            run_s = s;
+        }
         let r = json_at(&clean.join("result.json"));
         let kind = r
             .as_ref()
@@ -3368,7 +3445,7 @@ pub fn run_auto(
             .unwrap_or("")
             .to_string();
         if kind == "ok" {
-            break (text, run_s);
+            break (text, run_s, explored);
         }
         let logs = run_logs(&clean);
         let y = hydo.join("hydo.yaml");
@@ -3463,44 +3540,33 @@ pub fn run_auto(
         );
         return 1;
     };
-    let to_clean = t0.elapsed().as_secs_f64();
+    // the run's result came before the exploration that went on after it (Milestone 453)
+    let to_clean = match (explored, t0w) {
+        (true, Some(w)) => std::fs::metadata(dir.join("hydo-out/auto/clean/result.json"))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| m.duration_since(w).ok())
+            .map(|d| d.as_secs_f64())
+            .unwrap_or_else(|| t0.elapsed().as_secs_f64()),
+        _ => t0.elapsed().as_secs_f64(),
+    };
     println!("hydo: auto: the run without faults passed: {text} ({run_s:.0} s; {to_clean:.0} s from the start of --auto)");
     if !explore {
         return 0;
     }
-    // 5. the first exploration (hydo guide workflow, "The first hour of exploring")
-    let exp = dir.join("hydo-out/auto/explore");
-    let _ = std::fs::remove_dir_all(&exp);
-    let mut args: Vec<String> = [
-        "explore",
-        "--seeds",
-        seeds,
-        "--strategy",
-        "process",
-        "--no-shrink",
-        "--out",
-        "hydo-out/auto/explore",
-    ]
-    .iter()
-    .map(|x| x.to_string())
-    .collect();
-    let groups = std::fs::read_to_string(hydo.join("hydo.yaml"))
-        .map(|t| t.lines().any(|l| l.starts_with("groups:")))
-        .unwrap_or(false);
-    if groups {
-        args.insert(5, "--cluster-faults".into());
+    // 5. the first exploration
+    match (&explore_args, explored) {
+        (Some(_), true) => println!(
+            "hydo: auto: step 5 of {of}, the first exploration: it went on in step 4's command, on the workers that ran the run without faults"
+        ),
+        (Some(args), false) => {
+            let _ = std::fs::remove_dir_all(&exp);
+            let mut a = vec!["explore".to_string()];
+            a.extend(args.iter().cloned());
+            step(5, of, "the first exploration", dir, "hydo", &a);
+        }
+        (None, _) => {}
     }
-    if let Some(w) = workers {
-        args.extend(["--workers".to_string(), w.to_string()]);
-    }
-    // Milestone 429: the losses that the systems document are known findings, not failures
-    if hydo.join("known-findings.yaml").is_file() {
-        args.extend([
-            "--known-findings".to_string(),
-            "hydo/known-findings.yaml".to_string(),
-        ]);
-    }
-    step(5, of, "the first exploration", dir, "hydo", &args);
     let e = json_at(&exp.join("exploration.json"));
     let n = e
         .as_ref()

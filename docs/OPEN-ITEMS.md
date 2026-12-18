@@ -3447,7 +3447,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       full root from a full data disk, and it names both places.
 251. What Milestone 450 (tentative number) left of the work on speed:
     - The unpacked layers are not kept between builds. Unpacking took 45 s of the Chatwoot
-      example's build of 302 s, and a build after a change of the manifest unpacks them again.
+      example's build of 302 s. A build after a change of the manifest unpacks them again.
       A kept tree could share its files with the next root through hard links. Then every later
       step must replace a file instead of rewriting it, and `root.fix_pyc` rewrites the Python
       bytecode caches in place. A copy takes the root's size again on the build machine's disk.
@@ -3464,6 +3464,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       problem after every first run and re-run, as before.
     - In Grafana's second exploration of campaign N, the job of seed 14 took 657 s, and its run
       68.5 s. Where the other 590 s went is not known.
+    - Milestone 453 (tentative number) did the first three parts of this list. They are the
+      kept layers, one boot for `--auto`'s run and its exploration, and the file systems made in
+      the disk. It measured the Mac's build. What stays is in open item 254.
+
 252. What Milestone 451 (tentative number) left of the limits of the engines.
     - Reload the main module with the sparse disks: this needs the user, after every other
       session is told. Only the side module `hvxbd` has them now, and it passed the whole suite
@@ -3493,3 +3497,26 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       project. Redis under the key passed, and the Mac ran the same image (Milestone 451 has the
       runs). The next step
       is a run with `HYDO_KVM_TRACE` on a KVM machine, to see where the guest is.
+
+254. What Milestone 453 (tentative number) left of the work on speed after open item 251:
+    - Only the first worker of an exploration skips its own boot in `hydo onboard --auto`. Each
+      other worker of an exploration with several workers boots and provisions the guest itself.
+      A copy of the first worker's snapshot after provisioning (S1) in the engine could start
+      them: hvx keeps S1 in memory, the Mac engine in files. No engine can copy a worker yet.
+    - `--auto` runs `hydo run` again when no worker of its exploration booted, to give the boot's
+      diagnosis. Then the guest boots twice, as before.
+    - `mke2fs -d` of the root itself took 86 s to 166 s of the Chatwoot example's builds. It
+      writes the root's 3.3 GB on the rotating disks of the bare-metal machine.
+    - The disk's hashes take about 30 s of Chatwoot's build: about 130 MB/s for 3.9 GB. The
+      bare-metal machine's CPU has no SHA instructions. The hash of the whole disk is one stream,
+      so more threads do not shorten it.
+    - The two `debugfs` passes (owners, then owners and modes) took 15 s of Chatwoot's build.
+      Merging them changes the bytes that `debugfs` counts in the super block, so a change there
+      needs the next fingerprint epoch.
+    - A disk with volumes (`storage:`) is still assembled from files of their own.
+    - Only the Linux release's x86_64 builds keep layers. The Mac's build unpacked the voting example's layers in
+      6 s. A person who edits a file of a root tree in the build folder changes the kept layer
+      too; a build notices only a kept file of another size.
+    - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at
+      level 9 on one thread, 353 MB. A faster compression changes the image's bytes, so it needs
+      the next fingerprint epoch.

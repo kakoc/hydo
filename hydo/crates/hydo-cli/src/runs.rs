@@ -898,6 +898,60 @@ fn run_document(
     run
 }
 
+/// Milestone 453 (tentative number): `result.json` of a run that an exploration's worker ran into
+/// `outdir` (`hydo explore --first-run`; [`hydo_control::agent::move_run_as_one`] gave its files
+/// the names of `hydo run`'s), from its RESULT `line`: the host's checks, the contracts, the
+/// error logs and the run document, as `hydo run` writes them after its run (`eargs`: `hydo
+/// run`'s engine arguments), with its lines.
+/// None when `line` is no RESULT line (the worker did not boot, so nothing ran).
+pub fn record_worker_run(
+    image: &Path,
+    sched: &str,
+    outdir: &Path,
+    eargs: &[String],
+    backend: &str,
+    line: &str,
+) -> Option<hydo_results::Run> {
+    let r = RunResult::parse(line)?;
+    let res = result_map(&r);
+    let printed = verdict_of(&res);
+    let res = host_checks(outdir, res, false);
+    let res = contracts_one(image, outdir, "one", sched, res, false);
+    let res = errors_one(outdir, sched, res, None);
+    if let Some(l) = final_verdict_line(&printed, &verdict_of(&res)) {
+        println!("{l}");
+    }
+    let sha = sha256_file(image).ok();
+    let run = run_document(outdir, image, sha, sched, eargs, &res, backend);
+    write_run_document(outdir, &run);
+    for l in eventually_lines(&run) {
+        println!("{l}");
+    }
+    print_warnings(&run);
+    print_resources(&run);
+    Some(run)
+}
+
+/// [`cmd_run`]'s diagnosis of a failed run in `outdir` (Milestone 453, tentative number: also
+/// the run of `hydo explore --first-run`, after its pool closed).
+pub fn diagnose_run(ctx: &Ctx, outdir: &Path, replay: bool) {
+    let Ok(hydo_results::Results::Run { run, .. }) = hydo_results::read_dir(outdir) else {
+        return;
+    };
+    let mut run = *run;
+    if run.verdict.kind == "ok" {
+        return;
+    }
+    if let Some(d) = crate::inspect::diagnose::for_run(ctx, outdir, replay) {
+        println!("hydo: diagnosis: {}", d.summary);
+        if let Some(l) = d.likely.first() {
+            println!("hydo: likely: {l}");
+        }
+        run.diagnosis = Some(d);
+        write_run_document(outdir, &run);
+    }
+}
+
 /// One schedule from a fresh boot into `outdir`, quietly, with the host's checks and
 /// `result.json`, as `hydo run` makes it (for `hydo explain`, M165). None when the run produced no
 /// RESULT line (its engine.log says why).

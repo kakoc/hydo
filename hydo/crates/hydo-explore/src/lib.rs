@@ -70,6 +70,10 @@ pub static DIE_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32
 /// ([`DIE_CODE`] 2) the status stays 2.
 pub const REFUSED: i32 = 5;
 
+/// The exit status of an exploration whose `--first-run` did not pass (Milestone 453, tentative
+/// number): it ran that run and no schedule of its own, and wrote no report.
+pub const FIRST_RUN_STOPPED: i32 = 6;
+
 /// A schedule was handed to the pool: from here on a stop is no refusal.
 static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

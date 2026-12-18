@@ -174,16 +174,97 @@ pub fn mkfs(
     if let (Release::Linux { .. }, Some(s)) = (&ctx.release, src) {
         if !ctx.inputs.keep_owners {
             crate::step_time_stderr(ctx, "mke2fs");
-            own_by_root(t, out, s)?;
+            own_by_root(t, out, 0, s)?;
             crate::step_time_stderr(ctx, "the owners set to root (debugfs)");
         }
     }
     Ok(())
 }
 
+/// The file system that starts `at` bytes into the file `path`, as e2fsprogs' tools name it
+/// (`path?offset=N`; the file itself at 0).
+pub fn device(path: &Path, at: u64) -> std::ffi::OsString {
+    let mut d = path.as_os_str().to_os_string();
+    if at != 0 {
+        d.push(format!("?offset={at}"));
+    }
+    d
+}
+
+/// Milestone 453 (tentative number): [`mkfs`] of the Linux release into the partition that starts
+/// `at` bytes into the disk file `disk` (made and sized before), instead of into a file of its
+/// own: `mke2fs -E offset=` with the partition's block count, and debugfs on `disk?offset=`. The
+/// partition then holds the bytes that the file of its own held, and the disk needs no copy of
+/// it. An attempt again with an inode count first clears the partition, as the file of its own
+/// was made again.
+#[allow(clippy::too_many_arguments)]
+pub fn mkfs_into(
+    ctx: &Ctx,
+    t: &MkfsTools,
+    disk: &Path,
+    at: u64,
+    mib: u64,
+    uuid: &str,
+    seed: &str,
+    src: Option<&Path>,
+    journal: bool,
+) -> Result<(), Fail> {
+    let make = |inodes: Option<u64>| -> Result<(), Fail> {
+        if inodes.is_some() {
+            zero_range(disk, at, mib << 20)?;
+        }
+        let mut cmd = Command::new(&t.faketime);
+        cmd.arg(FAKE_TS).arg(&t.mke2fs);
+        let mut a = mke2fs_args("", uuid, seed, journal);
+        if let Some(e) = a.iter().position(|x| x == "-E") {
+            a[e + 1].push_str(&format!(",offset={at}"));
+        }
+        cmd.args(a);
+        if let Some(n) = inodes {
+            cmd.arg("-N").arg(n.to_string());
+        }
+        if let Some(s) = src {
+            cmd.arg("-d").arg(s);
+        }
+        // the partition's size in 4 KiB blocks (the file is larger than the file system)
+        cmd.arg(disk).arg((mib * 256).to_string());
+        cmd.env("TZ", FAKE_TZ)
+            .env("SOURCE_DATE_EPOCH", "1600000000");
+        run_checked(&mut cmd, "mke2fs")
+    };
+    with_inodes(make, src, disk, mib)?;
+    if let Some(s) = src {
+        if !ctx.inputs.keep_owners {
+            crate::step_time_stderr(ctx, "mke2fs");
+            own_by_root(t, disk, at, s)?;
+            crate::step_time_stderr(ctx, "the owners set to root (debugfs)");
+        }
+    }
+    Ok(())
+}
+
+/// Zeros over `len` bytes of `path` from `at`.
+fn zero_range(path: &Path, at: u64, len: u64) -> Result<(), Fail> {
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .map_err(|e| io_fail("cannot open", path, e))?;
+    f.seek(SeekFrom::Start(at))
+        .map_err(|e| io_fail("cannot write", path, e))?;
+    let z = vec![0u8; 1 << 20];
+    let mut left = len;
+    while left > 0 {
+        let n = left.min(z.len() as u64) as usize;
+        f.write_all(&z[..n])
+            .map_err(|e| io_fail("cannot write", path, e))?;
+        left -= n as u64;
+    }
+    Ok(())
+}
+
 /// The Linux release's `own_by_root`: mke2fs -d records each source file's owner (the building
 /// user's uid/gid); set every inode's owner to 0:0 with the bundled debugfs, under the frozen clock.
-fn own_by_root(t: &MkfsTools, out: &Path, src: &Path) -> Result<(), Fail> {
+fn own_by_root(t: &MkfsTools, out: &Path, at: u64, src: &Path) -> Result<(), Fail> {
     let mut paths = vec![src.to_path_buf()];
     for w in fsx::walk(src)? {
         let mut names: Vec<&std::ffi::OsString> = w.dirs.iter().chain(w.files.iter()).collect();
@@ -225,7 +306,7 @@ fn own_by_root(t: &MkfsTools, out: &Path, src: &Path) -> Result<(), Fail> {
         .arg("-w")
         .arg("-f")
         .arg(&cmdf)
-        .arg(out)
+        .arg(device(out, at))
         .env("TZ", FAKE_TZ)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -699,17 +780,27 @@ pub fn remove_lost_found(path: &Path) -> Result<(), Fail> {
 /// inode times mke2fs stamped (root: atime, ctime, dtime; data disk: all four), plus the extra
 /// time fields of large inodes.
 pub fn zero_times(path: &Path, all_inode_times: bool) -> Result<(), Fail> {
-    let mut f = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .map_err(|e| io_fail("cannot open", path, e))?;
-    let len = f
-        .metadata()
+    let len = fs::metadata(path)
         .map_err(|e| io_fail("cannot stat", path, e))?
-        .len() as usize;
+        .len();
+    zero_times_at(path, 0, len, all_inode_times)
+}
+
+/// [`zero_times`] of the file system of `len` bytes that starts `at` bytes into `path`
+/// (Milestone 453, tentative number: a partition of the disk file).
+pub fn zero_times_at(path: &Path, at: u64, len: u64, all_inode_times: bool) -> Result<(), Fail> {
+    let mut f = Shifted {
+        f: fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(|e| io_fail("cannot open", path, e))?,
+        at,
+    };
+    let len = len as usize;
     let mut sbuf = vec![0u8; 2048];
-    f.read_exact(&mut sbuf)
+    f.seek(SeekFrom::Start(0))
+        .and_then(|_| f.read_exact(&mut sbuf))
         .map_err(|e| io_fail("cannot read", path, e))?;
     let sb = 1024usize;
     let inodes = u32_at(&sbuf, sb) as usize;
@@ -722,12 +813,12 @@ pub fn zero_times(path: &Path, all_inode_times: bool) -> Result<(), Fail> {
     let bpg = u32_at(&sbuf, sb + 0x20) as usize;
     let gdtb = if bs == 1024 { 2 } else { 1 };
     let ng = inodes.div_ceil(ipg);
-    let put0 = |f: &mut fs::File, o: usize| -> Result<(), Fail> {
+    let put0 = |f: &mut Shifted, o: usize| -> Result<(), Fail> {
         f.seek(SeekFrom::Start(o as u64))
             .and_then(|_| f.write_all(&[0, 0, 0, 0]))
             .map_err(|e| io_fail("cannot write", path, e))
     };
-    let read_at = |f: &mut fs::File, o: usize, n: usize| -> Result<Vec<u8>, Fail> {
+    let read_at = |f: &mut Shifted, o: usize, n: usize| -> Result<Vec<u8>, Fail> {
         let mut b = vec![0u8; n];
         f.seek(SeekFrom::Start(o as u64))
             .and_then(|_| f.read_exact(&mut b))
@@ -776,6 +867,39 @@ pub fn zero_times(path: &Path, all_inode_times: bool) -> Result<(), Fail> {
             .map_err(|e| io_fail("cannot write", path, e))?;
     }
     f.flush().map_err(|e| io_fail("cannot write", path, e))
+}
+
+/// A file read and written as if it began `at` bytes in (a partition of a disk file).
+struct Shifted {
+    f: fs::File,
+    at: u64,
+}
+
+impl Read for Shifted {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        self.f.read(b)
+    }
+}
+
+impl Write for Shifted {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.f.write(b)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.f.flush()
+    }
+}
+
+impl Seek for Shifted {
+    fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> {
+        match p {
+            SeekFrom::Start(o) => self
+                .f
+                .seek(SeekFrom::Start(o + self.at))
+                .map(|x| x - self.at),
+            other => self.f.seek(other).map(|x| x.saturating_sub(self.at)),
+        }
+    }
 }
 
 /// `write_mbr(img, parts)`.
@@ -1006,6 +1130,84 @@ pub fn assemble_disk_observed(
                 )));
             }
             zeros_to(&mut pos, end)
+        })();
+        drop(tp);
+        drop(txs);
+        let shas = jp
+            .join()
+            .map_err(|_| Fail::Crash("a hash thread of the disk failed".into()))?;
+        let mut outs = Vec::new();
+        for j in js {
+            outs.push(
+                j.join()
+                    .map_err(|_| Fail::Crash("a hash thread of the disk failed".into()))?,
+            );
+        }
+        body.map(|()| (shas, outs))
+    })
+}
+
+/// Milestone 453 (tentative number): the hashes of a disk whose file systems were made in place
+/// ([`mkfs_into`]), from one read of it: the sha256 of each partition `(start byte, length)` in
+/// `parts`, and what each observer found, as [`assemble_disk_observed`] gives them for a disk it
+/// assembles. Each observer sees every byte of the disk once, in order.
+pub fn hash_disk_observed(
+    disk: &Path,
+    parts: &[(u64, u64)],
+    observers: Vec<Box<dyn DiskObserver>>,
+) -> Result<(Vec<String>, Vec<Vec<String>>), Fail> {
+    use std::sync::mpsc::sync_channel;
+    use std::sync::Arc;
+    let end = fs::metadata(disk)
+        .map_err(|e| io_fail("cannot stat", disk, e))?
+        .len();
+    let mut fi = fs::File::open(disk).map_err(|e| io_fail("cannot read", disk, e))?;
+    let n_parts = parts.len();
+    std::thread::scope(|sc| -> Result<(Vec<String>, Vec<Vec<String>>), Fail> {
+        let (tp, rp) = sync_channel::<(usize, Arc<Vec<u8>>, usize, usize)>(8);
+        let jp = sc.spawn(move || {
+            let mut hs: Vec<Sha256> = (0..n_parts).map(|_| Sha256::new()).collect();
+            for (k, b, from, to) in rp {
+                hs[k].update(&b[from..to]);
+            }
+            hs.into_iter()
+                .map(|h| fsx::hex(&h.finalize()))
+                .collect::<Vec<String>>()
+        });
+        let mut txs = Vec::new();
+        let mut js = Vec::new();
+        for mut o in observers {
+            let (t, r) = sync_channel::<(u64, Arc<Vec<u8>>)>(8);
+            js.push(sc.spawn(move || {
+                for (at, b) in r {
+                    o.feed(at, &b);
+                }
+                o.finish()
+            }));
+            txs.push(t);
+        }
+        let gone = || Fail::Crash("a hash thread of the disk ended".into());
+        let body = (|| -> Result<(), Fail> {
+            let mut pos = 0u64;
+            while pos < end {
+                let want = (1u64 << 20).min(end - pos) as usize;
+                let mut buf = vec![0u8; want];
+                fi.read_exact(&mut buf)
+                    .map_err(|e| io_fail("cannot read", disk, e))?;
+                let b = Arc::new(buf);
+                for (k, (at, len)) in parts.iter().enumerate() {
+                    let (lo, hi) = ((*at).max(pos), (at + len).min(pos + want as u64));
+                    if lo < hi {
+                        tp.send((k, b.clone(), (lo - pos) as usize, (hi - pos) as usize))
+                            .map_err(|_| gone())?;
+                    }
+                }
+                for t in &txs {
+                    t.send((pos, b.clone())).map_err(|_| gone())?;
+                }
+                pos += want as u64;
+            }
+            Ok(())
         })();
         drop(tp);
         drop(txs);
@@ -1332,6 +1534,59 @@ mod tests {
                     z[8999] = 1;
                     z
                 })
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 453 (tentative number): a disk whose partitions were written in place, read
+    /// once, gives the partitions' and the disk's hashes that the assembly from files of their
+    /// own gives; a partition that does not end on a MiB is cut out of its chunk.
+    #[test]
+    fn the_disk_made_in_place_hashes_as_the_assembled_disk() {
+        let d = std::env::temp_dir().join(format!("hydo-inplace-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("a.img"), d.join("b.img"));
+        let mut av = vec![7u8; (1 << 20) + 512 * 5];
+        av[3] = 1;
+        let mut bv = vec![0u8; 1 << 20];
+        bv[5] = 9;
+        fs::write(&a, &av).unwrap();
+        fs::write(&b, &bv).unwrap();
+        let (p1, n1) = (2048u64, (av.len() as u64).div_ceil(512));
+        let (p2, n2) = (p1 + n1, 2048u64);
+        let parts = [(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)];
+        let joined = d.join("joined.img");
+        let (shas, outs) = assemble_disk_observed(
+            &joined,
+            p2 + n2,
+            &parts,
+            &[(&a, p1), (&b, p2)],
+            vec![WholeSha::boxed()],
+        )
+        .unwrap();
+        let placed = d.join("placed.img");
+        {
+            let mut f = fs::File::create(&placed).unwrap();
+            f.set_len((p2 + n2) * 512).unwrap();
+            f.seek(SeekFrom::Start(p1 * 512)).unwrap();
+            f.write_all(&av).unwrap();
+            f.seek(SeekFrom::Start(p2 * 512)).unwrap();
+            f.write_all(&bv).unwrap();
+        }
+        write_mbr(&placed, &parts).unwrap();
+        let (shas2, outs2) = hash_disk_observed(
+            &placed,
+            &[(p1 * 512, av.len() as u64), (p2 * 512, n2 * 512)],
+            vec![WholeSha::boxed()],
+        )
+        .unwrap();
+        assert_eq!(shas2, shas);
+        assert_eq!(outs2, outs);
+        assert_eq!(fs::read(&placed).unwrap(), fs::read(&joined).unwrap());
+        assert_eq!(device(&placed, 0), placed.as_os_str());
+        assert_eq!(
+            device(&placed, 4096).to_string_lossy(),
+            format!("{}?offset=4096", placed.display())
         );
         let _ = fs::remove_dir_all(&d);
     }

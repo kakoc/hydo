@@ -9,7 +9,8 @@ use crate::ctx::{abspath, die, pjoin, Ctx, Platform, OUT};
 use crate::hvxenv;
 use crate::runs::{find_image, mac_kernel_for};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// hydo_errors.DEFAULT_FILES / default_file(): the project's reviewed list of expected error kinds.
 pub fn known_errors_default() -> Option<String> {
@@ -163,8 +164,22 @@ pub fn explore_with(ctx: &Ctx, argv: &[String], plain: bool) -> i32 {
             hydo_engine::children::set_list(Some(Path::new(o).join(ENGINES_LIST)));
         }
     }
+    // Milestone 453 (tentative number): `--first-run S --first-out DIR` (hydo onboard --auto's
+    // run without faults on the exploration's first worker): its folder as `hydo run` makes it
+    let first = flag_value(&args, "--first-run").zip(flag_value(&args, "--first-out"));
+    if let Some((s, _)) = &first {
+        let _ = FIRST_RUN.set(FirstRun {
+            image: image.clone(),
+            sched: hydo_schedule::Schedule::canonical(s).unwrap_or_else(|| s.clone()),
+            eargs: crate::runs::RunOpts::take(ctx, &mut Vec::new()).eargs(&image),
+            backend: ctx.backend_name(),
+        });
+    }
     let rc = hydo_explore::main_with(&full, &env);
     hydo_engine::children::set_list(None);
+    if let (Some((_, dir)), hydo_explore::FIRST_RUN_STOPPED) = (&first, rc) {
+        crate::runs::diagnose_run(ctx, Path::new(dir), diagnose);
+    }
     if refusing {
         crate::ctx::DIE_CODE.store(1, Relaxed);
     }
@@ -244,7 +259,52 @@ fn explore_env(ctx: &Ctx, plain: bool) -> hydo_explore::Env {
         memory_hint: crate::inspect::session::memory_hint(&crate::inspect::session::running(ctx)),
         // Milestone 387: in a terminal, the problems as soon as the first report is written
         first_report: plain.then_some(print_first_report as fn(&Path)),
+        first_run_done: Some(first_run_done),
     }
+}
+
+/// What `hydo explore --first-run` needs for its run's `result.json` (Milestone 453, tentative
+/// number): the image, the schedule, and the engine arguments and engine that `hydo run`
+/// records.
+struct FirstRun {
+    image: PathBuf,
+    sched: String,
+    eargs: Vec<String>,
+    backend: &'static str,
+}
+
+static FIRST_RUN: OnceLock<FirstRun> = OnceLock::new();
+
+/// The value of `flag` in `args`.
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    let i = args.iter().position(|a| a == flag)?;
+    args.get(i + 1).cloned()
+}
+
+/// The explorer's call after the run of `--first-run` (Milestone 453, tentative number): its
+/// folder `dir` gets `result.json` as from `hydo run`, and the exploration goes on when the run
+/// passed. A worker that did not boot ran nothing, so the folder gets no `result.json` (`hydo
+/// onboard --auto` then runs `hydo run` for the boot's diagnosis).
+fn first_run_done(dir: &Path, r: &hydo_explore::pool::Res) -> bool {
+    let Some(c) = FIRST_RUN.get() else {
+        return false;
+    };
+    let line = r
+        .get("line")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    println!("{line}");
+    let Some(run) =
+        crate::runs::record_worker_run(&c.image, &c.sched, dir, &c.eargs, c.backend, line)
+    else {
+        return false;
+    };
+    println!(
+        "hydo: run directory {}   (hydo repro {}  runs it again and compares fp=)",
+        dir.display(),
+        dir.display()
+    );
+    run.verdict.kind == "ok"
 }
 
 /// The first report in a terminal (Milestone 387): the problems found so far, before the
