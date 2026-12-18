@@ -183,10 +183,10 @@ pub fn explore_with(ctx: &Ctx, argv: &[String], plain: bool) -> i32 {
     hydo_engine::children::set_list(None);
     if let (Some((_, dir)), hydo_explore::FIRST_RUN_STOPPED) = (&first, rc) {
         // Milestone 472 (tentative number): when `hydo onboard --auto` will raise guest RAM
-        // after this failure (a SPIN or a readiness check out of its time at the import's
-        // guess), the diagnosis reads only what the run kept: its replay booted the guest once
-        // more (645 s and 908 s of Twenty's first try on KVM) for an answer that --auto does
-        // not use
+        // after this failure (a SPIN at the import's guess, Milestone 452), the diagnosis reads
+        // only what the run kept: its replay boots the guest once more, to the SPIN, for an
+        // answer that --auto does not use (a replay of a failed boot of Twenty took 645 s and
+        // 908 s on KVM)
         let raise = FIRST_RUN
             .get()
             .and_then(|f| f.fit.as_ref())
@@ -298,7 +298,7 @@ fn raise_ram_first(manifest: &Path, dir: &Path) -> bool {
     let Ok(hydo_results::Results::Run { run, .. }) = hydo_results::read_dir(dir) else {
         return false;
     };
-    crate::autogen::ram_first(&text, &run.verdict.text, dir)
+    crate::autogen::ram_first(&text, &run.verdict.text)
 }
 
 /// Take `--first-fit FILE` or `--first-fit-again FILE` out of the explorer's arguments

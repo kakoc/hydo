@@ -2820,73 +2820,28 @@ pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
 /// Some((the new hydo.yaml, what changed)) when the room grows; None when it fits, at
 /// `hydo_manifest::RAM_MIB_MAX`, or without a `ram_mib:` line under `guest:`.
 pub fn fit_services_ram(text: &str, resources: &Value, first: bool) -> Option<(String, String)> {
-    grow_services_ram(text, Some(services_rss(resources)?), first, &Failed::Spin)
-}
-
-/// How a run without faults at the import's guess of guest RAM ended ([`ram_after_failure`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Failed {
-    /// a SPIN (Milestone 452)
-    Spin,
-    /// the readiness check of this service ran out of its time (Milestone 472)
-    NotReady(String),
+    grow_services_ram(text, Some(services_rss(resources)?), first)
 }
 
 /// Milestone 452 (tentative number): a run without faults that the Mac or KVM engine ended as a
-/// SPIN while the services' RAM was the import's guess. A guest out of memory reclaims pages in a
-/// kernel loop without VM exits: Twenty's run without faults ended so at the import's 1,280 MiB
-/// on KVM after 2,024 s, and Twenty's kill run on the Mac at that RAM after 106 s.
-///
-/// Milestone 472 (tentative number): the same rule for a run without faults that ended as
-/// `how`, a SPIN or a readiness check out of its time. On KVM, Twenty's server at the
-/// import's 1,280 MiB printed that it had started 19 guest seconds into its start, and its
-/// readiness check then failed 220 times, in 160 s and after a restart in 60 s more; at the
-/// end of the replay the same check passed. The guest reclaimed its programs' pages in and out
-/// meanwhile. The services' room doubles, once. None when the line is not the import's guess.
-pub fn ram_after_failure(text: &str, how: &Failed) -> Option<(String, String)> {
+/// SPIN while the services' RAM was the import's guess. A guest out of memory reclaims pages in
+/// a kernel loop without VM exits: Twenty's run without faults ended so at the import's 1,280
+/// MiB on KVM after 2,024 s, and Twenty's kill run on the Mac at that RAM after 106 s. The
+/// services' room doubles ([`fit_services_ram`] with a measure that fills it), once: the next
+/// run without faults measures them. None when the line is not the import's guess.
+pub fn ram_after_spin(text: &str) -> Option<(String, String)> {
     // the import's guess, or on the Mac fit_ram's line that names the import's share
     text.lines()
         .find(|l| l.starts_with("  ram_mib: "))
         .filter(|l| l.contains("# a guess:") || l.contains("the import's "))?;
-    grow_services_ram(text, None, true, how)
+    grow_services_ram(text, None, true)
 }
 
-/// Milestone 472 (tentative number): the service whose readiness check ran out of its time in the
-/// run of `dir`, from the agent's events that the run kept (`agent-events.jsonl`, Milestone 463)
-/// and the verdict `ERROR service start (<service>)`. None for another failure.
-pub fn not_ready_service(dir: &Path, verdict: &str) -> Option<String> {
-    let svc = verdict
-        .split("ERROR service start (")
-        .nth(1)?
-        .split(')')
-        .next()?
-        .to_string();
-    let events = std::fs::read_to_string(dir.join("agent-events.jsonl")).ok()?;
-    events
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .any(|e| {
-            let l = &e["line"];
-            l["ev"] == "probe" && l["ok"] == false && l["why"] == "deadline"
-        })
-        .then_some(svc)
-}
-
-/// Milestone 472 (tentative number): whether `hydo onboard --auto` raises guest RAM after the
-/// failed run without faults of `dir` (its verdict `verdict`, the manifest's text `manifest`)
-/// rather than diagnose it: a SPIN or a readiness check out of time, at the import's guess.
-pub fn ram_first(manifest: &str, verdict: &str, dir: &Path) -> bool {
-    failed_how(verdict, dir).is_some_and(|h| ram_after_failure(manifest, &h).is_some())
-}
-
-/// The failure of a run without faults that may come from too little guest RAM: a SPIN, or a
-/// readiness check out of its time ([`not_ready_service`]).
-pub fn failed_how(verdict: &str, dir: &Path) -> Option<Failed> {
-    if verdict.contains("SPIN") {
-        Some(Failed::Spin)
-    } else {
-        not_ready_service(dir, verdict).map(Failed::NotReady)
-    }
+/// Milestone 472 (tentative number): whether `hydo onboard --auto` raises `guest.ram_mib` after
+/// the failed run without faults whose verdict is `verdict` ([`ram_after_spin`]), so that the
+/// run's diagnosis need not replay it.
+pub fn ram_first(manifest: &str, verdict: &str) -> bool {
+    verdict.contains("SPIN") && ram_after_spin(manifest).is_some()
 }
 
 /// The largest sum of the services' resident memory of one account of `resources.json`, in MiB.
@@ -2904,14 +2859,9 @@ fn services_rss(resources: &Value) -> Option<u64> {
     Some(rss_kib.div_ceil(1024))
 }
 
-/// [`fit_services_ram`]'s rule for a measure of `rss` MiB, or for a run that ended as `how`
+/// [`fit_services_ram`]'s rule for a measure of `rss` MiB, or for a run that ended as a SPIN
 /// (None: the services filled their room).
-fn grow_services_ram(
-    text: &str,
-    rss: Option<u64>,
-    first: bool,
-    how: &Failed,
-) -> Option<(String, String)> {
+fn grow_services_ram(text: &str, rss: Option<u64>, first: bool) -> Option<(String, String)> {
     let gi = text.find("\nguest:\n")? + "\nguest:".len();
     let rel = text[gi..].find("\n  ram_mib: ")?;
     if text[gi..gi + rel]
@@ -2950,12 +2900,7 @@ fn grow_services_ram(
         return None;
     }
     let new_room = room + (new_ram - ram);
-    let why = if let (true, Failed::NotReady(svc)) = (spin, how) {
-        format!(
-            "{new_room}{SHARE} (hydo onboard --auto: in the run without faults {svc} was not \
-             ready in its time, as a service of a guest out of memory is not; it was {room})"
-        )
-    } else if spin {
+    let why = if spin {
         format!(
             "{new_room}{SHARE} (hydo onboard --auto: the run without faults ended as a SPIN, as a \
              guest out of memory does on the Mac and KVM engines; it was {room})"
@@ -2983,13 +2928,7 @@ fn grow_services_ram(
         }
         None => format!("  ram_mib: {new_ram}   # {why}"),
     };
-    let said = if let (true, Failed::NotReady(svc)) = (spin, how) {
-        format!(
-            "{svc} was not ready in its time, as a service of a guest out of memory is not, with \
-             the import's guess of guest RAM: guest.ram_mib {ram} -> {new_ram} in hydo/hydo.yaml, \
-             and the image and the run once more"
-        )
-    } else if spin {
+    let said = if spin {
         format!(
             "the run ended as a SPIN, which a guest out of memory gives on the Mac and KVM \
              engines, with the import's guess of guest RAM: guest.ram_mib {ram} -> {new_ram} in \
@@ -3702,11 +3641,9 @@ pub fn run_auto(
         let y = hydo.join("hydo.yaml");
         let manifest = std::fs::read_to_string(&y).unwrap_or_default();
         // Milestone 452 (tentative number): a SPIN with the import's guess of guest RAM is most
-        // often a guest out of memory: the services' room doubles, once. Milestone 472
-        // (tentative number): so is a readiness check out of its time
-        let how = failed_how(&text, &clean);
-        if let (false, true, Some(how)) = (had_hydo, tries <= 2, how) {
-            if let Some((t, what)) = ram_after_failure(&manifest, &how) {
+        // often a guest out of memory: the services' room doubles, once
+        if !had_hydo && tries <= 2 && text.contains("SPIN") {
+            if let Some((t, what)) = ram_after_spin(&manifest) {
                 if std::fs::write(&y, t).is_ok() {
                     println!("hydo: auto: the run without faults did not pass ({text}): {what}");
                     continue;
@@ -4007,57 +3944,27 @@ mod tests {
             "{i}"
         );
         // a run that ended as a SPIN at the import's guess: the room doubles, once
-        let (sp, said) = ram_after_failure(imp, &Failed::Spin).unwrap();
+        let (sp, said) = ram_after_spin(imp).unwrap();
         assert!(sp.contains("\n  ram_mib: 2560   # 2560 MiB for the services and the kernel (hydo onboard --auto: the run without faults ended as a SPIN"), "{sp}");
         assert!(said.starts_with("the run ended as a SPIN"), "{said}");
-        assert!(ram_after_failure(&sp, &Failed::Spin).is_none());
+        assert!(ram_after_spin(&sp).is_none());
         // ... and a measure after it replaces its reason
         let (sp2, _) = fit_services_ram(&sp, &res(&[945_372, 1_172_988]), false).unwrap();
         assert!(sp2.contains("\n  ram_mib: 3584   # 3584 MiB for the services and the kernel (hydo onboard --auto: the services used about 2069 MiB in the run without faults, and a restart needs that room again; it was 2560)\n"), "{sp2}");
-        let (ms, _) = ram_after_failure(mac, &Failed::Spin).unwrap();
+        let (ms, _) = ram_after_spin(mac).unwrap();
         assert!(
             ms.contains("\n  ram_mib: 6656   # 2560 MiB for the services"),
             "{ms}"
         );
-        assert!(ram_after_failure(&ms, &Failed::Spin).is_none());
-        // Milestone 472 (tentative number): a readiness check out of its time, the same once
-        let nr = Failed::NotReady("server".into());
-        let (r, said) = ram_after_failure(imp, &nr).unwrap();
-        assert!(r.contains("\n  ram_mib: 2560   # 2560 MiB for the services and the kernel (hydo onboard --auto: in the run without faults server was not ready in its time"), "{r}");
-        assert!(said.starts_with("server was not ready in its time"), "{said}");
-        assert!(ram_after_failure(&r, &nr).is_none());
+        assert!(ram_after_spin(&ms).is_none());
+        // Milestone 472 (tentative number): only a SPIN at the import's guess raises it first
+        assert!(ram_first(imp, "ERROR workload: SPIN (guest loops without exits; run invalid)"));
+        assert!(!ram_first(imp, "ERROR service start (server)"));
+        assert!(!ram_first(&sp, "ERROR workload: SPIN (guest loops without exits; run invalid)"));
         // services that fit, no resources, no ram_mib: nothing
         assert!(fit_services_ram(y, &res(&[300_000]), true).is_none());
         assert!(fit_services_ram(y, &serde_json::json!({}), true).is_none());
         assert!(fit_services_ram("name: a\nservices: []\n", &res(&[2_000_000]), true).is_none());
-    }
-
-    /// Milestone 472 (tentative number): a readiness check out of its time is read from the agent's
-    /// events that the run kept; another failure, or a manifest past the import's guess, gets the
-    /// diagnosis.
-    #[test]
-    fn a_readiness_check_out_of_time_at_the_guess_raises_ram_first() {
-        let d = std::env::temp_dir().join(format!("hydo-auto-ready-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&d);
-        let v = "ERROR service start (server)";
-        assert_eq!(not_ready_service(&d, v), None, "no events kept");
-        std::fs::write(
-            d.join("agent-events.jsonl"),
-            concat!(
-                "{\"conversation\":\"boot\",\"stop\":1808,\"at\":115648,\"line\":{\"ev\":\"probe\",\"id\":47,\"ok\":true,\"why\":\"ok\",\"status\":0,\"tries\":2,\"v\":1}}\n",
-                "{\"conversation\":\"boot\",\"stop\":49482,\"at\":3166784,\"line\":{\"ev\":\"probe\",\"id\":55,\"ok\":false,\"why\":\"deadline\",\"status\":1,\"tries\":60,\"v\":1}}\n"
-            ),
-        )
-        .unwrap();
-        assert_eq!(not_ready_service(&d, v).as_deref(), Some("server"));
-        assert_eq!(not_ready_service(&d, "ERROR workload: exit 1"), None);
-        let imp = "name: tw\nguest:\n  ram_mib: 1280   # a guess: 1152 MiB for the services and the kernel; raise it if a service runs out\n";
-        assert!(ram_first(imp, v, &d));
-        assert!(ram_first(imp, "ERROR workload: SPIN (guest loops without exits)", &d));
-        assert!(!ram_first(imp, "ERROR service start (server) exited", &d.join("none")));
-        let (raised, _) = ram_after_failure(imp, &Failed::NotReady("server".into())).unwrap();
-        assert!(!ram_first(&raised, v, &d), "once only");
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Milestone 451 (tentative number): a first start that fills a root in guest RAM gets an
