@@ -1896,3 +1896,11 @@ build machine, before 2026-10-13.
   the KVM engine's clock moves 2 ns per user-mode conditional branch between exits, on hosts
   with a counter of the guest's branches. Syncthing then starts in seconds instead of hours.
   Nothing recorded moved (open item 255).
+- M448 (tentative number): four examples of bug campaign P, the apps Metabase, Baserow, Payload
+  and Appsmith. `hydo onboard --auto` on each release's own Compose file stopped at step 4, or at
+  step 1 for Payload (open item 249). Without any fault, two requests at once on one object break a
+  promise in each app. Metabase 0.66.1 hands out two public links for one dashboard, and one is
+  dead. Baserow 3.0.1 leaves a count field one short. Payload 3.97.0 loses one of two changes of
+  one document, and Appsmith 2.8.2 saves two queries of one name. A power cut loses Payload's
+  acknowledged writes, because MongoDB keeps its default write concern. Five candidates, none
+  posted; nothing recorded moved

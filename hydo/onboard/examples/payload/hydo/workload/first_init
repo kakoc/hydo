@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# the first user and its login
+exec /bin/pyc init

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one row of notes: a create, one or two edits of its field Notes, and in one command of four a delete
+exec /bin/brc op save

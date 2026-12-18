@@ -1,0 +1,8 @@
+# A candidate in Metabase 0.66.1 (RESULTS.md, finding 1). Without any fault, two requests for the
+# public link of a shared dashboard overlap, and Metabase answers both with a new link: the
+# endpoint reads the stored link and writes a new one with no condition
+# (src/metabase/dashboards_rest/api.clj:613 and :618 at the tag). shares: "s2 (dashboard 4) got 4
+# different public links", and the links that the dashboard does not hold answer 404
+# (fp=7d922a1f0e307fc8 on hvx, twice).
+# expect: violation      (change to ok when the bug is fixed)
+disk=none | run

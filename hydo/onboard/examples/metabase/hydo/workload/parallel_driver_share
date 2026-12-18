@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# two clients at once ask for the public link of one shared dashboard
+exec /bin/mbc op share

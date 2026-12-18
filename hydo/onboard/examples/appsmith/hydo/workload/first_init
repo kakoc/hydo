@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=900
+# the first user, the workspace hydo, the application hydo and its first page
+exec /bin/asc init

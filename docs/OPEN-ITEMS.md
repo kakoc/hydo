@@ -3466,6 +3466,43 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       are one visitor, so their writes fail under load unless
       `NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS` names the guest's network.
 
+249. What `hydo onboard --auto` lacked on the four apps of campaign P (Milestone 448, tentative
+    number). Metabase 0.66.1 stopped at step 4 after 6 minutes, and Baserow 3.0.1 after 14
+    minutes. Appsmith 2.8.2 stopped at step 4 after 6 minutes, and Payload 3.97.0 at step 1 after 1
+    second. Item 243 has
+    the plan line without a path, which Appsmith's `@PostMapping` without a value under a class
+    `@RequestMapping` gave again. Each example's RESULTS.md has the runs.
+    - Docker gives each container a hostname, a line for it in `/etc/hosts`, and the variable
+      `HOSTNAME`. In hydo a service sees the guest's hostname `(none)`, no line for it, and no
+      `HOSTNAME`, and the Compose file's `hostname:` does not reach it:
+      - Metabase's scheduler (Quartz) resolves the host's name in the first start's migration
+        and stopped with `Couldn't get host name`.
+      - Appsmith's supervisord names its log file after `$HOSTNAME` and stopped with "contains
+        names ('ENV_HOSTNAME') which cannot be expanded".
+    - A start script that writes many places of the root gets a hint for the first one only.
+      Metabase's adds a user to `/etc/group` and `/etc/passwd`, makes `/metabase.db`, and changes
+      the mode of `/app/metabase.jar`; `--auto` named `/etc/group`, and the build warned only
+      about `/plugins`. Appsmith's renews `/etc/ssl/certs`. `writable: true` covers Metabase, but
+      it copies the image onto the data disk, which Appsmith's 2.4 GB image does not fit.
+    - Two readiness checks fail. One never passes, and one passes too early.
+      - `hydo-drive ready redis` sends no password, and Baserow's Compose file starts Redis with
+        `--requirepass`. The check never passed. `--auto` stopped after 13 minutes and 43
+        seconds.
+      - Appsmith's loading page passed `hydo-drive ready http` 13 seconds after the boot. The
+        Java server was not up yet.
+    - The import leaves out the variable PWD. So Baserow's bind mount of `$PWD/Caddyfile` became
+      an empty folder, and its Caddy has no configuration. The import's 1249 warnings, one for each
+      empty variable of Baserow's file, hide that one.
+    - Two APIs that no scan reads, Metabase's Clojure routes (`api.macros/defendpoint`) and
+      Payload's one Next.js route for every path (`/api/[...slug]`). For Baserow the scan chose
+      `POST /api/abuse-reports/`, which is not the app's data.
+    - Payload's template runs `corepack prepare pnpm@latest && pnpm install && pnpm dev` at
+      start, which needs the network. Its named volume `node_modules` starts empty. The
+      example builds the app for production on the host and copies it into the root.
+    - Appsmith got 1024 MiB of RAM for a 2.4 GB image that runs a Java server, MongoDB, Redis,
+      and Node.js. It got the CPU level `v2`, without the AVX that its MongoDB needs. The run
+      stopped before either mattered.
+
 250. What Milestone 449 (tentative number) left of the faults of hydo itself in open item 246. Open
     items 240 to 249 are on other branches, so this number may change at their merge.
     - The logs at the engine's end need the guest kernel's `System.map` beside the kernel, as

@@ -1,0 +1,113 @@
+# Appsmith 2.8.2 (the newest release, 2026-12), the low-code builder of internal apps, as its
+# repository's Compose file deploys it (deploy/docker/docker-compose.yml, with the image pinned to
+# the release): one container with the Java server, the editor's Caddy, the real-time server,
+# MongoDB and Redis under supervisord. RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/asc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the image by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 448, tentative number), with
+# these changes by hand:
+# - The plan of hydo-drive is replaced by the client asc: Appsmith's API needs a first user and its
+#   session, and the write route that --auto took (POST /api/v1/collections/actions) needs a page.
+# - The guest has 6 GiB of RAM and an x86-64-v3 CPU: the container's MongoDB needs AVX.
+# - /tmp, /etc, /.mongodb and /usr/local/share are tmpfs copies (`copy_up`): the start script
+#   writes its configuration to /tmp and renews /etc/ssl/certs, and the image's build makes the
+#   others writable (hydo-build's warning). `writable: true` would copy the 2.4 GB image onto the
+#   data disk, past the 4 GiB that hvx maps.
+# - HOSTNAME is set and /etc/hosts names the guest's hostname, `(none)`, as Docker gives each
+#   container: supervisord names its log file after $HOSTNAME and stops without it.
+# - The readiness probe is asc's GET /api/v1/health.
+format: 1
+name: appsmith
+description: "Appsmith 2.8.2 with its embedded MongoDB: every query that the API acknowledged stays with its last acknowledged content, an acknowledged delete stays, and a page never holds two queries of one name, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the image's (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 6144
+  cpu: v3                   # the container's MongoDB needs AVX
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 640    # the data disk: /appsmith-stacks (MongoDB, Redis, the configuration) and the client's files
+  dirs: [vol/bind-stacks, asc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/asc-{{arch}}", dst: /bin/asc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      127.0.0.1 (none)
+      10.89.0.11 appsmith
+
+services:
+  # image index.docker.io/appsmith/appsmith-ce:v2.8.2 = index.docker.io/appsmith/appsmith-ce@sha256:70689d6484b475795c55e2912c0e4689a70980a530e095681df088208f2f8ba8
+  #   linux/amd64: sha256:d2856979982f751bc1929dde6c71e7e93d547474381a6de259c5f0f91b754b7d
+  - name: appsmith
+    image: {x86_64: images/index.docker.io-appsmith-appsmith-ce-v2.8.2-amd64.docker.tar}
+    image_ref: "index.docker.io/appsmith/appsmith-ce:v2.8.2"
+    env:
+      APPSMITH_ENCRYPTION_PASSWORD: "abcd"
+      APPSMITH_ENCRYPTION_SALT: "abcd"
+      HOSTNAME: "appsmith"   # Docker sets it in every container; supervisord's log file name needs it
+    port: 80
+    addr: 10.89.0.11
+    ready: "timeout 5 /bin/asc ready"
+    ready_timeout: 900
+    mounts:
+      - {tmpfs: true, dst: /etc, copy_up: true}     # the start script renews /etc/ssl/certs
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /.mongodb, copy_up: true}
+      - {tmpfs: true, dst: /usr/local/share, copy_up: true}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: /tmp, copy_up: true}
+      - {src: /data/vol/bind-stacks, dst: /appsmith-stacks}   # the Compose file's ./stacks
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the service's ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every query write
+  # that Appsmith acknowledged is there at the end as acknowledged, unless a later write of the
+  # same query replaced it; no write that Appsmith refused took effect; and no create left more
+  # than one query. `asc readback` lists the application's queries.
+  - id: writes
+    type: messages
+    history: w
+    msg: every query write that Appsmith acknowledged ends as Appsmith acknowledged it
+    final: /bin/asc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Appsmith refused the request
+        effect: recorded
+      effects: at-most-one

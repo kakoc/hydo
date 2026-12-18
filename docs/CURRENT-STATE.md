@@ -1234,6 +1234,17 @@ start, and its documented loss showed as known in 18 of 20 schedules. Listmonk, 
 Linkding found nothing in 20 schedules each. Actual Budget, Firefly III, Windmill, and Karakeep
 still stop before it (open item 245). The details are in `docs/HISTORY.md` Milestone 445.
 
+**Four apps with concurrent writes from their Compose files (M448, tentative number).** The
+examples `metabase`, `baserow`, `payload` and `appsmith` (`hydo/onboard/examples/`) each have a
+client in Go with the standard library only and a synced journal of outcomes. In each, one
+command sends two requests at once on one object: a public link, a link to a counted row, two
+fields of one document, or a new name. The Metabase client makes the first user with the setup
+token, and the Baserow client signs up with `authenticate`. The Payload client logs in with the
+first user's token. The Appsmith client keeps a session cookie and sends `X-Requested-By:
+Appsmith`.
+The Payload example builds its app on the host and copies it into the root. `hydo onboard --auto`
+reached no exploration on these apps (open item 249).
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

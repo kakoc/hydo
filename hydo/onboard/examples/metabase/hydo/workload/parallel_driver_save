@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one dashboard: a create, one or two edits of its description, and in one command of four a delete
+exec /bin/mbc op save

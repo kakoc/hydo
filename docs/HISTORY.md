@@ -37015,3 +37015,92 @@ new example moves the mutants of every later example in the equivalence answers.
 of `hv/hvx/SAFETY.md` did not run, because the build machine did not answer.
 
 **What stays open** is in open item 255.
+
+## Milestone 448 (tentative number): Metabase, Baserow, Payload and Appsmith from their Compose files, and two requests at once on one object
+
+Status: done on 2026-12-17, on hvx on the bare-metal machine, with hydo built from the branch
+`campaign-p` (from `ecd12ca2`; no code of hydo changed). Five candidates, none posted; nothing
+recorded moved.
+
+Bug campaign P looked for one class of bug: two requests at once on one object. The class covers
+two edits from one version, two creates of one unique thing, and a counter that a server reads and
+writes back. Campaign N had found it in Grafana without any fault. The campaign ran `hydo onboard
+--auto` on four famous apps and wrote an example for each by hand:
+`hydo/onboard/examples/metabase`, `baserow`, `payload` and `appsmith`, each with RESULTS.md. The
+candidates' facts are outside the repository, for the user's decision.
+
+**The projects' rules.** The campaign read each project's contribution guide, issue forms, code of
+conduct and policy on AI-written text first. None of the four forbids AI-assisted reports.
+Baserow closes pull requests that were not agreed first, because of AI-written ones, and welcomes
+bug reports. Payload's bug form needs a link to a repository that reproduces the bug. Wiki.js was
+left out, because campaign O had onboarded it.
+
+**How far `--auto` got.** No app reached its exploration. Open item 249 lists each new gap.
+
+| app | Compose file | where `--auto` stopped | time from the start |
+|---|---|---|---|
+| Metabase 0.66.1 | the documentation's, with PostgreSQL | step 4: the image's start script writes to the read-only root | 6 min 12 s |
+| Baserow 3.0.1 | `docker-compose.yml`, nine services | step 4: the Redis readiness check sends no password | 13 min 43 s |
+| Payload 3.97.0 | the blank template's, with MongoDB | step 1: no route that the scan reads | 1 s |
+| Appsmith 2.8.2 | `deploy/docker/docker-compose.yml` | step 4: a plan line without a path, after a readiness check that passed on a loading page | 5 min 37 s |
+
+**The clients.** Each example has a client in Go with the standard library only, a messages check
+with `acked_outcome` and `effects: at-most-one`, a final check of the race, and an
+`eventually_serves` check. In each, one command sends two requests at once on one object, and
+two commands in a row meet on one object in Metabase and Baserow. Each race's contrast runs the two
+requests one after the other and one command at a time. The Payload app was built on the
+bare-metal machine for production, because the template's Compose file installs packages from the
+network at start.
+
+| app | the two requests at once | the race's run | its contrast |
+|---|---|---|---|
+| Metabase | the public link of one dashboard | 5 dashboards got 2 to 4 links, 6 acknowledged links answer `404` (`7d922a1f0e307fc8`, twice) | OK, 34 links of 11 dashboards (`d6faa4eedf274f81`) |
+| Baserow | a task linked to one project, whose count field counts its tasks | 5 projects' counts one or two short (`53e483dae642a29b`, twice) | OK, 26 tasks (`0275647d79721551`) |
+| Payload | a `PATCH` of `body` and one of `tag` of one note; two logins of one user | 10 pairs lost one change; 14 logins lost their session (`ae44a0401af3f92f`, twice) | OK, 6 pairs and 26 logins (`8281b374041946ee`) |
+| Appsmith | a query with one new name on one page | 18 names held by two queries each (`166e270a5a62b1a8`, twice) | OK, 13 names once each (`faaa299160a5b63e`) |
+
+**The causes.** Each server reads, checks or computes, and writes, with nothing between the read
+and the write:
+
+- Metabase's `POST /api/dashboard/<id>/public_link` reads the stored link and writes a new one
+  with no condition (`src/metabase/dashboards_rest/api.clj:613`, `:618`). Questions have the same
+  code.
+- Baserow stores a count field and updates it in the create's transaction. The `UPDATE` counts
+  the links from that transaction's snapshot at read committed
+  (`fields/dependencies/update_collector.py:987`).
+- Payload merges a `PATCH` with the stored document and writes the whole document
+  (`collections/operations/utilities/update.ts:428`, `:474`). Issue #13000 met it with two
+  locales, and a maintainer answered that Payload expects one request at a time. A login writes
+  the whole user with its new session (`auth/sessions.ts:58`), which issues #18132 and #16027
+  report.
+- Appsmith checks a query's name with a read and then saves it (`LayoutActionServiceCEImpl.java:513`,
+  `:445`).
+
+**The explorations.** Each ran without the race's driver, which fails every run without a fault.
+
+| app | exploration | schedules | failed | time |
+|---|---|---|---|---|
+| Metabase | `disk=none \| run C=20` | 1 | 0, 101 writes (`9bc372edb8ba8694`) | about 10 min |
+| Metabase | `--seeds 1-10 --strategy process` | 10 | 0 | 1761 s |
+| Payload | `disk=none \| run C=20` | 1 | 1: an acknowledged edit lost (`338ba670bca4fa4e`, twice) | about 8 min |
+| Payload | `--seeds 1-10 --strategy process` | 10 | 3, each with a power cut | 310 s |
+| Appsmith | `disk=none \| run C=20` | 1 | 0, 100 writes (`d97fcdb01940a424`) | about 10 min |
+| Appsmith | `--seeds 1-6 --strategy process` | 6 | 0 | 1326 s |
+| Baserow | `disk=none \| run C=20` | 1 | 0, 99 writes (`20caaab82c6f2362`) | about 30 min |
+| Baserow | `--seeds 1-3 --strategy process` | 3 | 0 | 1617 s |
+
+Payload's MongoDB runs with its default write concern, `w: 1` without `j`, and syncs its journal
+every 100 ms. So a power cut loses the writes of the last 100 ms, although the API answered them.
+The same power cut with `?journal=true` in the database's URL kept all 101 writes
+(`783bd847170c661e`). This is the fifth candidate, rated low: it is MongoDB's documented default,
+and Payload neither changes nor mentions it. Each exploration ran fewer than 20 seeds, because each
+schedule boots the guest anew and waits for the app's start (Appsmith about 160 s).
+
+**The regressions.** `hydo repro --regressions` replayed the saved schedules of Metabase, Payload
+and Appsmith with the fingerprints of their tables, each as expected. Baserow's schedule is the
+run without faults, which gave its fingerprint twice. Before the record's commit,
+`cargo test -p hydo-agents --test it` (16 tests) and the `every_example_reads` tests of
+`hydo-manifest` and `hydo-image` passed on the bare-metal machine.
+
+**Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
+no values.
