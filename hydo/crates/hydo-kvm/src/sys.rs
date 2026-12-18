@@ -415,6 +415,7 @@ impl Kvm {
             ct_bps: Vec::new(),
             ct_rf: None,
             ct_set: false,
+            dbg_last: None,
             ct_hw: false,
             obs: Vec::new(),
             obs_mask: 0,
@@ -484,6 +485,10 @@ pub struct KvmCpu {
     ct_rf: Option<u64>,
     /// the contracts' breakpoints are in KVM ([`Cpu::set_contract_bps`])
     ct_set: bool,
+    /// the debugging KVM has now when it has no single step (Milestone 472, tentative number):
+    /// the same breakpoints again need no `KVM_SET_GUEST_DEBUG`, which a full-state look made at
+    /// each of its arrivals
+    dbg_last: Option<kvm_guest_debug>,
     /// the contracts' breakpoints are in the debug registers now (after the observer's)
     ct_hw: bool,
     /// the observer's breakpoint addresses while it steps, and their DR6 bits
@@ -631,6 +636,17 @@ impl KvmCpu {
         }
         self.obs_mask = (1u64 << obs.len()) - 1;
         d
+    }
+
+    /// `KVM_SET_GUEST_DEBUG` with `d`, unless KVM has it already and it has no single step (a
+    /// single step's setting also sets the guest's trap flag each time).
+    fn set_debug(&mut self, d: kvm_guest_debug) {
+        let plain = d.control & KVM_GUESTDBG_SINGLESTEP == 0;
+        if plain && self.dbg_last == Some(d) {
+            return;
+        }
+        self.set(KVM_SET_GUEST_DEBUG, &d, "KVM_SET_GUEST_DEBUG");
+        self.dbg_last = plain.then_some(d);
     }
 
     /// The exit in the kvm_run page after a KVM_RUN that returned 0.
@@ -998,7 +1014,7 @@ impl Cpu for KvmCpu {
         }
         self.stepping = step.is_some();
         self.obs = obs;
-        self.set(KVM_SET_GUEST_DEBUG, &d, "KVM_SET_GUEST_DEBUG");
+        self.set_debug(d);
         self.ct_set = true;
     }
 
@@ -1012,7 +1028,7 @@ impl Cpu for KvmCpu {
         self.stepping = !bps.is_empty();
         self.obs = bps.to_vec();
         let d = self.guest_debug(bps);
-        self.set(KVM_SET_GUEST_DEBUG, &d, "KVM_SET_GUEST_DEBUG");
+        self.set_debug(d);
         self.ct_set = true;
     }
 
@@ -1029,7 +1045,7 @@ impl Cpu for KvmCpu {
         self.stepping = false;
         self.obs.clear();
         let d = self.guest_debug(&[]);
-        self.set(KVM_SET_GUEST_DEBUG, &d, "KVM_SET_GUEST_DEBUG");
+        self.set_debug(d);
         self.ct_set = true;
     }
 
@@ -1059,6 +1075,7 @@ impl Cpu for KvmCpu {
                 )
             };
             self.ct_set = r == 0;
+            self.dbg_last = (r == 0 && d.control & KVM_GUESTDBG_SINGLESTEP == 0).then_some(d);
         }
     }
 
