@@ -2853,6 +2853,15 @@ impl Vmm {
             let _ = writeln!(t, "{phase} vio {:016x}", self.vio.hash(OFFSET));
         }
         let _ = writeln!(t, "{phase} ram-all {:016x}", self.ram_hash(OFFSET));
+        if self.portable_fp {
+            // the RAM as the portable fingerprint reads it (Milestone 460, tentative number)
+            let _ = writeln!(
+                t,
+                "{phase} ram-portable {:016x} cpu-portable {:016x}",
+                self.ram_hash_portable(OFFSET),
+                s.clone().portable().hash(OFFSET)
+            );
+        }
         let _ = writeln!(
             t,
             "{phase} mach {:016x} exits {} vtime {}",
@@ -2878,6 +2887,20 @@ impl Vmm {
                     t,
                     "{phase} vcpu{i} apic {:016x}",
                     fnv(&sm.apic[i].bytes(), OFFSET)
+                );
+                // the vCPU as the portable fingerprint reads it, and its XSAVE header's
+                // XSTATE_BV (a v3 guest; Milestone 460, tentative number)
+                let bv = s
+                    .xsave
+                    .get(crate::cpu::XSTATE_BV_WORD)
+                    .copied()
+                    .unwrap_or(0);
+                let _ = writeln!(
+                    t,
+                    "{phase} vcpu{i} portable {:016x} xstate_bv {bv:#x} fpu fip {:#x} fop {:#x}",
+                    s.clone().portable().hash(OFFSET),
+                    s.fpu.last_ip,
+                    s.fpu.last_opcode
                 );
             }
             let _ = writeln!(
