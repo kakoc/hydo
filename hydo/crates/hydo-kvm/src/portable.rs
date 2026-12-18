@@ -16,10 +16,12 @@
 //! - **The hidden parts of unusable segment registers** (a null DS, ES or SS): Intel keeps a
 //!   limit of `0xffffffff` and the D/B and G bits, AMD zeros.
 //! - **DR6's bits 11 and 16** ([`crate::cpu::DR6_HOST_BITS`], Milestone 252).
-//! - **The auxiliary-carry flag AF** (RFLAGS bit 4) after an instruction that leaves it undefined,
-//!   such as AND, OR, XOR and TEST: the vendors set it otherwise. The guest kernel saves RFLAGS on
-//!   its stacks (`local_irq_save`), so the difference reaches RAM as well as the vCPU's RFLAGS.
-//!
+//! - **The status flags that an instruction leaves undefined** ([`UNDEFINED`]): AF after AND, OR,
+//!   XOR and TEST, and SF, ZF, AF and PF after MUL and IMUL. The vendors set them otherwise. The
+//!   guest kernel saves RFLAGS on its stacks (`local_irq_save`), so the difference reaches RAM as
+//!   well as the vCPU's RFLAGS. Milestone 457 found AF; Milestone 460 (tentative number) found ZF
+//!   and PF in the RFLAGS that `remove_entity_load_avg` saved after the scheduler's
+//!   multiplications, in runs on four vCPUs.
 //! - **The XSAVE header's XSTATE_BV at x86-64-v3** (`guest.cpu: v3`, Milestone 460, tentative
 //!   number). A v3 guest saves its FPU state with plain XSAVE in the standard format. XSAVE writes
 //!   each component's state, and writes bit *i* of XSTATE_BV as the core's XINUSE\[*i*\]: whether
@@ -30,9 +32,9 @@
 //! The portable fingerprint hashes the same parts as the host's form, in a view where each of
 //! these reads as one value: every 4-byte aligned word `0x0002ffff` of RAM reads as `0x0000ffff`,
 //! bytes 6 to 23 of every FXSAVE image in RAM read as zeros, the vCPU's own FIP, FDP and FOP as
-//! zeros, the hidden parts of unusable segments as zeros, and DR6's host bits as set. AF reads as
-//! 0 in the vCPU's RFLAGS and in every 8-byte aligned word of RAM that has the shape of RFLAGS
-//! ([`flags_shape`]). In a v3 guest the bits [`BV_TRACKED`] of XSTATE_BV read as set, in the
+//! zeros, the hidden parts of unusable segments as zeros, and DR6's host bits as set. The flags
+//! [`UNDEFINED`] read as 0 in the vCPU's RFLAGS and in every 8-byte aligned word of RAM that has
+//! the shape of RFLAGS ([`flags_shape`]). In a v3 guest the bits [`BV_TRACKED`] of XSTATE_BV read as set, in the
 //! vCPU's XSAVE image and in every XSAVE image in RAM ([`header_at`]). An FXSAVE
 //! image is found by its own bytes ([`image_at`]): 16-byte aligned, MXCSR_MASK one of the two
 //! values, MXCSR with no bit outside the larger mask, byte 5 (reserved) zero and FCW's reserved
@@ -59,6 +61,11 @@ pub const POINTERS: std::ops::Range<usize> = 6..24;
 
 /// RFLAGS bit 4, the auxiliary-carry flag AF.
 pub const AF: u64 = 1 << 4;
+
+/// The status flags of RFLAGS that the view reads as 0: PF (bit 2), AF (bit 4), ZF (bit 6) and
+/// SF (bit 7), which MUL and IMUL leave undefined (AND, OR, XOR and TEST leave AF undefined). CF
+/// and OF still count.
+pub const UNDEFINED: u64 = (1 << 2) | AF | (1 << 6) | (1 << 7);
 
 /// The bits that are 0 in every RFLAGS value the guest kernel saves: bits 22 to 63, the reserved
 /// bits 3, 5 and 15, IOPL (12 and 13), NT (14), VM (17), VIF and VIP (19 and 20).
@@ -99,9 +106,15 @@ pub fn header_at(b: &[u8], h: usize) -> bool {
 /// ([`header_at`], 64-byte aligned) with a bit of [`BV_TRACKED`] clear, whose image's legacy area
 /// begins [`HEADER`] bytes before it, in this page or in the page before (`prev`).
 fn headers<'a>(prev: Option<&'a [u8]>, page: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+    all_headers(prev, page).filter(move |&h| page[h] & BV_TRACKED != BV_TRACKED)
+}
+
+/// The page offsets of every XSAVE header in `page` ([`header_at`] after an image's legacy area,
+/// as [`headers`] finds them). Their XSTATE_BV words can have the shape of RFLAGS (7: x87, SSE
+/// and AVX), so the flags rule leaves them alone.
+fn all_headers<'a>(prev: Option<&'a [u8]>, page: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
     (0..PAGE).step_by(64).filter(move |&h| {
         header_at(page, h)
-            && page[h] & BV_TRACKED != BV_TRACKED
             && if h >= HEADER {
                 image_at(page, h - HEADER)
             } else {
@@ -137,7 +150,7 @@ pub fn image_at(b: &[u8], o: usize) -> bool {
 
 /// Whether the page can read otherwise in the view: some 4-byte aligned word of it, or of the
 /// 16 bytes before and after it, holds one of the two masks, or an 8-byte aligned word of it has
-/// the shape of RFLAGS with AF set. The common case (no such word) costs
+/// the shape of RFLAGS with a flag of [`UNDEFINED`] set. The common case (no such word) costs
 /// one pass of word compares and no copy.
 fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, xsave: bool) -> bool {
     let has = |b: &[u8]| {
@@ -148,7 +161,7 @@ fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, xsave: bool
     };
     let af = page.chunks_exact(8).any(|w| {
         let v = u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
-        v & AF != 0 && flags_shape(v)
+        v & UNDEFINED != 0 && flags_shape(v)
     });
     af || has(page)
         || prev.is_some_and(|p| has(&p[p.len() - 16..]))
@@ -205,18 +218,26 @@ pub fn view(
         }
     }
     // a v3 guest's XSAVE headers: the bits that cores track otherwise read as set (no such
-    // header byte is a mask or has the shape of RFLAGS with AF)
+    // header byte is a mask or has the shape of RFLAGS)
+    let mut skip = Vec::new();
     if xsave {
-        for h in headers(prev, page) {
-            out[h] |= BV_TRACKED;
-            changed = true;
+        for h in all_headers(prev, page) {
+            skip.push(h);
+            if page[h] & BV_TRACKED != BV_TRACKED {
+                out[h] |= BV_TRACKED;
+                changed = true;
+            }
         }
     }
-    // RFLAGS that the guest saved: AF reads as 0 (after the mask rule, which no such word meets)
+    // RFLAGS that the guest saved: the undefined flags read as 0 (after the mask rule, which no
+    // such word meets)
     for k in (0..PAGE).step_by(8) {
+        if skip.contains(&k) {
+            continue;
+        }
         let v = u64::from_le_bytes(out[k..k + 8].try_into().unwrap());
-        if v & AF != 0 && flags_shape(v) {
-            out[k..k + 8].copy_from_slice(&(v & !AF).to_le_bytes());
+        if v & UNDEFINED != 0 && flags_shape(v) {
+            out[k..k + 8].copy_from_slice(&(v & !UNDEFINED).to_le_bytes());
             changed = true;
         }
     }
@@ -225,8 +246,8 @@ pub fn view(
 
 impl CpuState {
     /// The vCPU state as the portable fingerprint reads it (see the module): the x87 pointers and
-    /// last opcode zero, the hidden parts of unusable segments zero, DR6's host bits set, AF
-    /// clear, and at x86-64-v3 the bits [`BV_TRACKED`] of the XSAVE header set. The fingerprint
+    /// last opcode zero, the hidden parts of unusable segments zero, DR6's host bits set, the
+    /// flags [`UNDEFINED`] clear, and at x86-64-v3 the bits [`BV_TRACKED`] of the XSAVE header set. The fingerprint
     /// leaves MXCSR_MASK out of every form.
     pub fn portable(mut self) -> CpuState {
         self.debugregs.dr6 |= DR6_HOST_BITS;
@@ -246,7 +267,7 @@ impl CpuState {
                 g.avl = 0;
             }
         }
-        self.regs.rflags &= !AF;
+        self.regs.rflags &= !UNDEFINED;
         if self.xcr0 != 0 {
             // a v3 vCPU: its XSAVE image's header as the guest's own XSAVE images read
             if let Some(w) = self.xsave.get_mut(crate::cpu::XSTATE_BV_WORD) {
@@ -374,17 +395,26 @@ mod tests {
 
     #[test]
     fn saved_rflags_read_alike_but_other_words_do_not() {
-        // the words of Milestone 457's runs: AMD and Intel saved these on the guest's stacks
-        for (amd, intel) in [(0x16u64, 0x06u64), (0x56, 0x46), (0x256, 0x246)] {
+        // the words of Milestone 457's runs (AF) and of Milestone 460's on four vCPUs (ZF and
+        // PF): AMD and Intel saved these on the guest's stacks
+        for (amd, intel) in [
+            (0x16u64, 0x06u64),
+            (0x56, 0x46),
+            (0x256, 0x246),
+            (0x02, 0x46),
+            (0x282, 0x202),
+        ] {
             let mut a = page_with(0, &[]);
             let mut b = a.clone();
             a[0x828..0x830].copy_from_slice(&amd.to_le_bytes());
             b[0x828..0x830].copy_from_slice(&intel.to_le_bytes());
             assert_eq!(read(None, &a, None), read(None, &b, None), "{amd:#x}");
         }
-        // other flags, and words that are no RFLAGS, still count
+        // CF, OF, IF, and words that are no RFLAGS, still count
         for (x, y) in [
-            (0x46u64, 0x06u64),
+            (0x47u64, 0x46u64),
+            (0x846, 0x46),
+            (0x246, 0x46),
             (0x18, 0x08),
             (0x1_0000_0016, 0x1_0000_0006),
         ] {
@@ -513,9 +543,9 @@ mod tests {
         intel.sregs.ds.db = 1;
         intel.sregs.ds.g = 1;
         intel.debugregs.dr6 = 0xfffe_07f0;
-        intel.regs.rflags = 0x6;
+        intel.regs.rflags = 0x46;
         let mut amd = CpuState::default();
-        amd.regs.rflags = 0x16;
+        amd.regs.rflags = 0x12;
         amd.sregs.ds.unusable = 1;
         amd.debugregs.dr6 = 0xffff_0ff0;
         assert_ne!(intel.hash(0), amd.hash(0));
