@@ -274,15 +274,24 @@ mod tests {
             vec![("exits".into(), 55), ("vm.pages_4k".into(), 7)],
         );
         assert!(l.starts_with("hydo-kvm: PHASES boot wall "), "{l}");
-        assert!(l.contains("guest 3.00 s (idle jumps 2.00 s) exits 100"), "{l}");
-        assert!(l.contains("run 2.00 s (to an exit 1.50 s, kicked 0.50 s n 1)"), "{l}");
+        assert!(
+            l.contains("guest 3.00 s (idle jumps 2.00 s) exits 100"),
+            "{l}"
+        );
+        assert!(
+            l.contains("run 2.00 s (to an exit 1.50 s, kicked 0.50 s n 1)"),
+            "{l}"
+        );
         assert!(l.contains("io-clock 0.50 s n 2"), "{l}");
         assert!(!l.contains("mmio"), "{l}");
         assert!(l.contains("kvm exits 50 vm.pages_4k 7"), "{l}");
         p.rebase((5_000_001_000, 200), (1_000_001_000, 50));
         let l2 = p.line("r1", 2_000_001_000, 60, vec![("exits".into(), 55)]);
         // 2 s and 90 exits before the restore, 1 s and 10 exits after it
-        assert!(l2.contains("guest 3.00 s (idle jumps 0.00 s) exits 100"), "{l2}");
+        assert!(
+            l2.contains("guest 3.00 s (idle jumps 0.00 s) exits 100"),
+            "{l2}"
+        );
         assert!(!l2.contains("io-clock"), "{l2}");
         assert!(!l2.contains("| kvm"), "{l2}");
     }

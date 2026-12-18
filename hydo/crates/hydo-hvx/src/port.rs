@@ -8,8 +8,8 @@
 //!   C engine's own leniency).
 
 use hydo_engine_proto::{escape, EngineMsg, HostCmd, HostMsg, Request};
-use std::sync::mpsc::{Receiver, RecvError, Sender, TryRecvError};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvError, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 /// The default of `HYDO_CHAN_SPIN_US` (Milestone 472, tentative number).
@@ -129,7 +129,11 @@ mod tests {
 
     #[test]
     fn a_receive_that_spins_gives_what_recv_gives() {
-        for spin in [Duration::ZERO, Duration::from_micros(200), Duration::from_secs(5)] {
+        for spin in [
+            Duration::ZERO,
+            Duration::from_micros(200),
+            Duration::from_secs(5),
+        ] {
             let (tx, rx) = channel::<u32>();
             let t = std::thread::spawn(move || {
                 for i in 0..1000 {

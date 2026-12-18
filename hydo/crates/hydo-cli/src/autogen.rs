@@ -3958,9 +3958,15 @@ mod tests {
         );
         assert!(ram_after_spin(&ms).is_none());
         // Milestone 472 (tentative number): only a SPIN at the import's guess raises it first
-        assert!(ram_first(imp, "ERROR workload: SPIN (guest loops without exits; run invalid)"));
+        assert!(ram_first(
+            imp,
+            "ERROR workload: SPIN (guest loops without exits; run invalid)"
+        ));
         assert!(!ram_first(imp, "ERROR service start (server)"));
-        assert!(!ram_first(&sp, "ERROR workload: SPIN (guest loops without exits; run invalid)"));
+        assert!(!ram_first(
+            &sp,
+            "ERROR workload: SPIN (guest loops without exits; run invalid)"
+        ));
         // services that fit, no resources, no ram_mib: nothing
         assert!(fit_services_ram(y, &res(&[300_000]), true).is_none());
         assert!(fit_services_ram(y, &serde_json::json!({}), true).is_none());

@@ -483,7 +483,9 @@ impl Vmm {
             cj: o.clock_jitter,
             wc_ns: o.work_clock,
             wc_branches: 0,
-            ph: o.phases.then(|| Box::new(crate::phases::Phases::new(0, 0, Vec::new()))),
+            ph: o
+                .phases
+                .then(|| Box::new(crate::phases::Phases::new(0, 0, Vec::new()))),
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
