@@ -1,0 +1,15 @@
+[package]
+name = "bq"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "hydo's test client for Apache DataFusion Ballista: runs SQL queries over a known data set and checks every answer"
+
+[dependencies]
+ballista = "=56.0.0"
+datafusion = "56"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util"] }
+
+[profile.release]
+strip = true
+codegen-units = 4

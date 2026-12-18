@@ -719,6 +719,21 @@ when its whole process gets no CPU for about 40 ms. hydo's timing tokens alone n
 It fails on hvx under a CPU limit in the guest (the manifest's `limit` and `busy`), and so does
 the test outside hydo.
 
+**Flaky tests of real projects (M461, tentative number).** `hydo explore` of a test program
+(`workload.kind: test`, no `faults:`) on one vCPU draws `--preempt --timing` when the command
+names no option that varies the timing, and prints a line that says so. Before, every seed drew
+the same schedule. On DataFusion's flaky doctest (`hydo/onboard/examples/datafusion-flaky-20027`)
+`hydo explore --seeds 1-30` failed in 5 schedules, the first after 8 s. `hydo guide flaky-tests`
+starts with that setting and has a section for a Rust test program. On hvx a phase that runs out
+of host time with turns `q=` shorter than the default ends with `ERROR host time <phase>`, which
+names the turn. The explorer counts such a run as not run (`hydo_engine::is_host_time`). The
+option `--run-limit SECS` on `hydo run`, `hydo repro` and `hydo explore` sets the limit (default
+900 s). Each explorer worker prints a run that takes longer than 60 s. A build with
+`hydo build --set` and without `--out` whose values differ from the manifest's goes into
+`params-<name>-<value>` of the output folder, and `hydo run --set` and `hydo explore --set` take
+it. Proof: `docs/HISTORY.md` Milestone
+461; open item 262 keeps the rest.
+
 **Refused schedules and the preemption record (M208).** An engine refuses a host part it
 cannot arm before any VM: `hydo_engine::refusal`. For hvx this is the module's rule in
 `hydo_hvx::sched::refusal`: no tick-jitter delay of a tick period or more, so not `tjmax=500000`

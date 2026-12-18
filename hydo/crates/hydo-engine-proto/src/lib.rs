@@ -709,6 +709,17 @@ pub fn is_host_error(verdict: &str) -> bool {
     verdict.starts_with(HOST_OOM)
 }
 
+/// Milestone 461 (tentative number): the start of the hvx engine's verdict of a run that ran out
+/// of host time because its vCPU turns `q=` are shorter than the default (`ERROR host time
+/// <phase>: ...`). The turn that hydo set made the run slow, so the run tells nothing of the
+/// system: the explorer counts it as not run, and does not run it again or shrink it.
+pub const HOST_TIME: &str = "ERROR host time ";
+
+/// Whether a verdict is [`HOST_TIME`]'s.
+pub fn is_host_time(verdict: &str) -> bool {
+    verdict.starts_with(HOST_TIME)
+}
+
 /// The words of a verdict (after `ERROR <phase>: `) of a run that the Mac or the KVM engine ended
 /// because the guest ran without a VM exit for too long and no loop could be proven. The rewind
 /// mode does not change such a run, so the host does not run it again (Milestone 449).
@@ -900,6 +911,11 @@ mod tests {
         assert!(is_host_error(&v));
         assert_eq!(verdict_kind(&v), "error");
         assert!(!is_host_error("ERROR harness recovery vm"));
+        assert!(is_host_time(
+            "ERROR host time workload: the workload did not end"
+        ));
+        assert!(!is_host_time("TIMEOUT workload"));
+        assert!(!is_host_error("ERROR host time workload: x") && !is_host_time(HOST_OOM));
     }
 
     #[test]

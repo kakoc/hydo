@@ -1,0 +1,5 @@
+# exec1 is killed 50 ms after a query's job first shows as running. The job runs on until the
+# scheduler's executor timeout (180 s by default), so the query has no answer within its 150 s;
+# the job ends after the heal, and every query returns its right answer.
+# expect: ok
+disk=none | run A=bq.job_running@10+50:kill-now-exec1

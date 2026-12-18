@@ -222,6 +222,9 @@ params:                        # build parameters: {{name}} in any string value 
                                #   hydo explore reads guest:, faults: and the checks' claims:
                                #   with them; a claim whose {{name}} is empty is left out, so
                                #   `after_ack: "{{afterack}}"` with afterack= claims nothing.
+                               #   `hydo build --set` with values other than these writes its
+                               #   image into params-<name>-<value>/ of the output folder
+                               #   (Milestone 461); `hydo run --set` and `hydo explore --set` take it.
 
 configs:                       # settings that `hydo explore --configs` explores (Milestone 299; see
   version:                     #   "Settings to explore"): a parameter of params:, the values to

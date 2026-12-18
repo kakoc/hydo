@@ -1,0 +1,61 @@
+# A flaky Rust test inside one program: DataFusion issue 26354,
+# memory_limit_validation::smj_mem_validation::smj_with_mem_limit_1 in the test target
+# extended_tests of the crate `datafusion`. No services: the workload runs the compiled test
+# program once, as the test's own runner does (`smj_with_mem_limit_1_runner` starts the same
+# program again with DATAFUSION_TEST_MEM_LIMIT_VALIDATION=1 and runs only the inner test), and the
+# invariant turns a failed test into a violation with the test's own lines.
+# Build the programs first: sh build-test.sh (bin/extended-56.0.0.test, bin/extended-main.test,
+# bin/lib/ with the C library they load).
+#   hydo build hydo.yaml                          # DataFusion 56.0.0
+#   hydo build hydo.yaml --set variant=main       # DataFusion main
+#   hydo run "disk=none | run"
+# RESULTS.md has the schedules and fingerprints; `hydo guide flaky-tests` the method.
+name: datafusion-flaky-26354
+description: DataFusion's flaky smj_with_mem_limit_1 (issue 26354), one test process per run.
+
+params:
+  variant: "56.0.0"   # 56.0.0 | main: which program of build-test.sh runs
+  test: smj_mem_validation::smj_with_mem_limit_1   # the inner test, under memory_limit_validation::
+  arena: ""           # MALLOC_ARENA_MAX for the test; empty: glibc's default (8 per CPU)
+
+guest:
+  ram_mib: 2048
+
+root:
+  files:
+    - {src: "bin/extended-{{variant}}.test", dst: /bin/extended.test, mode: "0755"}
+    - {src: bin/lib/ld-linux-x86-64.so.2, dst: /lib64/ld-linux-x86-64.so.2, mode: "0755"}
+    - {src: bin/lib/libc.so.6, dst: /lib/x86_64-linux-gnu/libc.so.6, mode: "0755"}
+    - {src: bin/lib/libm.so.6, dst: /lib/x86_64-linux-gnu/libm.so.6, mode: "0644"}
+    - {src: bin/lib/libgcc_s.so.1, dst: /lib/x86_64-linux-gnu/libgcc_s.so.1, mode: "0644"}
+
+data:
+  size_mib: 512
+  dirs: [t]
+
+workload:
+  kind: test              # a test program run once: one step, no service faults, class test-failed
+  steps: 1
+  run: |
+    [ "$HYDO_FROM" = 0 ] || exit 0    # the test runs once, in step 0
+    arena="{{arena}}"
+    [ -n "$arena" ] && export MALLOC_ARENA_MAX=$arena
+    echo "hydo-datafusion: cpus=$(grep -c ^processor /proc/cpuinfo) MALLOC_ARENA_MAX=${MALLOC_ARENA_MAX:-default} variant={{variant}} test={{test}}" > /dev/console
+    mkdir -p /data/t/tmp && cd /data/t
+    LD_LIBRARY_PATH=/lib/x86_64-linux-gnu TMPDIR=/data/t/tmp DATAFUSION_TEST_MEM_LIMIT_VALIDATION=1 \
+      /bin/extended.test "memory_limit_validation::{{test}}" --exact --test-threads 1 --nocapture > out 2>&1
+    echo "rc=$?" >> out
+    grep -E 'Memory|panicked|test result|^rc=' out | sed 's/^/hydo-datafusion: /' | head -20 > /dev/console
+    sync
+    echo 0 >> $HYDO_ACKED
+
+invariants:
+  - id: datafusion.test_passes
+    msg: the memory limit test passes in one test process
+    cmd: |
+      [ -f /data/t/out ] || { echo "no test output"; exit 1; }
+      m=$(grep -m1 -o 'Memory before: .*' /data/t/out)
+      u=$(grep -m1 -o 'Memory usage: [0-9.]* [KMG]*B' /data/t/out)
+      if grep -q '^test result: ok. 1 passed' /data/t/out; then echo "passed; $m; $u"; exit 0; fi
+      line=$(grep -m1 -A1 'panicked at' /data/t/out | tail -1)
+      echo "failed: ${line:-$(tail -1 /data/t/out)}; $m"; exit 1
