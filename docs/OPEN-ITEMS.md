@@ -3623,3 +3623,29 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       explorer refuses fewer than 4 steps otherwise), which changes its image: its fingerprints
       in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
       measure again on the Mac.
+
+267. What Milestone 467 (tentative number) left of the work on a boot's time on hvx.
+    - The guest kernel waits about one second of guest time, twice in every boot, for the CMOS
+      clock. The module answers a read of an unhandled port with all bits set. So the clock's
+      update-in-progress bit never clears, and the kernel prints `Unable to read current time
+      from RTC` after its wait. The two waits take about 175,600 of the 186,248 stops of the
+      Vaultwarden example's boot. After the milestone they take about 3 s of its 5.5 s.
+    - A clock port that answers is a change of the module that every guest sees. So it needs a
+      reload of the main module and the next fingerprint epoch.
+    - Only the hvx engine skips the stops after `QUIET`. The Mac engine and KVM stop every 64
+      exits and refuse `QUIET`, so the host asks them at every stop.
+    - Each stop is still a run call of the module: about 16 µs of host time for 16 events in the
+      kernel's wait. Fewer, longer run calls would move the stops at which the host sees a
+      line, so they need the next fingerprint epoch.
+    - Chatwoot's boot is mostly the guest's own work: 73 s of its 78 s are run calls. Of these,
+      17 s are the module's single steps that land a tick on its branch. A smaller landing
+      margin is a change of the module.
+    - The hvx fingerprints (`wfp`, `fp`) hash guest RAM as one FNV-1a chain on one thread. That
+      takes about 2 s each for Chatwoot's 3 GiB at every run's end. The Mac engine and KVM hash
+      a tree of page hashes on several cores since the fingerprint epoch 4. hvx could do the
+      same only at the next fingerprint epoch.
+    - An exploration's runs gain little. In two rounds of 12 seeds of the Vaultwarden example,
+      the runs took 76.4 s and 62.1 s before, and 77.2 s and 64.1 s after. A run's stops more
+      often bring lines, and its time is mostly the guest's.
+    - Other sessions used the bare-metal machine during the measurements. A run's guest then ran
+      up to 30 % slower in some rounds than in others, more than the change in a run's own time.

@@ -35367,3 +35367,227 @@ bytes, and the explorer and `--auto` change which commands run, not a run.
   recorded fingerprint and verdict.
 - Eight builds of the Chatwoot image, four with each program, gave the disk `3ce7fb36fdb992c1…` (section 5).
 - Open item 105: no value to re-record.
+
+## Milestone 467 (tentative number): where a boot's time goes on hvx, stops without the host, and copies on several threads
+
+Status: done on 2026-12-18, on hvx on the bare-metal machine, on the branch `m467-boot-speed`
+(from `m456-speed-3`, with `main` at `f9e0e4c6` merged). Nothing recorded moved.
+
+Speed is a product priority that the user chose. Every `hydo run` and every worker of an
+exploration first boots the guest and provisions it to S1, the snapshot after provisioning.
+Milestones 450, 453 and 456 measured worker boots of 26.8 s for Vaultwarden and 89 s to 122 s
+for Chatwoot. This milestone measured where a boot's host time goes, part by part, and removed
+the parts that no guest can see. Every time below is wall time on the bare-metal machine. Other
+sessions ran tests and VMs there at the same time (load average 5 to 8), so each comparison
+alternates the two programs and gives every round.
+
+**1. How a boot is measured.** With `HVX_EXPLORE_PHASES=1`, the hvx engine now also measures a
+controlled boot. At each stop that brings lines it prints a `BOOTSTOP` line. The line has the
+host seconds since the boot began, the instruction clock, and the guest's virtual TSC. It also has
+the seconds so far in run calls and in waits for the host. Each other line of that stop follows
+as a `BOOTLINE` line.
+At S1, or at the boot's end, a `PHASES <tag> boot` line gives the parts:
+
+- `pre`: from the engine's start to the boot (the image's mapping and its scan);
+- `setup`: the VM's making (guest RAM, the disk's pages, the kernel);
+- `run_ioctl`, `drain`: the module's run calls, and the reads of the console after each;
+- `host`: the waits at stops for the host's next command;
+- `snap`: the snapshots S0 and S1;
+- `stops`, `quiet`, and the module's counters.
+
+The guest's time is its virtual TSC over 1.6 GHz. Nothing of this reaches the guest or the
+host's answers. The two examples are the hand-written examples `vaultwarden` and `chatwoot` of
+campaign K, from the folder of the campaign. This branch's `hydo` built them with the 0.12.0
+release's guest files at the fingerprint epoch 8. Each ran `hydo run "disk=none | run"`.
+
+**2. Where the time went.** A controlled run on hvx stops after every 16 events of the
+instruction clock (the cadence `rb=16`). At each stop the engine printed a `STOP` line, and the
+`hydo` process answered `CONT` over a pipe. The boot of the Vaultwarden example made 186,248
+stops and the Chatwoot example's 290,309. The parts of each boot before this milestone's changes
+(`HYDO_QUIET_STOPS=0`):
+
+| part of the boot | Vaultwarden: host s | guest s | stops | Chatwoot: host s | guest s | stops |
+|---|---|---|---|---|---|---|
+| the VM's making | 0.36 | | | 1.83 | | |
+| the kernel's start | 0.40 | 0.26 | 5,500 | 0.38 | 0.27 | 5,501 |
+| the kernel's two waits for the CMOS clock | 4.85 | 2.55 | 175,653 | 4.80 | 2.55 | 175,670 |
+| the initramfs, the switch to the root, the agent's hello | 0.09 | 0.13 | 720 | 0.09 | 0.13 | 721 |
+| the provisioning commands, with S0 | 0.75 (S0 0.66) | | 1,112 | 1.74 (S0 1.52) | | 1,568 |
+| the services' starts and readiness waits | 0.45 | 12.0 | 2,897 | 47.5 | 78.1 | 92,950 |
+| the first composed command (`first_`) | 1.11 | 0.57 | 302 | 25.58 | 12.98 | 13,898 |
+| S1 and the boot's end | 0.20 | | | 1.0 | | |
+| the boot | 8.23 | | 186,248 | 82.95 | | 290,309 |
+
+Chatwoot's row of the services has three parts:
+
+- PostgreSQL's readiness: 1.90 s;
+- rails' setup job, which prepares the database: 18.12 s on the host for 47.09 s of guest time;
+- rails' readiness: 27.39 s for 18.02 s.
+
+Of the Vaultwarden boot's 8.23 s, 4.70 s were run calls and 1.58 s waits for the host. Of
+Chatwoot's 82.95 s, 73.4 s were run calls. Of these, 55.7 s were the free-running guest, and
+16.9 s were the module's single steps that land a tick exactly on its branch. So Chatwoot's boot
+is the guest's own work (three starts of Ruby on Rails), and Vaultwarden's is mostly the kernel's
+waits.
+
+**3. The kernel waits for a clock that is not there.** A boot with `ignore_loglevel
+initcall_debug` on the kernel's command line (a diagnosis only) showed the two waits.
+`early_resume_init` took 1,066,000 µs of guest time and printed `PM: Unable to read current time
+from RTC`. The first `Unable to read current time from RTC` came after a wait of the same
+length. The module answers a read of an unhandled I/O port with all bits set (`hvx.c`, "unhandled
+port"). So the CMOS clock's update-in-progress bit never clears, and the kernel polls it for a
+second, twice. The two waits are 175,600 of the 186,248 stops of the Vaultwarden boot. A clock
+port that answers changes what every guest sees, so it needs the main module's reload and the
+next fingerprint epoch (open item 267).
+
+**4. Stops without the host.** At most stops the host only went on: no line came, nothing was
+typed, and the host's controller had nothing to do. The schedule's controller of every boot and
+run (`ScheduleController`) does nothing at such a stop while it waits for the agent's hello. After
+its start it does nothing until a line comes. Only a `cf=` schedule's dark disk counts its stops.
+Now the
+runner says `QUIET` before `CONT` when the controller allows it (`Controller::quiet`) and the
+link can (`LockstepLink`, the boot's and the runs' link of `hydo-control`). The engine answers
+`OK quiet at=<n>`. Until its next reported stop, the hvx engine then goes on without a `STOP` line
+and without waiting at some stops. These are the stops that the cadence or a host call made and
+that bring no complete line, no typed send, and no change of the disk's power. Such a stop still counts: its
+number, its work record and its run call are as before. So every reported stop has the number,
+the time and the lines it had, and the transcript, the `ctl=` hash and the fingerprints do not
+change. A controller that acts on a stop's number or time alone (`hydo inspect`'s, the replay of
+a transcript, the state search's links) keeps `CONT` alone. `HYDO_QUIET_STOPS=0` turns it off.
+
+The Mac engine and KVM refuse `QUIET`, and so does an engine program older than this milestone.
+The link then asks no more for the rest of the run. The first form of the change was a `CONT
+quiet` without an answer. In the rebaseline check of the recorded values, the work
+folder still held the 0.12.0 release's engine program, which could not read that line. The
+program refused it and waited for a command, and the host waited for a stop, so the run hung.
+The answered `QUIET` ends that: a refused `QUIET` is only a refusal. The rounds below ran the
+first form; the final form adds one answered line at each reported stop (section 8).
+
+The rounds, with the same programs, `HYDO_QUIET_STOPS=0` (before) and the default (after):
+
+| example | round | boot before | boot after | host waits before | after | stops skipped |
+|---|---|---|---|---|---|---|
+| Vaultwarden | 1 | 8.23 s | 6.40 s | 1.58 s | 0.01 s | 186,155 of 186,248 |
+| Vaultwarden | 2 | 8.16 s | 6.01 s | 1.50 s | 0.01 s | |
+| Vaultwarden | 3 | 8.25 s | 6.07 s | 1.53 s | 0.01 s | |
+| Chatwoot | 1 | 82.95 s | 78.40 s | 3.50 s | 0.04 s | 290,156 of 290,309 |
+| Chatwoot | 2 | 94.37 s | 81.09 s | 4.28 s | 0.04 s | |
+| Chatwoot | 3 (after first) | 91.21 s | 88.76 s | 3.17 s | 0.03 s | |
+| Chatwoot | 4 (after first) | 100.31 s | 92.69 s | 3.40 s | 0.06 s | |
+
+A skipped stop also saves the engine's `STOP` line and the host's work on it. The kernel's waits
+took 4.85 s before and 2.99 s after in the Vaultwarden example, and 4.80 s and 2.85 s in
+Chatwoot's. The whole
+`hydo run` of the Vaultwarden example took 11.94, 11.70 and 11.64 s before, and 9.63, 9.23 and
+9.16 s after. In all fourteen runs each example gave one fingerprint, one `wfp`, one stop count,
+and one `ctl=`. The Vaultwarden example gave `8849edcefe1f3bc4` (`ctl=c7e01933cfd2b310`, 207,198
+stops), and Chatwoot's `cd6cbebc298beaf1` (`ctl=7fa835b528bafbea`, 621,910 stops). The runs after the boot
+skip their empty stops too. A Chatwoot run's own time varied by more than the change between
+rounds (106 s to 136 s), because its guest ran slower when other sessions used the machine.
+
+**5. Copies and scans on several threads.** A boot did three large copies and scans on one
+thread each:
+
+- it scanned the whole image for its non-zero blocks;
+- it copied those blocks into the VM's disk;
+- it copied guest RAM and the data disk into S0 and S1.
+
+Now each of these runs on up to four threads when it has more than 64 MiB (`hydo_hvx::par`). Each
+thread takes its own part of the bytes, so the copy, the blocks, and their order are one
+thread's. A restore of a snapshot into a fresh VM, at each run's start, writes its
+blocks the same way. A fresh VM for a later run is still made on one thread, because the engine
+makes it on a helper thread while a run runs. The rounds, with the programs of section 4 (before)
+and with the threads (after):
+
+| example | round | boot before | after | snapshots before | after | the VM's making before | after |
+|---|---|---|---|---|---|---|---|
+| Vaultwarden | 1 | 6.88 s | 5.65 s | 0.85 s | 0.41 s | 0.37 s | 0.31 s |
+| Vaultwarden | 2 | 6.47 s | 5.48 s | 0.86 s | 0.42 s | 0.46 s | 0.31 s |
+| Vaultwarden | 3 | 6.11 s | 5.41 s | 0.86 s | 0.40 s | 0.43 s | 0.31 s |
+| Chatwoot | 1 | 91.95 s | 93.09 s | 2.88 s | 1.50 s | 2.23 s | 1.60 s |
+| Chatwoot | 2 | 92.22 s | 92.21 s | 3.16 s | 1.80 s | 2.03 s | 1.65 s |
+
+The scan of Chatwoot's image of 3.9 GB before the boot (`pre`) took 1.15 s and 0.30 s on the
+threads; the programs before printed no `pre`. Chatwoot's boots vary by more than these seconds.
+The fingerprints and `ctl=` values were those of section 4.
+
+**6. An exploration's worker.** `hydo explore --seeds 1-12 --strategy process --no-shrink
+--workers 1` ran on the Vaultwarden example with the programs of section 5, twice with
+`HYDO_QUIET_STOPS=0` and twice with the default, alternately. The worker started in 11.9 s and
+9.7 s before, and in 7.4 s and 6.1 s after. The explorations took 92.3 s and 79.2 s before, and
+88.9 s and 73.2 s after. Their 13 runs (the 12 seeds and one re-run) took 76.4 s and 62.1 s
+before, and 77.2 s and 64.1 s after. A run's stops more often bring lines, so the runs gain
+little. All four explorations gave the same schedules, fingerprints, `ctl=` values and
+verdicts.
+
+**7. A small example.** The quickstart's Redis example of the 0.12.0 release, built at the
+epoch 8, ran `hydo run "disk=none | run"` in three rounds of each comparison. Without and with the
+skipped stops of section 4, the boot took 6.45, 6.63 and 7.28 s before. It took 4.52, 4.66 and
+3.76 s after, and 182,539 of its 183,358 stops were skipped. Without and with the threads of
+section 5, the snapshots took 0.65, 0.63 and 0.84 s before, and 0.31, 0.48 and 0.63 s after. Every one of the
+twelve runs gave `261998c039e68075` (`ctl=44c65d1b9ef53f4b`), the epoch-8 value that Milestone
+447 measured for this example and schedule.
+
+**8. The final programs.** The final programs, with `QUIET` and the threads, ran the same
+comparison as section 4, `HYDO_QUIET_STOPS=0` before and the default after:
+
+| example | round | boot before | boot after | host waits before | after |
+|---|---|---|---|---|---|
+| Vaultwarden | 1 | 7.44 s | 5.42 s | 1.43 s | 0.013 s |
+| Vaultwarden | 2 | 7.96 s | 5.57 s | 1.62 s | 0.013 s |
+| Redis (quickstart) | 1 | 5.91 s | 3.68 s | 1.57 s | 0.004 s |
+| Chatwoot | 1 | 91.21 s | 85.96 s | 2.96 s | 0.04 s |
+
+Against the base branch, the Vaultwarden example's boot took about 8.2 s before this milestone
+and 5.5 s after it. The fingerprints and `ctl=` values were those of sections 4 and 7. The final
+`hydo` with the 0.12.0 release's `hydo-hvx` ran the Redis example to the same fingerprint
+`261998c039e68075` and `ctl=44c65d1b9ef53f4b`: that engine refused `QUIET`, and the run went on
+with `CONT` at every stop.
+
+**Tests.** The new tests:
+
+- `hydo-control --test it
+  conversations::the_lockstep_link_says_quiet_where_the_controller_the_link_and_the_engine_allow`:
+  the link says `QUIET` only when the controller and the link allow it. An engine that refuses
+  it is not asked again. The run reads stop numbers that skipped stops left out.
+- `conversations::the_stops_an_engine_skips_after_quiet_change_no_conversation`: the scripted
+  engine of the tests (`tests/support/fake.rs`) now skips the stops after `QUIET` as hvx does.
+  The Redis example's boot and four runs give the same transcripts, deliveries, and endings as
+  with a controller that never allows it, and more than 100 stops were skipped. Every other
+  conversation test of hydo-control, among them the corpus with its goldens and its replays, now
+  runs with the skipping too.
+- `hydo-hvx`: `par::tests::a_copy_on_threads_is_the_copy_on_one`,
+  `pages::tests::large_pages_on_threads_are_one_threads` and
+  `engine::tests::an_images_runs_on_threads_are_one_threads` compare the work on threads with
+  the work on one thread, for more than 64 MiB.
+- `hydo-engine-proto` reads and prints `QUIET` and `OK quiet at=<n>` back, and `hydo-hvx`'s text
+  reader reads `QUIET`.
+
+**Goldens.** hydo-config's inventory has the new variable `HYDO_QUIET_STOPS` (`HYDO_BLESS=1`). No
+other golden changed: the corpus goldens of hydo-control and the explorer's goldens pass as they
+were.
+
+**Checks.** On the bare-metal machine, on this branch's final tree, `cargo fmt --all -- --check`
+passed, after `cargo fmt` changed three files. Clippy with `-D warnings` passed. The tests of
+hydo-config, hydo-engine-proto (5), hydo-hvx (25 and 6), hydo-engine, hydo-kvm (24 and 61),
+hydo-hvm (22) and hydo-control (55 and 140) passed. So did hydo-explore (`--test it` 84,
+`--test fake_engine` 41), `hydo --test it` (85), hydo-agents (`--test it` 16) and hydo-release
+(`--test it` 21). `HYDO_BLESS=1` of `hydo --test it equivalence::` changed no golden.
+
+**Recorded values.** No recorded value moves, and the milestone does not change the fingerprint
+epoch. The guest sees the same run calls, and the host's transcript is the same. The final
+programs (`hydo` `3c9673c3…`, `hydo-hvx` `ee083a43…`) gave:
+
+- The pinned reproducers through `~/bin/hvx-run`: `a76d7fe857fdb37c` and `efbde7b57264be0f` on
+  `~/hydo/build/m204`, and `db33d71069816103` and `c421af1ccb714225` on `~/hydo/build/rel080`,
+  their recorded values.
+- `hydo-bench rebaseline --check` of `hvx/release-redis`, `hvx/redis-oci` and `hvx/voting`, as
+  Milestone 447 checked the epoch-7 values. The 0.12.0 release's programs built the three images
+  at the epoch 7 (`--build-only`), each with its recorded bytes (`245920356063c32a`,
+  `0d6c9cbf6998ead0`, `ec96fab86ac4e2b7`). This branch's programs then ran their 13 schedules
+  (`--no-build`, with the branch's programs in the work folder's prefix). Every schedule gave
+  its recorded fingerprint, `ctl=` value and verdict, and one schedule per image ran both in the
+  worker pool and from a fresh boot, with one result.
+- Every comparison of sections 4 to 8 gave one fingerprint and one `ctl=` per example and
+  schedule. The quickstart's Redis example gave the epoch-8 value of Milestone 447.
+- Open item 105: no value to re-record.

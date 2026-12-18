@@ -1818,3 +1818,10 @@ build machine, before 2026-10-13.
   exploration's first schedule. A second worker on hvx boots at the same time as the first, so
   a copy of the first one's snapshot was not made. Nothing recorded moved (open items 254 and
   257).
+- Milestone 467 (tentative number): speed of a boot on hvx. The engine measures a boot part by
+  part (`HVX_EXPLORE_PHASES=1`). The host says `QUIET` where its controller would only go on, and
+  the hvx engine then skips the stops that bring nothing, without the host. A boot makes
+  its disk, scans the image and takes its snapshots on up to four threads. The Vaultwarden
+  example's boot took 5.5 s instead of 8.2 s. Chatwoot's boot of 80 s to 100 s took 2 s to 13 s
+  less. The kernel's two waits for an unanswered CMOS clock remain. Nothing recorded moved (open
+  item 267).

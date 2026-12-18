@@ -310,6 +310,18 @@ is reloaded (open item 252). Details:
 `docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179 and 451; the module's safety net is
 `hv/hvx/SAFETY.md`.
 
+**A boot's stops without the host (M467, tentative number).** A controlled run on hvx stops after
+every 16 events of the instruction clock, and at each stop the engine waited for the host's
+answer. Now the host says `QUIET` at a stop while the schedule's controller would do nothing at the
+next stops that bring no line. The hvx engine then goes on at such stops without asking. The
+skipped stops keep their numbers, so the transcripts and the fingerprints stay the same.
+`HYDO_QUIET_STOPS=0` turns it off, and the Mac engine and KVM refuse `QUIET`. A boot
+also makes its disk, scans the image and takes its snapshots on up to four threads. The
+Vaultwarden example's boot took 5.5 s instead of 8.2 s. Most of what remains is the kernel's two
+one-second waits for a CMOS clock that the module does not answer. With `HVX_EXPLORE_PHASES=1` the
+engine prints where a boot's time goes (`PHASES <tag> boot`, `BOOTSTOP`). Details:
+`docs/HISTORY.md` Milestone 467 (open item 267).
+
 **The Mac engine.** `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 through Hypervisor.framework,
 with two guest kernels: `Image-explore`, and `Image-explore-netns` for `network: bridge`. An image
 built at the fingerprint epoch 3 or later boots their builds with cgroups, `Image-explore-cg` and
