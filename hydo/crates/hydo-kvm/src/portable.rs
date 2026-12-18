@@ -16,17 +16,23 @@
 //! - **The hidden parts of unusable segment registers** (a null DS, ES or SS): Intel keeps a
 //!   limit of `0xffffffff` and the D/B and G bits, AMD zeros.
 //! - **DR6's bits 11 and 16** ([`crate::cpu::DR6_HOST_BITS`], Milestone 252).
+//! - **The auxiliary-carry flag AF** (RFLAGS bit 4) after an instruction that leaves it undefined,
+//!   such as AND, OR, XOR and TEST: the vendors set it otherwise. The guest kernel saves RFLAGS on
+//!   its stacks (`local_irq_save`), so the difference reaches RAM as well as the vCPU's RFLAGS.
 //!
 //! The portable fingerprint hashes the same parts as the host's form, in a view where each of
 //! these reads as one value: every 4-byte aligned word `0x0002ffff` of RAM reads as `0x0000ffff`,
 //! bytes 6 to 23 of every FXSAVE image in RAM read as zeros, the vCPU's own FIP, FDP and FOP as
-//! zeros, the hidden parts of unusable segments as zeros, and DR6's host bits as set. An FXSAVE
+//! zeros, the hidden parts of unusable segments as zeros, and DR6's host bits as set. AF reads as
+//! 0 in the vCPU's RFLAGS and in every 8-byte aligned word of RAM that has the shape of RFLAGS
+//! ([`flags_shape`]). An FXSAVE
 //! image is found by its own bytes ([`image_at`]): 16-byte aligned, MXCSR_MASK one of the two
 //! values, MXCSR with no bit outside the larger mask, byte 5 (reserved) zero and FCW's reserved
 //! bits 13 to 15 clear. The view is the same function on every host, so two runs that differ
 //! only in those bytes give one portable fingerprint, and two runs that differ anywhere else
-//! give two. What the view gives up: a difference confined to such a word or to those 18 bytes
-//! of a block that looks like an FXSAVE image is not seen.
+//! give two. What the view gives up: a difference confined to such a word, to those 18 bytes of a
+//! block that looks like an FXSAVE image, or to bit 4 of a small number with the shape of RFLAGS
+//! is not seen.
 
 use crate::cpu::{CpuState, DR6_HOST_BITS};
 
@@ -42,6 +48,26 @@ pub const MASK_AMD: u32 = 0x0002_ffff;
 /// The bytes of an FXSAVE image that the view reads as zeros: FOP (6..8), FIP (8..16) and FDP
 /// (16..24), in the 64-bit format; in the 32-bit format the same bytes hold FIP, FCS, FDP and FDS.
 pub const POINTERS: std::ops::Range<usize> = 6..24;
+
+/// RFLAGS bit 4, the auxiliary-carry flag AF.
+pub const AF: u64 = 1 << 4;
+
+/// The bits that are 0 in every RFLAGS value the guest kernel saves: bits 22 to 63, the reserved
+/// bits 3, 5 and 15, IOPL (12 and 13), NT (14), VM (17), VIF and VIP (19 and 20).
+const NOT_FLAGS: u64 = !0x3f_ffff
+    | (1 << 3)
+    | (1 << 5)
+    | (1 << 15)
+    | (0x3 << 12)
+    | (1 << 14)
+    | (1 << 17)
+    | (0x3 << 19);
+
+/// Whether the word `v` has the shape of an RFLAGS value that the guest saved: bit 1 (always 1)
+/// set and every bit of [`NOT_FLAGS`] clear.
+pub fn flags_shape(v: u64) -> bool {
+    v & 2 != 0 && v & NOT_FLAGS == 0
+}
 
 /// The portable fingerprint's name, at the start of its hash (the host's form starts with
 /// `hydo-kvm-v1`), so that no portable fingerprint equals a fingerprint of the host's form.
@@ -69,7 +95,8 @@ pub fn image_at(b: &[u8], o: usize) -> bool {
 }
 
 /// Whether the page can read otherwise in the view: some 4-byte aligned word of it, or of the
-/// 16 bytes before and after it, holds one of the two masks. The common case (no such word) costs
+/// 16 bytes before and after it, holds one of the two masks, or an 8-byte aligned word of it has
+/// the shape of RFLAGS with AF set. The common case (no such word) costs
 /// one pass of word compares and no copy.
 fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>) -> bool {
     let has = |b: &[u8]| {
@@ -78,7 +105,11 @@ fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>) -> bool {
             v == MASK_INTEL || v == MASK_AMD
         })
     };
-    has(page)
+    let af = page.chunks_exact(8).any(|w| {
+        let v = u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
+        v & AF != 0 && flags_shape(v)
+    });
+    af || has(page)
         || prev.is_some_and(|p| has(&p[p.len() - 16..]))
         || next.is_some_and(|n| has(&n[..16]))
 }
@@ -123,12 +154,20 @@ pub fn view(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, out: &mut [u8
             changed = true;
         }
     }
+    // RFLAGS that the guest saved: AF reads as 0 (after the mask rule, which no such word meets)
+    for k in (0..PAGE).step_by(8) {
+        let v = u64::from_le_bytes(out[k..k + 8].try_into().unwrap());
+        if v & AF != 0 && flags_shape(v) {
+            out[k..k + 8].copy_from_slice(&(v & !AF).to_le_bytes());
+            changed = true;
+        }
+    }
     changed
 }
 
 impl CpuState {
     /// The vCPU state as the portable fingerprint reads it (see the module): the x87 pointers and
-    /// last opcode zero, the hidden parts of unusable segments zero, DR6's host bits set. The
+    /// last opcode zero, the hidden parts of unusable segments zero, DR6's host bits set, AF clear. The
     /// fingerprint leaves MXCSR_MASK out of every form.
     pub fn portable(mut self) -> CpuState {
         self.debugregs.dr6 |= DR6_HOST_BITS;
@@ -148,6 +187,7 @@ impl CpuState {
                 g.avl = 0;
             }
         }
+        self.regs.rflags &= !AF;
         self.fpu.last_opcode = 0;
         self.fpu.last_ip = 0;
         self.fpu.last_dp = 0;
@@ -263,6 +303,31 @@ mod tests {
     }
 
     #[test]
+    fn saved_rflags_read_alike_but_other_words_do_not() {
+        // the words of Milestone 457's runs: AMD and Intel saved these on the guest's stacks
+        for (amd, intel) in [(0x16u64, 0x06u64), (0x56, 0x46), (0x256, 0x246)] {
+            let mut a = page_with(0, &[]);
+            let mut b = a.clone();
+            a[0x828..0x830].copy_from_slice(&amd.to_le_bytes());
+            b[0x828..0x830].copy_from_slice(&intel.to_le_bytes());
+            assert_eq!(read(None, &a, None), read(None, &b, None), "{amd:#x}");
+        }
+        // other flags, and words that are no RFLAGS, still count
+        for (x, y) in [
+            (0x46u64, 0x06u64),
+            (0x18, 0x08),
+            (0x1_0000_0016, 0x1_0000_0006),
+        ] {
+            let mut a = page_with(0, &[]);
+            let mut b = a.clone();
+            a[0x828..0x830].copy_from_slice(&x.to_le_bytes());
+            b[0x828..0x830].copy_from_slice(&y.to_le_bytes());
+            assert_ne!(read(None, &a, None), read(None, &b, None), "{x:#x}");
+        }
+        assert!(flags_shape(0x246) && flags_shape(0x2) && !flags_shape(0x10) && !flags_shape(0x2e));
+    }
+
+    #[test]
     fn the_vcpu_reads_alike() {
         let mut intel = CpuState::default();
         intel.fpu.last_ip = 0x617fb2;
@@ -272,7 +337,9 @@ mod tests {
         intel.sregs.ds.db = 1;
         intel.sregs.ds.g = 1;
         intel.debugregs.dr6 = 0xfffe_07f0;
+        intel.regs.rflags = 0x6;
         let mut amd = CpuState::default();
+        amd.regs.rflags = 0x16;
         amd.sregs.ds.unusable = 1;
         amd.debugregs.dr6 = 0xffff_0ff0;
         assert_ne!(intel.hash(0), amd.hash(0));
