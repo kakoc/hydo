@@ -175,7 +175,7 @@ These rules are in force. Do not break them.
 - Keep existing fingerprints stable. A new module feature must be opt-in and inert when off, so
   that every recorded baseline stays the same. Check this with `deploy-metal.sh` and the pinned
   reproducers before and after the change.
-- The fingerprint epoch rule. `hydo_image::EPOCH` (now 7, since M376; 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155) names the
+- The fingerprint epoch rule. `hydo_image::EPOCH` (now 8, since M447; 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155) names the
   generation of fingerprints. Raise it by one in the same commit as any change that moves a
   recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
   or the guest kernels, or of a default that an image's run depends on. Add a section of
@@ -223,24 +223,26 @@ The user decided this policy (updated 2026-10-30).
 This section gives the current values that every agent needs. `docs/CURRENT-STATE.md` gives the
 current values of every feature, one section per area (the list at the end of this section).
 
-**Releases.** hydo 0.12.0 was published on 2026-12-17 from the release commit `d9daf22b` (the
-branch `release-0.12.0`, merged into `main`). The GitHub release `v0.12.0` holds both tarballs,
+**Releases.** hydo 0.13.0 was published on 2026-12-18 from the release commit `fc8b324b` (the
+branch `release-0.13.0`, merged into `main`). The GitHub release `v0.13.0` holds both tarballs,
 their sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
-`hydo-linux-0.12.0.tar.gz` `308b41ec…`, `hydo-mac-0.12.0.tar.gz` (signed and notarized) `2a5b1c84…`
-and `hydo-skill-0.12.0.tar.gz` `644de811…`. Each platform was built twice to the same bytes, and a
-KVM runner with the bare-metal machine's C compiler rebuilt the Linux tarball byte for byte (open
-item 237). The tag's workflow (run 49967571558) published the crates of `cargo install hydo`,
-`hydo-assert` on crates.io, PyPI and npm, and the Go tag `sdk/go/v0.12.0`. The Homebrew tap names
-0.12.0. 0.12.0 holds Milestones 423 to 434 at the fingerprint epoch 7. The Linux release ships the
-overlayfs module of Milestone 434. The re-pin of `hydo-world`, `hydo-world-tls` and `hydo-grpc`
-moved 9 hvx and 9 Mac images and no KVM image (docs/REBASELINE.md section 39). The final files
-reproduce every recorded value on hvx, on the Mac and on KVM (AMD hosts). The record is the section
-"The 0.12.0 release" of `docs/HISTORY.md`.
+`hydo-linux-0.13.0.tar.gz` `b6648e69…`, `hydo-mac-0.13.0.tar.gz` (signed and notarized) `e2b78136…`
+and `hydo-skill-0.13.0.tar.gz` `243817d9…`. Each platform was built twice to the same bytes, and a
+KVM runner rebuilt the Linux tarball byte for byte with the pinned C compiler. The tag's workflow
+(run 50336877917) published the crates of `cargo install hydo`. It also published `hydo-assert` on
+crates.io, PyPI and npm, and the Go tag `sdk/go/v0.13.0`. The Homebrew tap names 0.13.0. This
+release holds Milestones 435 to 447, 449 to 453 and 459 at the fingerprint epoch 8. Its pass
+re-recorded every value of `hydo/onboard/recorded.json` (docs/REBASELINE.md section 41). The
+Linux release ships the kernel module source of 0.12.0 (`hydo/dist/linux/module/`), because
+Milestone 451's sparse disks have not had their safety run (open item 252). The final files
+reproduce every recorded value on hvx, on the Mac and on KVM (AMD hosts). The record is the
+section "The 0.13.0 release" of `docs/HISTORY.md`.
 
 Each older release was published from its release commit. The files, the sha256 values, and the
 registries of each are in the section "Releases and publishing" of `docs/CURRENT-STATE.md` and in
 the release's section of `docs/HISTORY.md`:
 
+- 0.12.0, 2026-12-17, `d9daf22b`, with Milestones 423 to 434, at the epoch 7.
 - 0.11.0, 2026-12-14, `4a50766d`, with Milestones 406 to 409 and 412 to 422, at the epoch 7.
 - 0.10.0, 2026-12-01, `8fb42cf0`, with Milestones 399 to 405, at the epoch 7.
 - 0.9.0, 2026-11-29, `77ed1b96`, with Milestones 389, 390, 392 to 394 and 396 to 398, at the
@@ -258,8 +260,8 @@ A release with features raises the middle number, and the last number is for sma
 release: `docs/RELEASING.md` and `docs/PUBLISHING.md`. A tag `v<major>.<minor>.<patch>` starts
 `.github/workflows/release.yml`, which publishes the registries with trusted publishing (M186).
 
-**Fingerprints.** The fingerprint epoch is 7 (M376). The 0.8.0 pass re-recorded every value of
-`hydo/onboard/recorded.json` at epoch 7 on hvx, the Mac and KVM (docs/REBASELINE.md section 35).
+**Fingerprints.** The fingerprint epoch is 8 (M447). The 0.13.0 pass re-recorded every value of
+`hydo/onboard/recorded.json` at epoch 8 on hvx, the Mac and KVM (docs/REBASELINE.md section 41).
 `hydo-bench rebaseline` checks or re-records them. The pinned reproducers are
 `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` under `hydo run`, on the bare-metal
 machine:
@@ -269,7 +271,7 @@ machine:
 - `~/hydo/build/rel080` (epoch 7): `db33d71069816103` and `c421af1ccb714225` on hvx, and
   `8460a6161dd8cd55` and `4c26ed448d1ad58d` on KVM (AMD).
 
-The quickstart's Redis example gives at epoch 7 `2f5a6dc34e0c8ba6` (OK) and `f2715295eae4d5a2`
+The quickstart's Redis example gives at epoch 8 `261998c039e68075` (OK) and `4194e81dfbd21d78`
 (`C=12 R=everysec`, `k:1` lost) on hvx. The values of the older epochs and images are in the
 section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
 

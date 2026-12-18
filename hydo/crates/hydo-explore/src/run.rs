@@ -3204,8 +3204,12 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
     let mut echosen: Vec<shrinks::ErrChosen> = Vec::new();
     let mut first_report_s = 0.0;
     // Milestone 450 (tentative number): the seed whose failure is run again for each finding
-    // key, and the later failures of those keys that are not run again (seed -> that seed)
-    let mut rerun_of_key: HashMap<String, i64> = HashMap::new();
+    // key and class, and the later failures of those that are not run again (seed -> that
+    // seed). A finding key alone can stand for failures of other classes (a lying disk's and a
+    // power cut's `key k:# lost`): each class gets a re-run of its own (release 0.13.0's docs
+    // review). The line of a new finding is printed once per finding key.
+    let mut rerun_of_key: HashMap<(String, String), i64> = HashMap::new();
+    let mut found_keys: std::collections::HashSet<String> = Default::default();
     let mut same: BTreeMap<i64, i64> = BTreeMap::new();
     let (done, errors, res_all, failures, sha) = std::thread::scope(|sc| {
         let pool = &pool;
@@ -3273,8 +3277,9 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                     let fkey = crate::findkey::of_verdict(&run.verdict.text, &run.findings)
                         .map(|(_, _, k)| k)
                         .unwrap_or_else(|| sig_key(&v));
-                    let earlier = rerun_of_key.get(&fkey).copied();
-                    if earlier.is_none() {
+                    let rkey = (py_str(&rec["class"]), fkey.clone());
+                    let earlier = rerun_of_key.get(&rkey).copied();
+                    if found_keys.insert(fkey) {
                         eprintln!(
                             "{}",
                             new_finding_line(
@@ -3341,7 +3346,7 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                             same.insert(sd, e);
                         }
                         _ => {
-                            rerun_of_key.entry(fkey).or_insert(sd);
+                            rerun_of_key.entry(rkey).or_insert(sd);
                             repro_batches.push(pool.batch(&repro_items(sd, nrep, &rec), true));
                         }
                     }

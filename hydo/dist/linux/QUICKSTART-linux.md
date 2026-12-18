@@ -22,7 +22,7 @@ Words this page uses:
 - Verdict: the run's outcome: `OK`, `VIOLATION` (an invariant, a property that must always hold,
   failed), or `ERROR` (the run could not finish its workload).
 - Fingerprint epoch: the generation of hydo's fingerprints. A change that moves recorded
-  fingerprints raises it; this release's is 7. Runs of different epochs compare only verdicts.
+  fingerprints raises it; this release's is 8. Runs of different epochs compare only verdicts.
 - Recovery: after a power cut, hydo boots the guest again on what the disk kept and runs the
   invariants there.
 - Engine: the program that runs the virtual machine: hvx (hydo's kernel module) or KVM.
@@ -68,16 +68,16 @@ For the kernel module:
 Download the tarball, check it, and install it:
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.12.0/hydo-linux-0.12.0.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.12.0/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.13.0/hydo-linux-0.13.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.13.0/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
-tar xzf hydo-linux-0.12.0.tar.gz
-./hydo-linux-0.12.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
+tar xzf hydo-linux-0.13.0.tar.gz
+./hydo-linux-0.13.0/install.sh                 # or: --prefix DIR (default ~/.hydo), --add-to-path
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
 The installer copies the release into `~/.hydo` (with `--prefix DIR`, read `DIR` wherever this
-page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.12.0`)
+page says `~/.hydo`; after `cargo install hydo` and `hydo setup`, read `~/.hydo/versions/0.13.0`)
 and runs the steps below; you do not run them yourself after it. They are
 the `hydo` program's own commands, so you can run them again:
 
@@ -104,7 +104,7 @@ release list for a newer hydo once a day (`HYDO_UPDATE_CHECK=0` turns that off).
 your PATH, that check uses its GitHub login (`gh auth token`), and `gh` can write its own state
 files under `~/.local/state/gh`. Without `--no-module` it also builds and loads the
 kernel module. If the module is already
-loaded (a machine where someone else manages it), `./hydo-linux-0.12.0/install.sh --no-module`
+loaded (a machine where someone else manages it), `./hydo-linux-0.13.0/install.sh --no-module`
 skips `hydo module install`; `hydo doctor` then warns that `hvx.ko` was not built by this
 release. In that case run `hydo module build`, not `hydo module install`: it builds this
 release's module without loading it, and `hydo module status` then says whether the loaded module
@@ -173,7 +173,7 @@ This writes `hydo-out/explore-ob-redis-disk.img`, and next to it the steps of th
 and `hydo-agent`, plus a data partition. `hydo-agent` is a small program that is the guest's first
 process and only carries out what the host tells it. Every decision (when to start Redis, when to
 inject a fault, when to check the invariant) is made by `hydo` on the host, which also records it.
-Building the same `hydo.yaml` again gives the same bytes (sha256 `245920356063c32a…`).
+Building the same `hydo.yaml` again gives the same bytes (sha256 `09bf06a4c638c86c…`).
 
 Run one schedule with no faults. Then run one with a power cut before step 12, while Redis is set
 to sync its log only once a second. The workload's 20 steps count from 0, and step 5, for
@@ -191,8 +191,8 @@ fingerprints of this page were recorded on a Xeon E3-1270 v6 with the PMU branch
 CPU, or the exit-count clock, gives other fingerprints with the same verdicts.
 
 ```
-RESULT one fp=2f5a6dc34e0c8ba6 wfp=c3b0362c14338574 secs=0.4 stops=183342 typed=22 … inh=… ctl=21f6fe353462b188 verdict=HYDO-ORACLE: OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)
-RESULT one fp=f2715295eae4d5a2 wfp=415bc84678f62b33 secs=0.8 stops=183514 typed=32 … inh=… ctl=9a88590b31b6ce53 verdict=HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
+RESULT one fp=261998c039e68075 wfp=df586b208e8199fe secs=1.1 stops=183358 typed=22 … inh=… ctl=44c65d1b9ef53f4b verdict=HYDO-ORACLE: OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)
+RESULT one fp=4194e81dfbd21d78 wfp=b4512b99d9bb623b secs=1.5 stops=183592 typed=35 … inh=… ctl=395ba896d87f5cb9 verdict=HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
 ```
 
 - `verdict=` is the outcome. `HYDO-ORACLE: OK` means every invariant held; `VIOLATION` names the
@@ -219,8 +219,8 @@ With this example's default setting, `appendfsync always`, the same cut loses no
 hydo run "disk=cut | run C=12"
 ```
 
-It ends `OK` with `acked=12 all present` (`47ae607ed0a15c48`; with `--backend kvm`
-`55250382c9110637`).
+It ends `OK` with `acked=12 all present` (`334197db0abc05be`; with `--backend kvm`
+`54ccbb72d3a4726e`).
 
 `hydo run` exits with status 0 whenever the run finishes, whatever its verdict. A script tells a
 pass from a failure by `verdict.kind` in the run's `result.json`: `ok`, `violation`, or `error`.
@@ -242,7 +242,7 @@ Run either command again: the fingerprint is the same. Each run leaves a directo
 
 ```
 $ hydo repro hydo-out/runs/run-…
-REPRODUCED   run  fp=f2715295eae4d5a2 (recorded f2715295eae4d5a2)  disk=cut | run C=12 R=everysec
+REPRODUCED   run  fp=4194e81dfbd21d78 (recorded 4194e81dfbd21d78)  disk=cut | run C=12 R=everysec
              HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
 hydo: 1 of 1 reproduced with the recorded fingerprint (consoles under hydo-out/runs/run-…/repro-…)
 ```
@@ -250,8 +250,8 @@ hydo: 1 of 1 reproduced with the recorded fingerprint (consoles under hydo-out/r
 
 ## 3. Explore
 
-Let hydo generate fault schedules, run them, re-run every failure to check that it reproduces,
-and shrink each failure to a minimal schedule:
+Let hydo generate fault schedules, run them, run one failure of each finding and fault class
+again to check that it reproduces, and shrink each failure to a minimal schedule:
 
 ```sh
 hydo explore --seeds 1-20 --strategy swarm --workers 2
@@ -268,8 +268,9 @@ services, try `process`. It puts two to four faults one after another, each in i
 the run: a kill, a pause, a network fault, or a clock step. `hydo guide strategies` says which strategy
 found what. `hydo guide faults` lists the other options and explains them.
 
-In a terminal, `hydo explore` ends with how many runs failed, in how many ways, and whether
-each failing run failed again when hydo replayed it. Outside a terminal (a log file, CI) it ends
+In a terminal, `hydo explore` ends with how many runs failed and in how many ways. It also says
+how many failing runs hydo replayed (one of each finding and fault class), and whether each
+replay failed again the same way. Outside a terminal (a log file, CI) it ends
 with one JSON summary line instead. `hydo report` prints each problem it found:
 
 - the problem in one line, how often it happened, and a label. `Worth a look` means that it may
@@ -282,10 +283,10 @@ with one JSON summary line instead. `hydo report` prints each problem it found:
   which the system itself detected damaged files or a damaged disk is not shrunk unless you ask
   (`--shrink-detected-damage`). Its command repeats the whole failing run, and the report says
   so;
-- `If it is expected: hydo ci accept <key>`: this line is for `hydo ci run`, which runs hydo in
-  your continuous integration (`hydo guide ci`). It changes nothing in `hydo report`. A key names
-  the failing check, so two problems that fail the same check share one key. A problem whose runs
-  failed in several ways has one key for each way.
+- `If it is expected: hydo ci accept <key> --reason "<why>"`: this line is for `hydo ci run`, which
+  runs hydo in your continuous integration (`hydo guide ci`). It changes nothing in `hydo report`. A
+  key names the failing check, so two problems that fail the same check share one key. A problem
+  whose runs failed in several ways has one key for each way.
 
 `hydo report --html` writes the same problems as one web page, with each failure's timeline.
 `hydo report --details` prints the technical report. It gives each failure's class (the cause,
@@ -311,11 +312,11 @@ For this example expect only these classes in `hydo report --details`:
 
 With the default settings and an honest disk, Redis loses nothing (the `disk=cut | run C=12`
 run of section 2). On the machine of section 2 it found 9 failures (io-errors 4, lying-disk 3,
-unsafe-knob 2), and all of them reproduced. `hydo report` names 3 problems. The four minimal
-schedules were these:
+unsafe-knob 2). hydo replayed 4 of them, one for each finding and fault class, and each replay
+failed again the same way. `hydo report` names 3 problems. The four minimal schedules were these:
 
 - `disk=cut dseed=0 | run C=9 R=no` (`unsafe-knob`);
-- `disk=lying:2 dseed=17144527b62d669c | run C=17` (`lying-disk`, `ac9baef50ca34043`);
+- `disk=lying:2 dseed=17144527b62d669c | run C=17` (`lying-disk`, `af4e0b5a58bf61fb`);
 - `disk=ioerr:1 dseed=fd403ef8d08fa636 | run K=redis@16+1` (`io-errors`: Redis did not start
   again after a kill);
 - `disk=ioerr:1 dseed=ce2af709f01aac0 | run` (`io-errors`: Redis did not start again after the
@@ -344,8 +345,8 @@ hydo build hydo-netem.yaml
 hydo run --image hydo-out/explore-ob-redis-netem-disk.img "disk=none | run N=redis@3-6:delay,300ms"
 ```
 
-It ends `OK` with `retrans=0` (`95b9691f0b29d173`; on the KVM engine `e27a97b68c2e83de`; image
-sha256 `157bbdfb92162307…`): no packet was sent twice. With two images in `hydo-out`, `hydo
+It ends `OK` with `retrans=0` (`dbbe71c31285dd49`; on the KVM engine `f845e67e5d468f7f`; image
+sha256 `5ddc7fec0027cf09…`): no packet was sent twice. With two images in `hydo-out`, `hydo
 run` and `hydo explore` need `--image` to know which one you mean.
 
 ## 5. Onboard your own project
@@ -400,7 +401,7 @@ and AMD CPUs. Its fingerprints differ between Intel and AMD CPUs; its
 verdicts do not.
 
 ```sh
-./hydo-linux-0.12.0/install.sh --no-module     # nothing to build or load
+./hydo-linux-0.13.0/install.sh --no-module     # nothing to build or load
 export PATH="$HOME/.hydo/bin:$PATH"
 hydo doctor --backend kvm
 cp -R ~/.hydo/examples/redis ~/hydo-redis && cd ~/hydo-redis
@@ -436,13 +437,13 @@ the same verdicts as with hvx, but they are counted differently:
 
 A host power cut at the k-th disk flush (`cf=`) and inserted ticks (`pp=`, `xt…`) are hvx's
 alone; the explorer draws the faults both engines apply. With the image of section 2, the two
-schedules end `OK` (`abe369f236f79c57`) and `VIOLATION … key k:1 lost` (`ab57b0e096f95548`).
+schedules end `OK` (`9200380155100601`) and `VIOLATION … key k:1 lost` (`97d0f5f6cfcea607`).
 On KVM the power cut is before step 11, not step 12. Where a cut falls against Redis's
 one-second sync differs between the engines, and on KVM the cut before step 12 loses nothing.
 The values come from AMD EPYC CPUs (the 7763 and the 9V45 give the same values). Intel CPUs
 give the same verdicts with fingerprints of their own.
 
-The exploration finds 10 failures, and its report gives five minimal schedules:
+The exploration finds 11 failures, and its report gives five minimal schedules:
 
 - `disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20` (`lying-disk`, a lost key);
 - `disk=cut dseed=0 | run C=9 R=no` (`unsafe-knob`);
@@ -451,7 +452,7 @@ The exploration finds 10 failures, and its report gives five minimal schedules:
 - `disk=lying:6 dseed=b3c3d806a5d34604 | run C=5` (`lying-disk`, a data disk that does not mount
   again).
 
-`hydo repro hydo-out/explore` ends `hydo: 15 of 15 reproduced with the recorded fingerprint`.
+`hydo repro hydo-out/explore` ends `hydo: 16 of 16 reproduced with the recorded fingerprint`.
 `hydo repro` of a run or an exploration uses the engine that recorded it, so it needs no
 `--backend`.
 
@@ -483,7 +484,7 @@ this third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-linux-0.12.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-linux-0.13.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and

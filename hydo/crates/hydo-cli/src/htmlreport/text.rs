@@ -66,28 +66,50 @@ fn on_dir(cmd: &str, shown: &str) -> String {
 
 /// The sentence of how the failing runs replayed.
 fn replayed(doc: &Exploration, shown: &str) -> Option<String> {
-    let s = &doc.summary;
-    // Milestone 400: a known finding's runs were not replayed
-    let known = s.known.unwrap_or(0);
-    let failures = s.failures.saturating_sub(known);
-    if failures == 0 {
-        return None;
+    Some(replay_sentence(
+        doc,
+        &on_dir("hydo report --details", shown),
+    ))
+    .filter(|s| !s.is_empty())
+}
+
+/// How the failing runs replayed, in one or two sentences, or "" without a failure that is not
+/// a known finding (Milestone 400: a known finding's runs are not replayed). It counts the
+/// replays that ran (release 0.13.0's docs review): since Milestone 450 (tentative number) hydo
+/// replays one failure of each finding and class, and `--repro 0` replays none, so it never says
+/// that a failure replayed when it was not run again. `details` names where the failures that
+/// did not repeat are listed.
+pub(crate) fn replay_sentence(doc: &Exploration, details: &str) -> String {
+    let (n, replayed, repeated) = hydo_results::replay_counts(&doc.failures);
+    if n == 0 {
+        return String::new();
     }
-    let rep = s.reproduced.unwrap_or(0).saturating_sub(known);
-    Some(if rep == failures {
-        if failures == 1 {
+    if replayed == 0 {
+        return if n == 1 {
+            "hydo did not replay the failing run.".to_string()
+        } else {
+            "hydo did not replay the failing runs.".to_string()
+        };
+    }
+    if repeated < replayed {
+        return format!(
+            "{} of the {replayed} failing runs that hydo replayed did not fail the same way: {details} \
+             lists them.",
+            replayed - repeated
+        );
+    }
+    if replayed == n {
+        if n == 1 {
             "The failing run failed again the same way when hydo replayed it.".to_string()
         } else {
             "Each failing run failed again the same way when hydo replayed it.".to_string()
         }
     } else {
         format!(
-            "{} of the failing runs did not fail the same way when hydo replayed them: {} lists \
-             them.",
-            failures - rep,
-            on_dir("hydo report --details", shown)
+            "hydo replayed {replayed} of the {n} failing runs, one for each finding and fault \
+             class, and each replay failed again the same way."
         )
-    })
+    }
 }
 
 /// `hydo report` of an exploration in the terminal.

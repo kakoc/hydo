@@ -1810,6 +1810,15 @@ build machine, before 2026-10-13.
   unmasked exit, so the tick count never moved and the run used up its exit budget. Now a timer
   interrupt can wait one tick period. Then the engine single-steps the guest to its unmask
   instruction. An image of the epoch 7 or before waits one second, so its recorded values stay.
+- The 0.13.0 release (no milestone number): published from `fc8b324b` on 2026-12-18. It raises the
+  version in the skill too and re-pins `hydo-world`, `hydo-world-tls` and `hydo-grpc`. It records
+  every value of `recorded.json` at the fingerprint epoch 8 on hvx, the Mac, and KVM
+  (docs/REBASELINE.md section 41). One verdict changed: etcd 3.5.5's power cut, now before step
+  20. The Linux release ships 0.12.0's kernel module source. Release step 6a fixed both
+  quickstarts and made the report count only the replays that ran. Both releases were built
+  twice to the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the
+  Mac, and KVM, where a runner rebuilt the Linux tarball byte for byte. The tag's workflow
+  published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names 0.13.0
 - Milestone 456 (tentative number): speed, round 3. `mke2fs` and `debugfs` run without waiting
   for the disk. The layers are decompressed in parallel threads, the long hashes use the CPU's
   faster code, and the last root tree is removed while the build goes on. A worker's boot that

@@ -354,9 +354,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     `skill-v1.0.0` to `skill-v2.4.0` wait for deletion after 0.5.0 is published.
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
-    milestone and the values it moves; the pass removes the lines. The 0.12.0 pass
-    (docs/REBASELINE.md section 39) found no value of `recorded.json` that these lines name.
-    They stay open for the values of the examples' RESULTS.md files:
+    milestone and the values it moves; the pass removes the lines. The 0.13.0 pass
+    (docs/REBASELINE.md section 41) recorded every value of `recorded.json` at the fingerprint
+    epoch 8. Those values include the ones of Milestones 447 and 459. The lines below stay open
+    for the values of the examples' RESULTS.md files:
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -415,27 +416,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
-    - M447 (tentative number): the fingerprint epoch 8. Every value of
-      `hydo/onboard/recorded.json` moves, and its `epoch` becomes 8 at the pass before 0.13.0
-      (docs/REBASELINE.md section 40):
-      - hvx: all 43 images and 141 runs. The images `redis-oci`, `restate-oci`, `voting`,
-        `voting-generated` and `voting-loopback` also get the new launchers of their image
-        services.
-      - The Mac: all 21 images and 76 runs, with `redis-oci` and `voting` as the images with image
-        services.
-      - KVM: all 6 images and 19 runs.
-
-      Every image has a new record and `/etc/resolv.conf`, and every run that does not end OK
-      reads the services' logs (hvx 37, the Mac 22, KVM 7). On hvx the three examples that the
-      milestone built at epoch 8 kept their 13 verdicts. The pinned reproducers keep their images
-      and values. Every fingerprint of the examples' RESULTS.md files moves when an example is
-      built again, and the Zulip example's x86_64 image also records the kernels for containers.
-      AGENTS.md "Current state" changes to the epoch 8 with the pass.
-    - M459 (tentative number): the Mac engine's starved timer interrupt comes after one tick
-      period in an image of the epoch 8. It moves the Mac values of the epoch-8 images again,
-      which the same pass records. With this branch all 21 Mac images and 76 runs kept their
-      verdicts at the epoch 8. Each moved run gave its values twice. An image of the epoch 7
-      waits one second and keeps its values.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -3518,6 +3498,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Run the hvx safety net on the change before the reload: the smoke run of syzkaller and the
       suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
       during Milestone 451.
+    - Ship the module with the sparse disks. The 0.13.0 release ships the module source of 0.12.0
+      (`hydo/dist/linux/module/`, the module loaded on the bare-metal machine) because the
+      safety net had not run. After the safety net and the reload,
+      `hydo/dist/linux/build-release.sh` copies `hv/hvx/hvx.c` and `hvx_abi.h` again, the
+      module's entry of `hydo/dist/linux/third-party.json` names them, and the folder goes.
+      Until then a release gives disks of at most 4 GiB on hvx.
     - A guest write to a sparse disk that finds no page ends the run with `ENOMEM`. No run
       reached that path: it needs a host that has no page left for the pool or for an atomic
       allocation.
@@ -3619,8 +3605,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       that waits on the tick count many times then makes one tick per second of guest time. It
       reaches its end, but slowly. Such an image gets the 4 ms rule only when it is built again
       at the epoch 8.
-    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge (the
-      explorer refuses fewer than 4 steps otherwise), which changes its image: its fingerprints
+    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge, because
+      the explorer refuses fewer than 4 steps otherwise. That changes its image. Its fingerprints
       in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
       measure again on the Mac.
 

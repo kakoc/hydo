@@ -51,7 +51,17 @@ pub fn summary_rows(doc: &Exploration) -> Vec<(String, Value)> {
         if let Some(n) = s.known {
             put("known", json!(n));
         }
-        put("reproduced", json!(s.reproduced.unwrap_or(0)));
+        // release 0.13.0's docs review: the failures that ran again and repeated, and how many
+        // ran again when Milestone 450's one re-run per finding and class left some out
+        let (n, replayed, repeated) = hydo_results::replay_counts(&doc.failures);
+        if doc.failures.is_empty() {
+            put("reproduced", json!(s.reproduced.unwrap_or(0)));
+        } else {
+            put("reproduced", json!(repeated));
+            if replayed < n {
+                put("replayed", json!(replayed));
+            }
+        }
         if let Some(n) = s.repro_runs {
             put("repro_runs", json!(n));
         }
@@ -262,15 +272,14 @@ pub fn report(doc: &Exploration) -> String {
     );
     for ((c, sig), fs) in &by {
         l.push(format!(
-            "| {c} | `{sig}` | {} | {} | {}/{} |",
+            "| {c} | `{sig}` | {} | {} | {} |",
             fs.len(),
             fs.iter()
                 .take(8)
                 .map(|f| f.run.seed.map(|s| s.to_string()).unwrap_or_default())
                 .collect::<Vec<_>>()
                 .join(" "),
-            fs.iter().filter(|f| f.reproduced).count(),
-            fs.len()
+            reproduced_cell(fs)
         ));
     }
     // Milestone 450 (tentative number): the failures that were not run again
@@ -283,8 +292,8 @@ pub fn report(doc: &Exploration) -> String {
         l.push(String::new());
         l.push(format!(
             "{} of these failures {} not run again, because an earlier failure of the same finding \
-             was run again and repeated (seed {}); `hydo explore --repro-each` runs every failure \
-             again.",
+             and class was run again and repeated (seed {}); `hydo explore --repro-each` runs every \
+             failure again.",
             same.len(),
             if same.len() == 1 { "was" } else { "were" },
             same.iter()
@@ -877,4 +886,20 @@ pub fn messages_lines(m: &hydo_results::MessagesCheck) -> Vec<String> {
         ));
     }
     l
+}
+
+/// The "reproduced" cell of a class and signature: the re-runs that gave the run's fingerprint
+/// of the failures that ran again (release 0.13.0's docs review: a failure that was not run again,
+/// `same_as` or `--repro 0`, is not counted as reproduced).
+fn reproduced_cell(fs: &[&Failure]) -> String {
+    let (n, replayed, repeated) = hydo_results::replay_counts(fs.iter().copied());
+    if n == 0 {
+        "known finding".to_string()
+    } else if replayed == 0 {
+        "not run again".to_string()
+    } else if replayed == n {
+        format!("{repeated}/{n}")
+    } else {
+        format!("{repeated}/{replayed} run again")
+    }
 }

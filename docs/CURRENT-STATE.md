@@ -12,6 +12,21 @@ Each paragraph gives the current values and where the details are.
 
 `AGENTS.md` gives the newest release. These are the releases before it.
 
+hydo 0.12.0 was published on 2026-12-17 from the release commit `d9daf22b` (the
+branch `release-0.12.0`, merged into `main`). The GitHub release `v0.12.0` holds both tarballs,
+their sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
+`hydo-linux-0.12.0.tar.gz` `308b41ec…`, `hydo-mac-0.12.0.tar.gz` (signed and notarized) `2a5b1c84…`
+and `hydo-skill-0.12.0.tar.gz` `644de811…`. Each platform was built twice to the same bytes, and a
+KVM runner with the bare-metal machine's C compiler rebuilt the Linux tarball byte for byte (open
+item 237). The tag's workflow (run 49967571558) published the crates of `cargo install hydo`,
+`hydo-assert` on crates.io, PyPI and npm, and the Go tag `sdk/go/v0.12.0`. The Homebrew tap names
+0.12.0. 0.12.0 holds Milestones 423 to 434 at the fingerprint epoch 7. The Linux release ships the
+overlayfs module of Milestone 434. The re-pin of `hydo-world`, `hydo-world-tls` and `hydo-grpc`
+moved 9 hvx and 9 Mac images and no KVM image (docs/REBASELINE.md section 39). The final files
+reproduce every recorded value on hvx, on the Mac and on KVM (AMD hosts). Milestones 435 to 459
+are in 0.13.0. The record is
+the section "The 0.12.0 release" of `docs/HISTORY.md`.
+
 hydo 0.11.0 was published on 2026-12-14 from the release commit `4a50766d` (the branch
 `release-0.11.0`, merged into `main`). The GitHub release `v0.11.0` holds both tarballs, their
 sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
@@ -188,9 +203,10 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 **Fingerprints.** The fingerprint epoch is 8 (M447, tentative number; 7 from M376, 6 from M353,
 5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155). An image built at epoch 8 has
-the defaults that M424 to M443 kept waiting for it (below). `hydo/onboard/recorded.json` keeps its
-epoch-7 values until the re-recording pass before 0.13.0 (open item 105, docs/REBASELINE.md
-section 40). An image built at epoch 7 boots the Mac and KVM guest
+the defaults that M424 to M443 kept waiting for it (below). The pass of 0.13.0 re-recorded
+every value of the list at epoch 8 on hvx, the Mac, and KVM (docs/REBASELINE.md sections 40 and
+41). Every image and every run moved. One verdict changed: etcd 3.5.5's power cut moved from step
+21 to step 20. An image built at epoch 7 boots the Mac and KVM guest
 kernels with `/proc/<pid>/io` (M376, below). The pass of 0.8.0 re-recorded the list at epoch 7 on
 hvx, the Mac and KVM (docs/REBASELINE.md section 35), the Mac's voting image last, on
 2026-11-28. On hvx the epoch moved only the images' bytes. The runs that moved there are those of the

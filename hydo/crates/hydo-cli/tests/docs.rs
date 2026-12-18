@@ -261,25 +261,25 @@ const USER_PAGES: &[&str] = &[
 /// where it is recorded. Add a value here only with its source.
 const CITED_ELSEWHERE: &[(&str, &str)] = &[
     (
-        "c3b0362c14338574",
-        "wfp of the Redis example's clean run on hvx at the fingerprint epochs 6 and 7, recorded \
-         with fp 2f5a6dc34e0c8ba6 (docs/HISTORY.md, the 0.6.0 and 0.8.0 releases)",
+        "df586b208e8199fe",
+        "wfp of the Redis example's clean run on hvx at the fingerprint epoch 8, recorded with fp \
+         261998c039e68075 (docs/HISTORY.md, the 0.13.0 release)",
     ),
     (
-        "415bc84678f62b33",
-        "wfp of the Redis power cut on hvx at the fingerprint epochs 6 and 7, recorded with fp \
-         f2715295eae4d5a2 (the 0.6.0 and 0.8.0 releases)",
+        "b4512b99d9bb623b",
+        "wfp of the Redis power cut on hvx at the fingerprint epoch 8, recorded with fp \
+         4194e81dfbd21d78 (the 0.13.0 release)",
     ),
     (
         "fd403ef8d08fa636",
         "dseed of the Redis quickstart exploration's minimal schedule for a restart after disk \
-         errors (seed 12 of 1-20, swarm, on hvx and KVM at the fingerprint epochs 5 to 7; \
-         docs/HISTORY.md, the 0.5.0, 0.6.0 and 0.8.0 releases)",
+         errors (seed 12 of 1-20, swarm, on hvx and KVM at the fingerprint epochs 5 to 8; \
+         docs/HISTORY.md, the 0.5.0, 0.6.0, 0.8.0 and 0.13.0 releases)",
     ),
     (
-        "22e26b7951a64e6a",
+        "a17d3a35e0c82619",
         "fp of the messages tutorial's clean run on the Mac engine, twice, at the fingerprint \
-         epoch 7 (docs/ONBOARD.md; docs/HISTORY.md, the 0.8.0 release)",
+         epoch 8 (docs/ONBOARD.md; docs/HISTORY.md, the 0.13.0 release)",
     ),
 ];
 
