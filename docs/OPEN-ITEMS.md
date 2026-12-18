@@ -3474,3 +3474,33 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       project. Redis under the key passed, and the Mac ran the same image (Milestone 451 has the
       runs). The next step
       is a run with `HYDO_KVM_TRACE` on a KVM machine, to see where the guest is.
+259. What hydo lacked in campaign Q (Milestone 458, tentative number).
+    - The campaign took two flaky tests of Apache DataFusion and ran Ballista under faults. The
+      examples `datafusion-flaky-20027`, `datafusion-flaky-26354` and `ballista` have the runs.
+    - The flaky-test guide's method for a race between threads is a turn sweep on several vCPUs.
+      DataFusion's `spill_pool::channel` doctest failed 0 of 93 schedules that way on 2 and 4
+      vCPUs. It failed 21 of 60 on one vCPU with two tokio worker threads and `--preempt
+      --timing`. The guide does not say when to use one vCPU with more runtime threads than
+      vCPUs.
+    - A run with a short turn on several vCPUs has no limit in wall time. A test that takes 11.8 s
+      at the default turn did not end in 900 s with `hydo run --vcpus 4 "disk=none q=1024 | run"`.
+      And `hydo explore --vcpus 4 --turns --timing` ran 0 schedules in 10
+      minutes and printed neither the schedule that ran nor its turn length.
+    - A guest has at most 8 vCPUs, and nothing makes a program see more CPUs. DataFusion's
+      `smj_with_mem_limit_1` fails only on 32-CPU hosts in its report, and no run here failed.
+    - A parameter of `hydo.yaml` is fixed when the image is built, and `hydo build --set` writes the
+      image of every value to the same path. Each variant of a test program, and each setting,
+      needed a copy of the example's folder.
+    - The guide's build section shows a Go test only. A Rust test program that loads the C library
+      needs the library files in the image, and each Rust example has its own script that fetches
+      them from Ubuntu's packages.
+    - `hydo onboard --auto` on Ballista 56.0.0's `docker-compose.yml` stopped at its first step,
+      2 s after the start, because no service had a resource for `hydo-drive`:
+      - The Compose file names `apache/datafusion-ballista-*:latest` on Docker Hub, which has no
+        such tag. The project publishes its release images on ghcr.io with the version as the
+        tag. The import fell back to a local build, and the machine had no Docker.
+      - `deploy.replicas: 2` became one executor, with a warning only.
+      - The scheduler serves its OpenAPI description at `/api/openapi.json` while it runs. The
+        scan reads only files, and the repository holds none.
+      - A query engine has no place to write items and read them back. `hydo-drive` has no
+        resource of a query whose right answer it knows from a data set it wrote.

@@ -1,0 +1,5 @@
+# The scheduler is killed 50 ms after a query's job first shows as running (the client's event
+# bq.job_running). The query fails with an error, the next queries fail to connect until the
+# heal, and after the heal every query returns its right answer.
+# expect: ok
+disk=none | run A=bq.job_running@10+50:kill-now-scheduler

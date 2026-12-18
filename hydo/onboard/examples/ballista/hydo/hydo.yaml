@@ -1,0 +1,135 @@
+# Apache DataFusion Ballista 56.0.0 (the newest release, 2026-11-25), as the repository's
+# docker-compose.yml runs it: one scheduler and two executors (the Compose file's
+# `deploy.replicas: 2`), from the project's own images on ghcr.io. The test client bq
+# (../client) writes a known data set to the shared data disk and runs five SQL queries through
+# the scheduler; it knows every right answer. RESULTS.md has the promises under test and what was
+# found.
+#
+#   sh ../build.sh            # bin/bq-amd64, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process
+#
+# Started with `hydo onboard --auto` on ../docker-compose.yml of the release (RESULTS.md, "The
+# first try"). The services below are the importer's, with these changes:
+# - the images are the release's on ghcr.io (the Compose file's Docker Hub names do not exist);
+# - two executors, exec1 and exec2, each with --external-host, so the scheduler and the client
+#   reach each by its name;
+# - the data set is in /data/t on the data disk, mounted at the same path in the scheduler and the
+#   executors, as a shared file system would be; each executor's work directory (its shuffle
+#   files) is a file system of its own, the target of disk faults;
+# - the executors' memory pool is 512 MB instead of 8 GB, to fit the guest;
+# - the services are restarted when they stop (`restart: unless-stopped`), as an orchestrator
+#   does; the Compose file says "no";
+# - the benchmark client service is left out: the workload runs bq in the guest.
+format: 1
+name: ballista
+description: "Apache DataFusion Ballista 56.0.0 (a scheduler and two executors): a SQL query either returns its right answer or fails with an error, and every job the scheduler accepted ends, under kills, pauses, network faults, power cuts and clock steps"
+hydo_version: "0.5"
+
+params:
+  arch: amd64            # the release's images are linux/amd64 only
+  executor_timeout: "180"   # the scheduler's --executor-timeout-seconds (Ballista's default: 180)
+  heartbeat: "60"           # the executors' --executor-heartbeat-interval-seconds (default: 60)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1797552000   # 2026-12-18 00:00 UTC, the day of the import
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+
+data:
+  size_mib: 768   # the data set (about 30 MB), the executors' work directories and the logs
+  dirs: [t, vol/exec1, vol/exec2]
+
+root:
+  files:
+    - {src: "../bin/bq-{{arch}}", dst: /bin/bq, mode: "0755"}
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 scheduler ballista-scheduler
+      10.89.0.12 exec1
+      10.89.0.13 exec2
+
+groups:
+  - name: executors
+    services: [exec1, exec2]
+
+services:
+  - name: scheduler
+    image: {x86_64: images/ballista-scheduler-56.0.0-amd64.docker.tar}
+    image_ref: "ghcr.io/apache/datafusion-ballista-scheduler:56.0.0"
+    cmd: ["--bind-host", 0.0.0.0, "--external-host", scheduler, "--executor-timeout-seconds", "{{executor_timeout}}"]
+    env:
+      RUST_LOG: "ballista=info"
+    port: 50050
+    addr: 10.89.0.11
+    ready: "tcp:50050"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /tmp}
+      - {src: /data/t, dst: /data/t}
+  - name: exec1
+    image: {x86_64: images/ballista-executor-56.0.0-amd64.docker.tar}
+    image_ref: "ghcr.io/apache/datafusion-ballista-executor:56.0.0"
+    cmd: ["--bind-host", 0.0.0.0, "--external-host", exec1, "--scheduler-host", scheduler, "--vcores", "2", "--memory-pool-size", 512MB, "--work-dir", /work, "--executor-heartbeat-interval-seconds", "{{heartbeat}}"]
+    env:
+      RUST_LOG: "ballista=info"
+    port: 50051
+    addr: 10.89.0.12
+    depends_on: [scheduler]
+    ready: "tcp:50051"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    storage: {dir: vol/exec1, size_mib: 128}   # the work directory: shuffle files
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /tmp}
+      - {src: /data/t, dst: /data/t}
+      - {src: /data/vol/exec1, dst: /work}
+  - name: exec2
+    image: {x86_64: images/ballista-executor-56.0.0-amd64.docker.tar}
+    image_ref: "ghcr.io/apache/datafusion-ballista-executor:56.0.0"
+    cmd: ["--bind-host", 0.0.0.0, "--external-host", exec2, "--scheduler-host", scheduler, "--vcores", "2", "--memory-pool-size", 512MB, "--work-dir", /work, "--executor-heartbeat-interval-seconds", "{{heartbeat}}"]
+    env:
+      RUST_LOG: "ballista=info"
+    port: 50051
+    addr: 10.89.0.13
+    depends_on: [scheduler]
+    start_after: started   # Compose starts both replicas together
+    ready: "tcp:50051"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    storage: {dir: vol/exec2, size_mib: 128}
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /tmp}
+      - {src: /data/t, dst: /data/t}
+      - {src: /data/vol/exec2, dst: /work}
+
+workload:
+  steps: 30
+  timeout: 600
+
+test:
+  parallel: 3
+  per_round: 1
+  round_ms: 2000
+  command_timeout: 170
+  drain_timeout: 170
+
+errors: false
+
+faults: [kill, pause, network, oneway, cut, clock, powerloss]

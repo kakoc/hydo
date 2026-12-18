@@ -1778,3 +1778,11 @@ build machine, before 2026-10-13.
   `writable: overlay` for a program's own tree and says what to leave out of a disk too large.
   ntfy, Listmonk, Mealie, and Linkding now reach their exploration. Twenty's restarted server reached no
   connection to Redis (not a lock of its migrations). Nothing recorded moved
+- M458 (tentative number): bug campaign Q took Apache DataFusion and its Ballista. The flaky
+  doctest of DataFusion issue 20027 fails on every run of one schedule. The schedule runs one vCPU
+  with two tokio worker threads and forced ticks. The test passes with pull request 20159, which
+  already fixes it. A turn
+  sweep on several vCPUs found nothing. Issue 26354's memory test did not fail on up to 8 vCPUs.
+  Ballista 56.0.0 returned no wrong answer and ended every job in 110 explored schedules.
+  `hydo onboard --auto` stopped at its first step (open item 259). One candidate, none posted;
+  nothing recorded moved
