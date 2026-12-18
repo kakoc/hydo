@@ -1798,3 +1798,11 @@ build machine, before 2026-10-13.
   names a crawling clock and ends such a run. `--auto` reached `guest.root: disk` on the Mac
   both ways, and a root on the disk no longer carries the bind mounts in its initramfs. Nothing
   recorded moved (open item 253).
+- Milestone 456 (tentative number): speed, round 3. `mke2fs` and `debugfs` run without waiting
+  for the disk. The layers are decompressed in parallel threads, the long hashes use the CPU's
+  faster code, and the last root tree is removed while the build goes on. A worker's boot that
+  ends before its snapshot gives `--auto`'s run folder, so the guest is not booted once more for
+  it, and the image is hashed once. `--auto` decides Milestone 452's RAM fit before the
+  exploration's first schedule. A second worker on hvx boots at the same time as the first, so
+  a copy of the first one's snapshot was not made. Nothing recorded moved (open items 254 and
+  257).

@@ -34911,3 +34911,185 @@ clippy -D warnings` of the five crates on the Mac, and of hydo-kvm, hydo-engine 
 `x86_64-unknown-linux-musl`, where a line of Milestone 451 in hydo-hvx needed `is_multiple_of`.
 
 **What stays open** is in open item 253.
+
+## Milestone 456 (tentative number): file systems without waits for the disk, layers in parallel, a failed boot read once, and the RAM fit before the exploration
+
+Status: done on 2026-12-18, on hvx on the bare-metal machine, on the branch `m456-speed-3` (from
+`m453-speed-2`, `c884ade2`, with Milestone 452's branch merged). Nothing recorded moved.
+
+Speed is a product priority that the user chose. Milestones 450 and 453 measured where the time of
+an onboarding goes and removed the largest costs. This milestone measured the user's paths again,
+on the code of Milestone 453 with Milestone 452 merged (`before`), and changed the steps that took
+the most time. Every time below is wall time on the bare-metal machine. Its disks are rotating disks
+in RAID 1, and other sessions used the machine at the same time, so each comparison alternates the
+two programs.
+
+**1. Where the time went.** `hydo onboard --auto` ran on the release tags of two projects of
+campaign K, with one worker, as campaign K ran it:
+
+- Vaultwarden 1.37.5, with the Compose file of its README (20 seeds): 191 s in all. The build took
+  50 s: unpacking 25.0 s, `mke2fs` 12.2 s, and the disk's hashes 7.7 s. The first worker gave the
+  run without faults 21 s after it started. The run's folder came 15 s later, while every worker
+  waited. The exploration of 20 seeds took 104 s.
+- Chatwoot 4.20.3, with `docker-compose.production.yaml` (seeds 1 to 4): 2,591 s in all, in two
+  tries. The import gave the guest 1,280 MiB, and rails could not write `/app/tmp` on its
+  read-only root. The parts:
+
+| part | seconds |
+|---|---|
+| the check before the build (`hydo build --check`, every layer decompressed) | 23 |
+| the first build: unpacking 45.3, `mke2fs` 166.8, `debugfs` 11.2, the disk's hashes 17.6 | 243 |
+| the worker's boot, which ended with `ERROR service start (rails)` | 351 |
+| `hydo run` for the diagnosis: the same boot again | 235 |
+| the diagnosis's replay: the same boot once more | 278 |
+| the second build (with a tmpfs on `/app/tmp`) | 396 |
+| the run without faults on the first worker, until its result | 270 |
+| from the result to the run's folder, every worker waiting | 91 |
+| the exploration of 4 seeds | 666 |
+
+Three costs stood out: `mke2fs` (134.8 s to 259.5 s in four builds of the Chatwoot image), a boot
+that ran up to three times, and the hash of the whole image after the run without faults. In
+another build of the Chatwoot image in the same folder, removing the last build's root tree (66,815
+files) took 57.2 s before the build did anything else.
+
+A check outside the build showed where `mke2fs` waits. `mke2fs -d` of Chatwoot's staged root
+(66,815 files, a partition of 3,136 MiB) into a file on the home disk took 37.3 s and 34.3 s, and
+its `fsync` calls alone took 28.5 s and 25.8 s (strace). Into a file on `/dev/shm` it took 7.4 s and
+7.7 s. All four file systems had the sha256 `2ba86bd1…`. Reading the tree took 2.9 s to 5.6 s.
+
+**2. File systems without waits for the disk.** On Linux x86_64, `hydo-build` starts `mke2fs` and
+`debugfs` under a seccomp filter. The filter answers `fsync`, `fdatasync`, `sync`,
+`sync_file_range` and `syncfs` at once with success, as `systemd-nspawn --suppress-sync` does.
+These calls write no byte; they wait until the bytes are on the disk. The build then reads the file
+systems back from the page cache for their hashes, as before. When the kernel has more data
+waiting for the disk than its limits allow, it slows the next writes instead: in one build the data
+file system's step took 38.3 s instead of 2.6 s.
+
+**3. Layers in parallel.** A build decompressed and checked the layers of an image one after the
+other, and `hydo build --check` read every layer one after the other to count the trees' bytes.
+Now up to four threads (the machine's threads, at most four) decompress the layers and check their
+digests. The build applies the layers in their order, as before, and at most four decompressed
+layers wait on the disk. The check counts the members of each layer in the threads and then
+combines the counts in the layers' order.
+
+**4. SHA-256 at the CPU's speed.** The `sha2` crate uses the CPU's SHA instructions when it has
+them, and else portable code. The bare-metal machine's Xeon E3-1270 v6 has none. On one core, the
+portable code hashed 159 to 196 MB/s, `ring`'s SHA-256 (OpenSSL's code for AVX2) 454 MB/s, and
+`sha2-asm`'s compression 275 MB/s; OpenSSL itself gave 425 MB/s. On an x86_64 Linux CPU without the
+SHA instructions, the build now hashes the disk, its file systems and the layers with `ring`, and
+keeps the SHA-256 state of a disk's part before its client partition (Milestone 409) with
+`sha2-asm`. `ring` is already in the `hydo` program for its TLS, and both compile with the Linux
+release's pinned C compiler. A test compares both with `sha2` on the same bytes.
+
+**5. The last root removed while the build goes on.** A build removed the last build's root tree
+before it did anything else: 0.9 s to 57.2 s for Chatwoot's 66,815 files, by how much of the tree
+the page cache held. Now it renames the tree into a hidden name in the build folder at once and
+removes it in a thread; the build waits for the thread at its end.
+
+The measurement of sections 2 to 5: the Chatwoot project's image of section 1 (after its second
+try, with the tmpfs), built in its folder alternately with the base branch's programs (`before`)
+and this milestone's (`after`), two rounds. Each round ran `hydo build --check` without the kept
+counts, a build with `HYDO_LAYER_CACHE=0` (every layer unpacked), and a build with the kept layers.
+All eight builds gave the disk `3ce7fb36fdb992c1…`.
+
+| | before, round 1 | after, round 1 | before, round 2 | after, round 2 |
+|---|---|---|---|---|
+| `hydo build --check` | 107.8 s | 7.7 s | 9.8 s | 18.5 s |
+| build, every layer unpacked | 128.0 s | 108.0 s | 144.2 s | 106.2 s |
+| build with the kept layers | 112.2 s | 38.8 s | 160.8 s | 127.4 s |
+
+The steps of those builds, from `HYDO_BUILD_TIMES`, in the order of the table's rows:
+
+| step | before (four builds) | after (four builds) |
+|---|---|---|
+| the last root removed ("the store paths") | 0.9, 8.7, 32.5, 1.9 s | 0.2, 0.0, 7.7, 0.0 s |
+| the images unpacked | 33.3, 8.2, 33.7, 4.8 s | 24.7, 4.8, 24.6, 6.0 s |
+| `mke2fs` | 60.9, 56.2, 43.0, 113.8 s | 21.8, 7.7, 50.6, 98.8 s |
+| the data file system | 2.6, 2.1, 4.2, 1.0 s | 38.3, 0.1, 0.2, 0.1 s |
+| the disk hashed | 16.6, 22.6, 17.3, 22.2 s | 9.6, 9.7, 9.9, 11.1 s |
+
+The hashes took half the time in every build, and unpacking every layer took a quarter less. The
+first check of round 1 read the images from the rotating disks; the next ones found them in the
+page cache. `mke2fs` without its waits took 7.7 s in one build and 98.8 s in another: the time
+that remains is the kernel's write-back of the data when other sessions also wrote to the disks.
+In every round the build after the change was faster, by 20 s to 73 s.
+
+
+**6. A failed boot read once.** When the guest's boot did not reach S1 (the snapshot after
+provisioning), the worker of `hydo explore --first-run` kept its boot transcript and the services'
+logs in the exploration's folder, but the run folder got no `result.json`. So `hydo onboard
+--auto` ran `hydo run` to get that folder and its diagnosis, and the guest booted again: 235 s for
+Chatwoot (section 1). Now the worker also keeps the boot's RESULT line
+(`worker-<n>.boot.result`). When no worker booted, `hydo explore --first-run` makes the run
+folder from the first such worker's files, under the names of `hydo run`'s: `control.boot.jsonl`,
+`one.log`, `one.engine.err`, `logs/`, `commands/`, and the RESULT line as the run's (`RESULT one`).
+`hydo explore` then writes `result.json` and the diagnosis as `hydo run` does, and stops with exit
+status 6. `--auto` reads that folder as it read the folder of `hydo run`. A worker whose engine
+ended for another reason leaves no such line, and `--auto` runs `hydo run` as before.
+
+**7. One hash of the image.** After the run without faults, `hydo explore --first-run` wrote the
+run's `result.json` with the image's sha256 while every worker waited: 15 s for Vaultwarden's
+image of 1.1 GB and 91 s for Chatwoot's of 3.9 GB (section 1). The explorer's own thread had
+hashed the same file since its start. Now one function hashes a file once per process
+(`hydo_engine::image::sha256_file_once`): a second caller, also while the first still hashes,
+gets the first one's answer. A file is the same when its device, inode, size, and change and
+modification times are the same. The explorer's thread, its result cache's key and the first
+run's record use it. `hydo run` and `hydo repro` start the hash in a thread before the run and
+take its answer after the verdict, where they hashed after the verdict before.
+
+**8. Several workers.** Open item 254 proposed to start an exploration's other workers from the
+first worker's snapshot after provisioning. The measurement on hvx: 12 seeds of the Vaultwarden
+image with one worker took 106.7 s, and its worker started in 26.8 s. With two workers they took
+53.7 s, and the workers started in 15.5 s and 13.5 s, at the same time. The workers' boots run in
+parallel on the machine's cores, so a copy of the first worker's snapshot saves no wall time
+there, and it was not made. On the bare-metal machine each worker is an engine program of its own,
+run with sudo; a copy would cross processes (open item 257).
+
+**9. The RAM fit before the exploration.** Milestone 452 made `hydo onboard --auto` raise
+`guest.ram_mib` after a passing run without faults whose services needed more room than the import
+guessed; the image is then built again and the run runs again. Since Milestone 453 that run is the
+first run of the exploration's command, and the exploration went on at once, so the fit came after
+the faults ran at the import's guess. Now `--auto` gives step 4's command `--first-fit
+hydo/hydo.yaml` (at its second try `--first-fit-again`). After a passing first run, `hydo explore`
+decides the same fit from the run's `resources.json` (`fit_services_ram`). When the room grows,
+it prints why, does not change the manifest, and stops before the first schedule with exit status
+6. `--auto` then decides the same fit from the same files, writes `guest.ram_mib`, builds, and runs
+again. Without the option, or when the room fits, the exploration goes on as before.
+
+**10. A check makes no folder where it runs.** Since Milestone 450, `hydo-build --check` without
+`--build-dir` wrote the trees' counts into `build/tree-bytes/` of the current folder, a folder that
+no build used. The hydo-build tests left that folder in the source tree. Now `--check`,
+`--print-shell` and `--print-world` keep the counts only in a build folder that `--build-dir`
+names or that is already there. `hydo build --check` names its own build folder, so the check and
+the build after it still share the counts.
+
+**Tests.** The new tests:
+
+- `sha::tests::the_fast_code_is_sha2s`: the digests and states of the fast code are `sha2`'s, for
+  every length up to 130 bytes and three lengths around 1 MiB, in one update or in pieces.
+- `image::no_sync::a_sync_call_returns_at_once`: under the filter, `fsync` of a closed descriptor
+  returns 0 (without it, `EBADF`), and `close` of one still fails.
+- `oci::tests::parallel_answers_keep_their_order`: the answers of the threads come in the items'
+  order, and the first error in that order wins.
+- `root_fit::a_check_makes_no_folder_where_it_runs`: `hydo-build --check` in an empty folder leaves
+  it empty, and with `--build-dir` the count is kept there.
+- `image::tests::an_image_is_hashed_once_until_it_changes` (hydo-engine).
+- `hydo --test it explore_first_run::a_failed_boot_gives_the_first_runs_folder` and
+  `explore_first_run::a_first_run_that_needs_more_ram_stops_before_the_exploration`, with the
+  scripted engine.
+
+**Goldens.** The agents golden's hash of the skill's archive changed (`HYDO_BLESS=1`): the merge of
+Milestone 452 changed the guide's `hazards.md`, which is in the archive. hydo-config's inventory
+counts Milestone 452's `HYDO_KVM_CRAWL_SECS` after the merge. No other golden changed; the
+explorer's usage and the CLI's output are as before.
+
+**Checks.** On the bare-metal machine, on this branch's tree: `cargo fmt --all -- --check`, and the tests of hydo-build (36 and 56), hydo-engine, hydo-config, hydo-explore (`--lib` 68, `--test it` 84, `--test fake_engine` 41), `hydo` (`--test it` 85, with `explore_first_run::` 5), hydo-agents (`--test it` 16) and hydo-control (138 and 55) passed. Clippy found one `explicit_auto_deref`, fixed; its run again, and the tests after the last changes, were still running at the hand-off (see the branch's last commit).
+
+**Recorded values.** No recorded value moves, and the fingerprint epoch stays 7. The engines, the
+host controller's conversation, the agent and the guest files did not change: `hydo-hvx` built from
+this branch has the bytes of the base branch's (`ddbf1e89…`). The image builder writes the same
+bytes, and the explorer and `--auto` change which commands run, not a run.
+
+- The pinned reproducers with this branch's `hydo` and `hydo-hvx` through `~/bin/hvx-run`: `a76d7fe857fdb37c` and `efbde7b57264be0f` on `~/hydo/build/m204`, and `db33d71069816103` on `~/hydo/build/rel080`, their recorded values. The fourth (`c421af1ccb714225`) and `hydo-bench rebaseline --check` of `hvx/voting`, `hvx/voting-loopback`, `hvx/redis-oci` and `hvx/restate-oci` were still running at the hand-off.
+- Eight builds of the Chatwoot image, four with each program, gave the disk `3ce7fb36fdb992c1…` (section 5).
+- Open item 105: no value to re-record.

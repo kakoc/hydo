@@ -844,6 +844,7 @@ pub fn build(
         None
     };
     crate::client::remove_record(bdir, out, "x86_64");
+    fsx::remove_leftovers(bdir);
     let reuse = r.is_dir()
         && stamp.exists()
         && std::fs::read(&stamp)

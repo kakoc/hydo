@@ -268,6 +268,23 @@ fn removals() -> &'static std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> {
     R.get_or_init(Default::default)
 }
 
+/// The names that [`remove_later`] of another process left in `aside` when it ended before its
+/// threads did (a killed build), removed in threads as [`remove_later`] removes.
+pub fn remove_leftovers(aside: &Path) {
+    let Ok(rd) = fs::read_dir(aside) else { return };
+    let mine = format!(".removing-{}-", std::process::id());
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with('.') && n.contains(".removing-") && !n.contains(&mine) {
+            let p = e.path();
+            let h = std::thread::spawn(move || {
+                let _ = force_remove(&p);
+            });
+            removals().lock().unwrap_or_else(|e| e.into_inner()).push(h);
+        }
+    }
+}
+
 /// Wait for every [`remove_later`] of this process.
 pub fn finish_removals() {
     let hs: Vec<_> = std::mem::take(&mut *removals().lock().unwrap_or_else(|e| e.into_inner()));
@@ -355,4 +372,35 @@ pub fn basename_str(p: &Path) -> String {
     p.file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Milestone 456 (tentative number): a tree removed later is gone from its place at once, and
+    /// gone from the folder aside after [`finish_removals`]; so is a leftover of a killed build.
+    #[test]
+    fn a_tree_removed_later_is_gone_at_once() {
+        let d = std::env::temp_dir().join(format!("hydo-remove-later-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let root = d.join("x-root");
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::write(root.join("a/b/f"), "x").unwrap();
+        // a folder its owner cannot write, as image trees have
+        fs::set_permissions(root.join("a/b"), fs::Permissions::from_mode(0o555)).unwrap();
+        let old = d.join(".y-root.removing-1-0");
+        fs::create_dir_all(old.join("c")).unwrap();
+        remove_later(&root, &d).unwrap();
+        assert!(!root.exists());
+        remove_leftovers(&d);
+        finish_removals();
+        let left: Vec<_> = fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = fs::remove_dir_all(&d);
+    }
 }

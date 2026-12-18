@@ -1153,7 +1153,7 @@ pub fn assemble_disk_observed(
             let mut hs: Vec<crate::sha::Sha> =
                 (0..n_images).map(|_| crate::sha::Sha::new()).collect();
             for (k, b) in rp {
-                hs[k].update(&*b);
+                hs[k].update(&b);
             }
             hs.into_iter()
                 .map(crate::sha::Sha::hex)
