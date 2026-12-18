@@ -117,7 +117,10 @@ Check each item and report what you found.
   image on the Mac engine, whose guest has SHA instructions, or on hvx. The KVM and Mac engines
   end such a run as a SPIN after 300 s of host time with a crawling clock, and name the cause in
   the engine's log. `HYDO_KVM_CRAWL_SECS` and `HVM_CRAWL_SECS` set the time, and 0 turns it off.
-  hvx counts the guest's branches and has no such limit.
+  hvx counts the guest's branches and has no such limit. A loop that unmaps memory can fill the
+  guest's RAM first, as a shell loop did on the Mac. The guest kernel frees its records of each unmapped
+  region only after a timer tick, which needs guest time. The run then ends as a SPIN in the kernel's
+  memory reclaim, and the engine's line names the crawl before it.
 - **Programs that signal their parent.** Some programs send their parent a signal when they are
   ready: gunicorn's `when_ready` hook in authentik sends SIGUSR1, and authentik's worker sends
   SIGUSR2. In a container the parent is the container's process 1, which takes the signal. In the

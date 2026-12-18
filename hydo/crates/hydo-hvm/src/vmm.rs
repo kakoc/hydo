@@ -1456,6 +1456,11 @@ impl Vmm {
                     continue;
                 }
                 let (pc, cpsr) = (self.rd(HV_REG_PC), self.rd(HV_REG_CPSR));
+                // Milestone 471 (tentative number): a stretch without an exit after a crawl is
+                // the crawl's effect; the watcher's line names it first
+                if let Some(l) = self.crawl.spin_cause() {
+                    self.say(&l);
+                }
                 self.say(&format!(
                     "hvm: SPIN: no VM exit and no provable loop for {:.0} s of host time at exit {}, pc 0x{pc:x} cpsr 0x{cpsr:x} -- \
                      the guest loops without exits; this run is not deterministic from here and is invalid",

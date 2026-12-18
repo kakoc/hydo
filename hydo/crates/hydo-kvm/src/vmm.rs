@@ -1366,6 +1366,11 @@ impl Vmm {
                     && (self.free_secs() > self.spin_secs || wall > SPIN_WALL * self.spin_secs)
                 {
                     let (rip, free) = (self.cpu().rip(), self.free_secs());
+                    // Milestone 471 (tentative number): a stretch without an exit after a crawl
+                    // is the crawl's effect; the watcher's line names it first
+                    if let Some(l) = self.crawl.spin_cause() {
+                        self.say(&l);
+                    }
                     self.say(&format!(
                         "hydo-kvm: SPIN: no VM exit for {free:.2} s of the guest's own running ({wall:.2} s of host time) at exit {}, rip {rip:#x} -- \
                          the guest loops without exits; this run is not deterministic from here and is invalid",

@@ -3885,5 +3885,14 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       100,000 times in a row, 273 ms of guest time. The run then ended as a plain SPIN in the
       kernel's memory reclaim, 10 s without an exit. An awk loop did neither. Neither the
       kernel's reads nor the reclaim were traced to their cause.
+      Closed by Milestone 471 (tentative number): the shell's loop unmapped memory, and the
+      guest's kernel frees its records of each unmapped region through RCU after a timer tick.
+      The tick needs guest time, which the loop's work between exits does not give. When a tick
+      came, the kernel ran about 3 million RCU callbacks and read its clock once per 32 of them,
+      an exit each. Without a tick for minutes the records filled the guest's RAM, and the
+      kernel's reclaim, which cannot free them, ran without an exit. Both are effects of the crawl.
+      One window whose clock moved now pauses a crawl, and two in a row end it. A SPIN of one
+      stretch without an exit after a crawl comes with the watcher's own SPIN line, which names
+      the crawl. The engine cannot give the loop's work guest time on the Mac (open item 13).
     - The default of 7,200 s rests on Twenty's runs of Milestone 452, which were not run again with
       it. The longest recorded runs that ran with it took 85 s on KVM and 19 s on the Mac.

@@ -18,6 +18,14 @@
 //! engine's setting (`HYDO_KVM_CRAWL_SECS`, `HVM_CRAWL_SECS`) of such compute, the run ends as a
 //! SPIN (invalid), which names the cause, instead of running on for hours with no word.
 //!
+//! One window in which the clock moved faster does not end a crawl; two in a row do (Milestone
+//! 471, tentative number). A guest kernel that gets no timer tick while its programs compute
+//! defers work to the tick: on the Mac a shell loop's `munmap` calls left the memory of their
+//! mappings to callbacks of the kernel's RCU, which run after a tick. When a tick came at last,
+//! the kernel ran about 3 million of them. It reads its clock once per 32 callbacks, an exit
+//! each, so that one window's clock moved 273 ms, and the count of a crawl that went on started
+//! from zero again.
+//!
 //! It decides on host time, as the SPIN of an exit-free stretch does: it changes no run that
 //! ends before it, and a run it ends is invalid. Off (the setting `0`): nothing is measured.
 //! Nothing here is in a snapshot or a fingerprint.
@@ -81,10 +89,13 @@ pub struct Crawl {
     v0: u64,
     /// whether the current stretch was kicked
     kicked: bool,
-    /// kicked compute that crawled, window after window
+    /// kicked compute of the windows that crawled since the crawl started
     crawled: f64,
-    /// the guest's clock where the crawl started
-    v_crawl: u64,
+    /// the guest time (ns) that passed in those windows
+    moved_crawl: u64,
+    /// the last window did not crawl, while a crawl went on: one more such window ends the
+    /// crawl (Milestone 471, tentative number)
+    paused: bool,
     /// the note was given
     noted: bool,
     /// where the kicks of this window found the vCPU, with their counts (at most [`RIPS`])
@@ -107,7 +118,8 @@ impl Crawl {
             v0: 0,
             kicked: false,
             crawled: 0.0,
-            v_crawl: 0,
+            moved_crawl: 0,
+            paused: false,
             noted: false,
             rips: Vec::new(),
             what: String::new(),
@@ -132,6 +144,24 @@ impl Crawl {
     /// last window of kicked compute crawled); None when it does not crawl or the watcher is off.
     pub fn crawling(&self) -> Option<&str> {
         (!self.what.is_empty()).then_some(self.what.as_str())
+    }
+
+    /// Milestone 471 (tentative number): the line that an engine writes before its SPIN of one
+    /// stretch without an exit when the clock crawled before it (None otherwise). The stretch is
+    /// then an effect of the crawl: a guest kernel gets no timer tick while the guest computes
+    /// between exits, so its work that waits for the tick piles up. On the Mac a shell loop's
+    /// freed memory waited for the kernel's RCU, and the kernel's memory reclaim then ran 10 s
+    /// without an exit. The line starts as the watcher's own SPIN, so `hydo run` names it.
+    pub fn spin_cause(&self) -> Option<String> {
+        self.crawling().map(|w| {
+            format!(
+                "{}: SPIN: {w}. Then the guest ran without a VM exit for the engine's limit (the \
+                 next line): its kernel gets no timer tick while the guest computes between exits, \
+                 so its work that waits for the tick piles up, such as memory freed after an RCU \
+                 grace period. This run is invalid",
+                self.engine.name
+            )
+        })
     }
 
     /// Whether the watchdog kicked the current stretch (the only stretches that count).
@@ -185,22 +215,30 @@ impl Crawl {
         if compute < WINDOW {
             return Look::Fine;
         }
-        let moved = vtime.saturating_sub(self.v0) as f64 / 1e9;
+        let moved_ns = vtime.saturating_sub(self.v0);
+        let moved = moved_ns as f64 / 1e9;
         let hot = self.hot();
         let crawls = moved < compute * RATE;
         self.done = -free; // the stretch's time so far belongs to this window
         self.v0 = vtime;
         self.rips.clear();
         if !crawls {
-            self.crawled = 0.0;
-            self.what.clear();
+            // Milestone 471 (tentative number): one window whose clock moved, such as the
+            // kernel's late work after a tick, pauses a crawl; a second one in a row ends it
+            if self.crawled > 0.0 && !self.paused {
+                self.paused = true;
+            } else {
+                self.crawled = 0.0;
+                self.moved_crawl = 0;
+                self.paused = false;
+                self.what.clear();
+            }
             return Look::Fine;
         }
-        if self.crawled == 0.0 {
-            self.v_crawl = vtime.saturating_sub((moved * 1e9) as u64);
-        }
+        self.paused = false;
         self.crawled += compute;
-        let since = vtime.saturating_sub(self.v_crawl) as f64 / 1e9;
+        self.moved_crawl += moved_ns;
+        let since = self.moved_crawl as f64 / 1e9;
         let what = format!(
             "the guest's clock moved {:.1} ms in {:.0} s of host time in which the guest computed \
              between VM exits (the watchdog found it most often at {} {hot:#x}). This engine's \
@@ -272,6 +310,14 @@ mod tests {
                 .is_some_and(|w| w.contains("rip 0x1304c0a") && w.contains("computed")),
             "{:?}",
             c.crawling()
+        );
+        // Milestone 471: a SPIN of one stretch without an exit names the crawl before it
+        let b = c.spin_cause().unwrap_or_default();
+        assert!(
+            b.starts_with("hydo-kvm: SPIN: the guest's clock moved ")
+                && b.contains("rip 0x1304c0a")
+                && b.contains("RCU"),
+            "{b}"
         );
     }
 
@@ -356,6 +402,38 @@ mod tests {
         assert_eq!(c.crawling(), None);
     }
 
+    /// Milestone 471 (tentative number): one window whose clock moved (the kernel's late work
+    /// after a tick) pauses a crawl and counts nothing; two in a row end it.
+    #[test]
+    fn one_fast_window_pauses_a_crawl_and_two_end_it() {
+        // windows of 30 s: 2 crawl, 1 fast, then crawl until the stop
+        let run = |fast: &[usize]| {
+            let mut c = Crawl::new(HVM, 120.0);
+            let mut v = 0u64;
+            for w in 0..40usize {
+                for _ in 0..3_000 {
+                    c.kick(0x10);
+                    v += if fast.contains(&w) { 100_000 } else { 1_000 };
+                    if let Look::Stop(s) = c.look(0.005, v, 2667) {
+                        return (w, s);
+                    }
+                    c.stretch_end(0.01);
+                }
+            }
+            panic!("no stop")
+        };
+        // 4 crawling windows end the run: the window after the fifth (one fast window between)
+        let (w, s) = run(&[2]);
+        assert_eq!(w, 5, "{s}");
+        // the line counts the crawling windows only: about 4 x 3,000 kicks of 1 µs, not the
+        // fast window's 300 ms
+        assert!(s.contains("moved 12.") && s.contains(" ms in 120 s"), "{s}");
+        // no fast window: the window after the fourth
+        assert_eq!(run(&[]).0, 4);
+        // two fast windows in a row start the count again
+        assert_eq!(run(&[2, 3]).0, 8);
+    }
+
     /// Off: no measurement at all.
     #[test]
     fn off_is_inert() {
@@ -364,5 +442,6 @@ mod tests {
         c.stretch_end(1e6);
         assert_eq!(c.look(1e6, 0, 2500), Look::Fine);
         assert!(c.rips.is_empty() && c.done == 0.0);
+        assert_eq!(c.spin_cause(), None);
     }
 }
