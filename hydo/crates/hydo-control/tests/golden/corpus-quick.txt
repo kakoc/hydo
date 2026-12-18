@@ -149,7 +149,7 @@ input	hydo/onboard/examples/wikijs/hydo/hydo.yaml	5049873b9fad3ca88a473c046c314e
 input	hydo/onboard/examples/windmill/hydo/hydo.yaml	8989701a77cef013983d90cc5760187530cce0b2663c8ff68d337479b4cff73b
 input	hydo/onboard/examples/yugabyte/hydo/hydo.yaml	49b022282c7f370ee71d4be2a804c2439d3654c18a2061c4645037e460b7747a
 input	hydo/onboard/examples/zulip/hydo/hydo.yaml	fd666e3d9a969bfa2f08c3e67f9cc2e0216fb2fdd7072d070cd1d1b3b895158c
-input	hydo/onboard/examples-mac/ledger-spin/hydo.yaml	97abb5b0751d76f6e9793ab4076e25b3d10ce4b3ae2e98529192eb234ac12917
+input	hydo/onboard/examples-mac/ledger-spin/hydo.yaml	d96e52346aea16c51169e2b16307646a341f2143faabd1b9cb2d4db29c3ef65c
 input	hydo/onboard/examples-mac/ledger/hydo.yaml	01cf6c04e2c7c83d49bbca58d5c8ff4efb95539bbb472a7a2d7f649995765184
 input	hydo/onboard/examples-mac/redis-bridge/hydo.yaml	bcc3a34e69784a0133b1d6b3a5faeb4cdfa52c90ab219fd7536332539d797840
 input	hydo/onboard/examples-mac/redis-ram/hydo.yaml	8cf023cbdd0b096987f1389f758c5334d62ad1b4a84f069394eb34bb38d83f45
