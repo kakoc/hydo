@@ -83,6 +83,30 @@ each tick, so such a VM keeps the old step.
 - Clock steps (`T=`), tick jitter (`tj=`), extra ticks (`xt=`), a shorter tick period (`pp=`) and
   two vCPUs ran on an epoch-5 Redis image, each twice with one fingerprint.
 
+## Seeded reads for programs that time short work (Milestone 454)
+
+The step makes every difference between two reads the same. Programs that gather entropy from
+timing test exactly those differences. Go's FIPS mode keeps the low byte of the time that 64
+memory accesses take, and its start-up tests fail on a run of 41 equal bytes. AWS-LC's CPU jitter
+source counts a difference, or its first or second derivative, of 0 as stuck. Both stop the
+program at its start.
+
+Two deterministic answers were possible:
+
+- A read moves the clock by the guest's retired branches since the last read. Go's 64 memory
+  accesses retire the same branches every time, so the differences stay equal, and the test fails.
+- A read moves the clock by a seeded amount first. The differences then vary as the amounts do.
+
+hydo takes the second (`HVX_VM_TSC_JITTER`, `guest.clock_jitter`). The amount of a read is
+`splitmix64(KEY ^ (vcpu << 56) ^ k) & 1023` units of the TSC, at most 640 ns, with k the vCPU's
+count of reads before it. That count is in the snapshot, so a restored snapshot reads the same
+values, and the module keeps no new state. A read then costs 2 µs and 320 ns of guest time on
+average. The KVM engine adds 0 to 1,023 ns at each read of its clock port, with the clock itself
+in place of k.
+
+`hvx_tscjit_test` checks 1,024 reads against this model. 643 of 1,023 differences are distinct,
+none is stuck, and the low bytes pass both of Go's start-up tests.
+
 ## The Mac and KVM engines
 
 Both engines read one counter for the clock and the timer, so they have no such gap:

@@ -385,6 +385,21 @@ pub fn branch_tick(image: &Path) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
+/// Milestone 454: seeded reads of the guest's clock (`guest.clock_jitter`), from the image's
+/// `/etc/hydo/clock-jitter`; false without the key (the file is written only with it).
+pub fn clock_jitter(image: &Path) -> bool {
+    embedded_file(image, "etc/hydo/clock-jitter").is_ok_and(|t| t.trim() == "on")
+}
+
+/// Milestone 454: the KVM engine's clock that counts the guest's work (`guest.work_clock`): the
+/// nanoseconds per user-mode conditional branch in the image's `/etc/hydo/work-clock`; None
+/// without the key (the file is written only with it).
+pub fn work_clock(image: &Path) -> Option<String> {
+    let t = embedded_file(image, "etc/hydo/work-clock").ok()?;
+    let t = t.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
 /// Milestones 319 and 323: how hvx's guest kernel keeps time (`guest.exact_tick`): the word of
 /// the image's `/etc/hydo/exact-tick`, `jiffies` (M319's key) or `tsc` (the key, or its default
 /// from the fingerprint epoch 5), or None for an image without the file, which boots as before.

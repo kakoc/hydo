@@ -139,6 +139,29 @@ pub struct VmOpts {
     pub branch_margin: u64,
     /// `HYDO_KVM_CRAWL_SECS` ([`crate::crawl`]; 0: off)
     pub crawl_secs: f64,
+    /// `guest.clock_jitter` (Milestone 454): each read of the clock port first moves the clock by
+    /// a seeded amount of 0 to [`JITTER_MASK`] ns, a function of the clock and the vCPU
+    /// ([`jitter`]); false: off, as every recorded value was taken
+    pub clock_jitter: bool,
+    /// `guest.work_clock` (Milestone 454): at each exit the clock also moves by this many ns per
+    /// user-mode conditional branch the vCPU retired since its last exit, counted by the branch
+    /// tick's counter; None: off, as every recorded value was taken
+    pub work_clock: Option<u64>,
+}
+
+/// The largest seeded amount of a clock read with `guest.clock_jitter`, in ns (Milestone 454).
+pub const JITTER_MASK: u64 = 1023;
+/// The key of the seeded amounts (`jitterts`, as hvx's `HVX_TSC_JITTER_KEY`).
+pub const JITTER_KEY: u64 = 0x6a69_7474_6572_7473;
+
+/// The seeded amount of a clock read of vCPU `cpu` at the clock's value `now` (Milestone 454):
+/// splitmix64 of the key, the vCPU and the clock, 0 to [`JITTER_MASK`] ns. A pure function of
+/// the machine's state, so a restored snapshot reads the same amounts and no state is added.
+pub fn jitter(cpu: usize, now: u64) -> u64 {
+    let mut x = (JITTER_KEY ^ ((cpu as u64) << 56) ^ now).wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    (x ^ (x >> 31)) & JITTER_MASK
 }
 
 /// What the watchdog calls to kick the current vCPU out of `KVM_RUN` (None between vCPUs).
@@ -235,6 +258,12 @@ pub struct Vmm {
     /// phase with [`STOP_HOST_TIME`] (`HYDO_KVM_WALL_SECS`, `--run-limit`; None: no limit, as
     /// every recorded value was taken). In no snapshot and no fingerprint.
     pub deadline: Option<Instant>,
+    /// [`VmOpts::clock_jitter`]
+    cj: bool,
+    /// [`VmOpts::work_clock`]
+    wc_ns: Option<u64>,
+    /// the branches the work clock counted (statistics)
+    pub wc_branches: u64,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -443,6 +472,9 @@ impl Vmm {
             bt: None,
             crawl: crate::crawl::Crawl::new(o.crawl_secs),
             deadline: None,
+            cj: o.clock_jitter,
+            wc_ns: o.work_clock,
+            wc_branches: 0,
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -935,6 +967,11 @@ impl Vmm {
             PORT_CLOCK => {
                 if k == 0 {
                     self.m.n_clock += 1;
+                    if self.cj {
+                        // Milestone 454: the seeded amount of this read (guest.clock_jitter)
+                        let j = jitter(self.cur, self.m.vtime);
+                        self.m.vtime = self.m.vtime.wrapping_add(j);
+                    }
                 }
                 let t = self.m.vtime;
                 if k.is_multiple_of(2) {
@@ -1353,7 +1390,7 @@ impl Vmm {
                     }
                 }
                 // the branch tick (Milestone 274): a count that advances is the tick's
-                if self.bt.is_some() {
+                if self.bt.is_some() && self.bt_period.is_some() {
                     match self.bt_kick() {
                         BtKick::Observe => {}
                         BtKick::Advancing => continue,
@@ -1361,6 +1398,7 @@ impl Vmm {
                         BtKick::Exit(e) => {
                             self.set_wait(self.spin_look);
                             self.gap_end("an exit while stepping to the branch tick");
+                            self.wc_take();
                             self.new_stretch();
                             self.spin_rips.clear();
                             if let Some(s) = self.exit(e) {
@@ -1405,7 +1443,8 @@ impl Vmm {
                     self.gaps.t_state += dt;
                     self.gaps.states += 1;
                 }
-                if bt0 != self.bt_count()
+                if self.bt_period.is_some()
+                    && bt0 != self.bt_count()
                     && !matches!(
                         seen,
                         crate::spin::Outcome::Exit(_) | crate::spin::Outcome::GaveUp
@@ -1527,6 +1566,7 @@ impl Vmm {
                         }
                         self.set_wait(self.spin_look);
                         self.gap_end("an exit while observing");
+                        self.wc_take();
                         self.new_stretch();
                         self.spin_rips.clear();
                         if let Some(s) = self.exit(e) {
@@ -1543,6 +1583,7 @@ impl Vmm {
             if self.gaps.on() {
                 self.gap_end("an exit");
             }
+            self.wc_take();
             self.new_stretch();
             self.spin_rips.clear();
             if let Some(s) = self.exit(e) {
@@ -1837,6 +1878,11 @@ impl Vmm {
         self.look_secs = 0.0;
         let cur = self.cur;
         if let Some(bt) = self.bt.as_mut() {
+            if self.wc_ns.is_some() {
+                // the work clock: the branches of this stretch that no exit took (a spin
+                // observer's look, whose length the host's timing decides) stay out of the next
+                bt.account(cur);
+            }
             bt.reset(cur);
         }
     }
@@ -1876,10 +1922,13 @@ impl Vmm {
 
     /// Open the branch tick's counter on this thread at the first run (the tick is on).
     fn bt_open(&mut self) {
-        let Some(p) = self.bt_period else { return };
+        if self.bt_period.is_none() && self.wc_ns.is_none() {
+            return;
+        }
         if self.bt.is_some() {
             return;
         }
+        let p = self.bt_period.unwrap_or(u64::MAX);
         if p <= self.bt_margin * 4 {
             fatal(
                 1,
@@ -1896,10 +1945,40 @@ impl Vmm {
         match self.hv.branches() {
             Ok(c) => {
                 let line = c.describe();
-                self.say(&format!("hydo-kvm: {line}, a tick every {p}"));
+                if let Some(p) = self.bt_period {
+                    self.say(&format!("hydo-kvm: {line}, a tick every {p}"));
+                }
+                if let Some(ns) = self.wc_ns {
+                    self.say(&format!(
+                        "hydo-kvm: {line}: the work clock (guest.work_clock) adds {ns} ns per branch at each exit"
+                    ));
+                }
                 self.bt = Some(Box::new(crate::branches::Bt::new(c, self.ncpu)));
             }
+            Err(e) if self.bt_period.is_none() => fatal(
+                1,
+                &format!("hydo-kvm: the work clock (guest.work_clock) needs the branch tick's counter: {e}"),
+            ),
             Err(e) => fatal(1, &format!("hydo-kvm: {e}")),
+        }
+    }
+
+    /// The work clock (`guest.work_clock`, Milestone 454) at an exit of the running vCPU, before
+    /// its new stretch: the clock moves by its branches since its last exit. A stretch that ends
+    /// without an exit (a resolved loop, a branch tick, a rewind) adds nothing: the clock jumps
+    /// to its next event there, or the count is of a run that is replayed.
+    fn wc_take(&mut self) {
+        let Some(ns) = self.wc_ns else { return };
+        let cur = self.cur;
+        let Some(bt) = self.bt.as_mut() else { return };
+        // the counter now: a spin observer's steps since the last KVM_RUN of the loop ran guest
+        // code too, and the exit may have come during them
+        let n = bt.account(cur);
+        self.wc_branches += n;
+        self.m.vtime = self.m.vtime.wrapping_add(n.wrapping_mul(ns));
+        if self.trace.is_some() {
+            let line = format!("{} wc {n}", self.m.exits);
+            self.trace_line(&line);
         }
     }
 
@@ -3094,6 +3173,12 @@ impl Vmm {
         if let Some(bt) = &self.bt {
             t.push_str(&format!(" {}", bt.stats()));
         }
+        if let Some(ns) = self.wc_ns {
+            t.push_str(&format!(
+                " work clock: {} branches, {} ns each",
+                self.wc_branches, ns
+            ));
+        }
         if let Some(sm) = &self.smp {
             t.push_str(&format!(
                 " turns {} exits per vCPU {:?}",
@@ -3192,6 +3277,27 @@ impl Drop for Vmm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 454: a seeded clock read's amount is a pure function of the vCPU and the clock,
+    /// at most JITTER_MASK, and it varies from one value of the clock to the next (Go's FIPS
+    /// entropy test fails on 41 equal low bytes in a row).
+    #[test]
+    fn clock_read_amounts_are_seeded_bounded_and_varied() {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut t = 1_000_000u64;
+        for _ in 0..1024 {
+            let j = jitter(0, t);
+            assert!(j <= JITTER_MASK);
+            assert_eq!(j, jitter(0, t));
+            seen.insert(j);
+            t += 2500 + j;
+        }
+        assert!(seen.len() > 600, "{} distinct amounts", seen.len());
+        assert_ne!(
+            (0..64).map(|k| jitter(0, k)).collect::<Vec<_>>(),
+            (0..64).map(|k| jitter(1, k)).collect::<Vec<_>>()
+        );
+    }
 
     fn put(ram: &mut [u8], gpa: u64, v: u64) {
         let o = crate::layout::ram_offset(ram.len() as u64, gpa, 8).unwrap();

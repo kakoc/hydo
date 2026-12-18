@@ -151,6 +151,7 @@ fn start_of(spec: &BootSpec, mode: hydo_hvx::engine::Mode) -> hydo_hvx::engine::
         clock: crate::image::guest_clock(&spec.image)
             .and_then(hydo_hvx::engine::GuestClock::parse)
             .unwrap_or_default(),
+        clock_jitter: crate::image::clock_jitter(&spec.image),
     }
 }
 

@@ -439,6 +439,18 @@ as not run (`hydo_engine::is_host_time`). On KVM a workload that computed betwee
 clock ended after 123 s with `--run-limit 120`, where it had not ended in an hour. Proof:
 `docs/HISTORY.md` Milestones 461 and 462; open items 262 and 263.
 
+**Programs that time their own work (M454, tentative number).** `guest.clock_jitter: true` (a
+format-1 addition) moves the guest's clock by a seeded amount at each read. On hvx that is 0 to
+1,023 units of the TSC (`HVX_VM_TSC_JITTER`, a hash of the vCPU and its count of reads). On KVM
+it is 0 to 1,023 ns at each read of the engine's clock port. Go's and AWS-LC's FIPS modes then start, each
+schedule with one fingerprint (the example `fips-entropy`). Only the side module `hvxcj` has the
+flag until the main module is loaded with it (open item 255). `guest.work_clock: true` moves the
+KVM engine's clock by 2 ns for each user-mode conditional branch since the vCPU's last exit. The
+branch tick's counter counts them, so the key needs the same Intel hosts. Syncthing's LinuxServer
+image then starts in 5 to 8 s of host time on a Xeon 6975P-C, where it ended as a SPIN after
+about 745 s. Other hosts refuse the image before the boot. hvx ignores the key, and arm64 images
+ignore both. The design is in `docs/design/guest-clock.md` and `docs/design/exit-free-loops.md`.
+
 **The guest's clock on hvx (M319 and M323, tentative numbers).** Without a word on its command
 line, hvx's guest kernel keeps time with `refined-jiffies`, which counts a tick as 999,848 ns.
 Its periodic tick sets each next tick 1 ms after the one before. After t seconds of uptime a tick

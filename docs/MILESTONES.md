@@ -1777,7 +1777,7 @@ build machine, before 2026-10-13.
   leaves out `deploy.replicas: 0` and makes a non-root service's output writable; `--auto` uses
   `writable: overlay` for a program's own tree and says what to leave out of a disk too large.
   ntfy, Listmonk, Mealie, and Linkding now reach their exploration. Twenty's restarted server reached no
-  connection to Redis (not a lock of its migrations). Nothing recorded moved
+  connection to Redis (not a lock of its migrations). Nothing recorded moved.
 - Milestone 450 (tentative number): speed. The logs of campaigns K to O showed where the time
   went. Re-runs of failures of an already repeated finding took up to 40% of an exploration. The
   first answer waited for the whole exploration. Image builds read and wrote the disk several
@@ -1889,3 +1889,10 @@ build machine, before 2026-10-13.
   host time, which the explorer counts as not run. On KVM a workload that crawled ended after
   123 s, where it had not ended in an hour, and on the Mac after 60.7 s. The recorded Redis values
   stayed on 7 AMD hosts and on the Mac, with and without a limit (open item 263)
+- Milestone 454 (tentative number): programs that time their own work. With
+  `guest.clock_jitter` each read of the guest's clock moves it by a seeded amount. The hvx
+  engine does it with `HVX_VM_TSC_JITTER` (on the side module `hvxcj`), KVM at its clock port.
+  Go's and AWS-LC's FIPS modes then start (the example `fips-entropy`). With `guest.work_clock`
+  the KVM engine's clock moves 2 ns per user-mode conditional branch between exits, on hosts
+  with a counter of the guest's branches. Syncthing then starts in seconds instead of hours.
+  Nothing recorded moved (open item 255).

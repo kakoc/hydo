@@ -491,6 +491,22 @@
           ],
           "default": false
         },
+        "clock_jitter": {
+          "description": "Each read of the guest's clock first moves it by a seeded amount of up to 640 ns (hvx) or\n1,023 ns (KVM), the same in every run of a schedule, so programs that gather entropy from\ntiming start: Go's FIPS mode (GODEBUG=fips140=on) and AWS-LC's (aws-lc-rs with its fips\nfeature). Without it every read moves the clock by the same step, and their entropy tests\nstop the program. hvx needs a module of Milestone 454 or later; arm64 images ignore it.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": false
+        },
+        "work_clock": {
+          "description": "The KVM engine's clock also moves 2 ns for each user-mode conditional branch the guest\nretired since its last exit, so a program that measures its own speed (a hashing\nbenchmark at start) finishes in seconds instead of hours. It needs an Intel host with a\ncounter of the guest's branches, as guest.branch_tick does; hvx ignores it (its clock\nalready counts the guest's branches) and arm64 images ignore it.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": false
+        },
         "cgroup2": {
           "description": "hydo mounts the cgroup2 file system on /sys/fs/cgroup at the start of every boot, as a\ncontainer runtime does, so a program that reads /proc/self/cgroup at start finds its\ncgroup. On by default for images built at fingerprint epoch 4 and later; an image built\nearlier keeps it off. false: the guest starts without the mount.",
           "type": [

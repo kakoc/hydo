@@ -1613,6 +1613,8 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
             .as_deref()
             .map(cstr::atof)
             .unwrap_or(crate::crawl::DEFAULT_SECS),
+        clock_jitter: o.clock_jitter,
+        work_clock: o.work_clock,
     }
 }
 

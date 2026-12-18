@@ -237,6 +237,12 @@ impl BootSpec {
             a.push("--exact-tick".to_string());
             a.push(w.to_string());
         }
+        // Milestone 454: seeded reads of the guest's clock (`guest.clock_jitter`); the KVM engine
+        // takes it as HYDO_CLOCK_JITTER
+        if kind == EngineKind::Hvx && crate::image::clock_jitter(&self.image) {
+            a.push("--clock-jitter".to_string());
+            a.push("on".to_string());
+        }
         // an image of an older fingerprint epoch runs as at its epoch (the KVM engine since M204;
         // since Milestone 290 both engines, whose fingerprints hash the disks by a tree from
         // epoch 4 on): the in-process engines take the epoch as a value

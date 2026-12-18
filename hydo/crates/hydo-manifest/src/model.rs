@@ -827,6 +827,22 @@ pub struct Guest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = false))]
     pub branch_tick: Option<bool>,
+    /// Each read of the guest's clock first moves it by a seeded amount of up to 640 ns (hvx) or
+    /// 1,023 ns (KVM), the same in every run of a schedule, so programs that gather entropy from
+    /// timing start: Go's FIPS mode (GODEBUG=fips140=on) and AWS-LC's (aws-lc-rs with its fips
+    /// feature). Without it every read moves the clock by the same step, and their entropy tests
+    /// stop the program. hvx needs a module of Milestone 454 or later; arm64 images ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = false))]
+    pub clock_jitter: Option<bool>,
+    /// The KVM engine's clock also moves 2 ns for each user-mode conditional branch the guest
+    /// retired since its last exit, so a program that measures its own speed (a hashing
+    /// benchmark at start) finishes in seconds instead of hours. It needs an Intel host with a
+    /// counter of the guest's branches, as guest.branch_tick does; hvx ignores it (its clock
+    /// already counts the guest's branches) and arm64 images ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = false))]
+    pub work_clock: Option<bool>,
     /// hydo mounts the cgroup2 file system on /sys/fs/cgroup at the start of every boot, as a
     /// container runtime does, so a program that reads /proc/self/cgroup at start finds its
     /// cgroup. On by default for images built at fingerprint epoch 4 and later; an image built

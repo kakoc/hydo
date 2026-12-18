@@ -92,18 +92,20 @@ Check each item and report what you found.
   too when the system stores times and checks them when it starts (hybrid clocks, leases).
   Without it the recovery boot's clock starts at `clock_start` again (`hydo guide faults`).
 - **Programs in FIPS mode.** A program whose crypto library runs in FIPS mode cannot start in
-  the guest. Such a library tests its entropy source when it starts, and the source times short
-  pieces of work with the clock. On hvx each read of the clock moves the guest's clock by the same
-  2 µs, so the times repeat and the test fails. The Mac and KVM engines were not tried. Two cases
-  are known:
+  the guest without `guest.clock_jitter: true`. Such a library tests its entropy source when it
+  starts, and the source times short pieces of work with the clock. Each read of the clock moves
+  the guest's clock by the same step, so the times repeat and the test fails. With the key each
+  read also moves the clock by a seeded amount (MANIFEST.md, "Programs that time their own
+  work"). Both cases below then start on KVM, and on hvx with a module built from this hydo
+  (`hydo module install`). The Mac engine has no answer. Without the key two cases are known:
   - Go with `GODEBUG=fips140=on` (Go 1.24 and later) stops with `panic: fips140/drbg: failed to
-    obtain initial entropy`. Turn the mode off. When an image's entrypoint sets the variable
-    itself, run the program directly with `entrypoint:` (the SeaweedFS example).
+    obtain initial entropy`. Set the key, or turn the mode off. When an image's entrypoint sets
+    the variable itself, run the program directly with `entrypoint:` (the SeaweedFS example).
   - AWS-LC in FIPS mode, as Rust's `aws-lc-rs` builds it with its `fips` feature, stops with
     `AWS-LC FIPS failure caused by: CPU Jitter entropy RNG initialization failed` (exit status
-    134). The mode is compiled in, so no setting turns it off. Run a build without FIPS mode, or
-    the programs that the entrypoint starts (the authentik example runs authentik's Python
-    programs instead of its Rust entrypoint `ak`).
+    134). The mode is compiled in, so no setting of the program turns it off. Set the key, run a
+    build without FIPS mode, or run the programs that the entrypoint starts (the authentik
+    example runs authentik's Python programs instead of its Rust entrypoint `ak`).
 
   `hydo inspect diagnose` and `hydo run` name the cause when a service's log has either message.
 - **Programs that measure themselves for a fixed time.** The Mac and KVM engines move the guest's

@@ -152,6 +152,19 @@ variables! {
     /// with the key; the KVM engine then interrupts a stretch without exits at that count, and the
     /// Mac engine refuses the image. Without it neither engine changes.
     HYDO_BRANCH_TICK: Engine, User, "number", "", "hydo-engine, hydo-kvm";
+    /// Seeded clock reads (`guest.clock_jitter`, Milestone 454), from the image's
+    /// `/etc/hydo/clock-jitter`. hydo sets it for an image with the key; the KVM engine then moves
+    /// its clock by a seeded amount of 0 to 1,023 ns at each read of its clock port, so programs
+    /// that gather entropy from timing (Go's and AWS-LC's FIPS modes) see differences that vary.
+    /// The hvx engine takes the key as `--clock-jitter on`. Without it no engine changes.
+    HYDO_CLOCK_JITTER: Engine, User, "flag: set", "", "hydo-engine, hydo-kvm";
+    /// The clock that counts the guest's work (`guest.work_clock`, Milestone 454): the
+    /// nanoseconds that one of the guest's user-mode conditional branches between two exits adds
+    /// to the KVM engine's clock, from the image's `/etc/hydo/work-clock`. hydo sets it for an
+    /// image with the key; the KVM engine then counts the branches with a host counter (an Intel
+    /// host with one, as the branch tick) and stops before the boot on a host without one.
+    /// Without it the clock moves only by its step per exit.
+    HYDO_WORK_CLOCK: Engine, User, "number", "", "hydo-engine, hydo-kvm";
 
     // ------------------------------------------------------------------ HvxEngine
     /// `0` turns the host-call port off (M138; on by default since M140).

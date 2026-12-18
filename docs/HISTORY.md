@@ -36872,3 +36872,146 @@ recorded again with `HYDO_BLESS=1`: `hydo-config/INVENTORY.md` for the two new s
 changed. The merge of Milestone 461's branch needed no golden recorded again.
 
 **What stays open** is in open item 262 and open item 263.
+
+## Milestone 454 (tentative number): programs that time their own work on hvx and on KVM
+
+Status: done on 2026-12-18 on the branch `m454-compute-clock` (from `main` at `9dd50be3`). hvx ran
+on the side module `hvxcj` on the bare-metal machine, one VM at a time; the main module was not
+reloaded. KVM ran on GitHub's runners from the one-off branch `tmp-m454-kvm`, deleted after the
+runs. Nothing recorded moved, and the fingerprint epoch stays 7.
+
+**Why.** hydo's engines move the guest's clock by fixed steps. hvx moves the virtual TSC by one
+step at each read and at each counted exit, and the KVM engine moves its clock by 2.5 µs at each
+VM exit. Two kinds of programs fail under such a clock (a product priority the user chose):
+
+- Entropy sources that time short work. Go's FIPS mode and AWS-LC's (Rust's `aws-lc-rs` with its
+  `fips` feature) stop at their start, because every difference of two reads is the same. Open
+  item 230 has it. SeaweedFS met it in Milestone 364, and authentik in Milestone 428.
+- Programs that measure their own speed. Syncthing hashes 2 MiB between two reads of the clock
+  until 150 ms of its own time pass, at every start. On KVM the hashing makes no exit, so its
+  start needed about an hour of host time. The crawl watcher of Milestone 452 ends such a run as
+  a SPIN (open item 253 on the branch of Milestone 452).
+
+**1. Seeded clock reads (`guest.clock_jitter`) on hvx and on KVM.**
+
+- What the sources test. Go's source is `crypto/internal/entropy/v1.0.0` (Go 1.26 and later).
+  It keeps the low byte of the time that 64 memory accesses take. It fails on 41 equal bytes in a
+  row, or on one byte 410 times in 512. AWS-LC's CPU jitter source counts a difference, or its first or
+  second derivative, of 0 as stuck.
+- Two deterministic answers were weighed. A read that adds the guest's retired branches since
+  the last read does not help: Go's 64 accesses retire the same branches each time, so the
+  differences stay equal. A read that first moves the clock by a seeded amount does.
+- hvx: the VM flag `HVX_VM_TSC_JITTER` (`hvx_abi.h`). Each RDTSC and RDTSCP first moves the
+  virtual TSC by `splitmix64(HVX_TSC_JITTER_KEY ^ (vcpu << 56) ^ k) & 1023` units (at most
+  640 ns), with k the vCPU's RDTSC count before the read. The count is in the snapshot, so a
+  restored snapshot reads the same values, and the module keeps no new state. A VM without the
+  flag reads as before; `HVX_GET_CAPS` names the flag.
+- KVM: each read of the clock port first moves the clock by 0 to 1,023 ns, the same hash of the
+  vCPU and the clock itself (`hydo_kvm::vmm::jitter`). User-space RDTSC reaches the same port
+  through the guest kernel's emulation.
+- The key `guest.clock_jitter: true` (a format-1 addition) writes `/etc/hydo/clock-jitter`.
+  `hydo-engine` passes `--clock-jitter on` to hvx and `HYDO_CLOCK_JITTER` to KVM. On a module
+  without the flag the run stops before the boot with `HVX_CREATE_VM: the image asks for seeded
+  clock reads (guest.clock_jitter), which this hvx.ko (/dev/hvx) does not give`. arm64 images
+  ignore the key: the Mac engine's guest reads its counter without an exit.
+
+The proof is the example `fips-entropy` with two programs. `fipsgo` is a static Go 1.27.3
+program built with `GOFIPS140=latest`. `fipsawslc` is a C program against AWS-LC-FIPS-3.0.0's
+`libcrypto.a` with its CPU jitter source (`-DENABLE_FIPS_ENTROPY_CPU_JITTER=ON`), built by the
+pinned static musl gcc. Each of 4 steps starts both. `hydo-nojitter.yaml` is the same project without
+the key. Every schedule `disk=none | run` ran twice:
+
+| engine and host | with the key | without the key |
+|---|---|---|
+| hvx, side module `hvxcj` | OK, `09ece9ec176361c8` | VIOLATION, `d49a121c9d1e1bdf` |
+| hvx, `hvxcj`, `--vcpus 2` | OK, `72f0d6c93833af32` | - |
+| KVM, AMD EPYC 9V74 | OK, `a335993904b036a3` | VIOLATION, `4cbf0bbc12dd3ff8` |
+| KVM, Intel Xeon 6975P-C | OK, `87a0f3b418dc7126` | VIOLATION, `d8e8d400782c0423` |
+
+- With the key both programs printed `fips_mode=1 self_test=1` and `fips140=true` with their
+  random bytes in every step, the same bytes in both runs.
+- Without it every step printed `aws-lc status 134: CPU Jitter entropy RNG initialization
+  failed. Aborted` and `panic: fips140/drbg: failed to obtain initial entropy`.
+- Both images built to the same bytes on the bare-metal machine and on the runners
+  (`4765073b5a7e768b…` with the key, `b299cfc3e1ba5a65…` without).
+- On the main module the image with the key stopped before the boot with the line of
+  `HVX_CREATE_VM` that part 1 quotes.
+
+`hvx_tscjit_test` (new) checks 1,024 reads of a VM with the flag against the model, value for
+value. 643 of 1,023 differences are distinct, none is stuck, and the low bytes pass both of Go's
+tests. A second VM reads the same values, a snapshot restored after read 512 reads the same
+second half, and a VM without the flag reads exactly base + k × step. It prints
+`4859a3fa28947688`, and `SKIP` on a module without the flag.
+
+**2. A clock that counts the guest's work on KVM (`guest.work_clock`).**
+
+- Is a count of the guest's work possible on the KVM hosts? Milestone 274 measured it for the
+  branch tick: a host performance counter of the guest's user-mode conditional branches
+  (`0x11c4`, `exclude_host`, `exclude_kernel`) is exact on GitHub's Intel Xeon 6975P-C runners.
+  The other runners have none: in Milestone 274 the AMD EPYC hosts reported "PMU not available
+  due to virtualization", and the other Xeon models had no PMU driver. In the 28 jobs of this
+  milestone 8 got a 6975P-C.
+- The design: with `guest.work_clock: true` the engine opens the branch tick's counter and reads
+  it at each exit. It moves the clock by 2 ns for each branch the vCPU retired since its last
+  exit.
+  A stretch that ends without an exit (a resolved loop, a branch tick, a rewind) adds nothing.
+  The key writes `/etc/hydo/work-clock` with the rate, and `hydo-engine` passes
+  `HYDO_WORK_CLOCK`. On a host without a counter the engine stops before the boot: `the work
+  clock (guest.work_clock) needs the branch tick's counter: the branch tick (guest.branch_tick)
+  counts on Intel CPUs only; this host's CPU is AuthenticAMD`. hvx ignores the key, because its
+  PMU branch clock moves the clock by 2 ms every 2^20 branches already.
+- The first version took the count at the last `KVM_RUN` of the run loop. An exit that came
+  while the spin observer stepped the guest got its branches only at the next exit. The steps of
+  a look before a resolved loop went into the next exit's count too. The host's timing decided
+  both amounts.
+  Two runs of one schedule gave two fingerprints, and some boots ended `ERROR boot: SPIN`. The
+  engine now reads the counter at the exit itself and at the end of every stretch.
+
+The proof is Syncthing's LinuxServer image `v2.2.0-ls240` of Milestone 452
+(`pid_namespace: true`) with the key, on three Xeon 6975P-C runners (run 50173168075), each
+schedule twice on each host:
+
+| schedule | verdict | fingerprint on all three hosts | host time per run |
+|---|---|---|---|
+| `disk=none \| run` | OK, `s6-svscan` is process 1 of its namespace, the health check answers | `397378bac0c9fe9d` | 5 to 8 s |
+| `disk=none \| run K=syncthing@5+3` | OK | `361feb95a4276649` | 7 to 8 s |
+
+In Milestone 452 the same image ended after 743 to 751 s of host time with `ERROR boot: SPIN`,
+its crawl watcher's stop. On AMD EPYC 9V74, 9V45 and 7763 and on Xeon Platinum 8370C and 8573C
+runners the image was refused before the boot, as designed.
+
+**The alternative for hosts without a counter, not built.** The engine sees nothing of the
+guest's work between two exits except the watchdog's kick, which comes at a host time. A faster
+step "while the guest computes" needs a rule on what the engine sees: for example, a growing step
+for clock reads that follow one another without another exit. Such a rule also speeds up the
+clock of a program that polls the clock while it waits for I/O. Its timeouts then fire early,
+and the runs report failures of the clock instead of failures of the system.
+On these hosts the crawl watcher of Milestone 452 stays the answer: it names the program and
+ends the run (open item 255).
+
+**Recorded values.** Nothing recorded moved, and the fingerprint epoch stays 7.
+
+- hvx: `HVX_DEV=/dev/hvxcj hv/hvx/gc/side-suite.sh off tests smp boots repro` printed `ALL PASS
+  (36 checks)` (srcversion `6FAB515650E5DDF7E5B628A`): the 27 hand-written tests with their
+  recorded values (`hvx_tscjit_test` among them), the 4 several-vCPU tests (the sweep
+  `39971eed9c2f35fe`), the 3 boots (`7a5559028ffbf52c`, `36583d533d7c989b`,
+  `6584c954c2839491`), and both pinned reproducers twice each (`a76d7fe857fdb37c`,
+  `efbde7b57264be0f`). `hvx_hugeram_test 8192` gave `b71aaf1096f96f02`.
+- KVM: `hydo`, `hydo-kvm` and `hydo-build` of the branch over the 0.12.0 release built the
+  recorded image bytes (`245920356063c32a…`, and `157bbdfb92162307…` for netem). On an AMD EPYC
+  9V74 all 13 runs of `kvm/release-redis` and `kvm/release-redis-netem` gave the recorded
+  fingerprints, for example `abe369f236f79c57` and `ab57b0e096f95548`. A Xeon 6975P-C gave its
+  own fingerprints with the recorded verdicts (run 50169000585).
+- Without the keys no image gets a new file, the module's run loop reads no new value, and the
+  KVM engine opens no counter.
+
+**Tests.** `hvx_tscjit_test` (in `deploy-metal.sh` and `gc/side-suite.sh`), the ABI constants in
+`hydo-hvx`'s `tests/abi.rs`, `vmm::tests::clock_read_amounts_are_seeded_bounded_and_varied`
+(hydo-kvm), `guest_clock_tests::the_clock_keys_are_on_only_when_true` (hydo-build), and the
+manifest's validation of both keys. These were written again: the project schema, the
+configuration inventory, the equivalence answers of hydo-build and hydo-manifest, and the goldens
+of the `hydo` program and of the agents. The
+new example moves the mutants of every later example in the equivalence answers. The safety net
+of `hv/hvx/SAFETY.md` did not run, because the build machine did not answer.
+
+**What stays open** is in open item 255.

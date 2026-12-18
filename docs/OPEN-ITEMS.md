@@ -2750,6 +2750,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       moves by a step drawn from the run's seed, or by the guest's retired branches since the
       last read. Either changes `hvx.c`, so it needs a side module and the full suite. The Mac
       and KVM engines were not tried.
+      Fixed by Milestone 454 (tentative number) with `guest.clock_jitter: true`: each read of
+      the clock first moves it by a seeded amount (`HVX_VM_TSC_JITTER` on hvx, the clock port on
+      KVM). Go's and AWS-LC's FIPS modes start in the example `fips-entropy` on the side module
+      `hvxcj` and on KVM (AMD and Intel), each schedule twice with one fingerprint. The main
+      module does not have the flag yet, and the Mac engine has no answer (open item 255).
     - `own_parent:` and `guest.violation_logs` are on by default from the fingerprint epoch 8
       only. Before it, a project sets them in its manifest. `hydo compose` does not write
       `own_parent: true`. Done at epoch 8 by Milestone 447 (tentative number): both are on
@@ -3587,6 +3592,32 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Milestone 456 (tentative number) did the second, third, and fourth parts of this list. It
       measured the first part on hvx. What stays is in open item 257.
 
+255. What Milestone 454 (tentative number) left of programs that time their own work. The number
+    may change when the branches of Milestones 445 to 454 are merged.
+    - Load the main module with `HVX_VM_TSC_JITTER`: this needs the user, after every other
+      session is told. Only the side module `hvxcj` has it now, and it passed the whole suite,
+      `hvx_hugeram_test` and the pinned reproducers. With the main module an image with
+      `guest.clock_jitter: true` stops before the boot and says why.
+    - Run the hvx safety net on the change before that load: the smoke run of syzkaller and the
+      suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
+      during Milestone 454.
+    - The Mac engine has no answer for either key. Its guest reads the arch counter without an
+      exit, so the engine cannot add an amount to a read, and it has no counter of the guest's
+      branches. arm64 images ignore both keys, so Go's and AWS-LC's FIPS modes still stop there.
+    - `guest.work_clock` runs only on hosts whose counters count a guest: of GitHub's runners the
+      Xeon 6975P-C, 8 of the 28 jobs of Milestone 454. Elsewhere the image is refused before the
+      boot, and without the key the crawl watcher of Milestone 452 ends such a run. A faster step
+      per exit without a counter was not built (Milestone 454 says why).
+    - The rate of 2 ns per user-mode conditional branch is fixed. Branches in the guest kernel
+      are not counted, so a guest that computes in its kernel (compression, a file system's
+      checksums) gets no time for it.
+    - At the merge with the branch of Milestone 452, its open item 253 and its hazard "Programs
+      that measure themselves for a fixed time" name `guest.work_clock`. Item 253 says that a
+      clock that counts the guest's work would let Syncthing finish on KVM, and the hazard names
+      no key.
+    - SeaweedFS and authentik still replace their images' FIPS-mode entrypoints. Neither example
+      ran again with `guest.clock_jitter: true`.
+
 257. What Milestone 456 (tentative number) left of the work on speed after open item 254.
     - Each other worker of an exploration still boots and provisions the guest. On hvx the
       workers boot at the same time. Vaultwarden's two workers took 15.5 s and
@@ -3785,3 +3816,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       often bring lines, and its time is mostly the guest's.
     - Other sessions used the bare-metal machine during the measurements. A run's guest then ran
       up to 30 % slower in some rounds than in others, more than the change in a run's own time.
+    - On KVM an image that starts s6-overlay's `/init` under `pid_namespace: true` never
+      finished its boot. That happened on AMD runners and on Intel runners. That was Syncthing of the LinuxServer
+      project. Redis under the key passed, and the Mac ran the same image (Milestone 451 has the
+      runs). The next step
+      is a run with `HYDO_KVM_TRACE` on a KVM machine, to see where the guest is.

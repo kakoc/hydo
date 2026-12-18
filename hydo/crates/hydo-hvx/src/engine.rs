@@ -3353,6 +3353,27 @@ fn create_vm(
             }
         }
     }
+    if o.clock_jitter {
+        // Milestone 454: a module that does not know the flag ignores it, and the guest's FIPS
+        // entropy sources would stop as before without a word: ask it first
+        match vm.caps() {
+            Ok(Some(f)) if f & HVX_VM_TSC_JITTER != 0 => cfg.flags |= HVX_VM_TSC_JITTER,
+            Ok(_) => {
+                say!(
+                    "HVX_CREATE_VM: the image asks for seeded clock reads (guest.clock_jitter), \
+                     which this hvx.ko ({}) does not give (it is older than Milestone 454); \
+                     load a module built from this hydo (hydo module install), or remove \
+                     guest.clock_jitter from the manifest and rebuild the image",
+                    o.dev
+                );
+                return None;
+            }
+            Err(e) => {
+                say!("HVX_GET_CAPS: {e}");
+                return None;
+            }
+        }
+    }
     if o.pt_trace_vm {
         cfg.flags |= HVX_VM_PT_TRACE;
     }
@@ -3886,6 +3907,9 @@ pub struct Start {
     /// `--exact-tick jiffies|tsc` (Milestones 319 and 323: `guest.exact_tick`): how the guest
     /// kernel keeps time.
     pub clock: GuestClock,
+    /// `--clock-jitter on` (Milestone 454: `guest.clock_jitter`, `HVX_VM_TSC_JITTER`): each TSC
+    /// read first moves the clock by a seeded amount.
+    pub clock_jitter: bool,
 }
 
 /// How the guest kernel keeps time (`--exact-tick`, from the image's `/etc/hydo/exact-tick`;
@@ -3945,10 +3969,17 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
     let (mut control_one, mut control_boot) = (false, false);
     let (mut ram_mib, mut vcpus, mut cpu_v3, mut cpu_cache) = (None, None, false, false);
     let mut clock = GuestClock::Kernel;
+    let mut clock_jitter = false;
     while a.len() > 2
         && matches!(
             a[1].as_str(),
-            "--ram-mib" | "--vcpus" | "--cpu" | "--cpu-cache" | "--exact-tick" | "--control"
+            "--ram-mib"
+                | "--vcpus"
+                | "--cpu"
+                | "--cpu-cache"
+                | "--exact-tick"
+                | "--clock-jitter"
+                | "--control"
         )
     {
         if a[1] == "--control" && a[2] == "boot" {
@@ -3982,6 +4013,14 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
                     return 2;
                 }
             },
+            "--clock-jitter" => match a[2].as_str() {
+                "on" => clock_jitter = true,
+                "off" => clock_jitter = false,
+                v => {
+                    let _ = writeln!(io.diag, "hydo-hvx: --clock-jitter {v}: expected on or off");
+                    return 2;
+                }
+            },
             "--exact-tick" => match GuestClock::parse(&a[2]) {
                 Some(c) => clock = c,
                 None => {
@@ -4001,7 +4040,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         a.drain(1..3);
     }
     if a.len() < 6 {
-        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
+        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] [--clock-jitter on|off] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
         return 2;
     }
     if !control_boot || control_one {
@@ -4045,6 +4084,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         cpu_v3,
         cpu_cache,
         clock,
+        clock_jitter,
     };
     let port = Box::new(crate::text::TextPort::new(io.input, io.out));
     run(start, o, port, io.diag)
@@ -4086,6 +4126,13 @@ pub fn run(
     }
     if start.cpu_cache {
         o.cpu_cache = true;
+    }
+    if start.clock_jitter {
+        o.clock_jitter = true;
+        let _ = writeln!(
+            diag,
+            "hydo-hvx: each read of the guest's TSC moves it by a seeded amount (HVX_VM_TSC_JITTER)"
+        );
     }
     if o.cpu_cache {
         let _ = writeln!(

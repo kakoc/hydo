@@ -184,8 +184,24 @@ struct hvx_config {
  * HVX_GET_CAPS tells.
  */
 #define HVX_VM_CPU_CACHE	(1u << 10)
+/*
+ * HVX_VM_TSC_JITTER (milestone 454): each RDTSC and RDTSCP of the guest first moves the
+ * virtual TSC by a seeded amount of 0 to HVX_TSC_JITTER_MASK units, then answers as before,
+ * and the read's own step follows. The amount of the k-th read of vCPU i is
+ *     splitmix64(HVX_TSC_JITTER_KEY ^ ((u64)i << 56) ^ k) & HVX_TSC_JITTER_MASK
+ * (splitmix64 as the disk faults' fault_mix), with k the vCPU's RDTSC count before the read
+ * (struct hvx_tsc.count, in the snapshot): a restored snapshot reads the same values, and the
+ * feature keeps no state of its own. Without it every read moves the clock by the same step,
+ * and the entropy sources of Go's and AWS-LC's FIPS modes, which time short pieces of work and
+ * test the differences, find no variation and stop the program. Guest-visible, so opt-in: a
+ * VM without the flag reads exactly as before. An older module ignores the flag; HVX_GET_CAPS
+ * tells. IA32_TSC reads by RDMSR are not moved.
+ */
+#define HVX_VM_TSC_JITTER	(1u << 11)
+#define HVX_TSC_JITTER_KEY	0x6a69747465727473ULL	/* "jitterts" */
+#define HVX_TSC_JITTER_MASK	1023ULL			/* up to 640 ns of the 1.6 GHz TSC */
 /* every HVX_VM_* flag this module knows (HVX_GET_CAPS) */
-#define HVX_VM_KNOWN_FLAGS	((1u << 11) - 1)
+#define HVX_VM_KNOWN_FLAGS	((1u << 12) - 1)
 /* the cache hierarchy of HVX_VM_CPU_CACHE. Leaf 2 EAX: one round, descriptor 0xff. */
 #define HVX_CPUID2_EAX		0x0000ff01u
 /* Leaf 4, sub-leaves 0..3 (4 and above: type 0, the end of the list), as {EAX, EBX, ECX, EDX}
