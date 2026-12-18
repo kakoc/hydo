@@ -3306,7 +3306,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         the server's network namespace reaches Redis after a kill (`nc -z redis 6379` there),
         and Redis's own log. Until then every schedule that kills Twenty's server fails.
         Closed by Milestone 452 (tentative number): not the network. The guest ran out of
-        memory at the import's guess of 1,280 MiB; `--auto` now sizes guest RAM from the run
+        memory at the import's guess of 1,280 MiB. `--auto` now sizes guest RAM from the run
         without faults, and a kill of Twenty's server passed on KVM.
       - Not started, because product work came first (2026-12-17):
         - a resource for Windmill's jobs;

@@ -484,8 +484,8 @@ seconds) and `mke2fs` (56 seconds) are now most of the time. The details are in 
 Milestone 450 (open item 251).
 
 **Kept layers and file systems made in the disk (M453, tentative number).** An x86_64 build of the
-Linux release keeps the unpacked layers in its folder (`layers/<the layer's uncompressed digest>/`, a second name of
-each file in the root tree) and links them in the next build; `HYDO_LAYER_CACHE=0` turns that off.
+Linux release keeps the unpacked layers in its folder, in `layers/<the layer's uncompressed digest>/`.
+Each file there is a second name of a file in the root tree, and the next build links them. `HYDO_LAYER_CACHE=0` turns that off.
 `root.fix_pyc` and `tls:` write new files, so no step rewrites a kept file. On the Linux release and
 without volumes, `mke2fs` and `debugfs` make the root and data file systems in their partitions of
 the disk file (`-E offset=`, `<disk>?offset=`). The disk is then read once for its hashes, and the
