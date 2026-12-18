@@ -3596,3 +3596,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       that waits on the tick count many times then makes one tick per second of guest time. It
       reaches its end, but slowly. Such an image gets the 4 ms rule only when it is built again
       at the epoch 8.
+    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge (the
+      explorer refuses fewer than 4 steps otherwise), which changes its image: its fingerprints
+      in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
+      measure again on the Mac.
