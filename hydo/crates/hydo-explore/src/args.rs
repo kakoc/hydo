@@ -6,7 +6,7 @@ pub const USAGE: &str = "usage: hydo explore [--seeds A-B] [--strategy random|sw
        --image IMG --out DIR [--schedule S] [--sweep KIND] [--manifest hydo.yaml] [--backend hvx|hvm|kvm]
        [--timing] [--new-faults] [--durable-only] [--concurrency] [--more-faults] [--preempt] [--buggify]
        [--freeze-call] [--protocol-faults] [--protocol-cover] [--grpc-faults] [--answer-faults] [--link-cuts] [--setup-faults]
-       [--vcpus N --turns [--bursts]] [--cpu v2|v3]
+       [--vcpus N --turns [--bursts]] [--cpu v2|v3] [--run-limit SECS]
        [--no-faults] [--live [--port N] [--live-against DIR] [--showcase] [--live-entries FILE]]
        [--vcpus N --sweep turns [--sweep-with S] [--turn-range LO-HI] [--turn-points N] [--turn-resolution N]]
        [--without KIND[,KIND...]] [--known-findings FILE] [--ram-mib N] [--known-errors FILE] [--errors report|fail] [--shrink-causes N]
@@ -138,6 +138,9 @@ pub struct Args {
     pub no_compose: bool,
     pub bursts: bool,
     pub turn_margin: Option<i64>,
+    /// `--run-limit SECS` (Milestone 461, tentative number): the host time each phase of a run
+    /// may take on hvx (the engine's `HVX_EXPLORE_WALL_SECS`; None: its default, 900).
+    pub run_limit: Option<i64>,
     /// `--sweep turns` (M205): the turn lengths searched, `LO-HI` (None: the engine's default,
     /// [`crate::turns::range_of`]).
     pub turn_range: Option<String>,
@@ -319,6 +322,7 @@ impl Default for Args {
             no_compose: false,
             bursts: false,
             turn_margin: None,
+            run_limit: None,
             turn_range: None,
             turn_points: crate::turns::POINTS as i64,
             turn_resolution: None,
@@ -407,7 +411,7 @@ const FLAGS: [&str; 40] = [
     "check-continued",
 ];
 
-const VALUED: [&str; 71] = [
+const VALUED: [&str; 72] = [
     "seeds",
     "first-run",
     "first-out",
@@ -451,6 +455,7 @@ const VALUED: [&str; 71] = [
     "cpu",
     "vcpus",
     "turn-margin",
+    "run-limit",
     "turn-range",
     "turn-points",
     "turn-resolution",
@@ -665,6 +670,7 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             "cpu" => a.cpu = Some(choice("cpu", v, &["v2", "v3"])?),
             "vcpus" => a.vcpus = int("vcpus", v)?,
             "turn-margin" => a.turn_margin = Some(int("turn-margin", v)?),
+            "run-limit" => a.run_limit = Some(int("run-limit", v)?),
             "turn-range" => a.turn_range = Some(val),
             "turn-points" => a.turn_points = int("turn-points", v)?,
             "turn-resolution" => a.turn_resolution = Some(int("turn-resolution", v)?),

@@ -103,6 +103,9 @@ pub struct Progress {
     /// The schedules of the exploration, and how many of them failed.
     pub first: std::sync::atomic::AtomicU64,
     pub failed: std::sync::atomic::AtomicU64,
+    /// Milestone 461 (tentative number): the schedules that tested nothing (the classes
+    /// `refused` and `not-run`), which are not failures.
+    pub not_run: std::sync::atomic::AtomicU64,
     /// Failures run again to confirm them.
     pub reruns: std::sync::atomic::AtomicU64,
     /// Shrink candidates and the runs that confirm a minimal schedule.
@@ -127,7 +130,10 @@ impl Progress {
         match role {
             hydo_results::role::FIRST | hydo_results::role::MANUAL => {
                 self.first.fetch_add(1, Relaxed);
-                if !ok {
+                let class = rec.get("class").and_then(Value::as_str);
+                if matches!(class, Some("refused" | "not-run")) {
+                    self.not_run.fetch_add(1, Relaxed);
+                } else if !ok {
                     self.failed.fetch_add(1, Relaxed);
                 }
             }
@@ -152,8 +158,12 @@ impl Progress {
         let n = |a: &std::sync::atomic::AtomicU64| a.load(Relaxed);
         let plural =
             |k: u64, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+        let not_run = match n(&self.not_run) {
+            0 => String::new(),
+            k => format!(", {k} not run"),
+        };
         let mut parts = vec![format!(
-            "{} run ({} failed)",
+            "{} run ({} failed{not_run})",
             plural(n(&self.first), "schedule", "schedules"),
             n(&self.failed)
         )];
@@ -1539,6 +1549,28 @@ fn unfired_words(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 461 (tentative number): a schedule that tested nothing is not a failure in the
+    /// progress line.
+    #[test]
+    fn the_progress_line_counts_runs_that_tested_nothing_apart() {
+        let p = Progress::default();
+        let run = |kind: &str, class: &str| serde_json::json!({"type": "run", "role": "first", "verdict": {"kind": kind}, "class": class});
+        p.count(&run("ok", "test-failed"));
+        p.count(&run("violation", "test-failed"));
+        p.count(&run("error", "not-run"));
+        p.count(&run("error", "refused"));
+        assert_eq!(
+            p.line(30),
+            "hydo explore: 30 s in: 4 schedules run (1 failed, 2 not run)"
+        );
+        let q = Progress::default();
+        q.count(&run("violation", "test-failed"));
+        assert_eq!(
+            q.line(90),
+            "hydo explore: 1 min 30 s in: 1 schedule run (1 failed)"
+        );
+    }
 
     #[test]
     fn a_passing_check_s_last_line_is_kept() {

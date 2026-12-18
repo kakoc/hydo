@@ -84,3 +84,19 @@ count do not apply to its query.
   schedule that runs, nor its turn length, and it has no limit per schedule in wall time. A short
   turn costs that much: `hydo run --vcpus 4 "disk=none q=1024 | run"` did not end in 900 s, and
   the same run at the default turn of 1,048,576 branches took 11.8 s.
+
+## A limit of host time (Milestone 461)
+
+Milestone 461 (tentative number) gave hvx's runs a limit of host time that names a short turn. The
+runs below used an image of this example built at the fingerprint epoch 8 (`4e1d0bf8…`), on hvx
+with 4 vCPUs:
+
+| run | host time | verdict |
+|---|---|---|
+| `hydo run --vcpus 4 "disk=none \| run"` | 10.8 s | passes, `990b5865957ef73e` |
+| `hydo run --vcpus 4 "disk=none q=1024 \| run" --run-limit 120` | 120.3 s | `ERROR host time workload: the workload did not end in 120 s of host time; its vCPU turns of q=1024 guest branches on 4 vCPUs are 1024 times shorter than the default of 1048576, ...` |
+| `hydo explore --vcpus 4 --turns --timing --seeds 1-20 --workers 1 --run-limit 120` | 619.8 s | 20 schedules, no failure; 4 drawn turns (`q=91`, `q=1262`, `q=6218`, `q=9096`) counted as not run |
+
+The exploration ran 18 schedules in its first 10 minutes. Before the milestone, the exploration
+of the previous section ran none in 10 minutes. Its worker printed the schedule and the turn of
+each run that took longer than 60 s.

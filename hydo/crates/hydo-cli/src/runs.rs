@@ -74,12 +74,55 @@ pub fn find_image(ctx: &Ctx, args: &mut Vec<String>) -> PathBuf {
     if img.is_none() && args.first().is_some_and(|a| a.ends_with(suffix)) {
         img = Some(args.remove(0));
     }
+    // Milestone 461 (tentative number): `--set K=V` takes the build with those parameters, which
+    // `hydo build --set K=V` wrote into its own folder `params-...` beside the default build
+    let mut sets: Vec<(String, String)> = Vec::new();
+    while let Some(s) = take(args, "--set") {
+        match s.split_once('=') {
+            Some((k, v)) if !k.is_empty() => sets.push((k.to_string(), v.to_string())),
+            _ => die(&format!(
+                "--set {s}: expected KEY=VALUE, a build parameter of hydo.yaml"
+            )),
+        }
+    }
+    if img.is_some() && !sets.is_empty() {
+        die("--set picks the image built with those parameters; give it or --image, not both");
+    }
     let img = match img {
         Some(i) => i,
+        None if !sets.is_empty() => image_with_params(ctx, &sets)
+            .unwrap_or_else(|e| die(&e))
+            .display()
+            .to_string(),
         None => {
             let mut imgs = glob_simple(Path::new(OUT), "", built);
             if imgs.is_empty() {
                 imgs = glob_simple(Path::new(PROJECT_OUT), "", built);
+            }
+            if imgs.is_empty() {
+                // Milestone 461: only builds of other parameters, each in its own folder: the
+                // one there is, else the command names them
+                let others: Vec<PathBuf> = [OUT, PROJECT_OUT]
+                    .iter()
+                    .flat_map(|d| params_builds(Path::new(d), built))
+                    .collect();
+                if others.len() == 1 {
+                    eprintln!(
+                        "hydo: note: no default build; this takes {}, the one build with other \
+                         parameters (`hydo build --set`)",
+                        others[0].display()
+                    );
+                    imgs = others;
+                } else if others.len() > 1 {
+                    let list: Vec<String> =
+                        others.iter().map(|p| p.display().to_string()).collect();
+                    die(&format!(
+                        "no image given, and no default build; there are builds with other \
+                         parameters: {}. Pass --set KEY=VALUE (the values of its `hydo build \
+                         --set`) or --image <path>",
+                        list.join(", ")
+                    ));
+                }
             }
             if imgs.len() > 1 {
                 // Milestone 368: a build of a copy of the manifest (`--set` on `hydo-big.yaml`)
@@ -337,6 +380,34 @@ pub fn memory_refusal(ctx: &Ctx, eargs: &[String]) -> Option<String> {
 /// This platform's engine for `image` and the boot spec of a run into `outdir` with the engine
 /// options `eargs` (`hydo run`'s choice: hvx, or KVM with `--backend kvm`, on Linux; hvm on the
 /// Mac). Dies with `hydo: ` when the engine or the image's kernel is missing.
+/// Milestone 461 (tentative number): `--run-limit SECS` of `hydo run` and `hydo repro`, the host
+/// time each phase of a run may take on hvx (`HVX_EXPLORE_WALL_SECS`, default 900).
+static RUN_LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+/// The help line of `--run-limit`.
+pub const RUN_LIMIT_HELP: &str =
+    "  --run-limit SECS the host time that each phase of a run (the workload, the checks) may take\n                   \
+     on hvx (default 900); a phase that takes longer ends the run with TIMEOUT, or with an\n                   \
+     ERROR that names a turn q= shorter than the default when that made it slow";
+
+/// Take `--run-limit SECS` from `args` (Milestone 461); dies on a value that is not a whole number
+/// of seconds from 1 up, or on an engine other than hvx.
+pub fn take_run_limit(ctx: &Ctx, args: &mut Vec<String>) {
+    let Some(v) = take(args, "--run-limit") else {
+        return;
+    };
+    let n: u64 = match v.parse() {
+        Ok(n) if n >= 1 => n,
+        _ => die(&format!(
+            "--run-limit {v}: a whole number of seconds, 1 or more"
+        )),
+    };
+    if ctx.platform != Platform::Linux || ctx.kvm {
+        die("--run-limit is the hvx engine's limit of host time; the KVM and Mac engines end a run that does not end at their exit budgets");
+    }
+    let _ = RUN_LIMIT.set(n);
+}
+
 pub fn controlled_engine(
     ctx: &Ctx,
     image: &Path,
@@ -384,6 +455,13 @@ pub fn controlled_engine(
             // retired branches at every stop), which `hydo run` turns into result.json `perf`
             if hydo_control::agent::plan_of_image(image).is_ok_and(|p| p.perf.is_some()) {
                 extra_env.push(format!("{}=1", hydo_config::registry::HYDO_WORK_RECORD));
+            }
+            // Milestone 461 (tentative number): `--run-limit SECS`
+            if let Some(n) = RUN_LIMIT.get() {
+                extra_env.push(format!(
+                    "{}={n}",
+                    hydo_config::registry::HVX_EXPLORE_WALL_SECS
+                ));
             }
             let hvx = Hvx {
                 engine: hvxenv::engine(ctx),
@@ -1144,8 +1222,10 @@ fn refuse(why: &str, json: bool) -> ! {
 pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "-h" || a == "--help") {
         println!(
-            "usage: hydo run [IMG] \"<schedule>\" [--image IMG] [--out DIR] [--known-errors FILE] \
-             [--no-diagnose] [--memory] [--json] [--record-findings] [--vcpus N] [--turn-margin N]{}\n{RUN_OPTS_HELP}\n  \
+            "usage: hydo run [IMG] \"<schedule>\" [--image IMG] [--set KEY=VALUE] [--out DIR] [--known-errors FILE] \
+             [--no-diagnose] [--memory] [--json] [--record-findings] [--vcpus N] [--turn-margin N] [--run-limit SECS]{}\n{RUN_OPTS_HELP}\n{RUN_LIMIT_HELP}\n  \
+             --set KEY=VALUE  run the image built with that build parameter (`hydo build --set`; repeat\n                   \
+             it for more)\n  \
              --memory         after the run, print each service's peak memory (one more replay\n                   \
              to the run's end; the run itself is unchanged)\n  \
              --record-findings  record the run's finding in the findings store at its end\n                   \
@@ -1169,6 +1249,7 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     let mut args = argv.to_vec();
     let outdir = take(&mut args, "--out");
     let known = take(&mut args, "--known-errors");
+    take_run_limit(ctx, &mut args);
     let no_diagnose = match args.iter().position(|a| a == "--no-diagnose") {
         Some(i) => {
             args.remove(i);
@@ -1483,6 +1564,7 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
 
 pub fn cmd_repro(ctx: &Ctx, argv: &[String]) -> i32 {
     let mut args = argv.to_vec();
+    take_run_limit(ctx, &mut args);
     if let Some(i) = args.iter().position(|a| a == "--regressions") {
         args.remove(i);
         return cmd_regressions(ctx, args);
@@ -1861,6 +1943,95 @@ pub fn regression_params_differ(
     }
 }
 
+/// Milestone 461 (tentative number): the folder of a build with the parameters `kv` beside the
+/// default build's folder `base`: `<base>/params-<name>-<value>...`, the names in order. `hydo
+/// build --set` writes there, [`params_image`] and [`find_image`] look there.
+pub fn params_folder(base: &Path, kv: &[(String, String)]) -> PathBuf {
+    let mut words: Vec<String> = kv.iter().map(|(k, v)| format!("{k}-{v}")).collect();
+    words.sort();
+    base.join(format!("params-{}", slug(&words.join("-"))))
+}
+
+/// The images in the folders `params-*` of `base` (Milestone 461), by name.
+fn params_builds(base: &Path, built: &str) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(base)
+        .map(|rd| {
+            rd.filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_dir()
+                        && p.file_name()
+                            .is_some_and(|n| n.to_string_lossy().starts_with("params-"))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    dirs.sort();
+    dirs.iter()
+        .flat_map(|d| glob_simple(d, "", built))
+        .collect()
+}
+
+/// Milestone 461 (tentative number): `--set K=V` without `--image`: of the default builds in
+/// ./hydo-out or ./.hydo and the builds in their folders `params-*`, the one whose build
+/// parameters (`/etc/hydo/params`) have every value given. Of several, the one in the folder
+/// that `hydo build` names after the values, else the newest. An error names the builds there
+/// and the command that makes the missing one.
+fn image_with_params(ctx: &Ctx, sets: &[(String, String)]) -> Result<PathBuf, String> {
+    let (built, _) = image_pattern(ctx);
+    let mut all: Vec<PathBuf> = Vec::new();
+    for d in [OUT, PROJECT_OUT] {
+        all.extend(glob_simple(Path::new(d), "", built));
+        all.extend(params_builds(Path::new(d), built));
+    }
+    let want: Vec<String> = sets.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let fits: Vec<&PathBuf> = all
+        .iter()
+        .filter(|p| {
+            let have = image_params(p);
+            sets.iter()
+                .all(|(k, v)| have.iter().any(|(n, h)| n == k && h == v))
+        })
+        .collect();
+    let folder = params_folder(Path::new("."), sets);
+    let named = |p: &&&PathBuf| p.parent().and_then(Path::file_name) == folder.file_name();
+    if let Some(p) = fits.iter().find(named).or_else(|| {
+        fits.iter()
+            .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+    }) {
+        if fits.len() > 1 {
+            eprintln!(
+                "hydo: note: {} images have the build parameters {}; this takes {}",
+                fits.len(),
+                want.join(" "),
+                p.display()
+            );
+        }
+        return Ok(abspath(p));
+    }
+    let sets_words: Vec<String> = want.iter().map(|w| format!("--set {w}")).collect();
+    let others = if all.is_empty() {
+        format!("no image in ./{OUT} or ./{PROJECT_OUT}")
+    } else {
+        let list: Vec<String> = all
+            .iter()
+            .map(|p| {
+                let kv: Vec<String> = image_params(p)
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect();
+                format!("{} ({})", p.display(), kv.join(" "))
+            })
+            .collect();
+        format!("the images there: {}", list.join(", "))
+    };
+    Err(format!(
+        "no image built with {}: {others}. Build it with `hydo build {}`",
+        want.join(" "),
+        sets_words.join(" ")
+    ))
+}
+
 /// Milestone 431: where the image of a regression with the build parameters `want` is, beside
 /// `image`: `<folder>/params-<name>-<value>.../<image's file name>`, where `<folder>` is the
 /// image's folder (or its parent, when the image is such an image itself). The folder of the
@@ -1869,15 +2040,8 @@ pub fn regression_params_differ(
 pub fn params_image(image: &Path, want: &serde_json::Map<String, Value>) -> Option<PathBuf> {
     let file = image.file_name()?;
     let base = params_base(image)?;
-    let mut words: Vec<String> = want
-        .iter()
-        .map(|(k, v)| format!("{k}-{}", py_str(v)))
-        .collect();
-    words.sort();
-    Some(
-        base.join(format!("params-{}", slug(&words.join("-"))))
-            .join(file),
-    )
+    let kv: Vec<(String, String)> = want.iter().map(|(k, v)| (k.clone(), py_str(v))).collect();
+    Some(params_folder(&base, &kv).join(file))
 }
 
 /// The folder that holds an image and the folders `params-*` of its other builds.

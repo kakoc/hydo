@@ -35232,3 +35232,147 @@ expected`. Before the commit, `cargo test -p hydo-agents --test it` (16 tests) a
 **Fingerprints.** Nothing recorded moves: no code of hydo changed, and the new examples record
 no values. Their images were built at the fingerprint epoch 7, because the branch starts before
 the epoch 8.
+
+## Milestone 461 (tentative number): flaky tests of real projects, from bug campaign Q
+
+Bug campaign Q (Milestone 458) ran two flaky tests of Apache DataFusion under hydo. Open item 259
+lists four gaps of the flaky-test feature that the campaign found. This milestone closes them.
+The examples are `hydo/onboard/examples/datafusion-flaky-20027` (the doctest of
+`spill_pool::channel`, issue 20027) and `datafusion-flaky-26354` (a memory test). Every run below
+is on hvx on the bare-metal machine, with images built at the fingerprint epoch 8, one VM at a
+time.
+
+**1. The first setting for a test on an async runtime.** The guide's method for a race between
+threads was a turn sweep on several vCPUs. On DataFusion's doctest it failed in 0 of 93
+schedules on 2 and 4 vCPUs. One vCPU with two tokio worker threads and `--preempt --timing`
+failed in 21 of 60. The doctest's writer task pushes five batches and a reader task reads them.
+On several vCPUs hvx runs one vCPU at a time for a whole turn, and the five pushes fit into one
+turn. A timer tick on one vCPU stops the writer between two pushes and runs the reader's thread.
+
+- `hydo guide flaky-tests` now starts with that setting: one vCPU, `TOKIO_WORKER_THREADS=2` or
+  `GOMAXPROCS=2`, and `hydo explore --preempt --timing`.
+- `hydo explore` uses `--preempt --timing` by default for a test program on one vCPU
+  (`run::test_default_applies`). The default applies when the manifest has `workload.kind:
+  test` and no `faults:`, and when the command gives none of `--timing`, `--preempt`, `--turns`,
+  `--pause-workload`, `--pause-thread`, `--reactive`, `--reactive-at`, `--sweep` and
+  `--schedule`. The explorer prints a line that says so. The reason for a default: without an
+  option that varies the timing, every seed of such an exploration drew the same schedule, so
+  `hydo explore` ran one run.
+
+The measure is `hydo explore --seeds 1-30 --workers 1` on the example's default image (the
+commit before the fix, 20 program runs per run, two worker threads):
+
+| hydo | schedules that differ | failures | first failure | total |
+|---|---|---|---|---|
+| before (main and campaign Q) | 1 (`disk=none dseed=0 \| run`, 29 repeats) | 0 | none | 11.5 s |
+| after | 17 | 5 (seeds 1, 3, 4, 26, 27), 5 of 5 reproduced | seed 1, after 8 s | 44.1 s |
+
+The explorer shrank the first failure to `disk=none dseed=0 tjx=246:373896,248:109901 | run`,
+the schedule that campaign Q found at the epoch 7. At the epoch 8 it fails with `failed 1 of 20:
+batches_read: 2` (`feffde8b9cb18520`, twice), and `hydo repro --regressions` gave `1 of 1
+regressions as expected`. On the build of pull request 20159 (`--set variant=fixed`) the same
+schedule passes 20 of 20 (`bf68ffac33f1a803`, twice), and the same exploration failed in none of
+30 schedules.
+
+**2. A limit of host time for a run.** A short turn on several vCPUs made one run of a CPU-heavy
+test take more than 900 s instead of 11.8 s. Each turn's end makes the host switch the vCPUs.
+The hvx engine already ended a phase of a run after 900 s of host time (`HVX_EXPLORE_WALL_SECS`), with `TIMEOUT <phase>`. The explorer
+shrinks `TIMEOUT workload` as a workload that does not end, so a slow turn could cost a shrink
+of 900 s runs.
+
+- When the run's turns `q=` are shorter than the VM's default on several vCPUs, the phase now
+  ends with `ERROR host time <phase>: ...`. The verdict names the turn, how many times shorter it
+  is than the default, and the option to change. Every other run keeps `TIMEOUT <phase>`.
+- The explorer counts such a run as not run (`hydo_engine::is_host_time`, the class `not-run`):
+  the turn that hydo drew made it slow, so the run says nothing of the system. It is not run
+  again and not shrunk.
+- `--run-limit SECS` on `hydo run`, `hydo repro` and `hydo explore` sets the limit (hvx only; the
+  KVM and Mac engines end such a run at their exit budgets). The default stays 900 s.
+- While a run takes long, each explorer worker prints the run's tag, its schedule, and its turn
+  after 60 s, and again each time that time doubles (`slow.rs`). The lines go to stderr only.
+
+The proof is the example `datafusion-flaky-26354` on 4 vCPUs. `hydo run --vcpus 4 "disk=none |
+run"` passed in 10.8 s (`990b5865957ef73e`). `hydo run --vcpus 4 "disk=none q=1024 | run"
+--run-limit 120` ended after 120.3 s:
+
+```text
+ERROR host time workload: the workload did not end in 120 s of host time; its vCPU turns of q=1024 guest branches on 4 vCPUs are 1024 times shorter than the default of 1048576, and every turn's end costs the host a switch of vCPUs. Give a longer q=, or more host time with --run-limit SECS
+```
+
+Campaign Q stopped `hydo explore --vcpus 4 --turns --timing --seeds 1-30 --workers 1` after 10
+minutes with 0 schedules run, because its seed 1 draws `q=1262`. The same exploration of seeds
+1 to 20 with `--run-limit 120` ran 18 schedules in its first 10 minutes and all 20 in 619.8 s.
+Four drawn turns ran out of the limit: `q=91`, `q=1262`, `q=6218` and `q=9096`. Each counts as
+not run (`refused: 4` in the summary), and the exploration has no failure. Each worker printed
+lines such as:
+
+```text
+worker 0: seed-14 has run for 60 s: disk=none dseed=0 q=91 qs=7733f65d4857efe | run (turns of q=91 guest branches on 4 vCPUs, 11522 times shorter than the default 1048576: each turn's end costs the host a switch, so such a run is slow; --run-limit SECS ends it sooner)
+```
+
+A first exploration with this milestone's code before the class `not-run` counted the four
+runs as failures and ran the first one again, another 120 s. The progress line every 30 s now
+counts a run that tested nothing apart: `20 schedules run (0 failed, 4 not run)`.
+
+A time limit does not move a fingerprint: a run that reaches it has no end state to hash. So
+nothing is keyed on the epoch. A run that ended within 900 s before ends the same way now.
+
+**3. Each `hydo build --set` variant in its own folder.** `hydo build --set` wrote every
+variant's image to the same path, so campaign Q copied the example's folder for each variant.
+Now a build without `--out` whose `--set` values differ from the manifest's own writes into
+`params-<name>-<value>...` of the output folder. That is the folder that Milestone 431 made `hydo
+repro --regressions` look in. A value equal to the default builds the default image. `hydo run
+--set K=V` and `hydo explore --set K=V` take the image whose `/etc/hydo/params` has those values.
+Without `--set`, they take the default build, or the one build in a folder `params-*` when there
+is no default build. The `hydo: next:` line of the build names `--set`.
+
+On the 20027 example, `hydo build hydo.yaml`, `hydo build hydo.yaml --set variant=fixed` and
+`hydo build hydo.yaml --set variant=buggy` gave two images side by side:
+`hydo-out/explore-ob-datafusion-flaky-20027-disk.img` and
+`hydo-out/params-variant-fixed/explore-ob-datafusion-flaky-20027-disk.img`. The third build
+wrote the default image again. `hydo run "<schedule>"` ran the default image and `hydo run --set
+variant=fixed "<schedule>"` the other, with the fingerprints of section 1.
+
+**4. A Rust test program.** The guide's build section showed a Go test only. It now has a section
+for a Rust test: `cargo test --no-run` or a doctest as an example program, the C library's
+files from the distribution's packages by sha256, the `root.files` lines and
+`LD_LIBRARY_PATH`. hydo's build needed no change. Following the guide, the example's
+`build-test.sh` built the three programs from a fresh clone and target folder in 250 s. Each has
+the bytes that campaign Q built: `spill-buggy` `28a44fa7…`, `spill-fixed` `c1e95d7c…` and
+`spill-56.0.0` `13efdc1d…`.
+
+**Tests and goldens.** On the bare-metal machine, `cargo fmt --all --check` and `cargo clippy
+-D warnings` passed. The tests of `hydo-hvx`, `hydo-engine-proto`, `hydo-engine`, `hydo-explore`
+(the library, `--test it` and `--test fake_engine`), `hydo` (the program and `--test it`),
+`hydo-config`, `hydo-agents --test it` and `hydo-release --test it` passed. Four goldens were
+recorded again with `HYDO_BLESS=1`, each for a changed input and no changed answer:
+
+- `hydo-cli/tests/golden/cli.jsonl`: the output of `hydo guide manifest`, for the new lines on
+  `params:` in `MANIFEST.md`.
+- `hydo-cli/tests/golden/agents.jsonl`: the skill's sha256, for the changed guide.
+- `hydo-explore/tests/golden/identity-quick.txt` and `corpus-full.txt`: the example manifests of
+  Milestone 458 and the manifest of `examples-mac/times-loop` are new inputs. The explorer's
+  generator code did not change.
+
+`tests/test_default.rs` of `hydo-explore` is new, with its line in `ci/test-tiers.txt`. The branch
+also takes `main`'s commit `041465a4` (`examples-mac/times-loop` as a test program), without which
+two tests of `hydo-explore` fail.
+
+**Fingerprints.** Nothing recorded moves. The new verdict replaces `TIMEOUT` only for runs with
+short turns that reach the limit, and no recorded run does. The build's new folder applies only to
+builds with `--set` and without `--out`; the image's bytes do not change. The pinned reproducers
+under `~/bin/hvx-run` with this hydo:
+
+| images | old | fix |
+|---|---|---|
+| `~/hydo/build/m204` (epoch 2) | `a76d7fe857fdb37c` VIOLATION | `efbde7b57264be0f` OK |
+| `~/hydo/build/rel080` (epoch 7) | `db33d71069816103` VIOLATION | `c421af1ccb714225` OK |
+
+**What stays open** is open item 262. It names four gaps:
+
+- a guest with more than 8 vCPUs, because DataFusion's memory test fails only on 32-CPU hosts;
+- a limit of host time on the KVM and Mac engines;
+- drawn turns that are too short for a long test;
+- a shared way to put the C library into an image.
+
+The gaps of `hydo onboard --auto` on Ballista stay in open item 259.

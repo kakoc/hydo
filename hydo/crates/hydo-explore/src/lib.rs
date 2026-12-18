@@ -48,6 +48,7 @@ pub mod rng;
 pub mod run;
 pub mod sched;
 pub mod scripted;
+pub mod slow;
 pub mod space;
 pub mod state;
 pub mod stats;

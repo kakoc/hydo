@@ -118,6 +118,30 @@ The same 60 seeds on the fixed program and on 56.0.0 failed 0 of 60 each. The sa
 `# expect: violation`, the verdict on the default image (the commit before the fix).
 `hydo repro --regressions` on that image printed `1 of 1 regressions as expected`.
 
+## At the fingerprint epoch 8 (Milestone 461)
+
+Milestone 461 (tentative number) closed the three gaps of the next section. The runs below used
+the programs that `build-test.sh` built again from scratch, with the same sha256 values, and
+images built at the fingerprint epoch 8 with the final `hydo.yaml`. `hydo build hydo.yaml --set
+variant=fixed` wrote its image into `hydo-out/params-variant-fixed/`, beside the default image.
+
+`hydo explore --seeds 1-30 --workers 1` on the default image, without an option:
+
+| hydo | schedules that differ | failed | first failure |
+|---|---|---|---|
+| before Milestone 461 | 1 (`disk=none dseed=0 \| run`, 29 repeats) | 0 | none |
+| Milestone 461: `--preempt --timing` by default | 17 | 5 (seeds 1, 3, 4, 26, 27) | seed 1, after 8 s |
+
+The explorer shrank the first failure to the schedule of the epoch 7:
+
+| image | schedule | verdict | fingerprint |
+|---|---|---|---|
+| default (the commit before the fix) | `disk=none dseed=0 tjx=246:373896,248:109901 \| run` | fails: `failed 1 of 20: batches_read: 2` | `feffde8b9cb18520` (2 runs) |
+| `--set variant=fixed` (pull request 20159) | the same | passes 20 of 20 | `bf68ffac33f1a803` (2 runs) |
+
+`hydo repro --regressions` on the default image gave `1 of 1 regressions as expected`. `hydo
+explore --set variant=fixed --seeds 1-30 --workers 1` failed in none of 30 schedules.
+
 ## What hydo lacked
 
 - The guide's method for a race between threads is a turn sweep on several vCPUs. This race needed

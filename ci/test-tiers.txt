@@ -130,6 +130,7 @@ hydo-explore::route_errors               fast
 hydo-explore::service_clocks             fast
 hydo-explore::shell_sdk                  fast
 hydo-explore::storage_faults             fast
+hydo-explore::test_default               fast
 hydo-explore::upgrades                   fast
 hydo-explore::value_properties           fast
 hydo-explore::walks                      fast

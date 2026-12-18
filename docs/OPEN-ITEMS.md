@@ -3595,18 +3595,28 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       vCPUs. It failed 21 of 60 on one vCPU with two tokio worker threads and `--preempt
       --timing`. The guide does not say when to use one vCPU with more runtime threads than
       vCPUs.
+      Closed by Milestone 461 (tentative number): the guide starts with that setting, and `hydo
+      explore` of a test program on one vCPU draws `--preempt --timing` by default.
     - A run with a short turn on several vCPUs has no limit in wall time. A test that takes 11.8 s
       at the default turn did not end in 900 s with `hydo run --vcpus 4 "disk=none q=1024 | run"`.
       And `hydo explore --vcpus 4 --turns --timing` ran 0 schedules in 10
       minutes and printed neither the schedule that ran nor its turn length.
+      Closed by Milestone 461 (tentative number) on hvx: `--run-limit SECS`, the verdict `ERROR
+      host time` that names the short turn, and a line for each run that takes long. The KVM
+      and Mac engines stay in open item 262.
     - A guest has at most 8 vCPUs, and nothing makes a program see more CPUs. DataFusion's
       `smj_with_mem_limit_1` fails only on 32-CPU hosts in its report, and no run here failed.
+      Moved to open item 262.
     - A parameter of `hydo.yaml` is fixed when the image is built, and `hydo build --set` writes the
       image of every value to the same path. Each variant of a test program, and each setting,
       needed a copy of the example's folder.
+      Closed by Milestone 461 (tentative number): such a build goes into the folder
+      `params-<name>-<value>`, and `hydo run --set` and `hydo explore --set` take it.
     - The guide's build section shows a Go test only. A Rust test program that loads the C library
       needs the library files in the image, and each Rust example has its own script that fetches
       them from Ubuntu's packages.
+      Closed by Milestone 461 (tentative number): the guide has a section for a Rust test. Each
+      example still has its own script, and open item 262 keeps a shared one.
     - `hydo onboard --auto` on Ballista 56.0.0's `docker-compose.yml` stopped at its first step,
       2 s after the start, because no service had a resource for `hydo-drive`:
       - The Compose file names `apache/datafusion-ballista-*:latest` on Docker Hub, which has no
@@ -3626,7 +3636,24 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       that waits on the tick count many times then makes one tick per second of guest time. It
       reaches its end, but slowly. Such an image gets the 4 ms rule only when it is built again
       at the epoch 8.
-    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge (the
-      explorer refuses fewer than 4 steps otherwise), which changes its image: its fingerprints
+    - The example `examples-mac/times-loop` takes `workload.kind: test` since its merge, because
+      the explorer refuses fewer than 4 steps otherwise. That changes its image. Its fingerprints
       in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
       measure again on the Mac.
+262. What Milestone 461 (tentative number) left of the flaky tests of open item 259:
+    - A guest has at most 8 vCPUs, and nothing makes a program see more CPUs. DataFusion's
+      `smj_with_mem_limit_1` fails only on 32-CPU hosts in its report (issue 26354), and no run
+      on 1 to 8 vCPUs failed.
+    - The option `--run-limit` is the hvx engine's. On KVM a run ends at its exit budget or at
+      `HYDO_KVM_CRAWL_SECS`. No run of a short KVM turn was measured.
+    - The limit counts each phase of a run (the workload, the checks, the recovery), not the whole
+      run. A run at the default turn that reaches it still ends with `TIMEOUT <phase>`, which the
+      explorer shrinks.
+    - On the 26354 example, `--turns` on 4 vCPUs drew 4 turns in 20 schedules that did not end in
+      120 s: `q=91`, `q=1262`, `q=6218` and `q=9096`. The explorer draws turns of 1 to 10,000
+      branches for one schedule in ten, whatever the test's length.
+    - Each Rust example fetches the C library's files with a script of its own (`build-test.sh` of
+      `datafusion-flaky-20027`, `datafusion-flaky-26354` and `qdrant-flaky-10200`). hydo has no
+      shared command or manifest key for them.
+    - The explorer's default `--preempt --timing` applies only to a test program on one vCPU. A
+      test program explored on several vCPUs without an option still draws one schedule.
