@@ -11,8 +11,10 @@
 # Build and run on a Mac:
 #   hydo build hydo/onboard/examples-mac/times-loop/hydo.yaml
 #   hydo run "disk=none | run"
-#     epoch 8: OK, 71 timer interrupts during the loop (fp=b0ab7a6caab902ac)
-#     epoch 7 (hydo 0.12.0): VIOLATION, 5 timer interrupts (fp=3c75ea52b8e2bbfc)
+#     epoch 8: OK, 71 timer interrupts during the loop
+#     epoch 7 (hydo 0.12.0): VIOLATION, 5 timer interrupts
+#   (The fingerprints of Milestone 459, b0ab7a6caab902ac and 3c75ea52b8e2bbfc, were of the
+#   manifest before `kind: test`; open item 260 says they are to measure again.)
 name: times-loop
 description: a busy loop on the times() system call; the timer must keep ticking during it.
 
@@ -25,6 +27,7 @@ services:
     ready: "true"
 
 workload:
+  kind: test              # one program run once (the explorer takes fewer than 4 steps only so)
   steps: 1
   run: |
     a=$(awk '/arch_timer/ { print $2 }' /proc/interrupts)
