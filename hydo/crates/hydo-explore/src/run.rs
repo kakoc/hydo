@@ -1296,6 +1296,14 @@ fn first_run(cx: &Cx, pool: &Pool, sched: &str) -> bool {
     // not one of the exploration's runs
     pool.ledger.lock().expect("lock").jobs.remove(FIRST_RUN_TAG);
     let dir = PathBuf::from(cx.a.first_out.clone().unwrap_or_default());
+    // no worker booted: the pool answered every run with an empty worker error
+    let none_booted = !r.contains_key("line")
+        && r.get("verdict").and_then(Value::as_str) == Some("ERROR worker: ''");
+    if none_booted {
+        if let Some(goes_on) = failed_boot_as_first_run(cx, pool, sched, &dir) {
+            return goes_on;
+        }
+    }
     let boot = r
         .get("worker")
         .and_then(Value::as_u64)
@@ -1328,13 +1336,74 @@ fn first_run(cx: &Cx, pool: &Pool, sched: &str) -> bool {
         None => results::verdict_of(&r).kind == "ok",
     };
     if !goes_on {
+        // a run that passed stops the exploration only by the caller's word (Milestone 456,
+        // tentative number: `hydo onboard --auto` raises guest RAM first)
+        let v = results::verdict_of(&r);
+        let how = if v.kind == "ok" {
+            format!("passed ({}), and its caller stops", v.text)
+        } else {
+            format!("ended {}; ", v.text) + "the exploration stops"
+        };
         eprintln!(
-            "hydo explore: the first run ({sched}) ended {}; the exploration stops before its first schedule (its files: {})",
-            results::verdict_of(&r).text,
+            "hydo explore: the first run ({sched}) {how} before its first schedule (its files: {})",
             dir.display()
         );
     }
     goes_on
+}
+
+/// Milestone 456 (tentative number): when no worker booted, the first worker whose boot ended
+/// before S1 with a RESULT line ([`hydo_control::agent::BOOT_RESULT`]) gives `--first-run`'s
+/// folder: its boot transcript, console, engine diagnostics, and the services' logs and
+/// commands, under the names of `hydo run`'s, and its RESULT line as the run's. The boot is the
+/// boot of `hydo run` up to S1, so `hydo onboard --auto` diagnoses it without booting the guest
+/// once more: before, it ran `hydo run` for the diagnosis, 340 s for the Chatwoot example on the
+/// bare-metal machine. None when no worker left such a line (the caller then stops as before).
+fn failed_boot_as_first_run(cx: &Cx, pool: &Pool, sched: &str, dir: &Path) -> Option<bool> {
+    let (w, result) = (0..pool.workers()).find_map(|w| {
+        let p = cx
+            .out
+            .join(format!("worker-{w}.{}", hydo_control::agent::BOOT_RESULT));
+        let t = std::fs::read_to_string(p).ok()?;
+        t.starts_with("RESULT boot ").then_some((w, t))
+    })?;
+    let line = result.trim_end().replacen("RESULT boot ", "RESULT one ", 1);
+    let worker = format!("worker-{w}");
+    let boot = cx.out.join(format!("{worker}.control.boot.jsonl"));
+    hydo_control::agent::move_run_as_one(
+        &cx.out.join("consoles"),
+        &worker,
+        Some(boot.as_path()).filter(|p| p.is_file()),
+        dir,
+    );
+    let _ = std::fs::copy(
+        cx.out.join("consoles").join("boot.log"),
+        dir.join("one.log"),
+    );
+    let _ = std::fs::copy(
+        cx.out.join(format!("{worker}.err")),
+        dir.join("one.engine.err"),
+    );
+    let _ = std::fs::write(
+        dir.join("engine.log"),
+        format!(
+            "hydo explore: the boot of worker {w} of {} did not reach S1, so --first-run's schedule did not run; its boot's files\n{line}\n",
+            cx.out.display(),
+        ),
+    );
+    let mut r = crate::pool::parse_result(&line, w);
+    r.insert("line".into(), Value::String(line));
+    // the caller writes the folder's result.json (and its diagnosis); a boot that did not reach
+    // S1 never lets the exploration go on
+    if let Some(f) = cx.env.first_run_done {
+        f(dir, &r);
+    }
+    eprintln!(
+        "hydo explore: the boot of worker {w} ended {} before the first run ({sched}); the exploration stops before its first schedule (its files: {})",
+        results::verdict_of(&r).text,
+        dir.display()
+    );
+    Some(false)
 }
 
 /// Whether shrink candidates continue from snapshots on engine `kind` when neither the options
@@ -1408,7 +1477,7 @@ fn report_prefix(out: &Path, st: &crate::pool::PrefixStats) {
 /// (docs/design/ci.md section 7.2). Until this key the cache was keyed by the image's *path* and
 /// the engine's options, so two images at one path, or two engines, shared entries.
 fn cache_identity(cx: &Cx) -> (String, String) {
-    let image = hydo_engine::image::sha256_file(&cx.image_file())
+    let image = hydo_engine::image::sha256_file_once(&cx.image_file())
         .map(|s| format!("sha256:{s}"))
         .unwrap_or_else(|e| die(&format!("hydo: {}: {e}", cx.image_file().display())));
     let backend = if cx.arm() {
@@ -4033,7 +4102,7 @@ impl Cx {
     fn image_sha_thread(&self) -> ShaThread {
         let p = self.image_file();
         Some(std::thread::spawn(move || {
-            hydo_engine::image::sha256_file(&p).ok()
+            hydo_engine::image::sha256_file_once(&p).ok()
         }))
     }
 

@@ -857,12 +857,13 @@ pub fn build(
         for e in std::fs::read_dir(&r).map_err(|e| io_fail("cannot list", &r, e))? {
             let e = e.map_err(|er| io_fail("cannot list", &r, er))?;
             if e.file_name() != "nix" {
-                fsx::force_remove(&e.path())?;
+                // Milestone 456 (tentative number): removed while the build goes on
+                fsx::remove_later(&e.path(), bdir)?;
             }
         }
     } else {
         if r.is_dir() {
-            fsx::force_remove(&r)?;
+            fsx::remove_later(&r, bdir)?;
         }
         std::fs::create_dir_all(r.join("nix/store"))
             .map_err(|e| io_fail("cannot create", &r, e))?;

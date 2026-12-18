@@ -237,6 +237,45 @@ pub fn force_remove(p: &Path) -> Result<(), Fail> {
     }
 }
 
+/// Milestone 456 (tentative number): [`force_remove`] in a thread while the build goes on. The
+/// path is renamed at once to a hidden name in the folder `aside` (`.<name>.removing-<pid>-<n>`),
+/// which no step reads, so it is gone for every later step; [`finish_removals`] waits for the threads before the build ends.
+/// Removing the last build's root tree (64,000 files of the Chatwoot example) took 34 to 57 s of
+/// its builds on the bare-metal machine's rotating disks, before anything else of the build. When
+/// the rename fails, the path is removed here, as before.
+pub fn remove_later(p: &Path, aside: &Path) -> Result<(), Fail> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let name = basename_str(p);
+    let trash = aside.join(format!(
+        ".{name}.removing-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    if fs::rename(p, &trash).is_err() {
+        return force_remove(p);
+    }
+    let h = std::thread::spawn(move || {
+        let _ = force_remove(&trash);
+    });
+    removals().lock().unwrap_or_else(|e| e.into_inner()).push(h);
+    Ok(())
+}
+
+fn removals() -> &'static std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> {
+    static R: std::sync::OnceLock<std::sync::Mutex<Vec<std::thread::JoinHandle<()>>>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+/// Wait for every [`remove_later`] of this process.
+pub fn finish_removals() {
+    let hs: Vec<_> = std::mem::take(&mut *removals().lock().unwrap_or_else(|e| e.into_inner()));
+    for h in hs {
+        let _ = h.join();
+    }
+}
+
 /// One step of `os.walk(top)` (top-down, links to directories listed with the directories but
 /// not entered): (dir, dirs, files), every list in the order `sort_names` gives.
 pub struct WalkEntry {
@@ -302,11 +341,10 @@ pub fn fix_mtimes(root: &Path) -> Result<(), Fail> {
 
 /// `hashlib.sha256` of a file, hex.
 pub fn sha(p: &Path) -> Result<String, Fail> {
-    use sha2::{Digest, Sha256};
     let mut f = fs::File::open(p).map_err(|e| io_fail("cannot read", p, e))?;
-    let mut h = Sha256::new();
+    let mut h = crate::sha::Sha::new();
     io::copy(&mut f, &mut h).map_err(|e| io_fail("cannot read", p, e))?;
-    Ok(hex(&h.finalize()))
+    Ok(h.hex())
 }
 
 pub fn hex(b: &[u8]) -> String {

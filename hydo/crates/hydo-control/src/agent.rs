@@ -1046,6 +1046,13 @@ impl Engine for AgentEngine {
                 if let DriveError::Boot(_, fin) = &e {
                     let _ = std::fs::write(&boot_file, fin.transcript.to_jsonl());
                     crate::outputs::write(&spec.outdir, &format!("{worker}."), "", &fin.outputs);
+                    // Milestone 456 (tentative number): the boot's RESULT line, so that `hydo
+                    // explore --first-run` gives the failed boot's run folder without a boot of
+                    // `hydo run` ([`BOOT_RESULT`])
+                    let _ = std::fs::write(
+                        stderr_log.with_extension(BOOT_RESULT),
+                        format!("{}\n", fin.result.trim_end()),
+                    );
                 }
                 if let Ok(w) = cb.ready() {
                     let _ = w.close();
@@ -1073,6 +1080,11 @@ impl Engine for AgentEngine {
         self.inner.max_workers(spec)
     }
 }
+
+/// The extension of the file beside a worker's `stderr_log` (`worker-<n>.boot.result`) that
+/// holds the engine's RESULT line of a boot that did not reach S1 (Milestone 456, tentative
+/// number).
+pub const BOOT_RESULT: &str = "boot.result";
 
 /// A booted agent image (see the module documentation).
 pub struct AgentWorker {

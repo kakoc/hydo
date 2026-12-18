@@ -379,3 +379,55 @@ fn the_tree_of_an_image_from_its_members() {
     .unwrap();
     assert_eq!(img.tree_bytes().unwrap(), (48 << 20) + 4096);
 }
+
+/// Milestone 456 (tentative number): `hydo-build --check` without `--build-dir` makes no folder
+/// in the current folder. Since Milestone 450 it wrote the trees' counts into a new
+/// `build/tree-bytes/` there. With `--build-dir`, the check keeps them there for the build after
+/// it. The root of 3,700 MiB makes the disk close to the hvx limit, so the check counts the
+/// layers' members.
+#[test]
+fn a_check_makes_no_folder_where_it_runs() {
+    let tmp = TmpDir::fresh(
+        std::env::temp_dir().join(format!("hydo-build-check-cwd-{}", std::process::id())),
+    );
+    let proj = tmp.join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    big_image(&proj, 1);
+    std::fs::write(
+        proj.join("hydo.yaml"),
+        "name: fit\nroot:\n  size_mib: 3700\ndata:\n  size_mib: 64\nservices:\n  - name: big\n    \
+         image:\n      x86_64: big-amd64.docker.tar\n      arm64: big-arm64.docker.tar\n    \
+         image_ref: big:1\n    cmd: /bin/sh\n    ready: \"true\"\nworkload:\n  steps: 1\n  \
+         run: \"true\"\ninvariants:\n  - id: fit.ok\n    msg: nothing\n    cmd: \"true\"\n",
+    )
+    .unwrap();
+    let manifest = proj.join("hydo.yaml").display().to_string();
+    let check = |cwd: &Path, extra: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_hydo-build"))
+            .arg(&manifest)
+            .arg("--check")
+            .args(extra)
+            .current_dir(cwd)
+            // the hvx limit of 4,096 MiB, whatever module this machine has loaded
+            .env("HVX_DEV", "/dev/hvx-none-a-check-test")
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+    };
+    let empty = tmp.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    check(&empty, &[]);
+    let left: Vec<_> = std::fs::read_dir(&empty).unwrap().collect();
+    assert!(left.is_empty(), "{left:?}");
+    // a named build folder keeps the count for the build after the check
+    let b = tmp.join("b");
+    check(&empty, &["--build-dir", &b.display().to_string()]);
+    let kept = std::fs::read_dir(b.join("tree-bytes")).unwrap().count();
+    assert_eq!(kept, 1);
+    assert!(std::fs::read_dir(&empty).unwrap().next().is_none());
+}

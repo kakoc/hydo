@@ -580,6 +580,7 @@ dependencies = [
  "ruzstd",
  "serde_json",
  "sha2",
+ "sha2-asm",
 ]
 
 [[package]]

@@ -483,13 +483,7 @@ const H0: [u32; 8] = [
 ];
 
 fn blocks(state: &mut [u32; 8], b: &[u8]) {
-    use sha2::digest::generic_array::GenericArray;
-    let n = b.len() / 64 * 64;
-    let v: Vec<GenericArray<u8, sha2::digest::consts::U64>> = b[..n]
-        .chunks_exact(64)
-        .map(GenericArray::clone_from_slice)
-        .collect();
-    sha2::compress256(state, &v);
+    crate::sha::compress256(state, b);
 }
 
 /// The sha256 of `prefix_len` bytes whose state is `state` followed by `tail`.
@@ -633,11 +627,11 @@ fn entry(lba: u64, n: u64) -> Result<[u8; 16], Fail> {
 }
 
 /// The sha256 of the disk's part before the client partition, without the client's MBR entry.
-fn prefix_hasher() -> Sha256 {
-    Sha256::new()
+fn prefix_hasher() -> crate::sha::Sha {
+    crate::sha::Sha::new()
 }
 
-fn feed_prefix(h: &mut Sha256, at: u64, b: &[u8]) {
+fn feed_prefix(h: &mut crate::sha::Sha, at: u64, b: &[u8]) {
     // the client's entry (bytes MBR_ENTRY..MBR_ENTRY+16 of the disk) is left out
     let (lo, hi) = (MBR_ENTRY as u64, MBR_ENTRY as u64 + 16);
     let end = at + b.len() as u64;
@@ -670,7 +664,7 @@ pub fn append_x86(disk: &Path, client: &Path, mib: u64) -> Result<(Last, String)
     // Milestone 450 (tentative number): the two hashes of the part before the client (without
     // and with the client's MBR entry) run in two threads while this one reads
     type Chunk = (u64, std::sync::Arc<Vec<u8>>);
-    let (h, state) = std::thread::scope(|sc| -> Result<(Sha256, [u32; 8]), Fail> {
+    let (h, state) = std::thread::scope(|sc| -> Result<(crate::sha::Sha, [u32; 8]), Fail> {
         let (ta, ra) = std::sync::mpsc::sync_channel::<Chunk>(8);
         let (tb, rb) = std::sync::mpsc::sync_channel::<Chunk>(8);
         let ja = sc.spawn(move || {
@@ -743,7 +737,7 @@ pub fn append_x86(disk: &Path, client: &Path, mib: u64) -> Result<(Last, String)
     Ok((
         Last {
             prefix,
-            prefix_sha256: fsx::hex(&h.finalize()),
+            prefix_sha256: h.hex(),
             shas: Vec::new(),
             mid: file_id(disk).map(|file| Mid { mib, state, file }),
         },
@@ -754,14 +748,14 @@ pub fn append_x86(disk: &Path, client: &Path, mib: u64) -> Result<(Last, String)
 /// Milestone 450 (tentative number): the record of the part before the client partition, from
 /// the disk's bytes as [`image::assemble_disk_observed`] writes them: the sha256 without the
 /// client's MBR entry ...
-pub struct PrefixSha(Sha256);
+pub struct PrefixSha(crate::sha::Sha);
 
 impl image::DiskObserver for PrefixSha {
     fn feed(&mut self, at: u64, b: &[u8]) {
         feed_prefix(&mut self.0, at, b);
     }
     fn finish(self: Box<Self>) -> Vec<String> {
-        vec![fsx::hex(&self.0.finalize())]
+        vec![self.0.hex()]
     }
 }
 

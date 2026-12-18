@@ -921,7 +921,8 @@ pub fn record_worker_run(
     if let Some(l) = final_verdict_line(&printed, &verdict_of(&res)) {
         println!("{l}");
     }
-    let sha = sha256_file(image).ok();
+    // Milestone 456 (tentative number): the explorer's thread hashed the image already
+    let sha = hydo_engine::image::sha256_file_once(image).ok();
     let run = run_document(outdir, image, sha, sched, eargs, &res, backend);
     write_run_document(outdir, &run);
     for l in eventually_lines(&run) {
@@ -969,6 +970,15 @@ pub fn run_to_dir(
 
 /// [`run_to_dir`], with a schedule that is not run (refused before any VM) returned as
 /// `Err(why)` (`hydo ci run`'s replays).
+/// Start the image's [`hydo_engine::image::sha256_file_once`] in a thread of its own; the run's
+/// record later takes its answer (Milestone 456, tentative number).
+fn hash_while_running(image: &Path) {
+    let p = image.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = hydo_engine::image::sha256_file_once(&p);
+    });
+}
+
 pub fn try_run_to_dir(
     ctx: &Ctx,
     image: &Path,
@@ -1231,6 +1241,10 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
             );
         }
     }
+    // Milestone 456 (tentative number): the image's sha256 for result.json is hashed while the
+    // guest runs, not after the verdict (about 25 to 90 s for a disk of 3.9 GB on the
+    // bare-metal machine)
+    hash_while_running(&image);
     let res = run_one(ctx, &image, &sched, &outdir, &eargs, false);
     let printed = verdict_of(&res);
     let res = host_checks(&outdir, res, false);
@@ -1239,7 +1253,8 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     if let Some(line) = final_verdict_line(&printed, &verdict_of(&res)) {
         println!("{line}");
     }
-    let sha = sha256_file(&image).unwrap_or_else(|e| die(&format!("{}: {e}", image.display())));
+    let sha = hydo_engine::image::sha256_file_once(&image)
+        .unwrap_or_else(|e| die(&format!("{}: {e}", image.display())));
     let run = run_document(
         &outdir,
         &image,
@@ -1673,12 +1688,13 @@ fn cmd_transcript(ctx: &Ctx, file: &str, mut args: Vec<String>) -> i32 {
         run: Box::new(run),
         recovery,
     };
+    hash_while_running(&image);
     let res = run_one_with(ctx, &image, &sched, &outdir, &eargs, false, &policy);
     let res = host_checks(&outdir, res, false);
     let run_doc = run_document(
         &outdir,
         &image,
-        sha256_file(&image).ok(),
+        hydo_engine::image::sha256_file_once(&image).ok(),
         &sched,
         &eargs,
         &res,

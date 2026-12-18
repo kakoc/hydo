@@ -37,6 +37,7 @@ pub mod pyc;
 pub mod pyjson;
 pub mod pyv;
 pub mod record;
+pub mod sha;
 pub mod shell;
 pub mod stage;
 pub mod tarball;
@@ -319,6 +320,8 @@ struct Args {
     sets: Vec<(String, String)>,
     out: Option<String>,
     build_dir: String,
+    /// Whether `--build-dir` was given (else `build_dir` is the default `build`)
+    build_dir_given: bool,
     arch: String,
     flags: Vec<String>,
 }
@@ -329,6 +332,7 @@ fn parse_args(a: &[String], io: &mut Io) -> Result<Args, i32> {
         sets: Vec::new(),
         out: None,
         build_dir: "build".into(),
+        build_dir_given: false,
         arch: "x86_64".into(),
         flags: Vec::new(),
     };
@@ -352,7 +356,10 @@ fn parse_args(a: &[String], io: &mut Io) -> Result<Args, i32> {
             };
             match x {
                 "--out" => r.out = Some(v.clone()),
-                "--build-dir" => r.build_dir = v.clone(),
+                "--build-dir" => {
+                    r.build_dir = v.clone();
+                    r.build_dir_given = true;
+                }
                 _ => r.arch = v.clone(),
             }
             i += 2;
@@ -371,6 +378,18 @@ fn parse_args(a: &[String], io: &mut Io) -> Result<Args, i32> {
         }
     }
     Ok(r)
+}
+
+/// Whether this command keeps the trees' counts in `<build folder>/tree-bytes` (Milestone 456,
+/// tentative number): a build makes its folder anyway; `--check`, `--print-shell` and
+/// `--print-world` keep them only in a folder that `--build-dir` names (`hydo build` names its
+/// own, so its check and the build after it share the counts) or that is already there.
+fn keeps_tree_bytes(a: &Args) -> bool {
+    let builds = !a
+        .flags
+        .iter()
+        .any(|f| ["--check", "--print-shell", "--print-world"].contains(&f.as_str()));
+    builds || a.build_dir_given || Path::new(&a.build_dir).is_dir()
 }
 
 fn report(io: &mut Io, f: &Fail) -> i32 {
@@ -493,8 +512,12 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
         Err(f) => return report(io, &f),
     };
     step_time(ctx, io, "the manifest and the images read");
-    // Milestone 450 (tentative number): the trees' sizes counted from the layers are kept
-    oci::keep_tree_bytes_in(&Path::new(&a.build_dir).join("tree-bytes"));
+    // Milestone 450 (tentative number): the trees' sizes counted from the layers are kept in the
+    // build folder. Milestone 456 (tentative number): a check or a print keeps them only in a
+    // build folder that was named or is there, never in a new `build/` of the current folder
+    if keeps_tree_bytes(&a) {
+        oci::keep_tree_bytes_in(&Path::new(&a.build_dir).join("tree-bytes"));
+    }
     let m = &p.data;
     let order = &p.loaded.service_order;
     let has = |f: &str| a.flags.iter().any(|x| x == f);
@@ -579,6 +602,8 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
     } else {
         x86::build(ctx, &mut p, &a.path, &out, Path::new(&a.build_dir), io)
     };
+    // the last build's files that the build renamed and removes in threads (Milestone 456)
+    fsx::finish_removals();
     match r {
         Ok(()) => 0,
         Err(f) => report(io, &f),

@@ -75,7 +75,7 @@ fn arch_name(arch: &str) -> &'static str {
 }
 
 fn sha_hex(b: &[u8]) -> String {
-    fsx::hex(&Sha256::digest(b))
+    crate::sha::Sha::hex_of(b)
 }
 
 // ------------------------------------------------------------------ reading an image file
@@ -775,24 +775,12 @@ impl Image {
                 tree.remove(p);
             }
         };
-        for (name, _) in &self.layers {
-            let mut raw = self.src.open(&self.path, name)?;
-            let mut head = Vec::new();
-            (&mut raw)
-                .take(4)
-                .read_to_end(&mut head)
-                .map_err(|e| e.to_string())?;
-            let cat = std::io::Cursor::new(head.clone()).chain(raw);
-            let r: Box<dyn Read> = if head.len() >= 2 && head[..2] == [0x1f, 0x8b] {
-                Box::new(flate2::read::MultiGzDecoder::new(cat))
-            } else if head == ZSTD_MAGIC {
-                Box::new(Zstd::new(std::io::BufReader::with_capacity(1 << 20, cat)))
-            } else {
-                Box::new(cat)
-            };
-            let mut f = tarball::Forward::new(std::io::BufReader::with_capacity(1 << 20, r));
-            let mems = tarball::members(&mut f)?;
-            for mi in &mems {
+        // Milestone 456 (tentative number): the layers' members are read in parallel threads
+        // (each layer decompressed once), then applied in order as before
+        let names: Vec<&str> = self.layers.iter().map(|(n, _)| n.as_str()).collect();
+        let all = parallel_in_order(&names, |name| self.layer_members(name))?;
+        for mems in &all {
+            for mi in mems {
                 let n = norm(&mi.name);
                 let (dir, base) = match n.rsplit_once('/') {
                     Some((d, b)) => (d.to_string(), b),
@@ -809,7 +797,7 @@ impl Image {
                     under(&mut tree, &p, true);
                 }
             }
-            for mi in &mems {
+            for mi in mems {
                 let n = norm(&mi.name);
                 if n.is_empty() || n.rsplit('/').next().unwrap_or("").starts_with(".wh.") {
                     continue;
@@ -837,6 +825,26 @@ impl Image {
             }
         }
         Ok(tree)
+    }
+
+    /// The members of the layer `name`, decompressed.
+    fn layer_members(&self, name: &str) -> R<Vec<Member>> {
+        let mut raw = self.src.open(&self.path, name)?;
+        let mut head = Vec::new();
+        (&mut raw)
+            .take(4)
+            .read_to_end(&mut head)
+            .map_err(|e| e.to_string())?;
+        let cat = std::io::Cursor::new(head.clone()).chain(raw);
+        let r: Box<dyn Read> = if head.len() >= 2 && head[..2] == [0x1f, 0x8b] {
+            Box::new(flate2::read::MultiGzDecoder::new(cat))
+        } else if head == ZSTD_MAGIC {
+            Box::new(Zstd::new(std::io::BufReader::with_capacity(1 << 20, cat)))
+        } else {
+            Box::new(cat)
+        };
+        let mut f = tarball::Forward::new(std::io::BufReader::with_capacity(1 << 20, r));
+        tarball::members(&mut f)
     }
 
     fn config_section(&self) -> Value {
@@ -927,7 +935,7 @@ impl<Rd: std::io::BufRead> Read for Zstd<Rd> {
 /// A reader that hashes what passes through it.
 struct HashReader<Rd: Read> {
     inner: Rd,
-    h: Sha256,
+    h: crate::sha::Sha,
 }
 
 impl<Rd: Read> Read for HashReader<Rd> {
@@ -949,7 +957,7 @@ fn layer_to_file(
     let raw = img.src.open(&img.path, name)?;
     let mut hr = HashReader {
         inner: raw,
-        h: Sha256::new(),
+        h: crate::sha::Sha::new(),
     };
     let mut head = Vec::new();
     (&mut hr)
@@ -958,7 +966,7 @@ fn layer_to_file(
         .map_err(|e| e.to_string())?;
     let uh = {
         let mut fo = File::create(out).map_err(|e| e.to_string())?;
-        let mut uh = Sha256::new();
+        let mut uh = crate::sha::Sha::new();
         let mut copy = |r: &mut dyn Read| -> R<()> {
             let mut buf = vec![0u8; 1 << 20];
             loop {
@@ -989,7 +997,7 @@ fn layer_to_file(
     };
     std::io::copy(&mut hr, &mut std::io::sink()).map_err(|e| e.to_string())?;
     if let Some(d) = digest.filter(|d| !d.is_empty()) {
-        if format!("sha256:{}", fsx::hex(&hr.h.finalize())) != d {
+        if format!("sha256:{}", hr.h.hex()) != d {
             return Err(format!(
                 "{}: layer {name}: content does not match its digest {d}",
                 img.path
@@ -997,7 +1005,7 @@ fn layer_to_file(
         }
     }
     if let Some(d) = diff_id.filter(|d| !d.is_empty()) {
-        if format!("sha256:{}", fsx::hex(&uh.finalize())) != d {
+        if format!("sha256:{}", uh.hex()) != d {
             return Err(format!(
                 "{}: layer {name}: uncompressed content does not match rootfs.diff_id {d}",
                 img.path
@@ -2795,27 +2803,98 @@ fn unpack(
     hosts: &str,
     mut cache: Option<&mut LayerCache>,
 ) -> R<()> {
-    for (k, ((name, dig), diff)) in o.img.layers.iter().zip(o.img.diff_ids.iter()).enumerate() {
-        let lt = tmpdir.join(format!("layer-{k:03}.tar"));
+    // Milestone 456 (tentative number): the kept layers are looked up in the layers' order, as
+    // before; the other layers are decompressed and checked in parallel threads, at most
+    // [`build_threads`] tar files ahead of the one applied, and applied in order as before
+    let mut plan: Vec<Layer> = Vec::new();
+    for ((name, dig), diff) in o.img.layers.iter().zip(o.img.diff_ids.iter()) {
         let diff = diff
             .as_str()
             .map(str::to_string)
             .unwrap_or_else(|| py::str_of(diff));
         let kept = cache.as_deref_mut().and_then(|c| c.take(&diff));
-        if let Some((d, Some(mems))) = &kept {
-            t.apply_kept(d, mems)?;
-            if let Some(c) = cache.as_deref_mut() {
-                c.linked += 1;
-            }
-            continue;
-        }
-        layer_to_file(&o.img, name, dig.as_deref(), Some(&diff), &lt)?;
-        t.apply_layer(&lt, kept.as_ref().map(|(d, _)| d.as_path()))?;
-        if let (Some(c), Some(_)) = (cache.as_deref_mut(), &kept) {
-            c.kept += 1;
-        }
-        fs::remove_file(&lt).map_err(|e| e.to_string())?;
+        plan.push((name.clone(), dig.clone(), diff, kept));
     }
+    let lt = |k: usize| tmpdir.join(format!("layer-{k:03}.tar"));
+    let todo: Vec<usize> = (0..plan.len())
+        .filter(|k| !matches!(plan[*k].3, Some((_, Some(_)))))
+        .collect();
+    let ahead = build_threads();
+    let img = &o.img;
+    // how many of `todo` are applied, and whether the threads stop
+    let gate = (
+        std::sync::Mutex::new((0usize, false)),
+        std::sync::Condvar::new(),
+    );
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|sc| -> R<()> {
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, R<()>)>();
+        for _ in 0..ahead.min(todo.len()) {
+            let tx = tx.clone();
+            let (plan, todo, gate, next, lt) = (&plan, &todo, &gate, &next, &lt);
+            sc.spawn(move || loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if i >= todo.len() {
+                    break;
+                }
+                {
+                    let mut g = gate.0.lock().unwrap_or_else(|e| e.into_inner());
+                    while i >= g.0 + ahead && !g.1 {
+                        g = gate.1.wait(g).unwrap_or_else(|e| e.into_inner());
+                    }
+                    if g.1 {
+                        break;
+                    }
+                }
+                let k = todo[i];
+                let (name, dig, diff, _) = &plan[k];
+                let r = layer_to_file(img, name, dig.as_deref(), Some(diff.as_str()), &lt(k));
+                if tx.send((i, r)).is_err() {
+                    break;
+                }
+            });
+        }
+        drop(tx);
+        let mut ready: HashMap<usize, R<()>> = HashMap::new();
+        let mut done = 0usize;
+        let res = (|| -> R<()> {
+            for (k, (_, _, _, kept)) in plan.iter().enumerate() {
+                if let Some((d, Some(mems))) = kept {
+                    t.apply_kept(d, mems)?;
+                    if let Some(c) = cache.as_deref_mut() {
+                        c.linked += 1;
+                    }
+                    continue;
+                }
+                let r = loop {
+                    if let Some(r) = ready.remove(&done) {
+                        break r;
+                    }
+                    match rx.recv() {
+                        Ok((i, r)) => {
+                            ready.insert(i, r);
+                        }
+                        Err(_) => return Err("a thread that unpacks the layers ended".into()),
+                    }
+                };
+                r?;
+                t.apply_layer(&lt(k), kept.as_ref().map(|(d, _)| d.as_path()))?;
+                if let (Some(c), Some(_)) = (cache.as_deref_mut(), kept) {
+                    c.kept += 1;
+                }
+                fs::remove_file(lt(k)).map_err(|e| e.to_string())?;
+                done += 1;
+                let mut g = gate.0.lock().unwrap_or_else(|e| e.into_inner());
+                g.0 = done;
+                gate.1.notify_all();
+            }
+            Ok(())
+        })();
+        let mut g = gate.0.lock().unwrap_or_else(|e| e.into_inner());
+        g.1 = true;
+        gate.1.notify_all();
+        res
+    })?;
     // Milestone 434: `drop:`, as a last layer that deletes each path would
     for p in &o.drop {
         t.drop_path(p)?;
@@ -2842,6 +2921,56 @@ fn unpack(
         )?;
     }
     Ok(())
+}
+
+/// A layer of [`unpack`]: its blob, compressed digest, uncompressed digest, and what the kept
+/// layers have of it ([`LayerCache::take`]).
+type Layer = (
+    String,
+    Option<String>,
+    String,
+    Option<(PathBuf, Option<Vec<Member>>)>,
+);
+
+/// Milestone 456 (tentative number): how many threads a build's parallel steps use (the layers'
+/// decompression and checks): the machine's threads, at most 4.
+pub fn build_threads() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, 4)
+}
+
+/// Milestone 456 (tentative number): `f` of each item in up to [`build_threads`] threads; the
+/// answers in the items' order, or the first error in that order.
+pub fn parallel_in_order<T: Sync, U: Send>(
+    items: &[T],
+    f: impl Fn(&T) -> R<U> + Sync,
+) -> R<Vec<U>> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut got: Vec<(usize, R<U>)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..build_threads().min(items.len()))
+            .map(|_| {
+                sc.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let Some(x) = items.get(i) else { break };
+                        mine.push((i, f(x)));
+                    }
+                    mine
+                })
+            })
+            .collect();
+        hs.into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    if got.len() != items.len() {
+        return Err("a build thread ended".into());
+    }
+    got.sort_by_key(|(i, _)| *i);
+    got.into_iter().map(|(_, r)| r).collect()
 }
 
 /// Readiness commands that run a program the image does not have (no silent passes,
@@ -4126,7 +4255,7 @@ pub fn fix_ext4(
     }
     let cmdf = PathBuf::from(format!("{}.debugfs", img.display()));
     fsx::write_text(&cmdf, &(lines.join("\n") + "\n"))?;
-    let r = std::process::Command::new(faketime)
+    let r = crate::image::without_sync_waits(&mut std::process::Command::new(faketime))
         .arg(crate::image::FAKE_TS)
         .arg(&dbg)
         .arg("-w")
@@ -4172,6 +4301,31 @@ pub fn fix_ext4(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Milestone 456 (tentative number): the answers come in the items' order, and the first
+    /// error in that order wins, whichever thread finishes first.
+    #[test]
+    fn parallel_answers_keep_their_order() {
+        let items: Vec<u64> = (0..37).collect();
+        let got = parallel_in_order(&items, |x| {
+            std::thread::sleep(std::time::Duration::from_millis(37 - x));
+            Ok(x * 2)
+        })
+        .unwrap();
+        assert_eq!(got, items.iter().map(|x| x * 2).collect::<Vec<_>>());
+        let err = parallel_in_order(&items, |x| match x {
+            30 => Err("thirty".to_string()),
+            5 => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                Err("five".to_string())
+            }
+            x => Ok(*x),
+        });
+        assert_eq!(err.unwrap_err(), "five");
+        assert!(parallel_in_order(&Vec::<u64>::new(), |x| Ok(*x))
+            .unwrap()
+            .is_empty());
+    }
 
     /// Milestone 427: `dst: "~"` takes the user's home, before the mounts below it, and goes away
     /// on the root, on a guest path, or on or below another mount.

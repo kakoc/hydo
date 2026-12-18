@@ -3362,6 +3362,19 @@ fn explore_args(hydo: &Path, seeds: &str, workers: Option<&str>) -> Vec<String> 
     args
 }
 
+/// Milestone 456 (tentative number): the options of step 4's `hydo explore --first-run` that let
+/// the worker decide Milestone 452's fit of guest RAM after the run without faults
+/// ([`fit_services_ram`] on `hydo/hydo.yaml`, the first measure at the first try), before the
+/// exploration's first schedule. `--auto` decides the fit after a passing run at its first two
+/// tries, and only for a hydo/ folder that it wrote.
+fn first_fit_args(had_hydo: bool, tries: u32) -> Vec<String> {
+    match (had_hydo, tries) {
+        (false, 1) => vec!["--first-fit".into(), "hydo/hydo.yaml".into()],
+        (false, 2) => vec!["--first-fit-again".into(), "hydo/hydo.yaml".into()],
+        _ => Vec::new(),
+    }
+}
+
 /// `hydo onboard --auto` after the import: generate, fetch, build, one clean run, explore.
 pub fn run_auto(
     dir: &Path,
@@ -3528,6 +3541,7 @@ pub fn run_auto(
                 "--first-out".into(),
                 "hydo-out/auto/clean".into(),
             ];
+            a.extend(first_fit_args(had_hydo, tries));
             a.extend(args.iter().cloned());
             let t = std::time::SystemTime::now();
             step(
@@ -3577,8 +3591,9 @@ pub fn run_auto(
         if kind == "ok" {
             // Milestone 452 (tentative number): services that needed more guest RAM than the
             // import guessed get it before the faults restart them (at most twice: a squeezed
-            // guest's first measure is low). After an exploration that went on
-            // in the same command (Milestone 453), the fit comes too late
+            // guest's first measure is low). Milestone 456 (tentative number): the explorer's
+            // worker decided the same fit after its run (`--first-fit`, [`first_fit_args`]) and
+            // stopped before its first schedule, so no exploration ran at the import's guess
             let y = hydo.join("hydo.yaml");
             if !had_hydo && tries <= 2 && !explored {
                 if let Some((t, what)) = std::fs::read_to_string(&y).ok().and_then(|m| {
