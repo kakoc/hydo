@@ -1798,3 +1798,9 @@ build machine, before 2026-10-13.
   names a crawling clock and ends such a run. `--auto` reached `guest.root: disk` on the Mac
   both ways, and a root on the disk no longer carries the bind mounts in its initramfs. Nothing
   recorded moved (open item 253).
+- M447 (tentative number): the fingerprint epoch 8. It turns on the defaults that M424 to M443
+  kept waiting for it. These are an image service's own `/dev/shm` and parent process, the
+  guest's `/etc/resolv.conf`, the checks as the service's user, and the logs of a failed run. It
+  adds three: a volume with `copy_up` is filled once, a user id without a name
+  runs with the group 0, and an x86_64 image's kernel choice reads its image services. An
+  epoch-7 image keeps its values; every value of `recorded.json` moves at the pass before 0.13.0

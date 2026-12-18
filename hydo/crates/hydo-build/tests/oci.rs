@@ -431,9 +431,9 @@ fn overlay_root_and_dropped_paths() {
     assert!(svcs[0].overlay && !svcs[0].writable);
     // Milestones 440 and 443 (tentative numbers): `prepare` took `writable:` out of the
     // manifest, so the kernel for containers, which has overlayfs, comes from the image services
-    assert_eq!(hydo_build::record::kernel_variant(&m, &[]), None);
+    assert_eq!(hydo_build::record::kernel_variant(&m, &[], "x86_64"), None);
     assert_eq!(
-        hydo_build::record::kernel_variant(&m, &svcs).as_deref(),
+        hydo_build::record::kernel_variant(&m, &svcs, "x86_64").as_deref(),
         Some(hydo_image::kernels::CONTAINERS)
     );
     assert_eq!(

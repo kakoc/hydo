@@ -8795,17 +8795,15 @@ rules that held written as checks (`--write-checks`), `hydo explore --seeds 1-15
 process --new-faults` ran 150 schedules in 410 s with the manifest's fault kinds (kills, pauses,
 network faults, power cuts and clock steps) and found no failure.
 
-**Checks.** On the bare-metal machine, in a synced copy of the tree: `cargo fmt --check`,
-`cargo clippy -D warnings` (`hydo`, `hydo-config`), `cargo test -p hydo --test it` (37 passed,
-with `docs::` and `rules::`), `cargo test -p hydo --bin hydo` (123 passed; the one failure,
-`skillupdate::tests::each_agent_gets_its_folder`, needs the repository's git and passes in a
-checkout), `cargo test -p hydo-agents` (with `skill_check::` and `public_content::`),
-`cargo test -p hydo-config` (with the inventory), and `hydo-release`'s `test_tiers::`. On this
-Mac: `sh ci/consolidate-tests.sh --check` and `sh ci/vale.sh`. Re-recorded goldens: the CLI's
-help (`tests/golden/cli.jsonl`: the line for `hydo rules`), the agents' answers
-(`tests/golden/agents.jsonl`: the guide's topic list has `rules`, the skill is 2.1.0) and
-`INVENTORY.md` (`HYDO_SCRIPTED_RULES`). No recorded value of an example moved; no example
-changed.
+**Checks.** On the bare-metal machine, in a checkout of the branch after the last merge of
+`main` (`ee142e41`, with the fixes below): `cargo fmt --check` and `cargo clippy --workspace
+--all-targets -D warnings` pass. The tests pass: `hydo-image` 21, `hydo-manifest` 104,
+`hydo-build` 85, `hydo-compose` 93, `hydo-explore --test it` 84, `hydo --test it` 80, `hydo --bin
+hydo` 320, `hydo-agents --test it` 16, `hydo-release --test it` 21, `hydo-kvm` 82 and
+`hydo-control` 192. The merges of `main` needed three fixes of code that this milestone did not
+write: `cargo fmt` of four files, `is_multiple_of` in Milestone 451's `hydo-hvx/src/engine.rs` for
+clippy, and Milestone 445's `autogen.rs`, which the merge had joined with this branch's
+formatting of the function that Milestone 445 renamed.
 
 ### Milestone 233 (tentative number) - DONE (River, a job queue for Go on PostgreSQL, onboarded with `hydo onboard` and hunted on hvx; after a crash of PostgreSQL two River clients act as leader for seconds and insert one run of a periodic job twice, because River's leader table is unlogged; reproduced without hydo, no upstream report found; four fixes of the messages check across clock steps and power cuts, and one of `hydo onboard`; nothing recorded moved; 2026-11-14)
 
@@ -34911,3 +34909,154 @@ clippy -D warnings` of the five crates on the Mac, and of hydo-kvm, hydo-engine 
 `x86_64-unknown-linux-musl`, where a line of Milestone 451 in hydo-hvx needed `is_multiple_of`.
 
 **What stays open** is in open item 253.
+
+## Milestone 447 (tentative number): the fingerprint epoch 8
+
+Status: done on 2026-12-17, on hvx, with the programs built from the branch `m447-epoch8` (from
+`main` at `05aece7a`, merged with `main` at `6053de27`, `c03fc3e3`, `b9dbda3a` and `82c0d5eb`) over the 0.12.0 Linux release's guest
+files, on the bare-metal machine. The recorded values are not re-recorded: the lead re-records
+them in one pass before the 0.13.0 release (AGENTS.md, "Re-recording runs in batches").
+
+**Why.** Milestones 424 to 443 made defaults that change an image's bytes or its runs, and each
+kept its default off until the next fingerprint epoch: the launcher's own `/dev/shm` (Milestone
+424), the program's own parent and the services' logs after a failed verdict (Milestone 428), and
+the guest's `/etc/resolv.conf` and the readiness checks as the service's user (Milestone 431).
+`hydo_image::defaults` already keyed them on epoch 8. Open items 229 and 238 named two more
+fixes of the launcher that move fingerprints, and Milestone 443 changed the kernel choice of
+x86_64 images, which is in the image's record. This milestone collects them in one change.
+
+**What is in epoch 8.** `hydo_image::EPOCH` is 8. An image built at epoch 8 or later has:
+
+- The five defaults that Milestones 424, 428 and 431 keyed on epoch 8: `oci_dev_shm`,
+  `oci_own_parent`, `violation_logs`, `resolv_conf` and `ready_as_user`. MANIFEST.md describes
+  each, and each key but `/dev/shm` can still turn its default off.
+- `oci_copy_up_once` (open item 238). A mount with `copy_up: true` and a `src:` folder fills the
+  folder from the image only once, as Docker fills a named volume when it creates a container.
+  The first mount that finds the image's folder copies the files, the owner and the mode into an
+  empty folder and leaves a mark beside it, `/data/vol/.pgdata.hydo-filled` for
+  `/data/vol/pgdata`. A later mount, of any service at any boot, leaves the folder as it is.
+  Before, the launcher filled an empty folder at every first mount of a boot. An empty volume
+  whose owner a one-shot job had changed got the image folder's owner back when the next service
+  mounted it. A tmpfs with `copy_up` is new at every boot and is filled as before.
+- `oci_uid_root_group` (open item 229). A user given as a number alone (`user: "1001"` or the
+  image's `User`) that the image's `/etc/passwd` does not name runs with the group 0, as Docker
+  runs it. busybox's `chpst` gave such a user the group of its own number. Bitnami's images run
+  as 1001 without a name and give the group 0 their folders. The readiness check as the
+  service's user runs with the same group.
+- `kernel_of_services` (Milestone 443, open item 241). An x86_64 image with a `writable:
+  overlay` or `pid_namespace: true` service records the kernels for containers, so KVM boots a
+  kernel with overlayfs and PID namespaces. Milestone 443 made `record::kernel_variant` read the
+  image services on both architectures without an epoch. The record is inside the image, so on
+  x86_64 the change moves every fingerprint of such an image, also on hvx: the Zulip example's.
+  `record::kernel_variant_at` now keys the x86_64 part on epoch 8. An arm64 image reads its
+  services at every epoch, as Milestones 440 and 443 made it.
+- `hydo compose` writes no `own_parent: true`, because the default is on (open item 230).
+
+The guest kernels of the three engines do not change. An image built at epoch 7 or before keeps
+the defaults of its own epoch. `AGENTS.md` "Current state" still says epoch 7. It changes with the
+re-recording pass, when `hydo/onboard/recorded.json` gets the epoch-8 values.
+
+**What stays out, and why.**
+
+- Plane's workarounds (open item 233): `ERL_INETRC` and the readiness check through `su-exec`.
+  `guest.resolv_conf` and `guest.ready_as_user` make them unneeded by the code. Removing them
+  changes the example, so it needs a run of Plane at epoch 8. The images take several GB, and
+  the bare-metal machine had 36 to 48 GB free beside this milestone's builds, against the 25 GB
+  that the machine keeps free. The check without `su-exec` also needs `user: rabbitmq`, which
+  changes how RabbitMQ's entrypoint starts. Plane's `final_unique` check waits for `pnc
+  readback` to write counts in `f=`. Both belong to the re-recording of Plane's own values.
+- `pid_namespace: true` as the default (open item 242). Only the Mac engine ran the key, and as a
+  default it would give the kernels for containers to every image service on the Mac and KVM.
+- The mode of the manifest's copy in the image (open item 78) and the steered values of the Go,
+  Python and JavaScript SDKs (open item 79). Neither is a default that waits for an epoch; the
+  first moves no recorded image, and the second is a feature of its own.
+
+**Tests.** `hydo-image`: `epoch_defaults` checks every new field at epochs 1 to 8 on both
+architectures. `hydo-build`: `a_volume_is_filled_once_from_epoch_8` runs the launcher's lines of a
+volume with the system's programs, empties the volume and runs them again; only the epoch-7
+lines fill it twice. `a_user_id_without_a_name_gets_the_group_0_from_epoch_8` reads a passwd file
+and checks the launcher and the helper at epochs 7 and 8.
+`a_pid_namespace_boots_the_kernels_for_containers` checks the kernel choice at every epoch on
+both architectures.
+
+**The proof on hvx.** The bare-metal machine ran three passes of `hydo-bench rebaseline
+--check --jobs 1 --only hvx/release-redis,hvx/redis-oci,hvx/voting`, one VM at a time, with the
+module `91D86B693F4D4035C368F9B`. These are the quickstart's Redis example, an image service and
+the Compose voting app with a volume with `copy_up`: 13 schedules, 6 of them with a violation.
+
+1. The 0.12.0 release's `hydo`, `hydo-hvx` and `hydo-build` built the three images at epoch 7
+   (`--build-only`). Each had its recorded bytes: `245920356063c32a`, `0d6c9cbf6998ead0` and
+   `ec96fab86ac4e2b7`.
+2. This branch's programs (`hydo` `0aab24f9…`, `hydo-hvx` `20ed1cd8…`) ran those epoch-7 builds
+   (`--no-build`). All 13 schedules gave their recorded verdicts, fingerprints and `ctl=` values,
+   in 156 s.
+3. This branch's programs built the three examples at epoch 8 and ran them. The images had new
+   bytes (`09bf06a4…`, `14c1dd3e…` and `227b503a…`), and every schedule ran twice from a fresh
+   boot with one result. Every verdict is the recorded one, and all 13 fingerprints and `ctl=`
+   values moved (exit status 3: values moved only). The violation of `votes.counted_soon` came
+   0.66 s later: `not satisfied 60.90s after heal` instead of `60.24s`. The epoch-8 defaults
+   were on: the boot transcript exports `HYDO_PROBE=<service>` in the readiness check of each of
+   the voting app's five services, and only the runs that did not end OK have a `logs/` folder
+   with each service's log.
+
+| image | schedule | verdict | epoch 7 fp | epoch 8 fp |
+|---|---|---|---|---|
+| `release-redis` | `disk=none \| run` | OK | `2f5a6dc34e0c8ba6` | `261998c039e68075` |
+| `release-redis` | `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `f2715295eae4d5a2` | `4194e81dfbd21d78` |
+| `release-redis` | `disk=cut \| run C=12` | OK | `47ae607ed0a15c48` | `334197db0abc05be` |
+| `release-redis` | `disk=lying:3 dseed=eac0b527c5ac67d9 \| run C=20` | VIOLATION, `k:15` lost | `9a775395f011243c` | `9b0d7c3328fa76c1` |
+| `release-redis` | `disk=cut dseed=1f16055b6d41c6d9 \| run C=9 R=no` | VIOLATION, `k:0` lost | `6113ab681187041b` | `7d2968d3fbf9341a` |
+| `release-redis` | `disk=lying:2 dseed=17144527b62d669c \| run C=17` | VIOLATION, `k:2` lost | `ac9baef50ca34043` | `af4e0b5a58bf61fb` |
+| `redis-oci` | `disk=none \| run` | OK | `d561cecdb0a4532c` | `d264476fc3ec6b7f` |
+| `redis-oci` | `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `7489c6a3904b3a33` | `10b755df54504add` |
+| `redis-oci` | `disk=none \| run K=redis@5+2` | OK | `d8337641bf16308c` | `d15439875e5a5b2e` |
+| `voting` | `disk=none dseed=1 \| run` | OK | `138d6a3d5d653c44` | `f4a9352e6481618a` |
+| `voting` | `disk=none dseed=1 \| run K=worker@5+5` | OK | `d3d5e086683ac6e2` | `1c1ac5817cd19c0e` |
+| `voting` | `disk=none dseed=1 \| run C=12` | VIOLATION, `votes.counted_soon` | `c77e311cf125e55a` | `b728994c24ec7483` |
+| `voting` | `disk=none dseed=1 \| run N=vote-redis@5-12:loss,100%` | OK | `3b3b6bdfb72c5a64` | `dadac3865097f6ef` |
+
+The epoch-8 values are not recorded: the re-recording pass makes them again from its own builds.
+
+**The pinned reproducers.** `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` ran with
+this branch's `hydo` through `~/bin/hvx-run`. The images in `~/hydo/build/m204` (epoch 2) gave
+`a76d7fe857fdb37c` (VIOLATION, order 11, `ctl=84a3f0619a00b9e2`) and `efbde7b57264be0f` (OK,
+`ctl=087df49b7b36b10a`). The images in `~/hydo/build/rel080` (epoch 7) gave `db33d71069816103`
+(VIOLATION, `ctl=774dbc79de8ff21e`) and `c421af1ccb714225` (OK, `ctl=c6f8396f04784be8`). These
+are the values of Milestone 420.
+
+**What moves at the re-recording pass.** Every value of `hydo/onboard/recorded.json`:
+
+- hvx: all 43 images and 141 runs. Every image has a new record and `/etc/resolv.conf`. The
+  images with image services also get the new launchers and one more process per service:
+  `redis-oci`, `restate-oci`, `voting`, `voting-generated` and `voting-loopback`. The 37 runs that
+  do not end OK also read the services' logs after the verdict.
+- The Mac: all 21 images and 76 runs, for the same reasons. The images with image services are
+  `redis-oci` and `voting`, and 22 runs do not end OK.
+- KVM: all 6 images and 19 runs, of which 7 do not end OK. No KVM image has an image service.
+- The pinned reproducers keep their images and values.
+- Outside `recorded.json`, every fingerprint that an example's RESULTS.md gives moves when the
+  example is built again, the Zulip example's because of its kernel too (open item 105).
+
+**Goldens.** `HYDO_BLESS=1` recorded these again, each change read and classified:
+
+- `hydo-build` `tests/golden/oci/answers.json`, from epoch 8: each image service's tree has
+  `/etc/resolv.conf`, one entry more, and its launcher and `hydo-oci` helper are longer. They
+  have the own `/dev/shm`, the own parent and the readiness check as the service's user.
+- From `main`, not from epoch 8: the answers of `hydo-manifest` and `hydo-build`, the explorer's
+  `identity-quick.txt` and `corpus-full.txt`, and the controller's `corpus-quick.txt`. They hold
+  the inputs of the examples that Milestones 435 to 451 and campaigns K to O added or changed, and
+  the field lists with `pid_namespace` (Milestone 443).
+- `hydo` `cli.jsonl`: `hydo guide manifest`, which prints MANIFEST.md; `agents.jsonl`: the
+  skill's sha256 in its header.
+- Not taken: the stack example's `hydo build --check` printed `error: path
+  '/nix/store/…-iproute2-6.8.0' is not valid` on the bare-metal machine, whose Nix store does not
+  hold that path (AGENTS.md says to keep it out). The golden keeps the empty output.
+
+**Checks.** On the bare-metal machine, in a checkout of the branch after the last merge of
+`main` (`ee142e41`): `cargo fmt --check` and `cargo clippy --workspace --all-targets -D warnings`
+pass. The tests pass: `hydo-image` 21, `hydo-manifest` 104, `hydo-build` 83, `hydo-compose` 92,
+`hydo-explore --test it` 84, `hydo --bin hydo` 307, `hydo-agents --test it` 16, `hydo-release
+--test it` 21, `hydo-kvm` 82 and `hydo-control` 192. `hydo --test it` passes 79 of 80 tests. The one that fails shows
+the one difference of the stack example's `--check`, which the section "Goldens" explains. The
+merges of `main` brought four files that `cargo fmt` had not formatted, and this branch formats
+them.

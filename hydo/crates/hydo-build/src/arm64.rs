@@ -372,7 +372,7 @@ pub fn build(
     let netns_k = needs_netns_kernel(&m);
     let netns = shell::has_netns(&m);
     // guest.kernel (Milestone 256): the variant's kernel, which serves service networks too
-    let variant = crate::record::kernel_variant(&m, &p.oci);
+    let variant = crate::record::kernel_variant(&m, &p.oci, "arm64");
     let containers = variant.as_deref() == Some(hydo_image::kernels::CONTAINERS);
     // the record names the kernel the image boots: with cgroups since the fingerprint epoch 3
     // (Milestone 234), with /proc/<pid>/io since epoch 7 unless guest.proc_io: false (M376)
