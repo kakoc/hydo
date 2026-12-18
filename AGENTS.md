@@ -99,7 +99,7 @@ main checkout's file. It stops with a message that names the file when the file 
 
 ### This Mac
 
-- An M2 Pro with macOS 26.4.1. The Mac engine needs no root.
+- An M2 Pro with macOS 27.2.1 (since 2026-11-06). The Mac engine needs no root.
 - Run `. ~/.cargo/env` before you use cargo.
 - Development builds carry no debug information (`[profile.dev]` in `Cargo.toml`), to keep
   `target/` small. A panic still names its file and line. For a debugger or file and line in a
