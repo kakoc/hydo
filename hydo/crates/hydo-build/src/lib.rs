@@ -29,6 +29,7 @@ pub mod client;
 pub mod contracts;
 pub mod cpio;
 pub mod elfdeps;
+pub mod emptyfs;
 pub mod fsx;
 pub mod image;
 pub mod oci;

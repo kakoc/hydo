@@ -1948,3 +1948,9 @@ build machine, before 2026-10-13.
   The import no longer puts `chpst -u` before a check that epoch 8 runs as the user. Twenty's run
   without faults took 285 s to 392 s instead of 714 s to 1,242 s, and Vaultwarden's `--auto`
   about 97 s instead of 117 s. Nothing recorded moved (open item 272)
+- Milestone 475 (tentative number): the Mac's empty data file systems and volumes are made by
+  `hydo-build` itself (`hydo_build::emptyfs`), with the bytes of the helper VM's `mke2fs`. From
+  35 MiB to 6,144 MiB no helper VM boots for them. 312 sizes gave the same bytes both ways, and
+  all 21 recorded Mac images kept their bytes. The voting build's disk thread took about 1 s
+  instead of 6 s to 12 s. At a test epoch 9, two builds of three images took 31 s instead of 40 s
+  to 47 s. The epoch stays 8 (open item 254).

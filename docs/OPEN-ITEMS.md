@@ -3648,6 +3648,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       VM's data file system (5 s) is then the longest step.
     - Milestone 456 (tentative number) did the second, third, and fourth parts of this list. It
       measured the first part on hvx. What stays is in open item 257.
+    - Milestone 475 (tentative number) makes the empty data file systems and volumes of 35 MiB to
+      6 GiB in hydo-build, with the helper VM's bytes. No helper VM boots for them. Two cases
+      still boot a helper VM. The first is a file system outside that range, which the test
+      `mac_datafs::` has not compared. The second is the root on the disk (`guest.root: disk`),
+      which busybox fills in its own helper VM.
 
 255. What Milestone 454 (tentative number) left of programs that time their own work. The number
     may change when the branches of Milestones 445 to 454 are merged.

@@ -767,6 +767,13 @@ variables! {
     HYDO_TEST_REDIS: Tests, Test, "address", "skipped", "hydo-read tests";
     /// A port nothing listens on, for hydo-read's store tests.
     HYDO_TEST_DEADPORT: Tests, Test, "address", "skipped", "hydo-read tests";
+    /// An unpacked Mac release for the comparison of hydo-build's empty file system with the
+    /// helper VM's `mke2fs` (`mac_datafs::`, ignored, Milestone 475).
+    HYDO_TEST_MAC_RELEASE: Tests, Test, "path", "", "hydo-build tests";
+    /// The sizes in MiB that `mac_datafs::` compares (`64,100-120`).
+    HYDO_TEST_MAC_MIBS: Tests, Test, "list", "the test's list, 35 MiB to 6,144 MiB", "hydo-build tests";
+    /// The folder for the files of `mac_datafs::`.
+    HYDO_TEST_MAC_WORK: Tests, Test, "path", "the temporary directory", "hydo-build tests";
 
     // ------------------------------------------------------------------ Guest
     /// The workload's step count (for invariants).

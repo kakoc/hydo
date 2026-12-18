@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-80 user-facing and 105 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 43 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+80 user-facing and 105 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 46 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -291,6 +291,9 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_TEST_POSTGRES` | test | address | skipped | hydo-read tests | A live PostgreSQL for hydo-read's store tests. |
 | `HYDO_TEST_REDIS` | test | address | skipped | hydo-read tests | A live Redis for hydo-read's store tests. |
 | `HYDO_TEST_DEADPORT` | test | address | skipped | hydo-read tests | A port nothing listens on, for hydo-read's store tests. |
+| `HYDO_TEST_MAC_RELEASE` | test | path | - | hydo-build tests | An unpacked Mac release for the comparison of hydo-build's empty file system with the helper VM's `mke2fs` (`mac_datafs::`, ignored, Milestone 475). |
+| `HYDO_TEST_MAC_MIBS` | test | list | the test's list, 35 MiB to 6,144 MiB | hydo-build tests | The sizes in MiB that `mac_datafs::` compares (`64,100-120`). |
+| `HYDO_TEST_MAC_WORK` | test | path | the temporary directory | hydo-build tests | The folder for the files of `mac_datafs::`. |
 
 ## The guest interface (never read from hydo's environment)
 
