@@ -1477,6 +1477,74 @@ fn the_hosts_dr6_bits_leave_the_fingerprint_from_epoch_3() {
     }
 }
 
+/// Milestone 457 (tentative number): an AMD and an Intel host write their own MXCSR_MASK, FIP and
+/// hidden segment parts into the guest's state and RAM. The host's form of the fingerprint
+/// differs between them; the portable form (HYDO_KVM_PORTABLE_FP) is one value on both, for
+/// every DR6 and at every epoch, and it never equals the host's form.
+#[test]
+fn portable_fingerprints_are_one_value_on_amd_and_intel_hosts() {
+    use hydo_kvm::portable::{MASK_AMD, MASK_INTEL};
+    let run = |mask: u32, dr6: u64, portable: bool, epoch: Option<u64>, vcpus: usize| {
+        let mut m = if vcpus == 1 {
+            Script::new(program(5))
+        } else {
+            two_vcpus()
+        };
+        m.host_dr6 = Some(dr6);
+        m.host_fpu = Some(mask);
+        let o = KvmOptions {
+            portable_fp: portable,
+            ..KvmOptions::default()
+        };
+        let s = if vcpus == 1 {
+            "rb=4 | run"
+        } else {
+            "rb=1 q=2 | run"
+        };
+        let (mut h, _) = Host::start_epoch(
+            Mode::Serve {
+                boot: Some(sched("rb=4 | run")),
+            },
+            m,
+            vcpus,
+            o,
+            epoch,
+        );
+        boot(&mut h);
+        h.recv();
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: "p".into(),
+            schedule: sched(s),
+        }))
+        .unwrap();
+        let r = to_the_end(&mut h);
+        h.quit();
+        r
+    };
+    let (amd, intel) = ((MASK_AMD, 0xffff_0ff0u64), (MASK_INTEL, 0xfffe_07f0u64));
+    for vcpus in [1, 2] {
+        for epoch in [None, Some(2)] {
+            let ha = run(amd.0, amd.1, false, epoch, vcpus);
+            let hi = run(intel.0, intel.1, false, epoch, vcpus);
+            assert_ne!(
+                ha.fp, hi.fp,
+                "{vcpus} vCPUs, epoch {epoch:?}: the host's form"
+            );
+            let pa = run(amd.0, amd.1, true, epoch, vcpus);
+            let pi = run(intel.0, intel.1, true, epoch, vcpus);
+            assert_eq!(
+                (&pa.fp, &pa.wfp, &pa.verdict),
+                (&pi.fp, &pi.wfp, &pi.verdict),
+                "{vcpus} vCPUs, epoch {epoch:?}: the portable form"
+            );
+            assert_eq!(pa.verdict, ha.verdict);
+            assert_ne!(pa.fp, ha.fp, "the portable form never equals the host's");
+            // twice the same
+            assert_eq!(run(intel.0, intel.1, true, epoch, vcpus).fp, pi.fp);
+        }
+    }
+}
+
 /// One run of the idle guest with a disk of these bytes, for an image of `epoch`.
 fn run_with_disk(epoch: Option<u64>, disk: &[u8]) -> RunResult {
     let (mut h, _) = Host::start_disk(

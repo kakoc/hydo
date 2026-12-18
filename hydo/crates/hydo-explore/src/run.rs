@@ -164,6 +164,19 @@ impl Cx {
             a.push("--turn-margin".into());
             a.push(tm.to_string());
         }
+        // Milestone 457 (tentative number): the KVM engine's portable fingerprints, recorded
+        // with the others (`hydo repro` repeats the runs in this form, and the result cache keeps
+        // them apart from the host's form); the engine reads HYDO_KVM_PORTABLE_FP itself
+        if self.kvm
+            && self
+                .env
+                .config
+                .env
+                .set_not_0(hydo_config::registry::HYDO_KVM_PORTABLE_FP)
+        {
+            a.push("--fp".into());
+            a.push("portable".into());
+        }
         a
     }
 

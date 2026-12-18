@@ -71,7 +71,21 @@ pub struct Script {
     /// DR6's host bits come from the host ([`Cpu::host_dr6_bits`]), as KVM's vCPU does. None:
     /// DR6 0 and no host bits, as before.
     pub host_dr6: Option<u64>,
+    /// A host CPU's FPU form (Milestone 457, tentative number): its MXCSR_MASK
+    /// ([`crate::portable::MASK_AMD`] or [`crate::portable::MASK_INTEL`]). Some: every fresh VM's
+    /// RAM gets an FXSAVE image as that CPU writes it at [`HOST_FXSAVE_AT`] and the mask alone at
+    /// [`HOST_MASK_AT`], as the guest kernel's saved FPU state and `mxcsr_feature_mask` hold it;
+    /// on Intel the vCPUs' FIP is set and their null DS keeps Intel's hidden parts. None: as
+    /// before.
+    pub host_fpu: Option<u32>,
 }
+
+/// Where [`Script::host_fpu`] writes its FXSAVE image (16-byte aligned).
+pub const HOST_FXSAVE_AT: usize = 0x10_0000;
+/// Where [`Script::host_fpu`] writes the mask alone.
+pub const HOST_MASK_AT: usize = 0x20_0000;
+/// The FIP an Intel host's FXSAVE stores ([`Script::host_fpu`]; AMD stores 0).
+pub const HOST_INTEL_FIP: u64 = 0x61_7fb2;
 
 impl Script {
     /// One vCPU running `program`.
@@ -81,14 +95,29 @@ impl Script {
             aps: Vec::new(),
             load_quirk: false,
             host_dr6: None,
+            host_fpu: None,
         }
     }
 }
 
-fn cpu_of(p: Arc<Program>, quirk: bool, host_dr6: Option<u64>) -> Box<dyn Cpu> {
+fn cpu_of(
+    p: Arc<Program>,
+    quirk: bool,
+    host_dr6: Option<u64>,
+    host_fpu: Option<u32>,
+) -> Box<dyn Cpu> {
     let mut s = CpuState::default();
     if let Some(v) = host_dr6 {
         s.debugregs.dr6 = v;
+    }
+    if let Some(mask) = host_fpu {
+        s.sregs.ds.unusable = 1;
+        if mask == crate::portable::MASK_INTEL {
+            s.fpu.last_ip = HOST_INTEL_FIP;
+            s.sregs.ds.limit = 0xffff_ffff;
+            s.sregs.ds.db = 1;
+            s.sregs.ds.g = 1;
+        }
     }
     Box::new(ScriptCpu {
         p,
@@ -107,25 +136,70 @@ fn cpu_of(p: Arc<Program>, quirk: bool, host_dr6: Option<u64>) -> Box<dyn Cpu> {
     })
 }
 
+impl Script {
+    /// [`Script::host_fpu`]: the host CPU's FXSAVE image and mask in RAM.
+    ///
+    /// # Safety
+    /// `ram` must be valid for writes of `len` bytes.
+    unsafe fn write_host_fpu(&self, ram: *mut u8, len: usize) {
+        let Some(mask) = self.host_fpu else {
+            return;
+        };
+        if ram.is_null() || len < HOST_MASK_AT + 4 {
+            return;
+        }
+        // SAFETY: the caller's RAM, `len` bytes, checked above
+        let r = unsafe { std::slice::from_raw_parts_mut(ram, len) };
+        let img = &mut r[HOST_FXSAVE_AT..HOST_FXSAVE_AT + 512];
+        img.fill(0);
+        img[0..2].copy_from_slice(&0x037fu16.to_le_bytes());
+        if mask == crate::portable::MASK_INTEL {
+            img[8..16].copy_from_slice(&HOST_INTEL_FIP.to_le_bytes());
+        }
+        img[24..28].copy_from_slice(&0x1f80u32.to_le_bytes());
+        img[28..32].copy_from_slice(&mask.to_le_bytes());
+        r[HOST_MASK_AT..HOST_MASK_AT + 4].copy_from_slice(&mask.to_le_bytes());
+    }
+}
+
 impl Hypervisor for Script {
     unsafe fn fresh_n(
         &mut self,
-        _ram: *mut u8,
-        _len: usize,
+        ram: *mut u8,
+        len: usize,
         n: usize,
     ) -> Result<Vec<Box<dyn Cpu>>, String> {
-        let mut v = vec![cpu_of(self.program.clone(), self.load_quirk, self.host_dr6)];
+        // SAFETY: the caller's RAM of `len` bytes
+        unsafe { self.write_host_fpu(ram, len) };
+        let mut v = vec![cpu_of(
+            self.program.clone(),
+            self.load_quirk,
+            self.host_dr6,
+            self.host_fpu,
+        )];
         for i in 1..n {
             let p = self.aps.get(i - 1).or(self.aps.last());
             let Some(p) = p else {
                 return Err(format!("hydo-kvm: the script has no program for vCPU {i}"));
             };
-            v.push(cpu_of(p.clone(), self.load_quirk, self.host_dr6));
+            v.push(cpu_of(
+                p.clone(),
+                self.load_quirk,
+                self.host_dr6,
+                self.host_fpu,
+            ));
         }
         Ok(v)
     }
-    unsafe fn fresh(&mut self, _ram: *mut u8, _len: usize) -> Result<Box<dyn Cpu>, String> {
-        Ok(cpu_of(self.program.clone(), self.load_quirk, self.host_dr6))
+    unsafe fn fresh(&mut self, ram: *mut u8, len: usize) -> Result<Box<dyn Cpu>, String> {
+        // SAFETY: the caller's RAM of `len` bytes
+        unsafe { self.write_host_fpu(ram, len) };
+        Ok(cpu_of(
+            self.program.clone(),
+            self.load_quirk,
+            self.host_dr6,
+            self.host_fpu,
+        ))
     }
     fn describe(&self) -> String {
         "hydo-kvm: a scripted vCPU".into()

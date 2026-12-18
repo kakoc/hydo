@@ -122,6 +122,10 @@ pub struct VmOpts {
     /// written since the base by their known hashes, the others on several threads. An image
     /// built at the fingerprint epoch 4 or later (Milestone 294).
     pub ram_tree: bool,
+    /// The portable fingerprint ([`crate::portable`], Milestone 457, tentative number): the same
+    /// value on AMD and Intel hosts. Off (the host's form) unless `HYDO_KVM_PORTABLE_FP` or the
+    /// image's epoch asks for it.
+    pub portable_fp: bool,
     pub cmdline: String,
     pub virtio: virtio::Config,
     /// the vCPUs (1: the machine of every recorded value; more: [`crate::smp`])
@@ -204,6 +208,8 @@ pub struct Vmm {
     host_dr6: bool,
     /// [`VmOpts::ram_tree`]
     ram_tree: bool,
+    /// [`VmOpts::portable_fp`]
+    portable_fp: bool,
     /// full-state cycles proven and resolved (statistics)
     pub state_cycles: u64,
     /// full-state looks that proved nothing (statistics)
@@ -411,6 +417,7 @@ impl Vmm {
             stale_events: o.stale_events,
             host_dr6: o.host_dr6,
             ram_tree: o.ram_tree,
+            portable_fp: o.portable_fp,
             state_cycles: 0,
             state_gave_up: 0,
             state_why: "",
@@ -2595,6 +2602,55 @@ impl Vmm {
         h
     }
 
+    /// All of guest RAM into the portable fingerprint ([`crate::portable::view`]): each page as
+    /// the view reads it, by the tree of page hashes (an image of epoch 4 or later) or page by
+    /// page. Every nonzero page is read (the base's page hashes are of the host's bytes), so it
+    /// costs more than [`Vmm::ram_hash`] when much of RAM is the base's.
+    fn ram_hash_portable(&self, h: u64) -> u64 {
+        use crate::portable::view;
+        let n = self.ram.len() / PAGE;
+        let mut own = vec![0u64; n.div_ceil(64)];
+        for k in self.ram.private_pages(self.base.as_deref()) {
+            own[k as usize / 64] |= 1 << (k % 64);
+        }
+        let base = self.base.as_deref();
+        let ram = self.ram.bytes();
+        let page = |k: usize| -> Option<&[u8]> {
+            if k >= n {
+                None
+            } else if own[k / 64] & (1 << (k % 64)) != 0 {
+                Some(&ram[k * PAGE..(k + 1) * PAGE])
+            } else {
+                base.filter(|b| b.nonzero(k)).map(|b| b.page(k))
+            }
+        };
+        let leaf = |k: usize, f: &dyn Fn(&[u8]) -> u64| -> Option<u64> {
+            let p = page(k)?;
+            let prev = k.checked_sub(1).and_then(page);
+            let mut out = [0u8; PAGE];
+            Some(if view(prev, p, page(k + 1), &mut out) {
+                f(&out)
+            } else {
+                f(p)
+            })
+        };
+        if self.ram_tree {
+            use hydo_hvm::ramtree;
+            let zero = ramtree::zero_leaf();
+            let ram_len = self.ram.len();
+            return ramtree::tree_hash(h, ram_len, ramtree::threads(), |k| {
+                leaf(k, &ramtree::leaf).unwrap_or(zero)
+            });
+        }
+        static ZERO: [u8; PAGE] = [0; PAGE];
+        let mut h = h;
+        for k in 0..n {
+            let before = h;
+            h = leaf(k, &|p| mix64(p, before)).unwrap_or_else(|| mix64(&ZERO, before));
+        }
+        h
+    }
+
     /// The run engine's fingerprint (hydo-hvm's `xfp` with this machine's parts): the console,
     /// the vCPU, the machine state without statistics, the RAM size, the devices and all RAM.
     pub fn xfp(&self) -> u64 {
@@ -2610,7 +2666,18 @@ impl Vmm {
             // (open item 102): left out since fingerprint epoch 3
             s = s.without_host_dr6(self.cpus[0].host_dr6_bits());
         }
-        let mut h = fnv(b"hydo-kvm-v1", OFFSET);
+        if self.portable_fp {
+            // Milestone 457: what the CPU writes otherwise on AMD and Intel reads as one value
+            s = s.portable();
+        }
+        let mut h = fnv(
+            if self.portable_fp {
+                crate::portable::PREFIX
+            } else {
+                b"hydo-kvm-v1"
+            },
+            OFFSET,
+        );
         h = fnv_u64(self.m.console_len, h);
         h = fnv(&self.console[..self.m.console_len as usize], h);
         h = s.hash(h);
@@ -2619,7 +2686,11 @@ impl Vmm {
         if self.vio.attached() {
             h = self.vio.hash(h);
         }
-        let mut h = self.ram_hash(h);
+        let mut h = if self.portable_fp {
+            self.ram_hash_portable(h)
+        } else {
+            self.ram_hash(h)
+        };
         if let Some(sm) = &self.smp {
             self.tsd_guard(sm);
             // several vCPUs: the other vCPUs and the several-vCPU state, after every part of a
@@ -2629,6 +2700,9 @@ impl Vmm {
                 let mut s = c.save().without_stale_events();
                 if !self.host_dr6 {
                     s = s.without_host_dr6(c.host_dr6_bits());
+                }
+                if self.portable_fp {
+                    s = s.portable();
                 }
                 h = s.hash(h);
             }

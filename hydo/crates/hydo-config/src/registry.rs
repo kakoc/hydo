@@ -427,6 +427,11 @@ variables! {
     /// is most of the cost of a short conversation (docs/design/agent-environments.md); for
     /// measuring that cost only.
     HYDO_KVM_NO_FP: Kvm, Developer, "flag: set", "", "hydo-kvm";
+    /// Set and not `0` (Milestone 457, tentative number): the KVM engine's fingerprints are
+    /// portable, the same on AMD and on Intel hosts (docs/design/kvm-engine.md, "Fingerprints
+    /// across CPU vendors"). `hydo run` and `hydo explore` record it in the run's engine
+    /// arguments (`--fp portable`), and `hydo repro` repeats a run in the form it was recorded in.
+    HYDO_KVM_PORTABLE_FP: Kvm, User, "flag: set and not `0`", "off", "hydo-kvm, hydo-cli, hydo-explore";
     /// `kvm`: the `hydo` command runs x86_64 images on the KVM engine instead of hvx (Linux;
     /// `--backend kvm` does the same for one command).
     HYDO_BACKEND: Kvm, User, "word: hvx | kvm", "hvx", "hydo-cli";

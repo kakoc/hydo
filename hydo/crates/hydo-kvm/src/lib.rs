@@ -54,6 +54,7 @@ pub mod machine;
 pub mod mem;
 pub mod msr;
 pub mod pic;
+pub mod portable;
 pub mod script;
 pub mod serve;
 pub mod smp;
