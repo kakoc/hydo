@@ -335,10 +335,9 @@ fn own_by_root(t: &MkfsTools, out: &Path, at: u64, src: &Path) -> Result<(), Fai
     Ok(())
 }
 
-/// The Mac release's mkfs: the same mke2fs options, run by the static arm64 mke2fs inside a
-/// helper VM (`<engine> hvm run`, the Mac engine's boot probe) on the raw file, instead of the
-/// host's mke2fs under libfaketime. hydo-build zeroes every time field afterwards, so the image is
-/// a pure function of the options.
+/// The Mac release's mkfs: the empty file system with the bytes of the static arm64 mke2fs, made
+/// by hydo-build itself ([`crate::emptyfs`], Milestone 475, tentative number), or for a size it
+/// does not know by that mke2fs in a helper VM ([`mac_mkfs_vm`]).
 #[allow(clippy::too_many_arguments)]
 fn mac_mkfs(
     _ctx: &Ctx,
@@ -356,6 +355,25 @@ fn mac_mkfs(
             "internal: populating a filesystem (mke2fs -d) is not supported on the Mac path".into(),
         ));
     }
+    if journal && crate::emptyfs::write(out, mib, uuid, seed)? {
+        return Ok(());
+    }
+    mac_mkfs_vm(rel, engine, out, mib, uuid, seed, journal)
+}
+
+/// The same mke2fs options, run by the static arm64 mke2fs of the release `rel` inside a helper VM
+/// (`<engine> hvm run`, the Mac engine's boot probe) on the raw file `out`, instead of the host's
+/// mke2fs under libfaketime. hydo-build zeroes every time field afterwards, so the image is a pure
+/// function of the options. The VM writes the whole file back.
+pub fn mac_mkfs_vm(
+    rel: &Path,
+    engine: &Path,
+    out: &Path,
+    mib: u64,
+    uuid: &str,
+    seed: &str,
+    journal: bool,
+) -> Result<(), Fail> {
     truncate_new(out, mib)?;
     let mut args = vec!["/bin/mke2fs".to_string()];
     args.extend(mke2fs_args("", uuid, seed, journal));
@@ -925,7 +943,9 @@ pub fn write_mbr(img: &Path, parts: &[(u32, u32)]) -> Result<(), Fail> {
         .map_err(|e| io_fail("cannot write", img, e))
 }
 
-/// A disk of `total_sectors` with the MBR and each (image, start lba) copied in.
+/// A disk of `total_sectors` with the MBR and each (image, start lba) copied in. Milestone 475
+/// (tentative number): without the images' chunks of zeros ([`copy_sparse`]), so the disk has
+/// the same bytes and stays sparse.
 pub fn assemble_disk(
     disk: &Path,
     total_sectors: u64,
@@ -943,10 +963,7 @@ pub fn assemble_disk(
         .open(disk)
         .map_err(|e| io_fail("cannot open", disk, e))?;
     for (img, lba) in images {
-        fo.seek(SeekFrom::Start(lba * 512))
-            .map_err(|e| io_fail("cannot seek", disk, e))?;
-        let mut fi = fs::File::open(img).map_err(|e| io_fail("cannot read", img, e))?;
-        std::io::copy(&mut fi, &mut fo).map_err(|e| io_fail("cannot copy into", disk, e))?;
+        copy_sparse(&mut fo, disk, img, lba * 512)?;
     }
     Ok(())
 }
@@ -1409,7 +1426,7 @@ pub fn assemble_disk_volumes(
         put(*lba, &ebr)?;
     }
     // Milestone 450 (tentative number): the x86_64 build writes no chunk of zeros (`sparse`);
-    // the arm64 build copies every byte, as before
+    // the arm64 build too since Milestone 475 (tentative number)
     let mut copy = |img: &Path, lba: u64| -> Result<(), Fail> {
         if sparse {
             return copy_sparse(&mut fo, disk, img, lba * 512);

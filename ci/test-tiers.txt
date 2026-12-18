@@ -30,6 +30,7 @@ hydo-build::client_partition             fast
 hydo-build::control                      fast
 hydo-build::equivalence                  full
 hydo-build::errlog                       fast
+hydo-build::mac_datafs                   fast
 hydo-build::netns                        fast
 hydo-build::oci                          fast
 hydo-build::oci_share                    fast

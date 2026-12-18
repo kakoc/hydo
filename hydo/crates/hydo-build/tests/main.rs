@@ -9,6 +9,7 @@ mod client_partition;
 mod control;
 mod equivalence;
 mod errlog;
+mod mac_datafs;
 mod netns;
 mod oci;
 mod oci_share;

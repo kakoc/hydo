@@ -356,7 +356,7 @@ fn assemble(
             [(p1 as u32, n1 as u32), (p2 as u32, n2 as u32)],
             &parts,
             &v,
-            false,
+            true,
         )
         .map(|_| ())
     }
@@ -721,10 +721,10 @@ pub fn build(
     let mut kept = None;
     let shas = if root_on_disk(&m) {
         // guest.root: disk (Milestone 284): the root is a read-only ext4 file system in p1, and
-        // the initramfs only mounts it. Its helper VM runs after the data file system's, one VM
-        // at a time.
+        // the initramfs only mounts it. Its helper VM runs after the data file system is made
+        // (in a helper VM of its own before Milestone 475, tentative number), one VM at a time.
         data_fs()?;
-        crate::step_time(ctx, io, "the data file system (the helper VM)");
+        crate::step_time(ctx, io, "the data file system");
         fix_times(io)?;
         let (f, mib) = disk_root(ctx, rootsec, &r, &name, bdir, out, &cpio, meta.as_ref(), io)?;
         crate::step_time(ctx, io, "the root file system (the helper VM)");
@@ -746,7 +746,7 @@ pub fn build(
         image::print_shas(io, &[&cpio, &disk])?
     } else {
         // p1 is a 1 MiB placeholder and the root is the initramfs. Milestone 473 (tentative
-        // number): the disk (the helper VM's data file system, the volumes, the disk's hash) is
+        // number): the disk (the data file system, the volumes, the disk's hash) is
         // made in a thread while the initramfs is compressed; neither reads the other's files.
         let (made, side) = std::thread::scope(|s| {
             let side = s.spawn(|| -> Result<(String, f64), Fail> {
@@ -791,7 +791,7 @@ pub fn build(
             crate::errln(
                 io,
                 &format!(
-                    "hydo-build: time {secs:.1} s the data file system (the helper VM), the volumes, the disk assembled and hashed (in a thread beside the initramfs)"
+                    "hydo-build: time {secs:.1} s the data file system, the volumes, the disk assembled and hashed (in a thread beside the initramfs)"
                 ),
             );
         }
