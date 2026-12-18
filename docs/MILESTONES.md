@@ -1825,3 +1825,9 @@ build machine, before 2026-10-13.
   the explorer prints each run that takes long. `hydo build --set` writes each variant
   into its own folder, and `hydo run --set` takes it. The guide has a Rust test program. Nothing
   recorded moved (open item 262)
+- M462 (tentative number): the limit of host time on the KVM and Mac engines. `--run-limit SECS`
+  sets `HYDO_KVM_WALL_SECS` and `HVM_WALL_SECS`, off by default. A phase out of its time ends with
+  `TIMEOUT`, or with `ERROR host time` when the guest's clock moved less than a hundredth of the
+  host time, which the explorer counts as not run. On KVM a workload that crawled ended after
+  123 s, where it had not ended in an hour. The recorded KVM Redis values stayed on 7 AMD hosts,
+  with and without a limit (open item 263)

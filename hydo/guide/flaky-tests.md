@@ -338,6 +338,19 @@ tested nothing, and does not run it again:
 ERROR host time workload: the workload did not end in 120 s of host time; its vCPU turns of q=1024 guest branches on 4 vCPUs are 1024 times shorter than the default of 1048576, and every turn's end costs the host a switch of vCPUs. Give a longer q=, or more host time with --run-limit SECS
 ```
 
+On the KVM and Mac engines a short turn costs little, and the slow runs come from the clock. Their
+guest clock moves only at VM exits, so a program that computes between reads of its own clock gets
+little guest time for much host time. At the limit these engines compare the guest's seconds with
+the host's. When the guest's clock moved less than a hundredth of the host time, the verdict says
+so, and the explorer counts the run as not run. A workload that computed until 20 s of its own
+clock had passed ended like this on KVM with `--run-limit 120`:
+
+```text
+ERROR host time workload: the workload did not end in 120 s of host time; the guest's clock moved 0.098 s in it, 1222 times slower than the host's. The guest computed between VM exits, and this engine's clock moves only at exits, so a program that waits for a time of its own clock runs that much longer. Give more host time with --run-limit SECS
+```
+
+Without a limit, the same run had not ended after an hour.
+
 While a run takes long, `hydo explore` prints a line for it after 60 s and each time that time
 doubles:
 

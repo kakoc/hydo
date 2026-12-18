@@ -35376,3 +35376,105 @@ under `~/bin/hvx-run` with this hydo:
 - a shared way to put the C library into an image.
 
 The gaps of `hydo onboard --auto` on Ballista stay in open item 259.
+
+## Milestone 462 (tentative number): the limit of host time on the KVM and Mac engines
+
+Status: done on 2026-12-18, with the programs of the branch `m462-time-limit-parity` (from `main`
+at `f9e0e4c6`, merged with Milestone 461's branch `m461-flaky-tests`). KVM ran on GitHub's
+runners over the 0.12.0 Linux release. The Mac ran on this Mac over the 0.12.0 Mac release.
+
+**Why.** Milestone 461 gave hvx a limit of host time for each phase of a run (the workload, the
+checks, the recovery), and the option `--run-limit SECS`. It also gave the verdict `ERROR host
+time <phase>`, which the explorer counts as not run. The KVM and Mac engines had no limit. A phase there ended
+only at the engine's exit budget, and `hydo run --run-limit` stopped with an error on them (open
+item 262).
+
+**What changed.**
+
+- The KVM engine (`HYDO_KVM_WALL_SECS`) and the Mac engine (`HVM_WALL_SECS`) end a phase after
+  that many seconds of host time. The run loop checks the time at each turn of the loop, and
+  the stop is `STOP_HOST_TIME`. Both settings are off by default, so every run ends as before.
+  A default of 900 s, as on hvx, would end real runs: on KVM the runs of Twenty took 1,089 to
+  1,913 s (Milestone 452).
+- `--run-limit SECS` of `hydo run`, `hydo repro` and `hydo explore` sets each engine's own
+  setting (`hydo_engine::run_limit_env`).
+- A phase that runs out of its time ends with `TIMEOUT <phase>`, as on hvx. Each engine writes the
+  guest seconds of the phase to its log at the limit.
+- When the guest's clock moved less than a hundredth of the host time
+  (`hydo_engine_proto::SLOW_CLOCK`), the verdict is `ERROR host time <phase>` and names the
+  clock. On KVM it also names a crawl that Milestone 452's watcher measured. Both engines move the
+  guest's clock only at VM exits, so a guest that computes between exits gets little guest time
+  for much host time. The explorer counts such a run as not run, as it counts hvx's short turns.
+- On KVM a short turn is no reason. The engine switches vCPUs at exits on one host thread. The
+  Redis example on 4 vCPUs took 2 s with `q=1`, 2 s with `q=16`, and 3 s at the default turn (an
+  Intel Xeon 6975P-C). So the explorer's line for a run that takes long names a KVM turn without
+  calling it slow.
+- The explorer's progress line counted a run out of host time as failed, because it counts a run
+  before the explorer gives it the class `not-run`. It now reads the verdict too. The warning at
+  the end of an exploration names runs out of host time.
+
+**The proof on KVM.** The image of the proof is a workload that computes between reads of its
+clock until 20 s of its own clock have passed. Its Redis service is idle. This manifest was a
+one-off of the runner branch and is not kept.
+
+- With `main`'s programs and no limit the run had not ended after 3,600 s, when `timeout` ended
+  it. The crawl watcher wrote nothing: no stretch without an exit reached its 5 ms.
+- With this branch and `--run-limit 120`, on two AMD EPYC 9V74 hosts, the run ended after 123 s:
+
+```text
+ERROR host time workload: the workload did not end in 120 s of host time; the guest's clock moved 0.098 s in it, 1222 times slower than the host's. The guest computed between VM exits, and this engine's clock moves only at exits, so a program that waits for a time of its own clock runs that much longer. Give more host time with --run-limit SECS
+```
+
+- `--run-limit 300` ended it after 302 s (0.236 s of guest time, 1,270 times slower). On 2 vCPUs
+  `--run-limit 120` ended it after 122 s (0.173 s, 695 times slower).
+- `hydo explore --backend kvm --seeds 1-3 --workers 1 --run-limit 60` ran its three schedules in
+  182 s. The summary had `"failures": 0` and `"refused": 3`, and each run record has the class
+  `not-run`. Its progress line said `1 schedule run (1 failed)`, the fault that this milestone fixed. With the
+  fix the same exploration printed `1 schedule run (0 failed, 1 not run)`.
+- The final programs on 2 vCPUs with `q=1` and `--run-limit 120` ended after 122 s with the same
+  verdict (0.174 s of guest time, 690 times slower). The first form of this branch named the
+  short turn there. Since the Redis measure it names the clock.
+
+**Recorded values on KVM.** A run that does not reach the limit keeps its values. The image of
+each job is the quickstart's Redis image as the published 0.12.0 release builds it (epoch 7,
+`245920356063c32a…`, the recorded bytes), and its netem image. Each job ran the 13 recorded
+schedules of `kvm/release-redis` and `kvm/release-redis-netem` three times: with `main`'s `hydo`
+and `hydo-kvm` (`f9e0e4c6`), with this branch's, and with this branch's and `--run-limit 900`.
+
+- On 7 AMD hosts (EPYC 7763 four times, 9V74 twice, 9V45 once) all 39 runs of each host gave the
+  recorded fingerprints and verdicts, for example `disk=none | run` `abe369f236f79c57` and
+  `disk=cut | run C=11 R=everysec` `ab57b0e096f95548`.
+- On 4 Intel Xeon 6975P-C hosts the three forms gave one fingerprint for each schedule, and the
+  recorded verdicts. Intel hosts have fingerprints of their own (Milestone 452).
+- The final programs gave the same on 7 more AMD hosts, four EPYC 7763, two 9V74, and one 9V45.
+  Each gave the recorded values of 13 of 13 schedules in all three forms.
+
+**The proof on the Mac.** Not run yet. The 0.13.0 release used this Mac's one VM while this
+milestone ran, and a Mac VM waits for its publication. The script runs the quickstart's Redis
+image of the 0.12.0 Mac release with and without `--run-limit 900`, which must give the recorded
+`690ba17b113132a5` and `620ef75eee122006`, and the crawling workload with `--run-limit 60`. The
+engine's unit test checks the Mac's verdicts.
+
+**Tests.** The new unit tests are these:
+
+- `serve::host_time_tests` of `hydo-kvm` and `hydo-hvm`;
+- `crawl::tests` of `hydo-kvm`, for a crawl that goes on;
+- `run_limit_tests` of `hydo-engine`;
+- the verdict test of `hydo-engine-proto`;
+- `slow::tests` and the progress test of `hydo-explore`.
+
+The scripted KVM engine's test `a_phase_out_of_its_host_time_ends_as_a_timeout` ends a guest
+that never ends after 1 s of host time. It also checks that a run with a limit that it does not
+reach keeps its fingerprints.
+
+On the Mac, `cargo fmt --all --check`, `cargo clippy -D warnings` of the seven changed crates, and
+the tests of `hydo-kvm`, `hydo-hvm`, `hydo-engine`, `hydo-engine-proto`, `hydo-explore` (all its
+tests), `hydo` (the program and `--test it`), `hydo-config` and `hydo-agents --test it` passed. On
+a GitHub runner with `/dev/kvm`, `cargo clippy -D warnings` of those crates and `hydo-hvx`, and the
+tests of `hydo-kvm`, `hydo-engine`, `hydo-engine-proto` and `hydo-hvx`, passed for the branch's
+first commit. The later commits change code that the Mac builds and tests too. Two files were
+recorded again with `HYDO_BLESS=1`: `hydo-config/INVENTORY.md` for the two new settings, and
+`hydo-cli/tests/golden/agents.jsonl` for the skill's sha256, which the guide's new paragraph
+changed. The merge of Milestone 461's branch needed no golden recorded again.
+
+**What stays open** is in open item 262 and open item 263.

@@ -3646,6 +3646,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       on 1 to 8 vCPUs failed.
     - The option `--run-limit` is the hvx engine's. On KVM a run ends at its exit budget or at
       `HYDO_KVM_CRAWL_SECS`. No run of a short KVM turn was measured.
+      Closed by Milestone 462 (tentative number): `--run-limit` sets the KVM engine's
+      `HYDO_KVM_WALL_SECS` and the Mac engine's `HVM_WALL_SECS`. A phase whose guest clock moved
+      less than a hundredth of the host time ends with `ERROR host time`. On KVM the Redis example
+      on 4 vCPUs took 2 s with `q=1` and 3 s at the default turn, so a short turn is no reason
+      there. What stays open is in open item 263.
     - The limit counts each phase of a run (the workload, the checks, the recovery), not the whole
       run. A run at the default turn that reaches it still ends with `TIMEOUT <phase>`, which the
       explorer shrinks.
@@ -3657,3 +3662,14 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       shared command or manifest key for them.
     - The explorer's default `--preempt --timing` applies only to a test program on one vCPU. A
       test program explored on several vCPUs without an option still draws one schedule.
+263. What Milestone 462 (tentative number) left of the limit of host time on the KVM and Mac
+    engines:
+    - The KVM and Mac engines have no limit unless `--run-limit` gives one. Without it, a run whose
+      guest clock crawls goes on for hours. On KVM a workload that computed until 20 s of its own
+      clock had passed had not ended after 3,600 s. A default such as hvx's 900 s would end real
+      runs, for example Twenty's runs of 1,089 to 1,913 s on KVM (Milestone 452).
+    - A phase out of host time whose guest clock moved less than a hundredth of the host time is
+      not run. An endless loop of the system that computes between VM exits ends the same way,
+      so on these engines it is not reported as `TIMEOUT`.
+    - The Mac engine has no watcher of a crawling clock, as KVM has since Milestone 452. It names
+      a slow clock only at the limit.
