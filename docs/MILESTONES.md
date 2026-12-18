@@ -1817,3 +1817,9 @@ build machine, before 2026-10-13.
   fingerprint on three AMD and three Intel CPU models. `hydo repro` repeats a run in its recorded
   form and compares a run of the other vendor by its verdict. Nothing recorded moved (open item
   258).
+- Milestone 460 (tentative number): portable KVM fingerprints on several vCPUs and at
+  x86-64-v3. On 4 vCPUs the guest kernel saved RFLAGS after MUL, whose ZF and PF the vendors set
+  otherwise; at v3 the XSAVE headers' x87 bit differs. The view reads SF, ZF, AF, and PF as 0, and
+  the x87 and SSE bits as set. Then 35 schedules, a two-service system on 1, 2 and 4 vCPUs, and the
+  stack on 1 vCPU gave one portable fingerprint on AMD and Intel runners. The explorer's cache and `--merge` treat portable runs of both vendors as one
+  machine. Nothing recorded moved (open items 258 and 261).

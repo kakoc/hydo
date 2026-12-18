@@ -3598,19 +3598,41 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       at the epoch 8.
 
 258. What Milestone 457 (tentative number) left of KVM fingerprints across CPU vendors.
+    Milestone 460 (tentative number) closed four of its parts and moved the rest to open item
+    261.
+    - Closed: a v3 guest's XSAVE headers. The view reads their x87 and SSE bits as set, and the
+      v3 images gave one portable fingerprint on AMD and Intel runners.
+    - Closed: several vCPUs. On 2 and 4 vCPUs the Redis image and a system of two services gave
+      one portable fingerprint on both vendors, after the view read the flags that MUL leaves
+      undefined.
+    - Closed: the explorer's result cache and `hydo explore --merge`. Runs of the portable form
+      share cache entries across vendors, and the merge names no vendors for them.
+    - Closed for merged explorations: `hydo repro` takes each failure's CPU from the part that ran
+      it.
+    - Moved to open item 261: the portable form as the default, the stale FXSAVE copy, and runs
+      recorded by hydo 0.2.0 or older.
+
+261. What Milestone 460 (tentative number) left of portable KVM fingerprints.
     - The portable form is opt-in (`HYDO_KVM_PORTABLE_FP=1`). As the default it would move every
-      recorded KVM value. So it needs a new fingerprint epoch, 9 at the earliest, because epoch 8
-      comes with 0.13.0. It also needs the default keyed on the epoch in `hydo_image::defaults`,
-      and the re-recording pass of open item 105.
-    - A v3 guest (`guest.cpu: v3`) is not covered. Its XSAVE images hold a header that says which
-      components the core tracks as initial, and that differs between CPU kinds (Milestone 194).
-      The view does not read it alike, and no v3 run on both vendors was made.
-    - Several vCPUs ran with the portable form on the scripted vCPU only, not on KVM.
-    - The view finds an FXSAVE image by its mask. A stale copy whose first 32 bytes were written
-      over, but whose FIP was not, would still differ. No run showed one.
-    - The explorer's result cache still keys KVM runs by the CPU's vendor and model, also runs
-      with portable fingerprints. `hydo explore --merge` of parts from both vendors still says
-      that fingerprints compare only on one machine.
+      recorded KVM value. So it needs a new fingerprint epoch, 9 at the earliest, the default
+      keyed on the epoch in `hydo_image::defaults`, and the re-recording pass of open item 105.
+    - A stale copy of an FXSAVE image whose mask was written over, but whose x87 pointers were
+      not, still reads otherwise on the two vendors. Milestone 460 found no sound rule: without
+      the mask the pointers are ordinary 8-byte words. Only a guest kernel that clears them
+      before each save would remove the source, and that needs a fingerprint epoch. No run showed
+      such a copy.
+    - The view's blind spots grew. A change of bits 2, 4, 6 or 7 alone in a small number with
+      the shape of RFLAGS is not seen, for example 2 against 6. Neither is a change of the x87 or
+      SSE bit alone in a v3 guest's XSAVE header.
+    - DIV, BSF, and BSR leave CF and OF undefined too. The view reads both as they are, and no run
+      showed a difference there.
+    - The proof ran the Redis image, the stack, and two v3 images on GitHub's runners, with AMD
+      EPYC and Intel Xeon CPUs (Milestone 460 names the models). No run on a hybrid Intel CPU
+      and no run on 8 vCPUs was made in the portable form.
     - `hydo repro` compares by verdict across vendors only when the record names the host's CPU.
-      A run recorded by hydo 0.2.0 or older has no `host_cpu`, and a merged exploration of both vendors has
-      none either.
+      A run recorded by hydo 0.2.0 or older has none.
+    - The stack's reproducer images do not run on 2 or 4 vCPUs on KVM, in either form and on
+      either vendor. Each run ended after about 345 s as `ERROR boot: SPIN`: a user-space
+      program of the service after Redis computed without a VM exit for 300 s. A vCPU's turn ends
+      after a count of exits, so a thread that spins while it waits for another vCPU can keep its
+      turn. Milestone 460 proved several vCPUs on a two-service system instead.

@@ -674,7 +674,7 @@ count, the timer, the PIC, the UART, the MSR model), the devices with the disk's
 and all guest RAM. The guest's TSC is not (the guest never reads it), and neither are SMM state
 and SIPI (no SMM, one vCPU).
 
-## Fingerprints across CPU vendors (Milestone 457, tentative number)
+## Fingerprints across CPU vendors (Milestones 457 and 460, tentative numbers)
 
 A run of one schedule makes the same VM exits on an AMD host and on an Intel host. Milestone 457
 traced every exit of the quickstart's Redis schedules on an AMD EPYC 9V45 and on two Xeon
@@ -692,6 +692,8 @@ that the CPU writes, and the guest decides nothing by them:
 | the hidden parts of unusable segments (a null DS, ES, FS, GS or LDT) | all 0 | limit `0xffffffff`, D/B and G set |
 | DR6 bits 11 and 16 | set | the CPU model's (Milestone 252) |
 | AF (RFLAGS bit 4) after an instruction that leaves it undefined, such as AND, OR, XOR and TEST: in the vCPU's RFLAGS and in RFLAGS that the guest kernel saved on its stacks | set in the runs measured, for example `0x16` | clear, for example `0x06` |
+| ZF and PF (RFLAGS bits 6 and 2) after MUL or IMUL, which leave SF, ZF, AF and PF undefined: in RFLAGS that `remove_entity_load_avg` saved after the scheduler's multiplications, in runs on 4 vCPUs (Milestone 460) | `0x02` | `0x46` |
+| at x86-64-v3, XSTATE_BV in the header of each XSAVE image (in RAM and in the vCPU's state): whether the core tracks the x87 state as initial (Milestone 460) | `0x2` | `0x3` |
 
 With `HYDO_KVM_PORTABLE_FP=1` the engine hashes the same parts in a view where each of these
 reads as one value (`src/portable.rs`):
@@ -701,15 +703,22 @@ reads as one value (`src/portable.rs`):
   whose bytes 28 to 31 hold one of the two masks. Its MXCSR (bytes 24 to 27) has no bit outside
   `0x0002ffff`, its byte 5 is 0, and its FCW has bits 13 to 15 clear. An image can begin in
   the 16 bytes before a page, so a page's view reads its neighbours' edges;
-- AF reads as 0 in every 8-byte aligned word of RAM that has the shape of RFLAGS. Such a word
-  has bit 1 set, and bits 3, 5, 12 to 15, 17, 19, 20 and 22 to 63 clear;
+- SF, ZF, AF and PF (the flags that MUL leaves undefined) read as 0 in every 8-byte aligned word
+  of RAM that has the shape of RFLAGS. Such a word has bit 1 set, and bits 3, 5, 12 to 15, 17,
+  19, 20 and 22 to 63 clear. CF and OF still count. Until Milestone 460 the rule read AF alone;
+- in a v3 guest, bits 0 and 1 of XSTATE_BV (x87 and SSE) read as set in each XSAVE image. An
+  XSAVE image is a 64-byte aligned FXSAVE image followed by a header: XSTATE_BV with no bit
+  outside x87, SSE and AVX, and the other 63 bytes of the header zero. The header can be in the
+  page after the image's first 512 bytes. The flags rule leaves such a header alone;
 - the vCPU's FIP, FDP and FOP read as zeros, the hidden parts of an unusable segment as zeros,
-  AF in RFLAGS as 0, and DR6's host bits as set.
+  SF, ZF, AF and PF in RFLAGS as 0, DR6's host bits as set, and in a v3 vCPU bits 0 and 1 of its
+  XSAVE header's XSTATE_BV as set.
 
 The view is one function on every host, so two runs that differ only in those bytes give one
 portable fingerprint, and two runs that differ anywhere else give two. What it gives up: a change
 confined to such a word, or to those 18 bytes of a block that looks like an FXSAVE image, is not
-seen, and neither is a change of bit 4 alone in a small number that has the shape of RFLAGS.
+seen, and neither is a change of bits 2, 4, 6 or 7 alone in a small number that has the shape
+of RFLAGS, for example 2 against 6, nor a change of the x87 or SSE bit alone in an XSAVE header.
 A portable fingerprint starts its hash with `hydo-kvm-p1` instead of `hydo-kvm-v1`, so it
 never equals a fingerprint of the host's form. It reads every nonzero page of RAM, also the pages
 of a RAM base whose page hashes the host's form takes from the base.
@@ -720,19 +729,41 @@ compares a KVM run of the host's form from a CPU of the other vendor by its verd
 line that says why. Without the variable nothing changes: the host's form gives every recorded
 value.
 
+The explorer treats runs of the portable form from either vendor as runs of one machine
+(Milestone 460):
+
+- its result cache (`HYDO_EXPLORE_CACHE`) keys a KVM run of the host's form by the CPU's vendor
+  and model, and a run of the portable form by the form (`cpu=portable`). A result cached on an
+  AMD host then answers the same run on an Intel host, and back;
+- `hydo explore --merge` of parts from both vendors names the vendors and says that fingerprints
+  compare only on one machine. For parts of the portable form it says nothing;
+- `hydo repro` of a merged exploration takes each failure's CPU from the part that ran its seed.
+  A failure of the host's form from the other vendor's part then compares by its verdict.
+
 Measured on GitHub's runners (Milestone 457): each of the 13 recorded KVM schedules of the Redis
 quickstart gave one portable fingerprint, twice each, on AMD EPYC 9V74, 9V45 and 7763 and on Intel
 Xeon 6975P-C and Xeon Platinum 8370C. The stack's two reproducer images gave one portable
 fingerprint each on AMD EPYC 9V74 and 7763 and on Intel Xeon 6975P-C and 6973P-C. The host's
 form gave the recorded values on every AMD runner.
 
-Not covered (docs/OPEN-ITEMS.md, open item 258):
+Measured on GitHub's runners (Milestone 460, run 50253275723), with the flags and header rules:
+35 schedules gave one portable fingerprint, twice each, on AMD EPYC 9V74 and 7763 and on Intel
+Xeon 6975P-C, Xeon Platinum 8370C and 8573C. They were the 13 recorded schedules of the Redis
+quickstart on 1 vCPU, 13 schedules on 2 and 4 vCPUs, and 9 at x86-64-v3 (two images, one
+schedule on 2 vCPUs). A system of two services, a Redis primary and its replica, gave one
+portable fingerprint for each of 5 schedules on 1, 2 and 4 vCPUs. The stack's two reproducer
+images gave one portable fingerprint each on 1 vCPU. At v3 the host's form differs between Intel models too
+(the Xeon Platinum 8573C against the Xeon 6975P-C and Xeon Platinum 8370C), and the portable
+form does not.
 
-- a v3 guest (`guest.cpu: v3`): its XSAVE header says which components a core tracks as
-  initial, and that differs between CPU kinds;
-- several vCPUs, which ran on the scripted vCPU only;
-- a guest program that reads its own FXSAVE image and branches on MXCSR_MASK or FIP. It would
-  run otherwise on the two vendors; no such program is known.
+Not covered (docs/OPEN-ITEMS.md, open item 261):
+
+- a stale copy of an FXSAVE image whose mask was written over and whose x87 pointers were not.
+  Without the mask nothing marks the pointers, which are ordinary 8-byte words, so no rule of the
+  view can find them without hiding differences in pointers everywhere in RAM;
+- CF and OF after DIV, BSF or BSR, which leave them undefined. No run showed a difference there;
+- a guest program that reads its own FXSAVE image or XSAVE header and branches on MXCSR_MASK,
+  FIP or XSTATE_BV. It would run otherwise on the two vendors; no such program is known.
 
 ## The protocol
 
