@@ -35422,12 +35422,11 @@ off fails it), `run::tests::the_cache_keys_portable_kvm_runs_by_their_form_not_t
 `merge::tests::vendors_are_named_unless_the_fingerprints_are_portable`, and in the hydo CLI
 `a_merged_explorations_failure_takes_its_parts_cpu_vendor`. On the Mac `cargo fmt --all
 --check`, clippy with `-D warnings` on the changed crates, and the tests of hydo-kvm, hydo-engine,
-hydo-config and `hydo-agents --test it` passed. Every test of hydo-explore passed but three
-(`names::every_generated_schedule_names_only_what_the_manifest_has`,
-`identity::explorer_identity`, `corpus::explorer_corpus_round_trips`). They read every example,
-and the example `hydo/onboard/examples-mac/times-loop` that Milestone 459 added to `main` has one
-workload step, which the explorer refuses. The repository's CI (run 50253275963) passed clippy on
-Linux and macOS and failed in the same three tests.
+hydo-config, hydo-explore and `hydo-agents --test it` passed, after the merge of `main` at
+`f9e0e4c6`. Before that merge three tests of hydo-explore failed on `main`'s example
+`examples-mac/times-loop`, which `main` fixed at `041465a4`. The repository's CI (run
+50253275963) passed clippy on Linux and macOS, and failed in the fast tier only in those three
+tests.
 
 **Fingerprints.** Nothing recorded moves: without `HYDO_KVM_PORTABLE_FP` every fingerprint is
 computed as before, and the AMD runners gave the recorded values. The portable values of Milestone
