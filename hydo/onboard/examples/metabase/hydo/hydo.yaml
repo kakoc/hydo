@@ -1,0 +1,135 @@
+# Metabase 0.66.1 (the newest release, 2026-12), the business-intelligence server, as its
+# documentation's Compose file deploys it ("Running Metabase on Docker", "Example Docker compose
+# YAML file"): Metabase with its application database in PostgreSQL 16. RESULTS.md has the
+# promises under test and what was found.
+#
+#   sh ../build.sh            # bin/mbc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 448, tentative number), with
+# these changes by hand:
+# - The image is v0.66.1, the newest release; the documentation's file names v0.65.7.
+# - The plan of hydo-drive is replaced by the client mbc: Metabase's API needs a first user (POST
+#   /api/setup with the setup token) and a session.
+# - The service's root is writable (`writable: true`): the image's start script adds the user
+#   metabase to /etc/passwd and /etc/group, makes /metabase.db, changes the mode of
+#   /app/metabase.jar, and Metabase unpacks its drivers to /plugins, as Docker's writable container
+#   layer allows (`hydo onboard --auto` stopped at /etc/group).
+# - /etc/hosts names the guest's hostname, `(none)`: Metabase's scheduler (Quartz) resolves the
+#   host's name at its start, and the first start's migration v46.00-086 stops with "Couldn't get
+#   host name" without it (Docker gives each container a line for its own hostname).
+# - The readiness probe is mbc's GET /api/health; the first start migrates the application
+#   database, so it may take minutes.
+format: 1
+name: metabase
+description: "Metabase 0.66.1 with PostgreSQL: every dashboard that the API acknowledged stays with its last acknowledged content, an acknowledged delete stays, and every public link that Metabase handed out opens its dashboard, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 4096
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1024  # the data disk: PostgreSQL's data and the client's files (the writable root comes on top)
+  dirs: [vol/bind-pg_data, mbc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/mbc-{{arch}}", dst: /bin/mbc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      127.0.0.1 (none)
+      10.89.0.11 metabase
+      10.89.0.12 postgres
+
+services:
+  # image metabase/metabase:v0.66.1 = docker.io/metabase/metabase@sha256:15960a1cb1fcc196f40b00e1c7bab464cc0c49eea77956bd3f92efac761e3a8b
+  #   linux/amd64: sha256:e980325b5d6c96eea242e436849f287a415215aa6ff5f8e3213959d1d122b0e8
+  - name: metabase
+    image: {x86_64: images/metabase-metabase-v0.66.1-amd64.docker.tar}
+    image_ref: "metabase/metabase:v0.66.1"
+    env:
+      MB_DB_TYPE: "postgres"
+      MB_DB_DBNAME: "metabaseappdb"
+      MB_DB_PORT: "5432"
+      MB_DB_USER: "metabase"
+      MB_DB_PASS: "mysecretpassword"
+      MB_DB_HOST: "postgres"
+    port: 3000
+    addr: 10.89.0.11
+    depends_on: [postgres]
+    ready: "timeout 5 /bin/mbc ready"
+    ready_timeout: 900
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: /tmp, copy_up: true}
+    writable: true   # the start script writes /etc/passwd, /etc/group, /metabase.db and /plugins
+  # image postgres:16 = docker.io/library/postgres@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+  #   linux/amd64: sha256:93ae0bbaa24901043cb60b584589bc6b899e162bce714b9a78b2d4db5bbce11a
+  - name: postgres
+    image: {x86_64: images/postgres-16-amd64.docker.tar}
+    image_ref: "postgres:16"
+    env:
+      POSTGRES_USER: "metabase"
+      POSTGRES_DB: "metabaseappdb"
+      POSTGRES_PASSWORD: "mysecretpassword"
+    port: 5432
+    addr: 10.89.0.12
+    ready: "nc -z -w 2 10.89.0.12 5432"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-pg_data, dst: /var/lib/postgresql/data}   # the Compose file's ./pg_data
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every dashboard
+  # write that Metabase acknowledged is there at the end as acknowledged, unless a later write of
+  # the same dashboard replaced it; no write that Metabase refused took effect; and no create left
+  # more than one dashboard. `mbc readback` reads each dashboard of the run by its id and lists the
+  # collection hydo.
+  - id: writes
+    type: messages
+    history: w
+    msg: every dashboard write that Metabase acknowledged ends as Metabase acknowledged it
+    final: /bin/mbc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Metabase refused the request
+        effect: recorded
+      effects: at-most-one

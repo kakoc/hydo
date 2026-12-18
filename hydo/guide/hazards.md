@@ -92,18 +92,20 @@ Check each item and report what you found.
   too when the system stores times and checks them when it starts (hybrid clocks, leases).
   Without it the recovery boot's clock starts at `clock_start` again (`hydo guide faults`).
 - **Programs in FIPS mode.** A program whose crypto library runs in FIPS mode cannot start in
-  the guest. Such a library tests its entropy source when it starts, and the source times short
-  pieces of work with the clock. On hvx each read of the clock moves the guest's clock by the same
-  2 µs, so the times repeat and the test fails. The Mac and KVM engines were not tried. Two cases
-  are known:
+  the guest without `guest.clock_jitter: true`. Such a library tests its entropy source when it
+  starts, and the source times short pieces of work with the clock. Each read of the clock moves
+  the guest's clock by the same step, so the times repeat and the test fails. With the key each
+  read also moves the clock by a seeded amount (MANIFEST.md, "Programs that time their own
+  work"). Both cases below then start on KVM, and on hvx with a module built from this hydo
+  (`hydo module install`). The Mac engine has no answer. Without the key two cases are known:
   - Go with `GODEBUG=fips140=on` (Go 1.24 and later) stops with `panic: fips140/drbg: failed to
-    obtain initial entropy`. Turn the mode off. When an image's entrypoint sets the variable
-    itself, run the program directly with `entrypoint:` (the SeaweedFS example).
+    obtain initial entropy`. Set the key, or turn the mode off. When an image's entrypoint sets
+    the variable itself, run the program directly with `entrypoint:` (the SeaweedFS example).
   - AWS-LC in FIPS mode, as Rust's `aws-lc-rs` builds it with its `fips` feature, stops with
     `AWS-LC FIPS failure caused by: CPU Jitter entropy RNG initialization failed` (exit status
-    134). The mode is compiled in, so no setting turns it off. Run a build without FIPS mode, or
-    the programs that the entrypoint starts (the authentik example runs authentik's Python
-    programs instead of its Rust entrypoint `ak`).
+    134). The mode is compiled in, so no setting of the program turns it off. Set the key, run a
+    build without FIPS mode, or run the programs that the entrypoint starts (the authentik
+    example runs authentik's Python programs instead of its Rust entrypoint `ak`).
 
   `hydo inspect diagnose` and `hydo run` name the cause when a service's log has either message.
 - **Programs that measure themselves for a fixed time.** The Mac and KVM engines move the guest's
@@ -112,10 +114,13 @@ Check each item and report what you found.
   hashing speed at every start, three times for 150 ms of its clock. That took about an hour on
   KVM, where the guest has no SHA instructions. Turn such a measurement off where the program
   has a setting for it. Syncthing has none: its log level `WARN` did not stop it. Run such an
-  image on the Mac engine, whose guest has SHA instructions, or on hvx. The KVM engine ends such
-  a run as a SPIN after 300 s of host time with a crawling clock, and names the cause in the
-  engine's log. `HYDO_KVM_CRAWL_SECS` sets the time, and 0 turns it off. hvx counts the guest's branches and
-  has no such limit.
+  image on the Mac engine, whose guest has SHA instructions, or on hvx. The KVM and Mac engines
+  end such a run as a SPIN after 300 s of host time with a crawling clock, and name the cause in
+  the engine's log. `HYDO_KVM_CRAWL_SECS` and `HVM_CRAWL_SECS` set the time, and 0 turns it off.
+  hvx counts the guest's branches and has no such limit. A loop that unmaps memory can fill the
+  guest's RAM first, as a shell loop did on the Mac. The guest kernel frees its records of each unmapped
+  region only after a timer tick, which needs guest time. The run then ends as a SPIN in the kernel's
+  memory reclaim, and the engine's line names the crawl before it.
 - **Programs that signal their parent.** Some programs send their parent a signal when they are
   ready: gunicorn's `when_ready` hook in authentik sends SIGUSR1, and authentik's worker sends
   SIGUSR2. In a container the parent is the container's process 1, which takes the signal. In the

@@ -1,0 +1,8 @@
+#!/bin/sh
+# hydo: timeout=200
+# write the data set to /data/t (../../client/src/main.rs, setup) and sync it, so that a power cut
+# cannot shorten its files; then wait until both executors are registered and a first query
+# returns the right answer
+/bin/bq setup || exit 1
+sync
+exec /bin/bq settle 180

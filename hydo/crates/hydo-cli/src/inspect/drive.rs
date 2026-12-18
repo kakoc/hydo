@@ -452,25 +452,10 @@ impl Controller for Halt<'_> {
     }
 }
 
-/// An agent event or refusal as the agent's own JSON line (without its sequence number).
+/// An agent event or refusal as the agent's own JSON line (without its sequence number); the
+/// runner keeps a failed run's the same way (Milestone 463, tentative number).
 pub fn event_json(s: &Seen) -> Option<serde_json::Value> {
-    use hydo_agent_proto::line::AgentLine;
-    use hydo_agent_proto::msg::Event;
-    let text = match s {
-        Seen::Event(ev @ (Event::Exit(_) | Event::Done(_) | Event::Probe(_))) => AgentLine::Event {
-            v: hydo_agent_proto::msg::PROTO,
-            seq: 0,
-            ev: ev.clone(),
-        }
-        .encode(),
-        Seen::Refused { error, .. } => AgentLine::Error(error.clone()).encode(),
-        _ => return None,
-    };
-    let mut v: serde_json::Value = serde_json::from_str(&text).ok()?;
-    if let Some(o) = v.as_object_mut() {
-        o.remove("seq");
-    }
-    Some(v)
+    hydo_control::outputs::agent_event_json(s)
 }
 
 /// Takes the stop's snapshot and ends the conversation there.

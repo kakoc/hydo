@@ -545,7 +545,15 @@ pub fn transcript_files(prefix: &str) -> [(&'static str, String); 3] {
 /// tag itself (`<tag>.log`, `<tag>.agent.log`, `<tag>.work.jsonl`, ...).
 fn prefix_named(rest: &str) -> bool {
     rest.starts_with("control.")
-        || matches!(rest, "commands" | "logs" | "resources.json" | "screens")
+        || matches!(
+            rest,
+            "commands"
+                | "logs"
+                | "resources.json"
+                | "screens"
+                | crate::outputs::AGENT_EVENTS
+                | crate::resources::STACKS_AT_END
+        )
 }
 
 /// Milestone 453 (tentative number): the files of a worker's run `tag` in `from` (an
@@ -651,6 +659,16 @@ pub fn write_run_files(dir: &Path, tag: &str, prefix: &str, ran: &Ran, boot: Opt
     }
     if let Some(bt) = boot {
         let _ = std::fs::write(dir.join(&b.1), bt.transcript.to_jsonl());
+    }
+    // Milestone 463 (tentative number): a failed run's agent events, so that its diagnosis needs
+    // no replay to read them (a reboot's own stops are not kept)
+    if ran.in_order().into_iter().any(crate::outputs::failed) {
+        let mut convs: Vec<(&str, &Finished)> = boot.map(|bt| ("boot", bt)).into_iter().collect();
+        convs.push(("run", &ran.run));
+        if let Some(rec) = &ran.recovery {
+            convs.push(("recovery", rec));
+        }
+        crate::outputs::write_agent_events(dir, prefix, &convs);
     }
 }
 
@@ -850,7 +868,7 @@ impl AgentEngine {
         }
         crate::resources::Setup::of(&self.plan, &spec.kernel)
             .ok()
-            .map(Arc::new)
+            .map(|s| Arc::new(s.with_image(&spec.image)))
     }
 
     /// The engine for `image`, its plan read from the image. A shell-init image (built before
@@ -937,9 +955,13 @@ impl AgentEngine {
         let _ = std::fs::remove_file(&errlog);
         let acc_file = spec.outdir.join(crate::resources::file_name(""));
         let _ = std::fs::remove_file(&acc_file);
-        let taker = self
-            .account_setup(spec)
-            .map(|s| crate::resources::Taker::new(s, spec.outdir.join("resources.dump")));
+        // Milestone 466: every thread's stack where the engine ends the run
+        let stacks_file = spec.outdir.join(crate::resources::stacks_file_name(""));
+        let _ = std::fs::remove_file(&stacks_file);
+        let taker = self.account_setup(spec).map(|s| {
+            crate::resources::Taker::new(s, spec.outdir.join("resources.dump"))
+                .with_stacks(stacks_file.clone())
+        });
         let mut cr = self.inner.one_controlled(spec, &eng, &errlog)?;
         let mut note = String::new();
         let taken;
@@ -969,6 +991,8 @@ impl AgentEngine {
                     // Milestone 449: what the boot read of the services' logs and commands, and
                     // the logs at the engine's end when the engine ended the boot
                     crate::outputs::write(&spec.outdir, "", "", &fin.outputs);
+                    // Milestone 463 (tentative number): and the agent's events
+                    crate::outputs::write_agent_events(&spec.outdir, "", &[("boot", &fin)]);
                     Ok((None, None, result))
                 }
                 Err(DriveError::Run(RunError::Link(e))) => Err(e.0),
@@ -1028,9 +1052,14 @@ impl Engine for AgentEngine {
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "worker".into());
+        let stacks_file = spec
+            .outdir
+            .join(crate::resources::stacks_file_name(&format!("{worker}.")));
+        let _ = std::fs::remove_file(&stacks_file);
         let taker = self.account_setup(spec).map(|s| {
             crate::resources::Taker::new(s, spec.outdir.join(format!("{worker}.resources.dump")))
                 .logs_only()
+                .with_stacks(stacks_file)
         });
         let booted = {
             let mut ls = cb.session(None);
@@ -1061,6 +1090,11 @@ impl Engine for AgentEngine {
                 if let DriveError::Boot(_, fin) = &e {
                     let _ = std::fs::write(&boot_file, fin.transcript.to_jsonl());
                     crate::outputs::write(&spec.outdir, &format!("{worker}."), "", &fin.outputs);
+                    crate::outputs::write_agent_events(
+                        &spec.outdir,
+                        &format!("{worker}."),
+                        &[("boot", fin)],
+                    );
                     // Milestone 456 (tentative number): the boot's RESULT line, so that `hydo
                     // explore --first-run` gives the failed boot's run folder without a boot of
                     // `hydo run` ([`BOOT_RESULT`])
@@ -1234,6 +1268,10 @@ impl AgentWorker {
         }
         let prefix = format!("{tag}.");
         let _ = std::fs::remove_file(self.outdir.join(crate::resources::file_name(&prefix)));
+        let stacks_file = self
+            .outdir
+            .join(crate::resources::stacks_file_name(&prefix));
+        let _ = std::fs::remove_file(&stacks_file);
         let mut d = RunDriver {
             booted: &self.booted,
             schedule: &full,
@@ -1242,6 +1280,7 @@ impl AgentWorker {
             ran: None,
             account: self.resources.clone().map(|s| {
                 crate::resources::Taker::new(s, self.outdir.join(format!("{tag}.resources.dump")))
+                    .with_stacks(stacks_file)
             }),
             quiet: self.quiet,
         };
@@ -1380,6 +1419,7 @@ fn tag_files(dir: &Path, tag: &str) -> std::collections::BTreeMap<String, Vec<u8
                 && !n.ends_with(".agent.log")
                 && !n.ends_with(".err")
                 && !n.ends_with(".resources.json")
+                && !n.ends_with(crate::resources::STACKS_AT_END)
             {
                 if let Ok(b) = std::fs::read(e.path()) {
                     out.insert(n, b);
@@ -1699,14 +1739,17 @@ mod tests {
             "first.control.jsonl",
             "first.control.recovery.jsonl",
             "first.resources.json",
+            "first.stacks-at-end.json",
             "first.logs/db.log",
+            "first.agent-events.jsonl",
             "seed-1.log",
         ] {
             std::fs::write(from.join(f), f).unwrap();
         }
         std::fs::write(d.join("boot.jsonl"), "boot").unwrap();
         let n = move_run_as_one(&from, "first", Some(&d.join("boot.jsonl")), &to);
-        assert_eq!(n, 8);
+        // the tag's nine files of Milestones 453 and 466 and the agent events of Milestone 463
+        assert_eq!(n, 10);
         for (name, was) in [
             ("one.log", "first.log"),
             ("one.agent.log", "first.agent.log"),
@@ -1715,7 +1758,10 @@ mod tests {
             ("control.jsonl", "first.control.jsonl"),
             ("control.recovery.jsonl", "first.control.recovery.jsonl"),
             ("resources.json", "first.resources.json"),
+            ("stacks-at-end.json", "first.stacks-at-end.json"),
             ("logs/db.log", "first.logs/db.log"),
+            // Milestone 463 (tentative number): a failed run's agent events
+            ("agent-events.jsonl", "first.agent-events.jsonl"),
             ("control.boot.jsonl", "boot"),
         ] {
             assert_eq!(

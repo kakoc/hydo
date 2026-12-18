@@ -253,6 +253,12 @@ impl BootSpec {
             a.push("--exact-tick".to_string());
             a.push(w.to_string());
         }
+        // Milestone 454: seeded reads of the guest's clock (`guest.clock_jitter`); the KVM engine
+        // takes it as HYDO_CLOCK_JITTER
+        if kind == EngineKind::Hvx && crate::image::clock_jitter(&self.image) {
+            a.push("--clock-jitter".to_string());
+            a.push("on".to_string());
+        }
         // Milestone 470 (tentative number): an image of the fingerprint epoch 9 or later boots on
         // hvx with the CMOS clock and has its RAM hashed by the tree; the words only then, so an
         // engine program older than the milestone runs every older image as before
@@ -903,13 +909,28 @@ pub fn is_refused(verdict: &str) -> bool {
     verdict.starts_with("ERROR refused:") || verdict.starts_with("UNSUPPORTED on ")
 }
 
-pub use hydo_engine_proto::{is_host_error, HOST_OOM, SPIN_COUNTER_WORDS, SPIN_WORDS};
+pub use hydo_engine_proto::{
+    is_host_error, is_host_time, HOST_OOM, HOST_TIME, SPIN_COUNTER_WORDS, SPIN_WORDS,
+};
+
+/// Milestone 462 (tentative number): the engine setting of `--run-limit SECS`, the host time each
+/// phase of a run may take on `kind`: hvx's `HVX_EXPLORE_WALL_SECS` (default 900 s), the KVM
+/// engine's `HYDO_KVM_WALL_SECS` and the Mac engine's `HVM_WALL_SECS` (no limit by default).
+pub fn run_limit_env(kind: EngineKind, secs: u64) -> (String, String) {
+    use hydo_config::registry::{HVM_WALL_SECS, HVX_EXPLORE_WALL_SECS, HYDO_KVM_WALL_SECS};
+    let k = match kind {
+        EngineKind::Hvx => HVX_EXPLORE_WALL_SECS,
+        EngineKind::Kvm => HYDO_KVM_WALL_SECS,
+        EngineKind::Hvm => HVM_WALL_SECS,
+    };
+    (k.to_string(), secs.to_string())
+}
 
 /// Milestone 420: whether a run tested nothing of the system: the engine refused its schedule
 /// ([`is_refused`]), or the host's lack of memory ended it ([`is_host_error`]). Neither is a
 /// failure.
 pub fn not_run(verdict: &str) -> bool {
-    is_refused(verdict) || is_host_error(verdict)
+    is_refused(verdict) || is_host_error(verdict) || is_host_time(verdict)
 }
 
 /// The engine for this platform under a release root, with the configuration the program read.
@@ -1071,6 +1092,28 @@ mod engine_gone_tests {
         ] {
             assert!(!e.engine_gone(), "{e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod run_limit_tests {
+    use super::{run_limit_env, EngineKind};
+
+    /// Milestone 462 (tentative number): `--run-limit SECS` is each engine's own setting.
+    #[test]
+    fn each_engine_gets_its_own_setting() {
+        assert_eq!(
+            run_limit_env(EngineKind::Hvx, 120),
+            ("HVX_EXPLORE_WALL_SECS".to_string(), "120".to_string())
+        );
+        assert_eq!(
+            run_limit_env(EngineKind::Kvm, 120),
+            ("HYDO_KVM_WALL_SECS".to_string(), "120".to_string())
+        );
+        assert_eq!(
+            run_limit_env(EngineKind::Hvm, 30),
+            ("HVM_WALL_SECS".to_string(), "30".to_string())
+        );
     }
 }
 

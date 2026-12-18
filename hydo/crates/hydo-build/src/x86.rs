@@ -494,6 +494,18 @@ pub fn write_compiled(
             &format!("{BRANCH_TICK_PERIOD}\n"),
         )?;
     }
+    // Milestone 454: `guest.clock_jitter`, a seeded amount at each read of the guest's clock (hvx
+    // and KVM), and `guest.work_clock`, the KVM engine's clock that counts the guest's branches;
+    // nothing is written without them, so other images keep their bytes
+    if clock_jitter(&p.data) {
+        fsx::write_text(&r.join("etc/hydo/clock-jitter"), "on\n")?;
+    }
+    if work_clock(&p.data) {
+        fsx::write_text(
+            &r.join("etc/hydo/work-clock"),
+            &format!("{WORK_CLOCK_NS_PER_BRANCH}\n"),
+        )?;
+    }
     // Milestones 319 and 323: `guest.exact_tick`, how the hvx engine's guest kernel keeps time
     // (MANIFEST.md, "The guest's timer tick on hvx"). M319 wrote `jiffies` for the key; from the
     // fingerprint epoch 5 the key and its default write `tsc`. Nothing is written with `false`.
@@ -525,6 +537,29 @@ pub const BRANCH_TICK_PERIOD: u64 = 1 << 26;
 pub fn branch_tick(data: &Value) -> bool {
     data.get("guest")
         .and_then(|g| g.get("branch_tick"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Whether the manifest asks for seeded clock reads (`guest.clock_jitter: true`, Milestone 454).
+pub fn clock_jitter(data: &Value) -> bool {
+    guest_flag(data, "clock_jitter")
+}
+
+/// The nanoseconds that one of the guest's user-mode conditional branches adds to the KVM
+/// engine's clock with `guest.work_clock: true` (Milestone 454). An image keeps the value it was
+/// built with.
+pub const WORK_CLOCK_NS_PER_BRANCH: u64 = 2;
+
+/// Whether the manifest asks for the KVM engine's clock that counts the guest's work
+/// (`guest.work_clock: true`, Milestone 454).
+pub fn work_clock(data: &Value) -> bool {
+    guest_flag(data, "work_clock")
+}
+
+fn guest_flag(data: &Value, key: &str) -> bool {
+    data.get("guest")
+        .and_then(|g| g.get(key))
         .and_then(Value::as_bool)
         .unwrap_or(false)
 }
@@ -1489,6 +1524,24 @@ fn quick(
 mod guest_clock_tests {
     use super::guest_clock;
     use serde_json::json;
+
+    /// Milestone 454: `guest.clock_jitter` and `guest.work_clock` are on only with `true`, so an
+    /// image without them keeps its bytes.
+    #[test]
+    fn the_clock_keys_are_on_only_when_true() {
+        use super::{clock_jitter, work_clock};
+        for (k, f) in [
+            (
+                "clock_jitter",
+                clock_jitter as fn(&serde_json::Value) -> bool,
+            ),
+            ("work_clock", work_clock),
+        ] {
+            assert!(!f(&json!({})));
+            assert!(!f(&json!({"guest": {k: false}})));
+            assert!(f(&json!({"guest": {k: true}})));
+        }
+    }
 
     /// Milestone 323: from the fingerprint epoch 5 an x86_64 image keeps time with its TSC
     /// unless `guest.exact_tick: false` says otherwise; the key itself writes `tsc` on any

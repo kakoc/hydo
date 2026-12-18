@@ -108,6 +108,9 @@ pub const STOP_HUNG: i32 = 6;
 /// SPIN that only the rewind mode resolves, so the host runs the schedule again in that mode; a
 /// plain [`STOP_SPIN`] (no loop proven) it does not run again.
 pub const STOP_SPIN_COUNTER: i32 = 7;
+/// Milestone 462 (tentative number): a phase of a run used up its host time (`HYDO_KVM_WALL_SECS`,
+/// `--run-limit SECS`; off by default). The run ends there with no end state.
+pub const STOP_HOST_TIME: i32 = 8;
 
 // the low block never reaches the devices, the devices never reach KVM's pages, and those stay
 // below the high block

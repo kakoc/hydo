@@ -586,6 +586,21 @@ fn item_paths(items: &[Item]) -> Vec<&'static str> {
     out
 }
 
+/// `text` with each `{{p}}` of the manifest's `params:` replaced by its default.
+fn with_defaults(text: &str, data: &Value) -> String {
+    let mut s = text.to_string();
+    if let Some(ps) = data.get("params").and_then(Value::as_object) {
+        for (k, v) in ps {
+            let v = match v {
+                Value::String(x) => x.clone(),
+                other => other.to_string(),
+            };
+            s = s.replace(&format!("{{{{{k}}}}}"), &v);
+        }
+    }
+    s
+}
+
 /// An agent image carries its manifest text and the composer's meta (`/etc/hydo/compose.json`, as
 /// hydo-build stages it): `agent::plan_of_embedded` gives the plan the explorer's reading gives.
 #[test]
@@ -611,7 +626,10 @@ fn agent_images_carry_the_composer() {
                 assert_eq!(a.compose, b.compose, "{rel}");
                 assert_eq!(a.invariants, b.invariants, "{rel}");
                 assert_eq!(a.provision, b.provision, "{rel}");
-                assert_eq!(a.workload_run, b.workload_run, "{rel}");
+                // the image's workload text has the parameters' defaults in place of `{{p}}`
+                // (DataFusion's flaky-test examples of Milestone 458, whose saved regressions
+                // make their folders composed); the explorer's reading keeps the placeholders
+                assert_eq!(a.workload_run, with_defaults(&b.workload_run, &d), "{rel}");
                 assert!(a.compose.is_some(), "{rel}");
             }
             (Err(a), Err(b)) => assert_eq!(a.seam, b.seam, "{rel}"),

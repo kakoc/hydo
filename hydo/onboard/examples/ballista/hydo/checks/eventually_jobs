@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=420 after=heal poll=10
+# hydo-msg: every job that the scheduler accepted has ended (Completed or Failed) after the faults
+exec /bin/bq check jobs

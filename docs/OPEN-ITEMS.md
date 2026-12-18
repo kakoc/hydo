@@ -421,6 +421,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       gets a record of the epoch 9, and each boot reads the CMOS clock instead of waiting for it.
       Each fingerprint hashes RAM by its tree (docs/REBASELINE.md section 42). The values of the
       Mac and KVM engines move only by the images' records.
+    - M473 (tentative number): nothing moves at the epoch 8; eight recorded Mac images kept their
+      bytes. When a release raises the fingerprint epoch to 9, every Mac image of
+      `hydo/onboard/recorded.json` gets a new initramfs (the parallel gzip). Its bytes and every
+      Mac run's fingerprint move then (docs/REBASELINE.md section 43). No hvx or KVM value moves
+      for it.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2755,6 +2760,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       moves by a step drawn from the run's seed, or by the guest's retired branches since the
       last read. Either changes `hvx.c`, so it needs a side module and the full suite. The Mac
       and KVM engines were not tried.
+      Fixed by Milestone 454 (tentative number) with `guest.clock_jitter: true`: each read of
+      the clock first moves it by a seeded amount (`HVX_VM_TSC_JITTER` on hvx, the clock port on
+      KVM). Go's and AWS-LC's FIPS modes start in the example `fips-entropy` on the side module
+      `hvxcj` and on KVM (AMD and Intel), each schedule twice with one fingerprint. The main
+      module does not have the flag yet, and the Mac engine has no answer (open item 255).
     - `own_parent:` and `guest.violation_logs` are on by default from the fingerprint epoch 8
       only. Before it, a project sets them in its manifest. `hydo compose` does not write
       `own_parent: true`. Done at epoch 8 by Milestone 447 (tentative number): both are on
@@ -3134,6 +3144,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       an item still has no final state, and the check ends in `ERROR`.
     - The aarch64 `hydo-drive` (`739f0d3e…`) was built on the bare-metal machine only. Its
       second build on the Mac, which must give the same bytes, is to do before the release.
+
 241. What Milestone 440 (tentative number) left of the Mac engine's proofs:
     - The x86_64 build records the KVM engine's default kernel for an image with a `writable:
       overlay` service. The arm64 build did the same before this milestone. `oci::prepare` takes
@@ -3163,6 +3174,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Three things did not run on the Mac. They are Strapi's plan of Milestone 432, whose image
       needs a Docker build, Go's resolver with `guest.resolv_conf`, and an exploration of
       Mastodon's plan.
+
 242. What Milestone 443 (tentative number) left of s6-overlay and of the guest RAM of `--auto`
     on the Mac. The branches of campaign M and Milestone 437 use the numbers 239 to 241. So
     this number may change at their merge.
@@ -3201,6 +3213,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       at the trial write of the route that the scan chose, the crawler sandbox's `POST
       /archive-page` (item 244's route scan). The exploration ran with that resource taken out
       of the plan by hand.
+
 243. What `hydo onboard --auto` lacked on the four apps of campaign N (Milestone 444, tentative
     number; the number can change when the campaigns' branches are merged). Each `--auto` ran on
     hvx, in a copy of the app's newest release tag with the project's own Compose file. Open
@@ -3232,6 +3245,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The Compose import ignores `read_only: true` (Navidrome) and says so. The named volume
       `navidrome_data` on `/data` was not mounted, because the image's `/data` is the data
       disk's root. The image's `VOLUME /data` got an anonymous folder in its place.
+
 244. What `hydo onboard --auto` lacked on the four apps of campaign M (Milestone 442, tentative
     number), the first `--auto` runs on the Mac engine. Each ran in a copy of the app's newest
     release tag with the project's own Compose file. Open items 239 and 240 have the gaps of
@@ -3283,6 +3297,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `--auto`'s client `hydo-drive` ran on the Mac for the first time, in the trial writes of
       step 4 (Actual Budget, Mealie, Linkding). `hydo guide capabilities` still says "not run on
       the Mac yet" for it.
+
 245. What Milestone 445 (tentative number) left of the `hydo onboard --auto` gaps of campaigns L
     (open item 248), M (open item 244) and N (open item 243). Each of those items also says which
     of its gaps Milestone 445 closed.
@@ -3339,6 +3354,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         - a run of Firefly III and Karakeep with Milestone 443's s6-overlay support.
       - The Mac's second build of this re-pin's aarch64 `hydo-drive`, which must give the same
         bytes, is to do before the release.
+
 246. What `hydo onboard --auto` and the Mac engine lacked in campaign O (Milestone 446,
     tentative number), the first `--auto` runs on images of the LinuxServer project. Each ran on
     the Mac engine, in a copy of the app's newest release tag with the image's documented Compose
@@ -3386,6 +3402,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       whole exploration (exit status 141) instead of that schedule.
     - `disk=ioerr:<p>` also reaches the client's own files on the data disk. FreshRSS's client
       lost its list of articles, so `eventually_serves` failed in every such run.
+
 247. Two saved regressions of campaign J pass since Milestone 441 (tentative number). The bugs
     stay, but each schedule caught its moment by chance, and the clients' longer history records
     moved the moment.
@@ -3399,6 +3416,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A regression that needs a fault inside one request would hold with a fault at an event of
       the program (`A=`), not at a round. An example is the worker's first query of the mention.
       Each needs a new schedule from an exploration of the folder as it is now.
+
 248. What `hydo onboard --auto` lacked on the four apps of campaign L (M438, tentative number). Each
     `--auto` ran on hvx, in a copy of the app's newest release tag with the project's own Compose
     file. Open item 239 has the gaps of campaign K, and this item names only new ones. Each
@@ -3457,6 +3475,44 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - ntfy answers `429` after 60 requests at once from one address. `hydo-drive` and a client
       are one visitor, so their writes fail under load unless
       `NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS` names the guest's network.
+
+249. What `hydo onboard --auto` lacked on the four apps of campaign P (Milestone 448, tentative
+    number). Metabase 0.66.1 stopped at step 4 after 6 minutes, and Baserow 3.0.1 after 14
+    minutes. Appsmith 2.8.2 stopped at step 4 after 6 minutes, and Payload 3.97.0 at step 1 after 1
+    second. Item 243 has
+    the plan line without a path, which Appsmith's `@PostMapping` without a value under a class
+    `@RequestMapping` gave again. Each example's RESULTS.md has the runs.
+    - Docker gives each container a hostname, a line for it in `/etc/hosts`, and the variable
+      `HOSTNAME`. In hydo a service sees the guest's hostname `(none)`, no line for it, and no
+      `HOSTNAME`, and the Compose file's `hostname:` does not reach it:
+      - Metabase's scheduler (Quartz) resolves the host's name in the first start's migration
+        and stopped with `Couldn't get host name`.
+      - Appsmith's supervisord names its log file after `$HOSTNAME` and stopped with "contains
+        names ('ENV_HOSTNAME') which cannot be expanded".
+    - A start script that writes many places of the root gets a hint for the first one only.
+      Metabase's adds a user to `/etc/group` and `/etc/passwd`, makes `/metabase.db`, and changes
+      the mode of `/app/metabase.jar`; `--auto` named `/etc/group`, and the build warned only
+      about `/plugins`. Appsmith's renews `/etc/ssl/certs`. `writable: true` covers Metabase, but
+      it copies the image onto the data disk, which Appsmith's 2.4 GB image does not fit.
+    - Two readiness checks fail. One never passes, and one passes too early.
+      - `hydo-drive ready redis` sends no password, and Baserow's Compose file starts Redis with
+        `--requirepass`. The check never passed. `--auto` stopped after 13 minutes and 43
+        seconds.
+      - Appsmith's loading page passed `hydo-drive ready http` 13 seconds after the boot. The
+        Java server was not up yet.
+    - The import leaves out the variable PWD. So Baserow's bind mount of `$PWD/Caddyfile` became
+      an empty folder, and its Caddy has no configuration. The import's 1249 warnings, one for each
+      empty variable of Baserow's file, hide that one.
+    - Two APIs that no scan reads, Metabase's Clojure routes (`api.macros/defendpoint`) and
+      Payload's one Next.js route for every path (`/api/[...slug]`). For Baserow the scan chose
+      `POST /api/abuse-reports/`, which is not the app's data.
+    - Payload's template runs `corepack prepare pnpm@latest && pnpm install && pnpm dev` at
+      start, which needs the network. Its named volume `node_modules` starts empty. The
+      example builds the app for production on the host and copies it into the root.
+    - Appsmith got 1024 MiB of RAM for a 2.4 GB image that runs a Java server, MongoDB, Redis,
+      and Node.js. It got the CPU level `v2`, without the AVX that its MongoDB needs. The run
+      stopped before either mattered.
+
 250. What Milestone 449 (tentative number) left of the faults of hydo itself in open item 246. Open
     items 240 to 249 are on other branches, so this number may change at their merge.
     - The logs at the engine's end need the guest kernel's `System.map` beside the kernel, as
@@ -3472,6 +3528,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       does not.
     - The resource account does not measure a root in guest RAM. So the diagnosis cannot tell a
       full root from a full data disk, and it names both places.
+
 251. What Milestone 450 (tentative number) left of the work on speed:
     - The unpacked layers are not kept between builds. Unpacking took 45 s of the Chatwoot
       example's build of 302 s. A build after a change of the manifest unpacks them again.
@@ -3500,9 +3557,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       session is told. Only the side module `hvxbd` has them now, and it passed the whole suite
       and the pinned reproducers. With the main module `hydo build` keeps its limit of 4,096
       MiB, and Windmill's image of 4,133 MiB does not fit.
-    - Run the hvx safety net on the change before the reload: the smoke run of syzkaller and the
-      suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
-      during Milestone 451.
+    - Closed by Milestone 465 (tentative number): the hvx safety net ran on GitHub's Intel
+      runners. Under KASAN, kmemleak, UBSAN, and lockdep the module of `main` gave no splat and no
+      leak. Its tests failed only where `hvx.c` before Milestone 451 failed on the same host.
+      `hvx_sparse_test` passed on both models. syzkaller ran 20 minutes and found no crash in hvx.
     - Ship the module with the sparse disks. The 0.13.0 release ships the module source of 0.12.0
       (`hydo/dist/linux/module/`, the module loaded on the bare-metal machine) because the
       safety net had not run. After the safety net and the reload,
@@ -3578,9 +3636,38 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       too; a build notices only a kept file of another size.
     - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at
       level 9 on one thread, 353 MB. A faster compression changes the image's bytes, so it needs
-      the next fingerprint epoch.
+      the next fingerprint epoch. Milestone 473 (tentative number) keyed a parallel gzip of the
+      initramfs on the fingerprint epoch 9: a test build at the epoch 9 built the image in 15 s.
+      Until a release raises the epoch, zlib's level 9 takes 86 s of each such build. The helper
+      VM's data file system (5 s) is then the longest step.
     - Milestone 456 (tentative number) did the second, third, and fourth parts of this list. It
       measured the first part on hvx. What stays is in open item 257.
+
+255. What Milestone 454 (tentative number) left of programs that time their own work. The number
+    may change when the branches of Milestones 445 to 454 are merged.
+    - Load the main module with `HVX_VM_TSC_JITTER`: this needs the user, after every other
+      session is told. Only the side module `hvxcj` has it now, and it passed the whole suite,
+      `hvx_hugeram_test` and the pinned reproducers. With the main module an image with
+      `guest.clock_jitter: true` stops before the boot and says why.
+    - Run the hvx safety net on the change before that load: the smoke run of syzkaller and the
+      suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
+      during Milestone 454.
+    - The Mac engine has no answer for either key. Its guest reads the arch counter without an
+      exit, so the engine cannot add an amount to a read, and it has no counter of the guest's
+      branches. arm64 images ignore both keys, so Go's and AWS-LC's FIPS modes still stop there.
+    - `guest.work_clock` runs only on hosts whose counters count a guest: of GitHub's runners the
+      Xeon 6975P-C, 8 of the 28 jobs of Milestone 454. Elsewhere the image is refused before the
+      boot, and without the key the crawl watcher of Milestone 452 ends such a run. A faster step
+      per exit without a counter was not built (Milestone 454 says why).
+    - The rate of 2 ns per user-mode conditional branch is fixed. Branches in the guest kernel
+      are not counted, so a guest that computes in its kernel (compression, a file system's
+      checksums) gets no time for it.
+    - At the merge with the branch of Milestone 452, its open item 253 and its hazard "Programs
+      that measure themselves for a fixed time" name `guest.work_clock`. Item 253 says that a
+      clock that counts the guest's work would let Syncthing finish on KVM, and the hazard names
+      no key.
+    - SeaweedFS and authentik still replace their images' FIPS-mode entrypoints. Neither example
+      ran again with `guest.clock_jitter: true`.
 
 257. What Milestone 456 (tentative number) left of the work on speed after open item 254.
     - Each other worker of an exploration still boots and provisions the guest. On hvx the
@@ -3591,15 +3678,78 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       yet. On the bare-metal machine each worker is an engine program of its own, run with sudo.
     - A diagnosis replays a run that ended with an error. The replay reads the services' logs
       at the failing stop, also when the run kept them. For Chatwoot's boot that could not start
-      rails, the replay took 278 seconds.
+      rails, the replay took 278 seconds. Milestone 463 (tentative number) did this part. A
+      failed run keeps the agent's events. The diagnosis replays only when the kept files do
+      not explain the failure.
     - Without the wait for the disk, `mke2fs` returns before its 3.3 GB reach the disk. The
       kernel then slows the next steps that write, while it writes the data back. In one build,
       the step of the data file system took 38.3 s, where it took 2.6 s with the wait. The
       disk's speed still bounds the build when other programs also write to the disk.
+    - Chatwoot's `--auto` without its failed try (Milestone 463, tentative number) built the
+      image twice, about 170 seconds apart. `mke2fs` took 52.9 s to 243.3 s in those builds. In
+      the builds of the program before, which booted twice in between, it took 5.5 to 27.1 seconds.
     - Chatwoot's first boot under `hydo onboard --auto` ended with `ERROR service start (rails)`:
       rails could not write `/app/tmp` on its read-only root. `--auto` added a tmpfs there,
       which took a second build and boot. The import does not propose that tmpfs before the
+      first build. Milestone 463 (tentative number) did this part. `hydo build --check` names
+      the folder that the Rails server makes at its start. `--auto` gives it a tmpfs before the
       first build.
+
+258. What Milestone 457 (tentative number) left of KVM fingerprints across CPU vendors.
+    Milestone 460 (tentative number) closed four of its parts and moved the rest to open item
+    261.
+    - Closed: a v3 guest's XSAVE headers. The view reads their x87 and SSE bits as set, and the
+      v3 images gave one portable fingerprint on AMD and Intel runners.
+    - Closed: several vCPUs. The view reads the flags that MUL leaves undefined. Since then the
+      Redis image and a system of two services gave one portable fingerprint on both vendors on 2
+      and 4 vCPUs.
+    - Closed: the explorer's result cache and `hydo explore --merge`. Runs of the portable form
+      share cache entries across vendors, and the merge names no vendors for them.
+    - Closed for merged explorations: `hydo repro` takes each failure's CPU from the part that ran
+      it.
+    - Moved to open item 261: the portable form as the default, the stale FXSAVE copy, and runs
+      recorded by hydo 0.2.0 or older.
+
+259. What hydo lacked in campaign Q (Milestone 458, tentative number).
+    - The campaign took two flaky tests of Apache DataFusion and ran Ballista under faults. The
+      examples `datafusion-flaky-20027`, `datafusion-flaky-26354` and `ballista` have the runs.
+    - The flaky-test guide's method for a race between threads is a turn sweep on several vCPUs.
+      DataFusion's `spill_pool::channel` doctest failed 0 of 93 schedules that way on 2 and 4
+      vCPUs. It failed 21 of 60 on one vCPU with two tokio worker threads and `--preempt
+      --timing`. The guide does not say when to use one vCPU with more runtime threads than
+      vCPUs.
+      Closed by Milestone 461 (tentative number): the guide starts with that setting, and `hydo
+      explore` of a test program on one vCPU draws `--preempt --timing` by default.
+    - A run with a short turn on several vCPUs has no limit in wall time. A test that takes 11.8 s
+      at the default turn did not end in 900 s with `hydo run --vcpus 4 "disk=none q=1024 | run"`.
+      And `hydo explore --vcpus 4 --turns --timing` ran 0 schedules in 10
+      minutes and printed neither the schedule that ran nor its turn length.
+      Closed by Milestone 461 (tentative number) on hvx: `--run-limit SECS`, the verdict `ERROR
+      host time` that names the short turn, and a line for each run that takes long. The KVM
+      and Mac engines stay in open item 262.
+    - A guest has at most 8 vCPUs, and nothing makes a program see more CPUs. DataFusion's
+      `smj_with_mem_limit_1` fails only on 32-CPU hosts in its report, and no run here failed.
+      Moved to open item 262.
+    - A parameter of `hydo.yaml` is fixed when the image is built, and `hydo build --set` writes the
+      image of every value to the same path. Each variant of a test program, and each setting,
+      needed a copy of the example's folder.
+      Closed by Milestone 461 (tentative number): such a build goes into the folder
+      `params-<name>-<value>`, and `hydo run --set` and `hydo explore --set` take it.
+    - The guide's build section shows a Go test only. A Rust test program that loads the C library
+      needs the library files in the image, and each Rust example has its own script that fetches
+      them from Ubuntu's packages.
+      Closed by Milestone 461 (tentative number): the guide has a section for a Rust test. Each
+      example still has its own script, and open item 262 keeps a shared one.
+    - `hydo onboard --auto` on Ballista 56.0.0's `docker-compose.yml` stopped at its first step,
+      2 s after the start, because no service had a resource for `hydo-drive`:
+      - The Compose file names `apache/datafusion-ballista-*:latest` on Docker Hub, which has no
+        such tag. The project publishes its release images on ghcr.io with the version as the
+        tag. The import fell back to a local build, and the machine had no Docker.
+      - `deploy.replicas: 2` became one executor, with a warning only.
+      - The scheduler serves its OpenAPI description at `/api/openapi.json` while it runs. The
+        scan reads only files, and the repository holds none.
+      - A query engine has no place to write items and read them back. `hydo-drive` has no
+        resource of a query whose right answer it knows from a data set it wrote.
 
 260. What Milestone 459 (tentative number) left of the starved timer interrupt:
     - The report named an older hydo's image of the same project that passed. That image was
@@ -3615,6 +3765,99 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       in Milestone 459 (`b0ab7a6caab902ac` at epoch 8, `3c75ea52b8e2bbfc` at epoch 7) are to
       measure again on the Mac.
 
+261. What Milestone 460 (tentative number) left of portable KVM fingerprints.
+    - The portable form is opt-in (`HYDO_KVM_PORTABLE_FP=1`). As the default it would move every
+      recorded KVM value. So it needs a new fingerprint epoch, 9 at the earliest, the default
+      keyed on the epoch in `hydo_image::defaults`, and the re-recording pass of open item 105.
+    - A stale copy of an FXSAVE image whose mask was written over, but whose x87 pointers were
+      not, still reads otherwise on the two vendors. Milestone 460 found no sound rule: without
+      the mask the pointers are ordinary 8-byte words. Only a guest kernel that clears them
+      before each save would remove the source, and that needs a fingerprint epoch. No run showed
+      such a copy.
+    - The view's blind spots grew. A change of bits 2, 4, 6 or 7 alone in a small number with
+      the shape of RFLAGS is not seen, for example 2 against 6. Neither is a change of the x87 or
+      SSE bit alone in a v3 guest's XSAVE header.
+    - DIV, BSF, and BSR leave CF and OF undefined too. The view reads both as they are, and no run
+      showed a difference there.
+    - The proof ran the Redis image, the stack, and two v3 images on GitHub's runners, with AMD
+      EPYC and Intel Xeon CPUs (Milestone 460 names the models). No run on a hybrid Intel CPU
+      and no run on 8 vCPUs was made in the portable form.
+    - `hydo repro` compares by verdict across vendors only when the record names the host's CPU.
+      A run recorded by hydo 0.2.0 or older has none.
+    - Closed by Milestone 464 (tentative number): the stack's reproducer images did not run on 2
+      or 4 vCPUs on KVM. Two mysqld threads spun on two vCPUs, each waiting for a thread that
+      needed a timer tick, and the engine's turns never moved the clock. Since the parking rule
+      the pinned schedule gives its verdict on 2 and 4 vCPUs, and one portable fingerprint on AMD
+      and Intel runners. Open item 265 keeps what the rule does not cover.
+
+262. What Milestone 461 (tentative number) left of the flaky tests of open item 259:
+    - A guest has at most 8 vCPUs, and nothing makes a program see more CPUs. DataFusion's
+      `smj_with_mem_limit_1` fails only on 32-CPU hosts in its report (issue 26354), and no run
+      on 1 to 8 vCPUs failed.
+    - The option `--run-limit` is the hvx engine's. On KVM a run ends at its exit budget or at
+      `HYDO_KVM_CRAWL_SECS`. No run of a short KVM turn was measured.
+      Closed by Milestone 462 (tentative number): `--run-limit` sets the KVM engine's
+      `HYDO_KVM_WALL_SECS` and the Mac engine's `HVM_WALL_SECS`. A phase whose guest clock moved
+      less than a hundredth of the host time ends with `ERROR host time`. On KVM the Redis example
+      on 4 vCPUs took 2 s with `q=1` and 3 s at the default turn, so a short turn is no reason
+      there. What stays open is in open item 263.
+    - The limit counts each phase of a run (the workload, the checks, the recovery), not the whole
+      run. A run at the default turn that reaches it still ends with `TIMEOUT <phase>`, which the
+      explorer shrinks.
+    - On the 26354 example, `--turns` on 4 vCPUs drew 4 turns in 20 schedules that did not end in
+      120 s: `q=91`, `q=1262`, `q=6218` and `q=9096`. The explorer draws turns of 1 to 10,000
+      branches for one schedule in ten, whatever the test's length.
+    - Each Rust example fetches the C library's files with a script of its own (`build-test.sh` of
+      `datafusion-flaky-20027`, `datafusion-flaky-26354` and `qdrant-flaky-10200`). hydo has no
+      shared command or manifest key for them.
+    - The explorer's default `--preempt --timing` applies only to a test program on one vCPU. A
+      test program explored on several vCPUs without an option still draws one schedule.
+
+263. What Milestone 462 (tentative number) left of the limit of host time on the KVM and Mac
+    engines:
+    - The KVM and Mac engines have no limit unless `--run-limit` gives one. Without it, a run whose
+      guest clock crawls goes on for hours. On KVM a workload that computed until 20 s of its own
+      clock had passed had not ended after 3,600 s. A default such as hvx's 900 s would end real
+      runs, for example Twenty's runs of 1,089 to 1,913 s on KVM (Milestone 452).
+    - A phase out of host time whose guest clock moved less than a hundredth of the host time is
+      not run. An endless loop of the system that computes between VM exits ends the same way,
+      so on these engines it is not reported as `TIMEOUT`.
+    - The Mac engine has no watcher of a crawling clock, as KVM has since Milestone 452. It names
+      a slow clock only at the limit.
+
+    Closed by Milestone 469 (tentative number):
+    - The KVM and Mac engines end a phase after 7,200 s of host time by default
+      (`hydo_engine_proto::DEFAULT_WALL_SECS`; `HYDO_KVM_WALL_SECS=0` or `HVM_WALL_SECS=0` turns it
+      off). The longest real runs on these engines, Twenty's on KVM, took 1,089 to 2,268 s for
+      the whole run (Milestone 452).
+    - The Mac engine has the crawl watcher (`HVM_CRAWL_SECS`, 300 s, 0 off). It is the KVM
+      engine's watcher, which moved to `hydo_engine_proto::crawl`. Both engines measure each phase
+      afresh, so a crawl of an earlier run of the same engine counts nothing.
+    - The middle point is kept by decision. A phase whose clock crawls cannot tell an endless
+      loop of the system from a program that waits for a time of its own clock. The system's own
+      limits count guest time, so it did not get the time that they need, and the run is not
+      run. When the watcher measured the crawl, the verdict names the address where the guest
+      computed, which tells whose code it is. A system that hangs and waits gets its guest time,
+      because an idle guest's clock jumps to its next timer. On the Mac a stopped Redis and a
+      check that waited for it ended with `TIMEOUT check`, after the guest's clock had moved
+      3,189,516 s in 60 s of host time.
+    - On KVM a crawling workload ended after 332 s, and on the Mac one ended after 338 s, each as
+      the watcher's SPIN. What stays open is in open item 269.
+
+265. What Milestone 464 (tentative number) left of spinning vCPUs on KVM.
+    - The parking rule parks a vCPU only at a loop that the spin observer proves by its registers.
+      Such a loop stores nothing. A loop that the full-state cycles prove stores the same bytes in
+      each pass, and a counter loop changes a register in each pass. When every vCPU that can run
+      waits in such loops, the vCPUs still take turns without moving the clock. The run then ends
+      as a SPIN after `HYDO_KVM_CRAWL_SECS`. No run showed it. Milestone 466 (tentative number)
+      left it open. A parked vCPU looks again before each turn. For such a loop that look is a
+      full-state proof, with a dirty-page log and a single-stepped period.
+      That proof also counts on one vCPU: no other vCPU writes RAM during a pass. With several
+      vCPUs the rule needs a proof that holds while the other vCPUs run.
+    - Closed by Milestone 466 (tentative number): `hydo inspect stacks <run dir> --at end` refused
+      a run that the engine ended as a SPIN. Now such a run keeps every thread's stack from the
+      engine's last stop (`stacks-at-end.json`), and the command and the diagnosis read it.
+
 267. What Milestone 467 (tentative number) left of the work on a boot's time on hvx.
     - The guest kernel waits about one second of guest time, twice in every boot, for the CMOS
       clock. The module answers a read of an unhandled port with all bits set. So the clock's
@@ -3625,8 +3868,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       reload of the main module and the next fingerprint epoch. Milestone 470 (tentative number)
       added the clock to the module (`HVX_VM_CMOS_CLOCK`) and keyed it on the fingerprint epoch
       9. The main module's reload and the epoch are open item 270.
-    - Only the hvx engine skips the stops after `QUIET`. The Mac engine and KVM stop every 64
-      exits and refuse `QUIET`, so the host asks them at every stop.
+    - Since Milestone 468 (tentative number) the KVM engine and the Mac engine also skip the
+      stops after `QUIET`. They stop every 64 exits, so a boot and run of the Redis example make
+      about 410 stops. The skipped stops saved 0.01 s per run on KVM and 0.002 s on the Mac.
+      Their time is the guest's own. The engine's phase is 1.7 s of a KVM run of 1.9 s, and
+      1.0 s of a Mac run of 3 s. The host waits take 0.03 s and 0.02 s of it.
     - Each stop is still a run call of the module: about 16 µs of host time for 16 events in the
       kernel's wait. Fewer, longer run calls would move the stops at which the host sees a
       line, so they need the next fingerprint epoch.
@@ -3643,6 +3889,29 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       often bring lines, and its time is mostly the guest's.
     - Other sessions used the bare-metal machine during the measurements. A run's guest then ran
       up to 30 % slower in some rounds than in others, more than the change in a run's own time.
+    - On KVM an image that starts s6-overlay's `/init` under `pid_namespace: true` never
+      finished its boot. That happened on AMD runners and on Intel runners. That was Syncthing of the LinuxServer
+      project. Redis under the key passed, and the Mac ran the same image (Milestone 451 has the
+      runs). The next step
+      is a run with `HYDO_KVM_TRACE` on a KVM machine, to see where the guest is.
+
+269. What Milestone 469 (tentative number) left of the crawl watcher and the default limit:
+    - A window of 30 s with a faster clock restarts the count. On the Mac
+      a shell loop that crawled had such a window: the guest's kernel read its clock about
+      100,000 times in a row, 273 ms of guest time. The run then ended as a plain SPIN in the
+      kernel's memory reclaim, 10 s without an exit. An awk loop did neither. Neither the
+      kernel's reads nor the reclaim were traced to their cause.
+      Closed by Milestone 471 (tentative number): the shell's loop unmapped memory, and the
+      guest's kernel frees its records of each unmapped region through RCU after a timer tick.
+      The tick needs guest time, which the loop's work between exits does not give. When a tick
+      came, the kernel ran about 3 million RCU callbacks and read its clock once per 32 of them,
+      an exit each. Without a tick for minutes the records filled the guest's RAM, and the
+      kernel's reclaim, which cannot free them, ran without an exit. Both are effects of the crawl.
+      One window whose clock moved now pauses a crawl, and two in a row end it. A SPIN of one
+      stretch without an exit after a crawl comes with the watcher's own SPIN line, which names
+      the crawl. The engine cannot give the loop's work guest time on the Mac (open item 13).
+    - The default of 7,200 s rests on Twenty's runs of Milestone 452, which were not run again with
+      it. The longest recorded runs that ran with it took 85 s on KVM and 19 s on the Mac.
 
 270. What Milestone 470 (tentative number) left of the CMOS clock and the RAM's tree on hvx.
     - The user must reload the main module with the clock. Until then only the side module
@@ -3660,5 +3929,5 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       costs little there.
     - The clock raises no interrupt, and it keeps a write of the time without reading it back.
       A guest that sets the clock (an NTP daemon every 11 minutes) reads the virtual TSC's time.
-    - `hv/hvx/safety/build-debug.sh` on `main` lists fewer tests than Milestone 465's branch.
-      `hvx_cmos_test` must join the list of the branch that is merged.
+    - Done at the merge of Milestones 465 and 470: `hv/hvx/safety/build-debug.sh` lists
+      `hvx_cmos_test`.

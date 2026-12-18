@@ -152,6 +152,19 @@ variables! {
     /// with the key; the KVM engine then interrupts a stretch without exits at that count, and the
     /// Mac engine refuses the image. Without it neither engine changes.
     HYDO_BRANCH_TICK: Engine, User, "number", "", "hydo-engine, hydo-kvm";
+    /// Seeded clock reads (`guest.clock_jitter`, Milestone 454), from the image's
+    /// `/etc/hydo/clock-jitter`. hydo sets it for an image with the key; the KVM engine then moves
+    /// its clock by a seeded amount of 0 to 1,023 ns at each read of its clock port, so programs
+    /// that gather entropy from timing (Go's and AWS-LC's FIPS modes) see differences that vary.
+    /// The hvx engine takes the key as `--clock-jitter on`. Without it no engine changes.
+    HYDO_CLOCK_JITTER: Engine, User, "flag: set", "", "hydo-engine, hydo-kvm";
+    /// The clock that counts the guest's work (`guest.work_clock`, Milestone 454): the
+    /// nanoseconds that one of the guest's user-mode conditional branches between two exits adds
+    /// to the KVM engine's clock, from the image's `/etc/hydo/work-clock`. hydo sets it for an
+    /// image with the key; the KVM engine then counts the branches with a host counter (an Intel
+    /// host with one, as the branch tick) and stops before the boot on a host without one.
+    /// Without it the clock moves only by its step per exit.
+    HYDO_WORK_CLOCK: Engine, User, "number", "", "hydo-engine, hydo-kvm";
 
     // ------------------------------------------------------------------ HvxEngine
     /// `0` turns the host-call port off (M138; on by default since M140).
@@ -305,6 +318,12 @@ variables! {
     HVM_MAX_EXITS: Hvm, Developer, "number", "200000000", "hydo-hvm hvm";
     /// The engine's exit budget per phase of a run.
     HVM_RUN_EXITS: Hvm, Developer, "number", "50000000", "hydo-hvm";
+    /// Host seconds each phase of a run (the workload, the checks, the recovery) may take; a
+    /// phase that takes longer ends the run with `TIMEOUT <phase>`, or with `ERROR host time
+    /// <phase>` when a crawling clock made it slow (`--run-limit SECS`, Milestone 462, tentative
+    /// number). The default is a backstop for a run that would never end (Milestone 469,
+    /// tentative number). 0: no limit.
+    HVM_WALL_SECS: Hvm, Developer, "number", "7200", "hydo-hvm";
     /// Set: copy the console to stdout as it is written.
     HVM_ECHO: Hvm, Developer, "flag: set", "", "hydo-hvm";
     /// One line per VM exit into this file (and the interrupted PC at each acknowledge).
@@ -319,6 +338,11 @@ variables! {
     HVM_SPIN_SECS: Hvm, Developer, "number", "10", "hydo-hvm";
     /// Milliseconds of exit-free host time before the spin observer looks (a hint only).
     HVM_SPIN_MS: Hvm, Developer, "number", "5", "hydo-hvm";
+    /// Host seconds in which the guest computes between VM exits while its clock moves less
+    /// than a thousandth as fast, after which the run ends as a SPIN that names the cause
+    /// (Milestone 469, tentative number, as `HYDO_KVM_CRAWL_SECS`); the first 30 s of it give one
+    /// line in the engine's log. 0: off.
+    HVM_CRAWL_SECS: Hvm, Developer, "number", "300", "hydo-hvm";
     /// `0`: no spin observer (the bare watchdog).
     HVM_SPIN_OBSERVE: Hvm, Developer, "flag: not `0`", "on", "hydo-hvm";
     /// The spin observer's log file.
@@ -418,6 +442,12 @@ variables! {
     /// (Milestone 452, tentative number); the first 30 s of it give one line in the engine's
     /// log. 0: off.
     HYDO_KVM_CRAWL_SECS: Kvm, Developer, "number", "300", "hydo-kvm";
+    /// Host seconds each phase of a run (the workload, the checks, the recovery) may take; a
+    /// phase that takes longer ends the run with `TIMEOUT <phase>`, or with `ERROR host time
+    /// <phase>` when short turns or a crawling clock made it slow (`--run-limit SECS`, Milestone
+    /// 462, tentative number). The default is a backstop for a run that would never end
+    /// (Milestone 469, tentative number). 0: no limit.
+    HYDO_KVM_WALL_SECS: Kvm, Developer, "number", "7200", "hydo-kvm";
     /// `0` turns off, and any other value turns on, the spin observer's full-state cycles: it
     /// also proves loops that store to memory and use the vector registers, when the whole
     /// machine state repeats (every store rewrites the bytes that are there), and resolves them
@@ -432,6 +462,11 @@ variables! {
     /// is most of the cost of a short conversation (docs/design/agent-environments.md); for
     /// measuring that cost only.
     HYDO_KVM_NO_FP: Kvm, Developer, "flag: set", "", "hydo-kvm";
+    /// Set and not `0` (Milestone 457, tentative number): the KVM engine's fingerprints are
+    /// portable, the same on AMD and on Intel hosts (docs/design/kvm-engine.md, "Fingerprints
+    /// across CPU vendors"). `hydo run` and `hydo explore` record it in the run's engine
+    /// arguments (`--fp portable`), and `hydo repro` repeats a run in the form it was recorded in.
+    HYDO_KVM_PORTABLE_FP: Kvm, User, "flag: set and not `0`", "off", "hydo-kvm, hydo-cli, hydo-explore";
     /// `kvm`: the `hydo` command runs x86_64 images on the KVM engine instead of hvx (Linux;
     /// `--backend kvm` does the same for one command).
     HYDO_BACKEND: Kvm, User, "word: hvx | kvm", "hvx", "hydo-cli";
@@ -452,8 +487,9 @@ variables! {
     /// stop read; no fingerprint depends on it.
     HYDO_RESOURCES: Control, User, "flag: exactly `0` turns it off", "on", "hydo-control";
     /// Milestone 467: the host says `QUIET` at a stop where its controller would only
-    /// go on at the stops that follow with nothing to report, so an engine that can (hvx) goes on
-    /// there without asking. The run is the same; only the host's time changes.
+    /// go on at the stops that follow with nothing to report, so the engine (hvx; KVM and the Mac
+    /// engine since Milestone 468) goes on there without asking. The run is the same; only the
+    /// host's time changes.
     HYDO_QUIET_STOPS: Control, Developer, "flag: exactly `0` turns it off", "on", "hydo-control";
 
     // ------------------------------------------------------------------ Cli

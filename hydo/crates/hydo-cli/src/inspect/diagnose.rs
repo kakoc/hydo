@@ -499,6 +499,11 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
             "{core}: the phase ran out of its time limit (a command that never ends, a stuck \
              service, or a workload slower than workload.timeout)"
         );
+    } else if core.starts_with("ERROR host time") {
+        // Milestone 461 (tentative number): the hvx engine's verdict names the short turn that
+        // made the run slow, and what to change
+        d.failure = "timeout".into();
+        d.summary = core.clone();
     } else if core.starts_with("ERROR agent lines full") {
         // Milestone 348: the hvx engine's verdict names the cause and what to change
         d.failure = "vm".into();
@@ -1257,23 +1262,28 @@ fn keep_log(dir: &Path, svc: &str, e: &mut Evidence) {
     if std::fs::create_dir_all(&logs).is_ok() {
         let _ = std::fs::write(logs.join(format!("{svc}.log")), &clean);
     }
+    let (text, cut) = evidence_tail(&clean);
+    e.truncated |= cut;
+    e.text = text;
+}
+
+/// The last [`TAIL`] bytes of a log for `result.json`, from a line's start, and whether it was
+/// cut.
+fn evidence_tail(clean: &str) -> (String, bool) {
     let keep = TAIL as usize;
-    if clean.len() > keep {
-        e.truncated = true;
+    if clean.len() <= keep {
+        return (clean.to_string(), false);
     }
-    e.text = if clean.len() > keep {
-        let mut at = clean.len() - keep;
-        while !clean.is_char_boundary(at) {
-            at += 1;
-        }
-        let t = &clean[at..];
-        match t.split_once('\n') {
-            Some((_, rest)) if !rest.is_empty() => rest.to_string(),
-            _ => t.to_string(),
-        }
-    } else {
-        clean
+    let mut at = clean.len() - keep;
+    while !clean.is_char_boundary(at) {
+        at += 1;
+    }
+    let t = &clean[at..];
+    let text = match t.split_once('\n') {
+        Some((_, rest)) if !rest.is_empty() => rest.to_string(),
+        _ => t.to_string(),
     };
+    (text, true)
 }
 
 /// The last lines of a log for the summary: whole lines, the last [`QUOTE_LINES`] at most,
@@ -1362,13 +1372,15 @@ const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
         "its crypto library runs in FIPS mode (AWS-LC, as Rust's aws-lc-rs with its fips \
          feature builds it), whose CPU jitter entropy source cannot start in the guest: each \
          read of the clock moves the guest's clock by the same step, so the source's health \
-         test finds no jitter (`hydo guide hazards`, \"Programs in FIPS mode\"); run a build \
-         without FIPS mode, or the program the entrypoint starts",
+         test finds no jitter (`hydo guide hazards`, \"Programs in FIPS mode\"); set \
+         guest.clock_jitter: true (hvx and KVM), run a build without FIPS mode, or run the \
+         program the entrypoint starts",
     ),
     (
         &["fips140/drbg: failed to obtain initial entropy"],
         "Go's FIPS mode (GODEBUG=fips140=on) cannot gather its first entropy in the guest \
-         (`hydo guide hazards`, \"Programs in FIPS mode\"); turn the mode off",
+         (`hydo guide hazards`, \"Programs in FIPS mode\"); set guest.clock_jitter: true \
+         (hvx and KVM), or turn the mode off",
     ),
     (
         &["restricted-workspace"],
@@ -1420,12 +1432,14 @@ const FULL_DISK: &str = "a file system that it writes is full (`No space left on
      disk (MANIFEST.md, \"A writable root that keeps only the changes\"), and its other writes go \
      to the data disk (`data.size_mib`) or its own `storage:`; give the full one more room";
 
-/// The words of the KVM engine's lines about a guest clock that crawls (`hydo_kvm::crawl`,
-/// Milestone 452, tentative number): its note and the SPIN that ends the run.
+/// The words of the KVM and Mac engines' lines about a guest clock that crawls
+/// (`hydo_engine_proto::crawl`, Milestone 452 and Milestone 469, tentative numbers): its note and
+/// the SPIN that ends the run.
 pub const CRAWL_WORDS: [&str; 2] = ["a crawling clock: ", "SPIN: the guest's clock moved "];
 
-/// The KVM engine's line about a crawling guest clock in a run directory's engine logs, without
-/// its `hydo-kvm: ` prefix: the SPIN's when there is one, else the note's.
+/// The KVM or Mac engine's line about a crawling guest clock in a run directory's engine logs,
+/// without its `hydo-kvm: ` or `hydo-hvm: ` prefix: the SPIN's when there is one, else the
+/// note's.
 pub fn crawl_line(dir: &Path) -> Option<String> {
     let mut text = String::new();
     for f in ["engine.log", "one.engine.err", "boot.engine.err"] {
@@ -1436,10 +1450,13 @@ pub fn crawl_line(dir: &Path) -> Option<String> {
     }
     let lines: Vec<&str> = text.lines().collect();
     CRAWL_WORDS.iter().rev().find_map(|w| {
-        lines
-            .iter()
-            .find(|l| l.contains(w))
-            .map(|l| l.trim().trim_start_matches("hydo-kvm: ").to_string())
+        lines.iter().find(|l| l.contains(w)).map(|l| {
+            let l = l.trim();
+            l.strip_prefix("hydo-kvm: ")
+                .or_else(|| l.strip_prefix("hydo-hvm: "))
+                .unwrap_or(l)
+                .to_string()
+        })
     })
 }
 
@@ -1837,6 +1854,7 @@ fn diagnose_rec(
         d = with_evidence(ctx, rec, d).0;
         d.next.retain(|n| !n.contains("--evidence"));
     }
+    add_stacks_line(&mut d, &rec.dir);
     // what an exploration's diagnosis read, first (Milestone 324)
     if !notes.is_empty() {
         let mut next = notes;
@@ -1876,7 +1894,12 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
             names.join(", ")
         ));
     }
+    // Milestone 466: what each vCPU ran where the engine ended the run, and the threads that
+    // waited for a vCPU, from the stacks the run read there (MySQL's InnoDB threads that spun
+    // on KVM, and mysqld's loop on times() on the Mac, were named by hand from traces before)
+    add_stacks_line(&mut d, dir);
     // Milestone 452 (tentative number): the KVM engine's line about a guest clock that crawled
+    // (the Mac engine's too since Milestone 469, tentative number)
     // while a program computed between VM exits (Syncthing's hashing benchmark at its start)
     if let Some(l) = crawl_line(dir) {
         d.likely.insert(0, l);
@@ -1897,8 +1920,24 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
     // nsqd's log and its log before the restart)
     let violation = rec.doc.verdict.kind == "violation";
     if evidence_on && (rec.doc.verdict.kind == "error" || blind_recovery || named || violation) {
+        // Milestone 463 (tentative number): the services' logs and the agent's events that the run
+        // kept are the evidence when they explain the failure; the replay boots the guest again
+        // only for what is missing or only in the guest, and the note says which
+        let why = match replay_reason(&rec, &d, &kept) {
+            None => {
+                from_kept(&rec, &mut d, &kept);
+                return Some(d);
+            }
+            Some(why) => why,
+        };
         let (d2, ev) = with_evidence(ctx, &rec, d);
         d = d2;
+        if d.evidence_status == "collected" {
+            d.evidence_note = Some(format!(
+                "{}; replayed because {why}",
+                d.evidence_note.take().unwrap_or_default()
+            ));
+        }
         d.next.retain(|n| !n.contains("--evidence"));
         // keep what the replay saw of the agent when the consoles do not have it (hvx), so that
         // `hydo inspect events` shows the exits and readiness checks without another replay
@@ -1915,6 +1954,212 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
         }
     }
     Some(d)
+}
+
+/// Milestone 463 (tentative number): why the diagnosis of a failed run must replay it, or None
+/// when what the run kept explains the failure: the agent's events (on the console, or kept in
+/// `agent-events.jsonl`), the log of the service that failed (of every service the run started,
+/// when no service is named), and a failure that needs nothing that only the guest has. A run
+/// without a recorded end cannot be replayed, and its evidence says so as before.
+fn replay_reason(rec: &Recorded, d: &Diagnosis, kept: &[(String, String)]) -> Option<String> {
+    if rec.end().is_none() {
+        return Some("the run has no recorded end".into());
+    }
+    let events = rec
+        .files
+        .agent_events()
+        .is_some_and(|f| rec.dir.join(f).is_file())
+        || agent_events(rec)
+            .iter()
+            .any(|a| matches!(a.kind, "exit" | "done" | "probe" | "refused"));
+    if !events {
+        return Some(
+            "the run kept no agent events (on hvx the console has none), so it is not known \
+             which processes ended"
+                .into(),
+        );
+    }
+    let recovery = rec.end().map(|t| t.conv) == Some(Conv::Recovery);
+    // after the verdict the run read every service's log (`guest.violation_logs`): a service
+    // without a kept log wrote nothing
+    let all_read = logs_read_after_verdict(rec);
+    let has_log = |s: &str| all_read || kept_log_of(kept, s, recovery).is_some();
+    match &d.service {
+        Some(s) if !has_log(s) => return Some(format!("the run kept no log of {s}")),
+        Some(_) => {}
+        None => {
+            let missing: Vec<String> = service_names(rec)
+                .into_iter()
+                .filter(|s| !has_log(s))
+                .collect();
+            if !missing.is_empty() {
+                return Some(format!("the run kept no log of {}", missing.join(", ")));
+            }
+        }
+    }
+    let svc = d.service.as_deref().unwrap_or("the service");
+    match d.failure.as_str() {
+        "service-exited" | "restart" | "violation" => None,
+        "service-not-ready" => Some(format!(
+            "only the guest can run the readiness check of {svc} once"
+        )),
+        "service-setup" => Some(format!("the setup log of {svc} is only in the guest")),
+        "provision" => Some("the provisioning's log is only in the guest".into()),
+        f => Some(format!(
+            "a failure of the kind {f} needs the guest's processes, memory and kernel messages \
+             at the verdict"
+        )),
+    }
+}
+
+/// Whether the conversation of the run's verdict read a service's log after the verdict
+/// (`guest.violation_logs`, Milestone 428, which reads every service's log then): the services'
+/// logs are the files that their spawns name in `HYDO_LOG`.
+fn logs_read_after_verdict(rec: &Recorded) -> bool {
+    let Some(end) = rec.end() else {
+        return false;
+    };
+    let mut paths: Vec<String> = Vec::new();
+    for c in Conv::ALL {
+        for s in sends(rec, c).values().filter(|s| s.op == "spawn") {
+            let env: Vec<&str> = s
+                .json
+                .get("env")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let svc = s.h.as_deref().unwrap_or("");
+            if !env.iter().any(|e| e.strip_prefix("HYDO_SVC=") == Some(svc)) {
+                continue;
+            }
+            if let Some(out) = s.json.get("stdout").and_then(Value::as_str) {
+                if env.iter().any(|e| e.strip_prefix("HYDO_LOG=") == Some(out)) {
+                    paths.push(out.to_string());
+                }
+            }
+        }
+    }
+    let Some(t) = rec.transcript(end.conv) else {
+        return false;
+    };
+    let mut after = false;
+    for r in &t.records {
+        match r {
+            hydo_control::Record::Report { line, .. } if line.starts_with("HYDO-ORACLE: ") => {
+                after = true
+            }
+            hydo_control::Record::Send { bytes, .. } if after => {
+                let v: Value = serde_json::from_str(bytes.trim_start_matches('\u{18}').trim_end())
+                    .unwrap_or(Value::Null);
+                if v.get("op").and_then(Value::as_str) == Some("read")
+                    && v.get("path")
+                        .and_then(Value::as_str)
+                        .is_some_and(|p| paths.iter().any(|x| x == p))
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The text of service `svc`'s log that the run kept: the recovery boot's
+/// (`recovery-<svc>.log`) when the verdict came there, else the run's.
+fn kept_log_of<'a>(kept: &'a [(String, String)], svc: &str, recovery: bool) -> Option<&'a str> {
+    let find = |n: &str| {
+        kept.iter()
+            .find(|(k, t)| k == n && !t.trim().is_empty())
+            .map(|(_, t)| t.as_str())
+    };
+    if recovery {
+        if let Some(t) = find(&format!("recovery-{svc}")) {
+            return Some(t);
+        }
+    }
+    find(svc)
+}
+
+/// Milestone 463 (tentative number): the evidence from the services' logs that the run kept,
+/// without a replay ([`replay_reason`] found them enough): each log as "the log of S", the
+/// failing service's first, and the conclusions that [`refine`] draws from them.
+fn from_kept(rec: &Recorded, d: &mut Diagnosis, kept: &[(String, String)]) {
+    let recovery = rec.end().map(|t| t.conv) == Some(Conv::Recovery);
+    let mut names: Vec<String> = kept
+        .iter()
+        .map(|(k, _)| k.trim_start_matches("recovery-").to_string())
+        .filter(|k| !k.ends_with(".before-restart"))
+        .collect();
+    if let Some(s) = &d.service {
+        names.retain(|n| n != s);
+        names.insert(0, s.clone());
+    }
+    let mut seen: Vec<String> = Vec::new();
+    for svc in names {
+        if seen.contains(&svc) {
+            continue;
+        }
+        let Some(text) = kept_log_of(kept, &svc, recovery) else {
+            continue;
+        };
+        let file = if recovery && kept.iter().any(|(k, _)| *k == format!("recovery-{svc}")) {
+            format!("recovery-{svc}")
+        } else {
+            svc.clone()
+        };
+        // the runner's note of the bytes it left out is no line of the log
+        let (head_cut, body) = match text.split_once('\n') {
+            Some((first, rest)) if first.starts_with("[hydo: the first ") => (true, rest),
+            _ => (false, text),
+        };
+        let clean = strip_ansi(body);
+        let (t, cut) = evidence_tail(&clean);
+        d.evidence.push(Evidence {
+            what: format!("the log of {svc}"),
+            source: format!("{LOGS_DIR}/{file}.log"),
+            text: t,
+            bytes: clean.len() as u64,
+            truncated: head_cut || cut,
+            status: None,
+        });
+        seen.push(svc);
+    }
+    d.evidence_status = "kept".into();
+    d.evidence_note = Some(format!(
+        "read from what the run kept, without a replay: the agent's events and the services' \
+         logs ({LOGS_DIR}/ in the run directory); `hydo inspect diagnose {} --evidence` replays \
+         the run for the kernel's messages, memory and processes in the guest",
+        rec.dir.display()
+    ));
+    refine(d);
+}
+
+/// Milestone 466: [`stacks_line`] first among the conclusions, and the command of every stack.
+fn add_stacks_line(d: &mut Diagnosis, dir: &Path) {
+    if let Some(l) = stacks_line(dir) {
+        // no session starts in a run that the engine ended
+        d.next.retain(|n| !n.contains("hydo inspect start "));
+        d.likely.insert(0, l);
+        d.next
+            .insert(0, format!("hydo inspect stacks {} --text", dir.display()));
+    }
+}
+
+/// Milestone 466: the line of the diagnosis about the stacks where the engine ended the run
+/// (`stacks-at-end.json`); None for a run without them.
+fn stacks_line(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(hydo_control::resources::STACKS_AT_END)).ok()?;
+    let a: hydo_results::Inspect = serde_json::from_str(&text).ok()?;
+    let s = a.stacks.as_ref()?;
+    let at =
+        a.at.as_ref()
+            .map(|p| format!(" (stop {})", p.point))
+            .unwrap_or_default();
+    Some(format!(
+        "where the engine ended the run{at}: {}",
+        hydo_contracts::stacks::vcpu_summary(s)?
+    ))
 }
 
 /// The services' logs a run kept in `logs/` ((service, text)), by name; none for a run without.
@@ -2042,7 +2287,13 @@ pub fn text(d: &DiagnosisDoc) -> String {
         Some(n) => format!("{} ({n})", g.evidence_status),
         None => g.evidence_status.clone(),
     };
-    o.push_str(&format!("Evidence from the guest: {ev}\n"));
+    // Milestone 463 (tentative number): `kept` is read from the run's own files, not the guest
+    let from = if g.evidence_status == "kept" {
+        "the run's files"
+    } else {
+        "the guest"
+    };
+    o.push_str(&format!("Evidence from {from}: {ev}\n"));
     for e in &g.evidence {
         o.push_str(&format!(
             "  {} ({}, {} bytes{}{}):\n",
@@ -2342,6 +2593,72 @@ mod tests {
             crawl_line(&dir).as_deref(),
             Some("SPIN: the guest's clock moved 70.0 ms in 300 s")
         );
+        // Milestone 469 (tentative number): the Mac engine's lines
+        std::fs::write(
+            dir.join("engine.log"),
+            "hvm: x\nhydo-hvm: SPIN: the guest's clock moved 1.0 ms in 300 s\n",
+        )
+        .unwrap();
+        assert_eq!(
+            crawl_line(&dir).as_deref(),
+            Some("SPIN: the guest's clock moved 1.0 ms in 300 s")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 466: the diagnosis's line about each vCPU where the engine ended the run.
+    #[test]
+    fn the_stacks_line_names_each_vcpu_and_the_runnable_threads() {
+        use hydo_results::{Inspect, InspectStacks, RunPoint, StackThread, StackVcpu};
+        let dir = std::env::temp_dir().join(format!("hydo-diag-stacks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(stacks_line(&dir), None);
+        let v = |vcpu: u64, tid: u64, f: &str| StackVcpu {
+            vcpu,
+            pid: 300,
+            tid,
+            comm: "mysqld".into(),
+            mode: "user".into(),
+            pc: "0x1".into(),
+            function: Some(f.into()),
+        };
+        let doc = Inspect {
+            op: "stacks".into(),
+            at: Some(RunPoint {
+                point: "boot:812".into(),
+                conversation: "boot".into(),
+                stop: 812,
+                at: None,
+            }),
+            stacks: Some(InspectStacks {
+                vcpus: vec![
+                    v(0, 301, "IB_thread::start"),
+                    v(1, 305, "Detached_thread::run"),
+                ],
+                threads: vec![StackThread {
+                    pid: 300,
+                    tid: 306,
+                    comm: "ib_log_writer".into(),
+                    state: "running".into(),
+                    runnable: true,
+                    ..StackThread::default()
+                }],
+                ..InspectStacks::default()
+            }),
+            ..Inspect::default()
+        };
+        std::fs::write(
+            dir.join(hydo_control::resources::STACKS_AT_END),
+            serde_json::to_string(&doc).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            stacks_line(&dir).unwrap(),
+            "where the engine ended the run (stop boot:812): vCPU 0 ran mysqld (pid 300, tid 301) \
+             in user mode in IB_thread::start; vCPU 1 ran mysqld (pid 300, tid 305) in user mode \
+             in Detached_thread::run; runnable and waiting for a vCPU: ib_log_writer (tid 306)"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2608,6 +2925,98 @@ mod fixtures {
             g.summary
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A copy of a fixture in a folder of its own, with `edit` applied to each text file.
+    fn copy_of(name: &str, tag: &str, edit: impl Fn(&str, String) -> String) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("hydo-diag-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (n, bytes) in files(&fixture(name)) {
+            let bytes = match String::from_utf8(bytes) {
+                Ok(t) => edit(&n, t).into_bytes(),
+                Err(e) => e.into_bytes(),
+            };
+            std::fs::write(dir.join(n), bytes).unwrap();
+        }
+        dir
+    }
+
+    /// Milestone 463 (tentative number): a failed start whose run kept the agent's events and the
+    /// service's log is diagnosed from them, without a replay, and says the same as the replay
+    /// did (the fixture's `result.json` holds the replay's diagnosis). Without the events or the
+    /// log, or for a failure that only the guest can explain, the reason for the replay is named.
+    #[test]
+    fn a_failed_start_is_diagnosed_from_what_the_run_kept() {
+        let log = "[hydo: the first 9 bytes of the log left out]\n\n*** FATAL CONFIG FILE ERROR (Redis 7.2.4) ***\nReading the configuration file, at line 10\n>>> 'appendfsync \"sometimes\"'\nargument(s) must be one of the following: everysec, always, no\n";
+        let dir = copy_of("badconf", "kept", |_, t| t);
+        std::fs::create_dir_all(dir.join(LOGS_DIR)).unwrap();
+        std::fs::write(dir.join(LOGS_DIR).join("redis.log"), log).unwrap();
+        let rec = Recorded::load(&dir).unwrap();
+        let mut d = host(&rec).unwrap();
+        let kept = kept_logs(&dir);
+        assert_eq!(replay_reason(&rec, &d, &kept), None);
+        from_kept(&rec, &mut d, &kept);
+        assert_eq!(d.evidence_status, "kept");
+        assert_eq!(d.evidence[0].what, "the log of redis");
+        assert_eq!(d.evidence[0].source, "logs/redis.log");
+        assert!(d.evidence[0].truncated);
+        assert!(
+            !d.evidence[0].text.contains("[hydo:"),
+            "{}",
+            d.evidence[0].text
+        );
+        // the replay's evidence of the same log (the fixture's) gives the same conclusions
+        let mut r = host(&rec).unwrap();
+        let mut e = rec.doc.diagnosis.as_ref().unwrap().evidence[0].clone();
+        assert_eq!(e.what, "the log of redis");
+        e.text = evidence_tail(&e.text).0;
+        r.evidence.push(e);
+        refine(&mut r);
+        assert_eq!(d.summary, r.summary);
+        assert_eq!(d.likely, r.likely);
+        assert!(d.summary.contains("its log ends: "), "{}", d.summary);
+        // the kept log is not written again
+        assert_eq!(
+            std::fs::read_to_string(dir.join(LOGS_DIR).join("redis.log")).unwrap(),
+            log
+        );
+        // no log of the failed service: the replay reads it
+        std::fs::remove_dir_all(dir.join(LOGS_DIR)).unwrap();
+        let kept = kept_logs(&dir);
+        assert_eq!(
+            replay_reason(&rec, &d, &kept).as_deref(),
+            Some("the run kept no log of redis")
+        );
+        // ... unless the run read every service's log after its verdict: then it was empty
+        let read = "{\"at\":828915,\"by\":\"main\",\"bytes\":\"{\\\"id\\\":12,\\\"max\\\":16384,\\\"op\\\":\\\"read\\\",\\\"path\\\":\\\"/tmp/hydo/redis.log\\\",\\\"v\\\":1}\\n\",\"id\":12,\"n\":22257,\"t\":\"send\"}\n";
+        let read_dir = copy_of("badconf", "read", |n, t| {
+            if n != "control.boot.jsonl" {
+                return t;
+            }
+            let at = t.find("{\"end\":").unwrap();
+            format!("{}{read}{}", &t[..at], &t[at..])
+        });
+        let rec2 = Recorded::load(&read_dir).unwrap();
+        assert!(logs_read_after_verdict(&rec2));
+        assert!(!logs_read_after_verdict(&rec));
+        assert_eq!(replay_reason(&rec2, &host(&rec2).unwrap(), &[]), None);
+        // a failure that only the guest explains
+        let mut nr = host(&rec).unwrap();
+        nr.failure = "service-not-ready".into();
+        let kept = vec![("redis".to_string(), "x\n".to_string())];
+        assert_eq!(
+            replay_reason(&rec, &nr, &kept).as_deref(),
+            Some("only the guest can run the readiness check of redis once")
+        );
+        // no agent events (hvx's console has none): the replay reads them
+        std::fs::remove_file(dir.join(super::super::timeline::AGENT_EVENTS)).unwrap();
+        let rec3 = Recorded::load(&dir).unwrap();
+        assert!(replay_reason(&rec3, &host(&rec3).unwrap(), &kept)
+            .unwrap()
+            .starts_with("the run kept no agent events"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&read_dir);
     }
 
     #[test]

@@ -962,6 +962,7 @@ struct hvx_vm {
 	unsigned int cpu_v2;
 	unsigned int cpu_v3;		/* HVX_VM_X86_64_V3: guest AVX/XSAVE (implies cpu_v2) */
 	unsigned int cpu_cache;		/* HVX_VM_CPU_CACHE (M203): CPUID describes the caches */
+	unsigned int tsc_jitter;	/* HVX_VM_TSC_JITTER (M454): seeded amount per RDTSC */
 	unsigned int pmu_clock;		/* HVX_VM_PMU_CLOCK */
 	/* In-kernel vCPU scheduler (HVX_VM_SMP_SCHED with n_vcpus > 1). `sched` holds the
 	 * policy, the scheduler state and the VM-wide clock (its v[] array is unused here:
@@ -6248,7 +6249,16 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				 * BEFORE this RDTSC (vcpu->icount is bumped below, in
 				 * the shared retired-instruction block). COUNTER: a
 				 * free-running per-exit counter.
+				 *
+				 * HVX_VM_TSC_JITTER (M454): first move the clock by the
+				 * seeded amount of this read, a pure function of the
+				 * vCPU and its RDTSC count (hvx_abi.h).
 				 */
+				if (vm->tsc_jitter)
+					vcpu->tsc += fault_mix(HVX_TSC_JITTER_KEY ^
+							       ((u64)vcpu->index << 56) ^
+							       vcpu->rdtsc_count) &
+						     HVX_TSC_JITTER_MASK;
 				if (vcpu->tsc_mode == HVX_TSC_ICOUNT)
 					t = vcpu->tsc + vcpu->icount * vcpu->tsc_step;
 				else
@@ -7305,6 +7315,7 @@ static int hvx_create_vm(struct hvx_vm *vm, struct hvx_config *cfg)
 	vm->cpu_v2 = (cfg->flags & HVX_VM_X86_64_V2) ? 1 : 0;
 	vm->cpu_v3 = (cfg->flags & HVX_VM_X86_64_V3) ? 1 : 0;
 	vm->cpu_cache = (cfg->flags & HVX_VM_CPU_CACHE) ? 1 : 0;
+	vm->tsc_jitter = (cfg->flags & HVX_VM_TSC_JITTER) ? 1 : 0;	/* M454 */
 	vm->cmos_on = !!(cfg->flags & HVX_VM_CMOS_CLOCK);	/* M470 */
 	hvx_cmos_reset(vm);
 	/* M476: ticks at retired exits (not with the scheduler, whose turns land exactly) */

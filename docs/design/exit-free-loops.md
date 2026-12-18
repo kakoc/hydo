@@ -166,6 +166,26 @@ values with this tree on seven Intel hosts and one AMD host (run 43910568187).
   `hvm/ledger-spin` (16 schedules), and the published KVM values of the Redis release image on
   Intel and AMD runners.
 
+## The work clock (Milestone 454)
+
+The branch tick interrupts a loop. A program that measures its own speed needs something else:
+its clock must move while it computes. Syncthing hashes 2 MiB between two reads of the clock
+until 150 ms of its own time pass. Each read is an exit, and the engine's clock moved only 2.5 µs
+per exit, so its start took about an hour.
+
+`guest.work_clock: true` uses the same counter. At each exit the engine reads the counter and
+moves the clock by 2 ns for each user-mode conditional branch the vCPU retired since its last
+exit. A stretch that ends without an exit adds nothing: a resolved loop, a branch tick, and a
+rewind jump the clock or replay the stretch. The count is read at the exit itself and at the end
+of every stretch. The first version read it only after the run loop's `KVM_RUN`. Then the steps
+of a spin observer's look, whose number the host's timing decides, went into the next exit's
+count, and two runs of one schedule gave two fingerprints. Syncthing's image starts in 5 to 8 s
+of host time on a Xeon 6975P-C, with one fingerprint per schedule on three hosts.
+
+Without a counter the engine sees nothing of the guest's work between exits except the
+watchdog's kick, which comes at a host time. A step that grows for clock reads in a row would
+also speed up the clock of a program that polls it while it waits, so that was not built.
+
 ## Limits
 
 - Intel only. AMD's count is exact only with a setting that needs root (rr's `SpecLockMap` note),

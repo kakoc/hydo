@@ -24,10 +24,70 @@
 //! each, as `<prefix>logs/<service>.log` (a recovery boot's `recovery-<service>.log`): those the
 //! error-log scan reads before every verdict (`errors:`, no command more), and those
 //! `guest.violation_logs` reads after a verdict that is not OK.
+//!
+//! Milestone 463 (tentative number): a run whose verdict is not OK also keeps the agent's events
+//! that the runner saw, `<prefix>agent-events.jsonl` ([`write_agent_events`]): on hvx the agent's
+//! lines go over the host-call port, so the console has none of them, and the diagnosis replayed
+//! the run to read them.
 
 use hydo_agent_proto::msg::{Command, Event, Reply};
 use std::collections::BTreeMap;
 use std::path::Path;
+
+/// Milestone 463 (tentative number): the file of a failed run's agent events, one JSON object per
+/// line: `conversation`, `stop`, `at`, `line` (the agent's line without its sequence number), the
+/// form in which a replay of `hydo inspect` keeps them.
+pub const AGENT_EVENTS: &str = "agent-events.jsonl";
+
+/// An agent event (an exit, the end of a command or a probe) or a refusal as the agent's own JSON
+/// line, without its sequence number; None for anything else.
+pub fn agent_event_json(s: &crate::control::Seen) -> Option<serde_json::Value> {
+    use crate::control::Seen;
+    use hydo_agent_proto::line::AgentLine;
+    let text = match s {
+        Seen::Event(ev @ (Event::Exit(_) | Event::Done(_) | Event::Probe(_))) => AgentLine::Event {
+            v: hydo_agent_proto::msg::PROTO,
+            seq: 0,
+            ev: ev.clone(),
+        }
+        .encode(),
+        Seen::Refused { error, .. } => AgentLine::Error(error.clone()).encode(),
+        _ => return None,
+    };
+    let mut v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if let Some(o) = v.as_object_mut() {
+        o.remove("seq");
+    }
+    Some(v)
+}
+
+/// Whether a conversation ended with a verdict that is not OK, or the engine ended it.
+pub fn failed(f: &crate::runner::Finished) -> bool {
+    match &f.ending {
+        Some(crate::control::Ending::Verdict(v)) => {
+            !v.trim_start_matches("HYDO-ORACLE: ").starts_with("OK")
+        }
+        Some(_) => false,
+        None => true,
+    }
+}
+
+/// Milestone 463 (tentative number): the agent's events of the conversations `convs` ((the
+/// conversation's name, its conversation)) into `<prefix>agent-events.jsonl` ([`AGENT_EVENTS`]).
+/// The caller writes them for a failed run only ([`failed`]).
+pub fn write_agent_events(dir: &Path, prefix: &str, convs: &[(&str, &crate::runner::Finished)]) {
+    let mut s = String::new();
+    for (c, f) in convs {
+        for (st, v) in &f.events {
+            let line = serde_json::json!({"conversation": c, "stop": st.n, "at": st.at, "line": v});
+            s.push_str(&line.to_string());
+            s.push('\n');
+        }
+    }
+    if !s.is_empty() {
+        let _ = std::fs::write(dir.join(format!("{prefix}{AGENT_EVENTS}")), s);
+    }
+}
 
 /// The bytes kept of each command's output: its end.
 pub const KEEP: usize = 16 * 1024;
@@ -627,6 +687,66 @@ mod tests {
         );
         assert_eq!(read_back("recovery-end-2-eventually_probe.log"), "gone\n");
         assert_eq!(read_back("recovery-check-serves.log"), "last\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 463 (tentative number): an exit and a refusal are kept as the agent's lines
+    /// without their numbers, a reply is not; the file has one line per event with its stop.
+    #[test]
+    fn a_failed_runs_agent_events_are_kept() {
+        use crate::control::{Seen, StopInfo, Why};
+        use hydo_agent_proto::msg::Exit;
+        let exit = Seen::Event(Event::Exit(Exit {
+            h: "rails".into(),
+            id: 10,
+            status: 1,
+            sig: None,
+            timed_out: None,
+        }));
+        let v = agent_event_json(&exit).unwrap();
+        assert_eq!(v["ev"], "exit");
+        assert_eq!(v["h"], "rails");
+        assert!(v.get("seq").is_none(), "{v}");
+        assert_eq!(agent_event_json(&Seen::Console("x".into())), None);
+        let stop = StopInfo {
+            n: 7,
+            at: 99,
+            why: Why::Hostcall,
+            seen: 3,
+        };
+        let header = crate::transcript::Header {
+            controller: "test".into(),
+            conversation: "boot".into(),
+            schedule: None,
+            cadence: "default".into(),
+            start: "boot".into(),
+        };
+        let f = crate::runner::Finished {
+            ending: Some(crate::control::Ending::Verdict(
+                "HYDO-ORACLE: ERROR service start (rails)".into(),
+            )),
+            transcript: crate::transcript::Transcript::new(header),
+            result: String::new(),
+            snapshots: Vec::new(),
+            last_stop: None,
+            console: Vec::new(),
+            engine_verdict: None,
+            outputs: Vec::new(),
+            events: vec![(stop, v)],
+        };
+        assert!(failed(&f));
+        let dir = std::env::temp_dir().join(format!("hydo-agent-events-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_agent_events(&dir, "worker-0.", &[("boot", &f)]);
+        let t = std::fs::read_to_string(dir.join("worker-0.agent-events.jsonl")).unwrap();
+        let line: serde_json::Value = serde_json::from_str(t.trim()).unwrap();
+        assert_eq!(line["conversation"], "boot");
+        assert_eq!(
+            (line["stop"].as_u64(), line["at"].as_u64()),
+            (Some(7), Some(99))
+        );
+        assert_eq!(line["line"]["ev"], "exit");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

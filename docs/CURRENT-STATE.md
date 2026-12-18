@@ -333,15 +333,25 @@ every 16 events of the instruction clock, and at each stop the engine waited for
 answer. Now the host says `QUIET` at a stop while the schedule's controller would do nothing at the
 next stops that bring no line. The hvx engine then goes on at such stops without asking. The
 skipped stops keep their numbers, so the transcripts and the fingerprints stay the same.
-`HYDO_QUIET_STOPS=0` turns it off, and the Mac engine and KVM refuse `QUIET`. A boot
+`HYDO_QUIET_STOPS=0` turns it off. Since M468 (tentative number) the KVM engine and the Mac
+engine skip such stops too. They stop every 64 exits, so the Redis example's boot and run make
+about 410 stops on them. The skipped stops saved 0.01 s per run on KVM and 0.002 s on the Mac.
+A boot
 also makes its disk, scans the image and takes its snapshots on up to four threads. The
 Vaultwarden example's boot took 5.5 s instead of 8.2 s. Most of what remains is the kernel's two
 one-second waits for a CMOS clock that the module does not answer. With `HVX_EXPLORE_PHASES=1` the
 engine prints where a boot's time goes (`PHASES <tag> boot`, `BOOTSTOP`). Details:
 `docs/HISTORY.md` Milestone 467 (open item 267).
 
+**hvx's safety net.** The debug kernel and syzkaller run on GitHub's Intel runners through
+`safety.sh runner` (M465), or on the build machine. A debug job boots each bundle on one host and
+compares each module change with the baseline there. The 8573C runners lack the Monitor Trap
+Flag in nested VMX, and the 6975P-C runners have a PMU that does not count branches exactly.
+`run-debug.sh` names those skips, and `hv/hvx/SAFETY.md` has the table by model. Milestone 451's
+sparse disks and Milestone 454's `HVX_VM_TSC_JITTER` passed it.
+
 **The CMOS clock and the RAM's tree hash, waiting for the epoch 9 (M470, tentative number).** A
-module built from this branch has the CMOS clock (`HVX_VM_CMOS_CLOCK`): the ports `0x70` and
+module built from `main` has the CMOS clock (`HVX_VM_CMOS_CLOCK`): the ports `0x70` and
 `0x71` answer, and the time registers read the guest's virtual TSC as seconds since 1970-01-01. The
 guest kernel then reads the clock at once instead of waiting a second of guest time for it,
 twice per boot. The hvx fingerprints of an image of the fingerprint epoch 9 also hash guest RAM by
@@ -390,14 +400,27 @@ module or root, with one vCPU and a patched guest kernel (`bzImage-kvm`). With `
 builds with cgroups, `bzImage-kvm-cg` and `bzImage-kvm-smp-cg` (M234; `hydo_kvm::kernel` picks by
 the image's epoch). An image built at epoch 7 or later boots their builds with `/proc/<pid>/io`,
 `bzImage-kvm-io` and `bzImage-kvm-smp-io` (M376). `hydo explore --turns` and `--sweep turns`
-draw and search those turns (M227). The vCPU is at the
+draw and search those turns (M227). Since M464 (tentative number) the clock jumps to its next
+event when every vCPU that can run spins in a loop that the spin observer proved. Before, the
+vCPUs took turns forever and the clock stood still. The stack's reproducers then gave their
+verdicts on 2 and 4 vCPUs (`docs/design/kvm-vcpus.md`, "The parking rule"). The vCPU is at the
 x86-64-v2 level, or at x86-64-v3 for `guest.cpu: v3` on a host whose KVM has AVX2 (M189;
 `hv/kvm/v3-check.sh`). It runs on Intel and on AMD (GitHub's ubuntu-24.04 runners, 2026-11-08).
 Its fingerprints are its own. They differ between CPU vendors, because the guest's FXSAVE writes
 other bytes into its RAM on AMD. On Intel they differed between CPU models only in DR6's host
 bits, which leave the fingerprint of an image built at epoch 3 or later (M252). The AMD EPYC
 7763, 9V45, and 9V74 agree, and the recorded KVM values are theirs since M244, and at epoch 4 since M302. The verdicts are
-the same. Details:
+the same. Since M457 (tentative number) `HYDO_KVM_PORTABLE_FP=1` gives portable fingerprints, which
+are the same on AMD and Intel hosts. A run makes the same exits on both. The portable form reads
+each of the bytes that the CPU writes otherwise as one value. These are the mask of MXCSR, the x87
+pointers, the flags that MUL leaves undefined, the hidden parts of unusable segments, and DR6. At
+x86-64-v3 they include the x87 and SSE bits of each XSAVE header. Since M460 (tentative
+number) this holds on 1, 2 and 4 vCPUs and at x86-64-v3. `hydo run` and `hydo explore` record the form
+(`--fp portable`), and `hydo repro` repeats a run in it. A KVM run of the host's form from a CPU
+of the other vendor is compared by its verdict. The explorer's result cache keys a portable run
+by its form instead of the CPU, and `hydo explore --merge` treats portable parts from both vendors
+as one machine. The host's form stays the default, so every recorded value stays (open items 258
+and 261). Details:
 `docs/design/kvm-engine.md`, Milestones 159, 161, 175 and 189, and open item 45 in
 `docs/HISTORY.md` Milestone 187. Some guest loops make no VM exits and store to memory, for
 example TigerBeetle's polling of io_uring. The full-state cycles prove such a loop by the whole
@@ -414,7 +437,13 @@ hashing speed for a fixed time of its own clock at start. The KVM engine's clock
 exits, so the measurement took about an hour. The engine now writes one line to `engine.log` when
 the guest's clock moves less than a thousandth as fast as the host time of its computing. After
 `HYDO_KVM_CRAWL_SECS` (300 s) of it the run ends as a SPIN that names the cause. `HYDO_KVM_ECHO` works under `hydo run` since M452 (open item
-253).
+253). Since M469 (tentative number) the Mac engine has the same watcher (`HVM_CRAWL_SECS`), shared
+in `hydo_engine_proto::crawl`, and both engines measure each phase afresh. Since M471 (tentative
+number) one window of 30 s in which the clock moved pauses a crawl, and two in a row end it. A
+guest kernel gets no timer tick while the guest computes between exits, so its work that waits
+for the tick piles up. On the Mac its records of a shell loop's unmapped memory waited for ticks,
+until the kernel's reclaim ran 10 s without an exit. Such a SPIN after a crawl now comes with
+the watcher's own SPIN line, which names the crawl.
 
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
@@ -425,6 +454,31 @@ them without an exit it stops the vCPU at the exact count. Trap-flag steps from 
 overflow reach the count, and the timer comes there as at an idle HLT. It needs an Intel host whose counters count a
 guest; of GitHub's runners only the Xeon 6975P-C hosts do. The Mac engine refuses the key, and
 hvx ignores it. The design and the measurements are in `docs/design/exit-free-loops.md`.
+
+**A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
+a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine
+(`HYDO_KVM_WALL_SECS`) and the Mac engine (`HVM_WALL_SECS`) have the same limit since M462. Since
+M469 (tentative number) its default there is 7,200 s, a limit for a run that would never end.
+The longest real runs there took up to 2,268 s (Twenty on KVM). The crawl watcher ends a crawling
+clock after 300 s. `--run-limit SECS` of `hydo run`, `hydo repro` and `hydo explore` sets it on every engine.
+A phase that runs out of it ends with `TIMEOUT <phase>`, or with `ERROR host time <phase>` when the
+engine made it slow. On hvx the cause is a turn `q=` shorter than the default on several vCPUs.
+On KVM and the Mac it is a guest clock that moved less than a hundredth of the host time. The explorer counts the ERROR
+as not run (`hydo_engine::is_host_time`). On KVM a workload that computed between reads of its
+clock ended after 123 s with `--run-limit 120`, where it had not ended in an hour. Proof:
+`docs/HISTORY.md` Milestones 461, 462 and 469 (tentative numbers); open items 262 and 263.
+
+**Programs that time their own work (M454, tentative number).** `guest.clock_jitter: true` (a
+format-1 addition) moves the guest's clock by a seeded amount at each read. On hvx that is 0 to
+1,023 units of the TSC (`HVX_VM_TSC_JITTER`, a hash of the vCPU and its count of reads). On KVM
+it is 0 to 1,023 ns at each read of the engine's clock port. Go's and AWS-LC's FIPS modes then start, each
+schedule with one fingerprint (the example `fips-entropy`). Only the side module `hvxcj` has the
+flag until the main module is loaded with it (open item 255). `guest.work_clock: true` moves the
+KVM engine's clock by 2 ns for each user-mode conditional branch since the vCPU's last exit. The
+branch tick's counter counts them, so the key needs the same Intel hosts. Syncthing's LinuxServer
+image then starts in 5 to 8 s of host time on a Xeon 6975P-C, where it ended as a SPIN after
+about 745 s. Other hosts refuse the image before the boot. hvx ignores the key, and arm64 images
+ignore both. The design is in `docs/design/guest-clock.md` and `docs/design/exit-free-loops.md`.
 
 **The guest's clock on hvx (M319 and M323, tentative numbers).** Without a word on its command
 line, hvx's guest kernel keeps time with `refined-jiffies`, which counts a tick as 999,848 ns.
@@ -577,6 +631,17 @@ the Chatwoot example's image took 108.0 s, 38.8 s, 106.2 s and 127.4 s. Four bui
 branch took 128.0 s to 160.8 s. All eight gave the disk `3ce7fb36…`. `hydo-build --check` without
 `--build-dir` no longer writes `build/tree-bytes/` into the current folder. The details are in
 `docs/HISTORY.md` Milestone 456 (open item 257).
+
+**The Mac's arm64 build in parallel (M473, tentative number).** `HYDO_BUILD_TIMES=1` prints each
+step of an arm64 build. The root's archive goes to zlib in pieces while it is made. For a root in
+memory, a thread makes the disk (the helper VM's data file system, the volumes, the hash) while
+the initramfs is compressed. The trees of image services that share no tree are unpacked on up to
+four threads. The images keep their bytes: two builds of the voting example took 193 s instead of
+233 s. zlib's level 9 on one thread still takes 86 s of each. From the fingerprint epoch 9
+(`hydo_image::EpochDefaults::cpio_parallel_gzip`) the initramfs is one gzip member made from
+pieces of 1 MiB at level 6 on every thread, 0.5% larger. The arm64 guest kernels read only gzip.
+A test build at the epoch 9 built the voting example twice in 30 s and repeated its runs. The
+epoch stays 8, so no image changes yet. The details are in `docs/HISTORY.md` Milestone 473.
 
 ## One service's own clock
 
@@ -771,6 +836,21 @@ Since M211 the example `hydo/onboard/examples/etcd-flaky-22796` has a test that 
 when its whole process gets no CPU for about 40 ms. hydo's timing tokens alone never reach it.
 It fails on hvx under a CPU limit in the guest (the manifest's `limit` and `busy`), and so does
 the test outside hydo.
+
+**Flaky tests of real projects (M461, tentative number).** `hydo explore` of a test program
+(`workload.kind: test`, no `faults:`) on one vCPU draws `--preempt --timing` when the command
+names no option that varies the timing, and prints a line that says so. Before, every seed drew
+the same schedule. On DataFusion's flaky doctest (`hydo/onboard/examples/datafusion-flaky-20027`)
+`hydo explore --seeds 1-30` failed in 5 schedules, the first after 8 s. `hydo guide flaky-tests`
+starts with that setting and has a section for a Rust test program. On hvx a phase that runs out
+of host time with turns `q=` shorter than the default ends with `ERROR host time <phase>`, which
+names the turn. The explorer counts such a run as not run (`hydo_engine::is_host_time`). The
+option `--run-limit SECS` on `hydo run`, `hydo repro` and `hydo explore` sets the limit (default
+900 s). Each explorer worker prints a run that takes longer than 60 s. A build with
+`hydo build --set` and without `--out` whose values differ from the manifest's goes into
+`params-<name>-<value>` of the output folder, and `hydo run --set` and `hydo explore --set` take
+it. Proof: `docs/HISTORY.md` Milestone
+461; open item 262 keeps the rest.
 
 **Refused schedules and the preemption record (M208).** An engine refuses a host part it
 cannot arm before any VM: `hydo_engine::refusal`. For hvx this is the module's rule in
@@ -1193,6 +1273,17 @@ M's eight apps, through each app's own API. ntfy passed its run without faults 5
 start, and its documented loss showed as known in 18 of 20 schedules. Listmonk, Mealie, and
 Linkding found nothing in 20 schedules each. Actual Budget, Firefly III, Windmill, and Karakeep
 still stop before it (open item 245). The details are in `docs/HISTORY.md` Milestone 445.
+
+**Four apps with concurrent writes from their Compose files (M448, tentative number).** The
+examples `metabase`, `baserow`, `payload` and `appsmith` (`hydo/onboard/examples/`) each have a
+client in Go with the standard library only and a synced journal of outcomes. In each, one
+command sends two requests at once on one object: a public link, a link to a counted row, two
+fields of one document, or a new name. The Metabase client makes the first user with the setup
+token, and the Baserow client signs up with `authenticate`. The Payload client logs in with the
+first user's token. The Appsmith client keeps a session cookie and sends `X-Requested-By:
+Appsmith`.
+The Payload example builds its app on the host and copies it into the root. `hydo onboard --auto`
+reached no exploration on these apps (open item 249).
 
 ## Fixes from onboardings and trials
 
@@ -1816,6 +1907,23 @@ the example built for arm64 gave the same locks, holders, and cycles. There `--c
 10` kept the fingerprints of its two failing runs and of the quickstart's Redis run. The design is
 `docs/design/inspect-stacks.md`, the how-to `hydo guide inspect` section 5; the details are in
 `docs/HISTORY.md` Milestones 383, 398 and 418 (open items 194 and 219).
+
+**The stacks where the engine ended the run (M466, tentative number; hvx, KVM, and the Mac).** A
+SPIN, an exit budget and hvx's time limit of a phase end a run without the controller's verdict,
+so `--at end` had no stop to replay to. At the stop where the engine ended the run, the host now
+reads every user thread's stack from the dump that M449 reads the logs from. It keeps the answer
+as `stacks-at-end.json` in the run directory, and `hydo inspect stacks <run dir>` answers from
+it. Every answer has `vcpus` (each vCPU's task and its innermost named function) and each
+thread's `runnable` (on a run queue, on no vCPU). The diagnosis puts a line about each vCPU
+first among its conclusions. hvx's time limit ends the phase at a stop of its own. C++ names are
+demangled (`IB_thread::start`), and a program in the Nix store is named from the same path on
+the host.
+
+On KVM a SPIN of MySQL on 2 vCPUs named `IB_thread::start` on one vCPU, and the
+threads that waited for a vCPU. On hvx a phase that ran out of time named mysqld's thread in
+`set_timespec_nsec`. On the Mac MySQL's loop on `times()` that used up the exit budget named
+`__arm64_sys_times` in the kernel stack. The details are in `docs/HISTORY.md` Milestone 466
+(open item 265).
 
 **Each service's resources at its exit and at the verdict (M406 and M418, tentative numbers; hvx
 and the Mac).** At
@@ -2448,6 +2556,19 @@ the services need more room. On hvx a second worker boots at the same time as th
 worker starts from another's snapshot. On the Vaultwarden project, `--auto` took 136.2 s instead
 of 160.9 s. The run's folder came 0.5 s after its result instead of 10.7 s. On the Chatwoot project, `--auto` took 1,126 s instead of 1,234 s although it built the image and ran it once more for the RAM fit. The details
 are in `docs/HISTORY.md` Milestone 456 (open item 257).
+
+**A failed run diagnosed from what it kept, and the Rails server's folder (M463, tentative
+number).** A run whose verdict is not OK keeps the agent's events that its runner saw
+(`agent-events.jsonl`), which hvx's console does not carry. Its diagnosis takes the kept logs
+(`logs/`) and those events as its evidence (`evidence_status: kept`) when they explain the
+failure: a service that exited, a failed restart, or a failed check. It replays the run only
+when they are missing, or for a failure that needs what only the guest has, and
+`evidence_note` names the reason. `hydo build --check` warns about `<working directory>/tmp` of
+a service whose command starts the Rails server, and `hydo onboard --auto` gives it a tmpfs
+before its first build. On the Chatwoot project, the failed try of `--auto` took 327 and 299
+seconds instead of 533 and 502 seconds. With both changes `--auto` had no failed try, and it took
+974.7 and 771.0 seconds instead of 1,130.6 and 1,044.9 seconds. The details are in
+`docs/HISTORY.md` Milestone 463 (open item 257).
 
 **An exploration without a fault kind or a known finding (M400, tentative number).** Eight
 onboardings kept copies of their manifest for this, and their shrinks spent hours on known causes.

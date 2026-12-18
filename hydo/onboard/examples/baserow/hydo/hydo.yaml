@@ -1,0 +1,478 @@
+# Baserow 3.0.1 (the newest release, 2026-12), the no-code database, as its repository's Compose
+# file for separate services deploys it (docker-compose.yml: Caddy, the backend, the web
+# frontend, three Celery workers, PostgreSQL with pgvector, and Redis). RESULTS.md has the
+# promises under test and what was found.
+#
+#   sh ../build.sh            # bin/brc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that Compose file with the repository's .env.example
+# filled in (Milestone 448, tentative number), with these changes by hand:
+# - The plan of hydo-drive is replaced by the client brc: Baserow's API needs a first user and its
+#   JSON web token, and the write route that --auto took (POST /api/abuse-reports/) is not the data.
+# - The Caddyfile is the repository's, in the root: the Compose file mounts $PWD/Caddyfile, and
+#   the import leaves $PWD out.
+# - The backend's readiness is the image's own health check; Caddy's is brc's GET /api/_health/.
+# - The empty environment variables of the Compose file are left out, as the import does.
+format: 1
+name: baserow
+description: "Baserow 3.0.1 with PostgreSQL: every row that the API acknowledged stays with its last acknowledged content, an acknowledged delete stays, and a count field counts every acknowledged link, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 4096
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1024   # the data disk: every volume and the client's files (the fault target)
+  dirs: [vol/media, vol/caddy_config, vol/caddy_data, vol/pgdata, vol/anon-redis-data, brc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/brc-{{arch}}", dst: /bin/brc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 caddy
+      10.89.0.12 backend
+      10.89.0.13 web-frontend
+      10.89.0.14 celery
+      10.89.0.15 celery-export-worker
+      10.89.0.16 celery-beat-worker
+      10.89.0.17 db
+      10.89.0.18 redis
+      10.89.0.19 volume-permissions-fixer
+    /etc/baserow/Caddyfile: |   # the repository's Caddyfile (the Compose file's $PWD/Caddyfile)
+      {
+          on_demand_tls {
+              ask {$PRIVATE_BACKEND_URL:localhost:8000}/api/builder/domains/ask-public-domain-exists/
+          }
+
+          # Caddy's 16 KiB default rejects API URLs the backend accepts (~64 KiB); the rest is room for other headers.
+          servers {
+              max_header_size 128KiB
+          }
+
+          {$BASEROW_CADDY_GLOBAL_CONF}
+      }
+
+      (baserow_media_files) {
+          handle_path /media/* {
+              @downloads {
+                  query dl=*
+              }
+              header @downloads Content-Disposition "attachment; filename={query.dl}"
+              header X-Content-Type-Options "nosniff"
+              header Content-Security-Policy "sandbox; default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'"
+
+              # Allow to call head from public url to get size
+              header {
+                  Access-Control-Allow-Origin {$BASEROW_PUBLIC_URL:http://localhost}
+                  Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+                  Access-Control-Allow-Headers "*"
+                  Access-Control-Expose-Headers "Content-Length, Content-Type"
+              }
+
+              file_server {
+                  root {$MEDIA_ROOT:/baserow/media/}
+              }
+          }
+      }
+
+      {$BASEROW_CADDY_ADDRESSES} {
+          tls {
+              on_demand
+          }
+
+          @is_baserow_tool {
+              expression `
+                  "{$BASEROW_PUBLIC_URL}".contains({http.request.host}) ||
+                  "{$BASEROW_EXTRA_PUBLIC_URLS}".split(",")
+                      .filter(u, u != "" && u.contains({http.request.host}))
+                      .size() > 0
+              `
+          }
+
+          @is_baserow_media {
+              path /media/*
+              expression `
+                  "{$MEDIA_URL:}".startsWith("http://" + {http.request.host} + "/") ||
+                  "{$MEDIA_URL:}".startsWith("https://" + {http.request.host} + "/") ||
+                  "{$MEDIA_URL:}".startsWith("http://" + {http.request.host} + ":") ||
+                  "{$MEDIA_URL:}".startsWith("https://" + {http.request.host} + ":")
+              `
+          }
+
+          handle @is_baserow_media {
+              import baserow_media_files
+          }
+
+          handle @is_baserow_tool {
+              @backend_routes path /api/* /ws/* /mcp /mcp/* /oauth/* /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource* /.well-known/openai-apps-challenge /assistant/* {$BASEROW_CADDY_BACKEND_EXTRA_ROUTES:}
+              handle @backend_routes {
+                  reverse_proxy {$PRIVATE_BACKEND_URL:localhost:8000}
+              }
+
+              import baserow_media_files
+
+              handle_path /static/* {
+                  file_server {
+                      root {$STATIC_ROOT:/baserow/static/}
+                  }
+              }
+          }
+
+          reverse_proxy {$PRIVATE_WEB_FRONTEND_URL:localhost:3000}
+      }
+  # backend, celery, celery_export_worker and celery_beat_worker run one image,
+  # baserow/backend:3.0.1.
+  # They share one unpacked copy of their image in the root, each service with its own
+  # /tmp and mounts. false gives each service a copy of its own, and on the Mac the root
+  # lives in the guest's RAM (MANIFEST.md, "root").
+  share_images: true
+
+services:
+  # Compose service caddy
+  # image caddy:2.11.7 = docker.io/library/caddy@sha256:36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e
+  #   linux/amd64: sha256:04913b1da43339a40ad1ea87827d70a576ac5aa6cf674c6e24fdca675887533a
+  #   linux/arm64/v8: sha256:cc447f149425221422153c6cdf33a123b3f458839679f950298f68a690a54a5b
+  # ports [80, 443]: network faults (N=/O=) act on the first, 80
+  # depends_on backend, web_frontend: the Compose file has no depends_on, and its environment (PRIVATE_BACKEND_URL, PRIVATE_WEB_FRONTEND_URL) names backend and web-frontend. Docker starts every service at once and starts this one again until they answer; hydo starts them first and waits for their readiness (Milestone 435)
+  # ready: brc's GET /api/_health/ through Caddy, which needs the backend too
+  # restart: unless-stopped: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  - name: caddy
+    image: {x86_64: images/caddy-2.11.7-amd64.docker.tar, arm64: images/caddy-2.11.7-arm64-oci}
+    image_ref: "caddy:2.11.7"
+    env:
+      BASEROW_CADDY_ADDRESSES: ":80"
+      PRIVATE_WEB_FRONTEND_URL: "http://web-frontend:3000"
+      PRIVATE_BACKEND_URL: "http://backend:8000"
+      BASEROW_PUBLIC_URL: "http://localhost"
+      MEDIA_URL: ""
+    port: 80
+    addr: 10.89.0.11
+    depends_on: [backend, web_frontend]
+    ready: "timeout 5 /bin/brc ready"
+    ready_timeout: 300
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /etc/baserow/Caddyfile, dst: /etc/caddy/Caddyfile}
+      - {src: /data/vol/media, dst: /baserow/media, copy_up: true}
+      - {src: /data/vol/caddy_config, dst: /config, copy_up: true}
+      - {src: /data/vol/caddy_data, dst: /data}
+  # Compose service backend
+  # image baserow/backend:3.0.1 = docker.io/baserow/backend@sha256:efa1985f458244146c89367b7645e5025ddac38c85ac7e6e889545b69e8ac65e
+  #   linux/amd64: sha256:a80b7487d33f1f3d3819dabc84d20dee61d21127964ee4c8c8301c6b02213b5c
+  #   linux/arm64: sha256:09e35a366107334f55e0e7ade2d2270e640adfbd39604a4927fab14bf0bd9a77
+  # port 8000: the port other services reach it on (caddy's environment: backend:8000)
+  # depends_on db, redis (short form: Compose's service_started): hydo starts it once the services before it have started, without waiting for their readiness (start_after: started)
+  # ready: from the image's HEALTHCHECK
+  # restart: unless-stopped: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  # the service runs as the user 9999: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
+  - name: backend
+    image: {x86_64: images/baserow-backend-3.0.1-amd64.docker.tar, arm64: images/baserow-backend-3.0.1-arm64-oci}
+    image_ref: "baserow/backend:3.0.1"
+    env:
+      SECRET_KEY: "hydo-campaign-p-secret-key-0123456789abcdef"
+      BASEROW_JWT_SIGNING_KEY: ""
+      BASEROW_ENCRYPTION_KEY: ""
+      BASEROW_ENCRYPTION_KEY_FALLBACKS: ""
+      SECRET_KEY_FALLBACKS: ""
+      DATABASE_PASSWORD: "baserowdbpass"
+      REDIS_PASSWORD: "baserowredispass"
+      BASEROW_PUBLIC_URL: "http://localhost"
+      DATABASE_USER: "baserow"
+      DATABASE_NAME: "baserow"
+      BASEROW_INBOUND_EMAIL_RECEIVER_URL: "http://email-receiver:8880"
+      MIGRATE_ON_STARTUP: "true"
+      SYNC_TEMPLATES_ON_STARTUP: "true"
+      OTEL_SEMCONV_STABILITY_OPT_IN: "http"
+      PRIVATE_BACKEND_URL: "http://backend:8000"
+      BASEROW_ICAL_VIEW_MAX_EVENTS: ""
+      BASEROW_ASGI_HTTP_MAX_CONCURRENCY: ""
+    port: 8000
+    addr: 10.89.0.12
+    depends_on: [db, redis]
+    start_after: started   # Compose's service_started: no wait for readiness
+    ready: "timeout 30 hydo-oci backend /.hydo/busybox chpst -u 9999:9999 /bin/bash /baserow/backend/docker/docker-entrypoint.sh backend-healthcheck"
+    ready_timeout: 600
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+      - {src: /data/vol/media, dst: /baserow/media, copy_up: true}
+  # Compose service web-frontend
+  # image baserow/web-frontend:3.0.1 = docker.io/baserow/web-frontend@sha256:d5e2e84aff4a1ff9d30995879650f9f993389aa6ce54f1d033be793f3ee034b4
+  #   linux/amd64: sha256:bc17f527e2ac84b32c946e177a2aab654df7b67fd203344acbe284aa2b8a94ec
+  #   linux/arm64: sha256:c2ce8b2bb9ead741f412c2a9d6edbfaaf909b6ce653182e41144b722c529ffff
+  # port 3000: the port other services reach it on (caddy's environment: web-frontend:3000)
+  # depends_on backend (short form: Compose's service_started): hydo starts it once the services before it have started, without waiting for their readiness (start_after: started)
+  # ready: from the image's HEALTHCHECK
+  # restart: unless-stopped: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  # the service runs as the user 9999: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
+  - name: web_frontend
+    image: {x86_64: images/baserow-web-frontend-3.0.1-amd64.docker.tar, arm64: images/baserow-web-frontend-3.0.1-arm64-oci}
+    image_ref: "baserow/web-frontend:3.0.1"
+    env:
+      BASEROW_PUBLIC_URL: "http://localhost"
+      PRIVATE_BACKEND_URL: "http://backend:8000"
+    port: 3000
+    addr: 10.89.0.13
+    depends_on: [backend]
+    start_after: started   # Compose's service_started: no wait for readiness
+    ready: "timeout 30 hydo-oci web_frontend /.hydo/busybox chpst -u 9999:9999 /bin/sh -c 'wget -q -O /dev/null http://localhost:3000/_health/ || exit 1'"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+  # Compose service celery
+  # image baserow/backend:3.0.1 = docker.io/baserow/backend@sha256:efa1985f458244146c89367b7645e5025ddac38c85ac7e6e889545b69e8ac65e
+  #   linux/amd64: sha256:a80b7487d33f1f3d3819dabc84d20dee61d21127964ee4c8c8301c6b02213b5c
+  #   linux/arm64: sha256:09e35a366107334f55e0e7ade2d2270e640adfbd39604a4927fab14bf0bd9a77
+  # depends_on db, redis (short form: Compose's service_started): hydo starts it once the services before it have started, without waiting for their readiness (start_after: started)
+  # ready: from Compose healthcheck
+  # restart: unless-stopped: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  # the service runs as the user 9999: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
+  - name: celery
+    image: {x86_64: images/baserow-backend-3.0.1-amd64.docker.tar, arm64: images/baserow-backend-3.0.1-arm64-oci}
+    image_ref: "baserow/backend:3.0.1"
+    cmd: [celery-worker]
+    env:
+      SECRET_KEY: "hydo-campaign-p-secret-key-0123456789abcdef"
+      BASEROW_JWT_SIGNING_KEY: ""
+      BASEROW_ENCRYPTION_KEY: ""
+      BASEROW_ENCRYPTION_KEY_FALLBACKS: ""
+      SECRET_KEY_FALLBACKS: ""
+      DATABASE_PASSWORD: "baserowdbpass"
+      REDIS_PASSWORD: "baserowredispass"
+      BASEROW_PUBLIC_URL: "http://localhost"
+      DATABASE_USER: "baserow"
+      DATABASE_NAME: "baserow"
+      BASEROW_INBOUND_EMAIL_RECEIVER_URL: "http://email-receiver:8880"
+      MIGRATE_ON_STARTUP: "true"
+      SYNC_TEMPLATES_ON_STARTUP: "true"
+      OTEL_SEMCONV_STABILITY_OPT_IN: "http"
+      PRIVATE_BACKEND_URL: "http://backend:8000"
+      BASEROW_ICAL_VIEW_MAX_EVENTS: ""
+      BASEROW_ASGI_HTTP_MAX_CONCURRENCY: ""
+    addr: 10.89.0.14
+    depends_on: [db, redis]
+    start_after: started   # Compose's service_started: no wait for readiness
+    ready: "timeout 30 hydo-oci celery /.hydo/busybox chpst -u 9999:9999 /bin/sh -c '/baserow/backend/docker/docker-entrypoint.sh celery-worker-healthcheck'"
+    ready_timeout: 150
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+      - {src: /data/vol/media, dst: /baserow/media, copy_up: true}
+  # Compose service celery-export-worker
+  # image baserow/backend:3.0.1 = docker.io/baserow/backend@sha256:efa1985f458244146c89367b7645e5025ddac38c85ac7e6e889545b69e8ac65e
+  #   linux/amd64: sha256:a80b7487d33f1f3d3819dabc84d20dee61d21127964ee4c8c8301c6b02213b5c
+  #   linux/arm64: sha256:09e35a366107334f55e0e7ade2d2270e640adfbd39604a4927fab14bf0bd9a77
+  # depends_on db, redis (short form: Compose's service_started): hydo starts it once the services before it have started, without waiting for their readiness (start_after: started)
+  # ready: from Compose healthcheck
+  # restart: unless-stopped: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  # the service runs as the user 9999: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
+  - name: celery_export_worker
+    image: {x86_64: images/baserow-backend-3.0.1-amd64.docker.tar, arm64: images/baserow-backend-3.0.1-arm64-oci}
+    image_ref: "baserow/backend:3.0.1"
+    cmd: [celery-exportworker]
+    env:
+      SECRET_KEY: "hydo-campaign-p-secret-key-0123456789abcdef"
+      BASEROW_JWT_SIGNING_KEY: ""
+      BASEROW_ENCRYPTION_KEY: ""
+      BASEROW_ENCRYPTION_KEY_FALLBACKS: ""
+      SECRET_KEY_FALLBACKS: ""
+      DATABASE_PASSWORD: "baserowdbpass"
+      REDIS_PASSWORD: "baserowredispass"
+      BASEROW_PUBLIC_URL: "http://localhost"
+      DATABASE_USER: "baserow"
+      DATABASE_NAME: "baserow"
+      BASEROW_INBOUND_EMAIL_RECEIVER_URL: "http://email-receiver:8880"
+      MIGRATE_ON_STARTUP: "true"
+      SYNC_TEMPLATES_ON_STARTUP: "true"
+      OTEL_SEMCONV_STABILITY_OPT_IN: "http"
+      PRIVATE_BACKEND_URL: "http://backend:8000"
+      BASEROW_ICAL_VIEW_MAX_EVENTS: ""
+      BASEROW_ASGI_HTTP_MAX_CONCURRENCY: ""
+    addr: 10.89.0.15
+    depends_on: [db, redis]
+    start_after: started   # Compose's service_started: no wait for readiness
+    ready: "timeout 30 hydo-oci celery_export_worker /.hydo/busybox chpst -u 9999:9999 /bin/sh -c '/baserow/backend/docker/docker-entrypoint.sh celery-exportworker-healthcheck'"
+    ready_timeout: 150
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+      - {src: /data/vol/media, dst: /baserow/media, copy_up: true}
+  # Compose service celery-beat-worker
+  # image baserow/backend:3.0.1 = docker.io/baserow/backend@sha256:efa1985f458244146c89367b7645e5025ddac38c85ac7e6e889545b69e8ac65e
+  #   linux/amd64: sha256:a80b7487d33f1f3d3819dabc84d20dee61d21127964ee4c8c8301c6b02213b5c
+  #   linux/arm64: sha256:09e35a366107334f55e0e7ade2d2270e640adfbd39604a4927fab14bf0bd9a77
+  # depends_on db, redis (short form: Compose's service_started): hydo starts it once the services before it have started, without waiting for their readiness (start_after: started)
+  # ready: from Compose healthcheck
+  # restart: unless-stopped: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  # the service runs as the user 9999: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
+  - name: celery_beat_worker
+    image: {x86_64: images/baserow-backend-3.0.1-amd64.docker.tar, arm64: images/baserow-backend-3.0.1-arm64-oci}
+    image_ref: "baserow/backend:3.0.1"
+    cmd: [celery-beat]
+    env:
+      SECRET_KEY: "hydo-campaign-p-secret-key-0123456789abcdef"
+      BASEROW_JWT_SIGNING_KEY: ""
+      BASEROW_ENCRYPTION_KEY: ""
+      BASEROW_ENCRYPTION_KEY_FALLBACKS: ""
+      SECRET_KEY_FALLBACKS: ""
+      DATABASE_PASSWORD: "baserowdbpass"
+      REDIS_PASSWORD: "baserowredispass"
+      BASEROW_PUBLIC_URL: "http://localhost"
+      DATABASE_USER: "baserow"
+      DATABASE_NAME: "baserow"
+      BASEROW_INBOUND_EMAIL_RECEIVER_URL: "http://email-receiver:8880"
+      MIGRATE_ON_STARTUP: "true"
+      SYNC_TEMPLATES_ON_STARTUP: "true"
+      OTEL_SEMCONV_STABILITY_OPT_IN: "http"
+      PRIVATE_BACKEND_URL: "http://backend:8000"
+      BASEROW_ICAL_VIEW_MAX_EVENTS: ""
+      BASEROW_ASGI_HTTP_MAX_CONCURRENCY: ""
+    addr: 10.89.0.16
+    depends_on: [db, redis]
+    start_after: started   # Compose's service_started: no wait for readiness
+    ready: "timeout 10 hydo-oci celery_beat_worker /.hydo/busybox chpst -u 9999:9999 /bin/sh -c '/baserow/backend/docker/docker-entrypoint.sh celery-beat-healthcheck'"
+    ready_timeout: 150
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+      - {src: /data/vol/media, dst: /baserow/media, copy_up: true}
+  # Compose service db
+  # image pgvector/pgvector:pg15 = docker.io/pgvector/pgvector@sha256:a5d6858530e7969de86f546e075b1abb7fb875d002a7b3053154576ab7811a1a
+  #   linux/amd64: sha256:fcaf794c779be6fb2444d479c2e79dfea771eeac8d67b0951151a0b2e7d754ba
+  #   linux/arm64: sha256:dcc923ff204104e7870ef62ae85f58769f7b330c55c16a56887f54332704138c
+  # port from the image's EXPOSE [5432]
+  # ready: from Compose healthcheck
+  # restart: unless-stopped: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  - name: db
+    image: {x86_64: images/pgvector-pgvector-pg15-amd64.docker.tar, arm64: images/pgvector-pgvector-pg15-arm64-oci}
+    image_ref: "pgvector/pgvector:pg15"
+    env:
+      POSTGRES_USER: "baserow"
+      POSTGRES_PASSWORD: "baserowdbpass"
+      POSTGRES_DB: "baserow"
+    port: 5432
+    addr: 10.89.0.17
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'su postgres -c \"pg_isready -U baserow\"'"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/pgdata, dst: /var/lib/postgresql/data, copy_up: true}
+  # Compose service redis
+  # image redis:6 = docker.io/library/redis@sha256:25e5c748e65892d29c2682a0f42d3b12765f9406cbe8eabe7acdc569f4708542
+  #   linux/amd64: sha256:3ca11d45e3d9521690938b1d708ff1ab2caaeffe0bef5f7848a9f20ad0f166e5
+  #   linux/arm64/v8: sha256:26da5aa5fc95a66bc681f8aafccc2d8f1d136a1980b24550c4493948d70783c8
+  # port from the image's EXPOSE [6379]
+  # ready: from Compose healthcheck
+  # restart: unless-stopped: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  # the image declares VOLUME /data: an anonymous volume on the data disk
+  - name: redis
+    image: {x86_64: images/redis-6-amd64.docker.tar, arm64: images/redis-6-arm64-oci}
+    image_ref: "redis:6"
+    cmd: [redis-server, "--requirepass", baserowredispass]
+    port: 6379
+    addr: 10.89.0.18
+    ready: "timeout 30 hydo-oci redis redis-cli -a baserowredispass ping"
+    ready_timeout: 150
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/anon-redis-data, dst: /data}
+  # Compose service volume-permissions-fixer
+  # image bash:4.4 = docker.io/library/bash@sha256:cee9e2fed0b558a7b41ef4afe2427390556bb87b260bd01e5359b0fb84f00551
+  #   linux/amd64: sha256:81c9a69356e17ba0003d70dd3ad1bfeaf88db421c88de8c4c6336b05e5c1070a
+  #   linux/arm64/v8: sha256:b31143328cfaea9a1bcee7592c1326a94436e4dd2a98cf571df59d00d68767c7
+  # ready: TODO no healthcheck and no port -- `true` means started
+  - name: volume_permissions_fixer
+    image: {x86_64: images/bash-4.4-amd64.docker.tar, arm64: images/bash-4.4-arm64-oci}
+    image_ref: "bash:4.4"
+    cmd: [chown, "9999:9999", "-R", /baserow/media]
+    addr: 10.89.0.19
+    ready: "true"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/media, dst: /baserow/media, copy_up: true}
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every row write
+  # that Baserow acknowledged is there at the end as acknowledged, unless a later write of the
+  # same row replaced it; no write that Baserow refused took effect; and no create left more than
+  # one row. `brc readback` lists the table notes.
+  - id: writes
+    type: messages
+    history: w
+    msg: every row write that Baserow acknowledged ends as Baserow acknowledged it
+    final: /bin/brc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Baserow refused the request
+        effect: recorded
+      effects: at-most-one

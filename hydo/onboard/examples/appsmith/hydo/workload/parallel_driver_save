@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one query: a create, one or two edits of its path, and in one command of four a delete
+exec /bin/asc op save

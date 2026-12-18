@@ -168,6 +168,10 @@ guest:
                                # guest RAM (default with browser:); see "The root on the disk"
   branch_tick: true            # optional (the KVM engine on Intel): interrupt code that runs
                                # without VM exits; see "Loops without VM exits"
+  clock_jitter: true           # optional (hvx and KVM): each read of the clock moves it by a
+                               # seeded amount; see "Programs that time their own work"
+  work_clock: true             # optional (the KVM engine on Intel): the clock also counts the
+                               # guest's branches; see "Programs that time their own work"
   cgroup2: false               # optional: no cgroup2 mount on /sys/fs/cgroup at boot (default
                                # true since fingerprint epoch 4); see "The cgroup2 mount"
   exact_tick: true             # optional (hvx): the guest keeps time with its TSC (default
@@ -222,6 +226,9 @@ params:                        # build parameters: {{name}} in any string value 
                                #   hydo explore reads guest:, faults: and the checks' claims:
                                #   with them; a claim whose {{name}} is empty is left out, so
                                #   `after_ack: "{{afterack}}"` with afterack= claims nothing.
+                               #   `hydo build --set` with values other than these writes its
+                               #   image into params-<name>-<value>/ of the output folder
+                               #   (Milestone 461); `hydo run --set` and `hydo explore --set` take it.
 
 configs:                       # settings that `hydo explore --configs` explores (Milestone 299; see
   version:                     #   "Settings to explore"): a parameter of params:, the values to
@@ -1856,6 +1863,40 @@ What the key needs and means on each engine:
 The key is opt-in. An image without it gets the same bytes and fingerprints as before. An image
 with it records the period in `/etc/hydo/branch-tick` and has its own fingerprints. The design
 and the measurements are in `docs/design/exit-free-loops.md`.
+
+### Programs that time their own work (`guest.clock_jitter`, `guest.work_clock`)
+
+hydo's engines move the guest's clock by fixed steps. hvx moves it at each read of the TSC (the
+CPU's time-stamp counter) and at each counted exit. The KVM engine moves it by 2.5 µs at each VM
+exit. Two kinds of programs fail under such a clock:
+
+- **Entropy sources that time short work.** Go's FIPS mode (`GODEBUG=fips140=on`) and AWS-LC's
+  (Rust's `aws-lc-rs` with its `fips` feature) time short pieces of work and test the
+  differences. Every difference is the same, so the test fails and the program stops at its
+  start.
+- **Programs that measure their own speed.** Syncthing hashes data between two reads of the
+  clock for 150 ms of its own time at every start. On KVM the computing makes no exit, so the
+  clock barely moves, and the start takes hours.
+
+`guest.clock_jitter: true` (Milestone 454) moves the clock by a seeded amount at each read, before
+the read's own step. The amount is 0 to 1,023 units of the TSC (up to 640 ns) on hvx and 0 to
+1,023 ns on KVM. It is a hash of a fixed key, the vCPU, and on hvx the vCPU's count of reads, on
+KVM the clock itself. So a schedule gives the same amounts and the same fingerprint in every run,
+and a restored snapshot reads the same values. Go's and AWS-LC's FIPS modes start with it (the
+example `fips-entropy`). hvx needs a module of Milestone 454 or later (`HVX_VM_TSC_JITTER`); an
+older module stops the run before the boot and says so.
+
+`guest.work_clock: true` (Milestone 454) makes the KVM engine's clock also move 2 ns for each
+conditional branch in user mode that the vCPU retired since its last exit. The engine counts them
+with the counter of `guest.branch_tick`, so the key needs the same host: an Intel CPU whose
+counters count a guest. On a host without one the engine stops before the boot and says why. hvx
+ignores the key, because its PMU branch clock already moves the clock by 2 ms every 2^20
+branches.
+
+Both keys are opt-in x86_64 keys. An image without them gets the same bytes and fingerprints as
+before. An image with them records them in `/etc/hydo/clock-jitter` and `/etc/hydo/work-clock`
+and has its own fingerprints. arm64 images ignore them: the Mac engine's guest reads its counter
+without an exit, so the engine cannot add an amount to a read.
 
 ### The cgroup2 mount (`guest.cgroup2`)
 

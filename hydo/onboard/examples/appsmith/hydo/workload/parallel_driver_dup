@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# two clients at once create a query with one name on the page
+exec /bin/asc op dup

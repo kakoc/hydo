@@ -3059,6 +3059,28 @@ pub fn add_owned_mounts(text: &str, check: &str) -> Option<(String, Vec<String>)
                 }
             }
         }
+        // Milestone 463 (tentative number): the folder that the Rails server makes at its start
+        // (Chatwoot's /app/tmp, which its image neither has nor gives to a user)
+        let rails: Vec<&str> = why
+            .split(hydo_build::oci_warn::RAILS_SERVER)
+            .skip(1)
+            .filter_map(|part| part.split_once(hydo_build::oci_warn::RAILS_SERVER_END))
+            .map(|(p, _)| p)
+            .filter(|p| p.starts_with('/') && !p.contains(char::is_whitespace))
+            .collect();
+        if !rails.is_empty() {
+            if let Some(t) = add_tmpfs(
+                &out,
+                svc,
+                &rails,
+                "hydo onboard --auto: the Rails server makes it at its start",
+            ) {
+                out = t;
+                for p in &rails {
+                    said.push(format!("{svc}: a tmpfs at {p}, which the Rails server makes at its start (hydo/hydo.yaml)"));
+                }
+            }
+        }
         if paths.is_empty() {
             continue;
         }
@@ -4020,6 +4042,23 @@ mod tests {
             "hydo-build: warning: services: db: its image declares the volume /x, so"
         )
         .is_none());
+    }
+
+    /// Milestone 463 (tentative number): the build check's folder that the Rails server makes at
+    /// its start becomes a tmpfs of that service before the first run, so that `--auto` needs no
+    /// second build (Chatwoot's rails and /app/tmp).
+    #[test]
+    fn the_rails_servers_tmp_folder_gets_a_tmpfs() {
+        let y = "services:\n  - name: rails\n    image_ref: \"c\"\n    mounts:\n      - {tmpfs: true, dst: /run, copy_up: true}\n  - name: sidekiq\n    image_ref: \"c\"\nworkload:\n  steps: 20\n";
+        let check = "hydo-build: warning: services: rails: its command starts the Rails server, which makes /app/tmp at its start (tmp/cache, tmp/pids and tmp/sockets), so its programs likely write there, but an image service's root is read-only and no mount of the service covers it: the service would fail at its first write. Give it a mount there, for example `- {tmpfs: true, dst: /app/tmp, copy_up: true}` (or a storage directory for data that must last), or `writable: true`\n";
+        let (t, said) = add_owned_mounts(y, check).unwrap();
+        assert!(t.contains("  - name: rails\n    image_ref: \"c\"\n    mounts:\n      - {tmpfs: true, dst: /app/tmp, copy_up: true}   # hydo onboard --auto: the Rails server makes it at its start\n      - {tmpfs: true, dst: /run, copy_up: true}\n  - name: sidekiq\n    image_ref: \"c\"\nworkload:\n"), "{t}");
+        assert_eq!(
+            said,
+            ["rails: a tmpfs at /app/tmp, which the Rails server makes at its start (hydo/hydo.yaml)"]
+        );
+        // the retry after a failed run finds the folder's mount and adds none
+        assert!(t.contains("dst: /app/tmp,"));
     }
 
     /// Milestone 432 (tentative number): a clean run's errors of a read-only root name the folder

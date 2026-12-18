@@ -38,13 +38,18 @@ pub const HVX_VM_HOSTCALL: u32 = 1 << 8;
 pub const HVX_VM_DIRTY_LOG: u32 = 1 << 9;
 /// M203: CPUID describes a fixed cache hierarchy (leaves 2, 4 and 0x8000_0006; hvx_abi.h).
 pub const HVX_VM_CPU_CACHE: u32 = 1 << 10;
+/// Milestone 454: each RDTSC/RDTSCP first moves the virtual TSC by a seeded amount (hvx_abi.h).
+pub const HVX_VM_TSC_JITTER: u32 = 1 << 11;
+/// Milestone 454: the key of the seeded amounts (`HVX_TSC_JITTER_KEY`, "jitterts").
+pub const HVX_TSC_JITTER_KEY: u64 = 0x6a69_7474_6572_7473;
+/// Milestone 454: the largest seeded amount, in TSC units (`HVX_TSC_JITTER_MASK`).
+pub const HVX_TSC_JITTER_MASK: u64 = 1023;
 /// Milestone 470 (tentative number): the CMOS clock at the ports 0x70 and 0x71 (hvx_abi.h), so
 /// the guest kernel reads the time from the guest's virtual TSC instead of waiting a second for
 /// an update bit that never clears.
-/// Bit 11 is Milestone 454's flag, on its own branch.
 pub const HVX_VM_CMOS_CLOCK: u32 = 1 << 12;
 /// M203: every flag a module of this ABI knows (`HVX_GET_CAPS`).
-pub const HVX_VM_KNOWN_FLAGS: u32 = ((1 << 11) - 1) | HVX_VM_CMOS_CLOCK | HVX_VM_EXIT_TICK;
+pub const HVX_VM_KNOWN_FLAGS: u32 = (1 << 14) - 1;
 /// Milestone 476 (tentative number): a tick of the PMU branch clock lands at the guest's next
 /// retired exit after its target branch, or [`HVX_PMU_LATE`] branches after it (hvx_abi.h), so
 /// that a tick that finds such an exit needs no single steps.

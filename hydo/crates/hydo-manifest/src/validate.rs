@@ -164,6 +164,8 @@ pub(crate) const KNOWN_GUEST: &[&str] = &[
     "reboot",
     "disks",
     "branch_tick",
+    "clock_jitter",
+    "work_clock",
     "cgroup2",
     "exact_tick",
     "path",
@@ -1208,6 +1210,27 @@ pub fn validate(m: &mut Value) -> R<()> {
                 "guest.branch_tick: true (the KVM engine interrupts code without VM exits after a count of its branches) or false (got {})",
                 repr(c)
             )));
+        }
+    }
+    // Milestone 454: seeded clock reads (hvx and KVM) and the KVM engine's clock of the guest's work
+    for (k, what) in [
+        (
+            "clock_jitter",
+            "each read of the guest's clock moves it by a seeded amount, so entropy sources that time short work start",
+        ),
+        (
+            "work_clock",
+            "the KVM engine's clock also counts the guest's branches between exits",
+        ),
+    ] {
+        if has(&guest, k)? {
+            let c = index(&guest, k)?;
+            if !c.is_boolean() {
+                return Err(err(format!(
+                    "guest.{k}: true ({what}) or false (got {})",
+                    repr(c)
+                )));
+            }
         }
     }
     // Milestone 283: the cgroup2 mount at every boot (on from the fingerprint epoch 4)

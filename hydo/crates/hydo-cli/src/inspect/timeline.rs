@@ -139,7 +139,9 @@ fn console_of(rec: &Recorded, c: Conv) -> Option<String> {
 /// The agent's events a replay of the run saw (`hydo run` writes them when the run's consoles
 /// have none: on hvx the agent's lines go over the host-call port, not the console). One JSON
 /// object per line: `conversation`, `stop`, `at`, `line` (the agent's line without its number).
-pub const AGENT_EVENTS: &str = "agent-events.jsonl";
+/// Since Milestone 463 (tentative number) a failed run keeps the events that its runner saw in
+/// the same file, so no replay is needed for them.
+pub const AGENT_EVENTS: &str = hydo_control::outputs::AGENT_EVENTS;
 
 /// One replayed agent event as a timeline event.
 pub fn replayed(rec: &Recorded, c: Conv, stop: u64, at: u64, v: Value) -> Option<AgentEv> {

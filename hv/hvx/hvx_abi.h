@@ -185,6 +185,22 @@ struct hvx_config {
  */
 #define HVX_VM_CPU_CACHE	(1u << 10)
 /*
+ * HVX_VM_TSC_JITTER (milestone 454): each RDTSC and RDTSCP of the guest first moves the
+ * virtual TSC by a seeded amount of 0 to HVX_TSC_JITTER_MASK units, then answers as before,
+ * and the read's own step follows. The amount of the k-th read of vCPU i is
+ *     splitmix64(HVX_TSC_JITTER_KEY ^ ((u64)i << 56) ^ k) & HVX_TSC_JITTER_MASK
+ * (splitmix64 as the disk faults' fault_mix), with k the vCPU's RDTSC count before the read
+ * (struct hvx_tsc.count, in the snapshot): a restored snapshot reads the same values, and the
+ * feature keeps no state of its own. Without it every read moves the clock by the same step,
+ * and the entropy sources of Go's and AWS-LC's FIPS modes, which time short pieces of work and
+ * test the differences, find no variation and stop the program. Guest-visible, so opt-in: a
+ * VM without the flag reads exactly as before. An older module ignores the flag; HVX_GET_CAPS
+ * tells. IA32_TSC reads by RDMSR are not moved.
+ */
+#define HVX_VM_TSC_JITTER	(1u << 11)
+#define HVX_TSC_JITTER_KEY	0x6a69747465727473ULL	/* "jitterts" */
+#define HVX_TSC_JITTER_MASK	1023ULL			/* up to 640 ns of the 1.6 GHz TSC */
+/*
  * HVX_VM_CMOS_CLOCK (milestone 470, tentative number): the MC146818 CMOS clock at the ports 0x70
  * (the index; bit 7, the NMI mask, is ignored) and 0x71 (the data). Without it both ports are
  * unhandled: a read gives all bits set, so the guest kernel finds the update-in-progress bit of
@@ -209,7 +225,7 @@ struct hvx_config {
  * and HVX_RESET_VM gives the start values again. Guest-visible, so opt-in: a VM without the flag
  * answers exactly as before. An older module ignores the flag; HVX_GET_CAPS tells.
  */
-#define HVX_VM_CMOS_CLOCK	(1u << 12)	/* bit 11 is Milestone 454's flag, on its own branch */
+#define HVX_VM_CMOS_CLOCK	(1u << 12)	/* bit 11 is Milestone 454's HVX_VM_TSC_JITTER */
 /*
  * HVX_VM_EXIT_TICK (milestone 476, tentative number): where a tick of the PMU branch clock
  * (HVX_VM_PMU_CLOCK) lands. Without it a tick lands at the first instruction boundary after its
@@ -231,7 +247,7 @@ struct hvx_config {
 #define HVX_VM_EXIT_TICK	(1u << 13)
 #define HVX_PMU_LATE		(1ULL << 16)	/* HVX_VM_EXIT_TICK: the latest landing, in branches */
 /* every HVX_VM_* flag this module knows (HVX_GET_CAPS) */
-#define HVX_VM_KNOWN_FLAGS	(((1u << 11) - 1) | HVX_VM_CMOS_CLOCK | HVX_VM_EXIT_TICK)
+#define HVX_VM_KNOWN_FLAGS	((1u << 14) - 1)
 /* the CMOS clock's ports, size and time base (HVX_VM_CMOS_CLOCK) */
 #define HVX_CMOS_INDEX_PORT	0x70
 #define HVX_CMOS_DATA_PORT	0x71

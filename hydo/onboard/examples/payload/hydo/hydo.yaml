@@ -1,0 +1,128 @@
+# Payload 3.97.0 (the newest release, 2026-12), the headless CMS on Next.js, as an app from its
+# blank template (`create-payload-app -t blank --db mongodb`) with one collection added (notes),
+# run by the template's Compose file: the app in the Node.js image and MongoDB beside it. RESULTS.md
+# has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/pyc-<arch>, the test client (../client), and the app (../app)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on the app's Compose file (Milestone 448, tentative number),
+# with these changes by hand:
+# - The app runs built for production (`next start`), from a copy in the root with its
+#   node_modules: the Compose file's command installs pnpm and the packages from the network and
+#   starts the development server (`corepack prepare pnpm@latest && pnpm install && pnpm dev`),
+#   and the guest has no network. .next/cache is a tmpfs.
+# - The plan of hydo-drive is replaced by the client pyc: the app's API needs a first user and its
+#   token.
+# - MongoDB 8 needs AVX: the guest's CPU is x86-64-v3.
+format: 1
+name: payload
+description: "Payload 3.97.0 with MongoDB: every note that the API acknowledged stays with its last acknowledged content, an acknowledged delete stays, two changes of different fields both stay, and an acknowledged login keeps its session, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  cpu: v3                   # MongoDB 8 needs AVX
+  clock_start: 1797465600   # 2026-12-17 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 512    # the data disk: MongoDB's data and the client's files
+  dirs: [vol/data, vol/anon-mongo-data-configdb, pyc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/pyc-{{arch}}", dst: /bin/pyc, mode: "0755"}
+
+root:
+  files:
+    - {src: ../app, dst: /opt/payload-app}   # the app built by ../build.sh (the Compose file's `.`)
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 payload
+      10.89.0.12 mongo
+
+services:
+  # image node:22.23.5-alpine = docker.io/library/node@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
+  #   linux/amd64: sha256:6a0bf90f61533d4e81c50cde9fef48e29ee57f96ad8c8fe55b1d2dbeb234cb5f
+  - name: payload
+    image: {x86_64: images/node-22.23.5-alpine-amd64.docker.tar}
+    image_ref: "node:22.23.5-alpine"
+    cmd: [node, node_modules/next/dist/bin/next, start]
+    workdir: /home/node/app
+    env:
+      DATABASE_URL: "mongodb://mongo/app"   # the Compose file's .env
+      PAYLOAD_SECRET: "hydo-example-secret-0123456789"
+      NEXT_TELEMETRY_DISABLED: "1"
+    port: 3000
+    addr: 10.89.0.11
+    depends_on: [mongo]
+    ready: "timeout 5 /bin/pyc ready"
+    ready_timeout: 600
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /tmp, copy_up: true}
+      - {src: /opt/payload-app, dst: /home/node/app}
+      - {tmpfs: true, dst: /home/node/app/.next/cache}
+  # image mongo:latest = docker.io/library/mongo@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5
+  #   linux/amd64: sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8
+  - name: mongo
+    image: {x86_64: images/mongo-latest-amd64.docker.tar}
+    image_ref: "mongo:latest"
+    cmd: [mongod, "--storageEngine=wiredTiger"]
+    port: 27017
+    addr: 10.89.0.12
+    ready: "nc -z -w 2 10.89.0.12 27017"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /tmp, copy_up: true}
+      - {src: /data/vol/data, dst: /data/db, copy_up: true}   # the Compose file's volume data
+      - {src: /data/vol/anon-mongo-data-configdb, dst: /data/configdb, copy_up: true}   # the image's VOLUME /data/configdb
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every note write
+  # that the app acknowledged is there at the end as acknowledged, unless a later write of the
+  # same note replaced it; no write that the app refused took effect; and no create left more than
+  # one note. `pyc readback` lists the collection notes.
+  - id: writes
+    type: messages
+    history: w
+    msg: every note write that the app acknowledged ends as the app acknowledged it
+    final: /bin/pyc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: the app refused the request
+        effect: recorded
+      effects: at-most-one

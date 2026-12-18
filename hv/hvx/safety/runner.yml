@@ -1,0 +1,116 @@
+# The run steps of the hvx safety net on GitHub's runners (Milestone 465; hv/hvx/SAFETY.md). It
+# is a model, not a workflow of this repository: `safety.sh runner` fills in the values marked
+# __…__, puts it as the only workflow on a temporary orphan branch with the scripts of
+# hv/hvx/safety and the bundles built on the bare-metal machine (parts/bundle.tar.zst.*), pushes
+# the branch, and deletes it after the run. No secret, no third-party action beyond checkout and
+# artifacts, nothing written to the repository.
+#
+# A runner of ubuntu-24.04 is a VM with 4 CPUs and 16 GB, and GitHub picks its CPU at random:
+# some are AMD, some Intel (Xeon 6973P-C, Xeon Platinum 8573C in Milestone 465). On an Intel
+# host KVM has nested=Y, so QEMU with `-cpu host` gives its VM VMX: the debug kernel boots there,
+# hvx.ko loads in it, and hvx's own guests run one level deeper. A job on an AMD host fails at
+# once, and safety.sh runs it again until it gets an Intel host.
+#
+# The jobs:
+#   debug   run-debug.sh for each bundle in turn, on one host: the debug kernel in QEMU, hvx.ko,
+#           every test and reproducer of the bundle, the splats attributed to their test,
+#           kmemleak after rmmod. The nested VMX features differ between CPU models (Milestone
+#           465), so a module change is compared with its baseline in the same job;
+#   smoke   one bundle: syz/build-image.sh (the fuzzing VMs' disk, with this runner's OpenSSH and
+#           a key made here), then syz/campaign.sh smoke: 2 VMs of 2 vCPUs and 3 GiB for
+#           __SMOKE_MIN__ minutes.
+# Each job uploads out/ (summary.txt first) as the artifact safety-<name>.
+name: __BRANCH__
+on:
+  push:
+    branches: ['__BRANCH__']
+permissions:
+  contents: read
+jobs:
+  safety:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: __MATRIX__
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      SAFETY: /mnt/safety
+      QEMU: /usr/bin/qemu-system-x86_64
+      BUNDLE: ${{ matrix.bundle }}
+      SMOKE_MIN: "__SMOKE_MIN__"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: An Intel host with nested KVM
+        id: host
+        run: |
+          mkdir -p out
+          { grep -m1 'model name' /proc/cpuinfo; uname -r; nproc; free -g | sed -n 2p
+            echo "kvm_intel nested: $(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null || echo none)"; } | tee out/host.txt
+          if ! grep -q GenuineIntel /proc/cpuinfo || [ "$(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null)" != Y ]; then
+            echo "::error::not an Intel host with nested KVM ($(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)); hvx needs VT-x, and safety.sh runs this job again"
+            exit 1
+          fi
+      - name: KVM for the runner's user, QEMU, the bundles
+        run: |
+          set -e
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sudo udevadm settle --timeout=10 || true
+          for _ in 1 2 3 4 5 6 7 8 9 10; do [ -w /dev/kvm ] && break; sleep 1; done
+          [ -w /dev/kvm ]
+          sudo apt-get -qq update > /dev/null
+          sudo apt-get -qq install -y qemu-system-x86 zstd openssh-server fakeroot e2fsprogs > /dev/null
+          "$QEMU" --version | head -1 | tee -a out/host.txt
+          sudo mkdir -p "$SAFETY" && sudo chown "$(id -u):$(id -g)" "$SAFETY"
+          cat parts/bundle.tar.zst.* | zstd -qdc | tar -C "$SAFETY" -xf -
+          rm -rf parts
+          for b in $BUNDLE; do ls -la "$SAFETY/$b"; done
+      - name: The debug run
+        if: matrix.step == 'debug'
+        run: |
+          set +e
+          # one VM per bundle, at most 110 minutes each, so three bundles fit in the job's time
+          cat out/host.txt > out/summary.txt
+          for b in $BUNDLE; do
+            DEBUG_OUT=$b OUT="$GITHUB_WORKSPACE/out/$b" VM_TIMEOUT=${VM_TIMEOUT:-6600} \
+              bash hv/hvx/safety/run-debug.sh 2>&1 | tee "out/run-debug-$b.txt"
+            rc=${PIPESTATUS[0]}
+            { echo "debug $b: exit status $rc (0: every test passed or was skipped, no splat)"
+              grep -v '^run-debug: log ' "out/run-debug-$b.txt"; } >> out/summary.txt
+            gzip -9 "out/$b/serial.log"
+          done
+          # each change against the baseline debug-orig on this host: the tests that fail or
+          # time out with the change but not with the baseline (the nested VMX features differ
+          # between CPU models, so only the same host compares)
+          fails() { grep -E '^  hvx_[a-z0-9_]+ +FAIL' "out/run-debug-$1.txt" | awk '{print $1}' | sort; }
+          if [ -f out/run-debug-debug-orig.txt ]; then
+            for b in $BUNDLE; do
+              [ "$b" = debug-orig ] && continue
+              new=$(comm -23 <(fails "$b") <(fails debug-orig) | tr '\n' ' ')
+              echo "compare $b with debug-orig on this host: ${new:-no test fails that passes with the baseline}" >> out/summary.txt
+            done
+          fi
+          cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: The syzkaller smoke run
+        if: matrix.step == 'smoke'
+        run: |
+          set +e
+          bash hv/hvx/safety/syz/build-image.sh 2>&1 | tail -3
+          MEM_RESERVE=1024 bash hv/hvx/safety/syz/campaign.sh smoke "$SMOKE_MIN" 2>&1 | tee out/smoke.txt
+          rc=${PIPESTATUS[0]}
+          w=$(ls -d "$SAFETY"/campaign/smoke-* | tail -1)
+          mkdir -p out/smoke
+          cp -r "$w/manager.log" "$w/hvx.cfg" out/smoke/ 2>/dev/null
+          [ -d "$w/crashes" ] && cp -r "$w/crashes" out/smoke/
+          { cat out/host.txt; echo "smoke $BUNDLE ($SMOKE_MIN min): exit status $rc"
+            cat out/smoke.txt
+            echo "last stats:"; grep -a -E 'VMs [0-9]|corpus|coverage|exec total' "$w/manager.log" | tail -3
+            echo "crash titles: $(ls "$w/crashes" 2>/dev/null | wc -l)"; } > out/summary.txt
+          cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.host.outcome == 'success'
+        with:
+          name: safety-${{ matrix.name }}
+          path: out/
+          overwrite: true

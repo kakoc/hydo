@@ -31,6 +31,14 @@ codes) into the run directory as `logs/<service>.log`. The workload's output goe
 the `hydo: diagnosis:` line quotes the last lines of its log whole and names that file. Read the
 file with any tool; it needs no inspection session. `hydo run --no-diagnose` skips that replay.
 
+A failed run keeps the agent's events in `agent-events.jsonl`. From the fingerprint epoch 8 it
+also keeps the services' logs in `logs/`. When they explain the failure, the run is not replayed:
+a service exited, or a check failed. Its `evidence_status` is then `kept`, and `evidence` holds the
+kept logs. Some failures need what only the guest has: a readiness check that did not pass, a
+failed setup or provisioning command, or a timeout. Then the replay runs, and `evidence_note` says
+why.
+`hydo inspect diagnose <run dir> --evidence` always replays.
+
 Every run, a passing one too, keeps the output of each composed command in
 `commands/<entry>-<command>.log`. The entry is the `i=` of the command's `HYDO-CMD start` line in
 `one.log`. Each file holds the last 16 KiB of the output. hydo reads the output during the run
@@ -278,6 +286,36 @@ hydo inspect stacks <run dir> --check-run --every 25
 
 The example `hydo/onboard/examples/deadlock` has a Go service and a Rust service that hang after a
 pause, and its RESULTS.md shows the answer.
+
+### A run that the engine ended
+
+Sometimes the engine ends a run itself, before the host controller gives a verdict:
+
+- a SPIN: the guest runs without VM exits, or its clock stands still;
+- the exit budget: `ERROR boot: exit budget exhausted`, for example;
+- hvx's time limit of a phase: `TIMEOUT boot`, for example.
+
+Such a run has no stop where a session can start. So at the stop where the engine ended the run,
+`hydo run` reads every thread's stack from the guest's memory. It keeps the answer as
+`stacks-at-end.json` in the run directory. Read it with the same command:
+
+```sh
+hydo inspect stacks <run dir> --text
+```
+
+The answer starts with what each vCPU ran and which threads waited for a vCPU. Here hvx's limit
+ended a boot of the stack example (`hydo/onboard/examples/stack`) while mysqld created its
+tables:
+
+```text
+25 threads, 0 goroutines, 21 locks waited on (hvx x86_64 guest, Linux 6.6.35)
+vCPU 0: pid 90 tid 111 (mysqld) in user mode at set_timespec_nsec
+```
+
+A thread that waits for a vCPU shows `running, waiting for a vCPU`. The first `likely` line of the
+run's diagnosis names each vCPU's thread too. The reading keeps the user threads, and `--pid` and
+`--frames` apply to it. `--program`, `--kernel-map` and `--kernel-btf` do not apply, because no
+replay reaches that stop.
 
 ## 6. Why a failing run differs from a passing one
 

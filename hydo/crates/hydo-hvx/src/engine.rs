@@ -132,6 +132,34 @@ fn phase_end(r: i32, phase: &str) -> String {
     }
 }
 
+/// The module's default vCPU turn in guest branches (hvx.c `HVX_SCHED_QUANTUM`).
+const SCHED_QUANTUM: u64 = 1 << 20;
+
+/// Milestone 461 (tentative number): the verdict of a phase that ran out of its host time
+/// (`wall_secs`, `HVX_EXPLORE_WALL_SECS`, `--run-limit`) on several vCPUs whose turns `q` are
+/// shorter than the VM's own `default_q`. Each turn's end makes the host switch the vCPUs, so a
+/// short turn makes a run that much slower; the verdict is an ERROR that names the turn, not a
+/// `TIMEOUT` of the system (which the explorer shrinks). None for every other run: its phase
+/// keeps `TIMEOUT <phase>`.
+fn short_turn_end(
+    phase: &str,
+    wall_secs: f64,
+    vcpus: u32,
+    q: u64,
+    default_q: u64,
+) -> Option<String> {
+    if vcpus < 2 || q == 0 || q >= default_q {
+        return None;
+    }
+    Some(format!(
+        "ERROR host time {phase}: the {phase} did not end in {wall_secs:.0} s of host time; its \
+         vCPU turns of q={q} guest branches on {vcpus} vCPUs are {} times shorter than the \
+         default of {default_q}, and every turn's end costs the host a switch of vCPUs. Give a \
+         longer q=, or more host time with --run-limit SECS",
+        default_q / q
+    ))
+}
+
 /// M138: the snapshot a reusable VM was restored to: its RAM pages and its data partition's,
 /// so that the next in-place restore knows which pages may differ beside the dirty ones.
 struct Tgt {
@@ -2281,6 +2309,24 @@ impl Core {
         }
     }
 
+    /// [`phase_end`] of this run: a phase that ran out of host time with turns shorter than the
+    /// VM's default ends with [`short_turn_end`]'s ERROR (Milestone 461, tentative number).
+    fn phase_verdict(&self, r: i32, phase: &str) -> String {
+        let sc = &*self.c.sc;
+        if r == -2 && sc.q_on {
+            let default_q = if self.q_old_quantum != 0 {
+                self.q_old_quantum
+            } else {
+                SCHED_QUANTUM
+            };
+            if let Some(v) = short_turn_end(phase, self.o.wall_secs, self.o.vcpus, sc.q, default_q)
+            {
+                return v;
+            }
+        }
+        phase_end(r, phase)
+    }
+
     /// `run_until_any` (the C engine's, without the shell images' console markers): -1 VM error,
     /// -2 wall limit, -3 the host ended the run, -4 the host took S1 in a `--control boot one`
     /// boot, -7 the host said DISKOFF or CUT, [`LINES_FULL`] the agent's lines filled
@@ -2460,6 +2506,12 @@ impl Core {
                 return LINES_FULL;
             }
             if now() - t0 > self.o.wall_secs {
+                // Milestone 466: the host-time limit ends the run at a stop of its own, as a
+                // guest that stopped does (`exit`), so that the host reads the guest's state
+                // there (every thread's stack). The stop only reads the guest.
+                if self.c.on && self.ctl_stop(b, "exit") {
+                    return -3;
+                }
                 return -2;
             }
         }
@@ -2632,7 +2684,7 @@ impl Core {
         }
         let end: End = 'body: {
             if r < 0 && r != -3 {
-                verdict = phase_end(r, "workload");
+                verdict = self.phase_verdict(r, "workload");
                 break 'body End::Out;
             }
             if self.o.phases {
@@ -2760,7 +2812,7 @@ impl Core {
                 let r = self.run_until_any(&mut b);
                 self.padd(Ph::Check, pht);
                 if r < 0 && r != -3 {
-                    verdict = phase_end(r, "check");
+                    verdict = self.phase_verdict(r, "check");
                     break 'body End::OutSave;
                 }
                 if self.o.phases {
@@ -2842,7 +2894,7 @@ impl Core {
             from = self.c.from; // Milestone 263: the last boot's console after reboots
             self.padd(Ph::Recov, pht);
             if r < 0 && r != -3 {
-                verdict = phase_end(r, "recovery");
+                verdict = self.phase_verdict(r, "recovery");
                 break 'body End::OutSave;
             }
             if self.o.phases {
@@ -3409,6 +3461,27 @@ fn create_vm(
                      which this hvx.ko ({}) does not give (it is older than Milestone 203); \
                      load a module built from this hydo (hydo module install), or remove \
                      guest.cpu_cache from the manifest and rebuild the image",
+                    o.dev
+                );
+                return None;
+            }
+            Err(e) => {
+                say!("HVX_GET_CAPS: {e}");
+                return None;
+            }
+        }
+    }
+    if o.clock_jitter {
+        // Milestone 454: a module that does not know the flag ignores it, and the guest's FIPS
+        // entropy sources would stop as before without a word: ask it first
+        match vm.caps() {
+            Ok(Some(f)) if f & HVX_VM_TSC_JITTER != 0 => cfg.flags |= HVX_VM_TSC_JITTER,
+            Ok(_) => {
+                say!(
+                    "HVX_CREATE_VM: the image asks for seeded clock reads (guest.clock_jitter), \
+                     which this hvx.ko ({}) does not give (it is older than Milestone 454); \
+                     load a module built from this hydo (hydo module install), or remove \
+                     guest.clock_jitter from the manifest and rebuild the image",
                     o.dev
                 );
                 return None;
@@ -3994,6 +4067,9 @@ pub struct Start {
     /// `--exact-tick jiffies|tsc` (Milestones 319 and 323: `guest.exact_tick`): how the guest
     /// kernel keeps time.
     pub clock: GuestClock,
+    /// `--clock-jitter on` (Milestone 454: `guest.clock_jitter`, `HVX_VM_TSC_JITTER`): each TSC
+    /// read first moves the clock by a seeded amount.
+    pub clock_jitter: bool,
     /// `--cmos-clock on` (Milestone 470, tentative number; an image of the fingerprint epoch 9,
     /// `hydo_image::EpochDefaults::hvx_cmos_clock`): the VM has the CMOS clock
     /// (HVX_VM_CMOS_CLOCK), so the guest kernel reads the time at once instead of waiting a second
@@ -4069,6 +4145,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
     let (mut control_one, mut control_boot) = (false, false);
     let (mut ram_mib, mut vcpus, mut cpu_v3, mut cpu_cache) = (None, None, false, false);
     let mut clock = GuestClock::Kernel;
+    let mut clock_jitter = false;
     let (mut cmos_clock, mut ram_tree, mut exit_tick) = (false, false, false);
     while a.len() > 2
         && matches!(
@@ -4078,6 +4155,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
                 | "--cpu"
                 | "--cpu-cache"
                 | "--exact-tick"
+                | "--clock-jitter"
                 | "--cmos-clock"
                 | "--ram-hash"
                 | "--tick-landing"
@@ -4112,6 +4190,14 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
                 "off" => cpu_cache = false,
                 v => {
                     let _ = writeln!(io.diag, "hydo-hvx: --cpu-cache {v}: expected on or off");
+                    return 2;
+                }
+            },
+            "--clock-jitter" => match a[2].as_str() {
+                "on" => clock_jitter = true,
+                "off" => clock_jitter = false,
+                v => {
+                    let _ = writeln!(io.diag, "hydo-hvx: --clock-jitter {v}: expected on or off");
                     return 2;
                 }
             },
@@ -4161,7 +4247,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         a.drain(1..3);
     }
     if a.len() < 6 {
-        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] [--cmos-clock on|off] [--ram-hash tree|chain] [--tick-landing exit|exact] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
+        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] [--clock-jitter on|off] [--cmos-clock on|off] [--ram-hash tree|chain] [--tick-landing exit|exact] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
         return 2;
     }
     if !control_boot || control_one {
@@ -4205,6 +4291,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         cpu_v3,
         cpu_cache,
         clock,
+        clock_jitter,
         cmos_clock,
         ram_tree,
         exit_tick,
@@ -4249,6 +4336,13 @@ pub fn run(
     }
     if start.cpu_cache {
         o.cpu_cache = true;
+    }
+    if start.clock_jitter {
+        o.clock_jitter = true;
+        let _ = writeln!(
+            diag,
+            "hydo-hvx: each read of the guest's TSC moves it by a seeded amount (HVX_VM_TSC_JITTER)"
+        );
     }
     if o.cpu_cache {
         let _ = writeln!(
@@ -4500,6 +4594,24 @@ mod tests {
         assert_eq!(GuestClock::Tsc.tsc_step(), FINE_TSC_STEP);
         assert_eq!(FINE_TSC_STEP, 1_600);
         assert_eq!(BOOT_TSC_STEP, 0x10000);
+    }
+
+    /// Milestone 461 (tentative number): a phase out of host time with short turns on several
+    /// vCPUs names the turn; at the default turn, or on one vCPU, it stays `TIMEOUT <phase>`.
+    #[test]
+    fn a_short_turn_out_of_host_time_is_named() {
+        use super::short_turn_end;
+        let v = short_turn_end("workload", 900.0, 4, 1024, 1 << 20).unwrap();
+        assert!(v.starts_with("ERROR host time workload: "), "{v}");
+        assert!(hydo_engine_proto::is_host_time(&v), "{v}");
+        assert!(
+            v.contains("q=1024 guest branches on 4 vCPUs are 1024 times shorter"),
+            "{v}"
+        );
+        assert!(v.contains("--run-limit"), "{v}");
+        assert_eq!(short_turn_end("check", 900.0, 1, 1024, 1 << 20), None);
+        assert_eq!(short_turn_end("check", 900.0, 2, 1 << 20, 1 << 20), None);
+        assert_eq!(short_turn_end("check", 900.0, 2, 0, 1 << 20), None);
     }
 
     /// Milestone 348: a boot whose agent lines filled the buffer ends with an ERROR that says

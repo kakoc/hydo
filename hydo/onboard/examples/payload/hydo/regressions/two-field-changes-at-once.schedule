@@ -1,0 +1,8 @@
+# A candidate in Payload 3.97.0 (RESULTS.md, finding 1), and the known issue #18132 (finding 2).
+# Without any fault, two PATCHes of different fields of one note overlap, and the later write
+# puts back the field that the earlier one changed: the update writes the whole merged document
+# (collections/operations/utilities/update.ts:428 and :474 at the tag). pairs: "q33: both changes
+# acknowledged, but the read after them gave body b1, tag t0"; logins: 14 acknowledged logins
+# whose token names no user (fp=ae44a0401af3f92f on hvx, twice).
+# expect: violation      (change to ok when both bugs are fixed)
+disk=none | run

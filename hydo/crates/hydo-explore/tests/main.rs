@@ -27,6 +27,7 @@ mod route_errors;
 mod service_clocks;
 mod shell_sdk;
 mod storage_faults;
+mod test_default;
 mod upgrades;
 mod value_properties;
 mod walks;

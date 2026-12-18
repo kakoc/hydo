@@ -169,6 +169,18 @@ impl Cx {
             a.push("--turn-margin".into());
             a.push(tm.to_string());
         }
+        // Milestone 457 (tentative number): the KVM engine's portable fingerprints, recorded
+        // with the others (`hydo repro` repeats the runs in this form, and the result cache keeps
+        // them apart from the host's form); the engine reads HYDO_KVM_PORTABLE_FP itself
+        if self.kvm
+            && self
+                .env
+                .config
+                .env
+                .set_not_0(hydo_config::registry::HYDO_KVM_PORTABLE_FP)
+        {
+            a.extend(hydo_engine::kvm::PORTABLE_FP.map(String::from));
+        }
         a
     }
 
@@ -650,6 +662,11 @@ fn setup(a: Args, env: &Env) -> Cx {
     if a.bursts && !a.turns {
         die("hydo explore: --bursts needs --turns (and --vcpus N > 1)");
     }
+    if let Some(n) = a.run_limit {
+        if n < 1 {
+            die("hydo explore: --run-limit is a whole number of seconds, 1 or more");
+        }
+    }
     if let Some(tm) = a.turn_margin {
         if a.vcpus < 2 || !(8..=(1 << 20)).contains(&tm) {
             die("hydo explore: --turn-margin needs --vcpus N > 1 and a value in [8, 2^20]");
@@ -874,6 +891,18 @@ fn setup(a: Args, env: &Env) -> Cx {
         .filter_map(|v| v.trim().parse().ok())
         .collect();
     cx.steer = steer_source(&a, m.as_ref()).unwrap_or_else(|e| die(&e));
+    // Milestone 461 (tentative number): a test program whose seeds would draw nothing
+    if test_default_applies(&a, cx.ex.space.as_ref()) {
+        let kind = crate::refuse::kind_of(&cx.ex, cx.kvm);
+        let mut with = cx.ex.clone();
+        with.timing = true;
+        with.preempt = true;
+        if crate::refuse::refusals(&with, &a.strategy, kind, cx.vcpus as u32, cx.epoch).is_empty() {
+            cx.ex.timing = true;
+            cx.ex.preempt = true;
+            eprintln!("{TEST_DEFAULT_NOTE}");
+        }
+    }
     // Milestone 345: the options the engine or the image cannot use, all at once
     let kind = crate::refuse::kind_of(&cx.ex, cx.kvm);
     let mut lines = crate::refuse::refusals(&cx.ex, &a.strategy, kind, cx.vcpus as u32, cx.epoch);
@@ -895,6 +924,35 @@ fn setup(a: Args, env: &Env) -> Cx {
         die(&lines.join("\n"));
     }
     cx
+}
+
+/// Milestone 461 (tentative number): the line of [`test_default_applies`]'s default.
+pub const TEST_DEFAULT_NOTE: &str = "hydo explore: a test program (workload.kind: test) on one \
+     vCPU, and no option that varies its timing: drawing --preempt --timing, which move the \
+     guest's timer ticks and add ticks that preempt its threads (hydo guide flaky-tests). Give the \
+     test's runtime more threads than vCPUs (TOKIO_WORKER_THREADS=2, GOMAXPROCS=2) so that a \
+     tick can switch between them";
+
+/// Milestone 461 (tentative number): whether an exploration of a test program gets `--preempt
+/// --timing` by default. Without an option that varies the timing, the seeds of a test program
+/// without `faults:` all draw the same schedule, so every run of `hydo explore` was the same run.
+/// In bug campaign Q, one vCPU, two tokio worker threads and `--preempt --timing` made DataFusion's
+/// flaky doctest fail in 21 of 60 schedules, where turn sweeps on 2 and 4 vCPUs failed in none
+/// of 93. The default applies to a seeded exploration on one vCPU of an image whose manifest has
+/// `workload.kind: test` and no fault kinds, when none of `--timing`, `--preempt`, `--turns`,
+/// `--pause-workload`, `--pause-thread`, `--reactive` and `--reactive-at` is given.
+pub fn test_default_applies(a: &crate::args::Args, sp: Option<&Space>) -> bool {
+    sp.is_some_and(|sp| sp.test && sp.faults.is_empty())
+        && a.vcpus == 1
+        && a.sweep.is_none()
+        && a.schedule.is_none()
+        && !a.timing
+        && !a.preempt
+        && !a.turns
+        && !a.workload_pauses
+        && a.pause_threads.is_none()
+        && a.reactive.is_none()
+        && a.reactive_at.is_none()
 }
 
 /// `--reactive-at` (Milestone 345, [`crate::aim`]): the grid of aimed reactions, and the seeds
@@ -1098,8 +1156,18 @@ fn make_pool(cx: &Cx) -> Pool {
     if let Some(tm) = cx.a.turn_margin {
         extra.push(format!("{}={tm}", hydo_config::registry::HVX_TURN_MARGIN));
     }
+    // Milestone 461 (tentative number): `--run-limit SECS`, the host time for each phase (on
+    // every engine since Milestone 462)
+    let limit = |kind| {
+        cx.a.run_limit
+            .map(|n| hydo_engine::run_limit_env(kind, n as u64))
+    };
+    if let Some((k, v)) = limit(hydo_engine::EngineKind::Hvx) {
+        extra.push(format!("{k}={v}"));
+    }
     let (engine, spec): (Arc<dyn ControlledEngine + Send + Sync>, BootSpec) = if cx.kvm {
-        let e = hydo_engine::kvm::Kvm::for_release(&cx.env.root, cx.env.config.env.clone());
+        let mut e = hydo_engine::kvm::Kvm::for_release(&cx.env.root, cx.env.config.env.clone());
+        e.env.extend(limit(hydo_engine::EngineKind::Kvm));
         let image = cx.build.join(&cx.image);
         let mut spec = BootSpec {
             image,
@@ -1140,7 +1208,7 @@ fn make_pool(cx: &Cx) -> Pool {
     } else if cx.ex.backend == Backend::Hvm {
         let e = hvm::Hvm {
             hvmx: hvm::program(&cx.env.root, &cx.env.config.hvm),
-            env: Vec::new(),
+            env: limit(hydo_engine::EngineKind::Hvm).into_iter().collect(),
             config: cx.env.config.env.clone(),
         };
         let spec = BootSpec {
@@ -1494,27 +1562,36 @@ fn cache_identity(cx: &Cx) -> (String, String) {
     } else {
         Some(hvx::program(&cx.env.root, &cx.env.config.engine))
     };
+    let args = cx.engine_args();
     let host = match backend {
         "hvx" => std::fs::read_to_string("/sys/module/hvx/srcversion")
             .map(|s| format!("module={}", s.trim()))
             .unwrap_or_else(|_| "module=?".into()),
-        // the vendor and the model: on Intel a KVM fingerprint holds for one CPU model only
-        // (0.3.2's runs on a Xeon 8370C, a Xeon 6975P-C and an i7-13700HX), so a cached result
-        // of another model must not stand for this one
-        _ => format!(
-            "cpu={}",
-            hydo_engine::host_cpu()
-                .map(|c| format!("{} {}", c.0, c.1))
-                .unwrap_or_else(|| "?".into())
+        _ => cache_host_key(
+            hydo_engine::host_cpu(),
+            backend == "kvm" && hydo_engine::kvm::portable_fp(&args),
         ),
     };
-    let engine = cache_engine_key(
-        backend,
-        &program_ids(program.as_deref()),
-        &host,
-        &cx.engine_args(),
-    );
+    let engine = cache_engine_key(backend, &program_ids(program.as_deref()), &host, &args);
     (image, engine)
+}
+
+/// The host part of the result cache's key for the KVM and Mac engines: the CPU's vendor and
+/// model. On Intel a KVM fingerprint of the host's form held for one CPU model only (0.3.2's
+/// runs on a Xeon 8370C, a Xeon 6975P-C and an i7-13700HX), so a cached result of another model
+/// must not stand for this one. With the KVM engine's portable fingerprints (`portable`,
+/// Milestone 460, tentative number) a run gives one fingerprint on every AMD and Intel host, so
+/// the key names that form instead of the CPU, and a result cached on either vendor stands for
+/// the other.
+pub fn cache_host_key(cpu: Option<(String, String)>, portable: bool) -> String {
+    if portable {
+        return "cpu=portable".into();
+    }
+    format!(
+        "cpu={}",
+        cpu.map(|c| format!("{} {}", c.0, c.1))
+            .unwrap_or_else(|| "?".into())
+    )
 }
 
 /// The engine part of the result cache's key (one string, so that an older cache file's entries,
@@ -3251,11 +3328,12 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                     .and_then(|s| s.runs.get(&format!("seed-{sd}")).cloned());
                 let v = py_str(&rec["verdict"]);
                 // a schedule the engine refused tested nothing: not a failure (M208); nor did a
-                // run that the host's lack of memory ended (Milestone 420: not run)
+                // run that the host's lack of memory ended (Milestone 420: not run), nor one
+                // that a short turn made run out of host time (Milestone 461)
                 let refused = hydo_engine::not_run(&v);
                 if refused {
                     run.class = Some(
-                        if hydo_engine::is_host_error(&v) {
+                        if hydo_engine::is_host_error(&v) || hydo_engine::is_host_time(&v) {
                             "not-run"
                         } else {
                             "refused"
@@ -3817,9 +3895,10 @@ impl Cx {
             summary.refused = Some(nrefused);
             if d.warn {
                 eprintln!(
-                    "hydo: warning: {nrefused} schedules did not run: the engine refused them, or \
-                     the host had no memory for their VM (their run records in events.jsonl have \
-                     the class refused or not-run); they are not failures"
+                    "hydo: warning: {nrefused} schedules did not run: the engine refused them, \
+                     the host had no memory for their VM, or they ran out of host time for a \
+                     reason of the engine's (ERROR host time); their run records in events.jsonl \
+                     have the class refused or not-run; they are not failures"
                 );
             }
         }
@@ -4256,6 +4335,43 @@ impl Cx {
 
 #[cfg(test)]
 mod tests {
+    /// Milestone 460 (tentative number): the result cache keys a KVM run of the host's form by the
+    /// CPU's vendor and model, and a run with portable fingerprints by that form, so that a result
+    /// cached on an AMD host stands for an Intel host's run and back.
+    #[test]
+    fn the_cache_keys_portable_kvm_runs_by_their_form_not_the_cpu() {
+        use super::{cache_engine_key, cache_host_key};
+        let amd = || {
+            Some((
+                "AuthenticAMD".to_string(),
+                "AMD EPYC 9V74 80-Core Processor".to_string(),
+            ))
+        };
+        let intel = || {
+            Some((
+                "GenuineIntel".to_string(),
+                "Intel(R) Xeon(R) 6975P-C".to_string(),
+            ))
+        };
+        assert_ne!(cache_host_key(amd(), false), cache_host_key(intel(), false));
+        assert_eq!(
+            cache_host_key(amd(), false),
+            "cpu=AuthenticAMD AMD EPYC 9V74 80-Core Processor"
+        );
+        assert_eq!(cache_host_key(None, false), "cpu=?");
+        assert_eq!(cache_host_key(amd(), true), cache_host_key(intel(), true));
+        assert_eq!(cache_host_key(None, true), "cpu=portable");
+        // the two forms never share an entry: the key holds the engine arguments too
+        let args: Vec<String> = hydo_engine::kvm::PORTABLE_FP.map(String::from).to_vec();
+        let a = cache_engine_key("kvm", "p", &cache_host_key(amd(), true), &args);
+        let b = cache_engine_key("kvm", "p", &cache_host_key(intel(), true), &args);
+        assert_eq!(a, b);
+        assert_ne!(
+            a,
+            cache_engine_key("kvm", "p", &cache_host_key(amd(), false), &[])
+        );
+    }
+
     use super::*;
     use crate::steer::{Goal, Source};
 

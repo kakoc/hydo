@@ -206,6 +206,8 @@ pub struct VmOpts {
     /// guest is single-stepped to its unmask instruction, in virtual ticks (Milestone 459,
     /// tentative number; `hydo_image::EpochDefaults::prompt_timer_irq`).
     pub irq_starved_ticks: u64,
+    /// `HVM_CRAWL_SECS` ([`hydo_engine_proto::crawl`], Milestone 469, tentative number; 0: off)
+    pub crawl_secs: f64,
 }
 
 /// One VM held by this process (Hypervisor.framework allows one VM per process).
@@ -244,6 +246,17 @@ pub struct Vmm {
     ram_tree: bool,
     /// [`VmOpts::irq_starved_ticks`]
     irq_starved_ticks: u64,
+    /// Milestone 462 (tentative number): the host time at which the run loop ends the current
+    /// phase with [`STOP_HOST_TIME`] (`HVM_WALL_SECS`, `--run-limit`; None: no limit, as every
+    /// recorded value was taken). In no snapshot and no fingerprint.
+    pub deadline: Option<std::time::Instant>,
+    /// Milestone 469 (tentative number): a guest clock that crawls while the guest computes
+    /// between exits ([`hydo_engine_proto::crawl`], `HVM_CRAWL_SECS`), as on KVM since Milestone
+    /// 452. In no snapshot and no fingerprint.
+    pub crawl: hydo_engine_proto::crawl::Crawl,
+    /// the host time at which the current exit-free stretch started: the last real exit, a
+    /// resolved loop, or the run loop's entry
+    stretch_t0: std::time::Instant,
 }
 
 /// The guest RAM view the devices use.
@@ -333,6 +346,12 @@ impl Vmm {
             ct: None,
             ram_tree: o.ram_tree,
             irq_starved_ticks: o.irq_starved_ticks,
+            deadline: None,
+            crawl: hydo_engine_proto::crawl::Crawl::new(
+                hydo_engine_proto::crawl::HVM,
+                o.crawl_secs,
+            ),
+            stretch_t0: std::time::Instant::now(),
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -1277,6 +1296,29 @@ impl Vmm {
     }
 
     // ---------------- the run loop ----------------
+    /// Milestone 469 (tentative number): a phase of a run starts; the crawl watcher measures it
+    /// from here, so a crawl of an earlier run of this process counts nothing.
+    pub fn crawl_restart(&mut self) {
+        self.crawl.reset(self.m.vtime);
+        self.stretch_t0 = std::time::Instant::now();
+    }
+
+    /// The guest's clock in nanoseconds (it counts ticks of [`CNTFRQ`]).
+    fn vtime_ns(&self) -> u64 {
+        (self.m.vtime as u128 * 1_000_000_000 / CNTFRQ as u128) as u64
+    }
+
+    /// A new exit-free stretch starts: at a real exit, or where a proven loop was resolved.
+    fn new_stretch(&mut self) {
+        if self.crawl.on() {
+            if self.crawl.kicked() {
+                self.crawl
+                    .stretch_end(self.stretch_t0.elapsed().as_secs_f64());
+            }
+            self.stretch_t0 = std::time::Instant::now();
+        }
+    }
+
     /// `run_until(marker)` with `hvm_stop_hook` = `hook`: the stop reason (`STOP_*`).
     pub fn run_until(
         &mut self,
@@ -1299,12 +1341,22 @@ impl Vmm {
         let mut scan_from = 0usize;
         let mut resume = false;
         let mut line = false;
+        // the host's own time between two calls is no compute of the guest
+        self.stretch_t0 = std::time::Instant::now();
         loop {
             if self.m.halted != 0 {
                 return STOP_HALT;
             }
             if self.m.exits >= self.max_exits {
                 return STOP_LIMIT;
+            }
+            // Milestone 462 (tentative number): the phase's host time is used up; decided on host
+            // time, so it changes no run that ends before it
+            if self
+                .deadline
+                .is_some_and(|d| std::time::Instant::now() >= d)
+            {
+                return STOP_HOST_TIME;
             }
             // Milestone 313: a request of hang= that never completes, waited on long enough
             if self
@@ -1359,6 +1411,25 @@ impl Vmm {
                 // a kick: no exit for a while of host time. It changes nothing in the guest.
                 self.sp.kicks += 1;
                 resume = true;
+                // Milestone 469 (tentative number): a guest clock that crawls while the guest
+                // computes between exits gets a line, and in the end a SPIN that names it (the
+                // KVM engine's watcher of Milestone 452). The stretch's host time includes the
+                // spin observer's looks.
+                if self.crawl.on() {
+                    let pc = self.rd(HV_REG_PC);
+                    self.crawl.kick(pc);
+                    let free = self.stretch_t0.elapsed().as_secs_f64();
+                    let step_ns = self.step * 1_000_000_000 / CNTFRQ;
+                    match self.crawl.look(free, self.vtime_ns(), step_ns) {
+                        hydo_engine_proto::crawl::Look::Fine => {}
+                        hydo_engine_proto::crawl::Look::Note(l) => self.say(&l),
+                        hydo_engine_proto::crawl::Look::Stop(l) => {
+                            self.say(&l);
+                            self.ob_disarm();
+                            return STOP_SPIN;
+                        }
+                    }
+                }
                 let obs = self.watch.observe;
                 // a contract's step in progress, or the guest at a contract's breakpoint: the
                 // observer would put its own breakpoint there (M241)
@@ -1385,6 +1456,11 @@ impl Vmm {
                     continue;
                 }
                 let (pc, cpsr) = (self.rd(HV_REG_PC), self.rd(HV_REG_CPSR));
+                // Milestone 471 (tentative number): a stretch without an exit after a crawl is
+                // the crawl's effect; the watcher's line names it first
+                if let Some(l) = self.crawl.spin_cause() {
+                    self.say(&l);
+                }
                 self.say(&format!(
                     "hvm: SPIN: no VM exit and no provable loop for {:.0} s of host time at exit {}, pc 0x{pc:x} cpsr 0x{cpsr:x} -- \
                      the guest loops without exits; this run is not deterministic from here and is invalid",
@@ -1489,11 +1565,13 @@ impl Vmm {
                     match self.ob_hit() {
                         Ob::Resolved => {
                             self.watch.set_backoff(1.0);
+                            self.new_stretch();
                             continue;
                         }
                         Ob::Rewound => {
                             resume = false;
                             self.watch.set_backoff(1.0);
+                            self.new_stretch();
                             continue;
                         }
                         Ob::NeedRewind => {
@@ -1520,6 +1598,7 @@ impl Vmm {
             }
             self.m.exits += 1;
             self.m.vtime = self.m.vtime.wrapping_add(self.step);
+            self.new_stretch();
             self.pct_at_exit();
             self.watch.set_backoff(1.0);
             if e.reason != hv::HV_EXIT_REASON_EXCEPTION {

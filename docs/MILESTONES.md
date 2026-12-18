@@ -1777,7 +1777,7 @@ build machine, before 2026-10-13.
   leaves out `deploy.replicas: 0` and makes a non-root service's output writable; `--auto` uses
   `writable: overlay` for a program's own tree and says what to leave out of a disk too large.
   ntfy, Listmonk, Mealie, and Linkding now reach their exploration. Twenty's restarted server reached no
-  connection to Redis (not a lock of its migrations). Nothing recorded moved
+  connection to Redis (not a lock of its migrations). Nothing recorded moved.
 - Milestone 450 (tentative number): speed. The logs of campaigns K to O showed where the time
   went. Re-runs of failures of an already repeated finding took up to 40% of an exploration. The
   first answer waited for the whole exploration. Image builds read and wrote the disk several
@@ -1834,8 +1834,104 @@ build machine, before 2026-10-13.
   example's boot took 5.5 s instead of 8.2 s. Chatwoot's boot of 80 s to 100 s took 2 s to 13 s
   less. The kernel's two waits for an unanswered CMOS clock remain. Nothing recorded moved (open
   item 267).
+- Milestone 468 (tentative number): `QUIET` on the KVM engine and the Mac engine. A boot and run of
+  the Redis example make about 410 stops on them, against 183,000 on hvx. Their round trips to the
+  host cost 3 µs to 41 µs each. Skipping the stops that bring nothing saved 0.01 s per run on KVM
+  and 0.002 s on the Mac. Nothing recorded moved (open item 267).
+- Milestone 463 (tentative number): speed, round 4. A failed run keeps the agent's events, which
+  hvx's console does not carry. Its diagnosis takes the kept logs and events as evidence and
+  replays the run only when they do not explain the failure. `hydo build --check` names the
+  folder that the Rails server makes at its start, and `--auto` gives it a tmpfs before the first
+  build. Chatwoot's `--auto` lost its failed try. Nothing recorded moved (open item 257).
+- Milestone 457 (tentative number): KVM fingerprints across CPU vendors. A KVM run makes the
+  same exits on AMD and Intel hosts; only bytes the CPU writes differ (MXCSR_MASK, the x87
+  pointers, AF where it is undefined, unusable segments, DR6). `HYDO_KVM_PORTABLE_FP=1` hashes a
+  view that reads them alike: 13 Redis schedules and the stack's two reproducers gave one
+  fingerprint on three AMD and three Intel CPU models. `hydo repro` repeats a run in its recorded
+  form and compares a run of the other vendor by its verdict. Nothing recorded moved (open item
+  258).
+- Milestone 460 (tentative number): portable KVM fingerprints on several vCPUs and at
+  x86-64-v3. On 4 vCPUs the guest kernel saved RFLAGS after MUL, whose ZF and PF the vendors set
+  otherwise; at v3 the XSAVE headers' x87 bit differs. The view reads SF, ZF, AF, and PF as 0, and
+  the x87 and SSE bits as set. Then 35 schedules, a two-service system on 1, 2 and 4 vCPUs, and the
+  stack on 1 vCPU gave one portable fingerprint on AMD and Intel runners. The explorer's cache and `--merge` treat portable runs of both vendors as one
+  machine. Nothing recorded moved (open items 258 and 261).
+- Milestone 464 (tentative number): the stack on several vCPUs on KVM. In `mysqld
+  --initialize-insecure` two InnoDB threads spun on two vCPUs, each waiting for a thread that
+  needed a timer tick. Each proven loop ended its turn, so the vCPUs took turns forever and the
+  clock stood still. The parking rule jumps the clock when every vCPU that can run spins over
+  unchanged memory. On AMD and Intel runners the stack's reproducers gave their verdicts on 2 and 4
+  vCPUs, each twice with one fingerprint. Nothing recorded moved (open items 261 and 265).
+- Milestone 466 (tentative number): every thread's stack where the engine ended the run. A SPIN,
+  the exit budget and hvx's time limit end a run without a verdict, so no replay reached a stop
+  to read. At the engine's last stop the host reads every user thread's stack and keeps it as
+  `stacks-at-end.json`. `hydo inspect stacks` and the diagnosis name each vCPU's thread and the
+  threads that wait for a vCPU. MySQL's hung starts were named without help: `IB_thread::start` on
+  KVM and `__arm64_sys_times` on the Mac. Nothing recorded moved (open item 265).
+- M458 (tentative number): bug campaign Q took Apache DataFusion and its Ballista. The flaky
+  doctest of DataFusion issue 20027 fails on every run of one schedule. The schedule runs one vCPU
+  with two tokio worker threads and forced ticks. The test passes with pull request 20159, which
+  already fixes it. A turn
+  sweep on several vCPUs found nothing. Issue 26354's memory test did not fail on up to 8 vCPUs.
+  Ballista 56.0.0 returned no wrong answer and ended every job in 110 explored schedules.
+  `hydo onboard --auto` stopped at its first step (open item 259). One candidate, none posted;
+  nothing recorded moved
+- M461 (tentative number): the flaky-test gaps of campaign Q. `hydo explore` of a test program on
+  one vCPU draws `--preempt --timing` by default. DataFusion's flaky doctest then failed after
+  8 s, where the same command drew one schedule before. On hvx a run that a short turn makes too
+  slow ends with `ERROR host time` and counts as not run. `--run-limit SECS` sets the limit, and
+  the explorer prints each run that takes long. `hydo build --set` writes each variant
+  into its own folder, and `hydo run --set` takes it. The guide has a Rust test program. Nothing
+  recorded moved (open item 262)
+- M462 (tentative number): the limit of host time on the KVM and Mac engines. `--run-limit SECS`
+  sets `HYDO_KVM_WALL_SECS` and `HVM_WALL_SECS`, off by default. A phase out of its time ends with
+  `TIMEOUT`, or with `ERROR host time` when the guest's clock moved less than a hundredth of the
+  host time, which the explorer counts as not run. On KVM a workload that crawled ended after
+  123 s, where it had not ended in an hour, and on the Mac after 60.7 s. The recorded Redis values
+  stayed on 7 AMD hosts and on the Mac, with and without a limit (open item 263)
+- Milestone 454 (tentative number): programs that time their own work. With
+  `guest.clock_jitter` each read of the guest's clock moves it by a seeded amount. The hvx
+  engine does it with `HVX_VM_TSC_JITTER` (on the side module `hvxcj`), KVM at its clock port.
+  Go's and AWS-LC's FIPS modes then start (the example `fips-entropy`). With `guest.work_clock`
+  the KVM engine's clock moves 2 ns per user-mode conditional branch between exits, on hosts
+  with a counter of the guest's branches. Syncthing then starts in seconds instead of hours.
+  Nothing recorded moved (open item 255).
+- M448 (tentative number): four examples of bug campaign P, the apps Metabase, Baserow, Payload
+  and Appsmith. `hydo onboard --auto` on each release's own Compose file stopped at step 4, or at
+  step 1 for Payload (open item 249). Without any fault, two requests at once on one object break a
+  promise in each app. Metabase 0.66.1 hands out two public links for one dashboard, and one is
+  dead. Baserow 3.0.1 leaves a count field one short. Payload 3.97.0 loses one of two changes of
+  one document, and Appsmith 2.8.2 saves two queries of one name. A power cut loses Payload's
+  acknowledged writes, because MongoDB keeps its default write concern. Five candidates, none
+  posted; nothing recorded moved
+- Milestone 465 (tentative number): hvx's safety net on GitHub's Intel runners. `safety.sh
+  runner` boots the debug kernel and runs syzkaller there, and each job compares a module change
+  with the baseline on its own host, because nested VMX differs by CPU model. Milestone 451's
+  sparse disks and Milestone 454's `HVX_VM_TSC_JITTER` passed: no splat, no leak, no crash in hvx,
+  and no test that fails with a change and passes with the baseline.
+- M469 (tentative number): the crawl watcher on the Mac, a default limit of host time on KVM and
+  the Mac, and a hang told from a crawl. The Mac engine runs KVM's watcher of a crawling clock
+  (`HVM_CRAWL_SECS`, 300 s), now shared in `hydo_engine_proto::crawl`, and both engines measure
+  each phase afresh. A phase on KVM and the Mac ends after 7,200 s of host time by default,
+  about three times Twenty's longest run. A crawling phase stays not run, because the system did
+  not get the guest time that its own limits count; its verdict names the address where the
+  guest computed. On the Mac an awk loop that crawled ended after 338 s as the
+  watcher's SPIN, and a stuck service ended with `TIMEOUT check`. Nothing recorded moved (open item 263)
+- M471 (tentative number): why a shell loop's crawl on the Mac had a fast window and a SPIN in
+  memory reclaim. The loop unmapped memory, and the guest kernel frees its records of each
+  unmapped region after a timer tick, which the loop's work between exits does not bring. When a
+  tick came, the kernel's catch-up read the clock 100,000 times and moved it 273 ms. Without a
+  tick the records filled the guest's 1 GiB, and the reclaim ran 10 s without an exit. One window
+  whose clock moved now pauses a crawl instead of ending it, and a SPIN after a crawl comes with
+  the watcher's own line, which `hydo run` names first. Nothing recorded moved (open item 269)
 - Milestone 470 (tentative number): the CMOS clock and the RAM's tree hash on hvx, keyed on the
   fingerprint epoch 9. The module answers the CMOS clock's ports with the guest's virtual TSC
   (`HVX_VM_CMOS_CLOCK`, side module `hvxrtc`), so the guest kernel no longer waits two seconds of
   guest time at boot. An image of the epoch 9 also has its RAM hashed by the tree of the Mac and
   KVM engines. The epoch stays 8, so nothing recorded moved (open items 105, 267 and 270).
+- Milestone 473 (tentative number): speed of the Mac's arm64 build. The archive goes to zlib
+  while it is made, the disk is made beside the initramfs, and the image services' trees are
+  unpacked on up to four threads. Two builds of the voting example took 193 s instead of 233 s,
+  with every recorded byte. From the fingerprint epoch 9 the initramfs is one gzip member made on
+  every thread at level 6. A test build at the epoch 9 took 30 s for the same two builds. The
+  epoch stays 8, so nothing recorded moved (open items 105 and 254).

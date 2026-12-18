@@ -265,7 +265,7 @@ fn the_lockstep_link_says_quiet_where_the_controller_the_link_and_the_engine_all
         host(quiet, true, &mut TinyQuiet),
         format!("{send}QUIET\nCONT\nQUIET\nCONT\n{end}")
     );
-    // an engine that refuses it (the Mac engine, KVM, an older program) is not asked again
+    // an engine that refuses it (a program older than Milestones 467 and 468) is not asked again
     let refused = engine("ERR unknown command QUIET\n", "");
     assert_eq!(
         host(refused, true, &mut TinyQuiet),

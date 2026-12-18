@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# the first user, the workspace hydo, its database and the tables notes, projects and tasks
+exec /bin/brc init

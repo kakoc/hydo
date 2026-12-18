@@ -107,11 +107,18 @@ pub struct Options {
     /// `HYDO_KVM_CRAWL_SECS`: host seconds of computing with a crawling guest clock after which
     /// a run ends as a SPIN (Milestone 452, tentative number; `0`: off).
     pub crawl_secs: Option<String>,
+    /// `HYDO_KVM_WALL_SECS`: host seconds each phase of a run may take (`--run-limit SECS`,
+    /// Milestone 462, tentative number; unset: 7,200 since Milestone 469, tentative number; `0`:
+    /// no limit).
+    pub wall_secs: Option<String>,
     /// `HYDO_KVM_SPIN_STATE`: the spin observer's full-state cycles; None (unset): the image's
     /// epoch decides (on from epoch 2, M204), `0` off, any other value on.
     pub spin_state: Option<bool>,
     /// `HYDO_KVM_NO_FP`, set: no fingerprints (they read as 0), to measure what they cost.
     pub no_fp: bool,
+    /// `HYDO_KVM_PORTABLE_FP`, set and not `0`: portable fingerprints, the same on AMD and Intel
+    /// hosts (Milestone 457, tentative number).
+    pub portable_fp: bool,
     /// `HYDO_PREEMPT_RECORD`, set and not `0`: a record per forced preemption point.
     pub preempt_record: bool,
     /// `HYDO_CONTRACTS`: the function contracts' plan (Milestone 255).
@@ -122,6 +129,10 @@ pub struct Options {
     pub branch_tick: Option<u64>,
     /// `HYDO_KVM_BRANCH_MARGIN`: where the branch tick's overflow is set (Milestone 274).
     pub branch_margin: Option<String>,
+    /// `HYDO_CLOCK_JITTER`, set: seeded clock reads (Milestone 454).
+    pub clock_jitter: bool,
+    /// `HYDO_WORK_CLOCK`: nanoseconds per user-mode conditional branch (Milestone 454).
+    pub work_clock: Option<u64>,
 }
 
 impl Options {
@@ -140,13 +151,19 @@ impl Options {
             trace_unknown: e.is_set(HYDO_KVM_TRACE_UNKNOWN),
             gaps: t(HYDO_KVM_GAPS),
             crawl_secs: t(HYDO_KVM_CRAWL_SECS),
+            wall_secs: t(HYDO_KVM_WALL_SECS),
             spin_state: e.text(HYDO_KVM_SPIN_STATE).map(|v| v != "0"),
             no_fp: e.is_set(HYDO_KVM_NO_FP),
+            portable_fp: e.set_not_0(HYDO_KVM_PORTABLE_FP),
             preempt_record: e.set_not_0(HYDO_PREEMPT_RECORD),
             contracts: t(HYDO_CONTRACTS).filter(|p| !p.is_empty()),
             guest_disks: t(HYDO_GUEST_DISKS).filter(|p| !p.is_empty()),
             branch_tick: t(HYDO_BRANCH_TICK).and_then(|p| p.trim().parse().ok()),
             branch_margin: t(HYDO_KVM_BRANCH_MARGIN),
+            clock_jitter: e.is_set(HYDO_CLOCK_JITTER),
+            work_clock: t(HYDO_WORK_CLOCK)
+                .and_then(|p| p.trim().parse().ok())
+                .filter(|&n| n > 0),
         }
     }
 }

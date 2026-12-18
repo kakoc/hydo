@@ -563,9 +563,491 @@ impl GoTab {
 
 // ------------------------------------------------------------------------------ Rust's names
 
-/// A Rust legacy-mangled name (`_ZN4bank7journal17h0123456789abcdefE`) as `bank::journal`;
-/// other names unchanged.
+/// A Rust legacy-mangled name (`_ZN4bank7journal17h0123456789abcdefE`) as `bank::journal`, a
+/// C++ name as its qualified name (Milestone 466, [`cpp_name`]); other names unchanged.
 pub fn demangle(s: &str) -> String {
+    let r = rust_legacy(s);
+    if r != s || !s.starts_with("_Z") {
+        return r;
+    }
+    cpp_name(s).unwrap_or(r)
+}
+
+/// Milestone 466: the qualified name of a C++ symbol (the Itanium ABI's mangling), without the
+/// parameter types and with each template's arguments as `<…>`: `_ZN9IB_thread5startEv` is
+/// `IB_thread::start`, `_ZNKSt6vectorIiSaIiEE4sizeEv` is `std::vector<…>::size`. None for a
+/// form it does not know; then the symbol keeps its mangled name.
+pub fn cpp_name(s: &str) -> Option<String> {
+    let (body, suffix) = match s.find('.') {
+        Some(i) => (&s[..i], &s[i..]),
+        None => (s, ""),
+    };
+    let mut p = Cpp {
+        b: body.as_bytes(),
+        i: 2,
+        subs: Vec::new(),
+        depth: 0,
+    };
+    let name = p.name()?;
+    Some(format!("{name}{suffix}"))
+}
+
+/// The state of [`cpp_name`]'s reading: the bytes, the place, and the substitution candidates
+/// (`S_`, `S0_`, ...) in their order, a name's text or `?` for a type.
+struct Cpp<'a> {
+    b: &'a [u8],
+    i: usize,
+    subs: Vec<String>,
+    depth: u32,
+}
+
+impl Cpp<'_> {
+    fn peek(&self) -> Option<u8> {
+        self.b.get(self.i).copied()
+    }
+
+    fn at(&self, k: usize) -> Option<u8> {
+        self.b.get(self.i + k).copied()
+    }
+
+    fn eat(&mut self, c: u8) -> bool {
+        let y = self.peek() == Some(c);
+        self.i += usize::from(y);
+        y
+    }
+
+    fn num(&mut self) -> Option<usize> {
+        let st = self.i;
+        while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+            self.i += 1;
+        }
+        std::str::from_utf8(&self.b[st..self.i]).ok()?.parse().ok()
+    }
+
+    /// `<len><identifier>`.
+    fn source(&mut self) -> Option<String> {
+        let n = self.num()?;
+        let id = self.b.get(self.i..self.i + n)?;
+        self.i += n;
+        let id = std::str::from_utf8(id).ok()?;
+        Some(if id.starts_with("_GLOBAL__N") {
+            "(anonymous namespace)".into()
+        } else {
+            id.to_string()
+        })
+    }
+
+    /// `S_`, `S<base 36>_`, or one of the abbreviations; the `S` is read.
+    fn substitution(&mut self) -> Option<String> {
+        let abbr = match self.peek()? {
+            b'a' => Some("std::allocator"),
+            b'b' => Some("std::basic_string"),
+            b's' => Some("std::string"),
+            b'i' => Some("std::istream"),
+            b'o' => Some("std::ostream"),
+            b'd' => Some("std::iostream"),
+            _ => None,
+        };
+        if let Some(a) = abbr {
+            self.i += 1;
+            return Some(a.into());
+        }
+        let mut n = 0usize;
+        let mut any = false;
+        loop {
+            let c = self.peek()?;
+            self.i += 1;
+            match c {
+                b'_' => break,
+                b'0'..=b'9' => n = n * 36 + (c - b'0') as usize,
+                b'A'..=b'Z' => n = n * 36 + (c - b'A') as usize + 10,
+                _ => return None,
+            }
+            any = true;
+        }
+        self.subs.get(if any { n + 1 } else { 0 }).cloned()
+    }
+
+    /// An operator's name (`cl` is `operator()`).
+    fn operator(&mut self) -> Option<String> {
+        let code = std::str::from_utf8(self.b.get(self.i..self.i + 2)?).ok()?;
+        let op = match code {
+            "cl" => "()",
+            "ix" => "[]",
+            "aS" => "=",
+            "eq" => "==",
+            "ne" => "!=",
+            "lt" => "<",
+            "gt" => ">",
+            "le" => "<=",
+            "ge" => ">=",
+            "pl" => "+",
+            "mi" => "-",
+            "ml" => "*",
+            "dv" => "/",
+            "pt" => "->",
+            "de" => "*",
+            "ls" => "<<",
+            "rs" => ">>",
+            "nw" => " new",
+            "dl" => " delete",
+            "pp" => "++",
+            "mm" => "--",
+            "cv" => {
+                self.i += 2;
+                self.ty()?;
+                return Some("operator conversion".into());
+            }
+            _ => return None,
+        };
+        self.i += 2;
+        Some(format!("operator{op}"))
+    }
+
+    /// One component of a name; `last` is the component before it (a constructor's class).
+    fn unqualified(&mut self, last: Option<&str>) -> Option<String> {
+        let base = |l: Option<&str>| -> Option<String> {
+            let l = l?;
+            Some(l.split('<').next().unwrap_or(l).to_string())
+        };
+        match self.peek()? {
+            b'0'..=b'9' => self.source(),
+            b'C' => {
+                self.i += 1;
+                self.eat(b'I');
+                self.i += 1;
+                base(last)
+            }
+            b'D' if matches!(self.at(1), Some(b'0'..=b'5')) => {
+                self.i += 2;
+                Some(format!("~{}", base(last)?))
+            }
+            b'L' => {
+                self.i += 1;
+                self.unqualified(last)
+            }
+            b'U' if self.at(1) == Some(b'l') => {
+                // a lambda: Ul <parameter types> E [<n>] _
+                self.i += 2;
+                while self.peek()? != b'E' {
+                    self.ty()?;
+                }
+                self.i += 1;
+                self.num();
+                self.eat(b'_').then(|| "{lambda}".to_string())
+            }
+            b'a'..=b'z' => self.operator(),
+            _ => None,
+        }
+    }
+
+    /// A name: nested (`N ... E`), local (`Z ... E`), in `std::`, a substitution, or plain; with
+    /// its template's arguments.
+    fn name(&mut self) -> Option<String> {
+        self.depth += 1;
+        if self.depth > 64 {
+            return None;
+        }
+        let r = match self.peek()? {
+            b'N' => self.nested(),
+            b'Z' => {
+                // a local name: the function, its parameter types, then the entity's name
+                self.i += 1;
+                let f = self.name()?;
+                while self.peek()? != b'E' {
+                    self.ty()?;
+                }
+                self.i += 1;
+                if self.eat(b's') {
+                    return Some(format!("{f}::string literal"));
+                }
+                let n = self.name()?;
+                if self.eat(b'_') {
+                    self.num();
+                }
+                Some(format!("{f}::{n}"))
+            }
+            b'S' if self.at(1) == Some(b't') => {
+                self.i += 2;
+                let u = format!("std::{}", self.unqualified(None)?);
+                self.subs.push(u.clone());
+                self.template(u)
+            }
+            b'S' => {
+                self.i += 1;
+                let u = self.substitution()?;
+                if self.peek() == Some(b'I') {
+                    self.template(u)
+                } else {
+                    Some(u)
+                }
+            }
+            _ => {
+                let u = self.unqualified(None)?;
+                if self.peek() == Some(b'I') {
+                    self.subs.push(u.clone());
+                }
+                self.template(u)
+            }
+        };
+        self.depth -= 1;
+        r
+    }
+
+    /// `u` with its template's arguments when they follow.
+    fn template(&mut self, u: String) -> Option<String> {
+        if self.peek() != Some(b'I') {
+            return Some(u);
+        }
+        self.args()?;
+        let t = format!("{u}<…>");
+        self.subs.push(t.clone());
+        Some(t)
+    }
+
+    /// `N [r][V][K][R|O] <components> E`; each prefix is a substitution candidate.
+    fn nested(&mut self) -> Option<String> {
+        self.i += 1;
+        while matches!(self.peek()?, b'r' | b'V' | b'K' | b'R' | b'O') {
+            self.i += 1;
+        }
+        let mut parts: Vec<String> = Vec::new();
+        loop {
+            match self.peek()? {
+                b'E' => {
+                    self.i += 1;
+                    break;
+                }
+                b'S' if self.at(1) == Some(b't') => {
+                    self.i += 2;
+                    parts.push("std".into());
+                    continue;
+                }
+                b'S' => {
+                    self.i += 1;
+                    parts = vec![self.substitution()?];
+                    continue;
+                }
+                b'I' => {
+                    self.args()?;
+                    let l = parts.pop()?;
+                    parts.push(format!("{l}<…>"));
+                }
+                b'T' => {
+                    self.param()?;
+                    parts.push("T".into());
+                }
+                _ => {
+                    let u = self.unqualified(parts.last().map(String::as_str))?;
+                    parts.push(u);
+                }
+            }
+            // a prefix, unless the name ends here (a function's own name is no candidate)
+            if self.peek() != Some(b'E') {
+                self.subs.push(parts.join("::"));
+            }
+        }
+        (!parts.is_empty()).then(|| parts.join("::"))
+    }
+
+    /// `T_` or `T<n>_`, a template's parameter.
+    fn param(&mut self) -> Option<()> {
+        self.i += 1;
+        self.num();
+        self.eat(b'_').then_some(())
+    }
+
+    /// `I <arguments> E`.
+    fn args(&mut self) -> Option<()> {
+        self.i += 1;
+        while self.peek()? != b'E' {
+            self.arg()?;
+        }
+        self.i += 1;
+        Some(())
+    }
+
+    fn arg(&mut self) -> Option<()> {
+        match self.peek()? {
+            b'L' => self.literal(),
+            b'X' => {
+                // an expression: skipped by its brackets
+                self.i += 1;
+                self.skip_to_e()
+            }
+            b'J' => {
+                self.i += 1;
+                while self.peek()? != b'E' {
+                    self.arg()?;
+                }
+                self.i += 1;
+                Some(())
+            }
+            _ => self.ty(),
+        }
+    }
+
+    /// `L <type> <value> E` or `L _Z <encoding> E`.
+    fn literal(&mut self) -> Option<()> {
+        self.i += 1;
+        if self.peek() == Some(b'_') && self.at(1) == Some(b'Z') {
+            self.i += 2;
+            self.name()?;
+            while self.peek()? != b'E' {
+                self.ty()?;
+            }
+            self.i += 1;
+            return Some(());
+        }
+        self.ty()?;
+        while self.peek()? != b'E' {
+            self.i += 1;
+        }
+        self.i += 1;
+        Some(())
+    }
+
+    /// Bytes up to the `E` that closes the construct just opened, by counting the openers.
+    fn skip_to_e(&mut self) -> Option<()> {
+        let mut n = 1;
+        while n > 0 {
+            match self.peek()? {
+                b'0'..=b'9' => {
+                    self.source()?;
+                    continue;
+                }
+                b'E' => n -= 1,
+                b'I' | b'N' | b'X' | b'L' | b'J' | b'F' => n += 1,
+                _ => {}
+            }
+            self.i += 1;
+        }
+        Some(())
+    }
+
+    /// A type, skipped, with its substitution candidates in their order.
+    fn ty(&mut self) -> Option<()> {
+        self.depth += 1;
+        if self.depth > 64 {
+            return None;
+        }
+        let c = self.peek()?;
+        let r = match c {
+            b'v' | b'w' | b'b' | b'c' | b'a' | b'h' | b's' | b't' | b'i' | b'j' | b'l' | b'm'
+            | b'x' | b'y' | b'n' | b'o' | b'f' | b'd' | b'e' | b'g' | b'z' => {
+                self.i += 1;
+                Some(())
+            }
+            b'u' => {
+                self.i += 1;
+                self.source()?;
+                self.subs.push("?".into());
+                Some(())
+            }
+            b'D' => {
+                let k = self.at(1)?;
+                self.i += 2;
+                match k {
+                    b'p' => {
+                        self.ty()?;
+                        self.subs.push("?".into());
+                    }
+                    b't' | b'T' => {
+                        self.skip_to_e()?;
+                        self.subs.push("?".into());
+                    }
+                    b'F' => {
+                        self.num();
+                        self.eat(b'b');
+                        self.eat(b'_');
+                    }
+                    _ => {}
+                }
+                Some(())
+            }
+            b'P' | b'R' | b'O' | b'C' | b'G' => {
+                self.i += 1;
+                self.ty()?;
+                self.subs.push("?".into());
+                Some(())
+            }
+            b'r' | b'V' | b'K' => {
+                while matches!(self.peek()?, b'r' | b'V' | b'K') {
+                    self.i += 1;
+                }
+                self.ty()?;
+                self.subs.push("?".into());
+                Some(())
+            }
+            b'F' => {
+                self.i += 1;
+                self.eat(b'Y');
+                while self.peek()? != b'E' {
+                    if matches!(self.peek()?, b'R' | b'O') && self.at(1) == Some(b'E') {
+                        self.i += 1;
+                        continue;
+                    }
+                    self.ty()?;
+                }
+                self.i += 1;
+                self.subs.push("?".into());
+                Some(())
+            }
+            b'A' => {
+                self.i += 1;
+                if self.peek()?.is_ascii_digit() {
+                    self.num();
+                } else if self.peek()? != b'_' {
+                    return None;
+                }
+                if !self.eat(b'_') {
+                    return None;
+                }
+                self.ty()?;
+                self.subs.push("?".into());
+                Some(())
+            }
+            b'M' => {
+                self.i += 1;
+                self.ty()?;
+                self.ty()?;
+                self.subs.push("?".into());
+                Some(())
+            }
+            b'T' => {
+                self.param()?;
+                self.subs.push("?".into());
+                if self.peek() == Some(b'I') {
+                    self.args()?;
+                    self.subs.push("?".into());
+                }
+                Some(())
+            }
+            b'S' if self.at(1) == Some(b't') => self.name().map(|_| ()),
+            b'S' => {
+                self.i += 1;
+                let s = self.substitution()?;
+                if self.peek() == Some(b'I') {
+                    self.template(s)?;
+                }
+                Some(())
+            }
+            b'N' | b'Z' | b'0'..=b'9' => {
+                let n = self.name()?;
+                // a class's name is a candidate once (a template's both forms, by `name`)
+                if self.subs.last() != Some(&n) {
+                    self.subs.push(n);
+                }
+                Some(())
+            }
+            _ => None,
+        };
+        self.depth -= 1;
+        r
+    }
+}
+
+fn rust_legacy(s: &str) -> String {
     let Some(mut r) = s.strip_prefix("_ZN") else {
         return s.to_string();
     };
@@ -715,6 +1197,34 @@ mod tests {
         );
         assert_eq!(demangle("main.worker"), "main.worker");
         assert_eq!(demangle("_ZN3fooE"), "foo");
+    }
+
+    /// Milestone 466: C++ names, as mysqld's frames need them.
+    #[test]
+    fn cpp_names() {
+        for (m, want) in [
+            ("_ZN9IB_thread5startEv", "IB_thread::start"),
+            ("_Z28log_start_background_threadsR5log_t", "log_start_background_threads"),
+            ("_ZNK3Foo3getEv", "Foo::get"),
+            ("_ZN3FooC2Ev", "Foo::Foo"),
+            ("_ZN3FooD0Ev", "Foo::~Foo"),
+            ("_ZN3Foo3barEv.cold", "Foo::bar.cold"),
+            ("_ZNKSt6vectorIiSaIiEE4sizeEv", "std::vector<…>::size"),
+            (
+                "_ZNSt6thread11_State_implINS_8_InvokerISt5tupleIJ15Detached_threadPFvP5log_tES5_EEEEE6_M_runEv",
+                "std::thread::_State_impl<…>::_M_run",
+            ),
+            ("_ZN15Detached_threadclIPFvP5log_tEJS3_EEEvOT_DpOT0_", "Detached_thread::operator()<…>"),
+            ("_ZN12_GLOBAL__N_14workEv", "(anonymous namespace)::work"),
+            ("_ZZ4mainE5count", "main::count"),
+            ("_ZN2os6thread3runIiEEvT_", "os::thread::run<…>"),
+            ("_ZNS_3fooEv", "_ZNS_3fooEv"),
+        ] {
+            assert_eq!(demangle(m), want, "{m}");
+        }
+        // what is no C++ name stays
+        assert_eq!(demangle("_Zfoo"), "_Zfoo");
+        assert_eq!(demangle("times"), "times");
     }
 
     #[test]

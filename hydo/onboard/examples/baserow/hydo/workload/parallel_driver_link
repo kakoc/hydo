@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# two clients at once each add a task linked to one project
+exec /bin/brc op link

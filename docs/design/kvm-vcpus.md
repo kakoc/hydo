@@ -179,6 +179,29 @@ that turn, so the resolution ends the turn:
 3. When no other vCPU is runnable, the clock jumps to the next event, as today.
 4. When nothing can end the loop, the run ends as a deadlock, as today.
 
+**The parking rule (Milestone 464, tentative number).** Rule 2 alone fails when every runnable
+vCPU spins. The stack's `mysqld --initialize-insecure` on 2 and 4 vCPUs showed it: one thread
+waited in InnoDB's `IB_thread::start()` for a new thread, and another new thread waited for its
+own start. Both spun with PAUSE on their own vCPU. The thread they waited for needed a timer tick
+to run. Each look proved a cycle and ended the turn, so the two vCPUs took about 8,800 turns each
+while the clock stood still. The run ended as a SPIN after 300 s of host time. The rule:
+
+- A vCPU whose look proves a register cycle is parked at the canonical state. The engine notes
+  the state's hash, its CR3, and a count of free runs. A free run is a `KVM_RUN` of any vCPU that
+  is not a look's step.
+- A parked vCPU looks before it runs at its next turn. If the look proves the same cycle, the turn
+  ran only loads, compares and jumps, so it stored nothing.
+- A parked vCPU is quiet while no free run came after its proof and it has no interrupt to take.
+  Memory is then what its proof read, so its loop still cannot end.
+- When a proof ends a turn and every other runnable vCPU is quiet, no vCPU can change anything.
+  The clock jumps to the next event, as rule 3 does. When no event is armed, the run ends as a
+  deadlock.
+
+A run that rule 2 completed never meets that state, because from it the turns go on forever. So
+every run that completed before gives the same values. The state is in the snapshot and not in
+the fingerprint (`Smp::work` and `Smp::spun`). A loop that the full-state cycles prove stores
+memory, so it is not parked (open item 265).
+
 The canonical state depends on the loop alone, so the switch point does not depend on when the
 kick came. The cost is the kick delay (`HYDO_KVM_SPIN_MS`, 5 ms of host time) at every turn in which
 the loop still spins. Stage 3 measures it and sets a shorter delay for several vCPUs if needed.

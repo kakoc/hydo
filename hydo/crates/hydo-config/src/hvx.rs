@@ -18,6 +18,9 @@ pub struct Options {
     pub cpu_v3: bool,
     /// `HVX_CPU_CACHE`, set and not 0 (M203: the CPUID cache leaves, `guest.cpu_cache`).
     pub cpu_cache: bool,
+    /// Seeded TSC reads (`HVX_VM_TSC_JITTER`, Milestone 454: `guest.clock_jitter`), from the
+    /// engine's `--clock-jitter on` only; no variable.
+    pub clock_jitter: bool,
     /// `HVX_PMU_CLOCK`, not 0 (default on).
     pub pmu_clock: bool,
     /// `HVX_PAUSE_EXIT`, not 0 (default on).
@@ -139,6 +142,7 @@ impl Options {
             park: e.set_not_0(HVX_VCPU_PARK),
             cpu_v3: e.set_not_0(HVX_CPU_V3),
             cpu_cache: e.set_not_0(HVX_CPU_CACHE),
+            clock_jitter: false,
             pmu_clock: e.not_0(HVX_PMU_CLOCK),
             pause_exit: e.not_0(HVX_PAUSE_EXIT),
             pt_trace_vm: e.is_set(HVX_PT_TRACE_VM),

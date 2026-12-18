@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# a user, then two clients at once log in as it and each asks who it is
+exec /bin/pyc op login
