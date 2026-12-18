@@ -1839,3 +1839,10 @@ build machine, before 2026-10-13.
   not get the guest time that its own limits count; its verdict names the address where the
   guest computed. On the Mac an awk loop that crawled ended after 338 s as the
   watcher's SPIN, and a stuck service ended with `TIMEOUT check`. Nothing recorded moved (open item 263)
+- M471 (tentative number): why a shell loop's crawl on the Mac had a fast window and a SPIN in
+  memory reclaim. The loop unmapped memory, and the guest kernel frees its records of each
+  unmapped region after a timer tick, which the loop's work between exits does not bring. When a
+  tick came, the kernel's catch-up read the clock 100,000 times and moved it 273 ms. Without a
+  tick the records filled the guest's 1 GiB, and the reclaim ran 10 s without an exit. One window
+  whose clock moved now pauses a crawl instead of ending it, and a SPIN after a crawl comes with
+  the watcher's own line, which `hydo run` names first. Nothing recorded moved (open item 269)

@@ -35650,3 +35650,141 @@ was recorded again with `HYDO_BLESS=1` for the new setting and the two defaults.
 command-line tool changed.
 
 **What stays open** is in open items 263 and 269.
+
+## Milestone 471 (tentative number): why a shell loop's crawl on the Mac had a fast window and a SPIN in memory reclaim
+
+Status: done on 2026-12-18, with the programs of the branch `m471-mac-noexit` (from
+`m469-crawl-defaults` at `f1df1126`). The Mac ran on this Mac, one VM at a time, with
+`HVM_RAM_SHARE=0`. Nothing recorded moved, and the fingerprint epoch stays 8.
+
+**Why.** Open item 269 named an anomaly of Milestone 469's proof on the Mac. A workload that
+computes 3,000,000 passes of a shell loop (`i=$((i + 1))`) between two reads of its clock
+crawled, but it did not end through the crawl watcher at the default 300 s:
+
+- About 51 ms of guest time into the workload, the guest's kernel read its clock about 100,000
+  times in a row. That window of 30 s moved the clock 273 ms, so it did not crawl, and the
+  watcher counted from zero again.
+- The run ended after 392 s as a plain SPIN: the kernel ran 10 s without a VM exit in its memory
+  reclaim. A loop of awk did neither.
+
+**How it was traced.** A temporary build of the Mac engine, not committed, wrote the guest's frame
+chain to a file: the return addresses that the kernel's frame pointers link. It wrote one at
+every thirty-seventh read of the counter in a row of more than 300 reads. It also wrote one at
+the watchdog's kicks in the kernel and at the SPIN. The symbol file of the guest kernel names the
+addresses. The image is Milestone 469's shell crawl. The image and the symbol file come from the
+release 0.12.0 for the Mac. The run gave Milestone 469's numbers again. The reads went on from
+51.35 ms to about 325 ms of guest time, and the SPIN came at the same exit, 117,424.
+
+**1. The 100,000 reads of the clock.** 385 of the 387 sampled reads had one caller:
+
+```text
+sched_clock <- rcu_core+0x37c <- rcu_core_si <- handle_softirqs <- (an interrupt's exit, or ksoftirqd)
+```
+
+- `rcu_core` runs the kernel's RCU callbacks. RCU (read-copy-update) frees memory that readers may
+  still use only after a grace period, a time in which every CPU passed a point where it holds no
+  such reference. A callback is the function that frees one object after it.
+- Linux 6.6 runs the callbacks in `rcu_do_batch`, inlined in `rcu_core`. It reads the clock once
+  per 32 callbacks to keep within its time limit. On the Mac every read is a VM exit worth
+  2.7 µs, so 100,000 reads are about 3 million callbacks and 273 ms of guest time.
+- So the guest did not wait for time to pass, as mysqld did in Milestone 459. Its kernel caught
+  up on freeing memory, and the reads of its time limit moved the clock.
+
+**2. Where the callbacks came from.** The kicks in the kernel found the shell in `munmap`
+(`__split_vma`, `do_vmi_munmap`), in `mmap` (`vma_expand`), and in page faults at one address in
+every sample. The shell's memory allocator maps and unmaps memory while the loop runs. An
+`munmap` frees the mapping's `vm_area_struct` and the nodes of the process's maple tree through
+RCU. These system calls make no VM exit. The guest's clock moves only at exits, so its 4 ms timer
+tick does not come while the loop runs, and a grace period needs ticks. A variant with 300,000
+passes per round wrote `/proc/meminfo` and `/proc/slabinfo` to the console after each round:
+
+| rounds | `Slab` | `vm_area_struct` objects | `maple_node` objects |
+|---|---|---|---|
+| after round 1002 | 5,732 kB | 3,094 | 5,935 |
+| after round 1014 | 28,528 kB | 35,490 | 71,279 |
+| after round 1015 | 5,688 kB | 3,094 | 5,936 |
+
+Each round left about 2,940 objects of `vm_area_struct` and 5,940 maple nodes (about 2 MiB)
+until a tick came, every 11 to 13 rounds. Then the kernel freed them all. That run ended with
+`ERROR host time` after 900 s (`--run-limit 900`): its writes to the console are exits, so its
+clock moved 2.983 s, too much for a crawl.
+
+**3. The SPIN in memory reclaim.** The frame chain at the SPIN:
+
+```text
+list_lru_count_one <- super_cache_count <- shrink_slab <- shrink_node <- try_to_free_pages
+  <- __alloc_pages <- __folio_alloc <- vma_alloc_zeroed_movable_folio <- __handle_mm_fault
+  <- handle_mm_fault <- do_page_fault <- do_mem_abort <- el0_da    (the shell)
+```
+
+- With 3,000,000 passes between two reads of the clock, ticks came minutes apart in host time.
+  The memory that waited for the callbacks filled the guest's 1 GiB. The shell's next page fault
+  needed a page, and the kernel reclaimed memory directly.
+- No reclaim frees memory that waits for a grace period, and the guest has no swap. The kernel
+  went through its shrinkers for 10 s without an exit, and the engine's watchdog ended the run.
+- On a real machine the tick comes every 4 ms of the loop's work, so the callbacks run long
+  before the memory fills. Milestone 469's awk loop piled nothing up: it had neither a fast
+  window nor a SPIN in reclaim.
+
+**Is this a starved tick, as in Milestone 459?** Not in the same way. In Milestone 459 the tick
+was due, and the engine did not deliver it while the guest had interrupts masked. Here the tick
+is not due: the guest's clock does not move while the guest computes between exits. That is the
+Mac and KVM engines' clock by design. The engine cannot move the clock at the watchdog's kick.
+The kick comes at a host time, so the run would then depend on the host's speed (Milestone 454,
+"The alternative for hosts without a counter, not built"). An M2 has no counter
+of the guest's work (open item 13), so the Mac has no work clock as KVM has on some Intel hosts.
+A larger guest RAM only delays the reclaim, because the pile grows until a tick comes. So the
+crawl itself is the cause, and both behaviours are its effects.
+
+**4. The fix: the watcher's rule and the SPIN's line.** What was a hydo bug is how the engines
+reported it:
+
+- The rule of the crawl watcher (`hydo_engine_proto::crawl`, both engines). One window of 30 s in
+  which the clock did not crawl now pauses a crawl and counts nothing. Two such windows in a row
+  end it, as one did before. The line's guest time and host time count only the windows that
+  crawled. A kernel's late work after a tick no longer starts the count again.
+- A SPIN of one stretch without an exit after a crawl is named as the crawl's. When the watcher
+  measured a crawl in its last window, the Mac and KVM engines first write the watcher's own
+  SPIN line, then their line of the stretch as before:
+
+```text
+hydo-hvm: SPIN: the guest's clock moved ... ms in ... s of host time in which the guest computed between VM exits (...). Then the guest ran without a VM exit for the engine's limit (the next line): its kernel gets no timer tick while the guest computes between exits, so its work that waits for the tick piles up, such as memory freed after an RCU grace period. This run is invalid
+```
+
+  `hydo run` and `hydo inspect diagnose` take this line as the watcher's SPIN and name it first
+  among the likely causes.
+- The guide's "Programs that measure themselves for a fixed time" (`hydo guide hazards`) says
+  that such a loop can fill the guest's RAM first.
+
+The test `crawl::tests::one_fast_window_pauses_a_crawl_and_two_end_it` checks the rule. With a
+limit of 120 s, 4 crawling windows end a run, and one fast window between them adds one window.
+Two fast windows in a row start the count again. `crawl::tests::a_crawl_is_noted_then_ends_the_run`
+checks the new line, and `off_is_inert` checks that an engine without the watcher writes none.
+The KVM engine's change is the same shared code, and it was not run on a KVM host.
+
+**Proof** on this Mac, with this branch's `hydo` and `hydo-hvm` over the 0.12.0 and 0.13.0 Mac
+releases, images built by the releases' own `hydo`:
+
+| workload, at the defaults | before (Milestone 469's programs) | this branch |
+|---|---|---|
+| shell loop, 3,000,000 passes | plain SPIN at exit 117,424 after 392 s; `hydo run` named the note of the first window | SPIN at exit 117,424 after 373 s; the watcher's SPIN line first (`the guest's clock moved 2.7 ms in 186 s ...`), and `hydo run` names it first as `likely: SPIN: the guest's clock moved ...` |
+| shell loop, 8,000,000 passes | plain SPIN after 205 s (a debug run) | SPIN at exit 13,791 after 215 s, with the watcher's line (`moved 1.1 ms in 154 s`), named first |
+| awk loop, 20,000,000 passes | the watcher's SPIN after 338 s | the watcher's SPIN after 342 s (`moved 3.9 ms in 308 s`), as before |
+
+- Both shell loops still end in the kernel's reclaim. The reclaim comes at a fixed exit, and
+  the guest reaches it before 300 s of crawling compute. Their verdict stays `ERROR workload:
+  SPIN (guest loops without exits; run invalid)`, which counts as not run.
+- A first version of this change had the new rule without the new line. With it the
+  3,000,000-pass loop had counted 274 s of crawl when the reclaim's SPIN came, and the final run
+  186 s. The windows end at host times, so the count differs from run to run.
+- The recorded values stayed. The quickstart's Redis image built by 0.12.0 (`efcacb4a…`) gave
+  `690ba17b113132a5` (`ctl=4a1ab7a2…`, OK) and `620ef75eee122006` (`ctl=c2e746bf…`, `k:0` lost).
+  The 0.13.0 Redis image (`02fde293…`) gave its 7 recorded schedules, and the ledger-spin image
+  (`b8195695…`) its 2, with the recorded fingerprints, `ctl` values and verdicts.
+  Both sets ran with the first version of the change too, with the same values.
+
+The tests of `hydo-engine-proto`, `hydo-hvm`, `hydo-kvm` (its unit tests), `hydo-config`, `hydo
+--test it` and `hydo-agents --test it` passed, with `cargo fmt --all --check` and clippy with
+`-D warnings` on this Mac and for `x86_64-unknown-linux-musl` (`hydo-kvm`, `hydo-engine-proto`).
+
+**What stays open** is in open item 269.

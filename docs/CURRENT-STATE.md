@@ -373,7 +373,12 @@ exits, so the measurement took about an hour. The engine now writes one line to 
 the guest's clock moves less than a thousandth as fast as the host time of its computing. After
 `HYDO_KVM_CRAWL_SECS` (300 s) of it the run ends as a SPIN that names the cause. `HYDO_KVM_ECHO` works under `hydo run` since M452 (open item
 253). Since M469 (tentative number) the Mac engine has the same watcher (`HVM_CRAWL_SECS`), shared
-in `hydo_engine_proto::crawl`, and both engines measure each phase afresh.
+in `hydo_engine_proto::crawl`, and both engines measure each phase afresh. Since M471 (tentative
+number) one window of 30 s in which the clock moved pauses a crawl, and two in a row end it. A
+guest kernel gets no timer tick while the guest computes between exits, so its work that waits
+for the tick piles up. On the Mac its records of a shell loop's unmapped memory waited for ticks,
+until the kernel's reclaim ran 10 s without an exit. Such a SPIN after a crawl now comes with
+the watcher's own SPIN line, which names the crawl.
 
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
