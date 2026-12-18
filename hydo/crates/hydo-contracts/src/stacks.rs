@@ -26,12 +26,12 @@ pub mod user;
 
 use hydo_results::{
     InspectStacks, StackCycle, StackFrame, StackGoroutine, StackHolder, StackLock, StackSyscall,
-    StackThread,
+    StackThread, StackVcpu,
 };
 use mem::{Arch, Dump, Paged, Space};
 use program::Program;
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What a read needs besides the dump.
 pub struct Inputs<'a> {
@@ -328,6 +328,9 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         };
         let vcpu = running.get(&t.addr).copied();
         th.vcpu = vcpu.map(|v| v as u64);
+        // Milestone 466: a running task that no vCPU runs waits on a run queue for a CPU (a
+        // layouts file without `on_rq` leaves the queue unread)
+        th.runnable = vcpu.is_none() && t.state == 0 && t.on_rq.is_none_or(|q| q != 0);
         let top = t.stack + linux::THREAD_SIZE;
         let regs_at = top - l.regs.size;
         let in_user = vcpu.is_some_and(|v| user_mode(arch, &d.vcpus[v]));
@@ -561,6 +564,7 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
         }
         out.threads.push(th);
     }
+    out.vcpus = vcpus_of(&d, &k, &l, &syms, &running, &out.threads);
     // the locks: their names, waiters and likely holders
     for (&(pid, addr), &kind) in &lock_kind {
         let prog = out
@@ -653,6 +657,62 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
 }
 
 /// Whether a vCPU runs in user mode: x86_64's `cs` at ring 3, arm64's `cpsr` at EL0.
+/// Milestone 466: what each vCPU of the dump runs: its task (read from the task itself, so an
+/// idle task and a kernel thread that the reading leaves out are named too) and the innermost
+/// named function, the program's from the thread's stack in user mode.
+fn vcpus_of(
+    d: &Dump,
+    k: &linux::KSpace,
+    l: &linux::Layout,
+    syms: &linux::KSyms,
+    running: &HashMap<u64, usize>,
+    threads: &[StackThread],
+) -> Vec<StackVcpu> {
+    let mut by_vcpu: Vec<(usize, u64)> = running.iter().map(|(t, v)| (*v, *t)).collect();
+    by_vcpu.sort_unstable();
+    let x86 = k.arch == Arch::X86_64;
+    let mut out = Vec::new();
+    for (i, c) in d.vcpus.iter().enumerate() {
+        let pc = c.get(if x86 { "rip" } else { "pc" });
+        let task = by_vcpu.iter().find(|(v, _)| *v == i).map(|x| x.1);
+        let (pid, tid, comm) = task
+            .map(|t| {
+                (
+                    k.u32(t + l.tgid).unwrap_or(0) as u64,
+                    k.u32(t + l.pid).unwrap_or(0) as u64,
+                    k.cstr(t + l.comm, 16).unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default();
+        let user = user_mode(k.arch, c);
+        let mode = if user {
+            "user"
+        } else if task.is_some() && tid == 0 {
+            "idle"
+        } else {
+            "kernel"
+        };
+        let function = if user {
+            threads
+                .iter()
+                .find(|t| t.tid == tid && t.vcpu == Some(i as u64))
+                .and_then(|t| t.user.iter().find_map(|f| f.function.clone()))
+        } else {
+            syms.name(pc)
+        };
+        out.push(StackVcpu {
+            vcpu: i as u64,
+            pid,
+            tid,
+            comm,
+            mode: mode.into(),
+            pc: hex(pc),
+            function,
+        });
+    }
+    out
+}
+
 fn user_mode(arch: Arch, c: &mem::Vcpu) -> bool {
     match arch {
         Arch::X86_64 => c.get("cs") & 3 == 3,
@@ -804,6 +864,145 @@ pub fn cycles(locks: &[StackLock]) -> Vec<StackCycle> {
     out
 }
 
+/// The image's root tree on the host: `<name>-root` beside `<name>-disk.img` or, on the Mac
+/// engine, beside `<name>.cpio.gz` (hydo build keeps it).
+pub fn root_of(image: &Path) -> Option<PathBuf> {
+    let name = image.file_name()?.to_string_lossy().into_owned();
+    let stem = name
+        .strip_suffix("-disk.img")
+        .or_else(|| name.strip_suffix(".cpio.gz"))?;
+    let r = image.with_file_name(format!("{stem}-root"));
+    r.is_dir().then_some(r)
+}
+
+/// The host's copy of the guest program at `guest`: a `--program GUEST=HOST` pair, the image's
+/// root tree at that path, the same Nix store path on the host (Milestone 466), or a file of that
+/// name in the tree (an image service's own root).
+pub fn find_program(
+    root: Option<&Path>,
+    pairs: &[(String, String)],
+    guest: &str,
+) -> Option<String> {
+    for (g, h) in pairs {
+        let base = Path::new(guest)
+            .file_name()
+            .map(|b| b.to_string_lossy().into_owned());
+        // the path itself, its last name, or its end: an image service's program is in the
+        // service's own root (`/oci/<svc>/usr/bin/x` for `/usr/bin/x`)
+        if g == guest
+            || Some(g.as_str()) == base.as_deref()
+            || (g.starts_with('/') && guest.ends_with(g.as_str()))
+        {
+            return Some(h.clone());
+        }
+    }
+    // Milestone 466: a program in the Nix store has the same bytes at the same path on a host
+    // with that path (the path names its bytes' build), when the image keeps no tree beside it
+    if guest.starts_with("/nix/store/")
+        && root.is_none_or(|r| !r.join(&guest[1..]).is_file())
+        && Path::new(guest).is_file()
+    {
+        return Some(guest.to_string());
+    }
+    let root = root?;
+    let direct = root.join(guest.trim_start_matches('/'));
+    if direct.is_file() {
+        return Some(direct.display().to_string());
+    }
+    let base = Path::new(guest).file_name()?.to_os_string();
+    let mut stack = vec![root.to_path_buf()];
+    let mut n = 0;
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            n += 1;
+            if n > 200_000 {
+                return None;
+            }
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                stack.push(e.path());
+            } else if ft.is_file() && e.file_name() == base {
+                return Some(e.path().display().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Milestone 466: one sentence of what each vCPU ran and which threads waited for one, for the
+/// diagnosis of a run that the engine ended. A thread in kernel mode names its system call (the
+/// kernel's frame of `__x64_sys_<name>` or `__arm64_sys_<name>`) and its innermost named frame
+/// of the program.
+pub fn vcpu_summary(s: &InspectStacks) -> Option<String> {
+    if s.vcpus.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<String> = s
+        .vcpus
+        .iter()
+        .map(|v| {
+            if v.mode == "idle" {
+                return format!("vCPU {} was idle", v.vcpu);
+            }
+            let at = v.function.clone().unwrap_or_else(|| v.pc.clone());
+            let mut p = format!(
+                "vCPU {} ran {} (pid {}, tid {}) in {} mode in {at}",
+                v.vcpu, v.comm, v.pid, v.tid, v.mode
+            );
+            let th = s
+                .threads
+                .iter()
+                .find(|t| t.tid == v.tid && t.vcpu == Some(v.vcpu));
+            if let (Some(t), "kernel") = (th, v.mode.as_str()) {
+                if let Some(c) = t
+                    .kernel
+                    .iter()
+                    .find_map(|f| syscall_of_frame(f.function.as_deref()?))
+                {
+                    p.push_str(&format!(", in the system call {c}"));
+                }
+                if let Some(f) = t.user.iter().find_map(|f| f.function.clone()) {
+                    p.push_str(&format!(", called from {f}"));
+                }
+            }
+            p
+        })
+        .collect();
+    let waiting: Vec<String> = s
+        .threads
+        .iter()
+        .filter(|t| t.runnable)
+        .map(|t| {
+            let at = t
+                .user
+                .iter()
+                .find_map(|f| f.function.clone())
+                .map(|f| format!(" in {f}"))
+                .unwrap_or_default();
+            format!("{} (tid {}){at}", t.comm, t.tid)
+        })
+        .collect();
+    if !waiting.is_empty() {
+        parts.push(format!(
+            "runnable and waiting for a vCPU: {}",
+            waiting.join(", ")
+        ));
+    }
+    Some(parts.join("; "))
+}
+
+/// The system call a kernel frame's function serves (`__x64_sys_times+0x9` -> `times`).
+fn syscall_of_frame(f: &str) -> Option<String> {
+    let name = f.split('+').next()?;
+    let call = ["__x64_sys_", "__arm64_sys_", "__se_sys_", "__do_sys_"]
+        .iter()
+        .find_map(|p| name.strip_prefix(p))?;
+    (!call.is_empty()).then(|| call.to_string())
+}
+
 /// The stacks as lines for people (`--text`).
 pub fn text(s: &InspectStacks) -> String {
     let mut o = String::new();
@@ -826,6 +1025,34 @@ pub fn text(s: &InspectStacks) -> String {
             .map(|k| format!(", Linux {k}"))
             .unwrap_or_default()
     ));
+    // Milestone 466: what each vCPU runs, and the threads that wait for one
+    for v in &s.vcpus {
+        let who = if v.mode == "idle" {
+            "idle".to_string()
+        } else {
+            format!(
+                "pid {} tid {} ({}) in {} mode",
+                v.pid, v.tid, v.comm, v.mode
+            )
+        };
+        o.push_str(&format!(
+            "vCPU {}: {who} at {}\n",
+            v.vcpu,
+            v.function.clone().unwrap_or_else(|| v.pc.clone())
+        ));
+    }
+    let waiting: Vec<String> = s
+        .threads
+        .iter()
+        .filter(|t| t.runnable)
+        .map(|t| format!("tid {} ({})", t.tid, t.comm))
+        .collect();
+    if !waiting.is_empty() {
+        o.push_str(&format!(
+            "runnable, waiting for a vCPU: {}\n",
+            waiting.join(", ")
+        ));
+    }
     for c in &s.cycles {
         o.push_str("\nA cycle of waits (a deadlock):\n");
         for w in &c.waits {
@@ -863,7 +1090,11 @@ pub fn text(s: &InspectStacks) -> String {
                 .map(|s| format!(" of {s}"))
                 .unwrap_or_default(),
             t.state,
-            t.vcpu.map(|v| format!(" on vCPU {v}")).unwrap_or_default(),
+            match (t.vcpu, t.runnable) {
+                (Some(v), _) => format!(" on vCPU {v}"),
+                (None, true) => ", waiting for a vCPU".into(),
+                _ => String::new(),
+            },
             t.syscall
                 .as_ref()
                 .map(|c| format!(
@@ -966,6 +1197,7 @@ mod tests {
                     ("mm", 0x50, "long"),
                     ("signal", 0x58, "long"),
                     ("thread_node", 0x60, "long"),
+                    ("on_rq", 0x70, "long"),
                     ("thread", 0x100, "thread_struct"),
                 ],
             ),
@@ -1069,6 +1301,159 @@ mod tests {
         let e = go(&dump, &map, Some(&kernel_btf(0x18))).unwrap_err();
         assert!(e.contains("do not fit"), "{e}");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 466: a dump of two vCPUs of a kernel with SMP (`__per_cpu_offset`). vCPU 0
+    /// runs the kernel thread `kthreadd` in `worker_fn`, vCPU 1 its idle task in
+    /// `default_idle`; `kworker` is running and on a run queue, `kswapd` is running but on none.
+    fn smp_kernel(dir: &Path) -> (std::path::PathBuf, String) {
+        const KM: u64 = 0xffff_ffff_8000_0000;
+        let it = 0x2000u64;
+        let (hot, pgt, pco) = (0x5000u64, 0x6000u64, 0x5800u64);
+        // (task, signal, stack, name, pid, on_rq)
+        let tasks = [
+            (0x3000u64, 0x4000u64, 0x8000u64, "kthreadd", 2u64, 1u64),
+            (0x3200, 0x4100, 0xc000, "kworker", 3, 1),
+            (0x3400, 0x4200, 0x10000, "kswapd", 4, 0),
+        ];
+        let mut ram = vec![0u8; 0x20000];
+        let put = |m: &mut Vec<u8>, a: u64, v: u64| {
+            m[a as usize..a as usize + 8].copy_from_slice(&v.to_le_bytes())
+        };
+        ram[(it + 0x30) as usize..(it + 0x39) as usize].copy_from_slice(b"swapper/0");
+        // the list of tasks: init_task, then each task, and back
+        let ring: Vec<u64> = std::iter::once(it)
+            .chain(tasks.iter().map(|t| t.0))
+            .collect();
+        for (i, &t) in ring.iter().enumerate() {
+            let next = ring[(i + 1) % ring.len()];
+            let prev = ring[(i + ring.len() - 1) % ring.len()];
+            put(&mut ram, t + 0x10, KM + next + 0x10);
+            put(&mut ram, t + 0x18, KM + prev + 0x10);
+        }
+        for &(t, sig, stack, name, pid, on_rq) in &tasks {
+            ram[(t + 0x30) as usize..(t + 0x30) as usize + name.len()]
+                .copy_from_slice(name.as_bytes());
+            put(&mut ram, t + 0x20, pid | (pid << 32));
+            let state = u64::from(name == "kthreadd"); // sleeping; the others are running
+            put(&mut ram, t + 0x40, state | (0x0020_0000 << 32));
+            put(&mut ram, t + 0x48, KM + stack);
+            put(&mut ram, t + 0x58, KM + sig);
+            put(&mut ram, t + 0x70, on_rq);
+            put(&mut ram, sig + 0x10, KM + t + 0x60);
+            put(&mut ram, sig + 0x18, KM + t + 0x60);
+            put(&mut ram, t + 0x60, KM + sig + 0x10);
+            put(&mut ram, t + 0x68, KM + sig + 0x10);
+            put(&mut ram, t + 0x100, KM + stack + 0x3000);
+        }
+        // the per-CPU areas: vCPU 0 runs kthreadd, vCPU 1 its idle task
+        put(&mut ram, pco, 0x100);
+        put(&mut ram, pco + 8, 0x200);
+        put(&mut ram, hot + 0x100, KM + tasks[0].0);
+        put(&mut ram, hot + 0x200, KM + it);
+        let dump = dir.join("smp.dump");
+        let head = format!(
+            "HYDODUMP 1\n{{\"arch\":\"x86_64\",\"engine\":\"kvm\",\"vcpus\":[{{\"rip\":{},\"rsp\":{},\"cs\":16}},{{\"rip\":{},\"rsp\":{},\"cs\":16}}],\"ram\":[{{\"gpa\":0,\"len\":{},\"off\":4096}}]}}\n",
+            KM + 0x1008,
+            KM + 0xb000,
+            KM + 0x1100,
+            KM + 0x1f000,
+            ram.len()
+        );
+        let mut f = head.into_bytes();
+        f.resize(4096, 0);
+        f.extend_from_slice(&ram);
+        std::fs::write(&dump, f).unwrap();
+        let map = format!(
+            "{:016x} T worker_fn\n{:016x} T default_idle\n{:016x} D init_task\n{:016x} D pcpu_hot\n{:016x} D __per_cpu_offset\n{:016x} D init_top_pgt\n",
+            KM + 0x1000,
+            KM + 0x1100,
+            KM + it,
+            KM + hot,
+            KM + pco,
+            KM + pgt
+        );
+        (dump, map)
+    }
+
+    /// Milestone 466: each vCPU's task, an idle one's too, and the threads that wait on a run
+    /// queue for a vCPU.
+    #[test]
+    fn each_vcpus_task_and_the_runnable_threads_are_named() {
+        let d = std::env::temp_dir().join(format!("hydo-stacks-smp-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let (dump, map) = smp_kernel(&d);
+        let none = |_: &str| None;
+        let btf = kernel_btf(0x10);
+        let r = read(
+            &dump,
+            &Inputs {
+                kernel_map: &map,
+                kernel_btf: Some(&btf),
+                find_program: &none,
+                pid: None,
+                kernel_threads: true,
+                max_frames: 64,
+            },
+        )
+        .unwrap();
+        let v: Vec<(u64, u64, &str, &str, Option<&str>)> = r
+            .vcpus
+            .iter()
+            .map(|v| {
+                (
+                    v.vcpu,
+                    v.tid,
+                    v.comm.as_str(),
+                    v.mode.as_str(),
+                    v.function.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            v,
+            [
+                (0, 2, "kthreadd", "kernel", Some("worker_fn+0x8")),
+                (1, 0, "swapper/0", "idle", Some("default_idle+0x0")),
+            ]
+        );
+        let th = |c: &str| r.threads.iter().find(|t| t.comm == c).unwrap();
+        assert_eq!(th("kthreadd").vcpu, Some(0));
+        assert!(!th("kthreadd").runnable, "it runs");
+        assert!(
+            th("kworker").runnable,
+            "running, on a run queue, on no vCPU"
+        );
+        assert!(!th("kswapd").runnable, "on no run queue");
+        let t = text(&r);
+        assert!(t.contains("vCPU 1: idle at default_idle+0x0"), "{t}");
+        assert!(
+            t.contains("runnable, waiting for a vCPU: tid 3 (kworker)"),
+            "{t}"
+        );
+        assert!(
+            t.contains("pid 3 tid 3 (kworker) running, waiting for a vCPU"),
+            "{t}"
+        );
+        assert_eq!(
+            vcpu_summary(&r).unwrap(),
+            "vCPU 0 ran kthreadd (pid 2, tid 2) in kernel mode in worker_fn+0x8; vCPU 1 was \
+             idle; runnable and waiting for a vCPU: kworker (tid 3)"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_system_call_is_named_by_its_kernel_frame() {
+        assert_eq!(
+            syscall_of_frame("__x64_sys_times+0x9").as_deref(),
+            Some("times")
+        );
+        assert_eq!(
+            syscall_of_frame("__arm64_sys_times+0x1c").as_deref(),
+            Some("times")
+        );
+        assert_eq!(syscall_of_frame("do_idle+0x10"), None);
     }
 
     #[test]

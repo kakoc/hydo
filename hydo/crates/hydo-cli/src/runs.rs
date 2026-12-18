@@ -1310,10 +1310,19 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
             if let Some(l) = d.likely.first() {
                 println!("hydo: likely: {l}");
             }
+            // Milestone 466: a run that the engine ended has no stop where a session starts,
+            // but its stacks from where it ended
+            let look = if outdir
+                .join(hydo_control::resources::STACKS_AT_END)
+                .is_file()
+            {
+                format!("hydo inspect stacks {} --text", outdir.display())
+            } else {
+                format!("hydo inspect start {} --at end", outdir.display())
+            };
             println!(
-                "hydo: details in {} (\"diagnosis\"); look inside: hydo inspect start {} --at end",
+                "hydo: details in {} (\"diagnosis\"); look inside: {look}",
                 outdir.join(hydo_results::RUN_DOC).display(),
-                outdir.display()
             );
             let mut run = run;
             run.diagnosis = Some(d);

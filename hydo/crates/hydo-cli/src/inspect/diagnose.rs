@@ -1837,6 +1837,7 @@ fn diagnose_rec(
         d = with_evidence(ctx, rec, d).0;
         d.next.retain(|n| !n.contains("--evidence"));
     }
+    add_stacks_line(&mut d, &rec.dir);
     // what an exploration's diagnosis read, first (Milestone 324)
     if !notes.is_empty() {
         let mut next = notes;
@@ -1876,6 +1877,10 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
             names.join(", ")
         ));
     }
+    // Milestone 466: what each vCPU ran where the engine ended the run, and the threads that
+    // waited for a vCPU, from the stacks the run read there (MySQL's InnoDB threads that spun
+    // on KVM, and mysqld's loop on times() on the Mac, were named by hand from traces before)
+    add_stacks_line(&mut d, dir);
     // Milestone 452 (tentative number): the KVM engine's line about a guest clock that crawled
     // while a program computed between VM exits (Syncthing's hashing benchmark at its start)
     if let Some(l) = crawl_line(dir) {
@@ -1915,6 +1920,33 @@ pub fn for_run(ctx: &Ctx, dir: &Path, evidence_on: bool) -> Option<Diagnosis> {
         }
     }
     Some(d)
+}
+
+/// Milestone 466: [`stacks_line`] first among the conclusions, and the command of every stack.
+fn add_stacks_line(d: &mut Diagnosis, dir: &Path) {
+    if let Some(l) = stacks_line(dir) {
+        // no session starts in a run that the engine ended
+        d.next.retain(|n| !n.contains("hydo inspect start "));
+        d.likely.insert(0, l);
+        d.next
+            .insert(0, format!("hydo inspect stacks {} --text", dir.display()));
+    }
+}
+
+/// Milestone 466: the line of the diagnosis about the stacks where the engine ended the run
+/// (`stacks-at-end.json`); None for a run without them.
+fn stacks_line(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(hydo_control::resources::STACKS_AT_END)).ok()?;
+    let a: hydo_results::Inspect = serde_json::from_str(&text).ok()?;
+    let s = a.stacks.as_ref()?;
+    let at =
+        a.at.as_ref()
+            .map(|p| format!(" (stop {})", p.point))
+            .unwrap_or_default();
+    Some(format!(
+        "where the engine ended the run{at}: {}",
+        hydo_contracts::stacks::vcpu_summary(s)?
+    ))
 }
 
 /// The services' logs a run kept in `logs/` ((service, text)), by name; none for a run without.
@@ -2341,6 +2373,62 @@ mod tests {
         assert_eq!(
             crawl_line(&dir).as_deref(),
             Some("SPIN: the guest's clock moved 70.0 ms in 300 s")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 466: the diagnosis's line about each vCPU where the engine ended the run.
+    #[test]
+    fn the_stacks_line_names_each_vcpu_and_the_runnable_threads() {
+        use hydo_results::{Inspect, InspectStacks, RunPoint, StackThread, StackVcpu};
+        let dir = std::env::temp_dir().join(format!("hydo-diag-stacks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(stacks_line(&dir), None);
+        let v = |vcpu: u64, tid: u64, f: &str| StackVcpu {
+            vcpu,
+            pid: 300,
+            tid,
+            comm: "mysqld".into(),
+            mode: "user".into(),
+            pc: "0x1".into(),
+            function: Some(f.into()),
+        };
+        let doc = Inspect {
+            op: "stacks".into(),
+            at: Some(RunPoint {
+                point: "boot:812".into(),
+                conversation: "boot".into(),
+                stop: 812,
+                at: None,
+            }),
+            stacks: Some(InspectStacks {
+                vcpus: vec![
+                    v(0, 301, "IB_thread::start"),
+                    v(1, 305, "Detached_thread::run"),
+                ],
+                threads: vec![StackThread {
+                    pid: 300,
+                    tid: 306,
+                    comm: "ib_log_writer".into(),
+                    state: "running".into(),
+                    runnable: true,
+                    ..StackThread::default()
+                }],
+                ..InspectStacks::default()
+            }),
+            ..Inspect::default()
+        };
+        std::fs::write(
+            dir.join(hydo_control::resources::STACKS_AT_END),
+            serde_json::to_string(&doc).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            stacks_line(&dir).unwrap(),
+            "where the engine ended the run (stop boot:812): vCPU 0 ran mysqld (pid 300, tid 301) \
+             in user mode in IB_thread::start; vCPU 1 ran mysqld (pid 300, tid 305) in user mode \
+             in Detached_thread::run; runnable and waiting for a vCPU: ib_log_writer (tid 306)"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

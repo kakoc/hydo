@@ -184,9 +184,16 @@ impl Link for LockstepLink<'_, '_> {
         Ok(())
     }
 
-    fn engine_ended(&mut self, _stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
+    fn engine_ended(&mut self, stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
+        let conv = self.conv();
+        let at = hydo_results::RunPoint {
+            point: format!("{conv}:{}", stop.n),
+            conversation: conv.into(),
+            stop: stop.n,
+            at: Some(stop.at),
+        };
         match self.account.as_mut() {
-            Some(t) => t.logs_at_engine_end(self.ls, paths),
+            Some(t) => t.at_engine_end(self.ls, paths, at),
             None => Vec::new(),
         }
     }
