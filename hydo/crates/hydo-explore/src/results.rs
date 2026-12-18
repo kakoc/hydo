@@ -131,7 +131,13 @@ impl Progress {
             hydo_results::role::FIRST | hydo_results::role::MANUAL => {
                 self.first.fetch_add(1, Relaxed);
                 let class = rec.get("class").and_then(Value::as_str);
-                if matches!(class, Some("refused" | "not-run")) {
+                // Milestone 462 (tentative number): the line counts a run when it is made, before
+                // the explorer gives a run that tested nothing its class, so the verdict decides
+                let text = rec
+                    .pointer("/verdict/text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if matches!(class, Some("refused" | "not-run")) || hydo_engine::not_run(text) {
                     self.not_run.fetch_add(1, Relaxed);
                 } else if !ok {
                     self.failed.fetch_add(1, Relaxed);
@@ -1563,6 +1569,13 @@ mod tests {
         assert_eq!(
             p.line(30),
             "hydo explore: 30 s in: 4 schedules run (1 failed, 2 not run)"
+        );
+        // Milestone 462: a run counted before its class is set (a KVM run out of host time)
+        let h = Progress::default();
+        h.count(&serde_json::json!({"type": "run", "role": "first", "verdict": {"kind": "error", "text": "ERROR host time workload: the workload did not end in 60 s of host time; x"}, "class": "test-failed"}));
+        assert_eq!(
+            h.line(60),
+            "hydo explore: 1 min 0 s in: 1 schedule run (0 failed, 1 not run)"
         );
         let q = Progress::default();
         q.count(&run("violation", "test-failed"));

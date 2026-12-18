@@ -327,10 +327,12 @@ of DataFusion ran for 10.8 s at the default turn on 4 vCPUs, and did not end in 
 `--turns` draws turns of 1 to 10,000 branches for one schedule in ten.
 
 hvx ends a phase of a run (the workload, the checks, the recovery) after 900 s of host time.
-`--run-limit SECS` on `hydo run`, `hydo repro` and `hydo explore` sets another limit. A phase that
-runs out of it ends the run with `TIMEOUT workload` (or `check`, `recovery`). When the run's turns
-are shorter than the default, the verdict names the turn instead. The explorer counts such a run
-with the class `not-run`, as a schedule that tested nothing, and does not run it again:
+The KVM and Mac engines have no such limit by default, so a phase there ends only at the engine's
+exit budget. `--run-limit SECS` on `hydo run`, `hydo repro` and `hydo explore` sets the limit on
+every engine. A phase that runs out of it ends the run with `TIMEOUT workload` (or `check`,
+`recovery`). When the run's turns are shorter than the default on several vCPUs, the verdict names
+the turn instead. The explorer counts such a run with the class `not-run`, as a schedule that
+tested nothing, and does not run it again:
 
 ```text
 ERROR host time workload: the workload did not end in 120 s of host time; its vCPU turns of q=1024 guest branches on 4 vCPUs are 1024 times shorter than the default of 1048576, and every turn's end costs the host a switch of vCPUs. Give a longer q=, or more host time with --run-limit SECS

@@ -3800,9 +3800,10 @@ impl Cx {
             summary.refused = Some(nrefused);
             if d.warn {
                 eprintln!(
-                    "hydo: warning: {nrefused} schedules did not run: the engine refused them, or \
-                     the host had no memory for their VM (their run records in events.jsonl have \
-                     the class refused or not-run); they are not failures"
+                    "hydo: warning: {nrefused} schedules did not run: the engine refused them, \
+                     the host had no memory for their VM, or they ran out of host time for a \
+                     reason of the engine's (ERROR host time); their run records in events.jsonl \
+                     have the class refused or not-run; they are not failures"
                 );
             }
         }
