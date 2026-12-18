@@ -179,8 +179,7 @@ impl Cx {
                 .env
                 .set_not_0(hydo_config::registry::HYDO_KVM_PORTABLE_FP)
         {
-            a.push("--fp".into());
-            a.push("portable".into());
+            a.extend(hydo_engine::kvm::PORTABLE_FP.map(String::from));
         }
         a
     }
@@ -1438,27 +1437,36 @@ fn cache_identity(cx: &Cx) -> (String, String) {
     } else {
         Some(hvx::program(&cx.env.root, &cx.env.config.engine))
     };
+    let args = cx.engine_args();
     let host = match backend {
         "hvx" => std::fs::read_to_string("/sys/module/hvx/srcversion")
             .map(|s| format!("module={}", s.trim()))
             .unwrap_or_else(|_| "module=?".into()),
-        // the vendor and the model: on Intel a KVM fingerprint holds for one CPU model only
-        // (0.3.2's runs on a Xeon 8370C, a Xeon 6975P-C and an i7-13700HX), so a cached result
-        // of another model must not stand for this one
-        _ => format!(
-            "cpu={}",
-            hydo_engine::host_cpu()
-                .map(|c| format!("{} {}", c.0, c.1))
-                .unwrap_or_else(|| "?".into())
+        _ => cache_host_key(
+            hydo_engine::host_cpu(),
+            backend == "kvm" && hydo_engine::kvm::portable_fp(&args),
         ),
     };
-    let engine = cache_engine_key(
-        backend,
-        &program_ids(program.as_deref()),
-        &host,
-        &cx.engine_args(),
-    );
+    let engine = cache_engine_key(backend, &program_ids(program.as_deref()), &host, &args);
     (image, engine)
+}
+
+/// The host part of the result cache's key for the KVM and Mac engines: the CPU's vendor and
+/// model. On Intel a KVM fingerprint of the host's form held for one CPU model only (0.3.2's
+/// runs on a Xeon 8370C, a Xeon 6975P-C and an i7-13700HX), so a cached result of another model
+/// must not stand for this one. With the KVM engine's portable fingerprints (`portable`,
+/// Milestone 460, tentative number) a run gives one fingerprint on every AMD and Intel host, so
+/// the key names that form instead of the CPU, and a result cached on either vendor stands for
+/// the other.
+pub fn cache_host_key(cpu: Option<(String, String)>, portable: bool) -> String {
+    if portable {
+        return "cpu=portable".into();
+    }
+    format!(
+        "cpu={}",
+        cpu.map(|c| format!("{} {}", c.0, c.1))
+            .unwrap_or_else(|| "?".into())
+    )
 }
 
 /// The engine part of the result cache's key (one string, so that an older cache file's entries,
@@ -4195,6 +4203,43 @@ impl Cx {
 
 #[cfg(test)]
 mod tests {
+    /// Milestone 460 (tentative number): the result cache keys a KVM run of the host's form by the
+    /// CPU's vendor and model, and a run with portable fingerprints by that form, so that a result
+    /// cached on an AMD host stands for an Intel host's run and back.
+    #[test]
+    fn the_cache_keys_portable_kvm_runs_by_their_form_not_the_cpu() {
+        use super::{cache_engine_key, cache_host_key};
+        let amd = || {
+            Some((
+                "AuthenticAMD".to_string(),
+                "AMD EPYC 9V74 80-Core Processor".to_string(),
+            ))
+        };
+        let intel = || {
+            Some((
+                "GenuineIntel".to_string(),
+                "Intel(R) Xeon(R) 6975P-C".to_string(),
+            ))
+        };
+        assert_ne!(cache_host_key(amd(), false), cache_host_key(intel(), false));
+        assert_eq!(
+            cache_host_key(amd(), false),
+            "cpu=AuthenticAMD AMD EPYC 9V74 80-Core Processor"
+        );
+        assert_eq!(cache_host_key(None, false), "cpu=?");
+        assert_eq!(cache_host_key(amd(), true), cache_host_key(intel(), true));
+        assert_eq!(cache_host_key(None, true), "cpu=portable");
+        // the two forms never share an entry: the key holds the engine arguments too
+        let args: Vec<String> = hydo_engine::kvm::PORTABLE_FP.map(String::from).to_vec();
+        let a = cache_engine_key("kvm", "p", &cache_host_key(amd(), true), &args);
+        let b = cache_engine_key("kvm", "p", &cache_host_key(intel(), true), &args);
+        assert_eq!(a, b);
+        assert_ne!(
+            a,
+            cache_engine_key("kvm", "p", &cache_host_key(amd(), false), &[])
+        );
+    }
+
     use super::*;
     use crate::steer::{Goal, Source};
 

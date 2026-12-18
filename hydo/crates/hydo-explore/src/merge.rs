@@ -23,7 +23,10 @@
 //! its sha256), the same engine and guest, and the same options apart from `--seeds`, `--shard`,
 //! `--out` and `--workers`, with seed ranges that do not overlap. A part's failure is re-run and
 //! shrunk on its own machine, so no fingerprint is compared across parts: KVM fingerprints differ
-//! between CPU vendors (an AMD and an Intel host), and verdicts and signatures do not.
+//! between CPU vendors (an AMD and an Intel host), and verdicts and signatures do not. Parts with
+//! the KVM engine's portable fingerprints (`--fp portable`, Milestone 460, tentative number) are
+//! parts of one machine: their fingerprints are the same on AMD and Intel hosts, so the merge
+//! names no vendors ([`vendors_note`]) and `hydo repro` of it compares fingerprints anywhere.
 
 use crate::args::{self, Args};
 use crate::errlog;
@@ -948,25 +951,9 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
         .collect();
     if cpus.iter().any(|c| *c != cpus[0]) {
         engine.host_cpu = None;
-        let vendors: Vec<String> = {
-            let mut v: Vec<String> = cpus
-                .iter()
-                .map(|c| {
-                    c.as_ref()
-                        .map(|c| c.vendor.clone())
-                        .unwrap_or_else(|| "?".into())
-                })
-                .collect();
-            v.sort();
-            v.dedup();
-            v
-        };
-        if vendors.len() > 1 {
-            eprintln!(
-                "hydo explore --merge: the parts ran on CPUs of {} vendors ({}): each failure was re-run on its own machine, and fingerprints are compared only there",
-                vendors.len(),
-                vendors.join(", ")
-            );
+        let portable = hydo_engine::kvm::portable_fp(engine.args.as_deref().unwrap_or(&[]));
+        if let Some(n) = vendors_note(&cpus, portable) {
+            eprintln!("{n}");
         }
     }
     ev.push_str(&line_of(&Start {
@@ -1333,8 +1320,62 @@ pub fn merge(dirs: &[PathBuf], out: &Path) -> Result<Exploration, String> {
     Ok(doc)
 }
 
+/// The line `hydo explore --merge` prints when its parts ran on CPUs of more than one vendor:
+/// the KVM engine's fingerprints of the host's form differ between AMD and Intel, so each
+/// failure was re-run on its own machine and compared only there. None when the parts share
+/// one vendor, or when their fingerprints are portable (`--fp portable`, Milestone 460, tentative
+/// number): those are one value on every AMD and Intel host, so parts from either vendor are
+/// parts of one machine.
+pub fn vendors_note(cpus: &[Option<hydo_results::HostCpu>], portable: bool) -> Option<String> {
+    let mut vendors: Vec<String> = cpus
+        .iter()
+        .map(|c| {
+            c.as_ref()
+                .map(|c| c.vendor.clone())
+                .unwrap_or_else(|| "?".into())
+        })
+        .collect();
+    vendors.sort();
+    vendors.dedup();
+    if vendors.len() < 2 || portable {
+        return None;
+    }
+    Some(format!(
+        "hydo explore --merge: the parts ran on CPUs of {} vendors ({}): each failure was re-run on its own machine, and fingerprints are compared only there",
+        vendors.len(),
+        vendors.join(", ")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
+    /// Milestone 460 (tentative number): parts from AMD and Intel hosts are named unless their
+    /// fingerprints are portable.
+    #[test]
+    fn vendors_are_named_unless_the_fingerprints_are_portable() {
+        use super::vendors_note;
+        let cpu = |v: &str, m: &str| {
+            Some(hydo_results::HostCpu {
+                vendor: v.into(),
+                model: m.into(),
+            })
+        };
+        let amd = cpu("AuthenticAMD", "AMD EPYC 9V74 80-Core Processor");
+        let amd2 = cpu("AuthenticAMD", "AMD EPYC 7763 64-Core Processor");
+        let intel = cpu("GenuineIntel", "Intel(R) Xeon(R) 6975P-C");
+        let both = [amd.clone(), intel.clone()];
+        let n = vendors_note(&both, false).expect("two vendors are named");
+        assert!(
+            n.contains("2 vendors (AuthenticAMD, GenuineIntel)") && n.contains("only there"),
+            "{n}"
+        );
+        assert_eq!(vendors_note(&both, true), None);
+        // two models of one vendor, and one part without a CPU: no vendors to name, or "?"
+        assert_eq!(vendors_note(&[amd.clone(), amd2], false), None);
+        assert!(vendors_note(&[amd, None], false).is_some_and(|n| n.contains('?')));
+        assert_eq!(vendors_note(&[intel.clone(), intel], false), None);
+    }
+
     use super::*;
 
     #[test]

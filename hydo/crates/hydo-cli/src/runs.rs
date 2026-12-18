@@ -263,17 +263,9 @@ impl RunOpts {
     }
 }
 
-/// The engine arguments that record the KVM engine's portable fingerprints (Milestone 457,
-/// tentative number; `HYDO_KVM_PORTABLE_FP`). Only the record and `hydo repro` read them: the
-/// engine itself takes the setting from its environment, which the boot sets from them.
-pub const PORTABLE_FP: [&str; 2] = ["--fp", "portable"];
-
-/// Whether recorded engine arguments say the run's fingerprints are portable.
-pub fn portable_fp(eargs: &[String]) -> bool {
-    eargs
-        .windows(2)
-        .any(|w| w[0] == PORTABLE_FP[0] && w[1] == PORTABLE_FP[1])
-}
+/// The engine arguments that record the KVM engine's portable fingerprints, and whether recorded
+/// engine arguments hold them (Milestone 457, tentative number; shared with the explorer).
+pub use hydo_engine::kvm::{portable_fp, PORTABLE_FP};
 
 /// Engine options (as argv words) -> a BootSpec.
 fn spec_from_args(
