@@ -3275,7 +3275,6 @@ fn recording_html(r: &Recording) -> String {
     s
 }
 
-#[allow(clippy::too_many_arguments)]
 /// The "reproduced" cell of a group of failures: re-runs that gave the run's fingerprint of the
 /// re-runs that ran, or "not run again" (release 0.13.0's docs review).
 fn replayed_cell<'a>(fs: impl IntoIterator<Item = &'a Failure>) -> String {
@@ -3291,6 +3290,7 @@ fn replayed_cell<'a>(fs: impl IntoIterator<Item = &'a Failure>) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn exploration_details(
     dir: &Path,
     doc: &Exploration,
