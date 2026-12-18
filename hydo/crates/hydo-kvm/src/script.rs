@@ -78,7 +78,16 @@ pub struct Script {
     /// on Intel the vCPUs' FIP is set and their null DS keeps Intel's hidden parts. None: as
     /// before.
     pub host_fpu: Option<u32>,
+    /// A v3 host's XSAVE form (Milestone 460, tentative number): the XSTATE_BV its core writes
+    /// for the guest's state, which says whether it tracks x87 and SSE as initial. Some, with
+    /// [`Script::host_fpu`]: every vCPU is a v3 vCPU (XCR0 7) whose XSAVE image has that header,
+    /// and every fresh VM's RAM gets an XSAVE image with it at [`HOST_XSAVE_AT`]. None: as before.
+    pub host_xinuse: Option<u8>,
 }
+
+/// Where [`Script::host_xinuse`] writes its XSAVE image: its legacy area at the end of one page
+/// and its header at the start of the next.
+pub const HOST_XSAVE_AT: usize = 0x30_1000 - 512;
 
 /// Where [`Script::host_fpu`] writes its FXSAVE image (16-byte aligned).
 pub const HOST_FXSAVE_AT: usize = 0x10_0000;
@@ -96,6 +105,7 @@ impl Script {
             load_quirk: false,
             host_dr6: None,
             host_fpu: None,
+            host_xinuse: None,
         }
     }
 }
@@ -105,8 +115,14 @@ fn cpu_of(
     quirk: bool,
     host_dr6: Option<u64>,
     host_fpu: Option<u32>,
+    host_xinuse: Option<u8>,
 ) -> Box<dyn Cpu> {
     let mut s = CpuState::default();
+    if let Some(bv) = host_xinuse {
+        s.xcr0 = 7;
+        s.xsave = vec![0u32; 1024];
+        s.xsave[crate::cpu::XSTATE_BV_WORD] = bv as u32;
+    }
     if let Some(v) = host_dr6 {
         s.debugregs.dr6 = v;
     }
@@ -159,6 +175,15 @@ impl Script {
         img[24..28].copy_from_slice(&0x1f80u32.to_le_bytes());
         img[28..32].copy_from_slice(&mask.to_le_bytes());
         r[HOST_MASK_AT..HOST_MASK_AT + 4].copy_from_slice(&mask.to_le_bytes());
+        if let Some(bv) = self.host_xinuse {
+            if len >= HOST_XSAVE_AT + 832 {
+                let legacy: [u8; 512] = r[HOST_FXSAVE_AT..HOST_FXSAVE_AT + 512].try_into().unwrap();
+                let x = &mut r[HOST_XSAVE_AT..HOST_XSAVE_AT + 832];
+                x.fill(0);
+                x[..512].copy_from_slice(&legacy);
+                x[crate::portable::HEADER] = bv;
+            }
+        }
     }
 }
 
@@ -176,6 +201,7 @@ impl Hypervisor for Script {
             self.load_quirk,
             self.host_dr6,
             self.host_fpu,
+            self.host_xinuse,
         )];
         for i in 1..n {
             let p = self.aps.get(i - 1).or(self.aps.last());
@@ -187,6 +213,7 @@ impl Hypervisor for Script {
                 self.load_quirk,
                 self.host_dr6,
                 self.host_fpu,
+                self.host_xinuse,
             ));
         }
         Ok(v)
@@ -199,6 +226,7 @@ impl Hypervisor for Script {
             self.load_quirk,
             self.host_dr6,
             self.host_fpu,
+            self.host_xinuse,
         ))
     }
     fn describe(&self) -> String {

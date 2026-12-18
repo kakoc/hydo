@@ -1545,6 +1545,73 @@ fn portable_fingerprints_are_one_value_on_amd_and_intel_hosts() {
     }
 }
 
+/// Milestone 460 (tentative number): a v3 guest's portable fingerprint is one value on hosts whose
+/// cores track the x87 and SSE state otherwise (the XSTATE_BV that XSAVE writes, in the vCPU's
+/// XSAVE image and in an XSAVE image in RAM whose header is in the page after its legacy area),
+/// with one and two vCPUs. AVX's bit still counts.
+#[test]
+fn a_v3_guests_portable_fingerprints_are_one_value_on_cores_that_track_otherwise() {
+    use hydo_kvm::portable::{MASK_AMD, MASK_INTEL};
+    let run = |mask: u32, bv: u8, portable: bool, vcpus: usize| {
+        let mut m = if vcpus == 1 {
+            Script::new(program(5))
+        } else {
+            two_vcpus()
+        };
+        m.host_fpu = Some(mask);
+        m.host_xinuse = Some(bv);
+        let o = KvmOptions {
+            portable_fp: portable,
+            ..KvmOptions::default()
+        };
+        let s = if vcpus == 1 {
+            "rb=4 | run"
+        } else {
+            "rb=1 q=2 | run"
+        };
+        let (mut h, _) = Host::start_epoch(
+            Mode::Serve {
+                boot: Some(sched("rb=4 | run")),
+            },
+            m,
+            vcpus,
+            o,
+            None,
+        );
+        boot(&mut h);
+        h.recv();
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: "p".into(),
+            schedule: sched(s),
+        }))
+        .unwrap();
+        let r = to_the_end(&mut h);
+        h.quit();
+        r
+    };
+    for vcpus in [1, 2] {
+        for (amd_bv, intel_bv) in [(3u8, 2u8), (7, 6)] {
+            let ha = run(MASK_AMD, amd_bv, false, vcpus);
+            let hi = run(MASK_INTEL, intel_bv, false, vcpus);
+            assert_ne!(ha.fp, hi.fp, "{vcpus} vCPUs: the host's form");
+            let pa = run(MASK_AMD, amd_bv, true, vcpus);
+            let pi = run(MASK_INTEL, intel_bv, true, vcpus);
+            assert_eq!(
+                (&pa.fp, &pa.wfp, &pa.verdict),
+                (&pi.fp, &pi.wfp, &pi.verdict),
+                "{vcpus} vCPUs, XSTATE_BV {amd_bv:#x} and {intel_bv:#x}: the portable form"
+            );
+            assert_eq!(pa.verdict, ha.verdict);
+        }
+        // the AVX state in use or not is the guest's, and counts
+        assert_ne!(
+            run(MASK_INTEL, 3, true, vcpus).fp,
+            run(MASK_INTEL, 7, true, vcpus).fp,
+            "{vcpus} vCPUs: AVX's bit"
+        );
+    }
+}
+
 /// One run of the idle guest with a disk of these bytes, for an image of `epoch`.
 fn run_with_disk(epoch: Option<u64>, disk: &[u8]) -> RunResult {
     let (mut h, _) = Host::start_disk(

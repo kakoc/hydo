@@ -20,12 +20,20 @@
 //!   such as AND, OR, XOR and TEST: the vendors set it otherwise. The guest kernel saves RFLAGS on
 //!   its stacks (`local_irq_save`), so the difference reaches RAM as well as the vCPU's RFLAGS.
 //!
+//! - **The XSAVE header's XSTATE_BV at x86-64-v3** (`guest.cpu: v3`, Milestone 460, tentative
+//!   number). A v3 guest saves its FPU state with plain XSAVE in the standard format. XSAVE writes
+//!   each component's state, and writes bit *i* of XSTATE_BV as the core's XINUSE\[*i*\]: whether
+//!   the core tracks component *i* as possibly not in its initial state. Which components a core
+//!   tracks that way is the core design's choice ([`BV_TRACKED`]), so the same guest saves other
+//!   header bits on other CPUs (also on the two core kinds of a hybrid Intel CPU, Milestone 189).
+//!
 //! The portable fingerprint hashes the same parts as the host's form, in a view where each of
 //! these reads as one value: every 4-byte aligned word `0x0002ffff` of RAM reads as `0x0000ffff`,
 //! bytes 6 to 23 of every FXSAVE image in RAM read as zeros, the vCPU's own FIP, FDP and FOP as
 //! zeros, the hidden parts of unusable segments as zeros, and DR6's host bits as set. AF reads as
 //! 0 in the vCPU's RFLAGS and in every 8-byte aligned word of RAM that has the shape of RFLAGS
-//! ([`flags_shape`]). An FXSAVE
+//! ([`flags_shape`]). In a v3 guest the bits [`BV_TRACKED`] of XSTATE_BV read as set, in the
+//! vCPU's XSAVE image and in every XSAVE image in RAM ([`header_at`]). An FXSAVE
 //! image is found by its own bytes ([`image_at`]): 16-byte aligned, MXCSR_MASK one of the two
 //! values, MXCSR with no bit outside the larger mask, byte 5 (reserved) zero and FCW's reserved
 //! bits 13 to 15 clear. The view is the same function on every host, so two runs that differ
@@ -69,6 +77,39 @@ pub fn flags_shape(v: u64) -> bool {
     v & 2 != 0 && v & NOT_FLAGS == 0
 }
 
+/// The bits of an XSAVE header's XSTATE_BV that the view reads as set in a v3 guest: the
+/// components whose initial state cores track otherwise, x87 (bit 0) and SSE (bit 1). XSAVE
+/// writes their whole state either way (the legacy area), so the bits say only how the core
+/// tracks them. AVX (bit 2) stays as it is: the guest decides it with VZEROUPPER.
+pub const BV_TRACKED: u8 = 0x3;
+
+/// The offset of the XSAVE header in a standard-format XSAVE image (after the 512-byte legacy
+/// area, which is an FXSAVE image).
+pub const HEADER: usize = 512;
+
+/// Whether the 64 bytes at `b[h..h + 64]` have the shape of the header of a v3 guest's XSAVE
+/// image: XSTATE_BV with no bit outside x87, SSE and AVX, XCOMP_BV zero (the standard format)
+/// and the reserved bytes zero. The image itself is found by its legacy area ([`image_at`]),
+/// [`HEADER`] bytes before.
+pub fn header_at(b: &[u8], h: usize) -> bool {
+    h + 64 <= b.len() && b[h] & !0x7 == 0 && b[h + 1..h + 64].iter().all(|&x| x == 0)
+}
+
+/// The page offsets of the XSAVE headers in `page` whose XSTATE_BV the view changes: a header
+/// ([`header_at`], 64-byte aligned) with a bit of [`BV_TRACKED`] clear, whose image's legacy area
+/// begins [`HEADER`] bytes before it, in this page or in the page before (`prev`).
+fn headers<'a>(prev: Option<&'a [u8]>, page: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+    (0..PAGE).step_by(64).filter(move |&h| {
+        header_at(page, h)
+            && page[h] & BV_TRACKED != BV_TRACKED
+            && if h >= HEADER {
+                image_at(page, h - HEADER)
+            } else {
+                prev.is_some_and(|p| image_at(p, PAGE + h - HEADER))
+            }
+    })
+}
+
 /// The portable fingerprint's name, at the start of its hash (the host's form starts with
 /// `hydo-kvm-v1`), so that no portable fingerprint equals a fingerprint of the host's form.
 pub const PREFIX: &[u8] = b"hydo-kvm-p1";
@@ -98,7 +139,7 @@ pub fn image_at(b: &[u8], o: usize) -> bool {
 /// 16 bytes before and after it, holds one of the two masks, or an 8-byte aligned word of it has
 /// the shape of RFLAGS with AF set. The common case (no such word) costs
 /// one pass of word compares and no copy.
-fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>) -> bool {
+fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, xsave: bool) -> bool {
     let has = |b: &[u8]| {
         b.chunks_exact(4).any(|w| {
             let v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
@@ -112,17 +153,26 @@ fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>) -> bool {
     af || has(page)
         || prev.is_some_and(|p| has(&p[p.len() - 16..]))
         || next.is_some_and(|n| has(&n[..16]))
+        || (xsave && headers(prev, page).next().is_some())
 }
 
 /// The page `page` of guest RAM as the portable fingerprint reads it, given the last 16 bytes of
 /// the page before (`prev`, None for the first page or a zero page) and the first 16 bytes of
 /// the page after (`next`): an FXSAVE image can begin 16 bytes before a page or end its first
-/// 32 bytes 16 bytes after it. Returns false when the page reads as it is (`out` is then
-/// untouched), true when `out` holds the view.
-pub fn view(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, out: &mut [u8]) -> bool {
+/// 32 bytes 16 bytes after it. `prev` is the whole page before: an XSAVE image's header can be
+/// in this page and its legacy area in that one. `xsave`: the guest is at x86-64-v3, where its
+/// XSAVE images' headers read as [`headers`] says. Returns false when the page reads as it is
+/// (`out` is then untouched), true when `out` holds the view.
+pub fn view(
+    prev: Option<&[u8]>,
+    page: &[u8],
+    next: Option<&[u8]>,
+    xsave: bool,
+    out: &mut [u8],
+) -> bool {
     debug_assert_eq!(page.len(), PAGE);
     debug_assert_eq!(out.len(), PAGE);
-    if !may_change(prev, page, next) {
+    if !may_change(prev, page, next, xsave) {
         return false;
     }
     // the window: 16 bytes before the page, the page, 16 bytes after (zeros where there is none)
@@ -154,6 +204,14 @@ pub fn view(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, out: &mut [u8
             changed = true;
         }
     }
+    // a v3 guest's XSAVE headers: the bits that cores track otherwise read as set (no such
+    // header byte is a mask or has the shape of RFLAGS with AF)
+    if xsave {
+        for h in headers(prev, page) {
+            out[h] |= BV_TRACKED;
+            changed = true;
+        }
+    }
     // RFLAGS that the guest saved: AF reads as 0 (after the mask rule, which no such word meets)
     for k in (0..PAGE).step_by(8) {
         let v = u64::from_le_bytes(out[k..k + 8].try_into().unwrap());
@@ -167,8 +225,9 @@ pub fn view(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, out: &mut [u8
 
 impl CpuState {
     /// The vCPU state as the portable fingerprint reads it (see the module): the x87 pointers and
-    /// last opcode zero, the hidden parts of unusable segments zero, DR6's host bits set, AF clear. The
-    /// fingerprint leaves MXCSR_MASK out of every form.
+    /// last opcode zero, the hidden parts of unusable segments zero, DR6's host bits set, AF
+    /// clear, and at x86-64-v3 the bits [`BV_TRACKED`] of the XSAVE header set. The fingerprint
+    /// leaves MXCSR_MASK out of every form.
     pub fn portable(mut self) -> CpuState {
         self.debugregs.dr6 |= DR6_HOST_BITS;
         let s = &mut self.sregs;
@@ -188,6 +247,12 @@ impl CpuState {
             }
         }
         self.regs.rflags &= !AF;
+        if self.xcr0 != 0 {
+            // a v3 vCPU: its XSAVE image's header as the guest's own XSAVE images read
+            if let Some(w) = self.xsave.get_mut(crate::cpu::XSTATE_BV_WORD) {
+                *w |= BV_TRACKED as u32;
+            }
+        }
         self.fpu.last_opcode = 0;
         self.fpu.last_ip = 0;
         self.fpu.last_dp = 0;
@@ -219,8 +284,12 @@ mod tests {
     }
 
     fn read(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>) -> Vec<u8> {
+        read_x(prev, page, next, false)
+    }
+
+    fn read_x(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, xsave: bool) -> Vec<u8> {
         let mut out = vec![0u8; PAGE];
-        if view(prev, page, next, &mut out) {
+        if view(prev, page, next, xsave, &mut out) {
             out
         } else {
             page.to_vec()
@@ -264,7 +333,8 @@ mod tests {
         // a page without either mask is read as it is, with no copy
         let plain = page_with(0, &[]);
         let mut out = vec![0u8; PAGE];
-        assert!(!view(None, &plain, None, &mut out));
+        assert!(!view(None, &plain, None, false, &mut out));
+        assert!(!view(None, &plain, None, true, &mut out));
     }
 
     #[test]
@@ -325,6 +395,112 @@ mod tests {
             assert_ne!(read(None, &a, None), read(None, &b, None), "{x:#x}");
         }
         assert!(flags_shape(0x246) && flags_shape(0x2) && !flags_shape(0x10) && !flags_shape(0x2e));
+    }
+
+    /// A v3 guest's XSAVE image (standard format): the legacy area as `mask`'s CPU writes it,
+    /// then the header with XSTATE_BV `bv`, then the AVX state.
+    fn xsave_image(mask: u32, fip: u64, bv: u8) -> [u8; 832] {
+        let mut b = [0u8; 832];
+        b[..512].copy_from_slice(&image(mask, fip));
+        b[HEADER] = bv;
+        b[576..592].copy_from_slice(&[0x77; 16]);
+        b
+    }
+
+    #[test]
+    fn a_v3_guests_xsave_headers_read_alike() {
+        // Milestone 460 (tentative number): one core tracks the x87 state as initial (XSTATE_BV
+        // 2 or 6), another does not (3 or 7)
+        for (a_bv, b_bv) in [(2u8, 3u8), (6, 7), (0, 3), (4, 7), (1, 2)] {
+            for at in [0, 64, 1024, PAGE - 832] {
+                let a = page_with(at, &xsave_image(MASK_AMD, 0, a_bv));
+                let b = page_with(at, &xsave_image(MASK_INTEL, 0x617fb2, b_bv));
+                assert_eq!(
+                    read_x(None, &a, None, true),
+                    read_x(None, &b, None, true),
+                    "bv {a_bv:#x} and {b_bv:#x} at {at}"
+                );
+                // a v2 guest has no XSAVE images: the header bytes count as they are
+                assert_ne!(read(None, &a, None), read(None, &b, None));
+            }
+        }
+        // AVX's bit and the AVX state still count
+        let a = page_with(0, &xsave_image(MASK_INTEL, 0, 3));
+        let b = page_with(0, &xsave_image(MASK_INTEL, 0, 7));
+        assert_ne!(read_x(None, &a, None, true), read_x(None, &b, None, true));
+        let mut c = a.clone();
+        c[580] ^= 1;
+        assert_ne!(read_x(None, &a, None, true), read_x(None, &c, None, true));
+    }
+
+    #[test]
+    fn a_header_reads_alike_only_after_its_legacy_area() {
+        // the legacy area at the end of one page, the header at the start of the next
+        let mut ram_a = vec![0x11u8; 2 * PAGE];
+        let mut ram_b = ram_a.clone();
+        let at = PAGE - HEADER;
+        ram_a[at..at + 832].copy_from_slice(&xsave_image(MASK_AMD, 0, 2));
+        ram_b[at..at + 832].copy_from_slice(&xsave_image(MASK_INTEL, 0x617fb2, 3));
+        let (a0, a1) = ram_a.split_at(PAGE);
+        let (b0, b1) = ram_b.split_at(PAGE);
+        assert_eq!(
+            read_x(Some(a0), a1, None, true),
+            read_x(Some(b0), b1, None, true)
+        );
+        assert_eq!(
+            read_x(None, a0, Some(a1), true),
+            read_x(None, b0, Some(b1), true)
+        );
+        // without the page before, the header is no header
+        assert_ne!(read_x(None, a1, None, true), read_x(None, b1, None, true));
+        // 64 bytes that look like a header, with no legacy area before them, read as they are
+        let mut z = page_with(0, &[]);
+        z[2048..2112].fill(0);
+        z[2048] = 2;
+        let mut out = vec![0u8; PAGE];
+        assert!(!view(None, &z, None, true, &mut out));
+        // a reserved byte or XCOMP_BV that is not zero: no header
+        for k in [8, 63] {
+            let mut a = page_with(0, &xsave_image(MASK_AMD, 0, 2));
+            let mut b = page_with(0, &xsave_image(MASK_AMD, 0, 3));
+            a[HEADER + k] = 1;
+            b[HEADER + k] = 1;
+            assert_ne!(
+                read_x(None, &a, None, true),
+                read_x(None, &b, None, true),
+                "{k}"
+            );
+        }
+        let mut h = [0u8; 64];
+        assert!(header_at(&h, 0));
+        h[0] = 7;
+        assert!(header_at(&h, 0));
+        h[0] = 8;
+        assert!(!header_at(&h, 0));
+    }
+
+    #[test]
+    fn a_v3_vcpus_header_reads_alike() {
+        let v3 = |bv: u32| {
+            let mut s = CpuState {
+                xcr0: 7,
+                xsave: vec![0u32; 1024],
+                ..CpuState::default()
+            };
+            s.xsave[crate::cpu::XSTATE_BV_WORD] = bv;
+            s
+        };
+        assert_ne!(v3(2).hash(0), v3(3).hash(0));
+        assert_eq!(v3(2).portable().hash(0), v3(3).portable().hash(0));
+        assert_eq!(v3(6).portable().hash(0), v3(7).portable().hash(0));
+        assert_ne!(v3(3).portable().hash(0), v3(7).portable().hash(0));
+        // a v2 vCPU's XSAVE image is not hashed beyond its legacy area, and is not changed
+        let mut v2 = CpuState {
+            xsave: vec![0u32; 1024],
+            ..CpuState::default()
+        };
+        v2.xsave[crate::cpu::XSTATE_BV_WORD] = 1;
+        assert_eq!(v2.clone().portable().xsave, v2.xsave);
     }
 
     #[test]

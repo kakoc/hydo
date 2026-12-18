@@ -2631,7 +2631,7 @@ impl Vmm {
     /// the view reads it, by the tree of page hashes (an image of epoch 4 or later) or page by
     /// page. Every nonzero page is read (the base's page hashes are of the host's bytes), so it
     /// costs more than [`Vmm::ram_hash`] when much of RAM is the base's.
-    fn ram_hash_portable(&self, h: u64) -> u64 {
+    fn ram_hash_portable(&self, h: u64, xsave: bool) -> u64 {
         use crate::portable::view;
         let n = self.ram.len() / PAGE;
         let mut own = vec![0u64; n.div_ceil(64)];
@@ -2653,7 +2653,7 @@ impl Vmm {
             let p = page(k)?;
             let prev = k.checked_sub(1).and_then(page);
             let mut out = [0u8; PAGE];
-            Some(if view(prev, p, page(k + 1), &mut out) {
+            Some(if view(prev, p, page(k + 1), xsave, &mut out) {
                 f(&out)
             } else {
                 f(p)
@@ -2712,7 +2712,8 @@ impl Vmm {
             h = self.vio.hash(h);
         }
         let mut h = if self.portable_fp {
-            self.ram_hash_portable(h)
+            // a v3 guest (XCR0 is 0 at v2) saves XSAVE images in its RAM
+            self.ram_hash_portable(h, s.xcr0 != 0)
         } else {
             self.ram_hash(h)
         };
@@ -2858,7 +2859,7 @@ impl Vmm {
             let _ = writeln!(
                 t,
                 "{phase} ram-portable {:016x} cpu-portable {:016x}",
-                self.ram_hash_portable(OFFSET),
+                self.ram_hash_portable(OFFSET, s.xcr0 != 0),
                 s.clone().portable().hash(OFFSET)
             );
         }
