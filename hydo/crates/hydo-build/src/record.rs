@@ -11,10 +11,26 @@ use std::path::Path;
 /// `pid_namespace: true` (Milestone 443, tentative number) PID namespaces, which only the Mac and
 /// KVM kernels for containers have, so such a manifest boots them without `guest.kernel`. `oci`
 /// are the image services as [`crate::oci::prepare`] read them: it takes their keys out of `m`.
-pub fn kernel_variant(m: &serde_json::Value, oci: &[OciService]) -> Option<String> {
+/// The kernel of this hydo's fingerprint epoch for `arch` ([`kernel_variant_at`]).
+pub fn kernel_variant(m: &serde_json::Value, oci: &[OciService], arch: &str) -> Option<String> {
+    kernel_variant_at(m, oci, arch, hydo_image::EPOCH)
+}
+
+/// [`kernel_variant`] of an image built at `epoch`: the image services decide for an arm64 image
+/// at every epoch and for an x86_64 one from the fingerprint epoch 8
+/// ([`hydo_image::EpochDefaults::kernel_of_services`], Milestone 447, tentative number), because
+/// the choice is in the image's record. Before epoch 8 an x86_64 image read the manifest after
+/// [`crate::oci::prepare`] had taken the keys out, so it kept the default kernel.
+pub fn kernel_variant_at(
+    m: &serde_json::Value,
+    oci: &[OciService],
+    arch: &str,
+    epoch: u64,
+) -> Option<String> {
+    let services = hydo_image::defaults(epoch, arch).kernel_of_services
+        && oci.iter().any(|o| o.overlay || o.pid_namespace);
     hydo_manifest::Guest::from_value(m).kernel.or_else(|| {
-        (uses_overlay(m) || oci.iter().any(|o| o.overlay || o.pid_namespace))
-            .then(|| hydo_image::kernels::CONTAINERS.to_string())
+        (uses_overlay(m) || services).then(|| hydo_image::kernels::CONTAINERS.to_string())
     })
 }
 
@@ -45,7 +61,7 @@ pub fn record_of(
     hydo_image::kernels::record_opts(
         arch,
         netns_kernel,
-        kernel_variant(m, oci).as_deref(),
+        kernel_variant(m, oci, arch).as_deref(),
         proc_io(m),
     )
 }
@@ -160,16 +176,32 @@ mod tests {
             o.overlay = overlay;
             o
         };
-        assert_eq!(kernel_variant(&m, &[svc(true, false)]), c);
-        assert_eq!(kernel_variant(&m, &[svc(false, true)]), c);
-        assert_eq!(kernel_variant(&m, &[svc(false, false)]), None);
-        assert_eq!(kernel_variant(&m, &[]), None);
-        let overlay = json!({"services": [{"name": "web", "writable": "overlay"}]});
-        assert_eq!(kernel_variant(&overlay, &[]), c);
-        let named = json!({"guest": {"kernel": "default"}, "services": []});
-        assert_eq!(
-            kernel_variant(&named, &[svc(true, false)]).as_deref(),
-            Some("default")
-        );
+        for arch in ["x86_64", "arm64"] {
+            assert_eq!(kernel_variant(&m, &[svc(true, false)], arch), c);
+            assert_eq!(kernel_variant(&m, &[svc(false, true)], arch), c);
+            assert_eq!(kernel_variant(&m, &[svc(false, false)], arch), None);
+            assert_eq!(kernel_variant(&m, &[], arch), None);
+            let overlay = json!({"services": [{"name": "web", "writable": "overlay"}]});
+            assert_eq!(kernel_variant(&overlay, &[], arch), c);
+            let named = json!({"guest": {"kernel": "default"}, "services": []});
+            assert_eq!(
+                kernel_variant(&named, &[svc(true, false)], arch).as_deref(),
+                Some("default")
+            );
+        }
+        // Milestone 447 (tentative number): the choice is in the image's record, so an x86_64
+        // image reads its image services from the fingerprint epoch 8 only; arm64 at every epoch
+        for e in 1..=7 {
+            assert_eq!(
+                kernel_variant_at(&m, &[svc(true, false)], "x86_64", e),
+                None
+            );
+            assert_eq!(
+                kernel_variant_at(&m, &[svc(false, true)], "x86_64", e),
+                None
+            );
+            assert_eq!(kernel_variant_at(&m, &[svc(true, false)], "arm64", e), c);
+        }
+        assert_eq!(kernel_variant_at(&m, &[svc(true, false)], "x86_64", 8), c);
     }
 }

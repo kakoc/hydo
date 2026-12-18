@@ -79,8 +79,18 @@ pub const VERSION: u64 = 1;
 /// `Image-explore-netns-io`, `Image-explore-containers-io`, `bzImage-kvm-io`,
 /// `bzImage-kvm-smp-io`, `bzImage-kvm-containers-io`, `bzImage-kvm-smp-containers-io`;
 /// [`EpochDefaults::proc_io`]), so a program that reads its own I/O counters at start
-/// (Typesense's brpc) runs there.
-pub const EPOCH: u64 = 7;
+/// (Typesense's brpc) runs there. Epoch 8 (Milestone 447, tentative number) turns on the defaults
+/// that Milestones 424 to 443 kept waiting for it: an image service's own `/dev/shm`
+/// ([`EpochDefaults::oci_dev_shm`]), its own parent process ([`EpochDefaults::oci_own_parent`]),
+/// the services' logs after a failed verdict ([`EpochDefaults::violation_logs`]), the guest's
+/// `/etc/resolv.conf` ([`EpochDefaults::resolv_conf`]), the readiness checks as the service's user
+/// ([`EpochDefaults::ready_as_user`]), a volume filled from the image once
+/// ([`EpochDefaults::oci_copy_up_once`]), the group 0 of a user id without a name
+/// ([`EpochDefaults::oci_uid_root_group`]), and the kernels for containers of an x86_64 image whose
+/// image services need them ([`EpochDefaults::kernel_of_services`]). With it (Milestone 459,
+/// tentative number) the Mac engine delivers a timer interrupt that a guest's masked exits starve
+/// after one tick period, not one second ([`EpochDefaults::prompt_timer_irq`]).
+pub const EPOCH: u64 = 8;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
 pub const EPOCH_BEFORE_RECORDS: u64 = 1;
@@ -243,6 +253,38 @@ pub struct EpochDefaults {
     /// the image and the mark is in guest RAM, so the default waits for the next fingerprint
     /// epoch: from epoch 8. Before it, `guest.ready_as_user: true` turns it on.
     pub ready_as_user: bool,
+    /// hydo-build writes each image service's launcher so that a mount with `copy_up: true` and
+    /// a `src:` fills the folder from the image once: the first mount that finds the folder empty
+    /// copies the image's files, owner and mode into it and leaves a mark beside it (`.<name>.hydo-filled`),
+    /// and a later mount, of this service or another, at this boot or a later one, leaves the
+    /// folder as it is. Docker fills a named volume when it creates a container, before any
+    /// container starts. Before, the launcher filled the folder at every first mount of a boot
+    /// that found it empty, so an empty volume whose owner a one-shot job had changed got the
+    /// image folder's owner back when the next service mounted it (open item 238, Milestone 435).
+    /// The launcher is in the image, so the default waits for the next fingerprint epoch: from
+    /// epoch 8 (Milestone 447, tentative number). It decides the bytes of a new image only.
+    pub oci_copy_up_once: bool,
+    /// hydo-build writes each image service's launcher so that a user given as a number alone
+    /// (`user: "1001"` or the image's `User`) that the image's `/etc/passwd` does not name runs
+    /// with the group 0, as Docker runs it. Before, busybox's `chpst` gave such a user the group
+    /// of its own number, and Bitnami's images, which run as uid 1001 without a passwd entry and
+    /// give the group 0 their folders, could not write them (open item 229, Milestone 429). From
+    /// epoch 8 (Milestone 447, tentative number). It decides the bytes of a new image only.
+    pub oci_uid_root_group: bool,
+    /// hydo-build chooses the guest kernel of an x86_64 image from its image services as well as
+    /// from its manifest: a service with `writable: overlay` (Milestone 434) or `pid_namespace:
+    /// true` (Milestone 443) gets the kernels for containers on KVM. The choice is in the image's
+    /// record, so it moves the bytes of every x86_64 image with such a service, also on hvx, and
+    /// waits for the fingerprint epoch 8 (Milestone 447, tentative number). An arm64 image chooses
+    /// so at every epoch (Milestones 440 and 443). It decides the bytes of a new image only.
+    pub kernel_of_services: bool,
+    /// The Mac engine single-steps a guest to its unmask instruction once a due timer interrupt
+    /// has waited one tick period (4 ms) for an exit where the guest takes it; an older image
+    /// waits one second (Milestone 459, tentative number). A guest whose only exits come with
+    /// interrupts masked, such as MySQL's busy loop on `times()` at its start, never took the
+    /// timer interrupt before. Natural waits of a few milliseconds become shorter, so the
+    /// values of runs move.
+    pub prompt_timer_irq: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -274,6 +316,10 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         violation_logs: epoch >= 8,
         resolv_conf: epoch >= 8,
         ready_as_user: epoch >= 8,
+        oci_copy_up_once: epoch >= 8,
+        oci_uid_root_group: epoch >= 8,
+        kernel_of_services: epoch >= 8 || arch == "arm64",
+        prompt_timer_irq: epoch >= 8,
     }
 }
 
@@ -632,7 +678,7 @@ mod tests {
     fn canonical_sorts_and_reads_back() {
         let r = kernels::record_for("x86_64", false);
         let t = canonical(&r);
-        assert!(t.starts_with("{\"arch\":\"x86_64\",\"epoch\":7,\"initrd\":{"));
+        assert!(t.starts_with("{\"arch\":\"x86_64\",\"epoch\":8,\"initrd\":{"));
         assert!(t.ends_with("}\n") && !t.contains(": "));
         assert_eq!(parse_record(&t).unwrap(), r);
         let mut v: Value = serde_json::from_str(&t).unwrap();
@@ -773,7 +819,6 @@ mod tests {
             }
         );
         assert!(defaults(7, "arm64").proc_io);
-        assert_eq!(defaults(EPOCH, "x86_64"), seven);
         // Milestone 424: the image services' own /dev/shm waits for the next epoch, and so do
         // (Milestone 428) their own parent process and the service logs after a failed verdict
         for e in 1..=7 {
@@ -783,19 +828,45 @@ mod tests {
                 assert!(!d.oci_own_parent && !d.violation_logs, "epoch {e} {arch}");
                 // Milestone 431: the guest's resolv.conf and the checks as the service's user
                 assert!(!d.resolv_conf && !d.ready_as_user, "epoch {e} {arch}");
+                // Milestone 447 (tentative number): a volume filled once, the group 0 of a
+                // user id without a name
+                assert!(
+                    !d.oci_copy_up_once && !d.oci_uid_root_group,
+                    "epoch {e} {arch}"
+                );
+                // the kernel choice from the image services: x86_64 from epoch 8, arm64 always
+                assert_eq!(d.kernel_of_services, arch == "arm64", "epoch {e} {arch}");
+                // Milestone 459 (tentative number): the Mac engine's starved timer interrupt
+                // after one second, not one tick period
+                assert!(!d.prompt_timer_irq, "epoch {e} {arch}");
             }
         }
+        // epoch 8 (Milestone 447, tentative number): every default that waited for it
+        let eight = defaults(8, "x86_64");
         assert_eq!(
-            defaults(8, "x86_64"),
+            eight,
             EpochDefaults {
                 oci_dev_shm: true,
                 oci_own_parent: true,
                 violation_logs: true,
                 resolv_conf: true,
                 ready_as_user: true,
+                oci_copy_up_once: true,
+                oci_uid_root_group: true,
+                kernel_of_services: true,
+                prompt_timer_irq: true,
                 ..seven
             }
         );
+        assert_eq!(
+            defaults(8, "arm64"),
+            EpochDefaults {
+                exact_tick: false,
+                cpu_cache: false,
+                ..eight
+            }
+        );
+        assert_eq!(defaults(EPOCH, "x86_64"), eight);
     }
 
     #[test]

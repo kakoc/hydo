@@ -186,8 +186,11 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 ## Fingerprints and epochs
 
-**Fingerprints.** The fingerprint epoch is 7 (M376; 6 from M353, 5 from M317, 4 from M269, 3
-from M234, 2 from M204, 1 from M155). An image built at epoch 7 boots the Mac and KVM guest
+**Fingerprints.** The fingerprint epoch is 8 (M447, tentative number; 7 from M376, 6 from M353,
+5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155). An image built at epoch 8 has
+the defaults that M424 to M443 kept waiting for it (below). `hydo/onboard/recorded.json` keeps its
+epoch-7 values until the re-recording pass before 0.13.0 (open item 105, docs/REBASELINE.md
+section 40). An image built at epoch 7 boots the Mac and KVM guest
 kernels with `/proc/<pid>/io` (M376, below). The pass of 0.8.0 re-recorded the list at epoch 7 on
 hvx, the Mac and KVM (docs/REBASELINE.md section 35), the Mac's voting image last, on
 2026-11-28. On hvx the epoch moved only the images' bytes. The runs that moved there are those of the
@@ -266,6 +269,29 @@ pass re-recorded `hydo/onboard/recorded.json` at epoch 7 (docs/REBASELINE.md sec
 item 105). The reference is MANIFEST.md "I/O accounting"; the details are in `docs/HISTORY.md`
 Milestone 376.
 
+**The fingerprint epoch 8 (M447, tentative number).** `hydo_image::EPOCH` is 8. An image built at
+epoch 8 or later has these defaults of `hydo_image::defaults`, each of which a project can still
+turn off by its key where it has one:
+
+- the guest's `/etc/resolv.conf` (`guest.resolv_conf`, M431);
+- each image service's own `/dev/shm` (M424) and own parent process (`own_parent:`, M428);
+- the readiness checks as the service's user (`guest.ready_as_user`, M431);
+- the services' logs in the run's directory after a verdict that is not OK
+  (`guest.violation_logs`, M428);
+- a `src:` folder with `copy_up` filled once, with a mark beside it, as Docker fills a named
+  volume (M447; open item 238);
+- the group 0 for a user id that the image's `/etc/passwd` does not name, as Docker gives it
+  (M447; open item 229);
+- the kernels for containers for an x86_64 image with a `writable: overlay` or `pid_namespace:
+  true` service (M443, keyed on the epoch by M447). An arm64 image has them at every epoch.
+
+An image built at epoch 7 or before keeps the defaults of its own epoch. With this hydo, the
+quickstart's Redis example, `redis-oci` and `voting` built by 0.12.0 at epoch 7 give their 13
+recorded values on hvx, and the pinned reproducers give theirs. The same examples built at epoch 8
+give their recorded verdicts with new fingerprints. Every value of `hydo/onboard/recorded.json`
+moves at the pass: hvx 141 runs, the Mac 76 and KVM 19 (docs/REBASELINE.md section 40). The
+details are in `docs/HISTORY.md` Milestone 447.
+
 ## The engines
 
 **The hvx engine.** The module (`hv/hvx/hvx.c`, ABI `hvx_abi.h`) boots Linux 6.6.35
@@ -306,8 +332,14 @@ and share them, a restore maps the base again, and guest RAM is no longer locked
 counts half of the guest RAM once, and half of it and 256 MiB per worker. It lets as many workers
 boot at once as fit. `HVM_RAM_SHARE=0` turns it off (`docs/design/mac-cow.md`). On macOS 27 and
 later it is off unless `HVM_RAM_SHARE` is set, because the kernel panics on that mapping with
-`[SPTM] VIOLATION_ILLEGAL_DOWNGRADE` (M395). The details are
-in Milestones 48, 51, 99, 143, 147, 284, 290, 294, and 335.
+`[SPTM] VIOLATION_ILLEGAL_DOWNGRADE` (M395). The engine raises the guest's IRQ line only at an
+exit where the guest has interrupts unmasked. Since M459 (tentative number), a timer interrupt
+can wait one tick period (4 ms of virtual time) for such an exit. Then the engine single-steps
+the guest to the instruction that unmasks, where the guest takes it. Before, a guest whose only
+exits came with interrupts masked never took it: MySQL 8.4's busy loop on `times()` at its start
+spun until the exit budget ran out. An image built at the fingerprint epoch 7 or before waits one
+second, so its recorded values stay (`hydo_image::EpochDefaults::prompt_timer_irq`). The details are
+in Milestones 48, 51, 99, 143, 147, 284, 290, 294, 335, and 459.
 
 **The KVM engine.** `hydo/crates/hydo-kvm` runs the x86_64 images on stock Linux KVM, without the
 module or root, with one vCPU and a patched guest kernel (`bzImage-kvm`). With `--vcpus N` it runs
@@ -484,8 +516,8 @@ seconds) and `mke2fs` (56 seconds) are now most of the time. The details are in 
 Milestone 450 (open item 251).
 
 **Kept layers and file systems made in the disk (M453, tentative number).** An x86_64 build of the
-Linux release keeps the unpacked layers in its folder (`layers/<the layer's uncompressed digest>/`, a second name of
-each file in the root tree). It links them in the next build, and `HYDO_LAYER_CACHE=0` turns that off.
+Linux release keeps the unpacked layers in its folder, in `layers/<the layer's uncompressed digest>/`.
+Each file there is a second name of a file in the root tree, and the next build links them. `HYDO_LAYER_CACHE=0` turns that off.
 `root.fix_pyc` and `tls:` write new files, so no step rewrites a kept file. On the Linux release and
 without volumes, `mke2fs` and `debugfs` make the root and data file systems in their partitions of
 the disk file (`-E offset=`, `<disk>?offset=`). The disk is then read once for its hashes, and the

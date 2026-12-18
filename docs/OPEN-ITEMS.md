@@ -415,6 +415,27 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M447 (tentative number): the fingerprint epoch 8. Every value of
+      `hydo/onboard/recorded.json` moves, and its `epoch` becomes 8 at the pass before 0.13.0
+      (docs/REBASELINE.md section 40):
+      - hvx: all 43 images and 141 runs. The images `redis-oci`, `restate-oci`, `voting`,
+        `voting-generated` and `voting-loopback` also get the new launchers of their image
+        services.
+      - The Mac: all 21 images and 76 runs, with `redis-oci` and `voting` as the images with image
+        services.
+      - KVM: all 6 images and 19 runs.
+
+      Every image has a new record and `/etc/resolv.conf`, and every run that does not end OK
+      reads the services' logs (hvx 37, the Mac 22, KVM 7). On hvx the three examples that the
+      milestone built at epoch 8 kept their 13 verdicts. The pinned reproducers keep their images
+      and values. Every fingerprint of the examples' RESULTS.md files moves when an example is
+      built again, and the Zulip example's x86_64 image also records the kernels for containers.
+      AGENTS.md "Current state" changes to the epoch 8 with the pass.
+    - M459 (tentative number): the Mac engine's starved timer interrupt comes after one tick
+      period in an image of the epoch 8. It moves the Mac values of the epoch-8 images again,
+      which the same pass records. With this branch all 21 Mac images and 76 runs kept their
+      verdicts at the epoch 8. Each moved run gave its values twice. An image of the epoch 7
+      waits one second and keeps its values.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -2643,6 +2664,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Docker's `/dev/shm` comes from a mount only, until the next fingerprint epoch.
     - The launcher's own `/dev/shm` moves the bytes of every image with an image service. Until
       then, the check names the services without one.
+    - Done at epoch 8 by Milestone 447 (tentative number): an image built at the fingerprint
+      epoch 8 gets the launcher's own `/dev/shm`, and the check has nothing to name.
     - An image whose supervisor must be process 1 (s6-overlay's `/init`) needs a PID namespace
       of its own. Only the guest kernels for containers have PID namespaces. hvx's guest kernel
       was not checked. Such an image still runs as one service per program.
@@ -2733,7 +2756,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       for every tag on 2026-12-14). Bitnami's legacy image runs as uid 1001 without a passwd
       entry, which Docker puts in the group 0, while hydo's launcher does not; the run needed
       `user: "1001:0"` by hand. Such a fix in the launcher moves fingerprints, so it waits for
-      an epoch.
+      an epoch. Done at epoch 8 by Milestone 447 (tentative number). A user id without a group
+      that the image's `/etc/passwd` does not name then runs with the group 0. No Bitnami image
+      ran with it.
     - The home mount `dst: "~"` and `/var/tmp` are written by the import only; a hand-written
       manifest without them keeps the read-only root there.
     - `hydo report` printed "-0%" for the share of busy time spent on failures in an
@@ -2747,7 +2772,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       and KVM engines were not tried.
     - `own_parent:` and `guest.violation_logs` are on by default from the fingerprint epoch 8
       only. Before it, a project sets them in its manifest. `hydo compose` does not write
-      `own_parent: true`.
+      `own_parent: true`. Done at epoch 8 by Milestone 447 (tentative number): both are on
+      for an image built at the fingerprint epoch 8, so `hydo compose` needs to write nothing.
     - A program that sends its parent a stop signal (SIGTERM) stops itself with `own_parent:`,
       because the parent passes the signal on. In a container, process 1 decides that.
     - A service of the guest's own root (`cmd:`) has no `own_parent:`; its `cmd:` can keep a
@@ -2849,7 +2875,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       workarounds: `ERL_INETRC`, the readiness check through `su-exec`, and its own check
       `final_unique` beside `acked_outcome`. At the fingerprint epoch 8 the first two can go,
       and `final_unique` can become the claim `effects: at-most-one`, when `pnc readback` writes
-      the counts in `f=`.
+      the counts in `f=`. Milestone 447 (tentative number) raised the epoch to 8 and left the
+      example as it is. A change of the example needs a run of Plane at epoch 8. Its images take
+      several GB, which the bare-metal machine's free disk did not hold beside the milestone's
+      builds. The check through `su-exec` also needs `user: rabbitmq` (the next bullet), which
+      changes how RabbitMQ's entrypoint starts. Both belong to the re-recording pass of the
+      example's own values.
     - `guest.ready_as_user` takes the service's user from `user:` or the image's `User`.
       RabbitMQ's image runs as root and its entrypoint drops to `rabbitmq`, so its check still
       runs as root unless the manifest sets `user: rabbitmq`. Docker runs that check as root too,
@@ -3027,7 +3058,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       each first mount of a boot, not once as Docker does. An empty volume whose owner a service
       changed gets the image folder's owner back at the next mount of another service. The
       import avoids it only for a one-shot job and the service that runs it. A change in the
-      launcher moves fingerprints, so it belongs to the fingerprint epoch 8.
+      launcher moves fingerprints, so it belongs to the fingerprint epoch 8. Done at epoch 8 by
+      Milestone 447 (tentative number). The first mount that finds the image's folder fills an
+      empty volume and leaves a mark beside it. Later mounts leave the volume as it is.
 239. What `hydo onboard --auto` lacked on the four apps of campaign K (M436, tentative number). Each
     `--auto` ran in a copy of the app's newest release tag, on hvx. None reached its
     exploration, and each example's RESULTS.md has the run.
@@ -3126,7 +3159,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       example's hvx values move. Until then such an image needs `guest.kernel: containers` on
       KVM. Closed by Milestone 443 (tentative number): `record::kernel_variant` reads the image
       services on both architectures. The Zulip example's image record moved; no recorded value
-      holds it.
+      holds it. Milestone 447 (tentative number) keys the x86_64 part on the fingerprint epoch 8
+      (`hydo_image::EpochDefaults::kernel_of_services`), as the epoch rule asks for a change
+      of an image's record. From the merge of Milestone 443 to the merge of Milestone 447,
+      `main` built the Zulip example's x86_64 image with the new record at the epoch 7.
     - On the Mac, `hydo compose` and `hydo onboard --auto` guess `guest.ram_mib` from the services
       alone. The Mac engine's root lives in guest RAM too. So the run without faults of `--auto`
       stopped with `ERROR the root does not fit in guest RAM`. For Directus the guess was 1,024
@@ -3150,7 +3186,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       without the key (Linkding's supervisord in item 244, campaign L's php-fpm), and a pid
       file names other processes in the guest's `/proc`. The key as the default would bring the
       kernels for containers to every image service on the Mac and KVM. That moves
-      fingerprints, so it belongs to the fingerprint epoch 8 if at all.
+      fingerprints, so it belongs to the fingerprint epoch 8 if at all. Milestone 447 (tentative
+      number) left it out of epoch 8. Only the Mac engine ran the key (the next bullet). As a
+      default it would change the kernel of every image service on the Mac and KVM. It waits for
+      runs on hvx and KVM and for the next epoch.
     - Only the Mac engine ran the key. The kernels of hvx and KVM have PID namespaces, but no
       run there has proved it.
       Milestone 451 (tentative number) ran it on KVM: Redis under the key ran as process 1 of its
@@ -3305,6 +3344,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         reached no connection to Redis for 650 guest seconds (Milestone 445). To check: whether
         the server's network namespace reaches Redis after a kill (`nc -z redis 6379` there),
         and Redis's own log. Until then every schedule that kills Twenty's server fails.
+        Closed by Milestone 452 (tentative number): not the network. The guest ran out of
+        memory at the import's guess of 1,280 MiB. `--auto` now sizes guest RAM from the run
+        without faults, and a kill of Twenty's server passed on KVM.
       - Not started, because product work came first (2026-12-17):
         - a resource for Windmill's jobs;
         - `auth` as a word of the sign-in class (Actual Budget's
@@ -3567,3 +3609,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       rails could not write `/app/tmp` on its read-only root. `--auto` added a tmpfs there,
       which took a second build and boot. The import does not propose that tmpfs before the
       first build.
+
+260. What Milestone 459 (tentative number) left of the starved timer interrupt:
+    - The report named an older hydo's image of the same project that passed. That image was
+      built again before the milestone, so it was not checked. The milestone's MySQL loop is the
+      same with the kernels of the epochs 6 and 7 and with 4 GiB of RAM. So neither the kernel
+      nor the RAM explains it.
+    - An image of the epoch 7 or before waits one second for a starved timer interrupt. A guest
+      that waits on the tick count many times then makes one tick per second of guest time. It
+      reaches its end, but slowly. Such an image gets the 4 ms rule only when it is built again
+      at the epoch 8.

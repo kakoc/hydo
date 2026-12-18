@@ -1491,6 +1491,22 @@ impl Tree {
         Ok(())
     }
 
+    /// Whether `user` is a user id alone (digits, no group) that the image's /etc/passwd does not
+    /// name ([`OciService::nameless_uid`]).
+    fn nameless_uid(&self, user: &str) -> bool {
+        if user.is_empty() || !user.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        let Ok(b) = fs::read(self.abs("etc/passwd")) else {
+            return true;
+        };
+        let t = String::from_utf8_lossy(&b);
+        !crate::splitlines(&t).iter().any(|line| {
+            let x: Vec<&str> = line.split(':').collect();
+            x.len() >= 3 && x[2] == user
+        })
+    }
+
     /// The home directory of user (name or uid) from the image's /etc/passwd ("/" if unknown).
     fn home_of(&self, user: &str) -> String {
         if user.is_empty() {
@@ -1566,6 +1582,25 @@ pub struct OciService {
     /// service's own readiness check (`HYDO_PROBE=<service>`) as the service's user; None: the
     /// image's fingerprint epoch decides ([`hydo_image::EpochDefaults::ready_as_user`]).
     pub ready_as_user: Option<bool>,
+    /// Whether `user` is a user id alone that the image's `/etc/passwd` does not name (Milestone
+    /// 447, tentative number): from the fingerprint epoch 8 such a user runs with the group 0, as
+    /// Docker runs it ([`hydo_image::EpochDefaults::oci_uid_root_group`], [`OciService::run_as`]).
+    /// The build sets it when it unpacks the tree.
+    pub nameless_uid: bool,
+}
+
+impl OciService {
+    /// The user and group that `chpst -u` gets: `user`, or `<uid>:0` for a user id that the
+    /// image does not name ([`OciService::nameless_uid`]) when `root_group` (the epoch's
+    /// [`hydo_image::EpochDefaults::oci_uid_root_group`]). busybox's `chpst` gives such a user
+    /// the group of its own number, Docker the group 0.
+    fn run_as(&self, root_group: bool) -> String {
+        if root_group && self.nameless_uid {
+            format!("{}:0", self.user)
+        } else {
+            self.user.clone()
+        }
+    }
 }
 
 /// The parent process of an image service's program (Milestone 428), a busybox `hush` script
@@ -2263,6 +2298,7 @@ fn one(
         pid_namespace,
         resolv_conf: None,
         ready_as_user: None,
+        nameless_uid: false,
     })
 }
 
@@ -2284,7 +2320,7 @@ fn mount_lines(o: &OciService) -> String {
 fn mount_lines_of(svc: &str, mounts: &[Mount]) -> String {
     let mut l = lock_open(svc);
     l.extend(fd_links());
-    l.extend(mount_body(svc, mounts));
+    l.extend(mount_body(svc, mounts, false));
     l.extend(lock_close(svc));
     l.join("\n") + "\n"
 }
@@ -2320,8 +2356,17 @@ fn fd_links() -> Vec<String> {
 }
 
 /// The service's own `mounts:`, in their order, each unless `/proc/mounts` has it already.
-fn mount_body(svc: &str, mounts: &[Mount]) -> Vec<String> {
-    mount_body_of(svc, mounts.iter().enumerate())
+fn mount_body(svc: &str, mounts: &[Mount], fill_once: bool) -> Vec<String> {
+    mount_body_of(svc, mounts.iter().enumerate(), fill_once)
+}
+
+/// The mark beside the folder `src` that says a mount with `copy_up` filled it
+/// ([`hydo_image::EpochDefaults::oci_copy_up_once`]): `/data/vol/.pgdata.hydo-filled` for
+/// `/data/vol/pgdata`. It is on the folder's own file system, so it lasts as long as the folder.
+fn filled_mark(src: &str) -> String {
+    let n = py::normpath(src);
+    let (dir, name) = n.rsplit_once('/').unwrap_or(("", n.as_str()));
+    format!("{dir}/.{name}.hydo-filled")
 }
 
 /// Whether a mount goes on the service's `/tmp` (Milestone 431).
@@ -2330,8 +2375,18 @@ fn on_tmp(mt: &Mount) -> bool {
 }
 
 /// [`mount_body`] of some of the mounts, each with its index in `mounts:` (which names its
-/// tmpfs).
-fn mount_body_of<'a>(svc: &str, mounts: impl Iterator<Item = (usize, &'a Mount)>) -> Vec<String> {
+/// tmpfs). `fill_once` (from the fingerprint epoch 8, Milestone 447, tentative number,
+/// [`hydo_image::EpochDefaults::oci_copy_up_once`]): a `src:` folder with `copy_up` is filled
+/// from the image only by the first mount that finds the image's folder, of any service at any
+/// boot, as Docker fills a named volume once, when it creates the container: that mount copies
+/// the files, owner and mode when the folder is empty, and leaves [`filled_mark`] beside it either
+/// way. Before, every first mount of a boot that found the folder empty filled it again (open item
+/// 238).
+fn mount_body_of<'a>(
+    svc: &str,
+    mounts: impl Iterator<Item = (usize, &'a Mount)>,
+    fill_once: bool,
+) -> Vec<String> {
     let mut l = Vec::new();
     for (k, mt) in mounts {
         let d = format!("$R{}", mt.dst);
@@ -2371,7 +2426,13 @@ fn mount_body_of<'a>(svc: &str, mounts: impl Iterator<Item = (usize, &'a Mount)>
         } else {
             let s = mt.src.clone().unwrap_or_default();
             l.push(format!("    if ! hmnt {d}; then"));
-            if mt.copy_up {
+            if mt.copy_up && fill_once {
+                let f = filled_mark(&s);
+                l.push(format!("      $BB mkdir -p {s}"));
+                l.push(format!(
+                    "      if [ ! -e {f} ] && [ -d {d} ]; then if [ -z \"$($BB ls -A {s})\" ]; then $BB cp -a {d}/. {s}/ 2>/dev/null; $BB chown $($BB stat -c %u:%g {d}) {s}; $BB chmod $($BB stat -c %a {d}) {s}; fi; : > {f}; fi"
+                ));
+            } else if mt.copy_up {
                 l.push(format!("      $BB mkdir -p {s}"));
                 l.push(format!(
                     "      if [ -d {d} ] && [ -z \"$($BB ls -A {s})\" ]; then $BB cp -a {d}/. {s}/ 2>/dev/null; $BB chown $($BB stat -c %u:%g {d}) {s}; $BB chmod $($BB stat -c %a {d}) {s}; fi"
@@ -2406,6 +2467,8 @@ fn mount_body_of<'a>(svc: &str, mounts: impl Iterator<Item = (usize, &'a Mount)>
 /// under it, so the service finds the cgroup2 files under `/sys/fs/cgroup` that the host
 /// controller mounted at boot (Milestone 283). A plain bind showed the empty folder (open item
 /// 144).
+///
+/// `fill_once` (from the fingerprint epoch 8): see [`mount_body_of`].
 fn once_lines(
     svc: &str,
     tmp_svc: &str,
@@ -2413,6 +2476,7 @@ fn once_lines(
     mounts: &[Mount],
     own_tmp: bool,
     sys_rbind: bool,
+    fill_once: bool,
 ) -> String {
     let mut l = lock_open(svc);
     let bind = |d: &str| {
@@ -2443,7 +2507,7 @@ fn once_lines(
         // Milestone 431: a mount of `mounts:` on /tmp (a tmpfs or a volume) takes the place of
         // the guest's folder; the run files and the guest's /tmp are bound on it as on the folder
         match mounts.iter().enumerate().find(|(_, m)| on_tmp(m)) {
-            Some(t) => l.extend(mount_body_of(svc, std::iter::once(t))),
+            Some(t) => l.extend(mount_body_of(svc, std::iter::once(t), fill_once)),
             None => l.push(format!(
                 "    hmnt $R/tmp || {{ $BB mkdir -p {own} && $BB chmod 1777 {own} && $BB mount --bind {own} $R/tmp; }} || exit 125"
             )),
@@ -2470,9 +2534,10 @@ fn once_lines(
             l.extend(mount_body_of(
                 svc,
                 mounts.iter().enumerate().filter(|(_, m)| !on_tmp(m)),
+                fill_once,
             ));
         } else {
-            l.extend(mount_body(svc, mounts));
+            l.extend(mount_body(svc, mounts, fill_once));
         }
     }
     l.extend(lock_close(svc));
@@ -2594,10 +2659,13 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
         "exec $BB chroot $R /.hydo/busybox env -i {} /.hydo/busybox sh -c",
         env.join(" ")
     );
+    // Milestone 447 (tentative number): a user id that the image does not name gets the group 0
+    // from the fingerprint epoch 8, as Docker gives it
+    let run_as = o.run_as(defaults.oci_uid_root_group);
     let user = if o.user.is_empty() {
         String::new()
     } else {
-        format!("/.hydo/busybox chpst -u {} ", shq(&o.user))
+        format!("/.hydo/busybox chpst -u {} ", shq(&run_as))
     };
     // Milestone 428: the program's own parent process, as the service's user
     let parent = if o.own_parent.unwrap_or(defaults.oci_own_parent) {
@@ -2630,7 +2698,7 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
             shq(&o.service),
             shq(&format!(
                 "cd \"$0\" || exit 127; exec /.hydo/busybox chpst -u {} \"$@\"",
-                shq(&o.user)
+                shq(&run_as)
             )),
             shq(&o.workdir)
         );
@@ -2643,7 +2711,10 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
             "#!/bin/busybox sh\n# generated by hvx/onboard/hydo_oci.py -- service {svc} from {}\nBB=/bin/busybox R={r}\n",
             o.img.config_digest
         );
-        let mounts = once_lines(svc, &o.service, shares, &mounts, own_tmp, sys_rbind);
+        let fill_once = defaults.oci_copy_up_once;
+        let mounts = once_lines(
+            svc, &o.service, shares, &mounts, own_tmp, sys_rbind, fill_once,
+        );
         return (
             format!("{top}{}{layer}{mounts}{run_tail}", marker(o)),
             format!("{top}{usage}{layer}{mounts}{ex_tail}"),
@@ -2707,6 +2778,7 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
         pid_namespace: false,
         resolv_conf: None,
         ready_as_user: None,
+        nameless_uid: false,
     }
 }
 
@@ -3890,6 +3962,7 @@ pub fn stage_with(
                 trust_env(b, &mut o.env);
             }
             let home = t.home_of(&o.user);
+            o.nameless_uid = t.nameless_uid(&o.user);
             let big = bytes_over(&t.abs(home.trim_start_matches('/')), HOME_COPY_MAX);
             resolve_home(&mut o.mounts, &home, big);
             for mt in o.mounts.iter_mut() {
@@ -4644,6 +4717,7 @@ mod tests {
             pid_namespace: false,
             resolv_conf: None,
             ready_as_user: None,
+            nameless_uid: false,
         }
     }
 
@@ -4691,6 +4765,104 @@ mod tests {
             "exit $c",
         ] {
             assert!(PARENT.contains(part), "{part}");
+        }
+    }
+
+    /// Milestone 447 (tentative number): from the fingerprint epoch 8 a volume with `copy_up` is
+    /// filled once (open item 238). The first mount that finds the image's folder fills an empty
+    /// volume and leaves the mark beside it; a later mount leaves the volume as it is, also when it
+    /// is empty again. Before epoch 8 every first mount of a boot filled an empty volume.
+    #[test]
+    fn a_volume_is_filled_once_from_epoch_8() {
+        let o = postgres_like();
+        let mark = "/data/vol/.pgdata.hydo-filled";
+        assert_eq!(filled_mark("/data/vol/pgdata"), mark);
+        assert_eq!(filled_mark("/data/vol/pgdata/"), mark);
+        for (epoch, once) in [(7, false), (8, true)] {
+            let (run, ex) = scripts(&o, "/root", None, epoch);
+            assert_eq!(run.contains(mark), once, "epoch {epoch}:\n{run}");
+            assert_eq!(ex.contains(mark), once, "epoch {epoch}:\n{ex}");
+            // a tmpfs with copy_up is new at every boot and is filled as before
+            assert!(
+                run.contains("[ -d $R/run ] && $BB cp -a $R/run/. "),
+                "{run}"
+            );
+        }
+        // the lines run, with the system's programs and a folder of the test for the image's
+        // root and the data disk; the mounts and the owner are left out
+        let pg = o
+            .mounts
+            .iter()
+            .position(|m| m.dst == "/var/lib/postgresql/data")
+            .unwrap();
+        for once in [false, true] {
+            let t = std::env::temp_dir().join(format!("oci-fill-{}-{once}", std::process::id()));
+            let _ = fs::remove_dir_all(&t);
+            let img = t.join("img/var/lib/postgresql/data");
+            fs::create_dir_all(&img).unwrap();
+            fs::write(img.join("PG_VERSION"), "17").unwrap();
+            let ts = t.to_string_lossy().into_owned();
+            let lines = mount_body_of("db", std::iter::once((pg, &o.mounts[pg])), once)
+                .join("\n")
+                .replace("/data/vol", &format!("{ts}/vol"));
+            let script = format!(
+                "BB=\nR={ts}/img\nhmnt() {{ false; }}\nmount() {{ :; }}\nchown() {{ :; }}\nstat() {{ echo 755; }}\n{lines}\n"
+            );
+            let run = || {
+                let st = std::process::Command::new("sh")
+                    .arg("-c")
+                    .arg(&script)
+                    .status()
+                    .unwrap();
+                assert!(st.success(), "{script}");
+            };
+            let file = t.join("vol/pgdata/PG_VERSION");
+            run();
+            assert!(
+                file.is_file(),
+                "the first mount fills the volume:\n{script}"
+            );
+            assert_eq!(t.join("vol/.pgdata.hydo-filled").is_file(), once);
+            // the volume is empty again (a service removed its files): only the launcher before
+            // epoch 8 fills it again
+            fs::remove_file(&file).unwrap();
+            run();
+            assert_eq!(file.is_file(), !once, "once {once}:\n{script}");
+            let _ = fs::remove_dir_all(&t);
+        }
+    }
+
+    /// Milestone 447 (tentative number): from the fingerprint epoch 8 a user id that the image's
+    /// /etc/passwd does not name runs with the group 0, as Docker runs it (open item 229: Bitnami's
+    /// images run as 1001 without a name). A named id and a name keep their own group.
+    #[test]
+    fn a_user_id_without_a_name_gets_the_group_0_from_epoch_8() {
+        let root = std::env::temp_dir().join(format!("oci-uid-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc")).unwrap();
+        fs::write(
+            root.join("etc/passwd"),
+            "root:x:0:0:root:/root:/bin/sh\npostgres:x:70:70::/var/lib/postgresql:/bin/sh\n",
+        )
+        .unwrap();
+        let t = Tree::new(root.clone()).unwrap();
+        assert!(t.nameless_uid("1001"));
+        assert!(!t.nameless_uid("70"));
+        assert!(!t.nameless_uid("postgres"));
+        assert!(!t.nameless_uid("1001:1001"));
+        assert!(!t.nameless_uid(""));
+        let _ = fs::remove_dir_all(&root);
+        let mut o = postgres_like();
+        o.user = "1001".into();
+        o.ready_as_user = Some(true);
+        for (epoch, nameless, want) in [(7, true, "1001"), (8, true, "1001:0"), (8, false, "1001")]
+        {
+            o.nameless_uid = nameless;
+            let (run, ex) = scripts(&o, "/root", None, epoch);
+            let chpst = format!("chpst -u '\\''{want}'\\'' ");
+            assert!(run.contains(&chpst), "epoch {epoch}, {want}:\n{run}");
+            // the readiness check as the service's user (Milestone 431) runs as the same
+            assert!(ex.contains(&chpst), "epoch {epoch}, {want}:\n{ex}");
         }
     }
 

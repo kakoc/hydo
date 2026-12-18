@@ -916,7 +916,7 @@ pub fn build(
     // which reaches the traced memory without process_vm_readv; every other image keeps
     // Milestone 372's build and its bytes
     if uses_own_clock(&m) {
-        let words = crate::record::kernel_variant(&m, &p.oci).as_deref()
+        let words = crate::record::kernel_variant(&m, &p.oci, "x86_64").as_deref()
             == Some(hydo_image::kernels::CONTAINERS);
         let (input, name) = if words {
             (&ctx.inputs.clockbin_words, "hydo-clock-words")
@@ -1040,7 +1040,7 @@ pub fn build(
     crate::step_time(ctx, io, "the root's files");
     let (bin, sha) = crate::agent::binary(ctx, bdir, false, io)?;
     crate::agent::install(&bin, &sha, &r, "/sbin/init", io)?;
-    let variant = crate::record::kernel_variant(&m, &p.oci);
+    let variant = crate::record::kernel_variant(&m, &p.oci, "x86_64");
     let record = crate::record::record_of(&m, &p.oci, "x86_64", false);
     crate::record::write_inside(&r, &record)?;
     let cdir = bdir.join(format!("{out}-client"));

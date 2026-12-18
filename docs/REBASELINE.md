@@ -4378,3 +4378,57 @@ image built twice with the same bytes, and every moved run gave the same values 
 **KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
 workflow `tmp-rel0120-kvm` checks it with the final Linux tarball (docs/HISTORY.md "The 0.12.0
 release").
+
+## 40. The fingerprint epoch 8 (M447, 2026-12-17)
+
+Milestones 424 to 443 made better defaults that change an image's bytes or its runs. Each waited
+for the next fingerprint epoch. Milestone 447 (tentative number) raises the epoch to 8 and turns
+them on together. This section records the decision. Under the rule "Re-recording runs in
+batches" (AGENTS.md), the values are not re-recorded with the change. `hydo/onboard/recorded.json`
+keeps its epoch-7 values and its `epoch` 7 until the re-recording pass before the 0.13.0 release
+(docs/OPEN-ITEMS.md open item 105).
+
+**The fingerprint epoch is 8.** An image built at epoch 8 or later has these defaults
+(`hydo_image::defaults`):
+
+- Its record `/etc/hydo/image.json` says epoch 8.
+- Its root and the tree of each image service have `/etc/resolv.conf` with `options timeout:0
+  attempts:1`, unless the project gives one (`resolv_conf`, Milestone 431).
+- Each image service's launcher mounts a tmpfs of 64 MiB on `/dev/shm` when the service has no
+  mount there (`oci_dev_shm`, Milestone 424).
+- Each image service's program starts under a parent process of its own (`oci_own_parent`,
+  Milestone 428). That is one more process per image service.
+- A readiness check runs `hydo-oci <service>` of its own service as the service's user, and the
+  host controller exports `HYDO_PROBE=<service>` in every readiness check
+  (`ready_as_user`, Milestone 431).
+- After a verdict that is not OK, the host controller reads the end of each service's log into
+  the run's directory (`violation_logs`, Milestone 428). These are commands in the guest after
+  the verdict.
+- A `src:` folder with `copy_up` is filled from the image once, with a mark beside it
+  (`oci_copy_up_once`, Milestone 447).
+- A user id without a group that the image's `/etc/passwd` does not name runs with the group 0
+  (`oci_uid_root_group`, Milestone 447).
+- An x86_64 image with a `writable: overlay` or `pid_namespace: true` service records the
+  kernels for containers (`kernel_of_services`, Milestones 443 and 447). An arm64 image does so
+  at every epoch.
+
+An image built at epoch 7 or before keeps the defaults of its own epoch, so it runs as it did.
+The guest kernels of every engine do not change.
+
+**What moves.** Every image of the list built at epoch 8 has new bytes, because its record says
+epoch 8 and its root has `/etc/resolv.conf`: hvm 21 images, kvm 6 and hvx 43. So every run of
+the list moves on all three engines: hvm 76 runs, kvm 19 and hvx 141.
+
+- The images with image services get the new launchers and helpers, and each such service runs
+  one more process: hvx `redis-oci`, `restate-oci`, `voting`, `voting-generated` and
+  `voting-loopback`, and hvm `redis-oci` and `voting`.
+- Every run that does not end OK reads the services' logs after its verdict: hvx 37 runs, hvm
+  22 and kvm 7. Their control transcripts (`ctl=`) and fingerprints move for that too.
+- A verdict can change where it depends on time: a lookup of a name that `/etc/hosts` lacks now
+  fails at once, and a service's start has one more process. The pass decides each verdict
+  change as sections 20, 26, 29 and 31 did.
+
+**The pinned reproducers** keep their images and values: the images in `~/hydo/build/m204`
+(epoch 2) and `~/hydo/build/rel080` (epoch 7) boot with the defaults of their own epochs.
+docs/HISTORY.md Milestone 447 has the proof that epoch-7 images keep their hvx values under this
+hydo, and that the same examples built at epoch 8 keep their verdicts.
