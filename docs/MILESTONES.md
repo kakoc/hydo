@@ -1935,3 +1935,10 @@ build machine, before 2026-10-13.
   with every recorded byte. From the fingerprint epoch 9 the initramfs is one gzip member made on
   every thread at level 6. A test build at the epoch 9 took 30 s for the same two builds. The
   epoch stays 8, so nothing recorded moved (open items 105 and 254).
+- Milestone 474 (tentative number): the KVM engine at the fingerprint epoch 9. An image of the
+  epoch 9 gets the portable fingerprints by default, which are equal on AMD and Intel hosts
+  (`HYDO_KVM_PORTABLE_FP=0` keeps the host's form). The view also reads saved RFLAGS in a general
+  register alike, which two schedules with disk faults needed. A RAM base keeps its pages'
+  portable leaves. The KVM guest kernel never reads the CMOS clock, so the engine gets no clock
+  and its boot does not change. The epoch stays 8, so nothing recorded moved (open items 105,
+  258, 261 and 270).

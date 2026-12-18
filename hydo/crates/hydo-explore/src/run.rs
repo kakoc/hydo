@@ -171,14 +171,9 @@ impl Cx {
         }
         // Milestone 457 (tentative number): the KVM engine's portable fingerprints, recorded
         // with the others (`hydo repro` repeats the runs in this form, and the result cache keeps
-        // them apart from the host's form); the engine reads HYDO_KVM_PORTABLE_FP itself
-        if self.kvm
-            && self
-                .env
-                .config
-                .env
-                .set_not_0(hydo_config::registry::HYDO_KVM_PORTABLE_FP)
-        {
+        // them apart from the host's form); the engine reads HYDO_KVM_PORTABLE_FP itself, and
+        // without it the image's epoch decides (Milestone 474, tentative number: on from 9)
+        if self.kvm && hydo_engine::kvm::portable_at(&self.env.config.env, self.epoch) {
             a.extend(hydo_engine::kvm::PORTABLE_FP.map(String::from));
         }
         a

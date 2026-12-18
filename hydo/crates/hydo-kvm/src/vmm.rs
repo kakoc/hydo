@@ -123,8 +123,8 @@ pub struct VmOpts {
     /// built at the fingerprint epoch 4 or later (Milestone 294).
     pub ram_tree: bool,
     /// The portable fingerprint ([`crate::portable`], Milestone 457, tentative number): the same
-    /// value on AMD and Intel hosts. Off (the host's form) unless `HYDO_KVM_PORTABLE_FP` or the
-    /// image's epoch asks for it.
+    /// value on AMD and Intel hosts. `HYDO_KVM_PORTABLE_FP` when it is set, else the image's epoch:
+    /// on from epoch 9 (Milestone 474, tentative number), the host's form before.
     pub portable_fp: bool,
     pub cmdline: String,
     pub virtio: virtio::Config,
@@ -2871,11 +2871,16 @@ impl Vmm {
     }
 
     /// All of guest RAM into the portable fingerprint ([`crate::portable::view`]): each page as
-    /// the view reads it, by the tree of page hashes (an image of epoch 4 or later) or page by
-    /// page. Every nonzero page is read (the base's page hashes are of the host's bytes), so it
-    /// costs more than [`Vmm::ram_hash`] when much of RAM is the base's.
+    /// the view reads it, by the tree of page hashes (an image of epoch 4 or later,
+    /// [`Mem::portable_tree_hash`], whose base pages hash once per base since Milestone 474,
+    /// tentative number) or page by page, which reads every nonzero page.
     fn ram_hash_portable(&self, h: u64, xsave: bool) -> u64 {
         use crate::portable::view;
+        if self.ram_tree {
+            // the base's pages by their portable leaves, made once per base (Milestone 474,
+            // tentative number)
+            return self.ram.portable_tree_hash(h, self.base.as_deref(), xsave);
+        }
         let n = self.ram.len() / PAGE;
         let mut own = vec![0u64; n.div_ceil(64)];
         for k in self.ram.private_pages(self.base.as_deref()) {
@@ -2902,14 +2907,6 @@ impl Vmm {
                 f(p)
             })
         };
-        if self.ram_tree {
-            use hydo_hvm::ramtree;
-            let zero = ramtree::zero_leaf();
-            let ram_len = self.ram.len();
-            return ramtree::tree_hash(h, ram_len, ramtree::threads(), |k| {
-                leaf(k, &ramtree::leaf).unwrap_or(zero)
-            });
-        }
         static ZERO: [u8; PAGE] = [0; PAGE];
         let mut h = h;
         for k in 0..n {

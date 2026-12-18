@@ -93,6 +93,8 @@ pub const VERSION: u64 = 1;
 /// this hydo's yet: Milestone 470 (tentative number) keys two defaults of the hvx engine on it, the
 /// CMOS clock ([`EpochDefaults::hvx_cmos_clock`]) and the tree hash of guest RAM
 /// ([`EpochDefaults::hvx_ram_tree`]), so that a later release turns them on by raising the epoch.
+/// Milestone 474 (tentative number) keys the KVM engine's portable fingerprints on it
+/// ([`EpochDefaults::kvm_portable_fp`]).
 pub const EPOCH: u64 = 8;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
@@ -308,6 +310,12 @@ pub struct EpochDefaults {
     /// instead of one FNV-1a chain over every byte (Milestone 470, tentative number). Every hvx
     /// fingerprint moves: from epoch 9.
     pub hvx_ram_tree: bool,
+    /// The KVM engine's fingerprints are portable (`hydo_kvm::portable`, Milestones 457 and 460,
+    /// tentative numbers): the same on AMD and Intel hosts, so that a run replays bit for bit on
+    /// either vendor. `HYDO_KVM_PORTABLE_FP=0` keeps the host's form. Before, the portable form
+    /// was opt-in (`HYDO_KVM_PORTABLE_FP=1`). Every KVM fingerprint moves, because the portable
+    /// form hashes its own prefix: from epoch 9 (Milestone 474, tentative number).
+    pub kvm_portable_fp: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -346,6 +354,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         prompt_timer_irq: epoch >= 8,
         hvx_cmos_clock: epoch >= 9,
         hvx_ram_tree: epoch >= 9,
+        kvm_portable_fp: epoch >= 9,
     }
 }
 
@@ -873,6 +882,8 @@ mod tests {
             for arch in ["x86_64", "arm64"] {
                 let d = defaults(e, arch);
                 assert!(!d.hvx_cmos_clock && !d.hvx_ram_tree, "epoch {e} {arch}");
+                // Milestone 474 (tentative number): KVM's portable fingerprints too
+                assert!(!d.kvm_portable_fp, "epoch {e} {arch}");
             }
         }
         // epoch 8 (Milestone 447, tentative number): every default that waited for it
@@ -901,13 +912,15 @@ mod tests {
             }
         );
         assert_eq!(defaults(EPOCH, "x86_64"), eight);
-        // epoch 9 (Milestone 470, tentative number; not this hydo's epoch yet): the hvx engine's
-        // CMOS clock and RAM tree; the rest as at epoch 8
+        // epoch 9 (Milestones 470 and 474, tentative numbers; not this hydo's epoch yet): the hvx
+        // engine's CMOS clock and RAM tree, and the KVM engine's portable fingerprints; the rest
+        // as at epoch 8
         assert_eq!(
             defaults(9, "x86_64"),
             EpochDefaults {
                 hvx_cmos_clock: true,
                 hvx_ram_tree: true,
+                kvm_portable_fp: true,
                 ..eight
             }
         );

@@ -420,12 +420,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       fingerprint epoch to 9, every hvx value of `hydo/onboard/recorded.json` moves. Each image
       gets a record of the epoch 9, and each boot reads the CMOS clock instead of waiting for it.
       Each fingerprint hashes RAM by its tree (docs/REBASELINE.md section 42). The values of the
-      Mac and KVM engines move only by the images' records.
+      Mac engine move only by the images' records.
     - M473 (tentative number): nothing moves at the epoch 8; eight recorded Mac images kept their
       bytes. When a release raises the fingerprint epoch to 9, every Mac image of
       `hydo/onboard/recorded.json` gets a new initramfs (the parallel gzip). Its bytes and every
       Mac run's fingerprint move then (docs/REBASELINE.md section 43). No hvx or KVM value moves
       for it.
+    - M474 (tentative number): nothing moves at the epoch 8. When a release raises the
+      fingerprint epoch to 9, every KVM value of `hydo/onboard/recorded.json` moves, because the
+      portable form becomes the default (docs/REBASELINE.md section 42). The control transcripts,
+      stops and verdicts stay. The milestone's epoch-9 copies of the list's images gave these
+      portable values on AMD and Intel runners: the pass records them again from the images
+      that the release builds.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -3708,7 +3714,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Closed for merged explorations: `hydo repro` takes each failure's CPU from the part that ran
       it.
     - Moved to open item 261: the portable form as the default, the stale FXSAVE copy, and runs
-      recorded by hydo 0.2.0 or older.
+      recorded by hydo 0.2.0 or older. Milestone 474 (tentative number) made the portable form
+      the default of an image of the fingerprint epoch 9.
 
 259. What hydo lacked in campaign Q (Milestone 458, tentative number).
     - The campaign took two flaky tests of Apache DataFusion and ran Ballista under faults. The
@@ -3766,9 +3773,14 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       measure again on the Mac.
 
 261. What Milestone 460 (tentative number) left of portable KVM fingerprints.
-    - The portable form is opt-in (`HYDO_KVM_PORTABLE_FP=1`). As the default it would move every
-      recorded KVM value. So it needs a new fingerprint epoch, 9 at the earliest, the default
-      keyed on the epoch in `hydo_image::defaults`, and the re-recording pass of open item 105.
+    - Closed by Milestone 474 (tentative number): the portable form is the default of an image
+      of the fingerprint epoch 9 (`hydo_image::EpochDefaults::kvm_portable_fp`), and
+      `HYDO_KVM_PORTABLE_FP=0` keeps the host's form. It waits for the release that raises the
+      epoch and for the re-recording pass of open item 105.
+    - Closed by Milestone 474: saved RFLAGS in a general register. Two schedules of the Redis
+      example with disk faults ended with RBP `0x2` on Intel and `0x12` on AMD. The view now
+      reads the undefined flags of such a register as 0, and both schedules give one portable
+      fingerprint on the two vendors.
     - A stale copy of an FXSAVE image whose mask was written over, but whose x87 pointers were
       not, still reads otherwise on the two vendors. Milestone 460 found no sound rule: without
       the mask the pointers are ordinary 8-byte words. Only a guest kernel that clears them
@@ -3920,10 +3932,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Raise `hydo_image::EPOCH` to 9 in a release, with the re-recording pass of every hvx value
       (open item 105, docs/REBASELINE.md section 42). Until then no hydo builds an image of the
       epoch 9; the milestone's proof used copies of images of the epoch 8 whose record says 9.
-    - The KVM engine answers the CMOS clock's port with all bits set, as hvx did. So its guest
-      kernel finds no clock either (`port_in` of `hydo-kvm`). The milestone did not measure the
-      wait there. A clock there would move every KVM fingerprint, so it also waits for a
-      fingerprint epoch.
+    - Closed by Milestone 474 (tentative number): the KVM engine needs no CMOS clock. Its guest
+      kernel takes the wall clock from the engine's port `0x5e4` and has no RTC driver, so it
+      never reads the ports `0x70` and `0x71`. Boots traced on AMD and Intel runners touched no
+      unknown port but `0x87`, twice, and an image of the epoch 9 boots as one of the epoch 8.
     - The data partition's part of an hvx fingerprint is still one FNV-1a chain. With
       Chatwoot's image the whole fingerprint took 0.23 s with the RAM's tree, so the partition
       costs little there.

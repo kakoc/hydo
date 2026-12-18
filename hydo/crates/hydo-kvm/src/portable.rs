@@ -21,7 +21,9 @@
 //!   guest kernel saves RFLAGS on its stacks (`local_irq_save`), so the difference reaches RAM as
 //!   well as the vCPU's RFLAGS. Milestone 457 found AF; Milestone 460 (tentative number) found ZF
 //!   and PF in the RFLAGS that `remove_entity_load_avg` saved after the scheduler's
-//!   multiplications, in runs on four vCPUs.
+//!   multiplications, in runs on four vCPUs. Milestone 474 (tentative number) found AF in a
+//!   general register: the guest kernel kept saved RFLAGS in RBP (`0x2` on Intel, `0x12` on
+//!   AMD) where the Redis example's runs with a disk fault ended.
 //! - **The XSAVE header's XSTATE_BV at x86-64-v3** (`guest.cpu: v3`, Milestone 460, tentative
 //!   number). A v3 guest saves its FPU state with plain XSAVE in the standard format. XSAVE writes
 //!   each component's state, and writes bit *i* of XSTATE_BV as the core's XINUSE\[*i*\]: whether
@@ -33,8 +35,8 @@
 //! these reads as one value: every 4-byte aligned word `0x0002ffff` of RAM reads as `0x0000ffff`,
 //! bytes 6 to 23 of every FXSAVE image in RAM read as zeros, the vCPU's own FIP, FDP and FOP as
 //! zeros, the hidden parts of unusable segments as zeros, and DR6's host bits as set. The flags
-//! [`UNDEFINED`] read as 0 in the vCPU's RFLAGS and in every 8-byte aligned word of RAM that has
-//! the shape of RFLAGS ([`flags_shape`]). In a v3 guest the bits [`BV_TRACKED`] of XSTATE_BV read as set, in the
+//! [`UNDEFINED`] read as 0 in the vCPU's RFLAGS, and in every general register and every 8-byte
+//! aligned word of RAM that has the shape of RFLAGS ([`flags_shape`]). In a v3 guest the bits [`BV_TRACKED`] of XSTATE_BV read as set, in the
 //! vCPU's XSAVE image and in every XSAVE image in RAM ([`header_at`]). An FXSAVE
 //! image is found by its own bytes ([`image_at`]): 16-byte aligned, MXCSR_MASK one of the two
 //! values, MXCSR with no bit outside the larger mask, byte 5 (reserved) zero and FCW's reserved
@@ -42,7 +44,7 @@
 //! only in those bytes give one portable fingerprint, and two runs that differ anywhere else
 //! give two. What the view gives up: a difference confined to such a word, to those 18 bytes of a
 //! block that looks like an FXSAVE image, or to bit 4 of a small number with the shape of RFLAGS
-//! is not seen.
+//! in RAM or in a general register is not seen.
 
 use crate::cpu::{CpuState, DR6_HOST_BITS};
 
@@ -82,6 +84,17 @@ const NOT_FLAGS: u64 = !0x3f_ffff
 /// set and every bit of [`NOT_FLAGS`] clear.
 pub fn flags_shape(v: u64) -> bool {
     v & 2 != 0 && v & NOT_FLAGS == 0
+}
+
+/// A word as the view reads it when it can hold saved RFLAGS: the flags [`UNDEFINED`] clear in a
+/// word with the shape of RFLAGS ([`flags_shape`]), any other word as it is (the rule of RAM's
+/// 8-byte words and, since Milestone 474, tentative number, of the vCPU's general registers).
+pub fn flags_word(v: u64) -> u64 {
+    if v & UNDEFINED != 0 && flags_shape(v) {
+        v & !UNDEFINED
+    } else {
+        v
+    }
 }
 
 /// The bits of an XSAVE header's XSTATE_BV that the view reads as set in a v3 guest: the
@@ -247,7 +260,8 @@ pub fn view(
 impl CpuState {
     /// The vCPU state as the portable fingerprint reads it (see the module): the x87 pointers and
     /// last opcode zero, the hidden parts of unusable segments zero, DR6's host bits set, the
-    /// flags [`UNDEFINED`] clear, and at x86-64-v3 the bits [`BV_TRACKED`] of the XSAVE header set. The fingerprint
+    /// flags [`UNDEFINED`] clear in RFLAGS and in every general register with the shape of RFLAGS
+    /// ([`flags_word`]), and at x86-64-v3 the bits [`BV_TRACKED`] of the XSAVE header set. The fingerprint
     /// leaves MXCSR_MASK out of every form.
     pub fn portable(mut self) -> CpuState {
         self.debugregs.dr6 |= DR6_HOST_BITS;
@@ -268,6 +282,15 @@ impl CpuState {
             }
         }
         self.regs.rflags &= !UNDEFINED;
+        // saved RFLAGS that the guest keeps in a register (Milestone 474, tentative number)
+        let r = &mut self.regs;
+        for v in [
+            &mut r.rax, &mut r.rbx, &mut r.rcx, &mut r.rdx, &mut r.rsi, &mut r.rdi, &mut r.rsp,
+            &mut r.rbp, &mut r.r8, &mut r.r9, &mut r.r10, &mut r.r11, &mut r.r12, &mut r.r13,
+            &mut r.r14, &mut r.r15,
+        ] {
+            *v = flags_word(*v);
+        }
         if self.xcr0 != 0 {
             // a v3 vCPU: its XSAVE image's header as the guest's own XSAVE images read
             if let Some(w) = self.xsave.get_mut(crate::cpu::XSTATE_BV_WORD) {
@@ -557,5 +580,33 @@ mod tests {
             a.clone().portable().hash(0),
             CpuState::default().portable().hash(0)
         );
+    }
+
+    /// Milestone 474 (tentative number): saved RFLAGS that the guest kernel keeps in a general
+    /// register read alike (RBP `0x2` on an Intel host, `0x12` on an AMD host, where the Redis
+    /// example's runs with a disk fault ended); a register that is no RFLAGS word stays.
+    #[test]
+    fn saved_rflags_in_a_register_read_alike() {
+        let (mut intel, mut amd) = (CpuState::default(), CpuState::default());
+        intel.regs.rbp = 0x2;
+        amd.regs.rbp = 0x12;
+        assert_ne!(intel.hash(0), amd.hash(0));
+        assert_eq!(intel.clone().portable().hash(0), amd.portable().hash(0));
+        for (v, want) in [(0x46, 0x2), (0x246, 0x202), (0x12, 0x2), (0x16, 0x2)] {
+            assert_eq!(flags_word(v), want, "{v:#x}");
+        }
+        // no RFLAGS word: bit 1 clear, or a bit that RFLAGS never has
+        for v in [
+            0x10,
+            0x14,
+            0x1012,
+            0x7fff_ffff_ffff_0012,
+            0xffff_ffff_8100_0016,
+        ] {
+            assert_eq!(flags_word(v), v, "{v:#x}");
+        }
+        let mut other = CpuState::default();
+        other.regs.r12 = 0x1000;
+        assert_ne!(other.portable().hash(0), intel.portable().hash(0));
     }
 }

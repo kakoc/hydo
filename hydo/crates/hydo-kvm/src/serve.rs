@@ -1798,12 +1798,17 @@ fn engine_main(
     let d = hydo_image::defaults(start.image_epoch.unwrap_or(hydo_image::EPOCH), "x86_64");
     vo.virtio.disk_tree = d.disk_tree;
     vo.ram_tree = d.ram_tree;
-    // Milestone 457: the portable fingerprint, the same on AMD and Intel hosts (opt-in)
-    vo.portable_fp = o.portable_fp;
+    // Milestone 457: the portable fingerprint, the same on AMD and Intel hosts; HYDO_KVM_PORTABLE_FP
+    // when it is set, else the image's epoch (on from epoch 9, Milestone 474, tentative number)
+    vo.portable_fp = o.portable_fp.unwrap_or(d.kvm_portable_fp);
     if vo.portable_fp {
         say(
             &diag,
-            "hydo-kvm: portable fingerprints, the same on AMD and Intel hosts (HYDO_KVM_PORTABLE_FP)",
+            if o.portable_fp.is_some() {
+                "hydo-kvm: portable fingerprints, the same on AMD and Intel hosts (HYDO_KVM_PORTABLE_FP)"
+            } else {
+                "hydo-kvm: portable fingerprints, the same on AMD and Intel hosts (the image's fingerprint epoch)"
+            },
         );
     }
     vo.ram_size = ram_mib << 20;

@@ -4517,11 +4517,12 @@ failures and 4 minimal schedules of before, and `hydo repro` reproduced 13 of 13
 11 failures and the same five minimal schedules, and reproduced 16 of 16. The Mac's messages
 tutorial gives `a17d3a35e0c82619` twice and the same minimal schedule.
 
-## 42. What the fingerprint epoch 9 moves on hvx (Milestone 470, 2026-12-18)
+## 42. What the fingerprint epoch 9 moves on hvx and KVM (Milestones 470 and 474, 2026-12-18)
 
-Milestone 470 (tentative number) keys two changes of the hvx engine on the fingerprint epoch 9.
-The epoch stays 8 in this milestone, so nothing moves now. This section says what a later
-release moves when it raises `hydo_image::EPOCH` to 9 (docs/OPEN-ITEMS.md open items 105 and 270).
+Milestone 470 (tentative number) keys two changes of the hvx engine on the fingerprint epoch 9, and
+Milestone 474 (tentative number) one change of the KVM engine. The epoch stays 8 in these
+milestones, so nothing moves now. This section says what a later release moves when it raises
+`hydo_image::EPOCH` to 9 (docs/OPEN-ITEMS.md open items 105 and 270).
 
 **The defaults of the epoch 9** (`hydo_image::defaults`):
 
@@ -4536,8 +4537,22 @@ release moves when it raises `hydo_image::EPOCH` to 9 (docs/OPEN-ITEMS.md open i
 **What moves.** Every hvx image built at the epoch 9 has new bytes, because its record says the
 epoch 9. Every hvx run of the list moves: its fingerprint and `wfp` by the tree hash, and its
 stops and `ctl=` by the shorter boot. A verdict can change where it depends on time, because the
-guest reaches its services about 2.1 s of guest time earlier. The Mac and KVM engines run as
-before; their values move only because each image's record says the epoch 9.
+guest reaches its services about 2.1 s of guest time earlier. The Mac engine runs as before; its
+values move only because each image's record says the epoch 9. The KVM engine's values move by its
+own default too (below).
+
+**What the epoch 9 moves on KVM (Milestone 474, tentative number).** One more default waits for
+the epoch 9:
+
+- `kvm_portable_fp`: the KVM engine's fingerprints are portable: one value on AMD and Intel hosts
+  (docs/design/kvm-engine.md, "The portable form by default from the epoch 9").
+  `HYDO_KVM_PORTABLE_FP=0` keeps the host's form.
+
+Every KVM value of the list moves: each image gets a record of the epoch 9, and each fingerprint
+starts with `hydo-kvm-p1` and reads the vendors' bytes alike. The control transcripts (`ctl=`), the
+stops and the verdicts do not move, because the guest runs the same exits at both epochs. The KVM
+guest kernel has no CMOS clock to wait for, so its boot does not change. After the pass, the KVM
+values of the list hold on AMD and Intel hosts alike. Until then they hold on AMD hosts only.
 
 **What it needs.** The main module must be reloaded with a module that has the CMOS clock before
 an image of the epoch 9 runs on hvx. An older module stops such a run before its VM, with a

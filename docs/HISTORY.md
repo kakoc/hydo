@@ -37862,3 +37862,127 @@ pass on the merge with `main`.
 **What stays.** Open item 254 keeps the rest of the work on speed. When a release raises the epoch
 to 9, every Mac image gets new bytes and every Mac value moves (docs/REBASELINE.md section 43, open
 item 105).
+
+## Milestone 474 (tentative number): the KVM engine at the fingerprint epoch 9: portable fingerprints by default, and no CMOS clock to add
+
+Status: done on 2026-12-18, on GitHub's runners, on the branch `m474-epoch9-kvm` (from
+`m470-epoch9-hvx-boot`, with `m466-spin-stacks` merged for Milestones 457, 460, 464 and 466).
+Nothing recorded moved: the change waits for the fingerprint epoch 9, and `hydo_image::EPOCH`
+stays 8.
+
+Milestone 470 (tentative number) keyed two changes of the hvx engine on the epoch 9. This
+milestone asked three questions of the KVM engine at the same epoch:
+
+1. Does the KVM guest wait for the CMOS clock, as the hvx guest did?
+2. Can the portable fingerprints of Milestones 457 and 460 become the default, so that a KVM
+   finding replays bit for bit on AMD and Intel hosts?
+3. Does the KVM engine gain from Milestone 470's tree hash of guest RAM?
+
+**1. The CMOS clock: nothing to add.** Open item 270 said that the KVM engine answers the clock's
+ports with all bits set, and asked whether its guest kernel waits for the clock as hvx's did. It
+does not read the clock at all. `hv/kvm/linux/hydo-kvm-guest.patch` takes the wall clock from the engine's
+port `0x5e4` (`x86_platform.get_wallclock`) and sets `x86_platform.legacy.rtc` to 0, and
+`hydo-kvm.config` has no `CONFIG_RTC_CLASS` and no `CONFIG_PM`. The runs proved it. With
+`HYDO_KVM_DIAG=1` and `HYDO_KVM_TRACE_UNKNOWN=1`, the Redis example's and the stack-fix image's
+runs `disk=none | run` touched one port that the engine does not know, `0x87`, twice. That held
+at both epochs, on AMD EPYC 9V45 and 9V74 and on Intel Xeon 6975P-C and Platinum 8573C. The
+two epochs gave the same exits and the same machine state. The Redis image's snapshot S0 came at
+9,536 exits and 3.08 s of guest time, and S1 at 14,656 exits and 5.31 s. The stack's S1 came at
+878,080 exits. So the milestone added no clock to the KVM engine, and an image of the epoch 9 boots as one
+of the epoch 8. A `hydo run` took as long at both epochs (the table below).
+
+**2. The portable form by default from the epoch 9.** `hydo_image::EpochDefaults` has a new
+field, `kvm_portable_fp`, true from the epoch 9. `HYDO_KVM_PORTABLE_FP` still decides when it is
+set: `0` gives the host's form, any other value the portable form. Unset, the image's epoch
+decides (`hydo_config::kvm::Options::portable_fp` is now `Option<bool>`). One rule,
+`hydo_engine::kvm::portable_at`, decides for the engine and for the commands:
+
+- the KVM engine (`serve`) takes the variable, else the epoch's default;
+- `hydo explore`, `hydo run` (`RunOpts::portable_by_epoch`), and `hydo repro --regressions` and
+  `--transcript` without recorded arguments add `--fp portable` to the recorded engine
+  arguments when the rule gives the portable form;
+- `hydo repro` of a run or an exploration repeats the recorded form, as before.
+
+An image of the epoch 8 or before keeps the host's form, so every recorded value stays.
+
+The default found one more difference between the vendors. Two schedules of the
+explorations each gave one portable fingerprint on AMD and another on Intel. Seed 8 was
+`disk=lying:4 dseed=17144527b62d669c | run C=17 R=everysec` and seed 9 was
+`disk=cut dseed=0 | run K=redis@6+4 C=4 R=everysec` in the Redis example. The diagnosis run (`HYDO_KVM_DIAG`, guest
+RAM) showed equal RAM in the view and one register apart. The register RBP held saved RFLAGS,
+`0x2` on Intel and `0x12` on AMD (AF, undefined after the instruction before). The view now reads
+the flags of `UNDEFINED` as 0 in every general register with the shape of RFLAGS, as in RAM
+(`portable::flags_word`). Both schedules then gave one portable fingerprint on the two vendors.
+
+**3. The RAM's tree hash.** The KVM engine has hashed guest RAM by Milestone 294's tree since the
+epoch 4, with each page of a RAM base taken from the base's page hashes. Milestone 470 moved that
+code to `hydo_hvx::ramtree` and changed nothing on KVM. The portable form had no such shortcut: it
+read every nonzero page at every fingerprint. A RAM base now keeps its pages' portable leaves too
+(`RamBase::portable_leaves`), made at the first portable fingerprint of the base.
+`Mem::portable_tree_hash` takes a page's leaf from there when the page and its neighbours are the
+base's. A temporary timer on the test branch measured each fingerprint (milliseconds; the first
+and the second fingerprint of a run):
+
+| image, host | form | before the change | after the change |
+|---|---|---|---|
+| Redis (1 GiB), Intel | host | 6 to 7, then 7 to 8 | 7 to 8, then 9 to 10 |
+| Redis, Intel | portable | 17 to 18, then 21 to 23 | 19 to 20, then 10 to 11 |
+| Redis, AMD | host | | 6 to 8, then 13 to 17 |
+| Redis, AMD | portable | | 20 to 25, then 15 to 19 |
+| stack-fix, Intel | host | 83 to 100 | 80 to 96 |
+| stack-fix, Intel | portable | 178 to 221 | 186 to 232 |
+| stack-fix, AMD | host | | 58 to 110, and once 260 |
+| stack-fix, AMD | portable | | 183 to 291 |
+
+The values before the change are from one Intel job of the first run, on a Xeon 6975P-C. The
+values after it are from the second run: one Intel job on a Xeon 6975P-C, and five AMD jobs on
+EPYC CPUs (the 7763, the 9V45 and the 9V74).
+
+The second fingerprint of the Redis image's run gained. The first one makes the base's leaves, so
+an exploration's worker, whose runs share one base, gains at every later run. The stack's runs
+write most of the pages that they hash, so the view reads them either way. A whole `hydo run`
+took as long at the epoch 9 as at the epoch 8. The table gives the range of the medians of the
+three runs, each median over 2 to 25 runs of a vendor's jobs:
+
+| image | epoch 8 | epoch 9 (portable) | epoch 9, `HYDO_KVM_PORTABLE_FP=0` | epoch 9 without fingerprints |
+|---|---|---|---|---|
+| Redis, AMD | 2.12 s to 2.17 s | 2.14 s to 2.18 s | 2.11 s to 2.16 s | 2.09 s to 2.14 s |
+| Redis, Intel | 1.98 s to 2.18 s | 1.99 s to 2.21 s | 1.95 s to 2.18 s | 1.95 s to 2.15 s |
+| stack-fix, AMD | 41.8 s to 44.3 s | 41.6 s to 43.7 s | | |
+| stack-fix, Intel | 47.5 s to 48.6 s | 48.7 s to 49.0 s | | |
+
+**4. The proof on GitHub's runners.** No hydo of this milestone builds an image of the epoch 9.
+As in Milestone 470, a test image of the epoch 9 is a copy of an image of the epoch 8 whose record
+says `"epoch":9` (`epoch9.py`). Each KVM job built the six KVM images of the list with
+`hydo-bench rebaseline --platform kvm` and the 0.13.0 release's files. On an AMD host it ran
+`--check --thorough`, on an Intel host `--build-only`. Then it ran every recorded schedule of the
+list on the epoch-9 copies: twice in the default form, once with `HYDO_KVM_PORTABLE_FP=0`, and once
+on the epoch-8 image. The temporary branches were deleted after the runs.
+
+The final run (50386775889) ran the milestone's code on six KVM jobs: one Intel Xeon Platinum
+8573C and five AMD EPYC hosts (two 9V45, three 9V74). Its results:
+
+- The 21 keys were the 19 recorded KVM schedules of the list, and seeds 8 and 9. Each gave one
+  portable fingerprint in its 12 runs on the epoch-9 copies, two per job. Examples:
+  `a13497bbd6461a27` for the Redis example's `disk=none | run`, `becc3722fd19a451` for the
+  stack's pinned schedule on its old image, and `cedc7dbb5796b126` on the fixed one. The control
+  transcripts and the verdicts were those of the epoch 8.
+- With `HYDO_KVM_PORTABLE_FP=0` each key gave one value per vendor, as the host's form does. The
+  epoch-8 images gave every recorded value on the AMD hosts. `hydo-bench rebaseline --platform
+  kvm --check --thorough` with the 0.13.0 release's files passed on all five AMD hosts: 19
+  schedules, every image built twice to the same bytes, no value moved, the verdicts unchanged.
+- The runs of the default form recorded `--fp portable` in their engine arguments, and the others
+  did not.
+- Four explorations of the Redis image's epoch-9 copy (seeds 1 to 32, two shards) ran on AMD
+  EPYC 7763, 9V45 and 9V74 hosts and recorded `--fp portable`. `hydo explore --merge` of two
+  shards and `hydo repro` of the merge on an Intel Xeon 6975P-C reproduced 21 of 21 failures
+  with the recorded fingerprint, five shrinks among them. In the host's form the same merge
+  reproduced the 21 by their verdicts only, and on an AMD host by their fingerprints.
+
+The first run (50378892535), before the register rule, showed the gap. Its explorations' merge
+of an AMD shard and an Intel shard reproduced 9 of 10 failures with the recorded portable
+fingerprint, and seed 8 was the tenth. Its 19 recorded keys already agreed across the vendors.
+
+**What stays open.** Open item 105 has the KVM values that the epoch 9 moves. Open item 261 keeps
+the stale FXSAVE copy, the flags after DIV, BSF and BSR, and runs recorded by hydo 0.2.0 or older.
+Open item 270 keeps the hvx steps that need the user.
