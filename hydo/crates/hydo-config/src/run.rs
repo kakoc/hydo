@@ -96,7 +96,7 @@ pub struct Control {
     /// docs/design/resource-account.md). Default on.
     pub resources: bool,
     /// Not `HYDO_QUIET_STOPS=0`: the host lets the engine go on without asking at the stops where
-    /// it would only continue (`CONT quiet`, Milestone 467). Default on.
+    /// it would only continue (`QUIET`, Milestone 467). Default on.
     pub quiet_stops: bool,
 }
 

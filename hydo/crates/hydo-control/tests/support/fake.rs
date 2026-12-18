@@ -219,10 +219,10 @@ pub struct Fake {
     /// Milestone 328: the engine ends the run by itself at this stop, as when a phase used up
     /// its exit budget (`ERROR check: exit budget exhausted`).
     pub end_at: Option<u64>,
-    /// Milestone 467: the host answered the last reported stop with `CONT quiet`, so the next
+    /// Milestone 467: the host said `QUIET` at the last reported stop, so the next
     /// stops that bring nothing are not reported, as the hvx engine does.
     quiet: bool,
-    /// Milestone 467: the stops not reported after `CONT quiet`.
+    /// Milestone 467: the stops not reported after `QUIET`.
     pub skipped: u64,
 }
 
@@ -1218,7 +1218,7 @@ impl Fake {
 }
 
 impl Fake {
-    /// The next stop as the engine reaches it (every stop, also those `CONT quiet` skips).
+    /// The next stop as the engine reaches it (every stop, also those `QUIET` skips).
     fn one_stop(&mut self) -> Result<LinkNext, LinkError> {
         let why = match self.first.take() {
             Some(w) => w,
@@ -1274,7 +1274,7 @@ impl Link for Fake {
     fn next_stop(&mut self) -> Result<LinkNext, LinkError> {
         loop {
             match self.one_stop()? {
-                // Milestone 467: after CONT quiet a cadence stop with nothing is not reported
+                // Milestone 467: after QUIET a cadence stop with nothing is not reported
                 LinkNext::Stop { stop, lines }
                     if self.quiet && lines.is_empty() && stop.why == Why::Cadence && !self.dark =>
                 {

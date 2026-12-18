@@ -665,8 +665,9 @@ impl Host {
                 Cmd::Host(c) => c,
             };
             match cmd {
+                HostCmd::Cont => return false,
                 // Milestone 467: this engine reports every stop
-                HostCmd::Cont | HostCmd::ContQuiet => return false,
+                HostCmd::Quiet => self.refuse("quiet not on hvm".into()),
                 HostCmd::End(v) => {
                     self.c.endv = lossy(&ccap(v.unwrap_or_default().into_bytes(), 256));
                     return true;

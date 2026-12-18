@@ -233,8 +233,8 @@ struct Ctl {
     /// `hc_quiet` counts such calls since the last stop.
     hc_capped: bool,
     hc_quiet: u32,
-    /// Milestone 467: the host answered the last reported stop with `CONT quiet`, so until the
-    /// next reported stop a stop with nothing to report is not reported (see [`Core::ctl_stop`]).
+    /// Milestone 467: the host said `QUIET` at the last reported stop, so until the next
+    /// reported stop a stop with nothing to report is not reported (see [`Core::ctl_stop`]).
     quiet: bool,
     boot_s1: bool,
     wdone: u8,
@@ -446,7 +446,7 @@ struct BootProf {
     /// Taking snapshots.
     snap: f64,
     stops: u64,
-    /// Stops not reported to the host (`CONT quiet`).
+    /// Stops not reported to the host (`QUIET`).
     quiet: u64,
     /// The module's counters after the VM was made.
     c0: PhCtr,
@@ -1843,7 +1843,7 @@ impl Core {
     /// `ctl_stop`: report, then serve the host's commands until CONT (false) or END or a closed
     /// link (true).
     ///
-    /// Milestone 467: after `CONT quiet`, a stop that the cadence or a host call made, at which
+    /// Milestone 467: after `QUIET`, a stop that the cadence or a host call made, at which
     /// the guest wrote no complete line, no send was typed and the disk's power did not go, is
     /// not reported: it keeps its number (and its work record), and the run goes on without the
     /// host. The host promised that it would only continue there, so the run calls, the stops
@@ -1945,9 +1945,10 @@ impl Core {
             };
             match c {
                 HostCmd::Cont => return false,
-                HostCmd::ContQuiet => {
+                HostCmd::Quiet => {
                     self.c.quiet = true;
-                    return false;
+                    let at = self.c.at;
+                    self.emit(EngineMsg::Answer(Answer::Quiet { at }));
                 }
                 HostCmd::End(v) => {
                     let mut v = v.unwrap_or_default();

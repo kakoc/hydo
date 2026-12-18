@@ -796,7 +796,7 @@ pub struct AgentEngine {
     /// default on; `HYDO_RESOURCES=0` turns it off). It is taken only when the guest kernel's
     /// `System.map` is beside the kernel.
     pub resources: bool,
-    /// Milestone 467: `CONT quiet` where the controller allows it
+    /// Milestone 467: `QUIET` where the controller allows it
     /// (`hydo_config::run::Control::quiet_stops`, default on; `HYDO_QUIET_STOPS=0` turns it
     /// off). The run is the same either way.
     pub quiet: bool,

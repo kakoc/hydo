@@ -53,7 +53,7 @@ pub trait Link {
     fn cont(&mut self) -> Result<(), LinkError>;
     /// Milestone 467: run on to the next stop, where the controller would only go on at the
     /// stops before it that bring nothing (no line, no send typed, no change of the disk's
-    /// power). A link whose engine can skip such stops says so to the engine (`CONT quiet`);
+    /// power). A link whose engine can skip such stops says so to the engine (`QUIET`) before `CONT`;
     /// the default goes on as [`Link::cont`], which every link that wraps another and looks at
     /// every stop keeps.
     fn cont_quiet(&mut self) -> Result<(), LinkError> {

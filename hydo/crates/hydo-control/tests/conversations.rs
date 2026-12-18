@@ -205,7 +205,7 @@ impl Controller for TinyQuiet {
 }
 
 #[test]
-fn the_lockstep_link_says_cont_quiet_where_the_controller_and_the_link_allow() {
+fn the_lockstep_link_says_quiet_where_the_controller_the_link_and_the_engine_allow() {
     let hello = frame(
         &AgentLine::Event {
             v: 1,
@@ -229,40 +229,57 @@ fn the_lockstep_link_says_cont_quiet_where_the_controller_and_the_link_allow() {
         }
         .encode(),
     );
-    // the engine skipped stops 2 to 4: the next reported stop is number 5
-    let engine = format!(
-        "EVENT a at=10 n=1 {}\n\
-         STOP a at=10 n=1 phase=workload why=start\n\
-         OK send id=1 sent=10\n\
-         EVENT a at=50 n=5 {}\n\
-         STOP a at=50 n=5 phase=workload why=cadence\n\
-         OK ack 1\n\
-         RESULT a fp=0000000000000001 wfp=0000000000000002 secs=1.0 stops=5 typed=1 inh=00000000000000aa verdict=HYDO-ORACLE: OK tiny\n",
-        escape(hello.trim_end().as_bytes()),
-        escape(reply.trim_end().as_bytes())
-    );
-    let host = |quiet_link: bool, ctl: &mut dyn Controller| {
-        let mut tl = TextLink::new(
-            std::io::Cursor::new(engine.clone().into_bytes()),
-            Vec::new(),
-        );
+    // the engine skipped stops 2 to 4 and 6 to 8: the next reported stops are 5 and 9. `ok1`
+    // and `ok5` are the engine's answers to QUIET at stops 1 and 5, when the host says it.
+    let engine = |ok1: &str, ok5: &str| {
+        format!(
+            "EVENT a at=10 n=1 {}\n\
+             STOP a at=10 n=1 phase=workload why=start\n\
+             OK send id=1 sent=10\n\
+             {ok1}\
+             EVENT a at=50 n=5 [    1.0] kernel text\n\
+             STOP a at=50 n=5 phase=workload why=cadence\n\
+             {ok5}\
+             EVENT a at=90 n=9 {}\n\
+             STOP a at=90 n=9 phase=workload why=cadence\n\
+             OK ack 1\n\
+             RESULT a fp=0000000000000001 wfp=0000000000000002 secs=1.0 stops=9 typed=1 inh=00000000000000aa verdict=HYDO-ORACLE: OK tiny\n",
+            escape(hello.trim_end().as_bytes()),
+            escape(reply.trim_end().as_bytes())
+        )
+    };
+    let host = |engine: String, quiet_link: bool, ctl: &mut dyn Controller| {
+        let mut tl = TextLink::new(std::io::Cursor::new(engine.into_bytes()), Vec::new());
         {
             let mut ls = Lockstep::new(&mut tl);
             let mut link = LockstepLink::new(&mut ls).with_quiet(quiet_link);
             let fin = run(&mut link, ctl, Start::Boot, header("boot")).unwrap();
-            assert!(fin.result.contains("stops=5"), "{}", fin.result);
+            assert!(fin.result.contains("stops=9"), "{}", fin.result);
         }
         String::from_utf8(tl.writer().clone()).unwrap()
     };
     let send = "SEND at=10 {\"id\":1,\"op\":\"syncfs\",\"v\":1}\\n\n";
     let end = "ACK 1\nEND HYDO-ORACLE: OK tiny\n";
+    let quiet = engine("OK quiet at=10\n", "OK quiet at=50\n");
     assert_eq!(
-        host(true, &mut TinyQuiet),
-        format!("{send}CONT quiet\n{end}")
+        host(quiet, true, &mut TinyQuiet),
+        format!("{send}QUIET\nCONT\nQUIET\nCONT\n{end}")
     );
-    // a link without it, or a controller that acts at every stop, says CONT
-    assert_eq!(host(false, &mut TinyQuiet), format!("{send}CONT\n{end}"));
-    assert_eq!(host(true, &mut Tiny), format!("{send}CONT\n{end}"));
+    // an engine that refuses it (the Mac engine, KVM, an older program) is not asked again
+    let refused = engine("ERR unknown command QUIET\n", "");
+    assert_eq!(
+        host(refused, true, &mut TinyQuiet),
+        format!("{send}QUIET\nCONT\nCONT\n{end}")
+    );
+    // a link without it, or a controller that acts at every stop, says CONT only
+    assert_eq!(
+        host(engine("", ""), false, &mut TinyQuiet),
+        format!("{send}CONT\nCONT\n{end}")
+    );
+    assert_eq!(
+        host(engine("", ""), true, &mut Tiny),
+        format!("{send}CONT\nCONT\n{end}")
+    );
 }
 
 /// Milestone 467: a [`ScheduleController`] that never lets the engine skip a stop.
@@ -287,7 +304,7 @@ impl Controller for Loud {
 }
 
 #[test]
-fn the_stops_an_engine_skips_after_cont_quiet_change_no_conversation() {
+fn the_stops_an_engine_skips_after_quiet_change_no_conversation() {
     // the scripted engine skips them as hvx does; every conversation of the example's boot and
     // runs is the one of a host that answered every stop
     let plan = plan_of("hydo/onboard/examples/redis/hydo.yaml").unwrap();
