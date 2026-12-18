@@ -1454,6 +1454,24 @@ pub fn exploration_of(d: &Path) -> hydo_results::Exploration {
     }
 }
 
+/// The CPU vendor of the part of a merged exploration (`hydo explore --merge`) that ran `seed`:
+/// the part whose seeds (`lo-hi`) hold it (Milestone 460, tentative number). None: no seed, no
+/// such part, or a part without a recorded CPU.
+fn shard_vendor(shards: &[hydo_results::MergedShard], seed: Option<i64>) -> Option<String> {
+    let seed = seed?;
+    shards.iter().find_map(|sh| {
+        let (lo, hi) = sh.seeds.split_once('-').unwrap_or((&sh.seeds, &sh.seeds));
+        let (lo, hi) = (
+            lo.trim().parse::<i64>().ok()?,
+            hi.trim().parse::<i64>().ok()?,
+        );
+        (lo..=hi)
+            .contains(&seed)
+            .then(|| sh.host_cpu.as_ref().map(|c| c.vendor.clone()))
+            .flatten()
+    })
+}
+
 fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
     let doc = match hydo_results::read_dir(d).unwrap_or_else(|e| die(&e.0)) {
         hydo_results::Results::Run { run, .. } => {
@@ -1521,6 +1539,10 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
     let vendor = e.host_cpu.as_ref().map(|c| c.vendor.clone());
     let mut out = Vec::new();
     for f in &doc.failures {
+        // a merged exploration names no CPU of its own: each failure's is its part's
+        let vendor = vendor
+            .clone()
+            .or_else(|| shard_vendor(&doc.shards, f.run.seed));
         out.push(ReproItem {
             // a turn sweep's failure has no seed: its tag names the turn length (M205)
             label: match (f.run.seed, f.run.tag.as_deref()) {
@@ -2759,6 +2781,52 @@ mod tests {
             "hydo: VERDICT HYDO-ORACLE: VIOLATION [sql.lap] lost-append   (the run's verdict \
              with the host's checks, as result.json has it; the RESULT line above has the \
              guest's checks only)"
+        );
+    }
+
+    /// Milestone 460 (tentative number): each failure of a merged exploration takes the CPU vendor
+    /// of the part that ran its seed.
+    #[test]
+    fn a_merged_explorations_failure_takes_its_parts_cpu_vendor() {
+        use super::shard_vendor;
+        let part = |seeds: &str, vendor: Option<&str>| hydo_results::MergedShard {
+            index: None,
+            seeds: seeds.into(),
+            schedules: 10,
+            failures: 1,
+            host_cpu: vendor.map(|v| hydo_results::HostCpu {
+                vendor: v.into(),
+                model: String::new(),
+            }),
+            workers: None,
+            sweep_wall_s: None,
+            total_wall_s: None,
+            dir: None,
+            could_not_run: None,
+        };
+        let parts = [
+            part("1-10", Some("AuthenticAMD")),
+            part("11-20", Some("GenuineIntel")),
+            part("21-30", None),
+        ];
+        assert_eq!(
+            shard_vendor(&parts, Some(1)).as_deref(),
+            Some("AuthenticAMD")
+        );
+        assert_eq!(
+            shard_vendor(&parts, Some(10)).as_deref(),
+            Some("AuthenticAMD")
+        );
+        assert_eq!(
+            shard_vendor(&parts, Some(11)).as_deref(),
+            Some("GenuineIntel")
+        );
+        assert_eq!(shard_vendor(&parts, Some(25)), None);
+        assert_eq!(shard_vendor(&parts, Some(31)), None);
+        assert_eq!(shard_vendor(&parts, None), None);
+        assert_eq!(
+            shard_vendor(&[part("7", Some("GenuineIntel"))], Some(7)).as_deref(),
+            Some("GenuineIntel")
         );
     }
 
