@@ -278,6 +278,27 @@ fn owned_paths(step: &str, users: &[String], env: &[(String, String)]) -> Vec<St
     out
 }
 
+/// The words of the reason that a service's command starts the Rails server, before and after
+/// the folder (Milestone 463, tentative number); `hydo onboard --auto` reads them.
+pub const RAILS_SERVER: &str = "its command starts the Rails server, which makes ";
+pub const RAILS_SERVER_END: &str = " at its start (tmp/cache, tmp/pids and tmp/sockets)";
+
+/// `<workdir>/tmp` when the command line `cmd` starts the Rails server (`rails s`, `rails
+/// server`, `bin/rails server`, `bundle exec rails s`, also inside `sh -c`), whose folder is the
+/// working directory: Rails::Server makes `tmp/cache`, `tmp/pids` and `tmp/sockets` there at its
+/// start and writes `tmp/pids/server.pid`. None for another command or the root folder.
+fn rails_server_tmp(cmd: &str, workdir: &str) -> Option<String> {
+    let words: Vec<&str> = cmd
+        .split_whitespace()
+        .map(|w| w.trim_matches(['\'', '"']))
+        .collect();
+    let starts = words.windows(2).any(|w| {
+        (w[0] == "rails" || w[0].ends_with("/rails")) && matches!(w[1], "s" | "server")
+    });
+    let wd = workdir.trim_end_matches('/');
+    (starts && wd.starts_with('/') && wd.len() > 1).then(|| canonical(&format!("{wd}/tmp")))
+}
+
 /// An image whose programs will write to the service's read-only root: a volume that the image
 /// declares (`VOLUME`, which Docker makes writable) and a folder that its build made writable
 /// for every user (`chmod 1777 /etc/postgresql` in Immich's database image), each outside the
@@ -351,6 +372,12 @@ pub fn read_only_root_warnings(oci: &[OciService]) -> Vec<String> {
                     );
                 }
             }
+        }
+        // Milestone 463 (tentative number): Rails's server makes tmp/cache, tmp/pids and
+        // tmp/sockets in the application's folder at its start, as any user (Chatwoot's image runs
+        // as root, has no /app/tmp, and its build gives no folder to anyone)
+        if let Some(t) = rails_server_tmp(&o.final_cmd, &o.workdir) {
+            add(t.clone(), format!("{RAILS_SERVER}{t}{RAILS_SERVER_END}"));
         }
         if found.is_empty() {
             continue;
@@ -622,6 +649,58 @@ mod tests {
             false,
         );
         assert!(read_only_root_warnings(&[root]).is_empty());
+    }
+
+    /// Milestone 463 (tentative number): an image service whose command starts the Rails server
+    /// (Chatwoot's `rails`, which runs as root in `/app`) warns about `<workdir>/tmp`, which the
+    /// server makes at its start; another command, a mount there, or the root folder does not.
+    #[test]
+    fn the_rails_server_warns_about_its_tmp_folder() {
+        let svc = |cmd: &str, wd: &str, mounts: Value| {
+            let mut o = test_service(
+                "rails",
+                json!({"config": {"WorkingDir": "/app", "Env": []}, "history": [{"created_by": "COPY /app /app # buildkit"}]}),
+                mounts,
+                false,
+            );
+            o.final_cmd = cmd.into();
+            o.workdir = wd.into();
+            o
+        };
+        let chatwoot = "'docker/entrypoints/rails.sh' 'bundle' 'exec' 'rails' 's' '-p' '3000' '-b' '0.0.0.0'";
+        let w = read_only_root_warnings(&[svc(chatwoot, "/app", json!([]))]);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("services: rails: its command starts the Rails server, which makes /app/tmp at its start (tmp/cache, tmp/pids and tmp/sockets), so its programs likely write there"),
+            "{}",
+            w[0]
+        );
+        assert!(
+            w[0].contains("`- {tmpfs: true, dst: /app/tmp, copy_up: true}`"),
+            "{}",
+            w[0]
+        );
+        for cmd in [
+            "'bin/rails' 'server'",
+            "'/bin/sh' '-c' 'bundle exec rails server -b 0.0.0.0'",
+            "'./bin/rails' 's'",
+        ] {
+            assert_eq!(rails_server_tmp(cmd, "/srv/app/").as_deref(), Some("/srv/app/tmp"), "{cmd}");
+        }
+        for (cmd, wd) in [
+            ("'bundle' 'exec' 'sidekiq' '-C' 'config/sidekiq.yml'", "/app"),
+            ("'bundle' 'exec' 'rails' 'db:migrate'", "/app"),
+            ("'rails.sh' 's'", "/app"),
+            ("'rails' 's'", "/"),
+        ] {
+            assert_eq!(rails_server_tmp(cmd, wd), None, "{cmd} in {wd}");
+        }
+        let mounted = svc(
+            chatwoot,
+            "/app",
+            json!([{"tmpfs": true, "dst": "/app/tmp", "copy_up": true}]),
+        );
+        assert!(read_only_root_warnings(&[mounted]).is_empty());
     }
 
     /// Milestone 445 (tentative number): a folder given to the service's user that holds the
