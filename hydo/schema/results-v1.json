@@ -1158,7 +1158,7 @@
           "default": []
         },
         "evidence_status": {
-          "description": "`collected` (a replay read `evidence` in the guest), `not-collected` (with the reason in\n`evidence_note`) or `failed`.",
+          "description": "`collected` (a replay read `evidence` in the guest), `kept` (read from the services' logs\nand the agent's events that the run kept, without a replay; added in M463),\n`not-collected` (with the reason in `evidence_note`) or `failed`.",
           "type": "string"
         },
         "evidence_note": {
