@@ -1674,6 +1674,7 @@ pub fn opts_from(o: &HvmOptions, hvmx: bool) -> VmOpts {
         virtio: virt,
         // the engine sets it by the image's epoch; hvm's boot probes keep every byte
         ram_tree: false,
+        irq_starved_ticks: IRQ_STARVED_TICKS_OLD,
     }
 }
 
@@ -1820,6 +1821,13 @@ fn engine_main(
     vo.virtio.disk_tree = d.disk_tree;
     // and RAM's tree hash from epoch 4 on (Milestone 294)
     vo.ram_tree = d.ram_tree;
+    // a starved timer interrupt after one tick period from epoch 8 on, else after one second
+    // (Milestone 459, tentative number)
+    vo.irq_starved_ticks = if d.prompt_timer_irq {
+        IRQ_STARVED_TICKS
+    } else {
+        IRQ_STARVED_TICKS_OLD
+    };
     let o_contracts = o.contracts.clone();
     let o_brk_protect = o.brk_protect;
     vo.ram_size = ram_mib << 20;
