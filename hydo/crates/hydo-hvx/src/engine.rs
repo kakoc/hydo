@@ -71,6 +71,10 @@ struct Env {
     /// threads ([`crate::ramtree`], `--ram-hash tree`; an image of the fingerprint epoch 9), not by
     /// one FNV-1a chain.
     ram_tree: bool,
+    /// Milestone 476 (tentative number): a tick of the branch clock lands at the guest's next
+    /// retired exit after its target (`--tick-landing exit`, HVX_VM_EXIT_TICK; an image of the
+    /// fingerprint epoch 9).
+    exit_tick: bool,
 }
 
 /// `struct boot`: one VM and its reconstructed console.
@@ -477,6 +481,26 @@ struct PhCtr {
     stephw: u64,
     rdtsc: u64,
     dreq: u64,
+    /// Milestone 476 (tentative number): the landings' counters (HVX_GET_FTSTAT, HVX_GET_PMU).
+    land: LandCtr,
+}
+
+/// Milestone 476 (tentative number): how the ticks of the branch clock were landed, for the
+/// PHASES line: overflow exits and their skid, landings begun and the branches left at their
+/// first steps, steps in branch-free stretches, hops, overshoots, and ticks at retired exits.
+#[derive(Clone, Copy, Default)]
+struct LandCtr {
+    ovf: u64,
+    skid_sum: u64,
+    skid_max: u64,
+    skid_hist: [u64; 10],
+    landings: u64,
+    land_rem: u64,
+    flat: u64,
+    hops: u64,
+    over: u64,
+    exit_ticks: u64,
+    late_sum: u64,
 }
 
 /// MSR_SMI_COUNT (0x34) of CPU 0 through /dev/cpu/0/msr (root and the msr module), else 0.
@@ -855,6 +879,8 @@ impl Core {
         if vm.io(HVX_GET_PMU, &mut pm).is_ok() {
             c.branches = pm.total;
             c.ticks = pm.ticks;
+            c.land.hops = pm.hops;
+            c.land.over = pm.overshoots;
         }
         let mut f = hvx_ftstat::zeroed_box();
         if vm.io(HVX_GET_FTSTAT, &mut *f).is_ok() {
@@ -868,6 +894,18 @@ impl Core {
                 c.stepcyc = c.stepcyc.wrapping_add(v.step_cyc);
                 c.freecyc = c.freecyc.wrapping_add(v.free_cyc);
                 c.stephw = c.stephw.wrapping_add(v.step_hw_cyc);
+                let l = &mut c.land;
+                l.ovf = l.ovf.wrapping_add(v.ovf);
+                l.skid_sum = l.skid_sum.wrapping_add(v.skid_sum);
+                l.skid_max = l.skid_max.max(v.skid_max);
+                for (h, x) in l.skid_hist.iter_mut().zip(v.skid_hist) {
+                    *h = h.wrapping_add(x);
+                }
+                l.landings = l.landings.wrapping_add(v.landings);
+                l.land_rem = l.land_rem.wrapping_add(v.land_rem);
+                l.flat = l.flat.wrapping_add(v.flat_steps);
+                l.exit_ticks = l.exit_ticks.wrapping_add(v.exit_ticks);
+                l.late_sum = l.late_sum.wrapping_add(v.late_sum);
             }
             if f.tsc_khz != 0 {
                 let us = |x: u64| x.wrapping_mul(1000) / f.tsc_khz;
@@ -898,6 +936,29 @@ impl Core {
             d(a.freecyc, z.freecyc) as f64 / 1e6,
             d(a.rdtsc, z.rdtsc),
             d(a.dreq, z.dreq)
+        );
+        self.ph_extra.push_str(&s);
+        // Milestone 476 (tentative number): the landings (the skid's maximum is the VM's so far)
+        let (la, lz) = (&a.land, &z.land);
+        let hist: Vec<String> = la
+            .skid_hist
+            .iter()
+            .zip(lz.skid_hist)
+            .map(|(x, y)| d(*x, y).to_string())
+            .collect();
+        let s = format!(
+            " {pre}_ovf={} {pre}_skid_sum={} {pre}_skid_max={} {pre}_skid_hist={} {pre}_landings={} {pre}_land_rem={} {pre}_flat_steps={} {pre}_hops={} {pre}_over={} {pre}_exit_ticks={} {pre}_late_sum={}",
+            d(la.ovf, lz.ovf),
+            d(la.skid_sum, lz.skid_sum),
+            lz.skid_max,
+            hist.join(","),
+            d(la.landings, lz.landings),
+            d(la.land_rem, lz.land_rem),
+            d(la.flat, lz.flat),
+            d(la.hops, lz.hops),
+            d(la.over, lz.over),
+            d(la.exit_ticks, lz.exit_ticks),
+            d(la.late_sum, lz.late_sum)
         );
         self.ph_extra.push_str(&s);
     }
@@ -1232,6 +1293,19 @@ impl Core {
         let Some(s) = self.get_snap(b) else {
             return 0;
         };
+        // Milestone 476 (tentative number): with the ticks at the guest's exits, the module lands
+        // the remaining ticks with a closer margin; a tick it could not land exactly (an
+        // overflow skid above the margin) makes the run one that may not repeat: say so
+        if self.e.exit_tick {
+            let mut pm = hvx_pmu::default();
+            if b.vm().io(HVX_GET_PMU, &mut pm).is_ok() && pm.overshoots != 0 {
+                diag!(
+                    self,
+                    "hydo-hvx: {} ticks of the branch clock overshot their landing; this run may not repeat",
+                    pm.overshoots
+                );
+            }
+        }
         let mut h = fnv(BASIS, b"hvx-stack-state-v2");
         h = fnv(h, &(b.ulen() as u64).to_le_bytes());
         h = fnv(h, &b.ubuf);
@@ -3365,6 +3439,26 @@ fn create_vm(
             }
         }
     }
+    if e.exit_tick {
+        // Milestone 476: a module that does not know the flag ignores it, and its ticks would
+        // land where they landed before, with other fingerprints: ask it first
+        match vm.caps() {
+            Ok(Some(f)) if f & HVX_VM_EXIT_TICK != 0 => cfg.flags |= HVX_VM_EXIT_TICK,
+            Ok(_) => {
+                say!(
+                    "HVX_CREATE_VM: the image was built at the fingerprint epoch 9, whose ticks \
+                     land at the guest's exits, which this hvx.ko ({}) does not do (it is older \
+                     than Milestone 476); load a module built from this hydo (hydo module install)",
+                    o.dev
+                );
+                return None;
+            }
+            Err(e) => {
+                say!("HVX_GET_CAPS: {e}");
+                return None;
+            }
+        }
+    }
     if o.pt_trace_vm {
         cfg.flags |= HVX_VM_PT_TRACE;
     }
@@ -3910,6 +4004,12 @@ pub struct Start {
     /// page hashes on several threads ([`crate::ramtree`]); `chain`, the default, by one FNV-1a
     /// chain, as before.
     pub ram_tree: bool,
+    /// `--tick-landing exit` (Milestone 476, tentative number; an image of the fingerprint epoch 9,
+    /// `hydo_image::EpochDefaults::hvx_exit_tick`): a tick of the branch clock lands at the guest's
+    /// next retired exit after its target, or `HVX_PMU_LATE` branches after it
+    /// (HVX_VM_EXIT_TICK), so a tick that finds such an exit needs no single steps; `exact`, the
+    /// default, lands every tick at its target branch, as before.
+    pub exit_tick: bool,
 }
 
 /// How the guest kernel keeps time (`--exact-tick`, from the image's `/etc/hydo/exact-tick`;
@@ -3969,7 +4069,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
     let (mut control_one, mut control_boot) = (false, false);
     let (mut ram_mib, mut vcpus, mut cpu_v3, mut cpu_cache) = (None, None, false, false);
     let mut clock = GuestClock::Kernel;
-    let (mut cmos_clock, mut ram_tree) = (false, false);
+    let (mut cmos_clock, mut ram_tree, mut exit_tick) = (false, false, false);
     while a.len() > 2
         && matches!(
             a[1].as_str(),
@@ -3980,6 +4080,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
                 | "--exact-tick"
                 | "--cmos-clock"
                 | "--ram-hash"
+                | "--tick-landing"
                 | "--control"
         )
     {
@@ -4030,6 +4131,17 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
                     return 2;
                 }
             },
+            "--tick-landing" => match a[2].as_str() {
+                "exit" => exit_tick = true,
+                "exact" => exit_tick = false,
+                v => {
+                    let _ = writeln!(
+                        io.diag,
+                        "hydo-hvx: --tick-landing {v}: expected exit or exact"
+                    );
+                    return 2;
+                }
+            },
             "--exact-tick" => match GuestClock::parse(&a[2]) {
                 Some(c) => clock = c,
                 None => {
@@ -4049,7 +4161,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         a.drain(1..3);
     }
     if a.len() < 6 {
-        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] [--cmos-clock on|off] [--ram-hash tree|chain] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
+        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] [--cmos-clock on|off] [--ram-hash tree|chain] [--tick-landing exit|exact] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
         return 2;
     }
     if !control_boot || control_one {
@@ -4095,6 +4207,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         clock,
         cmos_clock,
         ram_tree,
+        exit_tick,
     };
     let port = Box::new(crate::text::TextPort::new(io.input, io.out));
     run(start, o, port, io.diag)
@@ -4153,6 +4266,12 @@ pub fn run(
         let _ = writeln!(
             diag,
             "hydo-hvx: the fingerprints hash guest RAM by its tree of page hashes (the fingerprint epoch 9)"
+        );
+    }
+    if start.exit_tick {
+        let _ = writeln!(
+            diag,
+            "hydo-hvx: a tick lands at the guest's next exit after its branch (HVX_VM_EXIT_TICK, the fingerprint epoch 9)"
         );
     }
     let outdir = start.outdir.clone();
@@ -4256,6 +4375,7 @@ pub fn run(
             tsc_step: start.clock.tsc_step(),
             cmos_clock: start.cmos_clock,
             ram_tree: start.ram_tree,
+            exit_tick: start.exit_tick,
         }),
         outdir,
         port,
@@ -4394,9 +4514,10 @@ mod tests {
         assert!(v.contains("16 MiB") && v.contains("errors: false"), "{v}");
     }
 
-    /// Milestone 470 (tentative number): `--cmos-clock on|off` and `--ram-hash tree|chain` (an
-    /// image of the fingerprint epoch 9: hydo-engine passes `on` and `tree`); another word stops
-    /// the program before any VM with a message that names the option.
+    /// Milestone 470 (tentative number): `--cmos-clock on|off` and `--ram-hash tree|chain`, and
+    /// Milestone 476's `--tick-landing exit|exact` (an image of the fingerprint epoch 9:
+    /// hydo-engine passes `on`, `tree` and `exit`); another word stops the program before any VM
+    /// with a message that names the option.
     #[test]
     fn the_epoch_9_options_take_their_words_only() {
         use std::io::Write;
@@ -4422,6 +4543,11 @@ mod tests {
                 "--ram-hash",
                 "fnv",
                 "--ram-hash fnv: expected tree or chain",
+            ),
+            (
+                "--tick-landing",
+                "late",
+                "--tick-landing late: expected exit or exact",
             ),
         ] {
             let d = Buf::default();

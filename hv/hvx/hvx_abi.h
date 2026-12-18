@@ -210,8 +210,28 @@ struct hvx_config {
  * answers exactly as before. An older module ignores the flag; HVX_GET_CAPS tells.
  */
 #define HVX_VM_CMOS_CLOCK	(1u << 12)	/* bit 11 is Milestone 454's flag, on its own branch */
+/*
+ * HVX_VM_EXIT_TICK (milestone 476, tentative number): where a tick of the PMU branch clock
+ * (HVX_VM_PMU_CLOCK) lands. Without it a tick lands at the first instruction boundary after its
+ * target branch (struct hvx_pmu `next`): the counter is set to overflow HVX_PMU_MARGIN branches
+ * before the target, and the module single-steps the rest with the Monitor Trap Flag, about 1,700
+ * steps per tick in a Linux guest. With it, a tick whose target has passed lands at the guest's
+ * next retired exit (an exit that moves the instruction clock: I/O, MMIO, CPUID, MSR, RDTSC, HLT,
+ * ...), or, when no such exit comes, at the first instruction boundary after the branch
+ * `next + HVX_PMU_LATE`, landed as before but from 128 branches before it instead of 256 (where
+ * a tick lands does not depend on that margin). The start of a run call counts as such an exit,
+ * unless the call goes on after the module's own preemption (which userspace never sees). A
+ * retired exit and the branch count at it are a pure function of the guest, so the tick is too,
+ * and a tick that finds such an exit needs no single step. The tick grid stays where it was: the
+ * next target is `next + period` (or what HVX_SET_TJITTER and HVX_SET_XTICK make of it),
+ * wherever the tick landed. Guest-visible (a tick comes up to HVX_PMU_LATE branches later), so
+ * opt-in. Only a VM without the in-kernel scheduler uses it; on one with the scheduler the flag
+ * changes nothing. An older module ignores the flag; HVX_GET_CAPS tells.
+ */
+#define HVX_VM_EXIT_TICK	(1u << 13)
+#define HVX_PMU_LATE		(1ULL << 16)	/* HVX_VM_EXIT_TICK: the latest landing, in branches */
 /* every HVX_VM_* flag this module knows (HVX_GET_CAPS) */
-#define HVX_VM_KNOWN_FLAGS	(((1u << 11) - 1) | HVX_VM_CMOS_CLOCK)
+#define HVX_VM_KNOWN_FLAGS	(((1u << 11) - 1) | HVX_VM_CMOS_CLOCK | HVX_VM_EXIT_TICK)
 /* the CMOS clock's ports, size and time base (HVX_VM_CMOS_CLOCK) */
 #define HVX_CMOS_INDEX_PORT	0x70
 #define HVX_CMOS_DATA_PORT	0x71
@@ -1230,7 +1250,12 @@ struct hvx_ftstat_vcpu {
 	__u64 rearms;		/* landing re-arms (counter re-programmed inside the margin) */
 	__u64 resident;		/* turns entered with the VMCS kept from the previous turn */
 	__u64 step_hw_cyc;	/* of step_cyc: from just before VMRESUME to just after the exit */
-	__u64 pad[5];
+	/* milestone 476 (tentative number), in the former padding: */
+	__u64 flat_steps;	/* landing steps after HVX_PMU_HOP_STEPS steps without a branch */
+	__u64 landings;		/* landings begun (a free-running entry, then a step) */
+	__u64 land_rem;		/* the branches left to the target at those first steps, summed */
+	__u64 exit_ticks;	/* HVX_VM_EXIT_TICK: ticks that landed at a retired exit */
+	__u64 late_sum;		/* HVX_VM_EXIT_TICK: branches past the target at each tick, summed */
 };
 struct hvx_ftstat {
 	__u32 n_vcpus;

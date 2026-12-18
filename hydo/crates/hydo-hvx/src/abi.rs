@@ -44,7 +44,14 @@ pub const HVX_VM_CPU_CACHE: u32 = 1 << 10;
 /// Bit 11 is Milestone 454's flag, on its own branch.
 pub const HVX_VM_CMOS_CLOCK: u32 = 1 << 12;
 /// M203: every flag a module of this ABI knows (`HVX_GET_CAPS`).
-pub const HVX_VM_KNOWN_FLAGS: u32 = ((1 << 11) - 1) | HVX_VM_CMOS_CLOCK;
+pub const HVX_VM_KNOWN_FLAGS: u32 = ((1 << 11) - 1) | HVX_VM_CMOS_CLOCK | HVX_VM_EXIT_TICK;
+/// Milestone 476 (tentative number): a tick of the PMU branch clock lands at the guest's next
+/// retired exit after its target branch, or [`HVX_PMU_LATE`] branches after it (hvx_abi.h), so
+/// that a tick that finds such an exit needs no single steps.
+pub const HVX_VM_EXIT_TICK: u32 = 1 << 13;
+/// Milestone 476: the latest landing of a tick with [`HVX_VM_EXIT_TICK`], in guest branches after
+/// its target.
+pub const HVX_PMU_LATE: u64 = 1 << 16;
 /// Milestone 470: the CMOS clock's bytes (`HVX_CMOS_SZ`).
 pub const HVX_CMOS_SZ: usize = 128;
 /// Milestone 470: the virtual TSC's rate that the CMOS clock reads seconds by.
@@ -514,7 +521,16 @@ pub struct hvx_ftstat_vcpu {
     pub rearms: u64,
     pub resident: u64,
     pub step_hw_cyc: u64,
-    pub pad: [u64; 5],
+    /// Milestone 476 (tentative number), in the former padding: landing steps after
+    /// HVX_PMU_HOP_STEPS steps without a branch.
+    pub flat_steps: u64,
+    /// Milestone 476: landings begun, and the branches left to their targets at the first steps.
+    pub landings: u64,
+    pub land_rem: u64,
+    /// Milestone 476: ticks that landed at a retired exit ([`HVX_VM_EXIT_TICK`]), and the
+    /// branches past the targets at all ticks of such a VM.
+    pub exit_ticks: u64,
+    pub late_sum: u64,
 }
 
 #[repr(C)]

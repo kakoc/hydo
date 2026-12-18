@@ -93,6 +93,8 @@ pub const VERSION: u64 = 1;
 /// this hydo's yet: Milestone 470 (tentative number) keys two defaults of the hvx engine on it, the
 /// CMOS clock ([`EpochDefaults::hvx_cmos_clock`]) and the tree hash of guest RAM
 /// ([`EpochDefaults::hvx_ram_tree`]), so that a later release turns them on by raising the epoch.
+/// Milestone 476 (tentative number) keys a third on it, the landing of the hvx engine's ticks at
+/// the guest's exits ([`EpochDefaults::hvx_exit_tick`]).
 pub const EPOCH: u64 = 8;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
@@ -300,6 +302,13 @@ pub struct EpochDefaults {
     /// instead of one FNV-1a chain over every byte (Milestone 470, tentative number). Every hvx
     /// fingerprint moves: from epoch 9.
     pub hvx_ram_tree: bool,
+    /// The hvx engine lands a tick of the PMU branch clock at the guest's next retired exit after
+    /// the tick's target branch, or 65,536 branches after it when no such exit comes
+    /// (`HVX_VM_EXIT_TICK`, Milestone 476, tentative number). Before, every tick landed at its
+    /// target branch, and the module single-stepped about 1,700 instructions to reach it: a fifth
+    /// of a busy guest's time on hvx. The guest sees its ticks at other instructions, so every
+    /// fingerprint of hvx moves, and the main module needs a reload: from epoch 9.
+    pub hvx_exit_tick: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -337,6 +346,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         prompt_timer_irq: epoch >= 8,
         hvx_cmos_clock: epoch >= 9,
         hvx_ram_tree: epoch >= 9,
+        hvx_exit_tick: epoch >= 9,
     }
 }
 
@@ -864,6 +874,7 @@ mod tests {
             for arch in ["x86_64", "arm64"] {
                 let d = defaults(e, arch);
                 assert!(!d.hvx_cmos_clock && !d.hvx_ram_tree, "epoch {e} {arch}");
+                assert!(!d.hvx_exit_tick, "epoch {e} {arch}");
             }
         }
         // epoch 8 (Milestone 447, tentative number): every default that waited for it
@@ -892,13 +903,14 @@ mod tests {
             }
         );
         assert_eq!(defaults(EPOCH, "x86_64"), eight);
-        // epoch 9 (Milestone 470, tentative number; not this hydo's epoch yet): the hvx engine's
-        // CMOS clock and RAM tree; the rest as at epoch 8
+        // epoch 9 (Milestones 470 and 476, tentative numbers; not this hydo's epoch yet): the hvx
+        // engine's CMOS clock, RAM tree and ticks at exits; the rest as at epoch 8
         assert_eq!(
             defaults(9, "x86_64"),
             EpochDefaults {
                 hvx_cmos_clock: true,
                 hvx_ram_tree: true,
+                hvx_exit_tick: true,
                 ..eight
             }
         );

@@ -219,10 +219,17 @@ impl BootSpec {
         (d.hvx_cmos_clock, d.hvx_ram_tree)
     }
 
+    /// Milestone 476 (tentative number): an image of the fingerprint epoch 9 or later has its
+    /// ticks landed at the guest's exits on hvx ([`hydo_image::EpochDefaults::hvx_exit_tick`]).
+    pub fn hvx_exit_tick(&self) -> bool {
+        hydo_image::defaults(self.epoch, "x86_64").hvx_exit_tick
+    }
+
     /// The engine options in front of the mode, as explore.py passes them: `--ram-mib N` only for a
     /// size other than 1024, `--vcpus N` only above 1 (hvx, KVM), `--cpu v3` only for v3 (hvx, KVM),
-    /// `--cpu-cache on` only with `guest.cpu_cache` (hvx, KVM), and on hvx `--cmos-clock on` and
-    /// `--ram-hash tree` only for an image of the fingerprint epoch 9 or later.
+    /// `--cpu-cache on` only with `guest.cpu_cache` (hvx, KVM), and on hvx `--cmos-clock on`,
+    /// `--ram-hash tree` and `--tick-landing exit` only for an image of the fingerprint epoch 9 or
+    /// later.
     pub fn engine_args(&self, kind: EngineKind) -> Vec<String> {
         let mut a = Vec::new();
         if self.ram_mib != 1024 {
@@ -258,6 +265,11 @@ impl BootSpec {
             if tree {
                 a.push("--ram-hash".to_string());
                 a.push("tree".to_string());
+            }
+            // Milestone 476 (tentative number): the ticks at the guest's exits, from the epoch 9
+            if self.hvx_exit_tick() {
+                a.push("--tick-landing".to_string());
+                a.push("exit".to_string());
             }
         }
         // an image of an older fingerprint epoch runs as at its epoch (the KVM engine since M204;
@@ -1094,18 +1106,32 @@ mod epoch_nine_tests {
                 !a.contains("--cmos-clock") && !a.contains("--ram-hash"),
                 "{a}"
             );
+            assert!(
+                !spec(e).hvx_exit_tick() && !a.contains("--tick-landing"),
+                "{a}"
+            );
         }
         assert_eq!(hydo_image::EPOCH, 8, "the epoch 9 is not this hydo's yet");
         for e in [9, 10] {
             assert_eq!(spec(e).hvx_epoch_options(), (true, true), "epoch {e}");
+            assert!(spec(e).hvx_exit_tick(), "epoch {e}");
             assert_eq!(
                 spec(e).engine_args(EngineKind::Hvx),
-                ["--cmos-clock", "on", "--ram-hash", "tree"]
+                [
+                    "--cmos-clock",
+                    "on",
+                    "--ram-hash",
+                    "tree",
+                    "--tick-landing",
+                    "exit"
+                ]
             );
             for k in [EngineKind::Hvm, EngineKind::Kvm] {
                 let a = spec(e).engine_args(k).join(" ");
                 assert!(
-                    !a.contains("--cmos-clock") && !a.contains("--ram-hash"),
+                    !a.contains("--cmos-clock")
+                        && !a.contains("--ram-hash")
+                        && !a.contains("--tick-landing"),
                     "{a}"
                 );
             }
