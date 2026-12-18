@@ -332,8 +332,14 @@ and share them, a restore maps the base again, and guest RAM is no longer locked
 counts half of the guest RAM once, and half of it and 256 MiB per worker. It lets as many workers
 boot at once as fit. `HVM_RAM_SHARE=0` turns it off (`docs/design/mac-cow.md`). On macOS 27 and
 later it is off unless `HVM_RAM_SHARE` is set, because the kernel panics on that mapping with
-`[SPTM] VIOLATION_ILLEGAL_DOWNGRADE` (M395). The details are
-in Milestones 48, 51, 99, 143, 147, 284, 290, 294, and 335.
+`[SPTM] VIOLATION_ILLEGAL_DOWNGRADE` (M395). The engine raises the guest's IRQ line only at an
+exit where the guest has interrupts unmasked. Since M459 (tentative number), a timer interrupt
+can wait one tick period (4 ms of virtual time) for such an exit. Then the engine single-steps
+the guest to the instruction that unmasks, where the guest takes it. Before, a guest whose only
+exits came with interrupts masked never took it: MySQL 8.4's busy loop on `times()` at its start
+spun until the exit budget ran out. An image built at the fingerprint epoch 7 or before waits one
+second, so its recorded values stay (`hydo_image::EpochDefaults::prompt_timer_irq`). The details are
+in Milestones 48, 51, 99, 143, 147, 284, 290, 294, 335, and 459.
 
 **The KVM engine.** `hydo/crates/hydo-kvm` runs the x86_64 images on stock Linux KVM, without the
 module or root, with one vCPU and a patched guest kernel (`bzImage-kvm`). With `--vcpus N` it runs

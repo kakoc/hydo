@@ -154,6 +154,22 @@ impl Mach {
     }
 }
 
+/// Whether a due timer interrupt has waited too long for an exit where the guest has interrupts
+/// unmasked (Milestone 459, tentative number): the timer is enabled and not masked in
+/// `CNTP_CTL_EL0` (`cntp_ctl`), and its interrupt was due at the virtual time `due`, `limit`
+/// ticks or more before `vtime`.
+///
+/// The run loop raises the IRQ line only at an exit where the guest has interrupts unmasked,
+/// because Hypervisor.framework delivers an interrupt made pending while they are masked at a
+/// host-timed instruction (hv/hvm/BOOT.md). A guest whose only exits come with interrupts masked
+/// would then never take the timer interrupt: a busy loop on `times()`, whose one exit is the
+/// counter read under the runqueue lock, waits forever for its tick count to move. When this is
+/// true, the engine single-steps the guest to the instruction that unmasks, as at an idle WFI,
+/// and the guest takes the interrupt there. Only the machine's state decides it.
+pub fn timer_starved(cntp_ctl: u64, vtime: u64, due: u64, limit: u64) -> bool {
+    (cntp_ctl & 3) == 1 && vtime >= due.saturating_add(limit)
+}
+
 pub fn bit(a: &[u32], i: usize) -> bool {
     (a[i / 32] >> (i % 32)) & 1 != 0
 }
@@ -515,5 +531,57 @@ mod pct_tests {
         }
         a.sort();
         assert_eq!(a.len() + 1, b.len());
+    }
+}
+
+#[cfg(test)]
+mod starved_tests {
+    use super::*;
+
+    #[test]
+    fn a_timer_due_for_one_tick_period_is_starved() {
+        let due = 1_000_000;
+        assert!(!timer_starved(1, due, due, IRQ_STARVED_TICKS));
+        assert!(!timer_starved(
+            1,
+            due + IRQ_STARVED_TICKS - 1,
+            due,
+            IRQ_STARVED_TICKS
+        ));
+        assert!(timer_starved(
+            1,
+            due + IRQ_STARVED_TICKS,
+            due,
+            IRQ_STARVED_TICKS
+        ));
+        assert_eq!(IRQ_STARVED_TICKS, CNTFRQ / 250);
+        // an image of the fingerprint epoch 7 or before: one second
+        assert!(!timer_starved(
+            1,
+            due + CNTFRQ - 1,
+            due,
+            IRQ_STARVED_TICKS_OLD
+        ));
+        assert!(timer_starved(1, due + CNTFRQ, due, IRQ_STARVED_TICKS_OLD));
+    }
+
+    #[test]
+    fn a_disabled_or_masked_timer_is_never_starved() {
+        let late = 10 * IRQ_STARVED_TICKS;
+        assert!(!timer_starved(0, late, 0, IRQ_STARVED_TICKS));
+        assert!(!timer_starved(3, late, 0, IRQ_STARVED_TICKS));
+        assert!(!timer_starved(2, late, 0, IRQ_STARVED_TICKS));
+        // the status bit (ISTATUS, bit 2) is read only and plays no part
+        assert!(timer_starved(1 | 4, late, 0, IRQ_STARVED_TICKS));
+    }
+
+    #[test]
+    fn a_deadline_near_the_end_of_time_does_not_wrap() {
+        assert!(!timer_starved(
+            1,
+            u64::MAX - 1,
+            u64::MAX - 10,
+            IRQ_STARVED_TICKS
+        ));
     }
 }

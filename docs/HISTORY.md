@@ -35061,6 +35061,97 @@ the one difference of the stack example's `--check`, which the section "Goldens"
 merges of `main` brought four files that `cargo fmt` had not formatted, and this branch formats
 them.
 
+## Milestone 459 (tentative number): the Mac engine delivers a timer interrupt that masked exits starve
+
+**The report.** A user ran hydo 0.12.0 on this Mac, with macOS 27.2.1. An image with one image
+service, MySQL, stopped with `ERROR workload: exit budget exhausted` before MySQL started. A
+budget four times as large did not help. Images without image services, such as the Redis
+quickstart, passed. Inside the guest the system looked idle: load 0.00, 12 timer interrupts in
+all, and a kernel clock at 0.02 s.
+
+**The reproduction.** A generic manifest with only the public `mysql:8.4` image (`docker save`
+of the arm64 image), `network: loopback`, `guest.ram_mib: 2048`, a data disk with two `copy_up` directories, a tmpfs on `/dev/shm`, and a test-composer command
+that pings MySQL. `hydo run "disk=none dseed=1 | run"` gave the same error with:
+
+- the released 0.12.0 (`inh=7ab699a536a52f70`, `stops=781433`);
+- `main` at `9dd50be3`, with the same values;
+- `guest.ram_mib: 4096`;
+- `guest.proc_io: false`, which boots the epoch-6 kernel `Image-explore-cg`.
+
+So the guest kernel, the RAM, and the image's size were not the cause. macOS 27.2.1 has been
+installed since 2026-11-06 (the date of `/System/Library/CoreServices/SystemVersion.plist`), so
+the 0.12.0 release's Mac checks of 2026-12-16 ran on the same system.
+
+**The cause.** `HVM_TRACE` wrote one line per VM exit: 50,011,648 exits, the whole budget of the
+phase. After exit 773,879 every exit was a read of the counter register at
+`arch_counter_get_cntpct+0x4` with `PSTATE.I` set, and no interrupt was acknowledged again. A
+temporary frame walk in the trace named the caller at every exit:
+
+```text
+sched_clock <- sched_clock_cpu <- update_rq_clock <- task_sched_runtime <- thread_group_cputime
+  <- thread_group_cputime_adjusted <- __arm64_sys_times <- el0_svc    (task: mysqld)
+```
+
+mysqld called `times()` in a loop. The call's only exit is the counter read under the runqueue
+lock, where interrupts are masked. The engine raises the IRQ line only at an exit where the guest
+has interrupts unmasked. Hypervisor.framework delivers an interrupt made pending while they are
+masked at a host-timed instruction (hv/hvm/BOOT.md). It single-stepped to the unmask
+instruction only at an idle WFI. So the timer interrupt never came during the loop. `times()`
+returns clock ticks, which move only with that interrupt, so a loop that waits for the value to
+change never ends. hvx exits at the guest's interrupt window, and KVM's hardware delivers at the
+unmask, so only the Mac engine had the gap.
+
+**The fix.** At an exit where an interrupt is deliverable but masked, the engine checks how long
+the timer interrupt has been due (`hydo_hvm::machine::timer_starved`). When it has waited long
+enough, the engine starts the single-step that the idle WFI uses. The guest takes the interrupt
+at the instruction that unmasks it, which only the guest's state decides. How long is enough is
+a default of the image's fingerprint epoch (`hydo_image::EpochDefaults::prompt_timer_irq`):
+
+- an image of the epoch 8 or later: one tick period, 4 ms of virtual time (1,500 exits);
+- an image of the epoch 7 or before: one second.
+
+Shorter natural waits are common: with 4 ms for every image, 7 of the 12 runs of the first batch
+of the recorded Mac list moved. A wait of one second appears in no recorded run, so an image of
+0.12.0 keeps its values, and a guest that waits so long gets its interrupt. The tests
+`machine::starved_tests` check the rule, and `hydo-image`'s epoch test checks the default.
+
+**Proof.** With this branch's programs:
+
+- The generic MySQL image of 0.12.0 (epoch 7) passed with `secs=13.6`
+  (`fp=3ef8542c5dbf1888`); the step started twice.
+- A private copy of the user's own image, built by 0.12.0, passed with `secs=5.1`
+  (`fp=8fb4e084c6585dd2`). The user's project stays private.
+- Built again by this branch (epoch 8), the generic image passed twice with the same values
+  (`fp=709706ceae551ee9`, `secs=12.3` and `12.2`). The copy of the user's project passed too, with
+  the user's two commands for the build and the run (`fp=3689389dd936759d`, `secs=4.1`).
+- The recorded Mac values of docs/REBASELINE.md section 39 stay. This branch's engine change was
+  applied to the release commit `d9daf22b` (epoch 7). With its programs, `hydo-bench rebaseline
+  --check` ran the whole Mac list, one VM at a time and with `HVM_RAM_SHARE=0`. All 21 images
+  were built with their recorded bytes. All 76 runs gave their recorded fingerprints, `ctl`
+  values, and verdicts, `hvm/redis-oci` and `hvm/voting` among them. A temporary counter in the
+  engine showed that the step never started in these runs. The longest natural wait of a due
+  timer interrupt at a masked exit was 201,280 ticks (8.4 ms). One second is more than 100 times
+  as long.
+- `hydo-bench rebaseline --check` of the whole Mac list with this branch, which builds epoch-8
+  images: all 21 images and 76 runs kept their verdicts. Every value moved, as the epoch 8 moves
+  them (Milestone 447). Each moved run gave its values twice, and each image's run in the worker
+  pool gave the values of its fresh boot.
+
+**What the user runs today.** MySQL's `--performance-schema=OFF` did not avoid the loop: the
+generic image still used up the budget with 0.12.0. The engine change also applies to the
+release commit `d9daf22b` as it is. Built from there, its `hydo-hvm` runs under the released
+0.12.0 `hydo` with `HYDO_HVM_ENGINE=<path to that hydo-hvm>`. So the user keeps the 0.12.0 image
+and needs no new build. The copy of the user's image passed that way with the same values as
+with this branch (`fp=8fb4e084c6585dd2`, `secs=4.5`).
+
+`examples-mac/times-loop` is the generic regression example: a loop of 200,000 calls of the
+shell's `times` builtin, and a check that the timer interrupt came at least 20 times during it.
+An image of 0.12.0 (epoch 7) gave `VIOLATION [timer.ticks_in_loop] timer interrupts during the
+loop: 5` (`fp=3c75ea52b8e2bbfc`), with 0.12.0's engine and with this branch's alike. An image of
+this branch (epoch 8) gave `OK` with 71 timer interrupts (`fp=b0ab7a6caab902ac`), twice.
+
+AGENTS.md now names macOS 27.2.1. The guide's section "The exit budget" says what changed.
+
 ## Milestone 457 (tentative number): KVM fingerprints across CPU vendors
 
 Status: done on 2026-12-18 on the branch `m457-kvm-vendor` (from `main` at `9dd50be3`). Every KVM

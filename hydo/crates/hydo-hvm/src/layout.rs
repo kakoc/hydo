@@ -24,6 +24,15 @@ pub const CONSOLE_MAX: usize = 1 << 25;
 /// tick jitter's tick period: CONFIG_HZ_250
 pub const TJ_PERIOD: u64 = CNTFRQ / 250;
 pub const TJ_MAX_EXPLICIT: usize = 32;
+/// How long a due timer interrupt may wait for an exit where the guest has interrupts unmasked
+/// before the engine single-steps the guest to its unmask instruction (Milestone 459, tentative
+/// number; [`crate::machine::timer_starved`]), for an image built at the fingerprint epoch 8 or
+/// later: one tick period, 4 ms of virtual time (1,500 exits of 64 ticks).
+pub const IRQ_STARVED_TICKS: u64 = TJ_PERIOD;
+/// The same for an image built at the fingerprint epoch 7 or before: one second of virtual time.
+/// No recorded run of such an image has its timer interrupt wait that long, so their values stay;
+/// a guest that waits so long only spins, and now goes on.
+pub const IRQ_STARVED_TICKS_OLD: u64 = CNTFRQ;
 pub const PCT_MAX: usize = 64;
 /// the UART receive queue
 pub const RXQ: usize = 4096;

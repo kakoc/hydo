@@ -431,6 +431,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       and values. Every fingerprint of the examples' RESULTS.md files moves when an example is
       built again, and the Zulip example's x86_64 image also records the kernels for containers.
       AGENTS.md "Current state" changes to the epoch 8 with the pass.
+    - M459 (tentative number): the Mac engine's starved timer interrupt comes after one tick
+      period in an image of the epoch 8. It moves the Mac values of the epoch-8 images again,
+      which the same pass records. With this branch all 21 Mac images and 76 runs kept their
+      verdicts at the epoch 8. Each moved run gave its values twice. An image of the epoch 7
+      waits one second and keeps its values.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -3582,6 +3587,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at
       level 9 on one thread, 353 MB. A faster compression changes the image's bytes, so it needs
       the next fingerprint epoch.
+260. What Milestone 459 (tentative number) left of the starved timer interrupt:
+    - The report named an older hydo's image of the same project that passed. That image was
+      built again before the milestone, so it was not checked. The milestone's MySQL loop is the
+      same with the kernels of the epochs 6 and 7 and with 4 GiB of RAM. So neither the kernel
+      nor the RAM explains it.
+    - An image of the epoch 7 or before waits one second for a starved timer interrupt. A guest
+      that waits on the tick count many times then makes one tick per second of guest time. It
+      reaches its end, but slowly. Such an image gets the 4 ms rule only when it is built again
+      at the epoch 8.
 
 258. What Milestone 457 (tentative number) left of KVM fingerprints across CPU vendors.
     - The portable form is opt-in (`HYDO_KVM_PORTABLE_FP=1`). As the default it would move every
