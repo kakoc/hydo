@@ -183,7 +183,8 @@ pub fn explore_with(ctx: &Ctx, argv: &[String], plain: bool) -> i32 {
     hydo_engine::children::set_list(None);
     if let (Some((_, dir)), hydo_explore::FIRST_RUN_STOPPED) = (&first, rc) {
         // Milestone 472 (tentative number): when `hydo onboard --auto` will raise guest RAM
-        // after this failure (a SPIN at the import's guess, Milestone 452), the diagnosis reads
+        // after this failure (a SPIN or an exit budget used up at the import's guess, Milestones
+        // 452 and 472), the diagnosis reads
         // only what the run kept: its replay boots the guest once more, to the SPIN, for an
         // answer that --auto does not use (a replay of a failed boot of Twenty took 645 s and
         // 908 s on KVM)

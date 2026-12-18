@@ -2820,7 +2820,7 @@ pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
 /// Some((the new hydo.yaml, what changed)) when the room grows; None when it fits, at
 /// `hydo_manifest::RAM_MIB_MAX`, or without a `ram_mib:` line under `guest:`.
 pub fn fit_services_ram(text: &str, resources: &Value, first: bool) -> Option<(String, String)> {
-    grow_services_ram(text, Some(services_rss(resources)?), first)
+    grow_services_ram(text, Some(services_rss(resources)?), first, "")
 }
 
 /// Milestone 452 (tentative number): a run without faults that the Mac or KVM engine ended as a
@@ -2830,18 +2830,35 @@ pub fn fit_services_ram(text: &str, resources: &Value, first: bool) -> Option<(S
 /// services' room doubles ([`fit_services_ram`] with a measure that fills it), once: the next
 /// run without faults measures them. None when the line is not the import's guess.
 pub fn ram_after_spin(text: &str) -> Option<(String, String)> {
+    ram_after_starved(text, "ERROR workload: SPIN")
+}
+
+/// Milestone 472 (tentative number): [`ram_after_spin`] for a run without faults whose verdict
+/// `verdict` says that a guest out of memory may have ended it: a SPIN, or the engine's exit
+/// budget used up. At the import's 1,280 MiB on KVM the kernel's out-of-memory killer ended
+/// Twenty's server, and the guest then made 50 million exits in 994 s of the workload phase, 43
+/// million of them reads of the clock, until the engine ended the run. None for another verdict,
+/// or when the line is not the import's guess.
+pub fn ram_after_starved(text: &str, verdict: &str) -> Option<(String, String)> {
+    let how = if verdict.contains("SPIN") {
+        "ended as a SPIN"
+    } else if verdict.contains("exit budget exhausted") {
+        "used up the engine's exit budget"
+    } else {
+        return None;
+    };
     // the import's guess, or on the Mac fit_ram's line that names the import's share
     text.lines()
         .find(|l| l.starts_with("  ram_mib: "))
         .filter(|l| l.contains("# a guess:") || l.contains("the import's "))?;
-    grow_services_ram(text, None, true)
+    grow_services_ram(text, None, true, how)
 }
 
 /// Milestone 472 (tentative number): whether `hydo onboard --auto` raises `guest.ram_mib` after
 /// the failed run without faults whose verdict is `verdict` ([`ram_after_spin`]), so that the
 /// run's diagnosis need not replay it.
 pub fn ram_first(manifest: &str, verdict: &str) -> bool {
-    verdict.contains("SPIN") && ram_after_spin(manifest).is_some()
+    ram_after_starved(manifest, verdict).is_some()
 }
 
 /// The largest sum of the services' resident memory of one account of `resources.json`, in MiB.
@@ -2861,7 +2878,12 @@ fn services_rss(resources: &Value) -> Option<u64> {
 
 /// [`fit_services_ram`]'s rule for a measure of `rss` MiB, or for a run that ended as a SPIN
 /// (None: the services filled their room).
-fn grow_services_ram(text: &str, rss: Option<u64>, first: bool) -> Option<(String, String)> {
+fn grow_services_ram(
+    text: &str,
+    rss: Option<u64>,
+    first: bool,
+    how: &str,
+) -> Option<(String, String)> {
     let gi = text.find("\nguest:\n")? + "\nguest:".len();
     let rel = text[gi..].find("\n  ram_mib: ")?;
     if text[gi..gi + rel]
@@ -2902,7 +2924,7 @@ fn grow_services_ram(text: &str, rss: Option<u64>, first: bool) -> Option<(Strin
     let new_room = room + (new_ram - ram);
     let why = if spin {
         format!(
-            "{new_room}{SHARE} (hydo onboard --auto: the run without faults ended as a SPIN, as a \
+            "{new_room}{SHARE} (hydo onboard --auto: the run without faults {how}, as a \
              guest out of memory does on the Mac and KVM engines; it was {room})"
         )
     } else {
@@ -2930,8 +2952,8 @@ fn grow_services_ram(text: &str, rss: Option<u64>, first: bool) -> Option<(Strin
     };
     let said = if spin {
         format!(
-            "the run ended as a SPIN, which a guest out of memory gives on the Mac and KVM \
-             engines, with the import's guess of guest RAM: guest.ram_mib {ram} -> {new_ram} in \
+            "the run {how}, which a guest out of memory gives on the Mac and KVM engines, with \
+             the import's guess of guest RAM: guest.ram_mib {ram} -> {new_ram} in \
              hydo/hydo.yaml, and the image and the run once more"
         )
     } else {
@@ -3641,9 +3663,10 @@ pub fn run_auto(
         let y = hydo.join("hydo.yaml");
         let manifest = std::fs::read_to_string(&y).unwrap_or_default();
         // Milestone 452 (tentative number): a SPIN with the import's guess of guest RAM is most
-        // often a guest out of memory: the services' room doubles, once
-        if !had_hydo && tries <= 2 && text.contains("SPIN") {
-            if let Some((t, what)) = ram_after_spin(&manifest) {
+        // often a guest out of memory: the services' room doubles, once. Milestone 472
+        // (tentative number): so is an exit budget used up
+        if !had_hydo && tries <= 2 {
+            if let Some((t, what)) = ram_after_starved(&manifest, &text) {
                 if std::fs::write(&y, t).is_ok() {
                     println!("hydo: auto: the run without faults did not pass ({text}): {what}");
                     continue;
@@ -3963,6 +3986,14 @@ mod tests {
             "ERROR workload: SPIN (guest loops without exits; run invalid)"
         ));
         assert!(!ram_first(imp, "ERROR service start (server)"));
+        // ... and an exit budget used up (Milestone 472, tentative number)
+        let (eb, said) = ram_after_starved(imp, "ERROR workload: exit budget exhausted").unwrap();
+        assert!(eb.contains("\n  ram_mib: 2560   # 2560 MiB for the services and the kernel (hydo onboard --auto: the run without faults used up the engine's exit budget"), "{eb}");
+        assert!(
+            said.starts_with("the run used up the engine's exit budget"),
+            "{said}"
+        );
+        assert!(ram_first(imp, "ERROR workload: exit budget exhausted"));
         assert!(!ram_first(
             &sp,
             "ERROR workload: SPIN (guest loops without exits; run invalid)"
