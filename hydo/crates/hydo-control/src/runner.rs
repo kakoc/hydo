@@ -196,6 +196,12 @@ pub struct Finished {
     /// Milestone 420: every composed command's output as the host read it (not part of the
     /// transcript; [`crate::outputs`]).
     pub outputs: Vec<crate::outputs::CmdOutput>,
+    /// Milestone 463 (tentative number): the agent's events the runner saw (exits, ends of
+    /// commands and probes, refusals), each with its stop, as the agent's JSON line without its
+    /// sequence number ([`crate::outputs::agent_event_json`]). Not part of the transcript: on hvx
+    /// the agent's lines go over the host-call port, so the run's console has none of them, and
+    /// a failed run keeps them ([`crate::outputs::write_agent_events`]).
+    pub events: Vec<(StopInfo, serde_json::Value)>,
 }
 
 /// Why a conversation could not be carried out.
@@ -300,6 +306,7 @@ pub fn run_with(
     let mut dark = false;
     let mut outs = crate::outputs::Collector::default();
     outs.services(ctl.service_logs());
+    let mut events: Vec<(StopInfo, serde_json::Value)> = Vec::new();
     loop {
         let next = match here.take() {
             Some(stop) => LinkNext::Stop {
@@ -322,12 +329,14 @@ pub fn run_with(
                     console,
                     engine_verdict,
                     outputs: outs.finish(),
+                    events: std::mem::take(&mut events),
                 });
             }
             LinkNext::Stop { stop, lines } => (stop, lines),
         };
         let mut seen = Vec::new();
         let mut acks = Vec::new();
+        let mut stop_events = Vec::new();
         for l in &lines {
             let item = match &mut session {
                 None => match deframe_line(l) {
@@ -373,6 +382,9 @@ pub fn run_with(
             if let Seen::Console(t) = &item {
                 console.push((stop.n, t.trim_end_matches(['\r', '\n']).to_string()));
             }
+            if let Some(v) = crate::outputs::agent_event_json(&item) {
+                stop_events.push(v);
+            }
             seen.push(item);
         }
         // Milestone 261: the disk lost power at a cf= schedule's k-th flush, after the lines
@@ -386,6 +398,7 @@ pub fn run_with(
             seen: seen_n,
             ..stop
         };
+        events.extend(stop_events.into_iter().map(|v| (stop, v)));
         w.pending_stop = Some(Record::Stop {
             n: stop.n,
             at: stop.at,
@@ -535,6 +548,7 @@ pub fn run_with(
                             console,
                             engine_verdict: None,
                             outputs: outs.finish(),
+                            events: std::mem::take(&mut events),
                         });
                     }
                 }
@@ -564,6 +578,7 @@ pub fn run_with(
                 console,
                 engine_verdict: None,
                 outputs: outs.finish(),
+                events: std::mem::take(&mut events),
             });
         }
         link.cont()?;

@@ -545,7 +545,10 @@ pub fn transcript_files(prefix: &str) -> [(&'static str, String); 3] {
 /// tag itself (`<tag>.log`, `<tag>.agent.log`, `<tag>.work.jsonl`, ...).
 fn prefix_named(rest: &str) -> bool {
     rest.starts_with("control.")
-        || matches!(rest, "commands" | "logs" | "resources.json" | "screens")
+        || matches!(
+            rest,
+            "commands" | "logs" | "resources.json" | "screens" | crate::outputs::AGENT_EVENTS
+        )
 }
 
 /// Milestone 453 (tentative number): the files of a worker's run `tag` in `from` (an
@@ -651,6 +654,16 @@ pub fn write_run_files(dir: &Path, tag: &str, prefix: &str, ran: &Ran, boot: Opt
     }
     if let Some(bt) = boot {
         let _ = std::fs::write(dir.join(&b.1), bt.transcript.to_jsonl());
+    }
+    // Milestone 463 (tentative number): a failed run's agent events, so that its diagnosis needs
+    // no replay to read them (a reboot's own stops are not kept)
+    if ran.in_order().into_iter().any(crate::outputs::failed) {
+        let mut convs: Vec<(&str, &Finished)> = boot.map(|bt| ("boot", bt)).into_iter().collect();
+        convs.push(("run", &ran.run));
+        if let Some(rec) = &ran.recovery {
+            convs.push(("recovery", rec));
+        }
+        crate::outputs::write_agent_events(dir, prefix, &convs);
     }
 }
 
@@ -957,6 +970,8 @@ impl AgentEngine {
                     // Milestone 449: what the boot read of the services' logs and commands, and
                     // the logs at the engine's end when the engine ended the boot
                     crate::outputs::write(&spec.outdir, "", "", &fin.outputs);
+                    // Milestone 463 (tentative number): and the agent's events
+                    crate::outputs::write_agent_events(&spec.outdir, "", &[("boot", &fin)]);
                     Ok((None, None, result))
                 }
                 Err(DriveError::Run(RunError::Link(e))) => Err(e.0),
@@ -1046,6 +1061,11 @@ impl Engine for AgentEngine {
                 if let DriveError::Boot(_, fin) = &e {
                     let _ = std::fs::write(&boot_file, fin.transcript.to_jsonl());
                     crate::outputs::write(&spec.outdir, &format!("{worker}."), "", &fin.outputs);
+                    crate::outputs::write_agent_events(
+                        &spec.outdir,
+                        &format!("{worker}."),
+                        &[("boot", fin)],
+                    );
                     // Milestone 456 (tentative number): the boot's RESULT line, so that `hydo
                     // explore --first-run` gives the failed boot's run folder without a boot of
                     // `hydo run` ([`BOOT_RESULT`])
@@ -1682,13 +1702,14 @@ mod tests {
             "first.control.recovery.jsonl",
             "first.resources.json",
             "first.logs/db.log",
+            "first.agent-events.jsonl",
             "seed-1.log",
         ] {
             std::fs::write(from.join(f), f).unwrap();
         }
         std::fs::write(d.join("boot.jsonl"), "boot").unwrap();
         let n = move_run_as_one(&from, "first", Some(&d.join("boot.jsonl")), &to);
-        assert_eq!(n, 8);
+        assert_eq!(n, 9);
         for (name, was) in [
             ("one.log", "first.log"),
             ("one.agent.log", "first.agent.log"),
@@ -1698,6 +1719,8 @@ mod tests {
             ("control.recovery.jsonl", "first.control.recovery.jsonl"),
             ("resources.json", "first.resources.json"),
             ("logs/db.log", "first.logs/db.log"),
+            // Milestone 463 (tentative number): a failed run's agent events
+            ("agent-events.jsonl", "first.agent-events.jsonl"),
             ("control.boot.jsonl", "boot"),
         ] {
             assert_eq!(

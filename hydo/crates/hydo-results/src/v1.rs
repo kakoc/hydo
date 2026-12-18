@@ -1139,8 +1139,9 @@ pub struct Diagnosis {
     /// console and, when collected, from `dmesg`.
     #[serde(default)]
     pub kernel: Vec<String>,
-    /// `collected` (a replay read `evidence` in the guest), `not-collected` (with the reason in
-    /// `evidence_note`) or `failed`.
+    /// `collected` (a replay read `evidence` in the guest), `kept` (read from the services' logs
+    /// and the agent's events that the run kept, without a replay; added in M463),
+    /// `not-collected` (with the reason in `evidence_note`) or `failed`.
     pub evidence_status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_note: Option<String>,
