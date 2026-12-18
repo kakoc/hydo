@@ -139,6 +139,8 @@ pub struct Phases {
     pub jump_ns: u64,
     /// the guest time and exits of the stretches before a restore ([`Phases::rebase`])
     done: (u64, u64),
+    /// the full-state looks' arrivals counted at the last line (the engine's own count)
+    pub arrivals: u64,
     kvm: Vec<(String, u64)>,
 }
 
@@ -152,6 +154,7 @@ impl Phases {
             exits,
             jump_ns: 0,
             done: (0, 0),
+            arrivals: 0,
             kvm,
         }
     }
@@ -241,7 +244,9 @@ impl Phases {
             s.push_str(" | kvm");
             s.push_str(&kv);
         }
+        let arrivals = self.arrivals;
         *self = Phases::new(vtime, exits, kvm);
+        self.arrivals = arrivals;
         s
     }
 }

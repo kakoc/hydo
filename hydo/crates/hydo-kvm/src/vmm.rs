@@ -242,6 +242,8 @@ pub struct Vmm {
     pub state_cycles: u64,
     /// full-state looks that proved nothing (statistics)
     pub state_gave_up: u64,
+    /// the full-state looks' arrivals at their kick's instruction (statistics)
+    pub state_arrivals: u64,
     /// why the last full-state look proved nothing (the trace)
     state_why: &'static str,
     /// Function contracts (`HYDO_CONTRACTS`, Milestone 255): in no snapshot and no fingerprint.
@@ -469,6 +471,7 @@ impl Vmm {
             portable_fp: o.portable_fp,
             state_cycles: 0,
             state_gave_up: 0,
+            state_arrivals: 0,
             state_why: "",
             ct: None,
             gaps: crate::gaps::Gaps::new(o.gaps),
@@ -1924,8 +1927,13 @@ impl Vmm {
     pub fn phases_line(&mut self, tag: &str) -> Option<String> {
         self.ph.as_ref()?;
         let k = self.cpu().kvm_stats();
-        let (v, x) = (self.m.vtime, self.m.exits);
-        self.ph.as_mut().map(|ph| ph.line(tag, v, x, k))
+        let (v, x, a) = (self.m.vtime, self.m.exits, self.state_arrivals);
+        self.ph.as_mut().map(|ph| {
+            let mut l = ph.line(tag, v, x, k);
+            l.push_str(&format!(" | state arrivals {}", a - ph.arrivals));
+            ph.arrivals = a;
+            l
+        })
     }
 
     fn wait(&self) -> f64 {
@@ -2430,17 +2438,15 @@ impl Vmm {
         self.state_why = "";
         // the rewind mode's log when it is on (its checkpoint then gets the pages too)
         let shared = self.rw.on && self.rw.valid;
-        if !shared {
-            self.cpu_mut().dirty_log(true);
-        }
-        let _ = self.state_dirty(shared);
         let s0 = self.cpu().save();
         let r0 = s0.regs.rip;
-        let mut copy: std::collections::BTreeMap<u64, Vec<u8>> = Default::default();
-        let mut matches = 0u32;
         let mut arrivals = 0u64;
-        let mut period: Vec<u64> = Vec::new();
-        let mut out = loop {
+        // Milestone 472 (tentative number): first to an arrival in the kick's whole state, without
+        // KVM's dirty-page log. A proof needs two such arrivals in a row with the same pages, so a
+        // stretch that never comes back to its state needs no log. Turning the log on
+        // write-protected all of guest RAM, so every page the guest then wrote took a fault: in
+        // Twenty's boot on KVM 44 million faults, in 12,166 looks that each proved nothing.
+        let first = loop {
             self.cpu_mut().step_to(Some(&Step { at: [r0, 0], n: 1 }));
             self.watch.armed.store(true, Ordering::Relaxed);
             let e = self.run_ct();
@@ -2450,49 +2456,95 @@ impl Vmm {
                 Exit::Kick => {
                     if t0.elapsed().as_secs_f64() > budget {
                         self.state_why = "out of time";
-                        break Outcome::GaveUp;
+                        break Some(Outcome::GaveUp);
                     }
                     continue;
                 }
-                e => break Outcome::Exit(e),
+                e => break Some(Outcome::Exit(e)),
             }
             arrivals += 1;
+            self.state_arrivals += 1;
             if arrivals > ARRIVALS || t0.elapsed().as_secs_f64() > budget {
                 self.state_why = "no repeat in time";
-                break Outcome::GaveUp;
+                break Some(Outcome::GaveUp);
             }
-            if self.cpu().regs() != s0.regs || self.cpu().save() != s0 {
-                continue;
+            if self.cpu().regs() == s0.regs && self.cpu().save() == s0 {
+                break None;
             }
-            let d = self.state_dirty(shared);
-            if d.len() > MAX_PAGES {
-                self.state_why = "a pass wrote too many pages";
-                break Outcome::GaveUp;
-            }
-            let ram = self.ram.bytes();
-            let page = |p: u64| &ram[p as usize * PAGE..(p as usize + 1) * PAGE];
-            if matches > 0
-                && d.iter()
-                    .all(|p| copy.get(p).is_some_and(|c| c[..] == *page(*p)))
-            {
-                period = d;
-                break Outcome::Resolved; // proven; the walk below finds the canonical state
-            }
-            for &p in &d {
-                copy.insert(p, page(p).to_vec());
-            }
-            matches += 1;
-            if matches > MATCHES {
-                self.state_why = "RAM did not repeat";
-                break Outcome::GaveUp;
+        };
+        let logged = first.is_none();
+        let mut copy: std::collections::BTreeMap<u64, Vec<u8>> = Default::default();
+        let mut matches = 0u32;
+        let mut period: Vec<u64> = Vec::new();
+        let mut out = match first {
+            Some(o) => o,
+            None => {
+                // the proof, from this arrival: the pages each pass writes, from KVM's log
+                if !shared {
+                    self.cpu_mut().dirty_log(true);
+                }
+                let _ = self.state_dirty(shared);
+                loop {
+                    self.cpu_mut().step_to(Some(&Step { at: [r0, 0], n: 1 }));
+                    self.watch.armed.store(true, Ordering::Relaxed);
+                    let e = self.run_ct();
+                    self.watch.armed.store(false, Ordering::Relaxed);
+                    match e {
+                        Exit::Debug => {}
+                        Exit::Kick => {
+                            if t0.elapsed().as_secs_f64() > budget {
+                                self.state_why = "out of time";
+                                break Outcome::GaveUp;
+                            }
+                            continue;
+                        }
+                        e => break Outcome::Exit(e),
+                    }
+                    arrivals += 1;
+                    self.state_arrivals += 1;
+                    if arrivals > ARRIVALS || t0.elapsed().as_secs_f64() > budget {
+                        self.state_why = "no repeat in time";
+                        break Outcome::GaveUp;
+                    }
+                    if self.cpu().regs() != s0.regs || self.cpu().save() != s0 {
+                        continue;
+                    }
+                    let d = self.state_dirty(shared);
+                    if d.len() > MAX_PAGES {
+                        self.state_why = "a pass wrote too many pages";
+                        break Outcome::GaveUp;
+                    }
+                    let ram = self.ram.bytes();
+                    let page = |p: u64| &ram[p as usize * PAGE..(p as usize + 1) * PAGE];
+                    if matches > 0
+                        && d.iter()
+                            .all(|p| copy.get(p).is_some_and(|c| c[..] == *page(*p)))
+                    {
+                        period = d;
+                        break Outcome::Resolved; // proven; the walk below finds the canonical state
+                    }
+                    for &p in &d {
+                        copy.insert(p, page(p).to_vec());
+                    }
+                    matches += 1;
+                    // one more than before Milestone 472: the log starts at an arrival here,
+                    // so the first pass gives the copies that the part of a pass from the kick
+                    // gave before
+                    if matches > MATCHES + 1 {
+                        self.state_why = "RAM did not repeat";
+                        break Outcome::GaveUp;
+                    }
+                }
             }
         };
         self.cpu_mut().step_to(None);
         if out == Outcome::Resolved {
             out = self.state_walk(&s0, &period, t0, budget);
         }
-        let _ = self.state_dirty(shared);
-        if !shared {
+        if logged || shared {
+            let _ = self.state_dirty(shared);
+        }
+        if logged && !shared {
             self.cpu_mut().dirty_log(false);
         }
         match out {
