@@ -139,7 +139,8 @@ pub struct Args {
     pub bursts: bool,
     pub turn_margin: Option<i64>,
     /// `--run-limit SECS` (Milestone 461, tentative number): the host time each phase of a run
-    /// may take on hvx (the engine's `HVX_EXPLORE_WALL_SECS`; None: its default, 900).
+    /// may take (hvx's `HVX_EXPLORE_WALL_SECS`, None: its default, 900; since Milestone 462 the
+    /// KVM engine's `HYDO_KVM_WALL_SECS` and the Mac engine's `HVM_WALL_SECS`, None: no limit).
     pub run_limit: Option<i64>,
     /// `--sweep turns` (M205): the turn lengths searched, `LO-HI` (None: the engine's default,
     /// [`crate::turns::range_of`]).

@@ -50,6 +50,9 @@ pub struct Options {
     pub max_exits: Option<String>,
     /// `HVM_RUN_EXITS`: the engine's exit budget per phase (default 50,000,000).
     pub run_exits: Option<String>,
+    /// `HVM_WALL_SECS`: host seconds each phase of a run may take (`--run-limit SECS`, Milestone
+    /// 462, tentative number; unset or `0`: no limit).
+    pub wall_secs: Option<String>,
     /// `HVM_ECHO`, set: the console copied to stdout as it is written.
     pub echo: bool,
     /// `HVM_TRACE`: one line per exit into this file.
@@ -141,6 +144,7 @@ impl Options {
             step: t(HVM_STEP),
             max_exits: t(HVM_MAX_EXITS),
             run_exits: t(HVM_RUN_EXITS),
+            wall_secs: t(HVM_WALL_SECS),
             echo: e.is_set(HVM_ECHO),
             trace: t(HVM_TRACE),
             trace_watch: t(HVM_TRACE_WATCH),

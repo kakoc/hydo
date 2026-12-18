@@ -305,6 +305,10 @@ variables! {
     HVM_MAX_EXITS: Hvm, Developer, "number", "200000000", "hydo-hvm hvm";
     /// The engine's exit budget per phase of a run.
     HVM_RUN_EXITS: Hvm, Developer, "number", "50000000", "hydo-hvm";
+    /// Host seconds each phase of a run (the workload, the checks, the recovery) may take; a
+    /// phase that takes longer ends the run with `TIMEOUT <phase>` (`--run-limit SECS`,
+    /// Milestone 462, tentative number). Unset or 0: no limit.
+    HVM_WALL_SECS: Hvm, Developer, "number", "no limit", "hydo-hvm";
     /// Set: copy the console to stdout as it is written.
     HVM_ECHO: Hvm, Developer, "flag: set", "", "hydo-hvm";
     /// One line per VM exit into this file (and the interrupted PC at each acknowledge).
@@ -418,6 +422,11 @@ variables! {
     /// (Milestone 452, tentative number); the first 30 s of it give one line in the engine's
     /// log. 0: off.
     HYDO_KVM_CRAWL_SECS: Kvm, Developer, "number", "300", "hydo-kvm";
+    /// Host seconds each phase of a run (the workload, the checks, the recovery) may take; a
+    /// phase that takes longer ends the run with `TIMEOUT <phase>`, or with `ERROR host time
+    /// <phase>` when short turns or a crawling clock made it slow (`--run-limit SECS`, Milestone
+    /// 462, tentative number). Unset or 0: no limit.
+    HYDO_KVM_WALL_SECS: Kvm, Developer, "number", "no limit", "hydo-kvm";
     /// `0` turns off, and any other value turns on, the spin observer's full-state cycles: it
     /// also proves loops that store to memory and use the vector registers, when the whole
     /// machine state repeats (every store rewrites the bytes that are there), and resolves them

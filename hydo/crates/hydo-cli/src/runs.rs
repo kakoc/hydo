@@ -381,18 +381,20 @@ pub fn memory_refusal(ctx: &Ctx, eargs: &[String]) -> Option<String> {
 /// options `eargs` (`hydo run`'s choice: hvx, or KVM with `--backend kvm`, on Linux; hvm on the
 /// Mac). Dies with `hydo: ` when the engine or the image's kernel is missing.
 /// Milestone 461 (tentative number): `--run-limit SECS` of `hydo run` and `hydo repro`, the host
-/// time each phase of a run may take on hvx (`HVX_EXPLORE_WALL_SECS`, default 900).
+/// time each phase of a run may take on hvx (`HVX_EXPLORE_WALL_SECS`, default 900); since
+/// Milestone 462 (tentative number) on the KVM and Mac engines too (no limit by default).
 static RUN_LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
 /// The help line of `--run-limit`.
 pub const RUN_LIMIT_HELP: &str =
     "  --run-limit SECS the host time that each phase of a run (the workload, the checks) may take\n                   \
-     on hvx (default 900); a phase that takes longer ends the run with TIMEOUT, or with an\n                   \
-     ERROR that names a turn q= shorter than the default when that made it slow";
+     (hvx: default 900; KVM and the Mac: no limit by default); a phase that takes longer ends\n                   \
+     the run with TIMEOUT, or with an ERROR that names a turn q= shorter than the default (or\n                   \
+     on KVM a crawling clock) when that made it slow";
 
 /// Take `--run-limit SECS` from `args` (Milestone 461); dies on a value that is not a whole number
-/// of seconds from 1 up, or on an engine other than hvx.
-pub fn take_run_limit(ctx: &Ctx, args: &mut Vec<String>) {
+/// of seconds from 1 up.
+pub fn take_run_limit(args: &mut Vec<String>) {
     let Some(v) = take(args, "--run-limit") else {
         return;
     };
@@ -402,9 +404,6 @@ pub fn take_run_limit(ctx: &Ctx, args: &mut Vec<String>) {
             "--run-limit {v}: a whole number of seconds, 1 or more"
         )),
     };
-    if ctx.platform != Platform::Linux || ctx.kvm {
-        die("--run-limit is the hvx engine's limit of host time; the KVM and Mac engines end a run that does not end at their exit budgets");
-    }
     let _ = RUN_LIMIT.set(n);
 }
 
@@ -440,7 +439,12 @@ pub fn controlled_engine(
                 eprintln!("hydo: {n}");
             }
             let spec = spec_from_args(eargs, image, b.kernel, Some(b.initrd), &abspath(outdir));
-            let k = hydo_engine::kvm::Kvm::for_release(&ctx.root, ctx.config.env.clone());
+            let mut k = hydo_engine::kvm::Kvm::for_release(&ctx.root, ctx.config.env.clone());
+            // Milestone 462 (tentative number): `--run-limit SECS`
+            if let Some(n) = RUN_LIMIT.get() {
+                k.env
+                    .push(hydo_engine::run_limit_env(hydo_engine::EngineKind::Kvm, *n));
+            }
             (Arc::new(k), spec)
         }
         Platform::Linux => {
@@ -458,10 +462,8 @@ pub fn controlled_engine(
             }
             // Milestone 461 (tentative number): `--run-limit SECS`
             if let Some(n) = RUN_LIMIT.get() {
-                extra_env.push(format!(
-                    "{}={n}",
-                    hydo_config::registry::HVX_EXPLORE_WALL_SECS
-                ));
+                let (k, v) = hydo_engine::run_limit_env(hydo_engine::EngineKind::Hvx, *n);
+                extra_env.push(format!("{k}={v}"));
             }
             let hvx = Hvx {
                 engine: hvxenv::engine(ctx),
@@ -497,10 +499,13 @@ pub fn controlled_engine(
             if spec.vcpus != 1 {
                 die("the Mac engine runs one vCPU (--vcpus needs hvx)");
             }
-            (
-                Arc::new(Hvm::for_release(&ctx.root, ctx.config.env.clone())),
-                spec,
-            )
+            let mut h = Hvm::for_release(&ctx.root, ctx.config.env.clone());
+            // Milestone 462 (tentative number): `--run-limit SECS`
+            if let Some(n) = RUN_LIMIT.get() {
+                h.env
+                    .push(hydo_engine::run_limit_env(hydo_engine::EngineKind::Hvm, *n));
+            }
+            (Arc::new(h), spec)
         }
     }
 }
@@ -1249,7 +1254,7 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     let mut args = argv.to_vec();
     let outdir = take(&mut args, "--out");
     let known = take(&mut args, "--known-errors");
-    take_run_limit(ctx, &mut args);
+    take_run_limit(&mut args);
     let no_diagnose = match args.iter().position(|a| a == "--no-diagnose") {
         Some(i) => {
             args.remove(i);
@@ -1564,7 +1569,7 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
 
 pub fn cmd_repro(ctx: &Ctx, argv: &[String]) -> i32 {
     let mut args = argv.to_vec();
-    take_run_limit(ctx, &mut args);
+    take_run_limit(&mut args);
     if let Some(i) = args.iter().position(|a| a == "--regressions") {
         args.remove(i);
         return cmd_regressions(ctx, args);

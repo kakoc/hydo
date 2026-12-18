@@ -47,14 +47,11 @@ pub fn line(
             "guest branches"
         };
         if q > 0 && q < d {
-            let limit = if kind == EngineKind::Hvx {
-                "; --run-limit SECS ends it sooner"
-            } else {
-                ""
-            };
+            // every engine has the option since Milestone 462 (tentative number)
             l.push_str(&format!(
                 " (turns of q={q} {unit} on {vcpus} vCPUs, {} times shorter than the default \
-                 {d}: each turn's end costs the host a switch, so such a run is slow{limit})",
+                 {d}: each turn's end costs the host a switch, so such a run is slow; \
+                 --run-limit SECS ends it sooner)",
                 d / q
             ));
         } else {
@@ -116,7 +113,7 @@ mod tests {
             k.contains("q=16 counted exits on 2 vCPUs, 16 times shorter than the default 256"),
             "{k}"
         );
-        assert!(!k.contains("--run-limit"), "hvx's option: {k}");
+        assert!(k.contains("--run-limit"), "every engine's option: {k}");
         let long = line(
             0,
             "seed-1",

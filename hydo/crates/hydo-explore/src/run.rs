@@ -654,9 +654,6 @@ fn setup(a: Args, env: &Env) -> Cx {
         if n < 1 {
             die("hydo explore: --run-limit is a whole number of seconds, 1 or more");
         }
-        if cx.kvm || cx.ex.backend != Backend::Hvx {
-            die("hydo explore: --run-limit is the hvx engine's limit of host time; the KVM and Mac engines end a run that does not end at their exit budgets");
-        }
     }
     if let Some(tm) = a.turn_margin {
         if a.vcpus < 2 || !(8..=(1 << 20)).contains(&tm) {
@@ -1147,15 +1144,18 @@ fn make_pool(cx: &Cx) -> Pool {
     if let Some(tm) = cx.a.turn_margin {
         extra.push(format!("{}={tm}", hydo_config::registry::HVX_TURN_MARGIN));
     }
-    // Milestone 461 (tentative number): `--run-limit SECS`, hvx's host time for each phase
-    if let Some(n) = cx.a.run_limit {
-        extra.push(format!(
-            "{}={n}",
-            hydo_config::registry::HVX_EXPLORE_WALL_SECS
-        ));
+    // Milestone 461 (tentative number): `--run-limit SECS`, the host time for each phase (on
+    // every engine since Milestone 462)
+    let limit = |kind| {
+        cx.a.run_limit
+            .map(|n| hydo_engine::run_limit_env(kind, n as u64))
+    };
+    if let Some((k, v)) = limit(hydo_engine::EngineKind::Hvx) {
+        extra.push(format!("{k}={v}"));
     }
     let (engine, spec): (Arc<dyn ControlledEngine + Send + Sync>, BootSpec) = if cx.kvm {
-        let e = hydo_engine::kvm::Kvm::for_release(&cx.env.root, cx.env.config.env.clone());
+        let mut e = hydo_engine::kvm::Kvm::for_release(&cx.env.root, cx.env.config.env.clone());
+        e.env.extend(limit(hydo_engine::EngineKind::Kvm));
         let image = cx.build.join(&cx.image);
         let mut spec = BootSpec {
             image,
@@ -1196,7 +1196,7 @@ fn make_pool(cx: &Cx) -> Pool {
     } else if cx.ex.backend == Backend::Hvm {
         let e = hvm::Hvm {
             hvmx: hvm::program(&cx.env.root, &cx.env.config.hvm),
-            env: Vec::new(),
+            env: limit(hydo_engine::EngineKind::Hvm).into_iter().collect(),
             config: cx.env.config.env.clone(),
         };
         let spec = BootSpec {

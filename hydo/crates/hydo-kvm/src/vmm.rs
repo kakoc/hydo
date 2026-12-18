@@ -225,6 +225,10 @@ pub struct Vmm {
     /// a guest clock that crawls ([`crate::crawl`], Milestone 452): in no snapshot and no
     /// fingerprint
     crawl: crate::crawl::Crawl,
+    /// Milestone 462 (tentative number): the host time at which the run loop ends the current
+    /// phase with [`STOP_HOST_TIME`] (`HYDO_KVM_WALL_SECS`, `--run-limit`; None: no limit, as
+    /// every recorded value was taken). In no snapshot and no fingerprint.
+    pub deadline: Option<Instant>,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -343,6 +347,12 @@ fn watchdog(w: Arc<Watch>, kicker: Kicker) {
 }
 
 impl Vmm {
+    /// Milestone 462 (tentative number): what the crawl watcher measured while the guest's clock
+    /// crawls ([`crate::crawl::Crawl::crawling`]).
+    pub fn crawling(&self) -> Option<&str> {
+        self.crawl.crawling()
+    }
+
     /// The VM with the kernel, the initramfs and the command line loaded, the devices, and a
     /// vCPU at the kernel's 64-bit entry.
     pub fn new(
@@ -425,6 +435,7 @@ impl Vmm {
             bt_margin: o.branch_margin.max(32),
             bt: None,
             crawl: crate::crawl::Crawl::new(o.crawl_secs),
+            deadline: None,
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -1126,6 +1137,11 @@ impl Vmm {
             }
             if self.m.exits >= self.max_exits {
                 return STOP_LIMIT;
+            }
+            // Milestone 462 (tentative number): the phase's host time is used up; decided on host
+            // time, so it changes no run that ends before it
+            if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                return STOP_HOST_TIME;
             }
             // Milestone 313: a request of hang= that never completes, waited on long enough
             if self
