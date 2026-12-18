@@ -4516,3 +4516,22 @@ quickstart's two `RESULT` lines are `261998c039e68075` (`wfp=df586b208e8199fe`) 
 failures and 4 minimal schedules of before, and `hydo repro` reproduced 13 of 13. On KVM it found
 11 failures and the same five minimal schedules, and reproduced 16 of 16. The Mac's messages
 tutorial gives `a17d3a35e0c82619` twice and the same minimal schedule.
+
+## 43. What the fingerprint epoch 9 moves on the Mac (Milestone 473, 2026-12-18)
+
+Milestone 473 (tentative number) keys one change of the arm64 build on the fingerprint epoch 9.
+The epoch stays 8 in this milestone, so nothing moves now. This section says what a later release
+moves on the Mac when it raises `hydo_image::EPOCH` to 9 (docs/OPEN-ITEMS.md open item 105).
+
+**The default of the epoch 9** (`hydo_image::defaults`): `cpio_parallel_gzip`. hydo-build
+compresses an arm64 image's initramfs on every thread, as one gzip member of pieces of 1 MiB at
+level 6 (`hydo_build::cpio::Gzip::Parallel`). Before, zlib compressed it at level 9 on one thread.
+The default is off for x86_64 images, whose root is a disk.
+
+**What moves.** Every arm64 image built at the epoch 9 has a new initramfs, so every Mac image of
+the list has new bytes. Its data disk keeps its bytes. The guest kernel reads the initramfs into
+guest RAM and unpacks the same files from it, so each Mac run's fingerprint moves with the
+initramfs's bytes in guest RAM. Verdicts stay the same where they do not depend on time. The
+milestone's test build at the epoch 9 ran the schedules of `hvm/voting`, `hvm/redis-oci`, and
+`hvm/release-redis` twice each (docs/HISTORY.md, Milestone 473). Every verdict was the recorded one, and each run gave the same fingerprint twice. All 14
+fingerprints moved. The hvx and KVM images are x86_64 images, so this default moves none of their values.

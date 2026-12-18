@@ -416,6 +416,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M473 (tentative number): nothing moves at the epoch 8; eight recorded Mac images kept their
+      bytes. When a release raises the fingerprint epoch to 9, every Mac image of
+      `hydo/onboard/recorded.json` gets a new initramfs (the parallel gzip). Its bytes and every
+      Mac run's fingerprint move then (docs/REBASELINE.md section 43). No hvx or KVM value moves
+      for it.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -3572,7 +3577,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       too; a build notices only a kept file of another size.
     - The Mac's build of the voting example spent 90 s of its 102 s on the initramfs: deflate at
       level 9 on one thread, 353 MB. A faster compression changes the image's bytes, so it needs
-      the next fingerprint epoch.
+      the next fingerprint epoch. Milestone 473 (tentative number) keyed a parallel gzip of the
+      initramfs on the fingerprint epoch 9: a test build at the epoch 9 built the image in 15 s.
+      Until a release raises the epoch, zlib's level 9 takes 86 s of each such build. The helper
+      VM's data file system (5 s) is then the longest step.
 260. What Milestone 459 (tentative number) left of the starved timer interrupt:
     - The report named an older hydo's image of the same project that passed. That image was
       built again before the milestone, so it was not checked. The milestone's MySQL loop is the

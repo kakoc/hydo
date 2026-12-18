@@ -1819,3 +1819,9 @@ build machine, before 2026-10-13.
   twice to the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the
   Mac, and KVM, where a runner rebuilt the Linux tarball byte for byte. The tag's workflow
   published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names 0.13.0
+- Milestone 473 (tentative number): speed of the Mac's arm64 build. The archive goes to zlib
+  while it is made, the disk is made beside the initramfs, and the image services' trees are
+  unpacked on up to four threads. Two builds of the voting example took 193 s instead of 233 s,
+  with every recorded byte. From the fingerprint epoch 9 the initramfs is one gzip member made on
+  every thread at level 6. A test build at the epoch 9 took 30 s for the same two builds. The
+  epoch stays 8, so nothing recorded moved (open items 105 and 254).
