@@ -38620,3 +38620,10 @@ hydo-engine, hydo-config, hydo-manifest and hydo-build, the inspect tests of the
 `cargo test -p hydo-agents --test it`, and `equivalence::cli_matches_golden`, whose two answers
 of `hydo guide manifest` were written again for the new text of MANIFEST.md. The configuration
 inventory names `hydo-hvm` as a reader of `HYDO_CLOCK_JITTER`.
+
+The new example's two manifests enter the corpus goldens of every manifest in the tree:
+`hydo-control`'s `corpus-quick.txt` (the test
+`corpus::the_core_controllers_transcripts_on_the_identity_corpus`) and, from the same list,
+`hydo-explore`'s `corpus-full.txt` and `identity-quick.txt`. They were not written again here;
+the lead re-records them in the next batch (`HYDO_BLESS=1 cargo test -p hydo-control --test it`).
+The explorer reads both manifests: their workload has 4 steps, the generators' least.
