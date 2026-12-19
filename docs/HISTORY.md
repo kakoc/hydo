@@ -39193,8 +39193,11 @@ logging `debugfs` wrapper, before the exploration of seeds 1 and 2:
 On a runner one `debugfs` start takes 3 ms, because nothing else writes to its disk. The first
 start of each runner took 3.0 s and 3.5 s: it reads the image's metadata from the disk for the
 first time. So on KVM runners the change saves about 0.17 s of a run. Both runs of each runner
-gave the same fingerprint and `OK`. The two runners' vendors differ, and KVM fingerprints differ
-between vendors, so the before and after fingerprints are not compared.
+gave the same fingerprint and `OK`: `2f6dee885be8bf01` on the AMD runner and `3b54bb5120d7c51b` on
+the Intel one. A third run of the branch with the change also got an Intel Xeon 6975P-C. Its runs
+took 62.6 s and 57.8 s with 3 `debugfs` starts each, and gave `3b54bb5120d7c51b` again. KVM
+fingerprints differ between CPU vendors, so the fingerprints before and after the change were not
+compared on KVM.
 
 **5. The exploration workflow.** On 2026-12-19 another milestone ran `explore.yml` over the
 releases 0.13.0 and 0.13.1. Both runs failed in their build job with exit code 1 and no message.
