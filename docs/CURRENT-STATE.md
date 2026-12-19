@@ -1051,7 +1051,8 @@ whose registry refuses or does not answer is saved from the local Docker (`docke
 --platform`) and pinned in the lock file (`from_docker: true`). fetch-images.sh saves a missing
 file again with `hydo-fetch-image docker` and stops at another digest until
 `HYDO_ACCEPT_REBUILD=1`. Since M482 it also compares a file that is there with the local Docker's
-image under the name, and `hydo build` warns when they differ. A registry on the loopback is reached over plain HTTP, as Docker does.
+image under the name, and `hydo build` warns when they differ. Since M488 it builds the file of a
+Compose `build:` service again when it is there, and `hydo build` warns of changed sources. A registry on the loopback is reached over plain HTTP, as Docker does.
 The proof is a registry in the test process and Docker's `registry:2` with htpasswd, never a
 real registry. Since M347 an image with only a linux/arm64 build is imported without
 `--from-docker`, and its settings come from that build. `hydo compose` warns that it runs on
@@ -1819,6 +1820,24 @@ The epoch stays 8:
   `HYDO_ACCEPT_REBUILD=1`. `hydo build` warns about such a file with the command that saves it.
 
 The details are in `docs/HISTORY.md` Milestone 482; open item 273 has what is left.
+
+**Each service's own host name, and changed sources of Compose builds (M488, tentative number).**
+The epoch stays 8:
+- With `network: bridge` and `guest.service_hostnames: true`, each service runs in a UTS namespace
+  of its own. Its host name is its `hostname:`, else its name, at its own address in `/etc/hosts`,
+  as Docker gives each container one. Before, every service had the guest's one host name, and
+  each broker of a three-broker Kafka cluster advertised the same name at a loopback address. It
+  is the default from the fingerprint epoch 9 (`service_hostnames`). `network: loopback` keeps
+  one host name.
+- `hydo compose` writes `hostname:` from Compose's `hostname:` or from a Compose name that is not
+  the hydo name. `hydo build --check` warns when a manifest's own `/etc/hosts` does not name a
+  service's host name at its address.
+- fetch-images.sh builds the image of a Compose `build:` service again when its file is there, and
+  keeps the file when Docker's cache gives the same image. Another image is saved and stops at the
+  pin until `HYDO_ACCEPT_REBUILD=1`. `hydo build` warns when the local Docker's image under the
+  tag changed, or a file of the build context is newer than the image file, with the command.
+
+The details are in `docs/HISTORY.md` Milestone 488; open item 273 has what is left.
 
 ## Rules and audits
 
