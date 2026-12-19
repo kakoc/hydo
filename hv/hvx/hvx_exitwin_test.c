@@ -24,6 +24,10 @@
  *                          and `ents` 0 copy what hvx_abi.h says.
  * Both run without the PMU clock; when the host has an exact PMU (A repeats with it), the same
  * guest runs with the clock too, and B's ticks equal HVX_GET_PMU's.
+ *
+ * `hvx_exitwin_test quick` (the debug kernel's bundle, where every exit of a nested VM is slow)
+ * runs A and B once each instead of twice, and leaves out the part with the PMU clock (the bare-
+ * metal suite runs it); B is still compared with A. Each line gives the seconds of its run.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,13 +35,14 @@
 #include <stdint.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <time.h>
 #include <errno.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include "hvx_abi.h"
 
 #define MEM		(2 * 1024 * 1024)
-#define N		100000U
+#define N		40000U		/* 2N + 3 events: more than the ring holds */
 #define N2		5000000ULL
 #define DEADLINE	51000U
 #define HLT_AT		56
@@ -267,12 +272,22 @@ static int window(int pmu, struct res *o, struct hvx_exitwin *keep)
 	return ok;
 }
 
-int main(void)
+static double secs(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec + t.tv_nsec / 1e9;
+}
+
+int main(int argc, char **argv)
 {
 	struct res a[2], b[2], pa[2], pb[2];
 	struct hvx_exitwin w[2], pw[2];
 	struct hvx_caps caps;
 	int i, ok = 1, fd0, pmu;
+	const int quick = argc > 1 && !strcmp(argv[1], "quick"), reps = quick ? 1 : 2;
+	double t;
 
 	fd0 = open("/dev/hvx", O_RDWR);
 	if (fd0 < 0) { perror("open /dev/hvx"); return 1; }
@@ -281,8 +296,10 @@ int main(void)
 		caps.vm_flags = 0;
 	close(fd0);
 
-	for (i = 0; i < 2; i++) {
+	for (i = 0; i < reps; i++) {
+		t = secs();
 		plain(0, &a[i]);
+		printf("(%.2f s) ", secs() - t);
 		show("A", i, &a[i]);
 		if (!same(&a[i], &a[0]) || a[i].rsi || a[i].rcx)
 			ok = 0;
@@ -291,8 +308,10 @@ int main(void)
 		printf(ok ? "hvx_exitwin_test: PASS (without the flag only)\n" : "hvx_exitwin_test: FAIL\n");
 		return ok ? 0 : 1;
 	}
-	for (i = 0; i < 2; i++) {
+	for (i = 0; i < reps; i++) {
+		t = secs();
 		ok &= window(0, &b[i], &w[i]);
+		printf("(%.2f s) ", secs() - t);
 		show("B", i, &b[i]);
 		if (!same(&b[i], &a[0]) || memcmp(&w[i], &w[0], sizeof(w[0]))) {
 			printf("B run %d: another final state or window than run 0 or A\n", i);
@@ -300,8 +319,10 @@ int main(void)
 		}
 	}
 
-	pmu = plain(1, &pa[0]) && plain(1, &pa[1]);
-	if (pmu && same(&pa[0], &pa[1]) && pa[0].pmu_total) {
+	pmu = !quick && plain(1, &pa[0]) && plain(1, &pa[1]);
+	if (quick) {
+		printf("quick: the part with the PMU clock is left out\n");
+	} else if (pmu && same(&pa[0], &pa[1]) && pa[0].pmu_total) {
 		show("A (PMU clock)", 0, &pa[0]);
 		for (i = 0; i < 2; i++) {
 			ok &= window(1, &pb[i], &pw[i]);
