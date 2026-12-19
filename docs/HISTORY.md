@@ -38497,3 +38497,190 @@ resolved so:
   merge with `HYDO_BLESS=1`.
 - Open item 272 no longer says that `hydo build --check` does not warn of an old readiness check
   with `chpst -u`. It names the examples `lago` and `directus`, which still have such checks.
+
+## Milestone 479 (tentative number): `hydo onboard --auto`'s run without faults on apps it has never seen
+
+Status: done on 2026-12-19, on hvx on the bare-metal machine, on the branch `m479-auto-first-run`
+(from `main` at `b8a57e51`, which has the 0.13.1 release). The number may change at the merge.
+Every `--auto` ran with `--workers 1` in a fresh copy of the app's release tag, through
+`~/bin/hvx-run`. No VM ran on the Mac. Nothing recorded moved.
+
+The user made the first run without faults (step 4 of `--auto`) a product focus: on an app that
+hydo has never seen, it must pass without a hand edit. Campaign R (Milestone 477, tentative
+number, open item 277) found that every new app still stopped there. Each fix below addresses a
+cause that many apps share. No fix names an app.
+
+**The chpst fix is on `main`.** Umami's Compose healthcheck never passed in campaign R, because
+the import put `/.hydo/busybox chpst -u <user>` before a check that the fingerprint epoch 8 already
+runs as the user. Milestone 472's import fix (`6294d295`) is on `main`. So is 0.13.1's warning of
+`hydo build --check` (`854dd027`), and this branch starts from both.
+
+**1. Placeholder and missing secrets.** The import (`hydo compose`) now gives a test secret to:
+
+- a variable that names a secret of the app and holds a placeholder. The name ends in
+  `SECRET`, `_KEY`, `_TOKEN`, `_SALT` or `_PEPPER`, without a word of another service's key
+  (`STRIPE`, `AWS`, `SMTP`, `OPENAI`), a public key or a client's id. The value is a text that a
+  guide has a person replace: `REPLACE_WITH_LONG_SECRET`, `change-me`, `your-secret`,
+  `<secret>`, or a text with `random` or `generate`. A password stays, because it works as it is
+  and a database's URL often holds the same value (Docmost's `STRONG_DB_PASSWORD`).
+- a secret that the Compose file requires and that no `.env` sets
+  (`${APP_SECRET:?Set APP_SECRET in your .env file}`), as an unset `${APP_SECRET}` does since
+  Milestone 437. The import stopped on it before.
+
+The secret has the form that the documentation names, else Milestone 437's test secret of 62
+characters. The import reads the form from the placeholder itself
+(`replace-me-with-a-64-character-hex-string`). It also reads the line that names the variable
+and the three comment lines before it, in the Compose file, the README, and the example `.env`. For
+example, `openssl rand -hex 32` gives 64 hexadecimal digits, `openssl rand -base64 32` base64 of
+32 bytes, and "at least 48 characters" 48 hexadecimal digits. The value is SHA-256 of the
+variable's name, chained, so every import gives the same value. The import warns of each
+replacement, and the service's comment names it.
+
+When a service still refuses to start, `--auto` reads the end of the service's log. A line with
+a word of refusal (`must`, `invalid`, `required`, `failed`, `constraint`) that names a secret
+variable gets that variable a test secret of the length that the line names, and the run goes
+once more. A warning is no refusal: Metabase warns that `MB_SESSION_SECRET_KEY` is not set, and
+starts.
+
+The import also reads an example `.env` only for a Compose file that uses a variable. Docmost's
+and PhotoPrism's use none, and the warning "the variables come from .env.example" hid the others.
+
+**2. Writes to the read-only root.** A run without faults whose service stopped at its start now
+gets these fixes, each with one more build and run:
+
+- Each service's own log (`logs/<service>.log`) names the folders that it could not write. The
+  service that wrote gets the tmpfs, also when the verdict names another service. Milestone 437
+  gave the folders of all logs to the service of the verdict, and only once.
+- A write to the system's files or to the root's top (`/etc/group`, `/metabase.db`) gives the
+  service a container's writable root, `writable: overlay` (Milestone 434). Milestone 437's
+  retry gave Metabase a tmpfs at the file `/etc/group`, and the mount failed with `Not a
+  directory`.
+- A service that exited at its start while its logs name no cause that hydo knows (the run's
+  diagnosis says `service-exited`) gets `writable: overlay` once. A write to the read-only root
+  is the most common cause that a log does not name. Docker gives every container a writable
+  layer. Docmost writes its web app's `index.html` at every start, and its logger dropped the
+  error.
+- A program that ran out of memory at the import's guess of guest RAM (Java's
+  `OutOfMemoryError`, Node's `heap out of memory`, `Cannot allocate memory`, the kernel's OOM
+  killer) raises `guest.ram_mib` as a SPIN does since Milestone 452, at most twice. A JVM takes a
+  quarter of the RAM it sees for its heap. Under Docker that is a quarter of the host's RAM, and
+  in hydo a quarter of the guest's: Metabase's JVM had 235.9 MB in 1,024 MiB.
+
+The tmpfs retry now runs only when a service's start failed. PhotoPrism writes to
+`/etc/ssl/certs` and `/scripts` and runs on.
+
+**3. Sign-ins that the Compose file names.** An app's service with an account in its
+environment signs in as that user. The account is a pair `<P>_PASSWORD` (or `_PASS`, `_PASSWD`,
+`_PWD`) and `<P>_USER` (or `_USERNAME`, `_NAME`, `_LOGIN`, `_EMAIL`), where `<P>` names an
+administrator or a first user (`ADMIN`, `SUPERUSER`, `DEFAULTUSER`, `OWNER`, `INITIAL`). An
+administrator without a user variable is `admin`, the default of most apps. A database's, a mail
+server's or a broker's account does not count. The plan's sign-in is, in this order:
+
+- the description's sign-in operation: a `POST` whose last part is `login`, `session`, `signin`
+  or `authenticate`, with a JSON body that has a password. The body takes the user and the
+  password in the description's own field names. The token's field is `access_token`, `token`
+  or `accessToken` of the answer's schema, else `access_token`. A sign-in by a form (Gotify's
+  `/auth/local/login`) is left out.
+- basic authentication, when the description declares it.
+- a guess: a sign-in route of the route scan with a guessed body, else basic authentication. A
+  guessed sign-in leaves the write a comment of the plan beside other resources, as before.
+
+The OpenAPI reading also improved:
+
+- A Swagger 2.0 description is read in the shape of OpenAPI 3: `basePath`, an `in: body`
+  parameter as the request body, an answer's `schema`, and `securityDefinitions`. Before, a
+  Swagger 2.0 write had the body `{}`. Gotify's `POST /user` got `400 Field 'name' is required`.
+- A `POST` of a collection with a `GET` of `<collection>/{x}` comes before a `PUT` of an id that
+  the client chooses. Such a `PUT` is most often an update of an item that the system made:
+  PhotoPrism's `PUT /api/v1/albums/{uid}` and `PUT /api/v1/faces/{id}` got `404` for a new id.
+- The answer's id is the field that the read's parameter names: PhotoPrism's `{uid}` is the
+  album's `UID`, and its `ID` is a number that the read refuses with `404`. Else it is the
+  item's own id (`id`, `ID`, `UID`, `uuid`), not another's (`CoverUID`).
+- A list whose `GET` requires query parameters gets their values from the description: a
+  default, an example, an enumeration's first value, or a number's maximum up to 1,000.
+  PhotoPrism's `GET /api/v1/albums` answers `400` without `count`. A required parameter without
+  such a value leaves the plan without a `list` line.
+
+**4. The route scan.** It now reads:
+
+- Next.js's route files: the App Router's `app/**/route.ts` with `export async function POST`
+  (route groups `(name)` left out, `[id]` as `{id}`), and the Pages Router's `pages/api/**`
+  with the methods that the handler compares `req.method` with. Umami's whole API is such files.
+- NestJS's `app.setGlobalPrefix('api')`, which every controller's route gets. Docmost's routes
+  are `/api/...`.
+
+For the trial write, `--auto` takes the first data route whose words say that it makes an item
+(`create`, `add`, `new`, `save`, `upload`). It never takes one that removes an item (`delete`,
+`remove`, `archive`) while another is there. The routes of an account's sign-in (`auth`,
+`verify`, `session`, `token`) come after the data. Docmost's first choice was
+`POST /attachments/delete`, and Umami's `POST /api/auth/verify`.
+
+**A line for the guest's hostname.** The import's `/etc/hosts` has the line `127.0.0.1 (none)`
+for the guest's hostname, as Docker gives each container a line for its own. Metabase's
+scheduler resolves the host's name in its first start's migration and stopped with "Couldn't get
+host name" without it (open item 249).
+
+**The proof.** Each app ran `hydo onboard --auto --workers 1` in a fresh copy of its tag, once with
+`main`'s `hydo` (before) and once with this branch's (after). The times are from the start of
+`--auto` to the end of step 4's run, on a machine that other sessions shared. PhotoPrism's run
+used the branch's last build. The other four ran the build before its last two changes, the
+values of a list's required query and the id that the read's parameter names, which their plans
+do not use. The before column
+also names campaign R's and the earlier campaigns' stops.
+
+| app | the stop before this milestone | `main` (before) | this branch (after) |
+|---|---|---|---|
+| Umami 3.5.1 | campaign R: step 4 after 2 min 28 s (the `chpst -u` readiness check), with the README's `.env` | the import stopped at once: `required variable APP_SECRET is not set`. With the README's `.env` the run passed after 139 s | passed after 104 s, without `.env`; 0 of 20 schedules failed |
+| Docmost 0.98.1 | campaign R: step 4 after 2 min 36 s (`APP_SECRET`), and 3 min 8 s with a secret (the write of `index.html`) | step 4 after 154 s: Docmost refused `APP_SECRET` | passed after 216 s: the first run exited without a named cause, and the run with `writable: overlay` passed; 1 of 20 failed |
+| PhotoPrism 261029 | campaign R: step 4 after 4 min 55 s (`401` of `PUT /api/v1/albums/r0-trial`) | step 4 after 337 s, the same `401` | passed after 178 s, signed in as `admin` through `POST /api/v1/session`; 10 of 20 failed |
+| Gotify 3.2.0 | campaign N: step 4 after 1 min 15 s (a plan line without a path) | step 4 after 61 s: `POST /user` got `400 Field 'name' is required` (the Swagger 2.0 body was `{}`, and no sign-in) | passed after 43 s, signed in as `admin`; 6 of 20 failed |
+| Metabase 0.66.1 | campaign P: step 4 after 6 min 12 s (`/etc/group` on the read-only root) | step 4 after 162 s: the retry's tmpfs at the file `/etc/group` failed with `Not a directory` | passed after 590 s: `writable: overlay`, then `guest.ram_mib` 1,024 to 2,048 after Java's `OutOfMemoryError`; 0 of 20 failed |
+
+Umami's and Docmost's own APIs stay comments of the plan, because both need a sign-in that no
+Compose variable names (open item 279). Their runs drive PostgreSQL through `hydo-sql`, and
+Docmost's also Redis. Docmost's plan now names `POST /api/attachments/upload-image`, and Umami's
+`POST /api/batch`, instead of a delete and a sign-in route.
+
+The failed schedules of the explorations were not investigated:
+
+- Docmost's one failure is campaign R's: Redis 8 refuses to start on an append-only file with a
+  torn tail after a power cut (`service cannot recover`).
+- Gotify's six are power cuts after which a user that the API acknowledged is gone. Gotify keeps
+  its users in SQLite. Open item 279 has the lead.
+- PhotoPrism's ten all step the clock back, and after the step `hydo-drive` could not sign in
+  again or read an album (`drive_serves`). That is campaign R's lead: a clock step back makes
+  PhotoPrism refuse the right password.
+
+The pinned reproducers ran with this branch's `hydo` through `~/bin/hvx-run` and gave their
+values: `a76d7fe857fdb37c` and `efbde7b57264be0f` on the epoch-2 images, `db33d71069816103` and
+`c421af1ccb714225` on the epoch-7 images.
+
+**The import's goldens.** `hydo compose --no-resolve` ran on every case of the import's golden
+(185 cases, `HYDO_COMPOSE_KEEP`) with `main`'s import and this branch's. Two kinds of change, both
+intended, and nothing else:
+
+- 170 cases' `/etc/hosts` gained the line `127.0.0.1 (none)` (every case with the bridge
+  network), and the two Kubernetes goldens gained it too.
+- 8 cases of the n8n example: `N8N_RUNNERS_AUTH_TOKEN: change-me` of the services `n8n` and
+  `n8n-runner` became one test secret in both, with a warning and a comment.
+
+`golden.json` and `golden/k8s-*.yaml` were recorded again with `HYDO_BLESS=1`.
+
+**Nothing recorded moved.** The import's output changes, but every example's recorded image is
+built from its committed `hydo.yaml`, which this milestone does not touch. No engine, guest
+program, kernel or default of a run changed, so the fingerprint epoch stays. `hydo-drive`'s
+bytes stay `abe63d48…`.
+
+**Tests.** On the bare-metal machine, `cargo fmt --all --check` and `cargo clippy --workspace
+--all-targets -- -D warnings` passed. These tests passed: hydo-compose (49 and 46), hydo-manifest
+(76 and 28), hydo-control (56 and 140), hydo-explore's `it` (86) and `fake_engine` (41), hydo's `it`
+(85) and `--bin hydo` (336), hydo-agents's `it` (16), hydo-config (2 and 6), and hydo-release's
+`it` (21). hydo-build's unit tests passed (67). Its `it` failed three `root_fit` tests, which fail
+the same way on `main` on that machine. The CLI goldens `cli.jsonl` and `agents.jsonl` were
+recorded again for the guide's and MANIFEST.md's new text (`HYDO_BLESS=1`). The milestone adds no
+test file. New tests: `interp::tests::a_placeholder_secret_gets_a_documented_test_value`,
+`guide_steps::campaign_r_placeholder_secrets`, `writescan::tests::next_and_nest_routes`, and
+`autogen::tests` for the named administrator, a Swagger description with its sign-in, the trial
+route, a secret named by a refused start, and the read-only folders by service.
+
+What stays open is open item 279.

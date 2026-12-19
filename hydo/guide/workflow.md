@@ -57,12 +57,17 @@ hydo onboard --auto
 ```
 
 `--auto` gives a repository with a Compose file its first exploration without a hand-written
-client. After the import it writes the plan of hydo's ready-made client, `hydo-drive`, into
+client. The import gives a fixed test value to each secret of the app that the Compose file
+leaves as a placeholder (`REPLACE_WITH_LONG_SECRET`) or requires unset (`${APP_SECRET:?}`). The
+value has the form that a comment or the README names: `openssl rand -hex 32` gives 64
+hexadecimal digits. After the import it writes the plan of hydo's ready-made client, `hydo-drive`, into
 `hydo/workload/helper_drive.conf`. These stores are known by their images: a
 Redis-compatible store, Meilisearch, PostgreSQL and MySQL (through `hydo sql-gen`'s workloads),
 NATS with JetStream, MinIO, and Kafka. So are the web apps Directus, Paperless-ngx, Immich, n8n,
-and Mattermost, with their sign-in. The project's own API comes from its OpenAPI description, or from
-the routes that `hydo rules scan --kind writes` lists. `--auto` also writes the commands that call the client, the
+and Mattermost, with their sign-in. The project's own API comes from its OpenAPI description (Swagger 2.0 too), or from
+the routes that `hydo rules scan --kind writes` lists. A route that makes an item comes before
+one that deletes. When the Compose file names an administrator (`PHOTOPRISM_ADMIN_USER` and
+`PHOTOPRISM_ADMIN_PASSWORD`), the client signs in as that user. `--auto` also writes the commands that call the client, the
 checks, and a messages check whose read-back judges every acknowledged write (`acked_outcome`).
 Where the API has them, the plan also reads the collection's list. It changes one field of a
 parent while children are written, and compares the parent's count with its children. It follows
@@ -74,8 +79,17 @@ exploration's first worker runs the run without faults before the seeds, so the 
 provisions once for both; its folder is `hydo-out/auto/clean`, as from `hydo run`. A boot that
 fails gives that folder too, so the guest does not boot again for the diagnosis. When the services
 of a passing run needed more memory than `guest.ram_mib` gives them, `--auto` raises it, builds,
-and runs again before any fault. It prints each step
-with its time. A step that needs a person stops with one line that names what to add, for
+and runs again before any fault. A failed run without faults gets one more build and run after
+each of these fixes:
+
+- a secret that a service's log names when it refuses to start gets a test value of the length
+  that the log asks;
+- a folder that a service's log could not write on its read-only root gets a tmpfs with the
+  image's content;
+- a service that exited at its start, while its logs name no cause, gets the writable root of a
+  container (`writable: overlay`).
+
+`--auto` prints each step with its time. A step that needs a person stops with one line that names what to add, for
 example a `resource` of the plan for an API that it cannot read. Run `hydo onboard --auto` again
 after the fix: it keeps the folder and goes on from the images. `--seeds` and `--workers` set
 the exploration, and `--no-explore` stops after the clean run. `--auto` installs no skill. The plan's format is the section
