@@ -4516,3 +4516,38 @@ quickstart's two `RESULT` lines are `261998c039e68075` (`wfp=df586b208e8199fe`) 
 failures and 4 minimal schedules of before, and `hydo repro` reproduced 13 of 13. On KVM it found
 11 failures and the same five minimal schedules, and reproduced 16 of 16. The Mac's messages
 tutorial gives `a17d3a35e0c82619` twice and the same minimal schedule.
+
+## 42. hydo 0.13.1 (2026-12-19)
+
+Made with `hydo-bench rebaseline --write --thorough --changed-only --accept-verdicts` on the
+bare-metal machine and on a Mac, with the quick 0.13.1 candidates of the version commit `854dd027`
+as `--release`, as in section 38 (docs/HISTORY.md "The 0.13.1 release"). The values are in
+`hydo/onboard/recorded.json`, and this section records only the decisions.
+
+**The fingerprint epoch stays 8.** Milestone 472's fix changes what `hydo compose` writes and the
+warning changes what `hydo build --check` prints; neither is in an image. The version moves the
+same programs as at 0.6.0 to 0.11.0: `guest/hydo-world`, `guest/hydo-world-tls` and
+`guest/hydo-grpc` have new pins (docs/BUILD-PINS.md), and the SDK versions are in rust-kv's
+program, node-kv's `package.json` and python-kv's `__init__.py`.
+
+**What moved.** hvx (the bare-metal machine, the Linux candidate `f95ecded…` unpacked under umask
+022, the module `91D86B693F4D4035C368F9B`, in a git checkout, one VM at a time, 4,747 s): 9 of 43
+images have new bytes and 30 of 141 runs new values (redis-proxy, redis-bridge, rust-kv, the shop's
+two images, the three gRPC stack images and the generated-driver stack), the images of section 38.
+Every verdict is unchanged, every image built twice with the same bytes, and every moved run gave
+the same values twice from fresh boots. One verdict line differs in its numbers and keeps its class
+and property: `hvx/shop-buggy` `H=payments.charge@6-9:reset,p=50` names the charge's records 23 and
+26 instead of 22 and 26. The other 34 images built with their recorded bytes, so their runs keep
+their values.
+
+**The Mac** (the unsigned Mac candidate `8c69cb18…`, one VM at a time, `HVM_RAM_SHARE=0`, 722 s):
+9 of 21 images have new bytes and 36 of 76 runs new values (redis-bridge, node-kv, python-kv,
+python-kv-hist, rust-kv, the shop's two images and the gRPC demo's two images), the images of
+section 38. Every verdict and every verdict line is unchanged, every image built twice with the
+same bytes, and every moved run gave the same values twice from fresh boots. `hvm/voting` was not
+built in this pass: the Mac's free disk fell to the pass's limit of 15 GB while it built, and the
+pass stopped it. It carries none of the programs that moved, and the release's check below built
+it twice with its recorded bytes.
+
+**KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
+workflow `tmp-rel0131-kvm` checks it with the final Linux tarball.
