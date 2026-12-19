@@ -182,7 +182,7 @@ services:
     addr: 10.89.0.14
     depends_on: [migrate, db, redis]
     setup: "[ -f /tmp/hydo/job.migrate.done ] || { hydo-oci migrate /.hydo/busybox chpst -u nonroot ./scripts/migrate.sh && : > /tmp/hydo/job.migrate.done; }"
-    ready: "timeout 30 hydo-oci api /.hydo/busybox chpst -u nonroot /bin/sh -c 'curl -f http://localhost:3000/health || exit 1'"
+    ready: "timeout 30 hydo-oci api /bin/sh -c 'curl -f http://localhost:3000/health || exit 1'"
     ready_timeout: 120
     restart: "unless-stopped"
     mounts:
@@ -233,7 +233,7 @@ services:
     addr: 10.89.0.15
     depends_on: [migrate, db, redis]
     setup: "[ -f /tmp/hydo/job.migrate.done ] || { hydo-oci migrate /.hydo/busybox chpst -u nonroot ./scripts/migrate.sh && : > /tmp/hydo/job.migrate.done; }"
-    ready: "timeout 30 hydo-oci api_worker /.hydo/busybox chpst -u nonroot /bin/sh -c 'curl -f http://localhost:8080 || exit 1'"
+    ready: "timeout 30 hydo-oci api_worker /bin/sh -c 'curl -f http://localhost:8080 || exit 1'"
     ready_timeout: 120
     restart: "unless-stopped"
     mounts:

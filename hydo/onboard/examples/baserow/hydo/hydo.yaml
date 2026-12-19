@@ -213,7 +213,7 @@ services:
     addr: 10.89.0.12
     depends_on: [db, redis]
     start_after: started   # Compose's service_started: no wait for readiness
-    ready: "timeout 30 hydo-oci backend /.hydo/busybox chpst -u 9999:9999 /bin/bash /baserow/backend/docker/docker-entrypoint.sh backend-healthcheck"
+    ready: "timeout 30 hydo-oci backend /bin/bash /baserow/backend/docker/docker-entrypoint.sh backend-healthcheck"
     ready_timeout: 600
     restart: "unless-stopped"
     mounts:
@@ -242,7 +242,7 @@ services:
     addr: 10.89.0.13
     depends_on: [backend]
     start_after: started   # Compose's service_started: no wait for readiness
-    ready: "timeout 30 hydo-oci web_frontend /.hydo/busybox chpst -u 9999:9999 /bin/sh -c 'wget -q -O /dev/null http://localhost:3000/_health/ || exit 1'"
+    ready: "timeout 30 hydo-oci web_frontend /bin/sh -c 'wget -q -O /dev/null http://localhost:3000/_health/ || exit 1'"
     ready_timeout: 120
     restart: "unless-stopped"
     mounts:
@@ -284,7 +284,7 @@ services:
     addr: 10.89.0.14
     depends_on: [db, redis]
     start_after: started   # Compose's service_started: no wait for readiness
-    ready: "timeout 30 hydo-oci celery /.hydo/busybox chpst -u 9999:9999 /bin/sh -c '/baserow/backend/docker/docker-entrypoint.sh celery-worker-healthcheck'"
+    ready: "timeout 30 hydo-oci celery /bin/sh -c '/baserow/backend/docker/docker-entrypoint.sh celery-worker-healthcheck'"
     ready_timeout: 150
     restart: "unless-stopped"
     mounts:
@@ -327,7 +327,7 @@ services:
     addr: 10.89.0.15
     depends_on: [db, redis]
     start_after: started   # Compose's service_started: no wait for readiness
-    ready: "timeout 30 hydo-oci celery_export_worker /.hydo/busybox chpst -u 9999:9999 /bin/sh -c '/baserow/backend/docker/docker-entrypoint.sh celery-exportworker-healthcheck'"
+    ready: "timeout 30 hydo-oci celery_export_worker /bin/sh -c '/baserow/backend/docker/docker-entrypoint.sh celery-exportworker-healthcheck'"
     ready_timeout: 150
     restart: "unless-stopped"
     mounts:
@@ -370,7 +370,7 @@ services:
     addr: 10.89.0.16
     depends_on: [db, redis]
     start_after: started   # Compose's service_started: no wait for readiness
-    ready: "timeout 10 hydo-oci celery_beat_worker /.hydo/busybox chpst -u 9999:9999 /bin/sh -c '/baserow/backend/docker/docker-entrypoint.sh celery-beat-healthcheck'"
+    ready: "timeout 10 hydo-oci celery_beat_worker /bin/sh -c '/baserow/backend/docker/docker-entrypoint.sh celery-beat-healthcheck'"
     ready_timeout: 150
     restart: "unless-stopped"
     mounts:

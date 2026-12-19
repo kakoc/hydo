@@ -103,7 +103,7 @@ services:
     port: 8055
     addr: 10.89.0.13
     depends_on: [database, cache]
-    ready: "timeout 5 hydo-oci directus /.hydo/busybox chpst -u node /bin/sh -c 'wget --spider -q http://localhost:8055/server/ping || exit 1'"
+    ready: "timeout 5 hydo-oci directus /bin/sh -c 'wget --spider -q http://localhost:8055/server/ping || exit 1'"
     ready_timeout: 120
     mounts:
       - {src: /etc/hosts, dst: /etc/hosts}

@@ -3986,8 +3986,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Manifests that the import wrote before the milestone keep `chpst -u <user>` in a
       readiness check of a service whose user is not root. At the fingerprint epoch 8 that
       check never passes. Since hydo 0.13.1 `hydo build --check` warns of it and names the words
-      to remove. The examples `lago` and `directus` of `hydo/onboard/examples` still have such
-      checks.
+      to remove. Done at the merge of Milestones 476 to 483: the examples `lago`, `baserow`
+      and `directus` (its `hydo-compose.yaml`) of `hydo/onboard/examples` no longer have such
+      checks. Their setup jobs keep `chpst -u`, as the import still writes it for a job.
     - `HYDO_KVM_PHASES` counts only the engine. The host's side of a stop (the controller, the
       resource account's read of a dump) shows only as the engine's wait.
 
