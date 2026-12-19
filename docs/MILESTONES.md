@@ -2044,3 +2044,9 @@ build machine, before 2026-10-13.
   example `rustls-entropy` passed twice with one fingerprint on the Mac and on hvx. The diagnosis names
   AWS-LC's jitter source when an aborted service's program has its `jent_` functions. No recorded
   value moves (open item 284).
+- Milestone 489 (tentative number): `hydo build --check` finds programs that gather entropy from
+  the clock (AWS-LC's jitter source, Go's FIPS mode) in `root.files` and in the images' layers,
+  and warns when the manifest lacks `guest.clock_jitter: true`. `hydo onboard --auto` and `hydo
+  compose` set the key in a manifest that they write, so `--auto`'s first run of a Rust service on
+  rustls passed on the Mac and on hvx. The diagnosis names such a program that a workload starts.
+  No recorded value moves (open item 284).

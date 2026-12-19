@@ -676,6 +676,18 @@ fn add_jitter_entropy(rec: &Recorded, d: &mut Diagnosis, exits: &[ProcessEnd]) {
             }
         }
     }
+    // Milestone 489 (tentative number): a run whose failure names no process (a check failed
+    // after a workload command's program aborted) gets the cause in its summary too
+    if main.is_none() {
+        if let Some(why) = found.first() {
+            let look = "; look at the state behind it with hydo inspect";
+            if let Some(head) = d.summary.strip_suffix(look) {
+                d.summary = format!("{head}, but {why}");
+            } else {
+                d.summary.push_str(&format!("; {why}"));
+            }
+        }
+    }
     for why in found.into_iter().rev() {
         d.likely.retain(|l| !l.contains("aborted itself (SIGABRT"));
         d.likely.insert(0, why);

@@ -580,6 +580,15 @@ its program read in the image's root tree. When the program has AWS-LC's `jent_`
 diagnosis names the cause and the key.
 Recorded Mac values do not move (open item 284).
 
+**Programs that gather entropy from the clock, found at the build (M489, tentative number).**
+`hydo build --check` reads each program of `root.files` and each image service's program in its
+image's layers. It warns about a manifest without `guest.clock_jitter: true` when a program has
+AWS-LC's jitter source, AWS-LC's source paths, or Go's FIPS mode from Go 1.26 on. The answer for an
+image is kept in the build folder's `clock-entropy/`; on `mysql:8.4` the first check spent 1.1 s on
+it. `hydo onboard --auto` and `hydo compose` set the key, with a comment, in a manifest that they
+write; an existing manifest gets only the warning. When a workload's shell ends with status 134,
+the diagnosis reads the programs that its text names.
+
 **The guest's clock on hvx (M319 and M323, tentative numbers).** Without a word on its command
 line, hvx's guest kernel keeps time with `refined-jiffies`, which counts a tick as 999,848 ns.
 Its periodic tick sets each next tick 1 ms after the one before. After t seconds of uptime a tick

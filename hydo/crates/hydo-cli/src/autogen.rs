@@ -3418,6 +3418,64 @@ pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
     ))
 }
 
+/// Milestone 489 (tentative number): `guest.clock_jitter: true` with the comment `why` in a
+/// manifest that has no `clock_jitter:` under `guest:`: the line goes first in the `guest:`
+/// block, or a new block goes before `services:` (at the end without one). None when the key is
+/// there, true or false: a person's choice stays.
+pub fn set_clock_jitter(text: &str, why: &str) -> Option<String> {
+    let line = format!("  clock_jitter: true   # {why}\n");
+    if let Some(gi) = text
+        .find("\nguest:\n")
+        .map(|i| i + 1)
+        .or_else(|| text.starts_with("guest:\n").then_some(0))
+    {
+        let body = gi + "guest:\n".len();
+        // the block's lines: indented or empty
+        let block_end = text[body..]
+            .split_inclusive('\n')
+            .take_while(|l| l.starts_with(' ') || l.trim().is_empty() || l.starts_with('#'))
+            .map(str::len)
+            .sum::<usize>()
+            + body;
+        if text[body..block_end]
+            .lines()
+            .any(|l| l.trim_start().starts_with("clock_jitter:"))
+        {
+            return None;
+        }
+        return Some(format!("{}{line}{}", &text[..body], &text[body..]));
+    }
+    if text.lines().any(|l| l.starts_with("guest:")) {
+        // `guest: {...}` in flow style: not edited
+        return None;
+    }
+    let block = format!("guest:\n{line}\n");
+    match text.find("\nservices:") {
+        Some(i) => Some(format!("{}{block}{}", &text[..i + 1], &text[i + 1..])),
+        None => {
+            let sep = if text.ends_with('\n') { "\n" } else { "\n\n" };
+            Some(format!("{text}{sep}{}", &block[..block.len() - 1]))
+        }
+    }
+}
+
+/// Milestone 489 (tentative number): [`set_clock_jitter`] when `hydo build --check` (`check`,
+/// its output) named a program that gathers entropy from the clock. Some((the new hydo.yaml,
+/// what changed)).
+pub fn clock_jitter_from_check(text: &str, check: &str) -> Option<(String, String)> {
+    let line = check
+        .lines()
+        .find(|l| l.contains(hydo_build::entropy::MARK))?;
+    let first = hydo_build::entropy::first_of_warning(line)?;
+    let out = set_clock_jitter(text, &hydo_build::entropy::comment(&first))?;
+    Some((
+        out,
+        format!(
+            "{first}, a program that gathers entropy from the clock: guest.clock_jitter: true in hydo/hydo.yaml, so that each read of the guest's clock moves it by a seeded amount"
+        ),
+    ))
+}
+
 /// Milestone 452 (tentative number): the import's `guest.ram_mib` is a guess, and a restart
 /// needs its service's room again. Twenty's server and worker took about 2,000 MiB in the run
 /// without faults, beside an import's 1,280 MiB for all services: the clean run passed in a
@@ -4424,6 +4482,17 @@ pub fn run_auto(
                     }
                 }
             }
+            // Milestone 489 (tentative number): a program that gathers entropy from the clock
+            // stops at its start unless each read of the clock moves it by a seeded amount; the
+            // manifest is new, so its first run gets the key
+            if let Some((t, what)) = std::fs::read_to_string(&y)
+                .ok()
+                .and_then(|text| clock_jitter_from_check(&text, &said))
+            {
+                if std::fs::write(&y, t).is_ok() {
+                    println!("hydo: auto: {what}");
+                }
+            }
         }
     }
     // 5. the first exploration's command (hydo guide workflow, "The first hour of exploring")
@@ -4807,6 +4876,41 @@ mod tests {
 
     /// Milestone 449: the driver's stop note is in four files of a run, three of them JSON, and
     /// one cut at the server's first line break. `--auto` names it once, as one line of words.
+    /// Milestone 489 (tentative number): `hydo build --check` named a program that gathers
+    /// entropy from the clock, and the new manifest gets the key with its reason.
+    #[test]
+    fn a_program_that_gathers_entropy_from_the_clock_sets_the_key() {
+        let check = "hydo-build: hydo/hydo.yaml OK (2 services, 0 invariants, 4 workload steps)\n\
+                     hydo-build: warning: programs that gather entropy from the clock: services: signer: /rustlsrng carries AWS-LC's CPU jitter entropy source. Each read of the guest's clock ...\n";
+        let y = "format: 1\nname: x\n\nguest:\n  ram_mib: 1024\n  cpu: v2\n\nservices:\n  - name: signer\n";
+        let (t, said) = clock_jitter_from_check(y, check).unwrap();
+        assert_eq!(
+            t,
+            "format: 1\nname: x\n\nguest:\n  clock_jitter: true   # services: signer: /rustlsrng carries AWS-LC's CPU jitter entropy source, which stops at its start when every read of the clock moves it by the same step (hydo build --check)\n  ram_mib: 1024\n  cpu: v2\n\nservices:\n  - name: signer\n"
+        );
+        assert!(
+            said.starts_with("services: signer: /rustlsrng carries"),
+            "{said}"
+        );
+        let v =
+            hydo_manifest::yaml::parse_yaml(&t, "hydo.yaml").unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(v["guest"]["clock_jitter"], serde_json::json!(true));
+        assert_eq!(v["guest"]["ram_mib"], serde_json::json!(1024));
+        // the key is there already (true or false): a person's choice stays
+        assert!(clock_jitter_from_check(&t, check).is_none());
+        let off = y.replace("  cpu: v2\n", "  cpu: v2\n  clock_jitter: false\n");
+        assert!(clock_jitter_from_check(&off, check).is_none());
+        // no warning, nothing to do
+        assert!(clock_jitter_from_check(y, "hydo-build: hydo/hydo.yaml OK\n").is_none());
+        // a manifest without guest: gets the block before services:
+        let bare = "format: 1\nname: x\nservices:\n  - name: signer\n";
+        let t = set_clock_jitter(bare, "why").unwrap();
+        assert_eq!(
+            t,
+            "format: 1\nname: x\nguest:\n  clock_jitter: true   # why\n\nservices:\n  - name: signer\n"
+        );
+    }
+
     #[test]
     fn a_plan_line_is_named_once_in_words() {
         let dir = std::env::temp_dir().join(format!("hydo-plan-lines-{}", std::process::id()));

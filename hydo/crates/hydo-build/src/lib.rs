@@ -30,6 +30,7 @@ pub mod contracts;
 pub mod cpio;
 pub mod elfdeps;
 pub mod emptyfs;
+pub mod entropy;
 pub mod fsx;
 pub mod image;
 pub mod oci;
@@ -558,6 +559,15 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
     owners.extend(oci_warn::warnings(&p.oci, m, hydo_image::EPOCH));
     // Milestone 485: known large parts of images that a server does not run
     owners.extend(unused::warnings(&p.oci, m));
+    // Milestone 489 (tentative number): programs that gather entropy from the clock, in a
+    // manifest without guest.clock_jitter: true (read from the layers, kept per layer set)
+    if !entropy::keyed(m) {
+        owners.extend(entropy::warnings(
+            &entropy::find_programs(&p.oci, m, &a.path),
+            m,
+        ));
+        step_time(ctx, io, "the programs that gather entropy from the clock");
+    }
     // the disk that its assembly would refuse, before anything is unpacked (Milestone 367)
     if let Some(r) = image::disk_refusal(m) {
         errln(io, &r);

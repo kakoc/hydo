@@ -385,6 +385,113 @@ fn tree_cache_put_all(key: &str, v: &[u64]) {
     }
 }
 
+/// Milestone 489 (tentative number): the key of [`Image::scan_command`]'s answer: the layers'
+/// uncompressed digests, the command's words, `PATH` and the FIPS environment. None when a
+/// layer has no digest.
+fn entropy_cache_key(
+    diff_ids: &[Value],
+    words: &[String],
+    path: &str,
+    fips: bool,
+) -> Option<String> {
+    let mut h = Sha256::new();
+    h.update(b"clock-entropy v1\n");
+    for d in diff_ids {
+        let d = d.as_str().filter(|d| d.starts_with("sha256:"))?;
+        h.update(d.as_bytes());
+        h.update(b"\n");
+    }
+    h.update(b"words\n");
+    for w in words {
+        h.update(w.as_bytes());
+        h.update(b"\n");
+    }
+    h.update(format!("path {path}\nfips {fips}\n").as_bytes());
+    Some(fsx::hex(&h.finalize()))
+}
+
+/// The folder of [`Image::scan_command`]'s answers: `clock-entropy` beside `tree-bytes` in the
+/// build folder.
+fn entropy_cache_dir() -> Option<PathBuf> {
+    Some(TREE_CACHE.get()?.parent()?.join("clock-entropy"))
+}
+
+fn entropy_cache_get(key: &str) -> Option<String> {
+    let d = entropy_cache_dir()?;
+    Some(fs::read_to_string(d.join(key)).ok()?.trim().to_string())
+}
+
+fn entropy_cache_put(key: &str, t: &str) {
+    let Some(d) = entropy_cache_dir() else { return };
+    if fs::create_dir_all(&d).is_err() {
+        return;
+    }
+    let tmp = d.join(format!("{key}.{}", std::process::id()));
+    if fs::write(&tmp, format!("{t}\n")).is_ok() {
+        let _ = fs::rename(&tmp, d.join(key));
+    }
+}
+
+/// A member's name as a path relative to the root: no `.`, `..` resolved, no leading `/`.
+fn norm_rel(n: &str) -> String {
+    let mut v: Vec<&str> = Vec::new();
+    for c in n.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                v.pop();
+            }
+            c => v.push(c),
+        }
+    }
+    v.join("/")
+}
+
+/// The path (relative) of the regular file or hard link that `abs` names in the tree `view`,
+/// symbolic links followed (of the file and of its folders, at most 40).
+fn resolve_in(
+    view: &std::collections::BTreeMap<String, (usize, Member)>,
+    abs: &str,
+) -> Option<String> {
+    let mut todo: Vec<String> = norm_rel(abs).split('/').rev().map(str::to_string).collect();
+    let mut done: Vec<String> = Vec::new();
+    let mut hops = 0;
+    while let Some(c) = todo.pop() {
+        if c.is_empty() {
+            continue;
+        }
+        if c == ".." {
+            done.pop();
+            continue;
+        }
+        let here = if done.is_empty() {
+            c.clone()
+        } else {
+            format!("{}/{c}", done.join("/"))
+        };
+        let (_, mi) = view.get(&here)?;
+        if mi.issym() {
+            hops += 1;
+            if hops > 40 {
+                return None;
+            }
+            if mi.linkname.starts_with('/') {
+                done.clear();
+            }
+            for t in mi.linkname.split('/').rev() {
+                if !t.is_empty() && t != "." {
+                    todo.push(t.to_string());
+                }
+            }
+            continue;
+        }
+        done.push(c);
+    }
+    let p = done.join("/");
+    let (_, mi) = view.get(&p)?;
+    (mi.isreg() || mi.islnk()).then_some(p)
+}
+
 /// The selected image: config, layers, digests.
 pub struct Image {
     pub path: String,
@@ -396,6 +503,9 @@ pub struct Image {
     pub layers: Vec<(String, Option<String>)>,
     pub ref_names: Vec<String>,
     pub diff_ids: Vec<Value>,
+    /// Milestone 489 (tentative number): the members of every layer, read once for
+    /// [`Image::tree_bytes`] and [`Image::scan_command`] together.
+    members: std::sync::OnceLock<Vec<Vec<Member>>>,
 }
 
 impl Image {
@@ -410,6 +520,7 @@ impl Image {
             layers: Vec::new(),
             ref_names: Vec::new(),
             diff_ids: Vec::new(),
+            members: std::sync::OnceLock::new(),
         };
         if img.src.is_tar() && img.src.exists("manifest.json") {
             img.docker(rf)?;
@@ -830,9 +941,8 @@ impl Image {
         };
         // Milestone 456 (tentative number): the layers' members are read in parallel threads
         // (each layer decompressed once), then applied in order as before
-        let names: Vec<&str> = self.layers.iter().map(|(n, _)| n.as_str()).collect();
-        let all = parallel_in_order(&names, |name| self.layer_members(name))?;
-        for mems in &all {
+        let all = self.all_members()?;
+        for mems in all {
             for mi in mems {
                 let n = norm(&mi.name);
                 let (dir, base) = match n.rsplit_once('/') {
@@ -880,8 +990,179 @@ impl Image {
         Ok(tree)
     }
 
-    /// The members of the layer `name`, decompressed.
-    fn layer_members(&self, name: &str) -> R<Vec<Member>> {
+    /// The members of every layer in order, read once in parallel threads and kept.
+    fn all_members(&self) -> R<&Vec<Vec<Member>>> {
+        if let Some(m) = self.members.get() {
+            return Ok(m);
+        }
+        let names: Vec<&str> = self.layers.iter().map(|(n, _)| n.as_str()).collect();
+        let all = parallel_in_order(&names, |name| self.layer_members(name))?;
+        Ok(self.members.get_or_init(|| all))
+    }
+
+    /// Milestone 489 (tentative number): the program files that the command `words` names, read
+    /// from the layers without unpacking them, for programs that gather entropy from the clock
+    /// ([`crate::entropy`]). A bare name is looked up in `path` (the image's `PATH`); symbolic
+    /// links are followed inside the image. Returns the first program with the strongest
+    /// finding, as (its path in the image, what it carries). Each program is read up to
+    /// [`crate::entropy::MAX_SCAN`] bytes from its layer, decompressed up to its member. The
+    /// answer for the same layers, words, `PATH` and `env_fips` is kept beside
+    /// [`Image::tree_bytes`]'s counts (`clock-entropy/` of the build folder), so the build after
+    /// `--check` reads nothing again.
+    pub fn scan_command(
+        &self,
+        words: &[String],
+        path: &str,
+        env_fips: bool,
+    ) -> R<Option<(String, crate::entropy::Carries)>> {
+        use crate::entropy::Carries;
+        let key = entropy_cache_key(&self.diff_ids, words, path, env_fips);
+        if let Some(t) = key.as_deref().and_then(entropy_cache_get) {
+            let mut it = t.splitn(2, ' ');
+            let what = match it.next() {
+                Some("jitter") => Some(Carries::Jitter),
+                Some("gofips") => Some(Carries::GoFips),
+                Some("awslc") => Some(Carries::AwsLc),
+                _ => None,
+            };
+            return Ok(what.zip(it.next()).map(|(w, p)| (p.to_string(), w)));
+        }
+        let view = self.final_view()?;
+        let mut files: Vec<String> = Vec::new();
+        for w in words {
+            let cands: Vec<String> = if w.starts_with('/') {
+                vec![w.clone()]
+            } else if w.contains('/') {
+                continue;
+            } else {
+                path.split(':')
+                    .filter(|d| d.starts_with('/'))
+                    .map(|d| format!("{}/{w}", d.trim_end_matches('/')))
+                    .collect()
+            };
+            if let Some(f) = cands.iter().find_map(|c| resolve_in(&view, c)) {
+                if !files.contains(&f) {
+                    files.push(f);
+                }
+            }
+        }
+        let mut best: Option<(String, Carries)> = None;
+        for f in &files {
+            let Some((li, mi)) = view.get(f.as_str()) else {
+                continue;
+            };
+            let what = self.scan_member(*li, mi, env_fips)?;
+            if let Some(w) = what {
+                let better = best.as_ref().is_none_or(|(_, b)| w.rank() < b.rank());
+                if better {
+                    best = Some((format!("/{f}"), w));
+                }
+                if w == Carries::Jitter {
+                    break;
+                }
+            }
+        }
+        if let Some(k) = key.as_deref() {
+            let t = match &best {
+                Some((p, Carries::Jitter)) => format!("jitter {p}"),
+                Some((p, Carries::GoFips)) => format!("gofips {p}"),
+                Some((p, Carries::AwsLc)) => format!("awslc {p}"),
+                None => "none".into(),
+            };
+            entropy_cache_put(k, &t);
+        }
+        Ok(best)
+    }
+
+    /// The image's final tree from the layers' members, whiteouts applied: each path (relative,
+    /// without a leading `/`) with its layer and member.
+    fn final_view(&self) -> R<std::collections::BTreeMap<String, (usize, Member)>> {
+        let mut tree: std::collections::BTreeMap<String, (usize, Member)> =
+            std::collections::BTreeMap::new();
+        let under =
+            |tree: &mut std::collections::BTreeMap<String, (usize, Member)>, p: &str, me: bool| {
+                let pre = format!("{p}/");
+                let gone: Vec<String> = tree
+                    .range(pre.clone()..)
+                    .take_while(|(k, _)| k.starts_with(&pre))
+                    .map(|(k, _)| k.clone())
+                    .collect();
+                for k in gone {
+                    tree.remove(&k);
+                }
+                if me {
+                    tree.remove(p);
+                }
+            };
+        for (li, mems) in self.all_members()?.iter().enumerate() {
+            for mi in mems {
+                let n = norm_rel(&mi.name);
+                let (dir, base) = match n.rsplit_once('/') {
+                    Some((d, b)) => (d.to_string(), b),
+                    None => (String::new(), n.as_str()),
+                };
+                if base == ".wh..wh..opq" {
+                    under(&mut tree, &dir, false);
+                } else if let Some(t) = base.strip_prefix(".wh.") {
+                    let p = if dir.is_empty() {
+                        t.to_string()
+                    } else {
+                        format!("{dir}/{t}")
+                    };
+                    under(&mut tree, &p, true);
+                }
+            }
+            for mi in mems {
+                let n = norm_rel(&mi.name);
+                if n.is_empty() || n.rsplit('/').next().unwrap_or("").starts_with(".wh.") {
+                    continue;
+                }
+                if !mi.isdir() {
+                    under(&mut tree, &n, false);
+                }
+                tree.insert(n, (li, mi.clone()));
+            }
+        }
+        Ok(tree)
+    }
+
+    /// What the regular member `mi` of layer `li` carries ([`crate::entropy::scan_reader`]); a
+    /// hard link reads its target in the same layer.
+    fn scan_member(
+        &self,
+        li: usize,
+        mi: &Member,
+        env_fips: bool,
+    ) -> R<Option<crate::entropy::Carries>> {
+        let mut mi = mi.clone();
+        if mi.islnk() {
+            let target = norm_rel(&mi.linkname);
+            let Some(t) = self
+                .all_members()?
+                .get(li)
+                .and_then(|m| m.iter().find(|x| norm_rel(&x.name) == target && x.isreg()))
+            else {
+                return Ok(None);
+            };
+            mi = t.clone();
+        }
+        if !mi.isreg() {
+            return Ok(None);
+        }
+        let (name, _) = &self.layers[li];
+        let mut f = tarball::Forward::new(std::io::BufReader::with_capacity(
+            1 << 20,
+            self.layer_reader(name)?,
+        ));
+        f.seek(SeekFrom::Start(mi.offset_data))
+            .map_err(|e| format!("{}: layer {name}: {e}", self.path))?;
+        let mut body = f.take(mi.size);
+        crate::entropy::scan_reader(&mut body, env_fips)
+            .map_err(|e| format!("{}: layer {name}: {e}", self.path))
+    }
+
+    /// The layer `name`, decompressed (gzip, zstd or plain).
+    fn layer_reader(&self, name: &str) -> R<Box<dyn Read>> {
         let mut raw = self.src.open(&self.path, name)?;
         let mut head = Vec::new();
         (&mut raw)
@@ -889,13 +1170,18 @@ impl Image {
             .read_to_end(&mut head)
             .map_err(|e| e.to_string())?;
         let cat = std::io::Cursor::new(head.clone()).chain(raw);
-        let r: Box<dyn Read> = if head.len() >= 2 && head[..2] == [0x1f, 0x8b] {
+        Ok(if head.len() >= 2 && head[..2] == [0x1f, 0x8b] {
             Box::new(flate2::read::MultiGzDecoder::new(cat))
         } else if head == ZSTD_MAGIC {
             Box::new(Zstd::new(std::io::BufReader::with_capacity(1 << 20, cat)))
         } else {
             Box::new(cat)
-        };
+        })
+    }
+
+    /// The members of the layer `name`, decompressed.
+    fn layer_members(&self, name: &str) -> R<Vec<Member>> {
+        let r = self.layer_reader(name)?;
         let mut f = tarball::Forward::new(std::io::BufReader::with_capacity(1 << 20, r));
         tarball::members(&mut f)
     }
@@ -2818,6 +3104,7 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
             layers: Vec::new(),
             ref_names: Vec::new(),
             diff_ids: Vec::new(),
+            members: std::sync::OnceLock::new(),
         },
         final_cmd: String::new(),
         env: Vec::new(),
@@ -4827,6 +5114,7 @@ mod tests {
                 layers: Vec::new(),
                 ref_names: Vec::new(),
                 diff_ids: Vec::new(),
+                members: std::sync::OnceLock::new(),
             },
             final_cmd: "postgres".into(),
             env: Vec::new(),

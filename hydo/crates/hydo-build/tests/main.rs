@@ -6,6 +6,7 @@
 mod tmpdir;
 
 mod client_partition;
+mod clock_entropy;
 mod control;
 mod equivalence;
 mod errlog;

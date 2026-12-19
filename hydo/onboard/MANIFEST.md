@@ -1918,10 +1918,16 @@ counters count a guest. On a host without one the engine stops before the boot a
 ignores the key, because its PMU branch clock already moves the clock by 2 ms every 2^20
 branches.
 
-Both keys are opt-in x86_64 keys. An image without them gets the same bytes and fingerprints as
-before. An image with them records them in `/etc/hydo/clock-jitter` and `/etc/hydo/work-clock`
-and has its own fingerprints. arm64 images ignore them: the Mac engine's guest reads its counter
-without an exit, so the engine cannot add an amount to a read.
+Both keys are opt-in. An image without them gets the same bytes and fingerprints as before. An
+image with them records them in `/etc/hydo/clock-jitter` and `/etc/hydo/work-clock` and has its
+own fingerprints. arm64 images ignore `guest.work_clock`.
+
+`hydo build --check` names the programs that gather entropy from the clock in a manifest without
+`guest.clock_jitter: true` (Milestone 489, tentative number). It reads each program of
+`root.files` and each image service's program in its image's layers, without unpacking them, and
+keeps the answer for the image in the build folder. `hydo onboard --auto` and `hydo compose` set
+the key, with a comment that names the program, in a manifest that they write. They never change
+an existing manifest.
 
 ### The cgroup2 mount (`guest.cgroup2`)
 

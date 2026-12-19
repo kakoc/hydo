@@ -40271,3 +40271,144 @@ The new example's two manifests enter the corpus goldens of every manifest in th
 `hydo-explore`'s `corpus-full.txt` and `identity-quick.txt`. They were not written again here;
 the lead re-records them in the next batch (`HYDO_BLESS=1 cargo test -p hydo-control --test it`).
 The explorer reads both manifests: their workload has 4 steps, the generators' least.
+
+## Milestone 489 (tentative number): programs that gather entropy from the clock, found before the first run
+
+Status: done on 2026-12-19 on the branch `m489-auto-clock-jitter` (from Milestone 481's branch at
+`daa52de40`). The Mac engine ran on this Mac, hvx on the bare-metal machine with the main module.
+The fingerprint epoch stays 8, and no recorded value moves.
+
+**Why.** A user onboarded a 16-service system with MySQL, Kafka, and Rust services on the Mac
+engine. A Rust service on rustls' default provider aborted at its first draw of randomness.
+Recent AWS-LC seeds its random generator from CPU jitter, and the jitter source's tests fail when
+each read of the guest's clock moves it by the same step. Milestone 481 made the key
+`guest.clock_jitter: true` work on the Mac engine and named the cause after a failed run. The
+first run of `hydo onboard --auto` still failed, and a person had to set the key and run again.
+
+**1. The programs are found before the first run.** The new module `hydo_build::entropy` reads a
+program file once, as a stream of at most 512 MiB, and looks for three markers:
+
+- AWS-LC's jitter source: jitterentropy's `jent_entropy_init` or its source file
+  `jitterentropy-base.c`. Milestone 481's diagnosis read the same marker.
+- AWS-LC alone in a stripped program: its source paths (`aws-lc-sys-`, `aws-lc-rs-`,
+  `/aws-lc/crypto/`).
+- Go's FIPS mode from Go 1.26 on. Go's build information sets `GOFIPS140` (other than `off` and
+  the frozen module `v1.0.0`) or has a `DefaultGODEBUG` with `fips140=on` or `only`. A `GODEBUG`
+  with it in the service's environment or the manifest's text counts too. Go 1.26 added the CPU jitter
+  source (`crypto/internal/entropy/v1.0.0`); the module v1.0.0 seeds from the kernel.
+
+The programs are each file of `root.files`, and each image service's program: the words of its
+command, looked up in the image's `PATH`. `Image::scan_command` reads the image's final tree from
+its layers' members, with the whiteouts applied. It follows symbolic links of the file and of its
+folders. Then it reads the program's bytes from its layer, decompressed up to its member. The layers'
+members are read once for this and for the tree's size (`Image::tree_bytes`). The answer is kept
+per layer set, command, `PATH` and FIPS environment in `clock-entropy/` of the build folder, beside
+the `tree-bytes/` counts of Milestone 450. On the official `mysql:8.4` image (arm64, a tree of 787
+MiB; `docker-entrypoint.sh mysqld`), the first check spent 1.1 s on it and the second 0.0 s.
+
+`hydo build --check` and `hydo build` give one warning when a manifest without the key has such a
+program, for example on the example `rustls-entropy`'s `hydo-nojitter.yaml`:
+
+```
+hydo-build: warning: programs that gather entropy from the clock: root.files: /bin/rustlsrng
+carries AWS-LC's CPU jitter entropy source. Each read of the guest's clock moves it by the same
+step, so their start-up tests of the clock fail: recent AWS-LC (rustls' default provider
+aws-lc-rs among others) seeds its random generator ... Set guest.clock_jitter: true in hydo.yaml
+(`hydo guide hazards`, "Programs that gather entropy from the clock"); the key changes the clock
+of every run, so the runs' fingerprints change
+```
+
+A manifest with the key gets no warning, and the check does not read the programs then.
+
+**2. A new manifest gets the key, an existing one only the warning.** The key changes the clock of
+every run, so it changes every fingerprint recorded before. hydo sets it only in a manifest that
+it writes itself, never by default for every image:
+
+- `hydo onboard --auto`, after it fetched the images, reads the warning in the output of `hydo
+  build --check`. In a `hydo/` folder that it wrote, it adds `clock_jitter: true` first in the
+  `guest:` block, with a comment that names the program. A key that is there, true or false,
+  stays.
+- `hydo compose` and `hydo onboard` read the images of a first import when all of them are
+  there already: built locally (`build:`), saved from Docker, or in the images folder. Images of a
+  registry are fetched later, so `--auto` sets the key then.
+
+**3. A workload command whose program aborted is named.** A workload's shell ends with status 134
+when a program it started aborted. The diagnosis now reads the programs that the command's text
+names (or the script that the command runs): its absolute paths and the first word of each line.
+A run whose failure names no process gets the cause in its summary, for example a failed check
+after such a workload. The cause takes the place of the words `look at the state behind it with
+hydo inspect`.
+
+**The proof on the Mac.** A Compose file with two services: `cache`, the image `redis:7.2.4` with
+`appendfsync always`, and `signer`, an image `FROM scratch` with the example's program
+`rustlsrng` (built by its `build.sh` to the bytes of Milestone 481), which signs at its start and
+runs on. Its health check runs the program once more.
+
+```
+lockf -t 10800 .../mac-vm.lock hydo onboard --auto --no-explore
+  hydo: auto:   cache: resource r0, redis (Redis protocol): ...
+  hydo: auto:   signer: no resource (no known protocol, OpenAPI description or write route for it)
+  hydo: auto: step 2 of 4, the images: sh .../hydo/fetch-images.sh
+  hydo: auto: services: signer: /rustlsrng carries AWS-LC's CPU jitter entropy source, a program
+    that gathers entropy from the clock: guest.clock_jitter: true in hydo/hydo.yaml, so that
+    each read of the guest's clock moves it by a seeded amount
+  ...
+  hydo: auto: the run without faults passed: HYDO-ORACLE: OK invariants=1 held
+    (compose.commands: started=33 ok=33 ...) (20 s; 43 s from the start of --auto)
+```
+
+The manifest's line is `clock_jitter: true   # services: signer: /rustlsrng carries AWS-LC's CPU
+jitter entropy source, which stops at its start when every read of the clock moves it by the same
+step (hydo build --check)`. Each schedule `disk=none | run` ran twice:
+
+| engine | `--auto`'s manifest, with the key | the same without the key |
+|---|---|---|
+| Mac (M2 Pro) | OK, `c01b339628181c06` | ERROR service start (signer), `bcde880bf14c703d` |
+| hvx, main module (srcversion `50189A3BAE396F349F4F6A8`) | OK, `127c6143f09fd06e` | ERROR service start (signer), `e42d8c68fa30b6f8` |
+
+- Without the key `hydo build --check` gave the warning of part 1 for `services: signer:
+  /rustlsrng`, and both runs ended with Milestone 481's diagnosis: `signer aborted (SIGABRT) and
+  its program /oci/signer/rustlsrng carries AWS-LC's CPU jitter entropy source`.
+- On hvx the same `hydo/` folder ran with the signer's program built for x86_64 by `build.sh` on
+  the bare-metal machine, in an image saved from Docker for `linux/amd64`. The disks were `82920adb61658354…` with the key
+  and `ffe44fa37f4635b3…` without it. The run engine `hydo-hvx` was the branch's: the one of the
+  0.13.1 release stops at `--clock-jitter`, because Milestone 454 is in no release yet. Without
+  the key the release's engine and the branch's gave the same fingerprint.
+- `hydo compose` of a Compose file with the signer alone, whose image file was in the images
+  folder, wrote the key at once on the bare-metal machine: `hydo: compose: services: signer:
+  /rustlsrng carries AWS-LC's CPU jitter entropy source, ... guest.clock_jitter: true in
+  hydo.yaml`.
+
+A manifest with `root.files: /bin/rustlsrng` and no service, whose workload runs the program and
+exits with its status, ran twice on the Mac without the key: `VIOLATION [rng.program_starts]
+acked=0 of 4`, `4cc195754e06c55f`. The diagnosis said: `a check failed: VIOLATION
+[rng.program_starts] acked=0 of 4. No service exited and every readiness check passed, but
+workload ended with status 134 (a program it started aborted, SIGABRT), and the program
+/bin/rustlsrng that it starts carries AWS-LC's CPU jitter entropy source ...; set
+guest.clock_jitter: true in hydo.yaml`. Milestone 481's diagnosis said only the first two
+sentences.
+
+**Recorded values.** Nothing moves at the epoch 8, and nothing waits for the epoch 9. The change
+reads files and writes warnings and new manifests. No image byte and no engine changed. The Mac
+release example `redis` built to its recorded bytes `02fde293897aefe2…` and gave
+`0633615e87f11cb1` and `25a83acd0bcb9292`, its recorded values.
+
+**Tests.** These are new:
+
+- `entropy::tests` (hydo-build): the markers, Go's build information and environment, a marker
+  across two blocks, the warning, and the comment.
+- `clock_entropy::` (hydo-build): a program read from two layers through a link of a file and of a
+  folder, and a program that a whiteout deleted. Also `hydo-build --check`, its kept answer, and
+  a manifest with the key.
+- `autogen::tests::a_program_that_gathers_entropy_from_the_clock_sets_the_key` and
+  `inspect::entropy::tests::a_workload_whose_program_aborted_names_the_program` (hydo-cli).
+
+These ran and passed:
+
+- `cargo test -p hydo-build`, and `cargo test -p hydo` (the program's unit tests and `--test it`).
+- `cargo test -p hydo-agents --test it`.
+- `equivalence::cli_matches_golden`, whose two answers of `hydo guide manifest` were written again
+  for the new text of MANIFEST.md.
+
+**What stays open** is in open item 284. KVM did not run the example, and the build looks up only
+the words of a service's command, not the programs that its entrypoint script starts.

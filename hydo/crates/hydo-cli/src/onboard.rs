@@ -607,6 +607,7 @@ pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
                 dir.join("hydo/hydo.yaml").display().to_string(),
             )
         };
+        let out_path = out.clone();
         let mut args = vec![
             cfile,
             "--out".into(),
@@ -628,6 +629,9 @@ pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
                  hydo: (--no-resolve skips the registry when there is no network)"
             );
         } else {
+            // Milestone 489 (tentative number): images that are here already are read for
+            // programs that gather entropy from the clock
+            crate::delegated::compose_clock_jitter(ctx, &out_path);
             let mut so = std::io::stdout().lock();
             let mut out = Out::new(&mut so);
             if let Ok(lines) = hydo_agents::update_gitignore(

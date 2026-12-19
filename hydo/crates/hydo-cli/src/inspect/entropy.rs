@@ -19,12 +19,7 @@ use hydo_results::ProcessEnd;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// jitterentropy's start function, in every AWS-LC that has the source (`jent_entropy_init`,
-/// `jent_entropy_init_ex`, and with AWS-LC's prefix `aws_lc_0_48_0_jent_entropy_init_ex`).
-const JENT: &[u8] = b"jent_entropy_init";
-
-/// Source paths that AWS-LC and its Rust crates leave in a program, also in a stripped one.
-const AWS_LC: &[&[u8]] = &[b"aws-lc-sys-", b"aws-lc-rs-", b"/aws-lc/crypto/"];
+pub use hydo_build::entropy::Carries;
 
 /// The directories a bare program name is looked up in, in a root.
 const PATH_DIRS: &[&str] = &[
@@ -39,49 +34,14 @@ const PATH_DIRS: &[&str] = &[
 /// The largest program file the check reads.
 const MAX_BYTES: u64 = 1 << 30;
 
-/// What a program file carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Carries {
-    /// jitterentropy's functions in its symbols.
-    Jitter,
-    /// AWS-LC without symbols (a stripped program).
-    AwsLc,
-}
+/// The largest script whose programs the check reads (Milestone 489, tentative number): a
+/// workload command or the command of a service that is a shell script.
+const MAX_SCRIPT: u64 = 256 << 10;
 
 /// Whether the process ended by SIGABRT: its own signal, or a shell's status 134 (128 + 6) for
 /// a child that did.
 pub fn aborted(p: &ProcessEnd) -> bool {
     p.signal == Some(6) || (p.signal.is_none() && p.status == 134)
-}
-
-fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    let Some((&first, rest)) = needle.split_first() else {
-        return true;
-    };
-    let mut i = 0;
-    while let Some(off) = hay[i..].iter().position(|&b| b == first) {
-        let at = i + off;
-        if hay[at + 1..].starts_with(rest) {
-            return true;
-        }
-        i = at + 1;
-    }
-    false
-}
-
-/// What the ELF program `bytes` carries of AWS-LC's jitter source (None: an ELF file without
-/// AWS-LC, or no ELF file).
-pub fn carries(bytes: &[u8]) -> Option<Carries> {
-    if !bytes.starts_with(b"\x7fELF") {
-        return None;
-    }
-    if contains(bytes, JENT) {
-        Some(Carries::Jitter)
-    } else if AWS_LC.iter().any(|w| contains(bytes, w)) {
-        Some(Carries::AwsLc)
-    } else {
-        None
-    }
 }
 
 /// The words of a command line, with simple quotes removed.
@@ -105,9 +65,42 @@ fn resolve(root: &Path, word: &str) -> Option<PathBuf> {
     cands.into_iter().find(|c| c.is_file())
 }
 
+/// The programs a script names (Milestone 489, tentative number): the words of its text that are
+/// absolute paths, and the first word of each line, at most 32. A workload's command is a shell
+/// script of the image (or its text), and the programs it starts are named in it.
+fn script_words(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let ws = words(line);
+        for (i, w) in ws.iter().enumerate() {
+            let w = w.trim_end_matches(';').to_string();
+            if (i == 0 || w.starts_with('/')) && !out.contains(&w) && out.len() < 32 {
+                out.push(w);
+            }
+        }
+    }
+    out
+}
+
+/// The text of `f` when it is a script (not an ELF program) of at most [`MAX_SCRIPT`] bytes.
+fn script_text(f: &Path) -> Option<String> {
+    let small = std::fs::metadata(f).is_ok_and(|m| m.len() <= MAX_SCRIPT);
+    let b = small.then(|| std::fs::read(f).ok()).flatten()?;
+    if b.starts_with(b"\x7fELF") {
+        return None;
+    }
+    String::from_utf8(b).ok()
+}
+
 /// The program files a process end names, in the image's root tree `root`: the words of its
 /// command, and for an image service its image's command in its own root (`/oci/<service>`,
-/// `/etc/hydo/oci/<service>/image.json`). Each file once, at most 16.
+/// `/etc/hydo/oci/<service>/image.json`). Since Milestone 489 (tentative number) a command that
+/// is a script (a workload's command, a service started by a shell script) gives the programs
+/// that its text names too. Each file once, at most 16.
 pub fn programs(root: &Path, p: &ProcessEnd) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     let mut add = |f: Option<PathBuf>| {
@@ -117,8 +110,20 @@ pub fn programs(root: &Path, p: &ProcessEnd) -> Vec<PathBuf> {
             }
         }
     };
-    for w in words(p.command.as_deref().unwrap_or("")).iter().take(8) {
-        add(resolve(root, w));
+    let cmd = p.command.as_deref().unwrap_or("");
+    let mut ws: Vec<String> = words(cmd).into_iter().take(8).collect();
+    if cmd.contains('\n') {
+        // the text of a script itself (`sh -c '...'`)
+        ws.extend(script_words(cmd));
+    }
+    for w in &ws {
+        let f = resolve(root, w);
+        if let Some(t) = f.as_deref().and_then(script_text) {
+            for sw in script_words(&t) {
+                add(resolve(root, &sw));
+            }
+        }
+        add(f);
     }
     let svc = p.handle.as_str();
     if !svc.is_empty() && !svc.contains('/') && !svc.contains("..") {
@@ -147,15 +152,15 @@ pub fn programs(root: &Path, p: &ProcessEnd) -> Vec<PathBuf> {
 }
 
 /// The first of `files` that carries the jitter source, else the first that carries AWS-LC,
-/// with what it carries.
+/// with what it carries. Go's FIPS mode is not looked for here: it panics with its own message,
+/// which the known hazards name.
 fn scan(files: &[PathBuf]) -> Option<(PathBuf, Carries)> {
     let mut aws = None;
     for f in files {
-        let small = std::fs::metadata(f).is_ok_and(|m| m.len() <= MAX_BYTES);
-        let Some(b) = small.then(|| std::fs::read(f).ok()).flatten() else {
+        if !std::fs::metadata(f).is_ok_and(|m| m.len() <= MAX_BYTES) {
             continue;
-        };
-        match carries(&b) {
+        }
+        match hydo_build::entropy::scan_file(f, false) {
             Some(Carries::Jitter) => return Some((f.clone(), Carries::Jitter)),
             Some(Carries::AwsLc) if aws.is_none() => aws = Some((f.clone(), Carries::AwsLc)),
             _ => {}
@@ -195,11 +200,21 @@ pub fn cause(root: &Path, p: &ProcessEnd, log: Option<&str>) -> Option<String> {
     );
     let keyed =
         std::fs::read_to_string(root.join("etc/hydo/clock-jitter")).is_ok_and(|t| t.trim() == "on");
-    let h = &p.handle;
+    // Milestone 489 (tentative number): a command whose child aborted (a workload's shell ends
+    // with status 134) names the program its text starts
+    let who = if p.signal.is_none() {
+        format!(
+            "{} ended with status 134 (a program it started aborted, SIGABRT), and the program \
+             {guest} that it starts",
+            p.handle
+        )
+    } else {
+        format!("{} aborted (SIGABRT) and its program {guest}", p.handle)
+    };
     let topic = "`hydo guide hazards`, \"Programs that gather entropy from the clock\"";
     Some(match (what, keyed) {
         (Carries::Jitter, false) => format!(
-            "{h} aborted (SIGABRT) and its program {guest} carries AWS-LC's CPU jitter entropy \
+            "{who} carries AWS-LC's CPU jitter entropy \
              source (jitterentropy's jent_ functions): AWS-LC's jitter entropy failed in the \
              deterministic guest. Recent AWS-LC seeds its random generator from it at the first \
              use, also outside FIPS mode (rustls' default provider aws-lc-rs), and aborts \
@@ -208,14 +223,15 @@ pub fn cause(root: &Path, p: &ProcessEnd, log: Option<&str>) -> Option<String> {
              hydo.yaml ({topic})"
         ),
         (Carries::AwsLc, false) => format!(
-            "{h} aborted (SIGABRT) and its program {guest} carries AWS-LC (its symbols are \
+            "{who} carries AWS-LC (its symbols are \
              stripped): recent AWS-LC seeds its random generator from CPU jitter at the first \
              use, also outside FIPS mode, and aborts without a message when that source fails \
              in the deterministic guest; when the log names no other cause, set \
              guest.clock_jitter: true in hydo.yaml ({topic})"
         ),
+        (Carries::GoFips, false) => return None,
         (_, true) => format!(
-            "{h} aborted (SIGABRT) and its program {guest} carries AWS-LC, but the image has \
+            "{who} carries AWS-LC, but the image has \
              guest.clock_jitter: true already, so AWS-LC's jitter source had varied clock reads; \
              look for another cause of the abort (hydo inspect stacks shows where the program \
              was before it)"
@@ -226,6 +242,7 @@ pub fn cause(root: &Path, p: &ProcessEnd, log: Option<&str>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hydo_build::entropy::carries;
 
     fn end(handle: &str, cmd: &str, status: u64, signal: Option<u64>) -> ProcessEnd {
         ProcessEnd {
@@ -257,7 +274,6 @@ mod tests {
         assert_eq!(carries(&elf(b"openssl RAND_bytes")), None);
         // a script that names the function is no program
         assert_eq!(carries(b"#!/bin/sh\necho jent_entropy_init\n"), None);
-        assert!(contains(b"aab", b"ab") && !contains(b"a", b"ab"));
     }
 
     #[test]
@@ -330,6 +346,46 @@ mod tests {
         let why = cause(&r, &p, None).expect("a cause");
         assert!(why.contains("/oci/api/usr/local/bin/api"), "{why}");
         assert!(why.contains("its symbols are stripped"), "{why}");
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    /// Milestone 489 (tentative number): a workload whose shell ended with status 134 names the
+    /// program that its script starts.
+    #[test]
+    fn a_workload_whose_program_aborted_names_the_program() {
+        let script =
+            b"#!/bin/sh\n# one step\ni=0\n/bin/rustlsrng > /tmp/o 2>&1\nexit $?\n".to_vec();
+        let r = root_with(
+            "workload",
+            &[
+                ("bin/rustlsrng", elf(b"aws_lc_0_48_0_jent_entropy_init_ex")),
+                ("bin/sh", elf(b"busybox")),
+                ("etc/hydo/wl.sh", script),
+            ],
+        );
+        // the command is a script file of the image
+        let p = end("workload", "timeout 300 /bin/sh /etc/hydo/wl.sh", 134, None);
+        assert!(programs(&r, &p).contains(&r.join("bin/rustlsrng")));
+        let why = cause(&r, &p, Some("")).expect("a cause");
+        assert!(
+            why.starts_with("workload ended with status 134 (a program it started aborted, SIGABRT), and the program /bin/rustlsrng that it starts carries AWS-LC's CPU jitter"),
+            "{why}"
+        );
+        // the command is the script's text itself
+        let p = end(
+            "workload",
+            "sh -c 'i=$HYDO_FROM\nwhile [ $i -lt 4 ]; do\n  /bin/rustlsrng > /tmp/o\ndone'",
+            134,
+            None,
+        );
+        assert!(cause(&r, &p, None).is_some_and(|w| w.contains("/bin/rustlsrng")));
+        // a workload that ended with another status is not this
+        assert!(cause(
+            &r,
+            &end("workload", "/bin/sh /etc/hydo/wl.sh", 1, None),
+            None
+        )
+        .is_none());
         let _ = std::fs::remove_dir_all(&r);
     }
 }
