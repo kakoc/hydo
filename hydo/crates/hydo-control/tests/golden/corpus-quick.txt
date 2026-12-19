@@ -75,13 +75,14 @@ input	hydo/onboard/examples/actual/hydo/hydo.yaml	711fc473b8e95d2805d13986cdc610
 input	hydo/onboard/examples/appsmith/hydo/hydo.yaml	7104b5bcd93835fbbb388b9b990e9623ce8b46fc6ce01781a65165e046d47ceb
 input	hydo/onboard/examples/authentik/hydo/hydo.yaml	2a4705835e1cf3d916bf5691f0ccc96048d3b765569266335023398afe369977
 input	hydo/onboard/examples/ballista/hydo/hydo.yaml	0240dfb5aef9e9158f5dcbba51f99d450c162dda416616a38f0e55cbfa6d2112
-input	hydo/onboard/examples/baserow/hydo/hydo.yaml	bc900c4dc3ca0f9e5ef2758110830a3605764db55fc337e327bb3ab626c8400a
+input	hydo/onboard/examples/baserow/hydo/hydo.yaml	d47286e8ba55e5d2685cf77b3563eedf5431dc6dfe33e362c5db87684543a187
 input	hydo/onboard/examples/blnk/hydo/hydo.yaml	7e97e5e2f1ff496ca70bf59e69bf32a213acbfe5b793f72d56bb293771353a9c
 input	hydo/onboard/examples/chatwoot/hydo/hydo.yaml	490f8b244cf4b6ced4e153c59b173bdf7b576f5e72705588c73ec8322b0127cd
 input	hydo/onboard/examples/clickhouse/hydo/hydo.yaml	8345a545d5208fa175d21ddc0c1c728cede18b5923a6f9705c46f6f0e6a52658
 input	hydo/onboard/examples/cockroachdb/hydo/hydo.yaml	451b82dacb638de8d17e81912bcecd384393a426da7c05a4c74c4eb3cd17baa1
 input	hydo/onboard/examples/consul/hydo/hydo.yaml	02b752ca4c7c6a987b18038a16b2c92dcf1dcf8e6ce11d3066793551eb0a0b98
 input	hydo/onboard/examples/directus/hydo/hydo.yaml	eece36bd4b5237e6a1e6751ba607d35c3cc86352f2b90dbe9ef5f7bb50cf0b6f
+input	hydo/onboard/examples/docmost/hydo/hydo.yaml	00d3ee6dab9ca8b1acab6450bb91113cab67dc27004876f1d5c598c242ed18f4
 input	hydo/onboard/examples/dragonfly/hydo/hydo.yaml	5037c40624c84145423634f5a9c0949d5dc86af40ebc1d8a772a10c36b347a9a
 input	hydo/onboard/examples/firefly-iii/hydo/hydo.yaml	8da7ec0efefde602daca68d1a8753e76675f24edac839bf9cc45df5578e9ad1c
 input	hydo/onboard/examples/formance-ledger/hydo/hydo.yaml	c2d48d2d9012cbeb2f305ad2e12cb70d6fd2896f07f6c098102cd7901b757308
@@ -99,7 +100,7 @@ input	hydo/onboard/examples/immich/hydo/hydo.yaml	07f2e83a58f14778f6734705c243a0
 input	hydo/onboard/examples/kafka/hydo/hydo.yaml	0fac1aab42689443bf3eb63c8e2fda215e58fb1c5e849fb5c0bf66ab23834380
 input	hydo/onboard/examples/karakeep/hydo/hydo.yaml	bf6ff9f414b7dc5f6fa8abc047f4f388771875d6fbbd1f057bca604d9b4dd613
 input	hydo/onboard/examples/kvrocks/hydo/hydo.yaml	dfbd9a2606bc1154f0508dfb3cefd64d8e47771056b648746b09b886533c2ab6
-input	hydo/onboard/examples/lago/hydo/hydo.yaml	b6cbc77b1992ae4c4a1e578d59e0884ceb724a0d44e018203f960a226f31d60f
+input	hydo/onboard/examples/lago/hydo/hydo.yaml	4dce0c43fecf7799a6378343cced0b5a908e68d814e9bcaf475a3fdd86566652
 input	hydo/onboard/examples/libsql-replica/hydo/hydo.yaml	e9675d508c22631f89dfe6fe2c719a96e98ffade48092f1738748187814357fd
 input	hydo/onboard/examples/linkding/hydo/hydo.yaml	01b8ccc31d332faa835454cc0f443caf1d7b4a1f9c04ce370e49dca97d5b4c20
 input	hydo/onboard/examples/listmonk/hydo/hydo.yaml	89ce0ff293df7e9341ab99ce00c5a228c3fc92828bb7063a76ad7d4670083589
@@ -121,6 +122,7 @@ input	hydo/onboard/examples/ntfy/hydo/hydo.yaml	aaeca9f73780611dc01b0844e5012903
 input	hydo/onboard/examples/outline/hydo/hydo.yaml	a120a899e9b369926d4c285857795159c5977936ce7063d44d0351ca8314a5c4
 input	hydo/onboard/examples/paperless/hydo/hydo.yaml	1798d212819c43c61f5f64517f4a43133e309ede5d2a2bdab7e656241666bfba
 input	hydo/onboard/examples/payload/hydo/hydo.yaml	9a2d5d69c2fe33a0860cc8c2224228e9b116266aec95454cf011f0b9ced2ac8b
+input	hydo/onboard/examples/photoprism/hydo/hydo.yaml	d21a03e7138268d9ae6fa7048e2cc8efcfe5bae6b4df609b94eea9df0143142a
 input	hydo/onboard/examples/plane/hydo/hydo.yaml	6a4af3b65e856e526097a9c03c87b0169f9c5b94f21c84ea04f5214b873a7758
 input	hydo/onboard/examples/plausible/hydo/hydo.yaml	7ac167cc0996beccc883cf15879f66fab7983ebc82b7e4182bf85b2bd704bc76
 input	hydo/onboard/examples/postgres-sql/hydo/hydo.yaml	f6ceeb30a54343c50cd46e85a57e34d3bc1b576857d163ef11561c7a5025733c
@@ -148,6 +150,7 @@ input	hydo/onboard/examples/tikv/hydo/hydo.yaml	9e126602c4bc9e597a5f977f97cd242b
 input	hydo/onboard/examples/trilium/hydo/hydo.yaml	70c84d598e226785f51ffc0564a5e72eb0e0c4ced4b024ce7dcf07754cae032a
 input	hydo/onboard/examples/twenty/hydo/hydo.yaml	7b4f4b087ded50e1c56585819db643774b2ebbd441360f8eb5ab707e2d4127a0
 input	hydo/onboard/examples/typesense/hydo/hydo.yaml	ee45b829c68601c37fc7c8ba2f86b4a919faabc2ce41753c938d24d5a6be5346
+input	hydo/onboard/examples/umami/hydo/hydo.yaml	43e32e04be778c71a8fbfb6a2313e3869cce73738c05b2305a69cb8fae8dbdf7
 input	hydo/onboard/examples/uptime-kuma/hydo/hydo.yaml	d9014f152fa8723d181d0f4cdb700613feb5c9d1a529c2ae9a75b258af83deee
 input	hydo/onboard/examples/valkey/hydo/hydo.yaml	81364d5facc6e5b2d2791e5dda6b3c18af56d6dcb2fb321ad27491681c312ad2
 input	hydo/onboard/examples/vaultwarden/hydo/hydo.yaml	b7afb236d2dc0402ef5d796ff22d9ced8aee547fa2a6ab18d121baebb0d91151
@@ -4856,6 +4859,7 @@ manifest	hydo/onboard/examples/clickhouse/hydo/hydo.yaml	not core: restart polic
 manifest	hydo/onboard/examples/cockroachdb/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/consul/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/directus/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
+manifest	hydo/onboard/examples/docmost/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/dragonfly/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/firefly-iii/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/formance-ledger/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
@@ -12647,6 +12651,7 @@ chunk	hydo/onboard/examples/payload/hydo/hydo.yaml	907	500	e6f7ed1427ea3bc9b37d4
 chunk	hydo/onboard/examples/payload/hydo/hydo.yaml	908	500	dd301db278d1b6fa8ac7af758729f71fc612eb8716575fdb7a9ac9b32c83ce59
 chunk	hydo/onboard/examples/payload/hydo/hydo.yaml	909	500	31c97cf19d6550cdfa40f0f037a07ec411d9377171b495aa311761700671b309
 chunk	hydo/onboard/examples/payload/hydo/hydo.yaml	910	68	77a0dad1045eb342dda91876169367a1e0d9b66b10ccd20d922d148a5a31cd50
+manifest	hydo/onboard/examples/photoprism/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/plane/hydo/hydo.yaml	core
 boot	hydo/onboard/examples/plane/hydo/hydo.yaml	hydo/onboard/examples/plane/hydo/hydo.yaml#0	snapshot	9c3b214a2b76fdbd
 counts	hydo/onboard/examples/plane/hydo/hydo.yaml	identity=358 recovery:error=2 recovery:ok=20 recovery:violation=62 refused=1 run:cut=84 run:error=20 run:violation=265 token:C=88 token:K=184 token:N=126 token:O=33 token:P=175 token:Q=1 token:T=166 token:W=191 token:X=4 token:Z=1 written=11
@@ -17712,6 +17717,7 @@ manifest	hydo/onboard/examples/tikv/hydo/hydo.yaml	not core: restart policies: n
 manifest	hydo/onboard/examples/trilium/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/twenty/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/typesense/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
+manifest	hydo/onboard/examples/umami/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/uptime-kuma/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/valkey/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/vaultwarden/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
