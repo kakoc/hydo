@@ -38,6 +38,10 @@ pub fn stacks_file_name(prefix: &str) -> String {
 /// Milestone 466: the name of the stacks at the engine's end in a run's directory.
 pub const STACKS_AT_END: &str = "stacks-at-end.json";
 
+/// Milestone 484 (tentative number): the name of the summary of a phase's last exits where it
+/// used up the engine's exit budget, in a run's directory ([`Taker::with_engine_log`]).
+pub const BUDGET_AT_END: &str = "budget-at-end.json";
+
 /// The most frames of one stack at the engine's end (`hydo inspect stacks`'s default).
 pub const STACK_FRAMES: usize = 48;
 
@@ -45,6 +49,27 @@ pub const STACK_FRAMES: usize = 48;
 pub const STACKS_NOTE: &str =
     "read where the engine ended the run (a SPIN, its exit budget or its \
      time limit), from the guest's memory at that stop; nothing was sent to the guest";
+
+/// Milestone 484 (tentative number): the name of a user-mode address `pc` from the stacks at the
+/// engine's end: the function of a frame there, else the program of the thread that a vCPU ran
+/// in user mode (`in <program> (<comm>)`).
+fn user_pc_name(s: &hydo_results::InspectStacks, pc: u64) -> Option<String> {
+    let same = |a: &str| u64::from_str_radix(a.trim_start_matches("0x"), 16).ok() == Some(pc);
+    if let Some(f) = s
+        .threads
+        .iter()
+        .flat_map(|t| t.user.iter())
+        .find(|f| same(&f.pc) && f.function.is_some())
+    {
+        return f.function.clone();
+    }
+    let v = s.vcpus.iter().find(|v| v.mode == "user")?;
+    let t = s.threads.iter().find(|t| t.tid == v.tid)?;
+    Some(match &t.program {
+        Some(p) => format!("in {p} ({})", t.comm),
+        None => format!("in {}", t.comm),
+    })
+}
 
 /// One file system the account names: its device, its mount point and the services whose
 /// storage is on it.
@@ -233,6 +258,9 @@ pub struct Taker {
     accounts: bool,
     /// Milestone 466: where the stacks at the engine's end go ([`Taker::at_engine_end`]).
     stacks: Option<PathBuf>,
+    /// Milestone 484 (tentative number): the engine's diagnostics and their length when the
+    /// run started ([`Taker::with_engine_log`]).
+    engine_log: Option<(PathBuf, u64)>,
 }
 
 impl Taker {
@@ -246,7 +274,18 @@ impl Taker {
             more: 0,
             accounts: true,
             stacks: None,
+            engine_log: None,
         }
+    }
+
+    /// Milestone 484 (tentative number): the engine writes its diagnostics to `log`; at a stop
+    /// where the engine ended the run, the summary of the phase's last exits that it wrote
+    /// there since now ([`hydo_engine::budget`]) goes beside the stacks file as
+    /// [`BUDGET_AT_END`], with the guest kernel's names of its addresses.
+    pub fn with_engine_log(mut self, log: PathBuf) -> Taker {
+        let len = std::fs::metadata(&log).map(|m| m.len()).unwrap_or(0);
+        self.engine_log = Some((log, len));
+        self
     }
 
     /// Milestone 466: at a stop where the engine ended the run, every thread's stack goes to
@@ -339,6 +378,21 @@ impl Taker {
         if self.off || (paths.is_empty() && self.stacks.is_none()) {
             return Vec::new();
         }
+        // read before the dump, which can fail: the summary needs only the engine's lines
+        let budget = self.budget_summary();
+        let r = self.engine_end_read(ls, paths, at.clone());
+        if let Some(b) = budget {
+            self.budget_at_end(b, at);
+        }
+        r
+    }
+
+    fn engine_end_read(
+        &mut self,
+        ls: &mut Lockstep<'_>,
+        paths: &[String],
+        at: RunPoint,
+    ) -> Vec<(String, u64, Vec<u8>)> {
         let path = self.dump.display().to_string();
         match ls.dump(&path) {
             Ok(Ok(_)) => {}
@@ -389,6 +443,87 @@ impl Taker {
                 ));
                 Vec::new()
             }
+        }
+    }
+
+    /// Milestone 484 (tentative number): the summary of the phase's last exits that the engine
+    /// wrote to its diagnostics since the run started, and which engine wrote it; None when the
+    /// engine ended the run for another reason (a SPIN, a halted guest).
+    fn budget_summary(
+        &self,
+    ) -> Option<(hydo_engine::budget::Summary, hydo_engine::budget::Engine)> {
+        use hydo_engine::budget::{Summary, DATA_WORDS, HVM, KVM};
+        let (log, from) = self.engine_log.as_ref()?;
+        let b = std::fs::read(log).ok()?;
+        let text = String::from_utf8_lossy(b.get(*from as usize..)?);
+        let line = text.lines().rev().find(|l| l.contains(DATA_WORDS))?;
+        let e = if line.starts_with(KVM.name) { KVM } else { HVM };
+        Some((Summary::find(line)?, e))
+    }
+
+    /// Milestone 484 (tentative number): the summary `b` with the names of its addresses, the
+    /// kernel's from its `System.map` and a program's from the stacks at the engine's end, into
+    /// [`BUDGET_AT_END`] beside the stacks file.
+    fn budget_at_end(
+        &mut self,
+        b: (hydo_engine::budget::Summary, hydo_engine::budget::Engine),
+        at: RunPoint,
+    ) {
+        let (mut sum, e) = b;
+        let Some(stacks) = self.stacks.clone() else {
+            return;
+        };
+        let file = stacks.with_file_name(
+            stacks
+                .file_name()
+                .map(|n| n.to_string_lossy().replace(STACKS_AT_END, BUDGET_AT_END))
+                .unwrap_or_else(|| BUDGET_AT_END.into()),
+        );
+        let ks = hydo_contracts::stacks::linux::KSyms::parse(&self.setup.kernel_map);
+        let read: Option<Inspect> = std::fs::read_to_string(&stacks)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok());
+        for p in &mut sum.pcs {
+            p.name = if p.kernel {
+                ks.name(p.pc)
+            } else {
+                read.as_ref()
+                    .and_then(|i| i.stacks.as_ref())
+                    .and_then(|s| user_pc_name(s, p.pc))
+            };
+        }
+        let class = match sum.class() {
+            hydo_engine::budget::Class::Stuck => "stuck",
+            hydo_engine::budget::Class::Busy => "busy",
+        };
+        let doc = serde_json::json!({
+            "point": at.point,
+            "class": class,
+            "phase": sum.phase,
+            "budget": sum.budget,
+            "exits": sum.exits,
+            "clock_ns": sum.clock_ns,
+            "timer_taken": sum.timer_taken,
+            "timer_due": sum.timer_due,
+            "interrupts": sum.irqs,
+            "idle": sum.idle,
+            "user": sum.user,
+            "kinds": sum.kinds.iter().map(|(k, n)| serde_json::json!({
+                "kind": k, "words": hydo_engine::budget::kind_words(k), "count": n,
+            })).collect::<Vec<_>>(),
+            "pcs": sum.pcs.iter().map(|p| serde_json::json!({
+                "pc": format!("{:#x}", p.pc),
+                "mode": if p.kernel { "kernel" } else { "user" },
+                "count": p.count,
+                "name": p.name,
+            })).collect::<Vec<_>>(),
+            "measured": sum.measured(),
+            "sources": sum.sources(),
+            "advice": sum.advice(e),
+        });
+        if let Ok(mut text) = serde_json::to_string_pretty(&doc) {
+            text.push('\n');
+            let _ = std::fs::write(file, text);
         }
     }
 

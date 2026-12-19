@@ -2149,6 +2149,10 @@ fn from_kept(rec: &Recorded, d: &mut Diagnosis, kept: &[(String, String)]) {
 
 /// Milestone 466: [`stacks_line`] first among the conclusions, and the command of every stack.
 fn add_stacks_line(d: &mut Diagnosis, dir: &Path) {
+    // Milestone 484 (tentative number): what the guest did in the last exits of a phase that
+    // used up the engine's exit budget, first: what the class means and what to do, then the
+    // numbers and where the exits came from
+    let budget = budget_lines(dir);
     if let Some(l) = stacks_line(dir) {
         // no session starts in a run that the engine ended
         d.next.retain(|n| !n.contains("hydo inspect start "));
@@ -2156,6 +2160,33 @@ fn add_stacks_line(d: &mut Diagnosis, dir: &Path) {
         d.next
             .insert(0, format!("hydo inspect stacks {} --text", dir.display()));
     }
+    if let Some((why, what)) = budget {
+        d.likely.insert(0, what);
+        d.likely.insert(0, why);
+    }
+}
+
+/// Milestone 484 (tentative number): the two lines of the diagnosis about a phase that used up
+/// the engine's exit budget, from `budget-at-end.json`: the class with its advice, and what the
+/// last exits measured with where they came from. None for a run without the file.
+fn budget_lines(dir: &Path) -> Option<(String, String)> {
+    let text = std::fs::read_to_string(dir.join(hydo_control::resources::BUDGET_AT_END)).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    let s = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let at = v
+        .get("point")
+        .and_then(Value::as_str)
+        .map(|p| format!(" (stop {p})"))
+        .unwrap_or_default();
+    Some((
+        format!("the exit budget{at}: {}", s("advice")),
+        format!("{}; {}", s("measured"), s("sources")),
+    ))
 }
 
 /// Milestone 466: the line of the diagnosis about the stacks where the engine ended the run
