@@ -223,25 +223,27 @@ The user decided this policy (updated 2026-10-30).
 This section gives the current values that every agent needs. `docs/CURRENT-STATE.md` gives the
 current values of every feature, one section per area (the list at the end of this section).
 
-**Releases.** hydo 0.13.0 was published on 2026-12-18 from the release commit `fc8b324b` (the
-branch `release-0.13.0`, merged into `main`). The GitHub release `v0.13.0` holds both tarballs,
-their sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
-`hydo-linux-0.13.0.tar.gz` `b6648e69…`, `hydo-mac-0.13.0.tar.gz` (signed and notarized) `e2b78136…`
-and `hydo-skill-0.13.0.tar.gz` `243817d9…`. Each platform was built twice to the same bytes, and a
-KVM runner rebuilt the Linux tarball byte for byte with the pinned C compiler. The tag's workflow
-(run 50336877917) published the crates of `cargo install hydo`. It also published `hydo-assert` on
-crates.io, PyPI and npm, and the Go tag `sdk/go/v0.13.0`. The Homebrew tap names 0.13.0. This
-release holds Milestones 435 to 447, 449 to 453 and 459 at the fingerprint epoch 8. Its pass
-re-recorded every value of `hydo/onboard/recorded.json` (docs/REBASELINE.md section 41). The
-Linux release ships the kernel module source of 0.12.0 (`hydo/dist/linux/module/`), because
-Milestone 451's sparse disks have not had their safety run (open item 252). The final files
-reproduce every recorded value on hvx, on the Mac and on KVM (AMD hosts). The record is the
-section "The 0.13.0 release" of `docs/HISTORY.md`.
+**Releases.** hydo 0.13.1 was published on 2026-12-19 from the release commit `b2ea6bf9` (the
+branch `release-0.13.1`, merged into `main`). It is 0.13.0 with one fix. An imported service whose
+user is not root now gets ready at the fingerprint epoch 8 (Milestone 472). `hydo build --check`
+warns of a readiness check that an older import wrote with `chpst -u`. The GitHub release `v0.13.1`
+holds both tarballs, their sources archives, the Mac signatures, the skill archive and
+`SHA256SUMS`: `hydo-linux-0.13.1.tar.gz` `1286371a…`, `hydo-mac-0.13.1.tar.gz` (signed and
+notarized) `be5ec2c0…` and `hydo-skill-0.13.1.tar.gz` `c83e67c3…`. Each platform was built twice
+to the same bytes, and a KVM runner rebuilt the Linux tarball byte for byte. The tag's workflow
+(run 50444536621) published the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and
+npm, and the Go tag `sdk/go/v0.13.1`. The Homebrew tap names 0.13.1. The re-pin of `hydo-world`,
+`hydo-world-tls` and `hydo-grpc` moved 9 hvx and 9 Mac images and no KVM image (docs/REBASELINE.md
+section 44; section 42 on the release branch). The final files reproduce every recorded value on hvx, on KVM
+(AMD hosts) and on the Mac but its voting image, which was not built for lack of free disk. The
+record is the section "The 0.13.1 release" of `docs/HISTORY.md`.
 
 Each older release was published from its release commit. The files, the sha256 values, and the
 registries of each are in the section "Releases and publishing" of `docs/CURRENT-STATE.md` and in
 the release's section of `docs/HISTORY.md`:
 
+- 0.13.0, 2026-12-18, `fc8b324b`, with Milestones 435 to 447, 449 to 453 and 459, at the epoch
+  8.
 - 0.12.0, 2026-12-17, `d9daf22b`, with Milestones 423 to 434, at the epoch 7.
 - 0.11.0, 2026-12-14, `4a50766d`, with Milestones 406 to 409 and 412 to 422, at the epoch 7.
 - 0.10.0, 2026-12-01, `8fb42cf0`, with Milestones 399 to 405, at the epoch 7.

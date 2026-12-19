@@ -38326,3 +38326,174 @@ and the inventory.
 **What stays.** Open item 254 names the two cases that still boot a helper VM: a file system
 outside 35 MiB to 6,144 MiB, and a root on the disk (`guest.root: disk`). The fingerprint epoch
 stays 8, and no recorded value moves.
+
+## The 0.13.1 release (2026-12-19)
+
+0.13.1 is 0.13.0 with one fix, a patch release of small fixes (docs/RELEASING.md step 1: the last
+number). Milestone 472 found that a service imported from a Compose file whose user is not root
+never got ready at the fingerprint epoch 8, on every engine. From the epoch 8 a service's readiness
+check runs as the service's user (`guest.ready_as_user`, Milestone 431), but `hydo compose` still
+put `/.hydo/busybox chpst -u <user>` in front of the check, and busybox `chpst -u` run by a user
+that is not root stops at `setgroups` with status 1. Twenty's server, whose image runs as the user
+1000, is such a service. Nothing else from `main` is in the release. Plans keep `hydo_version:
+"0.3"`, the fingerprint epoch stays 8, and the guest kernels, the pinned assets and the kernel
+module's source (`hydo/dist/linux/module/`, 0.12.0's) are 0.13.0's.
+
+**The commits**, on the branch `release-0.13.1` from 0.13.0's release commit `fc8b324b`:
+
+| Commit | What |
+|---|---|
+| `b2dbb8d7` | Milestone 472's fix (`6294d295` on the branch of Milestone 472): the import writes no `chpst -u` before a readiness check; its goldens applied as they were |
+| `854dd027` | the version 0.13.1, the skill's four version fields, the re-pins, and the warning of `hydo build --check` |
+| `106badd3` | the goldens that hold the version |
+| `191684a2` | `cargo fmt` of the warning |
+| `853d5374` | the re-recorded values of the version, docs/REBASELINE.md section 42 (section 44 on `main`) |
+| `b2ea6bf9` | the goldens with the re-recorded list: the release commit |
+
+**The warning.** A manifest that `hydo compose` or `hydo onboard --auto` of 0.13.0 or before wrote
+keeps the words. `hydo build --check` (on its output) and `hydo build` (on its error output) now
+warn of each service whose `ready:` starts its own service's `hydo-oci` with `[busybox] chpst -u
+<user>` while the check runs as the service's user: `guest.ready_as_user: true`, or no key and an
+image of the epoch 8 or later. The warning names the words to remove. A `chpst -u` of root, of
+`hydo-oci` of another service, or a manifest with `guest.ready_as_user: false` gets no warning.
+The unit test `a_readiness_check_with_chpst_warns_from_the_epoch_8` of hydo-build checks these
+cases. The diagnosis of a run whose service kept running but never passed its check
+(`service-not-ready`) adds the same cause to its likely causes when the check has these words. The
+examples `lago` and `directus` of `hydo/onboard/examples` still have such checks, so `hydo build
+--check` warns of them; they are not in the recorded list.
+
+**The version** (`854dd027`). The same files as at 0.13.0, and docs/INSTALL.md's paragraph "From
+0.13.0 to 0.13.1". No schema differs from its released copy, so none was copied. The guest
+programs that carry the version were re-pinned, built on the bare-metal machine; both Mac builds
+made the arm64 ones with the pinned bytes: `hydo-world` x86_64 `d36166f7…`, arm64 `a446f083…`;
+`hydo-world-tls` `d64ab17a…`, `ee079d44…`; `hydo-grpc` `14122795…`, arm64 `3e24befa…`.
+`hydo-drive` keeps `abe63d48…` and `2678b450…`.
+
+**Release step 6a was skipped.** The README and both quickstarts changed only in the version, and
+docs/INSTALL.md got one paragraph, which `sh ci/vale.sh` and `docs::` checked. A patch release
+whose first pages change only in the version needs no fresh reader (the lead's brief).
+
+**The build side stays.** A request during the release asked to drop the `chpst -u` that
+`hydo-build` writes into a service's `hydo-oci` helper for its readiness check
+(`hydo/crates/hydo-build/src/oci.rs`, Milestone 431). That `chpst` is how the check runs as the
+service's user: the host controller runs the check as root, and the helper switches to the user.
+Only a second `chpst -u` inside the check, the one the import wrote, runs as the user and fails.
+Dropping the first would make every check run as root again and move the bytes of every recorded
+epoch-8 image with an image service whose user is not root, so it is not in the release.
+
+**Re-recording** (docs/REBASELINE.md section 44 on `main`, 42 on the release branch; the epoch
+stays 8), with the quick candidates of
+`854dd027` (Linux `f95ecded…`, Mac `8c69cb18…`, unsigned) and `--changed-only`: hvx 9 of 43 images
+and 30 of 141 runs moved (4,747 s, one VM at a time), the Mac 9 of 21 images and 36 of 76 runs
+(722 s). These are the images of section 38. Every verdict is unchanged, and every moved run gave
+the same values twice; `hvx/shop-buggy`'s charge records read 23 and 26 instead of 22 and 26.
+`hvm/voting` was not built in this pass: the Mac's free disk fell to the pass's limit while it
+built. KVM's images carry none of the moved programs.
+
+**The goldens.** The version is in the CLI goldens, the explorer's fake-engine goldens, hydo-build's
+and hydo-manifest's answers and the OCI staging answers (`106badd3`); every changed line differs
+from 0.13.0's only in the version and in the hashes of files that hold it. The list's hash is in
+hydo-build's and hydo-manifest's answers (`b2ea6bf9`). The checks of each crate passed on the
+bare-metal machine after each record.
+
+**The release commit** is `b2ea6bf96f1ac408a17143863371090eef963cce`. On it, `ci-full`
+(50424332916, the full test tier on Linux and macOS, with `cargo fmt` and `clippy`), `ci`
+(50424317508) and the release workflow's dry run (50424335830) passed. `git grep -i` of the
+competitor names finds only research notes.
+
+**The release files**, each platform built twice from clean targets with the same bytes:
+
+- Linux on the bare-metal machine (730 s and 668 s), with 0.13.0's assets and sources cache.
+- Mac on this Mac (362 s each), with 0.13.0's kernels and symbols: unsigned `hydo-mac-0.13.1.tar.gz`
+  `f1d884ef…` (not published). `sign-release.sh` on the first build: notarization
+  `9cc0eb05-f7ce-4585-9d2c-66b26e5db3a3` Accepted; `attach-signatures.sh` with the asset on the
+  second build gave the signed tarball byte for byte.
+
+  | File | Bytes | sha256 |
+  | --- | --- | --- |
+  | `hydo-linux-0.13.1.tar.gz` | 113,927,789 | `1286371a67a499871bc8971f67665d1b6cfd7c805d6f21bd195f497f10c0bd18` |
+  | `hydo-linux-0.13.1-sources.tar.gz` | 482,589,024 | `55ddae8066581190da28bdbe2609d1ffacda07cac16259e09a473f13e7204c10` |
+  | `hydo-mac-0.13.1.tar.gz` (signed) | 64,069,842 | `be5ec2c0443540dcd6549fb7893ee3454c06a7e2def99b5fee0cda47a3368926` |
+  | `hydo-mac-0.13.1-sources.tar.gz` | 690,079,600 | `1699cc3ae41de134dc51e287fb8985f8e58966071454912efbcdb7374e99caf4` |
+  | `hydo-mac-0.13.1-signatures.tar.gz` | 113,144 | `1688504085bb00eac28e8d6e15a951c1ea643bbf9d54281e9eac7eb56155c321` |
+  | `hydo-skill-0.13.1.tar.gz` | 13,406 | `c83e67c3d328ca192cf5865d028175693fbbfe9776f94b88a9546c3b8ab6ed1a` |
+
+- Against 0.13.0's tarballs: no file was added or removed. Both differ in the programs,
+  `guest/hydo-world`, `guest/hydo-world-tls`, the quickstart or release README, `THIRD-PARTY.md`,
+  the two `VERSION` files, MANIFEST.md and the skill's two version files; Linux also in
+  `guest/hydo-grpc` and `libexec/hydo-grpc-gen`. No guest kernel, pinned asset or module source
+  changed.
+
+**Verified from clean prefixes.**
+
+- hvx (the bare-metal machine, a PATH whose Python, Go, Rust, Nix, compilers and make are traps;
+  none was called): `install.sh --no-module`; `hydo --version` names the release commit; `hydo
+  doctor` 0 failed, 1 warning; the Redis image `09bf06a4…` built three times the same; the five
+  quickstart schedules `261998c039e68075`, `4194e81dfbd21d78`, `334197db0abc05be`,
+  `af4e0b5a58bf61fb` and `8cb0f99ccfc8b129`, each twice as the user and twice as root; `hydo repro`
+  of a run; `hydo inspect stacks` (451 lines); the exploration 9 failures and 3 problems, `hydo
+  repro` 13 of 13; `hydo report`, `--html`, `hydo findings`; netem `5ddc7fec…` `dbbe71c31285dd49`
+  twice; `hydo init`, `hydo onboard` with a Compose file, `hydo update --check`; `hydo module
+  build` from a second prefix gave srcversion `91D86B693F4D4035C368F9B`, the loaded module's. These
+  are 0.13.0's values. The pinned reproducers gave `a76d7fe857fdb37c` and `efbde7b57264be0f`
+  (epoch 2) and `db33d71069816103` and `c421af1ccb714225` (epoch 7).
+- Mac (the signed tarball with the quarantine attribute, stubs for Python, pip, Go, cargo, rustc,
+  rustup, Nix, the compilers, make, xcrun and Docker, none called): `hydo setup --check` 0 (471
+  files, 68 pinned); `hydo doctor` all checks passed with the Developer ID; the four programs
+  `codesign --verify --strict` valid with `flags=0x10000(runtime)` and timestamps, `spctl`
+  "accepted, source=Notarized Developer ID"; the image `02fde293…` twice and the six Mac values
+  twice (`0633615e87f11cb1`, `25a83acd0bcb9292`, `b046370363085380`, `c216b04fda3c60ee`,
+  `f153b427085d1b8a`, `57aa02f002da477e`); stacks 581 lines; the exploration 11 failures and 3
+  problems ("hydo replayed 4 of the 11 failing runs"), `hydo repro` 15 of 15; ledger-spin
+  `13b145635926f8c5` and `6ee0de9f00ccc7f1` twice; `hydo init`; `hydo update --check`. These are
+  0.13.0's values.
+- KVM: run 50426851500 of the one-off workflow `tmp-rel0131-kvm`. Its job `release` rebuilt the
+  Linux tarball from the release commit with the pinned C compiler, 0.13.0's assets and sources
+  archive, and gave `1286371a…` byte for byte. Six jobs ran on four AMD hosts (two EPYC 9V45, two
+  9V74) and two Intel hosts (Xeon Platinum 8573C, Xeon 6975P-C): each passed the quickstart 11 of
+  11 with `hydo repro` 16 of 16, `kvm-check.sh` 15 of 15 and `smp-check.sh` 13 of 13. `hydo-bench
+  rebaseline --platform kvm --check --thorough` exited 0 on the AMD hosts (every image built twice
+  with its recorded bytes, every schedule as recorded) and 3 on the Intel hosts (their own
+  fingerprints, the same verdicts).
+
+**Re-baseline checks on the release commit** (`--check --thorough` with the final release files):
+the bare-metal machine, 43 images each built twice with the same bytes and 141 schedules each run
+twice from fresh boots, every value as recorded (9,582 s, one VM at a time; the module
+`91D86B693F4D4035C368F9B`; the programs of the second Linux build, in a git checkout of the
+release commit). This Mac: 20 of 21 images built twice with their recorded
+bytes and their schedules each run twice from fresh boots as recorded (`HVM_RAM_SHARE=0`, one VM at
+a time, 1,053 s). `hvm/voting` was not built: its build stopped twice at the Mac's limit of 15 GB
+free disk. It carries none of the programs that the version moves, and the three hvx voting images
+built with their recorded bytes.
+
+**Content scans** (as 0.13.0's): the Linux tarball has the GitHub owner only in the project's
+public names, the hosting company's letters as accidental bytes of third-party files (the kernels,
+the initramfs and the guest's store), the time-zone name in libstdc++, and example addresses and
+version numbers in third-party files; no home path, no competitor name. The signed Mac tarball has
+the owner in the public names, the time-zone name in libstdc++ and the same kinds of dotted quads.
+The sources archives' own files have the owner in RELEASING.md and BUILD-PINS.md. The signatures
+asset has nothing, the skill archive the owner's public names.
+
+**Published.** The GitHub release `v0.13.1` was published on the release commit `b2ea6bf9` with the
+files of `hydo/dist/out/0.13.1/`. The tag started `release.yml` (run 50444536621), and every job passed: crates.io has `hydo` and `hydo-assert` 0.13.1, PyPI and npm
+have `hydo-assert` 0.13.1, and the Go tag `sdk/go/v0.13.1` exists. The
+Homebrew tap points at `hydo-mac-0.13.1.tar.gz` (`be5ec2c0…`, the tap's commit `e62c0fb`). The
+release index `hydo/dist/releases.txt` on `main` has the lines of
+`hydo/dist/out/0.13.1/prepared/releases-0.13.1.lines`. The branch `release-0.13.1` is merged into
+`main`.
+
+**The merge into `main`.** The branch `release-0.13.1` is merged into `main` without a rebase, so
+the tag `v0.13.1` names a commit of main's history. `main` already had Milestone 472's fix
+(`6294d295`). It takes the version 0.13.1, the re-pins, the warning, and the release's re-recorded
+values for the 18 images that the version moved. It keeps its own later work. The conflicts were
+resolved so:
+
+- docs/REBASELINE.md keeps main's sections 42 and 43 (the fingerprint epoch 9) and takes the
+  release's section as section 44.
+- AGENTS.md, docs/CURRENT-STATE.md, docs/HISTORY.md and docs/MILESTONES.md keep main's text and
+  add the release's record; main already had 0.13.0's.
+- The goldens that hold the version or the list's hash (the CLI goldens `cli.jsonl` and
+  `agents.jsonl`, and the answers of hydo-build and hydo-manifest) were recorded again on the
+  merge with `HYDO_BLESS=1`.
+- Open item 272 no longer says that `hydo build --check` does not warn of an old readiness check
+  with `chpst -u`. It names the examples `lago` and `directus`, which still have such checks.

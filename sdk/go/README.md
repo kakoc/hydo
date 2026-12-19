@@ -15,7 +15,7 @@ off.
 ## Install
 
 ```sh
-go get github.com/kakoc/hydo/sdk/go@v0.13.0
+go get github.com/kakoc/hydo/sdk/go@v0.13.1
 ```
 
 ## A complete program

@@ -1954,3 +1954,11 @@ build machine, before 2026-10-13.
   all 21 recorded Mac images kept their bytes. The voting build's disk thread took about 1 s
   instead of 6 s to 12 s. At a test epoch 9, two builds of three images took 31 s instead of 40 s
   to 47 s. The epoch stays 8 (open item 254).
+- The 0.13.1 release (no milestone number): published from `b2ea6bf9` on 2026-12-19. It is 0.13.0
+  with Milestone 472's fix of the Compose import's readiness check and a warning of `hydo build
+  --check` for a check that an older import wrote with `chpst -u`. It raises the version in the
+  skill too and re-pins `hydo-world`, `hydo-world-tls` and `hydo-grpc`, which moved 9 hvx and 9 Mac
+  images (docs/REBASELINE.md section 44; section 42 on the release branch). Both releases were built twice to
+  the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and
+  KVM. The tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap
+  names 0.13.1.
