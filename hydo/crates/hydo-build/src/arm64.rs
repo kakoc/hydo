@@ -586,8 +586,9 @@ pub fn build(
         Path::new(s).exists()
     })?;
     // Milestone 431: without network: bridge the default is "127.0.0.1 localhost\n" and the
-    // lines of the services' `aliases:`
-    let hosts = shell::default_hosts(&m);
+    // lines of the services' `aliases:`; Milestone 482 (tentative number): and the guest's own
+    // host name when guest.hosts_own_name or the epoch says so
+    let hosts = shell::default_hosts_for(&m, "arm64");
     x86::default_etc(&r, &hosts)?;
     x86::default_resolv(&r, &m)?;
     let trust = x86::tls_stage(&mut p.data, &tls_eps, &r, io)?;

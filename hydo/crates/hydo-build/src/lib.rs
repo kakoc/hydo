@@ -555,6 +555,9 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
     let mut owners = oci::storage_owner_warnings(&p.oci, m);
     // Milestone 424: the traps of the Immich and Paperless-ngx onboardings (oci_warn.rs)
     owners.extend(oci_warn::warnings(&p.oci, m, hydo_image::EPOCH));
+    // Milestone 482 (tentative number): the manifest's own /etc/hosts without the guest's host
+    // name
+    owners.extend(oci_warn::hosts_own_name_warnings(m, &a.arch));
     // the disk that its assembly would refuse, before anything is unpacked (Milestone 367)
     if let Some(r) = image::disk_refusal(m) {
         errln(io, &r);

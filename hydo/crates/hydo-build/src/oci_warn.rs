@@ -93,6 +93,35 @@ pub fn ready_chpst_warnings(m: &Value, epoch: u64) -> Vec<String> {
     out
 }
 
+/// Milestone 482 (tentative number): a manifest whose own /etc/hosts (`root.text`, as `hydo
+/// compose` writes it) does not name the guest's host name on `arch` ([`hydo_image::guest_hostname`]:
+/// `hvm` on the Mac, `(none)` on hvx and KVM). Docker writes each container's host name into its
+/// /etc/hosts, and a program that looks it up stops at its start without it: Kafka's broker, which
+/// resolves `InetAddress.getLocalHost()` for a listener on 0.0.0.0, with
+/// `java.net.UnknownHostException: hvm`. hydo never changes the manifest's own file.
+pub fn hosts_own_name_warnings(m: &Value, arch: &str) -> Vec<String> {
+    let Some(text) = m
+        .get("root")
+        .and_then(|r| r.get("text"))
+        .and_then(|t| t.get("/etc/hosts"))
+        .and_then(Value::as_str)
+    else {
+        return Vec::new();
+    };
+    let name = hydo_image::guest_hostname(arch);
+    if hydo_image::hosts_names(text, name) {
+        return Vec::new();
+    }
+    vec![format!(
+        "root.text's /etc/hosts does not name the guest's host name {name} ({arch}; `hvm` on the \
+         Mac engine, `(none)` on hvx and KVM): a program that looks up its own host name stops \
+         at its start, as Kafka's broker does with `java.net.UnknownHostException: {name}` for a \
+         listener on 0.0.0.0 (Docker writes each container's host name into its /etc/hosts). Add \
+         the line `{}` to root.text's /etc/hosts (`hydo compose` writes it since Milestone 482)",
+        hydo_image::own_name_line_all().trim_end()
+    )]
+}
+
 /// Whether the image service `o` starts s6-overlay (Milestone 443, tentative number): its
 /// program is `/init`, s6-overlay's, or it is the image's own entrypoint and the image's `Env`
 /// sets an `S6_` variable (the images of linuxserver.io set `S6_VERBOSITY` and others).
@@ -578,6 +607,27 @@ pub fn wal_warnings(oci: &[OciService], m: &Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 482 (tentative number): a manifest's own /etc/hosts without the guest's host
+    /// name warns on the architecture whose name it lacks; hydo's own /etc/hosts never does.
+    #[test]
+    fn own_hosts_without_the_guests_host_name_warns() {
+        use serde_json::json;
+        let with = |hosts: &str| json!({"root": {"text": {"/etc/hosts": hosts}}});
+        assert!(hosts_own_name_warnings(&json!({"name": "x"}), "arm64").is_empty());
+        let old = with("127.0.0.1 localhost\n10.89.0.11 kafka\n");
+        let w = hosts_own_name_warnings(&old, "arm64");
+        assert_eq!(w.len(), 1);
+        assert!(w[0].contains("host name hvm (arm64") && w[0].contains("127.0.1.1 hvm (none)"));
+        assert!(w[0].contains("UnknownHostException: hvm"), "{}", w[0]);
+        assert!(hosts_own_name_warnings(&old, "x86_64")[0].contains("host name (none)"));
+        let mac_only = with("127.0.0.1 localhost\n127.0.1.1 hvm\n");
+        assert!(hosts_own_name_warnings(&mac_only, "arm64").is_empty());
+        assert_eq!(hosts_own_name_warnings(&mac_only, "x86_64").len(), 1);
+        let both = with("127.0.0.1 localhost\n127.0.1.1 hvm (none)\n");
+        assert!(hosts_own_name_warnings(&both, "arm64").is_empty());
+        assert!(hosts_own_name_warnings(&both, "x86_64").is_empty());
+    }
 
     /// Milestone 443 (tentative number): an image service that starts s6-overlay's /init
     /// without pid_namespace: true gets a warning that names the key.

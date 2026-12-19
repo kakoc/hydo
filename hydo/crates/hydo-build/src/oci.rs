@@ -1582,6 +1582,10 @@ pub struct OciService {
     /// service's own readiness check (`HYDO_PROBE=<service>`) as the service's user; None: the
     /// image's fingerprint epoch decides ([`hydo_image::EpochDefaults::ready_as_user`]).
     pub ready_as_user: Option<bool>,
+    /// `guest.hosts_own_name` (Milestone 482, tentative number): the line of the tree's
+    /// /etc/hosts that names the guest's own host name (`127.0.1.1 hvm`), or None
+    /// ([`crate::shell::own_name_line`], [`hydo_image::EpochDefaults::hosts_own_name`]).
+    pub own_name: Option<String>,
     /// Whether `user` is a user id alone that the image's `/etc/passwd` does not name (Milestone
     /// 447, tentative number): from the fingerprint epoch 8 such a user runs with the group 0, as
     /// Docker runs it ([`hydo_image::EpochDefaults::oci_uid_root_group`], [`OciService::run_as`]).
@@ -1976,6 +1980,8 @@ pub fn prepare(
             .and_then(Value::as_bool)
     };
     let (resolv_conf, ready_as_user) = (guest_key("resolv_conf"), guest_key("ready_as_user"));
+    // Milestone 482 (tentative number): the guest's own host name in each tree's /etc/hosts
+    let own_name = crate::shell::own_name_line(m, arch);
     let mut out = Vec::new();
     let n = m["services"].as_array().map(|a| a.len()).unwrap_or(0);
     for i in 0..n {
@@ -2058,6 +2064,7 @@ pub fn prepare(
     for o in out.iter_mut() {
         o.resolv_conf = resolv_conf;
         o.ready_as_user = ready_as_user;
+        o.own_name = own_name.clone();
     }
     Ok(out)
 }
@@ -2298,6 +2305,7 @@ fn one(
         pid_namespace,
         resolv_conf: None,
         ready_as_user: None,
+        own_name: None,
         nameless_uid: false,
     })
 }
@@ -2778,6 +2786,7 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
         pid_namespace: false,
         resolv_conf: None,
         ready_as_user: None,
+        own_name: None,
         nameless_uid: false,
     }
 }
@@ -2982,7 +2991,10 @@ fn unpack(
     }
     let bb = fs::read(busybox).map_err(|e| e.to_string())?;
     t.put_file(".hydo/busybox", &bb, 0o755)?;
-    t.put_file("etc/hosts", hosts.as_bytes(), 0o644)?;
+    match &o.own_name {
+        Some(l) => t.put_file("etc/hosts", format!("{hosts}{l}").as_bytes(), 0o644)?,
+        None => t.put_file("etc/hosts", hosts.as_bytes(), 0o644)?,
+    }
     // Milestone 431: as Docker writes each container's /etc/resolv.conf
     let defaults = hydo_image::defaults(hydo_image::EPOCH, "x86_64");
     if o.resolv_conf.unwrap_or(defaults.resolv_conf) {
@@ -4787,6 +4799,7 @@ mod tests {
             pid_namespace: false,
             resolv_conf: None,
             ready_as_user: None,
+            own_name: None,
             nameless_uid: false,
         }
     }

@@ -155,6 +155,8 @@ guest:
                                #   (default true from fingerprint epoch 8); see "Name lookups"
   ready_as_user: true          # optional: a readiness check's hydo-oci runs as the service's user
                                #   (default true from fingerprint epoch 8); see "Readiness checks as the service's user"
+  hosts_own_name: true         # optional: hydo's /etc/hosts names the guest's own host name
+                               #   (default true from fingerprint epoch 9); see "The guest's own host name"
   reboot: true                 # optional: a guest program may ask for a reboot (console line HYDO-REBOOT); see "Reboots"
   disks:                       # optional (the Mac and KVM engines): disks beside the main one; see "Added disks"
     - {name: emmc, size_mib: 64, cache: volatile}
@@ -1675,6 +1677,32 @@ after 5 s before (`EAI_AGAIN`). glibc and Go waited for less than a second alrea
 learn at once that nobody listens on 127.0.0.1's port 53. A service that mounts its own
 `/etc/resolv.conf` keeps it. The key is on by default for an image built at the fingerprint
 epoch 8 or later, because the file is in the image. `guest.resolv_conf: false` turns it off.
+
+### The guest's own host name (`guest.hosts_own_name`)
+
+The guest has one host name, which every service shares: `hvm` on the Mac engine, and `(none)` on
+hvx and KVM. Docker writes each container's host name into the container's `/etc/hosts`, and
+programs expect to find it there. Kafka's broker looks it up for a listener without an address
+(`PLAINTEXT://:9092`) and stops at its start without it:
+
+```text
+java.net.UnknownHostException: hvm: hvm: Try again
+```
+
+`hydo compose` and `hydo k8s` write this line into the manifest's own `/etc/hosts`
+(`root.text`), so an import runs on every engine:
+
+```text
+127.0.1.1 hvm (none)
+```
+
+The address is a loopback address, as Debian gives a machine's own name, so it answers in the
+guest and in every service's network namespace. `hydo build --check` warns when a manifest's own
+`/etc/hosts` lacks the host name of the engine it builds for. With `guest.hosts_own_name: true`,
+hydo adds the line `127.0.1.1 <host name>` to the `/etc/hosts` that hydo writes: the guest's own
+when the manifest gives none, and each image service's. hydo never changes an `/etc/hosts` of
+`root.text`. The key is on by default for an image built at the fingerprint epoch 9 or later,
+because the files are in the image. `guest.hosts_own_name: false` turns it off.
 
 ### Readiness checks as the service's user (`guest.ready_as_user`)
 
@@ -3891,7 +3919,10 @@ hydo-fetch-image uses the same credential, and neither prints or writes a secret
 Docker instead (`docker save --platform` for this machine's guest). Its lock entry
 (`from_docker: true`) pins the file's digest, and `fetch-images.sh` saves a missing file again
 with `hydo-fetch-image docker` and stops at another digest (`HYDO_ACCEPT_REBUILD=1` takes it, as
-for a local build). Everything it resolves is written to
+for a local build). A file that is there is compared with the local Docker's image under the
+name (`docker image inspect --platform`). When a `docker build` or a pull gave the name another
+image, the script saves it again and stops at the pin until `HYDO_ACCEPT_REBUILD=1`, and `hydo
+build` warns with the command that does it. Everything it resolves is written to
 `hydo-compose.lock.json`, so a second run needs no network and writes the same file; an image
 that `fetch-images.sh` already copied is read from the file instead. It reads the Compose file
 as YAML 1.1, as PyYAML's `safe_load` does (anchors, aliases and `<<` merge keys included); the

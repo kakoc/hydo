@@ -40,9 +40,10 @@ data:
 
 root:
   text:
-    /etc/hosts: |   # Kubernetes Service and pod names -> each service's addr:
+    /etc/hosts: |   # the guest's host name (hvm: the Mac, (none): hvx, KVM); Kubernetes Service and pod names -> each service's addr:
       127.0.0.1 localhost
       ::1 localhost ip6-localhost ip6-loopback
+      127.0.1.1 hvm (none)
       10.89.0.11 db db.default db.default.svc db.default.svc.cluster.local
       10.89.0.12 redis redis.default redis.default.svc redis.default.svc.cluster.local
       10.89.0.13 result result.default result.default.svc result.default.svc.cluster.local
