@@ -73,7 +73,7 @@ awk '{ gsub(/\r/, "") } /SAFETY START / { cur = $NF } /SAFETY END / { cur = "" }
 # a PMU that counts the guest's branches, but not exactly: hvx_pmu_test's first run of 200,000,000
 # branches reads another number (a runner's virtual PMU counted 199,999,999, Milestone 465). The
 # tests of the PMU clock then fail or time out with every module; the bare-metal suite runs them.
-PMUTESTS=" hvx_pmu_test hvx_sched_pmu_test hvx_sched_race_test hvx_sipi_test hvx_sched_sweep_test hvx_sched_burst_test "
+PMUTESTS=" hvx_pmu_test hvx_exittick_test hvx_sched_pmu_test hvx_sched_race_test hvx_sipi_test hvx_sched_sweep_test hvx_sched_burst_test "
 pmubad=$(sed -n 's/^hvx_pmu_test: A run 0: branches=\([0-9]*\) (want \([0-9]*\)).*/\1 \2/p' "$OUT/tests.txt" | head -1 |
   awk '$1 != $2 { printf "the host'"'"'s PMU counted %s of %s branches in hvx_pmu_test", $1, $2 }')
 
