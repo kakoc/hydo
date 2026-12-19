@@ -68,6 +68,11 @@ pub const HVX_EXITWIN_TICK: u32 = 0xffff;
 /// Milestone 491: the bit of an entry's `info` that says the timer's interrupt was due and not
 /// injected (`HVX_EXITWIN_DUE`).
 pub const HVX_EXITWIN_DUE: u32 = 1 << 18;
+/// Milestone 491: an entry's bit for an interrupt injected after it (`HVX_EXITWIN_IRQ`).
+pub const HVX_EXITWIN_IRQ: u32 = 1 << 19;
+/// Milestone 491: an entry's bit for the LAPIC timer's interrupt injected after it
+/// (`HVX_EXITWIN_TIMER`).
+pub const HVX_EXITWIN_TIMER: u32 = 1 << 20;
 /// Milestone 470: the CMOS clock's bytes (`HVX_CMOS_SZ`).
 pub const HVX_CMOS_SZ: usize = 128;
 /// Milestone 470: the virtual TSC's rate that the CMOS clock reads seconds by.

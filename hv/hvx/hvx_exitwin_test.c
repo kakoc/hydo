@@ -217,6 +217,7 @@ static int window(int pmu, struct res *o, struct hvx_exitwin *keep)
 	keep->ents = 0;			/* a pointer of this run: not compared */
 	keep->hist[1] = keep->hist[52] = 0;	/* the host's interrupts and timer: not the guest's */
 	keep->hist[0] = 0;		/* exceptions or NMIs: a host NMI exits too */
+	keep->hist[37] = 0;		/* landing steps: their count follows the PMU's skid */
 
 	/* the first WRMSR is the first event: no timer was armed */
 	memset(&w, 0, sizeof(w));

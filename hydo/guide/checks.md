@@ -69,6 +69,73 @@ failed tries`. To stay inside the budget, let an `eventually_` check do little p
 at the first operation that is still open, and print the count of the rest, instead of asking
 about every operation.
 
+### What the run says when the budget runs out
+
+The engine counts the last tenth of each phase's budget, at most 1,000,000 exits. When the
+budget runs out, it writes what the guest did in them to its log, `engine.log` in the run
+directory, and to `budget-at-end.json`. The verdict's words after `exit budget exhausted` say
+which of two cases the run is in:
+
+- `(the guest was busy)`: the guest took its timer interrupts, so its programs worked. The phase
+  needs more exits than the budget, or a program loops.
+- `(no timer interrupt reached the guest: likely a hydo bug)`: the guest's clock moved 100 ms
+  or more, and the guest took fewer than one timer interrupt per 100 ms of it. Also, the timer's
+  interrupt was due at half of the exits or more, or the guest never waited idle. A window of
+  1,000,000 exits or more without a timer interrupt is this case too. The interrupt must then
+  be due at half of the exits, however little the clock moved. A guest kernel gets its tick every
+  4 ms while it runs a task, so this is a loop of the engine or of a device. A larger budget
+  does not help. The explorer does not shrink such a run.
+
+The verdict also names the services whose readiness check had not passed yet:
+
+```text
+ERROR boot: exit budget exhausted (the guest was busy) while the service `mysql` was not ready yet
+```
+
+The diagnosis of `hydo run` and `hydo inspect diagnose` then gives two lines. The first says
+what the case means and what to do. The second gives the numbers of the last exits:
+
+- how far the guest's clock moved, and the timer interrupts the guest took;
+- the kinds of exit with their counts;
+- the five addresses with the most exits. An address in the kernel carries its function's
+  name, such as `arch_counter_get_cntpct+0x4`.
+
+The run has no ending where a replay could read the guest. Its other files come from the
+guest's memory where the engine ended the run:
+
+- `hydo inspect stacks <run dir> --text` gives every thread's stack and what each vCPU ran.
+- `hydo inspect logs <run dir> <service>` gives the end of a service's log.
+
+### When a larger budget makes sense
+
+Raise the budget only for a busy guest. Each phase gets the same budget:
+
+| Engine | Setting | Default |
+|---|---|---|
+| Mac | `HVM_RUN_EXITS` | 50,000,000 |
+| KVM | `HYDO_KVM_RUN_EXITS` | 50,000,000 |
+
+Try twice the default first, for example `HVM_RUN_EXITS=100000000 hydo run ...`. Up to 4 times
+the default is reasonable. Each 50,000,000 exits take minutes of host time. A phase that runs
+out of 4 times the default loops: the addresses in the diagnosis say where. A run with a larger
+budget gives the same fingerprint as before for every phase that ended inside the old budget.
+
+hvx has no exit budget. Its limit is the host time of a phase, `HVX_EXPLORE_WALL_SECS` (900 s by
+default) or `--run-limit SECS`, and a phase out of it ends as `TIMEOUT <phase>`. That run also
+keeps its stacks where the engine ended it. The hvx module records the guest's last exits too.
+The summary covers the last tenth of the phase's host time, and the verdict carries the same
+words and names the services that were not ready:
+
+```text
+TIMEOUT boot (the guest was busy) while the service `db` was not ready yet
+```
+
+For a busy guest, give more host time with `--run-limit SECS` only when the system needs it. A
+module without the record gives the plain `TIMEOUT <phase>`, and `HYDO_HVX_EXIT_WINDOW=0` turns
+the record off.
+
+### MySQL and `times()` on hydo 0.12.0
+
 On the Mac engine of hydo 0.12.0 and before, a program used up the budget when it waited in a
 loop for the `times()` system call to change. MySQL 8.4 does so at its start. The guest's timer
 interrupt never came during such a loop, so the value never changed. A newer engine delivers the

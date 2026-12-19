@@ -474,6 +474,9 @@ pub struct Core {
     fresh_tpl: Option<Pages>,
     /// Milestone 467: where a controlled boot's host time goes (`HVX_EXPLORE_PHASES`).
     bp: Option<BootProf>,
+    /// Milestone 491 (tentative number): the module's record of the guest's last exits in the
+    /// current phase, for the account of a phase that runs out of its host time.
+    ew: crate::exitwin::Track,
 }
 
 /// Milestone 467 (`HVX_EXPLORE_PHASES`): a controlled boot's host time, part by part. Only read
@@ -2309,6 +2312,51 @@ impl Core {
         }
     }
 
+    /// Milestone 491 (tentative number): [`phase_end`], with the words of the class of the
+    /// phase's last exits when it ran out of its host time and the module recorded them
+    /// (`TIMEOUT <phase> (the guest was busy)`, or `(no timer interrupt reached the guest:
+    /// likely a hydo bug)`).
+    fn timeout_words(&self, r: i32, phase: &str) -> String {
+        let v = phase_end(r, phase);
+        match (r, self.ew.class) {
+            (-2, Some(c)) => format!("{v} {}", c.verdict_words()),
+            _ => v,
+        }
+    }
+
+    /// Milestone 491 (tentative number): the module's counters of `b`'s exit window, when its VM
+    /// keeps them (HVX_VM_EXIT_WINDOW).
+    fn ew_read(b: &Boot) -> Option<hvx_exitwin> {
+        let vm = b.vm.as_ref()?;
+        if !vm.ew {
+            return None;
+        }
+        vm.exit_window(0, None).ok()
+    }
+
+    /// Milestone 491 (tentative number): the phase ran out of its host time. What the guest did
+    /// in its last tenth goes to the diagnostics, as the Mac and KVM engines' summary of a used-up
+    /// exit budget does (a line in words and a data line, `hydo_engine_proto::budget`), before
+    /// the stop where the host reads the guest; its class goes into the verdict. Only reads.
+    fn ew_end(&mut self, b: &Boot) {
+        if !self.ew.on() {
+            return;
+        }
+        let Some(vm) = b.vm.as_ref() else {
+            return;
+        };
+        let mut ents = Vec::with_capacity(HVX_EXITWIN_N);
+        let Ok(end) = vm.exit_window(self.ew.since(), Some(&mut ents)) else {
+            return;
+        };
+        let Some(sum) = self.ew.summary(self.c.phase, &end, &ents) else {
+            return;
+        };
+        diag!(self, "{}", sum.line(hydo_engine_proto::budget::HVX));
+        diag!(self, "{}", sum.data_line(hydo_engine_proto::budget::HVX));
+        self.ew.class = Some(sum.class());
+    }
+
     /// [`phase_end`] of this run: a phase that ran out of host time with turns shorter than the
     /// VM's default ends with [`short_turn_end`]'s ERROR (Milestone 461, tentative number).
     fn phase_verdict(&self, r: i32, phase: &str) -> String {
@@ -2324,7 +2372,7 @@ impl Core {
                 return v;
             }
         }
-        phase_end(r, phase)
+        self.timeout_words(r, phase)
     }
 
     /// `run_until_any` (the C engine's, without the shell images' console markers): -1 VM error,
@@ -2390,6 +2438,8 @@ impl Core {
     /// One VM's part of [`Engine::run_until_any`]: -8 when the host asked for a reboot.
     fn run_until_boot(&mut self, b: &mut Boot) -> i32 {
         let t0 = now();
+        // Milestone 491 (tentative number): the record of the guest's last exits, at the start
+        self.ew.begin(Self::ew_read(b));
         if self.c.on && self.c.start != 0 {
             let why = if self.c.start == 2 { "resume" } else { "start" };
             if self.c.start == 2 {
@@ -2505,7 +2555,16 @@ impl Core {
             if b.pbuf_full {
                 return LINES_FULL;
             }
-            if now() - t0 > self.o.wall_secs {
+            let elapsed = now() - t0;
+            // Milestone 491 (tentative number): the last tenth of the phase's host time starts
+            if self.ew.wants_window(elapsed, self.o.wall_secs) {
+                if let Some(w) = Self::ew_read(b) {
+                    self.ew.window(w);
+                }
+            }
+            if elapsed > self.o.wall_secs {
+                // Milestone 491: what the guest did in the last tenth, before the stop below
+                self.ew_end(b);
                 // Milestone 466: the host-time limit ends the run at a stop of its own, as a
                 // guest that stopped does (`exit`), so that the host reads the guest's state
                 // there (every thread's stack). The stop only reads the guest.
@@ -3171,7 +3230,7 @@ impl Core {
                 Self::last_verdict(b, 0)
             }
         } else if r == -2 || r == LINES_FULL {
-            phase_end(r, "boot")
+            self.timeout_words(r, "boot")
         } else if r == -5 {
             "ERROR harness boot vm".into()
         } else {
@@ -3532,6 +3591,12 @@ fn create_vm(
             }
         }
     }
+    // Milestone 491 (tentative number): the record of the guest's last exits, for the account of
+    // a phase that runs out of its time. It only records, so a module without it just gives no
+    // account (HYDO_HVX_EXIT_WINDOW=0 turns it off)
+    if o.exit_window && matches!(vm.caps(), Ok(Some(f)) if f & HVX_VM_EXIT_WINDOW != 0) {
+        cfg.flags |= HVX_VM_EXIT_WINDOW;
+    }
     if o.pt_trace_vm {
         cfg.flags |= HVX_VM_PT_TRACE;
     }
@@ -3597,6 +3662,7 @@ fn create_vm(
         vm.dl = vm.get_dirty(&mut [], &mut [], false).is_ok();
     }
     vm.cmos = cfg.flags & HVX_VM_CMOS_CLOCK != 0;
+    vm.ew = cfg.flags & HVX_VM_EXIT_WINDOW != 0;
     if let Err(e) = vm.map_ram(e.mem_size as usize) {
         say!("mmap RAM: {e}");
         return None;
@@ -4505,6 +4571,7 @@ pub fn run(
         reuse_on: false,
         fresh_tpl: None,
         bp: None,
+        ew: crate::exitwin::Track::default(),
         o,
     };
     if let Mode::One(schedule) = &start.mode {

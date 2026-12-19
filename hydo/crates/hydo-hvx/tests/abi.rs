@@ -241,6 +241,8 @@ fn structs_and_ioctls_match_the_header() {
         ("HVX_EXITWIN_N".into(), HVX_EXITWIN_N),
         ("HVX_EXITWIN_TICK".into(), HVX_EXITWIN_TICK as usize),
         ("HVX_EXITWIN_DUE".into(), HVX_EXITWIN_DUE as usize),
+        ("HVX_EXITWIN_IRQ".into(), HVX_EXITWIN_IRQ as usize),
+        ("HVX_EXITWIN_TIMER".into(), HVX_EXITWIN_TIMER as usize),
         ("HVX_CMOS_SZ".into(), HVX_CMOS_SZ),
         ("HVX_CMOS_TSC_HZ".into(), HVX_CMOS_TSC_HZ as usize),
         ("HVX_CMOS_INDEX_PORT".into(), 0x70),

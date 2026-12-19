@@ -26,6 +26,9 @@ case $MODE in
   on) FEAT=(HYDO_HVX_REUSE=1 HYDO_HVX_CHECK_RESET=1 HYDO_HVX_HOSTCALL=1); PARTS=${*:-repro lockstep agent};;
   *) echo "usage: side-suite.sh off|on [part ...]" >&2; exit 2;;
 esac
+# SUITE_ENV (Milestone 491, tentative number): more VAR=value words for the engine's runs, as
+# SUITE_ENV=HYDO_HVX_EXIT_WINDOW=0
+[ -n "${SUITE_ENV:-}" ] && FEAT+=($SUITE_ENV)
 DEV=${HVX_DEV:-/dev/hvxgc}
 H=$(cd "$(dirname "$0")/.." && pwd)	# hv/hvx
 T=$(cd "$H/../.." && pwd)		# the tree

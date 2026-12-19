@@ -38,6 +38,7 @@ pub mod abi;
 pub mod boot;
 pub mod cstr;
 pub mod ctl;
+pub mod exitwin;
 pub mod fnv;
 pub mod hc;
 pub mod pages;

@@ -452,12 +452,20 @@ impl Taker {
     fn budget_summary(
         &self,
     ) -> Option<(hydo_engine::budget::Summary, hydo_engine::budget::Engine)> {
-        use hydo_engine::budget::{Summary, DATA_WORDS, HVM, KVM};
+        use hydo_engine::budget::{Summary, DATA_WORDS, HVM, HVX, KVM};
         let (log, from) = self.engine_log.as_ref()?;
         let b = std::fs::read(log).ok()?;
         let text = String::from_utf8_lossy(b.get(*from as usize..)?);
         let line = text.lines().rev().find(|l| l.contains(DATA_WORDS))?;
-        let e = if line.starts_with(KVM.name) { KVM } else { HVM };
+        let e = if line.starts_with(KVM.name) {
+            KVM
+        } else if line.starts_with(HVX.name) {
+            // Milestone 491 (tentative number): the hvx engine's summary of a phase that ran out
+            // of its host time
+            HVX
+        } else {
+            HVM
+        };
         Some((Summary::find(line)?, e))
     }
 

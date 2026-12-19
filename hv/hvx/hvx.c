@@ -5590,6 +5590,18 @@ static void hvx_ew_record(struct hvx_vcpu *v, u32 reason, u32 aux)
 	vm->ew_tsc = t;
 }
 
+/* an interrupt injected (`timer`: the LAPIC timer's), counted and marked on the last event */
+static void hvx_ew_irq(struct hvx_vcpu *v, bool timer)
+{
+	struct hvx_vm *vm = v->vm;
+
+	vm->ew_irqs++;
+	vm->ew_timer_irqs += timer;
+	if (vm->ew_events)
+		vm->ew[(vm->ew_events - 1) & (HVX_EXITWIN_N - 1)].info |=
+			HVX_EXITWIN_IRQ | (timer ? HVX_EXITWIN_TIMER : 0);
+}
+
 /* an exit the guest made, with what tells where it went (the port, the GPA, the MSR) */
 static void hvx_ew_exit(struct hvx_vcpu *v, u32 basic)
 {
@@ -5976,10 +5988,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 					VMW(VM_ENTRY_INTR_INFO,
 					    0x80000000U | (vec & 0xff)); /* valid, type 0 */
 					vcpu->lapic.in_service = vec | 0x10000;	/* nonzero until EOI */
-					if (unlikely(vm->ew)) {		/* M491: the exit window */
-						vm->ew_irqs++;
-						vm->ew_timer_irqs += (vec & 0xff) == hvx_timer_vec(vcpu);
-					}
+					if (unlikely(vm->ew))		/* M491: the exit window */
+						hvx_ew_irq(vcpu, (vec & 0xff) == hvx_timer_vec(vcpu));
 					if (oneshot) {
 						vcpu->inject_valid = 0;
 						hvx_oneshot_refill(vcpu);	/* next pending vector, if any */

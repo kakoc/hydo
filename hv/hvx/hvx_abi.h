@@ -1456,10 +1456,14 @@ struct hvx_cmos {
 #define HVX_EXITWIN_N		65536	/* the ring's entries */
 #define HVX_EXITWIN_TICK	0xffffu	/* hvx_exitwin_ent.info's reason of a PMU clock tick */
 /* hvx_exitwin_ent.info: bits 0..15 the basic exit reason (or HVX_EXITWIN_TICK), 16..17 the
- * guest's CPL, bit 18 the timer's interrupt was due and not injected, bits 24..31 the vCPU */
+ * guest's CPL, bit 18 the timer's interrupt was due and not injected, bit 19 an interrupt was
+ * injected after this event and before the next, bit 20 one of them was the LAPIC timer's,
+ * bits 24..31 the vCPU. So the ring alone gives every count of its events. */
 #define HVX_EXITWIN_REASON(i)	((i) & 0xffffu)
 #define HVX_EXITWIN_CPL(i)	(((i) >> 16) & 3u)
 #define HVX_EXITWIN_DUE		(1u << 18)
+#define HVX_EXITWIN_IRQ		(1u << 19)
+#define HVX_EXITWIN_TIMER	(1u << 20)
 #define HVX_EXITWIN_VCPU(i)	((i) >> 24)
 struct hvx_exitwin_ent {
 	__u64 rip;		/* the guest's RIP at the exit (the instruction that made it) */
