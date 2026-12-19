@@ -1485,10 +1485,7 @@ pub fn logs_at_engine_end(
     let mut truncated = false;
     if out.len() as u64 > max_bytes {
         let cut = out.len() - max_bytes as usize;
-        let from = out[cut..]
-            .find('\n')
-            .map(|i| cut + i + 1)
-            .unwrap_or(cut);
+        let from = out[cut..].find('\n').map(|i| cut + i + 1).unwrap_or(cut);
         out = out[from..].to_string();
         truncated = true;
         notes.push(
@@ -1546,7 +1543,9 @@ mod tests {
         assert!(a.notes[0].starts_with("read where the engine ended the run"));
         let a = logs_at_engine_end(&d, "db", 50, 7).unwrap().unwrap();
         assert_eq!(a.exec.unwrap().stdout.text.as_deref(), Some("three\n"));
-        let p = logs_at_engine_end(&d, "web", 50, 1000).unwrap().unwrap_err();
+        let p = logs_at_engine_end(&d, "web", 50, 1000)
+            .unwrap()
+            .unwrap_err();
         assert!(p.message.contains("(they have: db)"), "{}", p.message);
         let _ = std::fs::remove_dir_all(&d);
     }

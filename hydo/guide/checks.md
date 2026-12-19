@@ -78,18 +78,25 @@ which of two cases the run is in:
 
 - `(the guest was busy)`: the guest took its timer interrupts, so its programs worked. The phase
   needs more exits than the budget, or a program loops.
-- `(no timer interrupt reached the guest: likely a hydo bug)`: the timer's interrupt was due at
-  half of the exits or more and the guest did not take it. Or the guest took none and never
-  waited idle while its clock moved 100 ms or more. A guest kernel gets its tick every 4 ms
-  while it runs a task, so this is a loop of the engine or of a device. A larger budget does
-  not help. The explorer does not shrink such a run.
+- `(no timer interrupt reached the guest: likely a hydo bug)`: the guest's clock moved 100 ms
+  or more, and the guest took fewer than one timer interrupt per 100 ms of it. Also, the timer's
+  interrupt was due at half of the exits or more, or the guest never waited idle. A guest
+  kernel gets its tick every 4 ms while it runs a task, so this is a loop of the engine or of a
+  device. A larger budget does not help. The explorer does not shrink such a run.
 
-The verdict also names the services whose readiness check had not passed yet, for example
-"while the service `mysql` was not ready yet". The diagnosis of `hydo run` and `hydo inspect
-diagnose` then gives two lines. The first says what the case means and what to do. The second
-gives the numbers of the last exits: how far the guest's clock moved, the timer interrupts the
-guest took, the kinds of exit with their counts, and the five addresses with the most exits.
-An address in the kernel carries its function's name, such as `arch_counter_get_cntpct+0x8`.
+The verdict also names the services whose readiness check had not passed yet:
+
+```text
+ERROR boot: exit budget exhausted (the guest was busy) while the service `mysql` was not ready yet
+```
+
+The diagnosis of `hydo run` and `hydo inspect diagnose` then gives two lines. The first says
+what the case means and what to do. The second gives the numbers of the last exits:
+
+- how far the guest's clock moved, and the timer interrupts the guest took;
+- the kinds of exit with their counts;
+- the five addresses with the most exits. An address in the kernel carries its function's
+  name, such as `arch_counter_get_cntpct+0x4`.
 
 The run has no ending where a replay could read the guest. Its other files come from the
 guest's memory where the engine ended the run:

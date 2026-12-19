@@ -257,7 +257,11 @@ mod budget_tests {
     /// endless phase, unless no timer interrupt reached the guest (likely hydo's own loop).
     #[test]
     fn a_stuck_exit_budget_is_not_shrunk() {
-        assert!(shrinks("ERROR workload: exit budget exhausted", "kill", false));
+        assert!(shrinks(
+            "ERROR workload: exit budget exhausted",
+            "kill",
+            false
+        ));
         assert!(shrinks(
             "ERROR check: exit budget exhausted (the guest was busy) while the check `x` ran",
             "kill",

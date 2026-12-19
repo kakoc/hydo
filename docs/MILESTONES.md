@@ -1962,3 +1962,9 @@ build machine, before 2026-10-13.
   the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and
   KVM. The tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap
   names 0.13.1.
+- Milestone 484 (tentative number): a phase that uses up the Mac or KVM engine's exit budget says
+  what the guest did in its last exits. It gives the kinds of exit, the named addresses, the clock
+  and the timer interrupts. The verdict tells a busy guest from one that no timer interrupt reached
+  (likely a hydo bug) and names the services not ready yet. `hydo inspect logs` answers a run
+  without an ending. The guide documents `HVM_RUN_EXITS` and `HYDO_KVM_RUN_EXITS`. The regression
+  `examples-mac/mysql-copyup` covers Milestone 459's hang (open item 273).

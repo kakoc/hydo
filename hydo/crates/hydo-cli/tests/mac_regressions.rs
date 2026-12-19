@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The fingerprint of `disk=none dseed=1 | run` at the fingerprint epoch 8.
-const FP: &str = "UNRECORDED";
+const FP: &str = "e5ad5803e76d3bd4";
 
 /// The arm64 manifest of the official `mysql:8.4` image (MySQL 8.4.13).
 const DIGEST: &str = "sha256:499bc21f390219c18d05b092c84d667bbcc1dcad282fbdf5a467b90e2cf092f6";
@@ -139,7 +139,10 @@ fn mysql_copyup_starts() {
         .lines()
         .find(|l| l.starts_with("RESULT "))
         .unwrap_or_else(|| panic!("no RESULT: {}", String::from_utf8_lossy(&run.stderr)));
-    let verdict = line.split_once(" verdict=").map(|x| x.1).unwrap_or_default();
+    let verdict = line
+        .split_once(" verdict=")
+        .map(|x| x.1)
+        .unwrap_or_default();
     assert!(verdict.contains("OK invariants="), "{line}");
     assert!(line.contains(&format!(" fp={FP} ")), "{line}");
     let _ = std::fs::remove_dir_all(&proj);

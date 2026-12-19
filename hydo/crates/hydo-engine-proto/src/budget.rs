@@ -154,8 +154,11 @@ impl Window {
 
     /// The summary of the phase `phase` that ended with the guest's clock at `clock_ns`.
     pub fn summary(&self, phase: &str, clock_ns: u64) -> Summary {
-        let mut kinds: Vec<(String, u64)> =
-            self.kinds.iter().map(|(k, n)| (k.to_string(), *n)).collect();
+        let mut kinds: Vec<(String, u64)> = self
+            .kinds
+            .iter()
+            .map(|(k, n)| (k.to_string(), *n))
+            .collect();
         kinds.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         kinds.truncate(TOP);
         let mut pcs: Vec<Pc> = self
@@ -276,7 +279,7 @@ fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -531,8 +534,14 @@ mod tests {
         assert_eq!(back, s);
         let l = s.line(HVM);
         assert!(l.starts_with("hydo-hvm: exit budget: the workload phase used up its 1,000,000 exits: in the last 100,000 of its 1,000,000 exits"), "{l}");
-        assert!(l.contains("likely a hydo bug") && l.contains("HVM_RUN_EXITS"), "{l}");
-        assert!(l.contains("kernel mode at 0xffffffc080406a18 100,000"), "{l}");
+        assert!(
+            l.contains("likely a hydo bug") && l.contains("HVM_RUN_EXITS"),
+            "{l}"
+        );
+        assert!(
+            l.contains("kernel mode at 0xffffffc080406a18 100,000"),
+            "{l}"
+        );
         // a short window whose clock hardly moved is not judged stuck
         let mut w = window(100);
         for x in 1001..=1100 {
@@ -573,7 +582,14 @@ mod tests {
         let mut w = window(50_000_000);
         for x in 49_000_001..=50_001_000u64 {
             let user = x % 3 == 0;
-            w.exit(x, x * 2667, if user { "virtio" } else { "counter" }, x % 7, !user, x % 1500 == 0);
+            w.exit(
+                x,
+                x * 2667,
+                if user { "virtio" } else { "counter" },
+                x % 7,
+                !user,
+                x % 1500 == 0,
+            );
             if x % 1500 == 0 {
                 w.irq(x, true);
             }
@@ -582,9 +598,15 @@ mod tests {
         assert_eq!(s.class(), Class::Busy);
         assert_eq!(s.pcs.len(), 5);
         let l = s.line(KVM);
-        assert!(l.contains("HYDO_KVM_RUN_EXITS=100000000 (twice as many)"), "{l}");
+        assert!(
+            l.contains("HYDO_KVM_RUN_EXITS=100000000 (twice as many)"),
+            "{l}"
+        );
         assert!(l.contains("took 667 timer interrupts"), "{l}");
-        assert_eq!(Summary::find(&format!("x\n{}\ny\n", s.data_line(KVM))), Some(s));
+        assert_eq!(
+            Summary::find(&format!("x\n{}\ny\n", s.data_line(KVM))),
+            Some(s)
+        );
     }
 
     #[test]

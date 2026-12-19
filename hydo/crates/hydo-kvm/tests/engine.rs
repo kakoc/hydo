@@ -2215,7 +2215,11 @@ fn a_used_up_exit_budget_says_whether_the_guest_was_stuck_or_busy() {
         let s = Summary::find(&text).unwrap_or_else(|| panic!("no data line: {text}"));
         assert_eq!(s.class(), class, "{text}");
         assert_eq!((s.budget, s.exits), (1_000_000, 100_000), "{text}");
-        assert_eq!(s.kinds.first().map(|k| k.0.as_str()), Some("counter"), "{text}");
+        assert_eq!(
+            s.kinds.first().map(|k| k.0.as_str()),
+            Some("counter"),
+            "{text}"
+        );
         assert!(
             text.contains("hydo-kvm: exit budget: the workload phase used up its 1,000,000 exits"),
             "{text}"

@@ -1914,9 +1914,7 @@ impl Vmm {
             _ => "other",
         };
         let rip = self.cpu().rip();
-        let due = self.smp.is_none()
-            && self.m.timer_armed != 0
-            && self.m.vtime >= self.timer_due();
+        let due = self.smp.is_none() && self.m.timer_armed != 0 && self.m.vtime >= self.timer_due();
         let (ex, now) = (self.m.exits, self.m.vtime);
         self.bw
             .exit(ex, now, kind, rip, rip >= 0xffff_8000_0000_0000, due);

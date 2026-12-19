@@ -449,7 +449,9 @@ impl Taker {
     /// Milestone 484 (tentative number): the summary of the phase's last exits that the engine
     /// wrote to its diagnostics since the run started, and which engine wrote it; None when the
     /// engine ended the run for another reason (a SPIN, a halted guest).
-    fn budget_summary(&self) -> Option<(hydo_engine::budget::Summary, hydo_engine::budget::Engine)> {
+    fn budget_summary(
+        &self,
+    ) -> Option<(hydo_engine::budget::Summary, hydo_engine::budget::Engine)> {
         use hydo_engine::budget::{Summary, DATA_WORDS, HVM, KVM};
         let (log, from) = self.engine_log.as_ref()?;
         let b = std::fs::read(log).ok()?;

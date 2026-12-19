@@ -1072,11 +1072,7 @@ impl Controller for ScheduleController {
     }
 
     fn engine_ended(&self, verdict: &str) -> Option<String> {
-        budget_verdict(
-            verdict,
-            &self.flow.shared.doing,
-            &self.flow.shared.starting,
-        )
+        budget_verdict(verdict, &self.flow.shared.doing, &self.flow.shared.starting)
     }
 
     fn ranges_started(&self) -> u64 {

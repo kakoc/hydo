@@ -504,15 +504,29 @@ pub fn console_text(t: &Transcript, console: &[(u64, String)]) -> String {
 pub fn run_result(r: &RunResult, ran: &crate::drive::Ran) -> RunResult {
     let c = with_ctl(r, &ran.ctl());
     match ran.engine_verdict() {
-        Some(v) => {
-            let line = match c.line.split_once(" verdict=") {
-                Some((head, _)) => format!("{head} verdict={}", v.replace('\n', " ")),
-                None => return c,
-            };
-            RunResult::parse(&line).unwrap_or(c)
-        }
+        Some(v) => with_verdict(c, v),
         None => c,
     }
+}
+
+/// The RESULT line `r` with the verdict `v` in place of its own.
+fn with_verdict(r: RunResult, v: &str) -> RunResult {
+    let line = match r.line.split_once(" verdict=") {
+        Some((head, _)) => format!("{head} verdict={}", v.replace('\n', " ")),
+        None => return r,
+    };
+    RunResult::parse(&line).unwrap_or(r)
+}
+
+/// Milestone 484 (tentative number): the RESULT line of a boot that did not reach S1, with the
+/// controller's verdict when the engine ended it by itself ([`Finished::engine_verdict`]): a boot
+/// that used up the exit budget names the services that were not ready yet.
+fn boot_result(fin: &Finished) -> Option<RunResult> {
+    let r = RunResult::parse(&fin.result)?;
+    Some(match &fin.engine_verdict {
+        Some(v) => with_verdict(r, v),
+        None => r,
+    })
 }
 
 /// The RESULT line with `ctl=<hash>` added before `verdict=`.
@@ -986,7 +1000,7 @@ impl AgentEngine {
                 }
                 Err(DriveError::Boot(v, fin)) => {
                     note = format!("hydo: the agent image's boot did not reach S1: {v}\n");
-                    let result = RunResult::parse(&fin.result);
+                    let result = boot_result(&fin);
                     let _ = std::fs::write(
                         spec.outdir.join("control.boot.jsonl"),
                         fin.transcript.to_jsonl(),
@@ -1103,9 +1117,12 @@ impl Engine for AgentEngine {
                     // Milestone 456 (tentative number): the boot's RESULT line, so that `hydo
                     // explore --first-run` gives the failed boot's run folder without a boot of
                     // `hydo run` ([`BOOT_RESULT`])
+                    let line = boot_result(fin)
+                        .map(|r| r.line)
+                        .unwrap_or_else(|| fin.result.clone());
                     let _ = std::fs::write(
                         stderr_log.with_extension(BOOT_RESULT),
-                        format!("{}\n", fin.result.trim_end()),
+                        format!("{}\n", line.trim_end()),
                     );
                 }
                 if let Ok(w) = cb.ready() {

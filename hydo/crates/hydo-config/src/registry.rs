@@ -774,12 +774,16 @@ variables! {
     /// A port nothing listens on, for hydo-read's store tests.
     HYDO_TEST_DEADPORT: Tests, Test, "address", "skipped", "hydo-read tests";
     /// An unpacked Mac release for the comparison of hydo-build's empty file system with the
-    /// helper VM's `mke2fs` (`mac_datafs::`, ignored, Milestone 475).
-    HYDO_TEST_MAC_RELEASE: Tests, Test, "path", "", "hydo-build tests";
+    /// helper VM's `mke2fs` (`mac_datafs::`, ignored, Milestone 475), and for the Mac engine's
+    /// regressions (`mac_regressions::`, ignored, Milestone 484, tentative number).
+    HYDO_TEST_MAC_RELEASE: Tests, Test, "path", "", "hydo-build tests, hydo tests";
+    /// A file that every VM of `mac_regressions::` holds with `lockf`, so that other VMs of the
+    /// Mac wait (Milestone 484, tentative number).
+    HYDO_TEST_MAC_LOCK: Tests, Test, "path", "no lock", "hydo tests";
     /// The sizes in MiB that `mac_datafs::` compares (`64,100-120`).
     HYDO_TEST_MAC_MIBS: Tests, Test, "list", "the test's list, 35 MiB to 6,144 MiB", "hydo-build tests";
-    /// The folder for the files of `mac_datafs::`.
-    HYDO_TEST_MAC_WORK: Tests, Test, "path", "the temporary directory", "hydo-build tests";
+    /// The folder for the files of `mac_datafs::` and `mac_regressions::` (its fetched image).
+    HYDO_TEST_MAC_WORK: Tests, Test, "path", "the temporary directory", "hydo-build tests, hydo tests";
 
     // ------------------------------------------------------------------ Guest
     /// The workload's step count (for invariants).

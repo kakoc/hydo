@@ -2172,7 +2172,12 @@ fn add_stacks_line(d: &mut Diagnosis, dir: &Path) {
 fn budget_lines(dir: &Path) -> Option<(String, String)> {
     let text = std::fs::read_to_string(dir.join(hydo_control::resources::BUDGET_AT_END)).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
-    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    let s = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
     let at = v
         .get("point")
         .and_then(Value::as_str)

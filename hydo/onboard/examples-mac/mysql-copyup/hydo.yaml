@@ -37,7 +37,7 @@ services:
       - {src: /data/vol/mysql-data, dst: /var/lib/mysql-seeded, copy_up: true}
       - {src: /data/vol/mysql-lib, dst: /var/lib/mysql, copy_up: true}
 workload:
-  steps: 2
+  steps: 4
   timeout: 240
 test:
   parallel: 1
