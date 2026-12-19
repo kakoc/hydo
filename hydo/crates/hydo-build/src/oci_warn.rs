@@ -122,6 +122,44 @@ pub fn hosts_own_name_warnings(m: &Value, arch: &str) -> Vec<String> {
     )]
 }
 
+/// Milestone 488 (tentative number): with each service's own host name
+/// ([`crate::shell::service_hostnames_on`]), a manifest whose own /etc/hosts (`root.text`) does not
+/// name a service's host name at the service's address. The service would see a host name that
+/// does not resolve, or resolves to another address, and a program that sends its peers its own
+/// host name would send them a name that they cannot reach.
+pub fn service_hostname_warnings(m: &Value) -> Vec<String> {
+    let Some(text) = m
+        .get("root")
+        .and_then(|r| r.get("text"))
+        .and_then(|t| t.get("/etc/hosts"))
+        .and_then(Value::as_str)
+    else {
+        return Vec::new();
+    };
+    if !crate::shell::service_hostnames_on(m) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for sv in m["services"].as_array().into_iter().flatten() {
+        let addr = sv.get("addr").and_then(Value::as_str).unwrap_or_default();
+        let hn = crate::shell::service_hostname(sv);
+        let named = text.lines().any(|l| {
+            let mut w = l.split('#').next().unwrap_or("").split_whitespace();
+            w.next() == Some(addr) && w.any(|x| x == hn)
+        });
+        if !addr.is_empty() && !named {
+            out.push(format!(
+                "service {}: its host name {hn} is not named at its address {addr} in root.text's \
+                 /etc/hosts: a program that sends its peers its own host name sends one they \
+                 cannot reach. Add {hn} to the line `{addr} ...` (`hydo compose` writes it since \
+                 Milestone 488)",
+                sv.get("name").and_then(Value::as_str).unwrap_or_default()
+            ));
+        }
+    }
+    out
+}
+
 /// Whether the image service `o` starts s6-overlay (Milestone 443, tentative number): its
 /// program is `/init`, s6-overlay's, or it is the image's own entrypoint and the image's `Env`
 /// sets an `S6_` variable (the images of linuxserver.io set `S6_VERBOSITY` and others).
@@ -610,6 +648,26 @@ mod tests {
 
     /// Milestone 482 (tentative number): a manifest's own /etc/hosts without the guest's host
     /// name warns on the architecture whose name it lacks; hydo's own /etc/hosts never does.
+    /// Milestone 488 (tentative number): a manifest's own /etc/hosts must name each service's
+    /// host name at its address once the services have their own host names.
+    #[test]
+    fn own_hosts_without_a_services_host_name_warns() {
+        let m = |hosts: &str, on: bool| {
+            json!({"network": "bridge", "guest": {"service_hostnames": on},
+                   "root": {"text": {"/etc/hosts": hosts}},
+                   "services": [{"name": "kafka_1", "addr": "10.89.0.11", "hostname": "kafka-1"},
+                                {"name": "zk", "addr": "10.89.0.12"}]})
+        };
+        let good = "127.0.0.1 localhost\n10.89.0.11 kafka_1 kafka-1\n10.89.0.12 zk\n";
+        assert!(service_hostname_warnings(&m(good, true)).is_empty());
+        let bad = "127.0.0.1 localhost\n10.89.0.11 kafka_1\n10.89.0.13 zk\n";
+        let w = service_hostname_warnings(&m(bad, true));
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w[0].contains("service kafka_1: its host name kafka-1"));
+        assert!(w[1].contains("service zk: its host name zk"));
+        assert!(service_hostname_warnings(&m(bad, false)).is_empty());
+    }
+
     #[test]
     fn own_hosts_without_the_guests_host_name_warns() {
         use serde_json::json;

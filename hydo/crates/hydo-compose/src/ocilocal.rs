@@ -140,9 +140,16 @@ fn json(b: &[u8], what: &str) -> R<serde_json::Value> {
 /// `path`: the config digest of each image of its manifest.json (the image id of Docker's own
 /// store) and the digest of each manifest that its index.json lists (the image id of the
 /// containerd store, which `docker image inspect --platform` gives). Only those two small files
-/// are read; a plain tar archive is read by seeking past the layers.
+/// are read; a plain tar archive is read by seeking past the layers. Milestone 488 (tentative
+/// number): an index that index.json lists is read too, and the manifests it lists are ids as
+/// well: a `docker save` of a local build without `--platform` keeps the build's whole index
+/// (the image and its attestation), and `docker image inspect --platform` names the image's own
+/// manifest inside it.
 pub fn file_ids(path: &str) -> R<Vec<String>> {
     let mut docs: Vec<(String, Vec<u8>)> = Vec::new();
+    // the small blobs (indexes, manifests, configs), by name
+    let mut small: std::collections::HashMap<String, Vec<u8>> = std::collections::HashMap::new();
+    const SMALL: u64 = 64 * 1024;
     let p = Path::new(path);
     if p.is_dir() {
         for n in ["manifest.json", "index.json"] {
@@ -158,6 +165,8 @@ pub fn file_ids(path: &str) -> R<Vec<String>> {
             for (n, b, _) in tar_files(path)? {
                 if n == "manifest.json" || n == "index.json" {
                     docs.push((n, b));
+                } else if n.starts_with("blobs/") && (b.len() as u64) <= SMALL {
+                    small.insert(n, b);
                 }
             }
         } else {
@@ -174,13 +183,17 @@ pub fn file_ids(path: &str) -> R<Vec<String>> {
                     .map(|p| p.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 let name = hydo_manifest::py::normpath(name.trim_start_matches('/'));
-                if (name == "manifest.json" || name == "index.json")
-                    && en.header().entry_type().is_file()
-                {
+                let top = name == "manifest.json" || name == "index.json";
+                let blob = name.starts_with("blobs/") && en.header().size().unwrap_or(0) <= SMALL;
+                if (top || blob) && en.header().entry_type().is_file() {
                     let mut b = Vec::new();
                     en.read_to_end(&mut b)
                         .map_err(|x| ComposeError(format!("{path}: {x}")))?;
-                    docs.push((name, b));
+                    if top {
+                        docs.push((name, b));
+                    } else {
+                        small.insert(name, b);
+                    }
                 }
             }
         }
@@ -200,6 +213,25 @@ pub fn file_ids(path: &str) -> R<Vec<String>> {
             for d in v["manifests"].as_array().into_iter().flatten() {
                 if let Some(dg) = d["digest"].as_str() {
                     out.push(dg.to_string());
+                    // an index inside: its manifests too
+                    if !d["mediaType"].as_str().unwrap_or("").contains("index") {
+                        continue;
+                    }
+                    let b = if p.is_dir() {
+                        std::fs::read(p.join(blob(dg))).ok()
+                    } else {
+                        small.get(&blob(dg)).cloned()
+                    };
+                    let inner =
+                        b.and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+                    for m in inner
+                        .iter()
+                        .flat_map(|i| i["manifests"].as_array().into_iter().flatten())
+                    {
+                        if let Some(x) = m["digest"].as_str() {
+                            out.push(x.to_string());
+                        }
+                    }
                 }
             }
         }
@@ -346,4 +378,38 @@ pub fn config_from_file(path: &str, arch: &str) -> R<Y> {
         (Y::s("variants"), Y::Seq(Vec::new())),
         (Y::s("config"), conf),
     ]))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Milestone 488 (tentative number): a `docker save` of a local build without `--platform`
+    /// lists the build's index, and the image's own manifest (the id that `docker image inspect
+    /// --platform` gives) is inside it.
+    #[test]
+    fn file_ids_follow_an_index_inside() {
+        let d = std::env::temp_dir().join(format!("hydo-ocilocal-ids-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("blobs/sha256")).unwrap();
+        let (outer, inner) = ("a".repeat(64), "b".repeat(64));
+        std::fs::write(
+            d.join("index.json"),
+            format!(
+                r#"{{"manifests": [{{"mediaType": "application/vnd.oci.image.index.v1+json", "digest": "sha256:{outer}"}}]}}"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join(format!("blobs/sha256/{outer}")),
+            format!(
+                r#"{{"manifests": [{{"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": "sha256:{inner}"}}]}}"#
+            ),
+        )
+        .unwrap();
+        let ids = super::file_ids(&d.display().to_string()).unwrap();
+        assert_eq!(
+            ids,
+            vec![format!("sha256:{outer}"), format!("sha256:{inner}")]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

@@ -910,6 +910,15 @@ pub struct Guest {
     /// later; an image built earlier keeps its bytes (Milestone 482).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hosts_own_name: Option<bool>,
+    /// With network: bridge, each service has a host name of its own (`uname -n`): its
+    /// `hostname:`, else its name, which hydo's /etc/hosts names at the service's address, as
+    /// Docker gives each container its own host name. A cluster member that sends its peers its
+    /// own host name (Kafka's brokers with a listener without an address, Erlang's node names)
+    /// then sends one that they reach. Not with network: loopback, where every service has the
+    /// guest's one host name. The default for images built at the fingerprint epoch 9 and later
+    /// (Milestone 488).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_hostnames: Option<bool>,
     /// The Mac and KVM engines boot the guest with a kernel that has per-process I/O
     /// accounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in
     /// Typesense stops without it). The default for images built at fingerprint epoch 7 and
@@ -1062,6 +1071,11 @@ pub struct Service {
     /// beside the hydo name `plane_db` (Milestone 431). Not with a /etc/hosts of root.text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aliases: Option<Vec<Text>>,
+    /// The service's own host name with `guest.service_hostnames` (network: bridge only),
+    /// such as Compose's `hostname:` or its Compose name `kafka-1` beside the hydo name
+    /// `kafka_1`; the default is the service's name (Milestone 488).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<Text>,
     /// Start after these services.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depends_on: Option<Vec<Text>>,

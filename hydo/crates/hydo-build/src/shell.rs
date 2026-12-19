@@ -135,6 +135,25 @@ pub fn own_name_line(m: &Value, arch: &str) -> Option<String> {
     })
 }
 
+/// Milestone 488 (tentative number): whether each service has its own host name, in a UTS
+/// namespace of its own: `network: bridge` and `guest.service_hostnames`, else the epoch this
+/// hydo builds at ([`hydo_image::EpochDefaults::service_hostnames`]).
+pub fn service_hostnames_on(m: &Value) -> bool {
+    has_netns(m)
+        && m.get("guest")
+            .and_then(|g| g.get("service_hostnames"))
+            .and_then(Value::as_bool)
+            .unwrap_or(hydo_image::defaults(hydo_image::EPOCH, "x86_64").service_hostnames)
+}
+
+/// The host name of a service with [`service_hostnames_on`]: its `hostname:`, else its name.
+pub fn service_hostname(sv: &Value) -> String {
+    sv.get("hostname")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| s(&sv["name"]))
+}
+
 /// [`default_hosts`] and, when it is on, the guest's own host name ([`own_name_line`]): the
 /// guest's /etc/hosts on `arch` when the manifest gives none.
 pub fn default_hosts_for(m: &Value, arch: &str) -> String {
@@ -158,13 +177,16 @@ pub fn default_hosts(m: &Value) -> String {
     };
     if has_netns(m) {
         h.push_str("::1 localhost ip6-localhost ip6-loopback\n");
+        // Milestone 488 (tentative number): a service's own host name, when it is not its name
+        // or an alias, follows them on its line
+        let own = service_hostnames_on(m);
         for sv in arr(m, "services") {
-            h.push_str(&format!(
-                "{} {}{}\n",
-                s(&sv["addr"]),
-                s(&sv["name"]),
-                aliases(sv)
-            ));
+            let mut al = aliases(sv);
+            let hn = service_hostname(sv);
+            if own && hn != s(&sv["name"]) && !al.split_whitespace().any(|a| a == hn) {
+                al.push_str(&format!(" {hn}"));
+            }
+            h.push_str(&format!("{} {}{}\n", s(&sv["addr"]), s(&sv["name"]), al));
         }
         for e in worlds(m) {
             let a = e.get("addr").map(s).unwrap_or_else(|| NET_GW.to_string());

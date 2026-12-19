@@ -85,6 +85,7 @@ services:
       API_SERVICE_PORT: "8080"
     user: "0"
     addr: 10.89.0.11
+    hostname: "kv-0-init-volume-permissions"   # its own host name, its Kubernetes name (guest.service_hostnames)
     setup: "mkdir -p /data/vol/data-kv-0 && { [ -n \"$(ls -A /data/vol/data-kv-0)\" ] || chmod 0777 /data/vol/data-kv-0; } && chgrp -R 1001 /data/vol/data-kv-0 && chmod -R g+rwX /data/vol/data-kv-0"
     ready: "true"
     job: true   # a one-shot job: never a fault target (MANIFEST.md "One-shot jobs")
@@ -120,6 +121,7 @@ services:
     user: "1001:1001"
     port: 7000
     addr: 10.89.0.12
+    hostname: "kv-0"   # its own host name, its Kubernetes name (guest.service_hostnames)
     depends_on: [kv_0_init_volume_permissions]
     setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\" && { { mkdir -p /data/vol/data-kv-0 && { [ -n \"$(ls -A /data/vol/data-kv-0)\" ] || chmod 0777 /data/vol/data-kv-0; } && chgrp -R 1001 /data/vol/data-kv-0 && chmod -R g+rwX /data/vol/data-kv-0; } && { [ -f /tmp/hydo/job.kv_0_init_volume_permissions.done ] || { hydo-oci kv_0_init_volume_permissions /bin/sh -ec 'mkdir -p /var/lib/kv/log' && : > /tmp/hydo/job.kv_0_init_volume_permissions.done; }; }; }"
     ready: "timeout 5 hydo-oci kv_0 /bin/sh /scripts/ready.sh"
@@ -149,6 +151,7 @@ services:
       API_SERVICE_PORT: "8080"
     user: "0"
     addr: 10.89.0.13
+    hostname: "kv-1-init-volume-permissions"   # its own host name, its Kubernetes name (guest.service_hostnames)
     setup: "mkdir -p /data/vol/data-kv-1 && { [ -n \"$(ls -A /data/vol/data-kv-1)\" ] || chmod 0777 /data/vol/data-kv-1; } && chgrp -R 1001 /data/vol/data-kv-1 && chmod -R g+rwX /data/vol/data-kv-1"
     ready: "true"
     job: true   # a one-shot job: never a fault target (MANIFEST.md "One-shot jobs")
@@ -184,6 +187,7 @@ services:
     user: "1001:1001"
     port: 7000
     addr: 10.89.0.14
+    hostname: "kv-1"   # its own host name, its Kubernetes name (guest.service_hostnames)
     depends_on: [kv_1_init_volume_permissions]
     setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\" && { { mkdir -p /data/vol/data-kv-1 && { [ -n \"$(ls -A /data/vol/data-kv-1)\" ] || chmod 0777 /data/vol/data-kv-1; } && chgrp -R 1001 /data/vol/data-kv-1 && chmod -R g+rwX /data/vol/data-kv-1; } && { [ -f /tmp/hydo/job.kv_1_init_volume_permissions.done ] || { hydo-oci kv_1_init_volume_permissions /bin/sh -ec 'mkdir -p /var/lib/kv/log' && : > /tmp/hydo/job.kv_1_init_volume_permissions.done; }; }; }"
     ready: "timeout 5 hydo-oci kv_1 /bin/sh /scripts/ready.sh"
@@ -213,6 +217,7 @@ services:
       API_SERVICE_PORT: "8080"
     user: "0"
     addr: 10.89.0.15
+    hostname: "kv-2-init-volume-permissions"   # its own host name, its Kubernetes name (guest.service_hostnames)
     setup: "mkdir -p /data/vol/data-kv-2 && { [ -n \"$(ls -A /data/vol/data-kv-2)\" ] || chmod 0777 /data/vol/data-kv-2; } && chgrp -R 1001 /data/vol/data-kv-2 && chmod -R g+rwX /data/vol/data-kv-2"
     ready: "true"
     job: true   # a one-shot job: never a fault target (MANIFEST.md "One-shot jobs")
@@ -248,6 +253,7 @@ services:
     user: "1001:1001"
     port: 7000
     addr: 10.89.0.16
+    hostname: "kv-2"   # its own host name, its Kubernetes name (guest.service_hostnames)
     depends_on: [kv_2_init_volume_permissions]
     setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\" && { { mkdir -p /data/vol/data-kv-2 && { [ -n \"$(ls -A /data/vol/data-kv-2)\" ] || chmod 0777 /data/vol/data-kv-2; } && chgrp -R 1001 /data/vol/data-kv-2 && chmod -R g+rwX /data/vol/data-kv-2; } && { [ -f /tmp/hydo/job.kv_2_init_volume_permissions.done ] || { hydo-oci kv_2_init_volume_permissions /bin/sh -ec 'mkdir -p /var/lib/kv/log' && : > /tmp/hydo/job.kv_2_init_volume_permissions.done; }; }; }"
     ready: "timeout 5 hydo-oci kv_2 /bin/sh /scripts/ready.sh"

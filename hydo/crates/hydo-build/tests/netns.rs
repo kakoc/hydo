@@ -162,9 +162,13 @@ fn hydo_oci_launchers() {
     let plain = &src[start..end];
     assert!(plain.contains("exec /etc/hydo/oci/$s/exec"));
     assert!(!plain.contains("nsenter"));
-    let f = src.find("fn hydo_oci_netns() -> String {").unwrap();
+    let f = src
+        .find("fn hydo_oci_netns(uts: bool) -> String {")
+        .unwrap();
     let body = &src[f..f + src[f..].find("\n}\n").unwrap()];
     assert!(body.contains("nsenter -n/tmp/hydo/ns/$s /etc/hydo/oci/$s/exec"));
+    // Milestone 488 (tentative number): with each service's own host name, its UTS namespace too
+    assert!(body.contains("\"nsenter -n/tmp/hydo/ns/$s -u/tmp/hydo/uts/$s \""));
 }
 
 /// Milestone 431: a Compose name with a hyphen. The refusal names the hydo name and the key that
@@ -208,4 +212,47 @@ fn hyphenated_names_and_aliases() {
     let mut m = with(json!({"root": {"text": {"/etc/hosts": "127.0.0.1 localhost\n"}}}));
     m["services"][0]["aliases"] = json!(["plane-db"]);
     bad(m, "the manifest writes its own /etc/hosts");
+}
+
+/// Milestone 488 (tentative number): each service's own host name. `hostname:` and
+/// `guest.service_hostnames` need network: bridge; the host name follows the service's name and
+/// aliases on its line of the default /etc/hosts, only when the key is on, so an image without it
+/// keeps its bytes.
+#[test]
+fn service_hostnames() {
+    let mut m = base();
+    m["services"][0]["aliases"] = json!(["db-1"]);
+    m["services"][0]["hostname"] = json!("db-1");
+    m["services"][1]["hostname"] = json!("api.internal");
+    let off = default_hosts(&ok(m.clone()));
+    assert!(
+        off.contains("10.89.0.11 db db-1\n10.89.0.12 api\n"),
+        "{off}"
+    );
+    m["guest"] = json!({"service_hostnames": true});
+    let on = default_hosts(&ok(m.clone()));
+    assert!(
+        on.contains("10.89.0.11 db db-1\n10.89.0.12 api api.internal\n10.89.0.13 web\n"),
+        "{on}"
+    );
+    // refusals: another service's name, a bad host name, network: loopback
+    for (h, text) in [
+        (json!("api"), "already a name of another service"),
+        (json!("-x"), "a host name"),
+        (json!(7), "a host name"),
+    ] {
+        let mut b = base();
+        b["services"][0]["hostname"] = h;
+        bad(b, text);
+    }
+    let mut l = base();
+    l.as_object_mut().unwrap().remove("network");
+    for s in l["services"].as_array_mut().unwrap() {
+        s.as_object_mut().unwrap().remove("addr");
+    }
+    let mut lh = l.clone();
+    lh["services"][0]["hostname"] = json!("db-1");
+    bad(lh, "hostname: needs network: bridge");
+    l["guest"] = json!({"service_hostnames": true});
+    bad(l, "guest.service_hostnames: true needs network: bridge");
 }
