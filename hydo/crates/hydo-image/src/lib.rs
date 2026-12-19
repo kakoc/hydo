@@ -331,8 +331,9 @@ pub struct EpochDefaults {
     pub hosts_own_name: bool,
     /// What an absent `guest.service_hostnames` means for a system with `network: bridge`:
     /// each service runs in a UTS namespace of its own, whose host name is the service's
-    /// `hostname:` or else its name, and hydo's `/etc/hosts` names it at the service's own
-    /// address. Docker gives each container its own host name, which resolves to the container's
+    /// `hostname:`, else a name at its address in the manifest's own `/etc/hosts` (Milestone 492,
+    /// tentative number, `hydo_manifest::service_hostname`), else its name, and hydo's
+    /// `/etc/hosts` names it at the service's own address. Docker gives each container its own host name, which resolves to the container's
     /// address, and a cluster member that sends its peers its own host name (Kafka's brokers
     /// with a listener without an address, Erlang's node names, Cassandra's and ZooKeeper's
     /// members) needs one that its peers can reach. Before, every service had the guest's one

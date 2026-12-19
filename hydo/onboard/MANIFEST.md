@@ -2401,7 +2401,11 @@ then connect to it:
 
 With `guest.service_hostnames: true`, every service runs in a UTS namespace of its own. Its host
 name is its `hostname:`, else its name, and the default `/etc/hosts` names it on the service's
-line, at the service's address:
+line, at the service's address. When the manifest writes its own `/etc/hosts` (`root.text`) and
+the service has no `hostname:`, the host name is a name of the line for the service's address:
+the service's name when the line has it, else the line's first name. An import before Milestone
+488 named each service there by its Compose name (`10.89.0.11 yb-master-1` for the service
+`yb_master_1`), so the service's host name is that name, which resolves to its own address:
 
 ```yaml
 network: bridge

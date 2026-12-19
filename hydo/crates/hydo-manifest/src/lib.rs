@@ -343,6 +343,42 @@ fn missing_sources(manifest_path: &str, m: &Value) -> Option<String> {
     ))
 }
 
+/// The host name of the service `sv` of the manifest `m` when each service has its own
+/// (`guest.service_hostnames`, Milestones 488 and 492, tentative numbers): its `hostname:`;
+/// else, when the manifest's own `/etc/hosts` (`root.text`) has a line for the service's
+/// `addr:`, the service's name if that line names it and the line's first name if not; else
+/// the service's name. An import before Milestone 488 wrote no `hostname:` and named each service
+/// at its address by its Compose name (`yb-master-1` for the service `yb_master_1`), so the
+/// service's own host name resolves to its own address, as a container's does in Docker.
+pub fn service_hostname(m: &Value, sv: &Value) -> String {
+    if let Some(h) = sv.get("hostname").and_then(Value::as_str) {
+        return h.to_string();
+    }
+    let name = sv.get("name").and_then(Value::as_str).unwrap_or_default();
+    let addr = sv.get("addr").and_then(Value::as_str).unwrap_or_default();
+    let hosts = m
+        .get("root")
+        .and_then(|r| r.get("text"))
+        .and_then(|t| t.get("/etc/hosts"))
+        .and_then(Value::as_str);
+    if let (Some(text), false) = (hosts, addr.is_empty()) {
+        for l in text.lines() {
+            let mut w = l.split('#').next().unwrap_or("").split_whitespace();
+            if w.next() != Some(addr) {
+                continue;
+            }
+            let names: Vec<&str> = w.collect();
+            if names.contains(&name) {
+                return name.to_string();
+            }
+            if let Some(first) = names.first() {
+                return first.to_string();
+            }
+        }
+    }
+    name.to_string()
+}
+
 /// A service's `ready:` as the shell command the guest runs. `tcp:<port>` and
 /// `tcp:<host>:<port>` (Milestone 239, a format-1 addition) are a connect to the port that must
 /// succeed, run with the guest busybox's `nc` exactly as `hydo compose` writes a readiness check
@@ -725,6 +761,34 @@ pub fn check_summary(path_as_given: &str, l: &Loaded) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod hostname_tests {
+    use super::service_hostname;
+    use serde_json::json;
+
+    /// Milestone 492 (tentative number): the host name a service gets without `hostname:`
+    #[test]
+    fn a_service_host_name_resolves_to_its_own_address() {
+        let hosts = "127.0.0.1 localhost\n10.89.0.11 yb-master-1\n10.89.0.12 db postgres  # x\n";
+        let m = json!({"root": {"text": {"/etc/hosts": hosts}}});
+        // an import before Milestone 488: the Compose name at the address
+        let sv = json!({"name": "yb_master_1", "addr": "10.89.0.11"});
+        assert_eq!(service_hostname(&m, &sv), "yb-master-1");
+        // the service's name when its line names it, the line's first name otherwise
+        let pg = json!({"name": "postgres", "addr": "10.89.0.12"});
+        assert_eq!(service_hostname(&m, &pg), "postgres");
+        let other = json!({"name": "database", "addr": "10.89.0.12"});
+        assert_eq!(service_hostname(&m, &other), "db");
+        // hostname: first; no line for the address, no addr: or no own /etc/hosts: the name
+        let own = json!({"name": "yb_master_1", "addr": "10.89.0.11", "hostname": "m1"});
+        assert_eq!(service_hostname(&m, &own), "m1");
+        let none = json!({"name": "seed", "addr": "10.89.0.14"});
+        assert_eq!(service_hostname(&m, &none), "seed");
+        assert_eq!(service_hostname(&m, &json!({"name": "w"})), "w");
+        assert_eq!(service_hostname(&json!({}), &sv), "yb_master_1");
+    }
 }
 
 #[cfg(test)]

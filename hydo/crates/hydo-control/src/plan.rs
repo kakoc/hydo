@@ -681,9 +681,9 @@ impl Plan {
                 version: get(s, "version").map(py::str_of).unwrap_or_default(),
                 compare: truthy_str(s, "compare"),
                 own_clock: get(s, "clock").map(py::str_of).as_deref() == Some("own"),
-                hostname: get(s, "hostname")
-                    .map(py::str_of)
-                    .unwrap_or_else(|| n.clone()),
+                // Milestone 492 (tentative number): else the name at its address in the
+                // manifest's own /etc/hosts, else its name
+                hostname: hydo_manifest::service_hostname(d, s),
                 ulimits: match get(s, "ulimits") {
                     Some(u) => hydo_manifest::ulimits::shell(
                         &hydo_manifest::ulimits::parse(u)
