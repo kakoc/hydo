@@ -3902,6 +3902,15 @@ A bare `environment:` entry (`- POSTGRES_USER`) takes its value from `.env`, as 
 validator before it is written. Example: `examples/compose-voting/` (Docker's example voting app;
 `hydo.generated.yaml` is the raw import, `hydo.yaml` the version with a workload and invariants).
 
+A later run of the import over an existing `hydo.yaml` keeps the person's edits (Milestone 483).
+The import keeps a copy of what it wrote beside the file, `.hydo.yaml.generated`, and merges the
+new import with the file against that copy. A key that only the person changed keeps the person's
+version, and a key that only the import changed takes the import's. A key that both changed is a
+conflict between `<<<<<<<` and `>>>>>>>` lines, and the import exits with 1. A file without the copy
+is not overwritten: `--base FILE` names the earlier import's file, and `--replace` writes the new
+import and keeps the old file as `hydo.yaml.before-import`. The section "When the Compose file
+changes" of `hydo guide workflow` gives the details.
+
 | Compose | hydo.yaml |
 |---|---|
 | `services.<name>` | `services[]`, in Compose order. The name becomes `[a-z][a-z0-9_]*` (`my-api.v2` -> `my_api_v2`, used by fault tokens); the Compose name still resolves. |

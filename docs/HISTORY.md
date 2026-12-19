@@ -38946,3 +38946,115 @@ is now `50189A3BAE396F349F4F6A8`.
 release can ship `hv/hvx/hvx.c` again (open item 252). Until then a host that loads the shipped
 module has none of the three features, and it refuses images of the fingerprint epoch 9 (open
 item 270).
+
+## Milestone 483 (tentative number): a second `hydo compose` keeps the person's edits of `hydo.yaml`
+
+A user onboarded a 16-service system with MySQL, Kafka and Rust services. They used the Mac
+engine and hydo 0.13.1. Each change of the Compose file, such as a new image or a new mount, needed `hydo
+compose` again, and the import wrote `hydo/hydo.yaml` from scratch. The edits of the manifest were
+lost each time: the readiness checks, `test:`, `faults:`, `guest.faults_file`, `writable:` and an
+edited `/etc/hosts` text. The user's agent kept a patch script and ran it after every import.
+
+**The choice: a three-way merge.** Two designs were weighed:
+
+- An overlay file that the import never writes, merged over the generated file when hydo loads
+  it. Each value would then live in one of two files, and a reader of `hydo.yaml` would not see
+  the values that run. Every command that reads a manifest would have to merge first, and the
+  onboarding skill, the guide and `hydo onboard --auto` all edit `hydo.yaml` in place today.
+- A three-way merge, as git merges two branches. The import keeps a copy of what it wrote. The
+  next import compares the person's file with that copy to find the person's edits, and the new
+  import with the copy to find the Compose file's changes.
+
+The merge was chosen. `hydo.yaml` stays the one file that people and agents read and edit, and
+nothing else in hydo changes. A conflict is shown in the form that people and agents already
+know from git.
+
+**What the import does now** (`hydo_compose::reimport`, and `settle` in `write_outputs`, which
+`hydo k8s` shares):
+
+- It writes the copy `.<name>.generated` beside the manifest, for example
+  `hydo/.hydo.yaml.generated`, byte for byte the text it generated.
+- When the manifest exists, it merges three texts: the copy (the base), the manifest (the person's
+  side) and the new import. The merge works on the text, so the comments and the layout stay.
+- The text is cut into entries by indentation. A mapping's entries are its keys. A list's items
+  match by their `name:`, `id:` or `dst:` value (services, checks, mounts), else by their text. A
+  comment block belongs to the entry below it, and the comments at the top belong to the file.
+- A key that only the person changed, added or deleted keeps the person's version. A key that only
+  the import changed, added or removed takes the import's.
+- When both changed a key, the merge goes into the key's entries. A text value (a block scalar
+  such as `/etc/hosts`) is merged line by line when the two sides change different lines. A flow
+  list such as `faults: [kill, pause]` is merged as a set. `guest.ram_mib` and `data.size_mib`
+  take the larger value: the import's value is a guess, and a person raises it.
+- When the import's old and new values both hold `TODO`, the import has nothing new to say, so the
+  person's version stays. This covers `description:`, the numbered-steps `workload.run` and the
+  `TODO` invariant, whose placeholder text names the first service.
+- Any other key that both changed is a conflict. The file holds the person's version and the
+  import's between `<<<<<<<`, `=======` and `>>>>>>>` lines, and the import exits with 1. A key
+  that the person edited and the Compose file removed (a service) is a conflict too.
+- The import prints each kept edit, each applied change and each conflict with its path, for
+  example `changed services[worker].ready` and `added services[redis].mounts[/data]`.
+- An import over a file that still holds conflict lines stops. hydo-build's YAML reader stops at
+  such a line and says that a merge conflict is not resolved.
+
+**A manifest without the copy.** A manifest from hydo 0.13 or older has no copy, so the import
+cannot tell the person's edits from its own lines. It writes nothing and names two ways on:
+
+- `--base FILE` names the file that the earlier import wrote, for example from git history.
+- `--replace` writes the new import and keeps the old file as `<name>.before-import`.
+
+A file that the new import would write unchanged is taken as is. The skeleton of `hydo init`, with
+`services: []`, is replaced as before, because the guide tells a user to run `hydo compose` after
+`hydo init`. It is kept as `hydo.yaml.before-import`.
+
+**Tests.** `hydo-compose`'s new test file `reimport.rs` imports a three-service Compose file, edits
+the manifest as a person does, changes the Compose file and imports again:
+
+- `edits_stay_and_compose_changes_come_in`: a `ready:` check, `guest.ram_mib`, `guest.faults_file`,
+  an alias in `/etc/hosts`, a second `ready:` with `writable: overlay`, `faults:`, an own
+  invariant, `test:` and a deleted `workload.run` all stay. A new volume, a new service with its
+  line in `/etc/hosts`, and a new environment value come in. A third import with no change leaves
+  the file as it is.
+- `a_service_removed_from_compose_goes_unless_edited`: an unedited service leaves with its hosts
+  line. An edited one is a conflict, a later import stops, and hydo-build's reader names the
+  conflict.
+- `an_edit_that_meets_a_change_is_a_conflict_with_both_sides`: a changed port changes the
+  import's `ready:` of a service whose `ready:` the person wrote. Both versions are in the file.
+  After the person keeps one, the next import merges again.
+- `a_manifest_without_a_record_is_not_overwritten`: without the copy the import exits with 1 and
+  writes nothing. `--base` merges, and `--replace` keeps the old file.
+- `the_skeleton_of_hydo_init_is_replaced`: the skeleton is replaced and kept. A file with services
+  and no copy is not replaced.
+
+Unit tests cover the keys of lines, the items' identities, the line merge, and the set merge. The
+equivalence test against the Python importer's golden now checks that the copy is the written
+manifest, and leaves it out of the compared files. Its six voting cases start without the
+example's hand-edited `hydo.yaml`, which the import no longer overwrites. `golden.json` did not
+change.
+
+**The proof on Docker's voting app** (`hydo/onboard/examples/compose-voting`, 5 services), on the
+bare-metal machine. The Mac had less than 10 GB of free disk. The script copied the example and
+ran this branch's `hydo`:
+
+1. `hydo compose docker-compose.yml` over the example's hand-edited `hydo.yaml` exited with 1 and
+   left the file as it was.
+2. `--base hydo.generated.yaml` (the raw import kept in the example since Milestone 84) exited
+   with 0. It kept 7 edits: `guest.ram_mib`, `workload.run`, `workload.process`, `shell`, the two
+   invariants and the deleted `TODO` invariant. It applied 12 changes of the importer since
+   then, among them `format`, `guest.clock_start`, the `/var/tmp` mounts and redis's `/data`.
+3. A person's edits followed: an alias `postgres` in `/etc/hosts`, `faults: [kill, pause, network,
+   cut]`, and a `ready:` check of `worker`.
+4. The Compose file got a volume `redis-data:/data` for redis and `OPTION_A: "Cats"` for vote.
+5. `hydo compose docker-compose.yml` exited with 0, without a conflict. It kept 10 edits (among
+   them `root.text[/etc/hosts]`, `services[worker].ready` and `faults`). It applied 3 changes:
+   `data.dirs`, `services[vote].env` and `services[redis].mounts[/data]`. The person's file and
+   the merged file differ in these lines only.
+
+`hydo build hydo.yaml` built the merged file in 103.8 s with the 0.13.1 release's guest files
+(disk image `4e95d369…`, fingerprint epoch 8). One run, `~/bin/hvx-run hydo run <image> "disk=none
+| run"`, gave `OK` with `fp=824839264d0b811e` in 43.0 s. The check `votes.counted` found all 20
+acknowledged votes, and `votes.counted_soon` held 3.07 s after its anchor.
+
+**What moves.** Nothing recorded. A first import writes the same `hydo.yaml` as before, and the copy
+stays outside the image, because hydo-build copies only the folder's `workload/` and `checks/`. No
+golden changed. A re-import on another day takes the import's new `guest.clock_start` when the
+person did not change it, as a fresh import did before.

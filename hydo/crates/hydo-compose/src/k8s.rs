@@ -32,7 +32,10 @@ hydo.yaml (MANIFEST.md \"From Kubernetes manifests\"; docs/design/k8s-import.md)
     hydo k8s <file|dir ...> [--out hydo.yaml] [--name NAME] [--namespace NS]
              [--helm CHART] [--values FILE ...] [--set KEY=VALUE ...] [--release NAME]
              [--kustomize DIR] [--images-dir DIR] [--lock FILE] [--no-resolve]
-             [--network bridge|loopback] [--no-addr]
+             [--network bridge|loopback] [--no-addr] [--base FILE] [--replace]
+
+Run again over its own output, it keeps the person's edits and takes the new import's changes,
+as hydo compose does (Milestone 483; --base and --replace as there).
 
 Inputs: manifest files (.yaml, .yml, .json; several documents per file; kind: List too), or a
 folder: a folder with Chart.yaml is rendered with `helm template`, one with kustomization.yaml
@@ -2339,6 +2342,7 @@ fn parse(a: &[String]) -> Result<Args, String> {
             "--namespace",
             "-n",
             "--kustomize",
+            "--base",
         ];
         if with_value.contains(&x) {
             let v = a.get(i + 1).cloned().ok_or(format!("{x} needs a value"))?;
@@ -2353,6 +2357,7 @@ fn parse(a: &[String]) -> Result<Args, String> {
                 "--set" => r.sets.push(v),
                 "--release" => r.release = Some(v),
                 "--namespace" | "-n" => r.namespace = Some(v),
+                "--base" => r.o.base = Some(v),
                 _ => r.kustomize = Some(v),
             }
             i += 2;
@@ -2361,6 +2366,7 @@ fn parse(a: &[String]) -> Result<Args, String> {
         match x {
             "--no-resolve" => r.o.no_resolve = true,
             "--no-addr" => r.o.no_addr = true,
+            "--replace" => r.o.replace = true,
             _ if x.starts_with('-') && x != "-" => {
                 return Err(format!("unknown option {x} (hydo k8s --help)"))
             }

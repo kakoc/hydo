@@ -116,6 +116,33 @@ and `workload.timeout`), and write the test as commands in `hydo/workload/` and 
 say where each value came from. The reference is `hydo guide manifest`, section `From Docker
 Compose`.
 
+**When the Compose file changes** (a new image, a new volume, another environment value), run the
+same `hydo compose` command again. It keeps your edits of `hydo.yaml` and applies the Compose
+file's changes:
+
+- The import keeps a copy of the file it wrote in `hydo/.hydo.yaml.generated`. Commit it with
+  `hydo.yaml`. The next import compares the two files to find your edits.
+- A key that only you changed, added or deleted keeps your version: a `ready:` check, `test:`,
+  `faults:`, a `guest:` key, `writable:`, a line of the `/etc/hosts` text. A key that only the
+  Compose file changed takes the new value.
+- A key that both changed is a conflict. `hydo.yaml` then holds both versions between a
+  `<<<<<<<` line and a `>>>>>>>` line. Yours comes before the `=======` line. Keep one, delete the three
+  marker lines, and run `hydo build hydo/hydo.yaml --check`. The import exits with 1 until then.
+- For `guest.ram_mib` and `data.size_mib`, the import keeps the larger of the two values, without
+  a conflict.
+- The import prints each edit that it kept and each change that it applied.
+
+A `hydo.yaml` from hydo 0.13 or older has no such copy, so the import does not overwrite it. Give
+it the file that the earlier import wrote, for example from git:
+
+```sh
+git show <commit of the import>:hydo/hydo.yaml > /tmp/imported.yaml
+hydo compose docker-compose.yaml --out hydo/hydo.yaml --images-dir images --base /tmp/imported.yaml
+```
+
+`--replace` writes the new import over your file instead and keeps your file as
+`hydo/hydo.yaml.before-import`. `hydo k8s` works the same way.
+
 **A service built locally** (`build:`) is never pulled. When a Docker command answers (`docker`, else
 `podman`; `--docker <cli>` names another), `hydo compose` builds the image for this machine's
 guest: linux/arm64 on a Mac, linux/amd64 on Linux. It passes Compose's `context`, `dockerfile`,

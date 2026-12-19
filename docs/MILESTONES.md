@@ -1982,3 +1982,9 @@ build machine, before 2026-10-13.
   safety net on GitHub's Intel runners (five hosts, no splat, no leak, no crash). syzkaller's description
   now covers the CMOS clock. After 0.13.1 was published, `deploy-metal.sh load` reloaded the main
   module (srcversion `50189A3BAE396F349F4F6A8`) and printed `ALL PASS (38 checks)`.
+- Milestone 483 (tentative number): a second `hydo compose` or `hydo k8s` keeps the person's edits
+  of `hydo.yaml`. The import keeps a copy of what it wrote (`.hydo.yaml.generated`) and merges the
+  new import with the file against it. An edit and a change of the same key are a conflict with
+  both versions in the file. A file without the copy is not overwritten (`--base`, `--replace`).
+  On Docker's voting app a re-import kept 10 edits, applied a new volume and an environment value,
+  and the merged file built and ran `OK` on hvx. Nothing recorded moved.

@@ -4,7 +4,7 @@ Compose").
     hydo-compose <docker-compose.yaml> [--out hydo.yaml] [--name NAME] [--images-dir DIR]
                  [--env-file FILE ...] [--profile P ...] [--use-env] [--no-resolve] [--lock FILE]
                  [--network bridge|loopback] [--no-addr] [--no-build] [--docker CLI]
-                 [--from-docker] [--upgrade-to SERVICE=IMAGE ...]
+                 [--from-docker] [--upgrade-to SERVICE=IMAGE ...] [--base FILE] [--replace]
 
 What it does, per Compose service (the table in MANIFEST.md lists every key):
   * image: resolved to digests from the registry (the index digest and the linux/amd64 +
@@ -62,6 +62,13 @@ What it does, per Compose service (the table in MANIFEST.md lists every key):
   * restart (or deploy.restart_policy) -> restart: with Compose's words (followed by agent
     images: a service whose process ends by itself is started again); restart: "no" also gives
     recovery: false (not started again after a power cut).
+Run again after a change of the Compose file, it keeps the edits of the output (Milestone 483):
+it keeps a copy of what it wrote, .<output name>.generated beside the output, and merges the new
+import with the output against that copy. A key that only the person changed keeps the person's
+version, a key that only the import changed takes the import's, and a key that both changed is a
+conflict, written between <<<<<<< and >>>>>>> lines (exit status 1). An output without that copy
+(an import by hydo 0.13 or older) is not overwritten: --base FILE names the file the earlier
+import wrote; --replace writes the new import and keeps the old file as <output>.before-import.
 It cannot know the workload or the invariants: it writes a TODO skeleton for both, which the
 onboarding skill (/hydo:onboard in Claude Code, `hydo onboard` installs it) fills in. Unsupported keys are reported as warnings
 with what to do. Stdlib only; PyYAML is used when installed (anchors, merge keys), otherwise the

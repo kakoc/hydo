@@ -552,6 +552,16 @@ pub fn parse_yaml(text: &str, name: &str) -> Result<Value, ManifestError> {
     let raw: Vec<&str> = text.split('\n').collect();
     let mut lines = Vec::new();
     for (i, ln) in raw.iter().enumerate() {
+        // Milestone 483: a merge's conflict that nobody resolved (`hydo compose` writes one when
+        // a person's edit and the import's change meet, git when two branches do)
+        if ln.starts_with("<<<<<<<") {
+            return Err(yerr(format!(
+                "{}:{}: a merge conflict that is not resolved: keep your version (above its \
+                 ======= line) or the other (below), and delete the <<<<<<<, ======= and >>>>>>> lines",
+                name,
+                i + 1
+            )));
+        }
         let lead_len = char_len(ln) - char_len(lstrip(ln));
         if ln.chars().take(lead_len).any(|c| c == '\t') {
             return Err(yerr(format!("{}:{}: tab in indentation", name, i + 1)));
