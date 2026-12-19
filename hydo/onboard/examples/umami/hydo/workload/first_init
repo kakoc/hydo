@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=600
+# the login of the first user and the website hydo-events that takes the page views
+exec /bin/umc init

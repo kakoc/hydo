@@ -1,0 +1,193 @@
+# PhotoPrism 261029-963b58c50 (the newest release, 2026-10-29), the photo-library server, as its
+# documentation's Compose file deploys it (https://dl.photoprism.app/docker/compose.yaml, the file
+# that the guide "Setup Using Docker Compose" downloads): PhotoPrism with its index in MariaDB 12.3.
+# The services ollama, open-webui and watchtower of that file are in profiles, so `docker compose
+# up` leaves them out, and so does this example. RESULTS.md has the promises under test and what
+# was found.
+#
+#   sh ../build.sh            # bin/ppc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 477, tentative number), with
+# these changes by hand:
+# - The plan of hydo-drive is replaced by the client ppc: `--auto` chose PUT /api/v1/albums/{uid}
+#   of the OpenAPI description without a sign-in, and PhotoPrism answered 401.
+# - tmpfs mounts on /etc/ssl/certs and /scripts, where the image's init writes (`--auto` named
+#   both), and on /photoprism/import (hydo build's warning).
+# - The readiness check is ppc's GET /api/v1/status, not a TCP connect.
+# - The guest has 3072 MiB: PhotoPrism and MariaDB with its 512 MiB buffer pool. The data disk is
+#   256 MiB: the root (3,776 MiB) and the data disk must fit in the 4,096 MiB that hvx maps.
+format: 1
+name: photoprism
+description: "PhotoPrism with MariaDB: every album that the API acknowledged stays with its last acknowledged description, an acknowledged delete stays, and two acknowledged edits of two fields of one album both stay, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1797552000   # 2026-12-18 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 256   # the data disk: MariaDB's data, PhotoPrism's storage and originals, the client's files
+  dirs: [vol/bind-Pictures, vol/bind-storage, vol/bind-database, ppc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/ppc-{{arch}}", dst: /bin/ppc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 photoprism
+      10.89.0.12 mariadb
+
+services:
+  # Compose service photoprism
+  # image photoprism/photoprism:latest = docker.io/photoprism/photoprism@sha256:9409cf8e5a6ebcbe3170d14537556cbc20997aaa307096d6eeedbfc5eeef6719
+  #   linux/amd64: sha256:1d8d62615a815be5a4c140ee95d3d4eb4411cb5313654f610f809613ba150bdc
+  # depends_on mariadb (short form: Compose's service_started): hydo starts it once the services before it have started, without waiting for their readiness (start_after: started)
+  # ready: ppc's GET /api/v1/status (the Compose file has no healthcheck)
+  - name: photoprism
+    image: {x86_64: images/photoprism-photoprism-latest-amd64.docker.tar}
+    image_ref: "photoprism/photoprism:latest"
+    env:
+      PHOTOPRISM_ADMIN_USER: "admin"
+      PHOTOPRISM_ADMIN_PASSWORD: "insecure"
+      PHOTOPRISM_AUTH_MODE: "password"
+      PHOTOPRISM_DISABLE_TLS: "false"
+      PHOTOPRISM_DEFAULT_TLS: "true"
+      PHOTOPRISM_DEFAULT_LOCALE: "en"
+      PHOTOPRISM_PLACES_LOCALE: "local"
+      PHOTOPRISM_SITE_URL: "http://localhost:2342/"
+      PHOTOPRISM_SITE_NAME: ""
+      PHOTOPRISM_SITE_TITLE: "PhotoPrism"
+      PHOTOPRISM_SITE_CAPTION: "AI-Powered Photos App"
+      PHOTOPRISM_SITE_DESCRIPTION: ""
+      PHOTOPRISM_SITE_AUTHOR: ""
+      PHOTOPRISM_LOG_LEVEL: "info"
+      PHOTOPRISM_READONLY: "false"
+      PHOTOPRISM_EXPERIMENTAL: "false"
+      PHOTOPRISM_DISABLE_CHOWN: "false"
+      PHOTOPRISM_DISABLE_WEBDAV: "false"
+      PHOTOPRISM_DISABLE_MCP: "false"
+      PHOTOPRISM_DISABLE_SETTINGS: "false"
+      PHOTOPRISM_DISABLE_TENSORFLOW: "false"
+      PHOTOPRISM_DISABLE_FACES: "false"
+      PHOTOPRISM_DISABLE_VECTORS: "false"
+      PHOTOPRISM_DISABLE_RAW: "false"
+      PHOTOPRISM_RAW_PRESETS: "false"
+      PHOTOPRISM_SIDECAR_YAML: "true"
+      PHOTOPRISM_BACKUP_ALBUMS: "true"
+      PHOTOPRISM_BACKUP_DATABASE: "true"
+      PHOTOPRISM_BACKUP_SCHEDULE: "daily"
+      PHOTOPRISM_INDEX_SCHEDULE: ""
+      PHOTOPRISM_AUTO_INDEX: "300"
+      PHOTOPRISM_AUTO_IMPORT: "-1"
+      PHOTOPRISM_DETECT_NSFW: "false"
+      PHOTOPRISM_UPLOAD_NSFW: "true"
+      PHOTOPRISM_XMP_FACES: "true"
+      PHOTOPRISM_UPLOAD_ALLOW: ""
+      PHOTOPRISM_UPLOAD_ARCHIVES: "true"
+      PHOTOPRISM_UPLOAD_LIMIT: "5000"
+      PHOTOPRISM_ORIGINALS_LIMIT: "5000"
+      PHOTOPRISM_HTTP_COMPRESSION: "zstd,gzip"
+      PHOTOPRISM_DATABASE_DRIVER: "mysql"
+      PHOTOPRISM_DATABASE_SERVER: "mariadb:3306"
+      PHOTOPRISM_DATABASE_NAME: "photoprism"
+      PHOTOPRISM_DATABASE_USER: "photoprism"
+      PHOTOPRISM_DATABASE_PASSWORD: "insecure"
+      PHOTOPRISM_INIT: "https"
+      PHOTOPRISM_VISION_API: "false"
+      PHOTOPRISM_VISION_URI: ""
+      PHOTOPRISM_VISION_KEY: ""
+      OLLAMA_BASE_URL: "http://ollama:11434"
+      OLLAMA_API_KEY: ""
+    workdir: "/photoprism"
+    port: 2342
+    addr: 10.89.0.11
+    depends_on: [mariadb]
+    start_after: started   # Compose's service_started: no wait for readiness
+    ready: "timeout 5 /bin/ppc ready"
+    ready_timeout: 900
+    pid_namespace: true   # the image starts s6-overlay's /init, which runs only as process 1: here, as under Docker, process 1 of a PID namespace of its own
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: /etc/ssl/certs, copy_up: true}   # PHOTOPRISM_INIT "https": the image's init adds certificates
+      - {tmpfs: true, dst: /scripts, copy_up: true}         # and writes its scripts' state there
+      - {tmpfs: true, dst: /photoprism/import, copy_up: true}
+      - {src: /data/vol/bind-Pictures, dst: /photoprism/originals}   # the Compose file's ~/Pictures
+      - {src: /data/vol/bind-storage, dst: /photoprism/storage}      # the Compose file's ./storage
+  # Compose service mariadb
+  # image mariadb:12.3 = docker.io/library/mariadb@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
+  #   linux/amd64: sha256:535cf0cf5ce7a526af8f544d8ec92f75c4ca349e40fa9ef6a3d69cee7d7c098c
+  # port 3306: the port other services reach it on (photoprism's environment: mariadb:3306)
+  # ready: no healthcheck in the Compose file; a TCP connect to its port
+  # restart: unless-stopped: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
+  - name: mariadb
+    image: {x86_64: images/mariadb-12.3-amd64.docker.tar}
+    image_ref: "mariadb:12.3"
+    cmd: ["--innodb-buffer-pool-size=512M", "--transaction-isolation=READ-COMMITTED", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--max-connections=512", "--innodb-rollback-on-timeout=OFF", "--innodb-lock-wait-timeout=120"]
+    env:
+      MARIADB_AUTO_UPGRADE: "1"
+      MARIADB_INITDB_SKIP_TZINFO: "1"
+      MARIADB_DATABASE: "photoprism"
+      MARIADB_USER: "photoprism"
+      MARIADB_PASSWORD: "insecure"
+      MARIADB_ROOT_PASSWORD: "insecure"
+    port: 3306
+    addr: 10.89.0.12
+    ready: "nc -z -w 2 10.89.0.12 3306"
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/bind-database, dst: /var/lib/mysql}   # the Compose file's ./database
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every album write
+  # that PhotoPrism acknowledged is there at the end as acknowledged, unless a later write of the
+  # same album replaced it; no write that PhotoPrism refused took effect; and no create left more
+  # than one album. `ppc readback` reads each album of the run by its uid and lists the albums.
+  - id: writes
+    type: messages
+    history: w
+    msg: every album write that PhotoPrism acknowledged ends as PhotoPrism acknowledged it
+    final: /bin/ppc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: PhotoPrism refused the request
+        effect: recorded
+      effects: at-most-one

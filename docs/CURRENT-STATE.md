@@ -1341,6 +1341,16 @@ Appsmith`.
 The Payload example builds its app on the host and copies it into the root. `hydo onboard --auto`
 reached no exploration on these apps (open item 249).
 
+**Three apps that hydo had never seen, timed (M477, tentative number).** The examples `umami`,
+`docmost` and `photoprism` (`hydo/onboard/examples/`) each have a client in Go with the standard
+library only and a synced journal of outcomes. The Umami client sends page views and counts them,
+and makes a website and a link with one id at once. The Docmost client appends to one page from
+two clients at once, and the PhotoPrism client edits two fields of one album at once. `hydo
+onboard --auto` stopped at step 4 on all three, after 2.5 to 5 minutes. Its image builds took 40
+to 140 s for roots of 1.6 to 3.7 GiB. Umami's stop was an imported Compose healthcheck with
+`chpst -u`, which never passes at the fingerprint epoch 8; M472 (tentative number) fixed the import
+(open items 272 and 277).
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

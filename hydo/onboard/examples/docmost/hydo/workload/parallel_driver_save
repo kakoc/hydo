@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=200
+# one page: a create, one or two edits of its content, and in one command of four a delete
+exec /bin/dmc op save

@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: each album holds both edits of its two fields that PhotoPrism acknowledged
+exec /bin/ppc check pairs

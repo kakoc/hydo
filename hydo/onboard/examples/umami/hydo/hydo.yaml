@@ -1,0 +1,132 @@
+# Umami 3.5.1 (the newest release, 2026-12), the web-analytics server, as its own Compose file
+# deploys it (docker-compose.yml at the tag v3.5.1): Umami with its database in PostgreSQL 15.
+# RESULTS.md has the promises under test and what was found.
+#
+#   sh ../build.sh            # bin/umc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that Compose file with the .env that its README asks for
+# (APP_SECRET; Milestone 477, tentative number), with these changes by hand:
+# - The plan of hydo-drive is replaced by the client umc: `--auto` found no write route of Umami
+#   (its API is Next.js route files, src/app/api/**/route.ts), so it tested only PostgreSQL.
+# - The readiness check is umc's GET /api/heartbeat with a limit of 900 s: the image's start
+#   script applies 27 migrations first, and the Compose file's check (curl, 120 s and
+#   `ready_while_output`) gave up just before Umami answered.
+# - The guest has 2048 MiB: Umami's Next.js server and PostgreSQL.
+format: 1
+name: umami
+description: "Umami 3.5.1 with PostgreSQL: every website that the API acknowledged stays with its last acknowledged domain, an acknowledged delete stays, every acknowledged page view is counted once, and no id names two entities, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 2048
+  clock_start: 1797552000   # 2026-12-18 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1280  # the data disk: PostgreSQL's data and the client's files
+  dirs: [vol/umami-db-data, umc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/umc-{{arch}}", dst: /bin/umc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 umami
+      10.89.0.12 db
+
+services:
+  # Compose service umami
+  # image ghcr.io/umami-software/umami:latest (v3.5.1, built 2026-12-02) = ghcr.io/umami-software/umami@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0
+  #   linux/amd64: sha256:1a925990b31b11674af0236bc8ce3bc7a43606327a756a59208942f2f92f99ad
+  # The service runs as the user nextjs: a writable tmpfs on its home, as Docker's writable
+  # container layer gives; its output file is writable for that user, as runc gives a container's
+  # output to its user.
+  - name: umami
+    image: {x86_64: images/ghcr.io-umami-software-umami-latest-amd64.docker.tar}
+    image_ref: "ghcr.io/umami-software/umami:latest"
+    env:
+      DATABASE_URL: "postgresql://umami:umami@db:5432/umami"
+      APP_SECRET: "hydo-umami-example-app-secret-0123456789"   # the .env of the README
+      TWO_FACTOR_ENCRYPTION_KEY: "replace-me-with-a-64-character-hex-string"
+    port: 3000
+    addr: 10.89.0.11
+    depends_on: [db]
+    setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\""
+    ready: "timeout 5 /bin/umc ready"
+    ready_timeout: 900
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+  # Compose service db
+  # image postgres:15-alpine = docker.io/library/postgres@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
+  #   linux/amd64: sha256:5431b29c59f807043386076eca4cada025b77cf0a4210578a98ec39f833ad9d9
+  - name: db
+    image: {x86_64: images/postgres-15-alpine-amd64.docker.tar}
+    image_ref: "postgres:15-alpine"
+    env:
+      POSTGRES_DB: "umami"
+      POSTGRES_USER: "umami"
+      POSTGRES_PASSWORD: "umami"
+    port: 5432
+    addr: 10.89.0.12
+    ready: "timeout 5 hydo-oci db /bin/sh -c 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}'"
+    ready_timeout: 120
+    restart: "always"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/umami-db-data, dst: /var/lib/postgresql/data, copy_up: true}   # the Compose file's volume umami-db-data
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every website
+  # write that Umami acknowledged is there at the end as acknowledged, unless a later write of the
+  # same website replaced it; no write that Umami refused took effect; and no create left more
+  # than one website. `umc readback` reads each website of the run by its id and lists the user's
+  # websites.
+  - id: writes
+    type: messages
+    history: w
+    msg: every website write that Umami acknowledged ends as Umami acknowledged it
+    final: /bin/umc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Umami refused the request
+        effect: recorded
+      effects: at-most-one

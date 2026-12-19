@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=120
+# two clients at once create a website and a link with one new id
+exec /bin/umc op claim

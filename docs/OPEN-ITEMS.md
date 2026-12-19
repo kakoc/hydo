@@ -4018,3 +4018,41 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       off, and the kernel reported `rcu detected stall`. A VM without the scheduler returns to
       userspace after 256 such ticks. The code is the same in `main`'s module. A fix needs a
       bound on that loop, or a check of the snapshot.
+
+277. What `hydo onboard --auto` lacked on the three apps of campaign R (Milestone 477, tentative
+    number). Umami 3.5.1 stopped at step 4 after 2 minutes 28 seconds. Docmost 0.98.1 stopped at
+    step 4 after 2 minutes 36 seconds, and again after 3 minutes 8 seconds with the secret that
+    its README asks for. PhotoPrism stopped at step 4 after 4 minutes 55 seconds. Each example's
+    RESULTS.md has the runs.
+    - Closed by Milestone 472 (tentative number), merged before this item: the import no
+      longer writes `chpst -u` into a readiness check, and `hydo build --check` warns of one
+      that an older import wrote (open item 272). What campaign R saw: a Compose healthcheck of
+      an image with a non-root user never passed at the fingerprint epoch 8. The import wrote it
+      as `hydo-oci <service> /.hydo/busybox chpst -u <user> ...`. Since epoch 8, `hydo-oci` itself runs a readiness
+      check as the service's user (Milestone 431, `hydo-build/src/oci.rs:2694-2703`). So the
+      inner `chpst` runs as that user and ends with `chpst: setgroups: Operation not permitted`.
+      Umami's check failed 60 tries of 60 in its last minute. The diagnosis ran the check once
+      more as root, where it passed, and did not say that the users differed.
+    - The scan reads no Next.js route files. Umami's whole API is `export async function POST`
+      in `src/app/api/**/route.ts`, the layout of Next.js's App Router.
+    - For Docmost the scan chose `POST /attachments/delete`, a delete, without the prefix
+      `/api` that `app.setGlobalPrefix` gives every NestJS route. Docmost's data routes are
+      `POST /api/pages/create` and `POST /api/pages/update`, and they need a workspace and a
+      sign-in (`POST /api/auth/setup`). So `--auto` left Docmost out and tested PostgreSQL and
+      Redis.
+    - PhotoPrism's Compose file names its administrator (`PHOTOPRISM_ADMIN_USER`,
+      `PHOTOPRISM_ADMIN_PASSWORD`), and its OpenAPI description has `POST /api/v1/session`.
+      `--auto` did not sign in, and its trial write got `401`. Its write was a `PUT` of an
+      album with an id that the client chose, but only `POST /api/v1/albums` makes an album.
+    - Docmost's Compose file has the placeholder `APP_SECRET: 'REPLACE_WITH_LONG_SECRET'`,
+      which Docmost refuses at its start. `--auto` kept it. The diagnosis named the reason well.
+    - Docmost writes its web app's `index.html` at every start
+      (`apps/server/src/integrations/static/static.module.ts:66-73`). On the read-only root the
+      start failed with `Application failed to start`, and its logger left out the error. The
+      folder belongs to the service's user, so the build's warning about folders that every
+      user may write did not name it. `--auto` finds a write to the read-only root only in the
+      logs, so it named nothing. The run kept only the last of nine starts' output: two lines.
+    - The import warned for Docmost and PhotoPrism that "the variables come from
+      .env.example", but neither Compose file uses a variable.
+    - PhotoPrism's root of 3,776 MiB leaves a data disk of 256 MiB in the 4,096 MiB that hvx
+      maps. `--auto` made it so by itself, and photos would not fit.

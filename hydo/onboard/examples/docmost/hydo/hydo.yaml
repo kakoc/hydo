@@ -1,0 +1,157 @@
+# Docmost 0.98.1 (the newest release, 2026-12), the wiki and documentation server, as its own
+# Compose file deploys it (docker-compose.yml at the tag v0.98.1): Docmost with its database in
+# PostgreSQL 18 and its collaboration lock and job queues in Redis 8. RESULTS.md has the promises
+# under test and what was found.
+#
+#   sh ../build.sh            # bin/dmc-<arch>, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#   hydo explore --seeds 1-20 --strategy process --no-shrink
+#
+# Started from `hydo onboard --auto` on that Compose file (Milestone 477, tentative number), with
+# these changes by hand:
+# - APP_SECRET is a long random value, as the README asks: Docmost refuses the file's
+#   placeholder REPLACE_WITH_LONG_SECRET at its start.
+# - The plan of hydo-drive is replaced by the client dmc: Docmost's API needs a workspace and a
+#   sign-in (POST /api/auth/setup), and `--auto` left Docmost out.
+# - A tmpfs on /app/apps/client/dist: at each start Docmost writes the web app's index.html there
+#   with its settings (apps/server/src/integrations/static/static.module.ts:66-73), as Docker's
+#   writable container layer allows. On the read-only root the start failed with "Application
+#   failed to start" and no reason, and `--auto` stopped there.
+# - The readiness check is dmc's GET /api/health (PostgreSQL and Redis answer), not a TCP connect.
+# - The guest has 3072 MiB: Docmost's Node.js server, PostgreSQL and Redis.
+format: 1
+name: docmost
+description: "Docmost 0.98.1 with PostgreSQL and Redis: every page that the API acknowledged stays with its last acknowledged content, an acknowledged delete stays, and every acknowledged append to a page is there once, under kills, pauses, network faults, power cuts, clock steps and disk faults"
+hydo_version: "0.11"
+
+params:
+  arch: amd64     # amd64: the client's architecture, the same as the images' (the example runs on x86_64)
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 3072
+  clock_start: 1797552000   # 2026-12-18 00:00 UTC, the day of the onboarding
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1792  # the data disk: PostgreSQL's and Redis's data, Docmost's files, the client's files
+  dirs: [vol/docmost, vol/db_data, vol/redis_data, dmc]
+
+client:
+  partition: true      # a change of the test client rebuilds only its partition (hydo guide workflow)
+  files:
+    - {src: "../bin/dmc-{{arch}}", dst: /bin/dmc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      10.89.0.11 docmost
+      10.89.0.12 db
+      10.89.0.13 redis
+
+services:
+  # Compose service docmost
+  # image docmost/docmost:latest (v0.98.1) = docker.io/docmost/docmost@sha256:8c3a61ab7a70e8101d2b851790cc17fc71b7eb394318e88ccce32d0782e9212c
+  #   linux/amd64: sha256:57a95c86f2a3f5261bc041ac91e650b2efa7a37315b2ed61dea90c15406697c0
+  # The service runs as the user 1000: a writable tmpfs on its home, as Docker's writable
+  # container layer gives; its output file is writable for that user, as runc gives a container's
+  # output to its user.
+  - name: docmost
+    image: {x86_64: images/docmost-docmost-latest-amd64.docker.tar}
+    image_ref: "docmost/docmost:latest"
+    env:
+      APP_URL: "http://localhost:3000"
+      APP_SECRET: "6879646f2d646f636d6f73742d6578616d706c652d6170702d7365637265742d"   # the README: a long random secret
+      DATABASE_URL: "postgresql://docmost:STRONG_DB_PASSWORD@db:5432/docmost"
+      REDIS_URL: "redis://redis:6379"
+    port: 3000
+    addr: 10.89.0.11
+    depends_on: [db, redis]
+    start_after: started   # Compose's service_started: no wait for readiness
+    setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\""
+    ready: "timeout 5 /bin/dmc ready"
+    ready_timeout: 900
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+      - {tmpfs: true, dst: /app/apps/client/dist, copy_up: true}   # the start writes index.html there (static.module.ts)
+      - {src: /data/vol/docmost, dst: /app/data/storage, copy_up: true}   # the Compose file's volume docmost
+  # Compose service db
+  # image postgres:18 = docker.io/library/postgres@sha256:ee424c089b6914364967a22e5a14775073126c4ac9e6b4b2e377d48dfea46f4f
+  #   linux/amd64: sha256:7b85bf2b98fb1381966cd4ac59b82ac3a23280a76550c77be7e446a20a816394
+  - name: db
+    image: {x86_64: images/postgres-18-amd64.docker.tar}
+    image_ref: "postgres:18"
+    env:
+      POSTGRES_DB: "docmost"
+      POSTGRES_USER: "docmost"
+      POSTGRES_PASSWORD: "STRONG_DB_PASSWORD"
+    port: 5432
+    addr: 10.89.0.12
+    ready: "nc -z -w 2 10.89.0.12 5432"
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/db_data, dst: /var/lib/postgresql, copy_up: true}   # the Compose file's volume db_data
+  # Compose service redis
+  # image redis:8 = docker.io/library/redis@sha256:e490f9a6ba3361161b216cfd6f2fc4126c6e41d63b4c3611fb36dd3f14757030
+  #   linux/amd64: sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177
+  - name: redis
+    image: {x86_64: images/redis-8-amd64.docker.tar}
+    image_ref: "redis:8"
+    cmd: [redis-server, "--appendonly", "yes", "--maxmemory-policy", noeviction]
+    port: 6379
+    addr: 10.89.0.13
+    ready: "nc -z -w 2 10.89.0.13 6379"
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/redis_data, dst: /data}   # the Compose file's volume redis_data
+
+workload:
+  steps: 30
+  timeout: 900
+
+test:
+  parallel: 4
+  per_round: 3
+  round_ms: 500
+  command_timeout: 200
+  drain_timeout: 150
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+
+errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)
+
+checks:
+  # hydo's ready-made claim (hydo guide messages, "Read back the final states"): every page write
+  # that Docmost acknowledged is there at the end as acknowledged, unless a later write of the
+  # same page replaced it; no write that Docmost refused took effect; and no create left more than
+  # one page. `dmc readback` reads each page of the run by its id and lists the pages of the space.
+  - id: writes
+    type: messages
+    history: w
+    msg: every page write that Docmost acknowledged ends as Docmost acknowledged it
+    final: /bin/dmc readback
+    claims:
+      acked_outcome:
+        client_errors: [refused]   # a 4xx: Docmost refused the request
+        effect: recorded
+      effects: at-most-one

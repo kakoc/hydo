@@ -1968,6 +1968,14 @@ build machine, before 2026-10-13.
   retired exit instead, or 65,536 branches after its target with half the steps. Chatwoot's boot
   of the epoch 9 spent 7.1 s in steps instead of 17.1 s. The epoch stays 8, so nothing recorded
   moved (open items 105, 267, 270 and 276).
+- M477 (tentative number): three examples of bug campaign R, the apps Umami, Docmost and
+  PhotoPrism. `hydo onboard --auto` on each release's own Compose file stopped at step 4 after 2.5
+  to 5 minutes. Its image builds were 1.4 to 6 times faster for each MiB than in campaigns K to P
+  (open item 277).
+  Umami's stop was a fault of hydo: the import's `chpst -u` in a Compose healthcheck fails since
+  the fingerprint epoch 8 (Milestone 472 fixed the import). Without any fault, Umami 3.5.1
+  accepts a website and a link with one id, and PhotoPrism loses one of two edits of one album.
+  Two candidates, none posted; nothing recorded moved.
 - Milestone 478 (tentative number): the combined module of `main` checked, and the main module
   reloaded with it. Main's `hvx.c` has sparse disks, seeded clock reads, and the CMOS clock. It
   passed the side suite (37 checks), `hvx_hugeram_test`, the four pinned reproducers, and the
