@@ -1146,8 +1146,27 @@ fn memory_script(bb: &str) -> String {
         "for p in /proc/[0-9]*; do o=$({bb} readlink $p/fd/1 2>/dev/null) || continue; \
          h=$({bb} sed -n 's/^VmHWM:[^0-9]*\\([0-9]*\\).*/\\1/p' $p/status 2>/dev/null); \
          r=$({bb} sed -n 's/^VmRSS:[^0-9]*\\([0-9]*\\).*/\\1/p' $p/status 2>/dev/null); \
-         echo \"${{h:-0}} ${{r:-0}} $o\"; done"
+         echo \"${{h:-0}} ${{r:-0}} $o\"; done; \
+         {bb} awk '/^MemTotal:/ {{t=$2}} /^MemAvailable:/ {{a=$2}} END {{print \"meminfo\", t, a}}' \
+         /proc/meminfo"
     )
+}
+
+/// The guest's `MemTotal` and `MemAvailable` in KiB, from the line `meminfo <total> <available>`
+/// of [`memory_script`] (Milestone 485).
+fn meminfo_of(out: &str) -> Option<(u64, u64)> {
+    out.lines().find_map(|l| {
+        let mut w = l.split_whitespace();
+        (w.next()? == "meminfo").then_some(())?;
+        Some((w.next()?.parse().ok()?, w.next()?.parse().ok()?))
+    })
+}
+
+/// What [`memory_peaks`] read in the guest at the end of a run.
+pub struct GuestMemory {
+    pub peaks: Vec<MemoryPeak>,
+    /// `MemTotal` and `MemAvailable` in KiB (Milestone 485), None when not read.
+    pub meminfo: Option<(u64, u64)>,
 }
 
 /// The lines of [`memory_script`] summed per service, for (service, its log) in the plan's
@@ -1182,7 +1201,7 @@ fn memory_of(services: &[(String, String)], out: &str) -> Vec<MemoryPeak> {
 /// replay to the run's end (the recorded run is unchanged, so no fingerprint moves). Only the
 /// processes alive at the end count: a process that was killed or restarted took its peak with
 /// it.
-pub fn memory_peaks(ctx: &Ctx, dir: &Path) -> Result<Vec<MemoryPeak>, String> {
+pub fn memory_peaks(ctx: &Ctx, dir: &Path) -> Result<GuestMemory, String> {
     let rec = Recorded::load(dir).map_err(|p| p.message)?;
     let target = rec.end().ok_or("the run has no recorded end")?;
     let tmp = super::session::scratch(ctx, "memory");
@@ -1217,7 +1236,10 @@ pub fn memory_peaks(ctx: &Ctx, dir: &Path) -> Result<Vec<MemoryPeak>, String> {
         .iter()
         .map(|s| (s.name.clone(), plan.layout.log_of(&s.name)))
         .collect();
-    Ok(memory_of(&services, &out))
+    Ok(GuestMemory {
+        peaks: memory_of(&services, &out),
+        meminfo: meminfo_of(&out),
+    })
 }
 
 /// A service log's text without terminal colour and cursor codes.
@@ -2524,6 +2546,12 @@ mod tests {
             ]
         );
         assert!(memory_script("/bin/busybox").contains("/bin/busybox readlink $p/fd/1"));
+        // Milestone 485: the guest's MemTotal and MemAvailable, which memory_of leaves out
+        let out = "100 90 /tmp/hydo/db.log\nmeminfo 1955000 1200000\n";
+        assert_eq!(meminfo_of(out), Some((1_955_000, 1_200_000)));
+        assert_eq!(memory_of(&svcs, out)[0].peak_kib, 100);
+        assert_eq!(meminfo_of("1 1 /tmp/hydo/db.log\n"), None);
+        assert!(memory_script("/bin/busybox").contains("/proc/meminfo"));
     }
 
     /// Milestone 316: a service that does not start in the recovery boot because of its

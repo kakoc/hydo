@@ -40,6 +40,7 @@ mod onboard;
 mod perf;
 mod preempt;
 mod pyjson;
+mod ramfit;
 mod releaselist;
 mod rules;
 mod runs;
