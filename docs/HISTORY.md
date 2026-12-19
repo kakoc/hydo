@@ -38920,3 +38920,109 @@ text (`HYDO_BLESS=1`). New tests: `oci::tests::owner_gives_an_empty_folder_to_th
 descriptions. The milestone adds no test file.
 
 What stays open is in open item 293.
+
+## Milestone 496 (tentative number): a setup token from another request, the app's main item, and owners after a user switch
+
+Status: done on 2026-12-19, on hvx on the bare-metal machine, on the branch
+`m496-auto-setup-chain` (from Milestone 495's branch `m495-auto-owned-dirs` at `822400ff3`, which
+holds Milestones 479 and 493). The number may change at the merge. Every `--auto` ran with
+`--workers 1` in a fresh copy of the app's release tag, through `~/bin/hvx-run`. No VM ran on the
+Mac. Nothing recorded moved.
+
+Open item 293 named three gaps of `--auto`'s first run. Metabase's first user needs a token that
+another request gives, so its plan had no write of its own. Docmost's plan wrote groups, not
+pages, the item that the app is about. A service that starts as root and switches to another
+user got no `owner:` on its data folders. Each fix below is general. No code path names an app.
+
+**1. A setup body's token from another request.** Metabase's `POST /api/setup` requires `token`,
+the `setup-token` that `GET /api/session/properties` gives to a client without a session. When a
+description's setup body requires a text named like `token`, the plan reads it first. Up to three
+`GET`s of the description without a parameter are alternatives, in this order:
+
+- a `GET` whose answer's schema names the field;
+- a `GET` under the setup's own path;
+- a `GET` whose description says that it answers without a sign-in (`public`, `no user is logged
+  in`), with a last word such as `properties`, `settings` or `config`;
+- any `GET` with such a last word.
+
+The field's name in the answer is the description's, else the spelling of `<setup><token>` that
+the repository's code uses most. Metabase's Clojure code and front end say `setup-token`.
+`hydo-drive` takes a new form of `keep`: after a `firstuser` line, it keeps a field of the answer
+for the next `firstuser` body. `init` skips a `firstuser` line whose kept names have values. A
+body that names its user by an address and by no user name signs in with the address. The
+setup's nested objects (`user`, `prefs`) get their required fields, and OpenAPI 3.1's
+`anyOf: [{type: string}, {type: null}]` is a text. Metabase's plan:
+
+```text
+  firstuser GET /api/session/properties
+  keep setup_token setup-token
+  firstuser GET /api/embed-mcp/bootstrap
+  keep setup_token setup-token
+  firstuser GET /api/setting
+  keep setup_token setup-token
+  firstuser POST /api/setup {"prefs":{"site_name":"hydo"},"token":"{setup_token}","user":{"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}}
+  login POST /api/session {"username":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}
+  token auto
+  write POST /api/dashboard {"name":"{v}"}
+  sid json id
+  read /api/dashboard/{sid}
+```
+
+Metabase's description `docs/api.json` was not found before. Its writer sorts the keys, so the
+key `openapi` comes after `components` and `info`, past the first 2 KiB that the search read. A
+JSON file whose first key is one of OpenAPI's is now searched whole for the key.
+
+**2. The app's main item.** The trial write took the first collection whose body the plan could
+fill and whose item the API reads back. It now takes the one with the highest score:
+
+- the number of routes or operations under the collection's path;
+- 15 more when the README's first 80 lines name it, and 5 more when its title does;
+- 3 more for a collection at the top of the API;
+- up to 4 more for the fields of its create's body;
+- 15 less for a collection of accounts, settings, parts of another item, connected services or
+  files (users, groups, labels, comments, uploads).
+
+A required field that names another item's id (`spaceId`) gets that item from a `setup` line,
+which makes one through the create route of its collection, and `keep`, which gives its id to
+the write. Docmost's pages have 31 routes and its groups 8, so its plan writes pages:
+
+```text
+  setup POST /api/spaces/create {"name":"{v}","description":"{v}","slug":"{v}"}
+  keep space id
+  write POST /api/pages/create {"title":"{v}","spaceId":"{space}"}
+  sid json id
+  read POST /api/pages/info {"pageId":"{sid}"}
+```
+
+A NestJS field of a union with another type (Docmost's `content?: string | object`) is no plain
+text, and an OpenAPI create body leaves out an optional field that names another item, an
+optional flag and an optional list. Vikunja's project body had taken `parent_project_id: 1` and
+`is_archived: true` in the branch's first build. The plans of the other apps of open item 293
+moved as follows (step 1 only, without a VM):
+
+| app | before | after |
+|---|---|---|
+| Metabase 0.66.1 | no write of its own (hydo-sql drives PostgreSQL) | dashboards, after the setup token |
+| Docmost 0.98.1 | groups | pages, in a space that a setup line makes |
+| Umami 3.5.1 | links | websites |
+| Vikunja 2.8.0 | labels | projects |
+| Gotify 3.2.0 | users | users (the same plan) |
+| PhotoPrism 261029 | albums | albums, without the optional flags `Favorite` and `Private` |
+
+**3. Owners after a user switch.** `hydo build --check` names each service that starts as root,
+has a data-disk folder without `owner:`, and whose entrypoint script switches to another user. The
+switch is a line that runs `gosu`, `su-exec`, `setpriv --reuid`, `chpst -u`, `runuser -u` or
+`s6-setuidgid`, with a variable filled from the environment or the script's own default. The check
+reads the script, `/etc/passwd` and `/etc/group` from the image's layers without unpacking them
+(`Image::read_files`), and gives the user's numbers. Only `--check` reads them, so a build prints
+nothing new. `--auto` then writes `owner: "<uid>:<gid>"` on each such folder. Many official images
+give their own folders to the user before the switch, but not a folder that the Compose file puts
+elsewhere.
+
+**The proof.** TODO
+
+**Nothing recorded moved.** TODO
+
+**Tests.** TODO
+
+What stays open is in open item 293.

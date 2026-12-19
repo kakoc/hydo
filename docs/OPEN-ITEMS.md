@@ -4029,9 +4029,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       passes with no hand edit.
     - The owner is given only to an empty folder. A bind of a folder that exists is copied into
       the read-only root, as before, and a service that writes there still needs a volume.
-    - A service that starts as root and gives its work to another user (an entrypoint with
-      `su-exec` or `gosu`) gets no `owner:`, because the import sees root. Such images most often
-      change the owner themselves.
+    - Done in Milestone 496 (tentative number): a service that starts as root and gives its
+      work to another user in its entrypoint script (`gosu`, `su-exec`, `setpriv`, `chpst`)
+      gets `owner:` from `--auto`. `hydo build --check` reads the script from the image's
+      layers. A switch in a program that is not a shell script, or in a script that the
+      entrypoint calls, is not found.
     - Vikunja's acknowledged label was gone after a pause, a clock step back and a power cut, in
       5 of 20 schedules. Vikunja keeps its labels in SQLite. Not investigated.
     - A default account counts only when one line of a README or of a page under `docs/` names
@@ -4039,9 +4041,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       of variables or a screenshot of the sign-in page is not read.
     - The body reader knows NestJS classes and zod objects. Express's `req.body` fields, Python's
       Pydantic models and Go's structs are not read, so such a route's body stays a guess.
-    - A `firstuser` request with a token from another request (Metabase's setup takes the
-      `setup-token` of `GET /api/session/properties`) is not made. The scan does not read
-      Clojure routes.
-    - The trial write takes the first collection whose body the reader fills. It does not prefer
-      the item that the app is about. Docmost's plan writes groups, not pages, because a page
-      names its space by id.
+    - Done in Milestone 496: a description's setup body that takes a token reads it first from
+      up to three `GET`s and keeps it (Metabase's `setup-token`). Without a description, the
+      route scan lists no `GET`, so a setup route of the scan gets no token. The scan does not
+      read Clojure routes.
+    - Done in Milestone 496: the trial write takes the collection that looks most like the
+      app's main item, and makes the item that a required reference names with a `setup` line
+      (Docmost's pages in a new space). A reference to an item that needs another reference, or
+      to an item under a path parameter (Vikunja's tasks under `/projects/{id}/tasks`), is not
+      made, so such a collection is left out.
+    - A default account of the guide is read from any line that names a user and a password next
+      to a word such as `login`. Metabase's documentation gives two wrong ones, which the plan
+      keeps as later alternatives after the first user.

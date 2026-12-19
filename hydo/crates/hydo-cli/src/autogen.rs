@@ -5253,8 +5253,9 @@ pub fn owner_from_switch(text: &str, check: &str) -> Option<(String, Vec<String>
         }
         out = format!("{}{block}{}", &out[..start], &out[end..]);
         said.push(format!(
-            "{svc}: its entrypoint switches from root to the user {user}, so its {n} folder{} on the data disk belong to {nums} while empty (owner: in hydo/hydo.yaml)",
-            if n == 1 { "" } else { "s" }
+            "{svc}: its entrypoint switches from root to the user {user}, so {} on the data disk {} to {nums} while empty (owner: in hydo/hydo.yaml)",
+            if n == 1 { "its folder".to_string() } else { format!("its {n} folders") },
+            if n == 1 { "belongs" } else { "belong" }
         ));
     }
     (!said.is_empty()).then_some((out, said))

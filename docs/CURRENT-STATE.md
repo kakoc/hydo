@@ -1377,6 +1377,20 @@ With `--workers 1` on hvx, Vikunja 2.8.0 passed its run without faults after 23 
 edit (before: stopped after 61 s), writing labels through its own API. Umami 3.5.1 (114 s) and Gotify 3.2.0 (95 s) still pass with the same plans. The details
 are in `docs/HISTORY.md` Milestone 495; open item 293 has what stays open.
 
+**A setup token from another request, the app's main item, and owners after a user switch (M496,
+tentative number).** A description's setup body that requires a token reads it first, with up to
+three `GET`s that `hydo-drive init` tries in turn, each with a `keep` of the field. Metabase's
+`setup-token` comes from `GET /api/session/properties`, and its first user signs in with its
+address. The trial write takes the collection with the highest score: its routes, the README's
+words, a top-level path and its fields count for it, and an account's or a part's collection
+counts against it. A required reference to another item gets that item from a `setup` line with
+`keep`, so Docmost's plan writes pages in a space that it makes. `hydo build --check` reads a
+root service's entrypoint script from the image's layers. When the script switches to another
+user (`gosu`, `su-exec`, `setpriv`, `chpst`), `--auto` gives that user's numbers to the service's
+empty data folders. With `--workers 1` on hvx, METABASE_LINE. DOCMOST_LINE. Umami 3.5.1 passed after 108 s writing websites, Vikunja 2.8.0 passed writing projects, and a Redis 7.4 service with
+its data in another folder passed after 25 s (before: stopped, `Permission denied`). The details
+are in `docs/HISTORY.md` Milestone 496; open item 293 has what stays open.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

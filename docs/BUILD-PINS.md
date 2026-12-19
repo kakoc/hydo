@@ -641,6 +641,17 @@ each built both (`build.sh all`), with the same bytes on both:
 | x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 943,888 | `ebeaa5eaf370463306e344bda78a267a9a8d56a49e9218ad9a9a54ab35e0b1e8` |
 | aarch64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 790,392 | `2cc357b317bc899b6498912171c5591c0c7ce18ec3bacb6803149dac40d63d38` |
 
+Milestone 496 (tentative number) added the `keep` line after a `firstuser` line, which keeps a
+field of its answer for the next `firstuser` body (a setup token), and leaves out a `firstuser`
+line whose kept names have values. That changed both programs again. `guest-programs.sha256` of
+both releases pins the new values. The bare-metal machine and this Mac each built both
+(`build.sh all`), with the same bytes on both:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 945,392 | `e8d33cba0eb6c9f3675333a74c309d40fe162deaaad372bb3ae80f659c12eb76` |
+| aarch64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 791,744 | `68e472ee62fc0d99e032e2c4d511f64eb0fddbee0aa89a3e7974f99cf4595223` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is

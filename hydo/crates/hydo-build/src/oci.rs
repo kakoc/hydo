@@ -370,6 +370,9 @@ fn tree_cache_put(key: &str, n: u64) {
     }
 }
 
+/// A file of an image's tree that [`Image::read_files`] read: its path and its bytes.
+pub type ImageFile = (String, Vec<u8>);
+
 /// The selected image: config, layers, digests.
 pub struct Image {
     pub path: String,
@@ -859,7 +862,7 @@ impl Image {
     /// image, a hard link read as its target): each of `paths` (absolute) as (its path in the
     /// tree, its bytes), or None when the tree lacks it or it is no regular file of at most
     /// `max` bytes. Every layer's members are read once.
-    pub fn read_files(&self, paths: &[String], max: u64) -> R<Vec<Option<(String, Vec<u8>)>>> {
+    pub fn read_files(&self, paths: &[String], max: u64) -> R<Vec<Option<ImageFile>>> {
         use std::collections::BTreeMap;
         let rel = |n: &str| -> String {
             n.split('/')
