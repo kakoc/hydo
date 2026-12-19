@@ -4023,15 +4023,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The variable `HOSTNAME` and a Compose file's `hostname:` do not reach a service (item 249).
 293. What Milestone 493 (tentative number) left of `--auto`'s first user. The number may change
     at the merge.
-    - Done in Milestone 495 (tentative number): a data-disk folder of a service that is not
-      root belongs to that service's user while it is empty (`owner: user`, which the import
-      writes). A create body leaves out the fields that the server sets. Vikunja's first run
+    - Done in Milestone 495 (tentative number): an empty data-disk folder of a service that is
+      not root belongs to that service's user. The import writes `owner: user` for it. A create body leaves out the fields that the server sets. Vikunja's first run
       passes with no hand edit.
     - The owner is given only to an empty folder. A bind of a folder that exists is copied into
       the read-only root, as before, and a service that writes there still needs a volume.
-    - Done in Milestone 496 (tentative number): a service that starts as root and gives its
-      work to another user in its entrypoint script (`gosu`, `su-exec`, `setpriv`, `chpst`)
-      gets `owner:` from `--auto`. `hydo build --check` reads the script from the image's
+    - Done in Milestone 496 (tentative number): a service that starts as root and switches to
+      another user in its entrypoint script gets `owner:` from `--auto`. `hydo build --check` reads the script from the image's
       layers. A switch in a program that is not a shell script, or in a script that the
       entrypoint calls, is not found.
     - Vikunja's acknowledged label was gone after a pause, a clock step back and a power cut, in
@@ -4046,10 +4044,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       route scan lists no `GET`, so a setup route of the scan gets no token. The scan does not
       read Clojure routes.
     - Done in Milestone 496: the trial write takes the collection that looks most like the
-      app's main item, and makes the item that a required reference names with a `setup` line
-      (Docmost's pages in a new space). A reference to an item that needs another reference, or
-      to an item under a path parameter (Vikunja's tasks under `/projects/{id}/tasks`), is not
-      made, so such a collection is left out.
+      app's main item. A `setup` line makes the item that a required reference names (Docmost's
+      pages in a new space). An item that needs another reference is not made. Neither is an
+      item under a path parameter (Vikunja's tasks under `/projects/{id}/tasks`). Such a
+      collection is left out.
     - A default account of the guide is read from any line that names a user and a password next
       to a word such as `login`. Metabase's documentation gives two wrong ones, which the plan
       keeps as later alternatives after the first user.

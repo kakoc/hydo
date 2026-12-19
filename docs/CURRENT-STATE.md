@@ -1381,14 +1381,17 @@ are in `docs/HISTORY.md` Milestone 495; open item 293 has what stays open.
 tentative number).** A description's setup body that requires a token reads it first, with up to
 three `GET`s that `hydo-drive init` tries in turn, each with a `keep` of the field. Metabase's
 `setup-token` comes from `GET /api/session/properties`, and its first user signs in with its
-address. The trial write takes the collection with the highest score: its routes, the README's
-words, a top-level path and its fields count for it, and an account's or a part's collection
-counts against it. A required reference to another item gets that item from a `setup` line with
+address. The trial write takes the collection with the highest score. Its routes, the README's
+words, a top-level path and its fields count for it. An account's or a part's collection counts
+against it. A required reference to another item gets that item from a `setup` line with
 `keep`, so Docmost's plan writes pages in a space that it makes. `hydo build --check` reads a
 root service's entrypoint script from the image's layers. When the script switches to another
 user (`gosu`, `su-exec`, `setpriv`, `chpst`), `--auto` gives that user's numbers to the service's
-empty data folders. With `--workers 1` on hvx, METABASE_LINE. DOCMOST_LINE. Umami 3.5.1 passed after 108 s writing websites, Vikunja 2.8.0 passed writing projects, and a Redis 7.4 service with
-its data in another folder passed after 25 s (before: stopped, `Permission denied`). The details
+empty data folders. With `--workers 1` on hvx, Metabase 0.66.1 passed after 489 s writing
+dashboards, where its plan had no write of its own. Docmost 0.98.1 passed after 457 s writing
+pages (before: groups). Umami 3.5.1 passed after 108 s writing websites, and Vikunja 2.8.0 passed after
+21 s writing projects. A Redis 7.4 service with its data in another folder passed after 25 s. Before,
+it stopped with `Permission denied`. The details
 are in `docs/HISTORY.md` Milestone 496; open item 293 has what stays open.
 
 ## Fixes from onboardings and trials
