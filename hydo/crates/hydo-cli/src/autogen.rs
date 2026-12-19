@@ -6903,7 +6903,7 @@ mod tests {
             .unwrap_or(0);
         let login = r.iter().position(|l| l.starts_with("  login ")).unwrap();
         assert!(first < login && logins >= 1, "{plan}");
-        assert!(r.iter().any(|l| *l == "  token auto"), "{plan}");
+        assert!(r.contains(&"  token auto"), "{plan}");
     }
 
     /// Milestone 479 (tentative number): a secret that a service's log names at its refused

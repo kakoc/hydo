@@ -38684,3 +38684,80 @@ test file. New tests: `interp::tests::a_placeholder_secret_gets_a_documented_tes
 route, a secret named by a refused start, and the read-only folders by service.
 
 What stays open is open item 279.
+
+## Milestone 493 (tentative number): `--auto`'s first user, and the app's own API in the first run
+
+Status: done on 2026-12-19, on hvx on the bare-metal machine, on the branch `m493-auto-first-user`
+(from Milestone 479's branch `m479-auto-first-run` at `487e35c53`). The number may change at the
+merge. Every `--auto` ran with `--workers 1` in a fresh copy of the app's release tag, through
+`~/bin/hvx-run`. No VM ran on the Mac. Nothing recorded moved.
+
+Milestone 479 made five apps pass their first run without a hand edit, but Docmost's and Umami's
+own write APIs stayed comments of the plan. Both need a first user before any write works:
+Docmost makes its workspace and administrator through `POST /api/auth/setup`, and Umami's
+README documents a default account. Many self-hosted apps work this way: a setup wizard's API,
+a sign-up whose first user becomes the administrator, or a documented default account. Each fix
+below is general. No code path names an app.
+
+**1. Where the first user comes from.** When the Compose file names no account (Milestone 479's
+rule comes first), the generator looks for one in this order:
+
+- the OpenAPI description's setup or sign-up operation: a `POST` whose last part is `setup`,
+  `register`, `signup`, `install`, `init`, `onboard` or `bootstrap`, or whose tag is `setup`,
+  `install` or `onboarding`, with a body that takes a password;
+- such a route of the write scan. A route of another service's sign-in (`oauth`, `sso`), a
+  second factor, a password, a token or a webhook does not count. Docmost's
+  `POST /api/integrations/oauth/install` is left out, and its `POST /api/auth/setup` is taken;
+- the default account that a line of `README*`, `INSTALL*`, `SETUP*` or a Markdown page under
+  `docs/` names, next to a word such as `default`, `login` or `account`. Umami's README says "a
+  login user with username **admin** and password **umami**". A placeholder (`<user>`,
+  `your-password`, `${VAR}`) does not count.
+
+A user that the plan makes has test values only: `hydo-drive`, `hydo-drive@example.com` and
+`Hydo-drive-pass-1`. A documented default is the app's own published default, never a person's
+credential.
+
+**2. The sign-in tries each account in turn.** The plan gets a `login` line for each account,
+after a `firstuser` line for the request that makes it. `hydo-drive init` sends each
+`firstuser` request without a session, then its `login`. It keeps the first sign-in that
+works, in `<resource>.signin` of its state folder. A later sign-in, after a restart, tries that
+line first. A refused `firstuser` request does not end its alternative, because the user may
+exist already. When no sign-in works, `init` stops the run with one line that names each refusal.
+`token auto` takes the session from a usual field of the answer (`token`, `access_token`,
+`accessToken`, `jwt`, at the top or under `data`) as `Authorization: Bearer`. Else it takes the
+cookies that the answer sets, which Docmost's sign-in does (`authToken`).
+
+**3. Bodies from the code that validates them.** A new reader (`hydo-cli/src/bodyscan.rs`)
+gives the fields of a route's JSON body:
+
+- a NestJS handler's `@Body() dto: SomeDto`, with the class's class-validator decorators
+  (`@IsEmail()`, `@IsUUID()`, `@IsOptional()`, `@MinLength(8)`, `@IsIn([...])`) and its base
+  class (`extends`, `PartialType`, `OmitType`, `PickType`), across the imports;
+- a zod object that a handler parses, in place or by name (`parseRequest(request, schema)`,
+  `schema.parse(...)`), in the route's file or a file that it imports (`./schema`, `@/lib/x`);
+- an OpenAPI request schema.
+
+A first user's or a sign-in's body gets the account's name, address and password, and the
+other required fields `hydo`. A sign-in whose body comes from the code or the description is no
+guess, so the app's write is a resource of the plan, not a comment.
+
+**4. A collection that the API reads back.** The trial write of the scan now prefers a create
+whose item the API reads back: a `POST <path>` beside a route of `<path>/{x}` (for a Next.js
+route file, one that exports `GET`), or a `POST <col>/create` beside a `POST <col>/info` that
+reads one item by the id in its body. `hydo-drive` reads such an item with `read POST <path>
+<body>`. The write's body comes from the route's code: its required fields, and its optional
+`name`, `title` and `description`. A text gets the item's value `{v}`, a field named `domain`
+`{v}.example.com`, a URL `https://{v}.example.com`, and a text with a minimum length is padded. A
+route whose required fields name another item's id (`spaceId`), a UUID, or an enumeration of
+constants is left out. Docmost's plan writes groups (`POST /api/groups/create`, read back by
+`POST /api/groups/info {"groupId": ...}`), and Umami's writes links (`POST /api/links`, read
+back at `/api/links/{sid}`). Milestone 479 had taken `POST /api/attachments/upload-image` and
+`POST /api/batch`.
+
+**5. Two fixes of the OpenAPI reading.** A description whose `PUT` of a collection makes an item
+and whose `POST` updates one (Vikunja's `PUT /labels`) gets the `PUT` as the trial write. Before,
+it took `PUT /labels/{id}`, an update of an item that does not exist. The operation of a plan's
+line is now found part by part. A description's `/{username}/avatar` had matched every path with
+a `/` before `avatar`, and hid the write's security, so the plan got no sign-in.
+
+**The proof.** RESULTS_TABLE_HERE

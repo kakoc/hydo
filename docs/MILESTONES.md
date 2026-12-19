@@ -1970,3 +1970,9 @@ build machine, before 2026-10-13.
   client signs in as the Compose file's administrator, reads Swagger 2.0, and prefers creates.
   The scan reads Next.js and NestJS's global prefix. Umami, Docmost, PhotoPrism, Gotify, and Metabase passed
   without a hand edit (Umami 104 s, Docmost 216 s, PhotoPrism 178 s, Gotify 43 s, Metabase 590 s). Nothing recorded moved (open item 279)
+- Milestone 493 (tentative number): `hydo onboard --auto`'s first run drives the app's own API
+  when the app needs a first user. The plan finds that user through a setup or sign-up request of
+  the description or the code, or the README's default account, and `hydo-drive init` keeps the
+  first sign-in that works. Request bodies come from NestJS classes and zod objects, and the
+  trial write takes a collection that the API reads back, also by a `POST`. MILESTONE_NUMBERS.
+  Nothing recorded moved (open item 293)

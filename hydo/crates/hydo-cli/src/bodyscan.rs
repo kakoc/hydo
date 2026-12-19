@@ -134,6 +134,13 @@ fn top_level(t: &str) -> Vec<&str> {
         .collect()
 }
 
+/// A quoted string literal's text (`'a'` or `"a"`).
+fn literal(x: &str) -> Option<String> {
+    let x = x.trim();
+    let quoted = x.len() >= 2 && (x.starts_with('\'') || x.starts_with('"'));
+    quoted.then(|| x[1..x.len() - 1].to_string())
+}
+
 /// The file that `import { name } from '<spec>'` of `file` names (a relative path, or `@/x` and
 /// `~/x` for `src/x`), with its text.
 fn imported(top: &Path, file: &Path, text: &str, name: &str) -> Option<(PathBuf, String)> {
@@ -324,16 +331,7 @@ fn class_fields(
                 .split("@IsIn(")
                 .nth(1)
                 .and_then(|r| r.find('[').and_then(|k| balanced(r, k)))
-                .map(|inner| {
-                    top_level(inner)
-                        .iter()
-                        .filter_map(|v| {
-                            let v = v.trim();
-                            (v.len() >= 2 && (v.starts_with('\'') || v.starts_with('"')))
-                                .then(|| v[1..v.len() - 1].to_string())
-                        })
-                        .collect()
-                })
+                .map(|inner| top_level(inner).iter().filter_map(|v| literal(v)).collect())
                 .unwrap_or_default();
             Kind::Enum(lits)
         } else if ty == "string" || ty.starts_with("string |") || ty.ends_with("| string") {
@@ -457,10 +455,7 @@ fn zod_object_at(t: &str) -> Option<Vec<Field>> {
                 .map(|inner| {
                     top_level(inner)
                         .iter()
-                        .filter_map(|x| {
-                            (x.len() >= 2 && (x.starts_with('\'') || x.starts_with('"')))
-                                .then(|| x[1..x.len() - 1].to_string())
-                        })
+                        .filter_map(|x| literal(x))
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
@@ -605,7 +600,7 @@ pub fn item_body(fields: &[Field]) -> Option<String> {
     for f in fields {
         let l = lower(&f.name);
         let texty = TEXT_NAMES.contains(&l.as_str());
-        if !f.required && !(texty && f.kind == Kind::Str) {
+        if !(f.required || texty && f.kind == Kind::Str) {
             continue;
         }
         let v = match &f.kind {
