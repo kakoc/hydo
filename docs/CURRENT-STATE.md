@@ -1416,6 +1416,34 @@ to 140 s for roots of 1.6 to 3.7 GiB. Umami's stop was an imported Compose healt
 `chpst -u`, which never passes at the fingerprint epoch 8; M472 (tentative number) fixed the import
 (open items 272 and 277).
 
+**The run without faults on apps that `--auto` has never seen (M479, tentative number).** Each fix
+addresses a cause that many apps share; none names an app.
+
+- The import gives a secret of the app a test value when the Compose file or its example
+  `.env` leaves a placeholder (`REPLACE_WITH_LONG_SECRET`, `change-me`) or requires it unset
+  (`${APP_SECRET:?}`). The value has the form that the placeholder, a comment, or the README
+  names (`openssl rand -hex 32` gives 64 hexadecimal digits). The import reads an example `.env`
+  only for a file that uses a variable, and its `/etc/hosts` has `127.0.0.1 (none)` for the
+  guest's hostname.
+- A failed run without faults gets one more build and run for each of these fixes:
+  - a tmpfs for each service whose own log names a folder of its read-only root;
+  - `writable: overlay` for a write to `/etc` or the root's top, or for an exit without a named
+    cause;
+  - a test secret for a variable that the end of the log refuses;
+  - more guest RAM after an out-of-memory error, at most twice.
+- The client signs in as an account that the Compose file names: `<P>_ADMIN_USER` and
+  `<P>_ADMIN_PASSWORD`, or a password with the user `admin`. It uses the description's sign-in
+  operation or the basic authentication that the description declares. A Swagger 2.0 description is read. A
+  `POST` that makes items comes before a `PUT` of a client's id, and the id is the field that the
+  read's parameter names.
+- The route scan reads Next.js's route files and NestJS's global prefix. The trial write takes a
+  route that makes an item, never one that removes an item, and an account's routes come last.
+
+With `--workers 1` on hvx, Umami 3.5.1 passed after 104 s, where the import had stopped on its
+required secret. Docmost 0.98.1 passed after 216 s (before: step 4 after 154 s), and Gotify 3.2.0
+after 43 s (before: 61 s). Metabase 0.66.1 passed after 590 s (before: 162 s). PhotoPrism passed after 178 s, signed in as the administrator of its Compose file (before: step 4 after 337 s). The details are in
+`docs/HISTORY.md` Milestone 479; open item 279 has what stays open.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

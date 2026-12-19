@@ -3148,6 +3148,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the Mac). The import writes it only for a service with `depends_on`.
     - The table of first-start settings and commands, and the names of a program's own secrets,
       are lists of names. A new app needs a line there.
+      Milestone 479 (tentative number): a secret is found by the shape of its name and of its
+      value. A variable whose name ends in `SECRET`, `_KEY`, `_TOKEN` or `_SALT` and that holds a
+      placeholder, or that the Compose file requires unset, gets a test secret in the form that
+      the documentation names. The table of first-start settings stays a list of names.
     - `hydo-drive` judges an item that its read by id cannot judge (a client error, or a system
       id that the recovery boot lacks) only through the resource's `list`. Without a list such
       an item still has no final state, and the check ends in `ERROR`.
@@ -3244,6 +3248,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       administrator is `admin` with the password `admin`, as its documentation says. Grafana's
       plan wrote to `POST /api/teams` without them and got `401` after 5 minutes 45 seconds.
       `hydo-drive` has no basic authentication.
+      Closed by Milestone 479 (tentative number): an account that the Compose file names signs
+      in through the description's sign-in operation, or by basic authentication that the
+      description declares. Gotify's `--auto` signed in as `admin` with
+      `GOTIFY_DEFAULTUSER_PASS` and passed its run without faults 27 s after the start.
     - Two first starts that need a request before the API works (item 239 has Uptime Kuma's page
       and item 240 Listmonk's administrator):
       - Trilium asks for a new document (`POST /api/setup/new-document`) and a password, and
@@ -3465,6 +3473,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The entrypoint of Firefly III writes `/etc/nginx/nginx.conf` at each start. The build's
       check of folders that the image's user owns does not see it, so the first run without
       faults stopped at step 4 after 4 minutes 50 seconds. `--auto` then printed the fix.
+      Milestone 479 (tentative number): a write to `/etc` gives the service `writable:
+      overlay` and one more run, without a person. Not run on Firefly III.
     - Firefly III's service `cron` runs `apk add tzdata` at each start, which needs the
       network.
     - Three APIs need a sign-in that `--auto` does not make:
@@ -3498,11 +3508,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         and stopped with `Couldn't get host name`.
       - Appsmith's supervisord names its log file after `$HOSTNAME` and stopped with "contains
         names ('ENV_HOSTNAME') which cannot be expanded".
+      Milestone 479 (tentative number): the import's `/etc/hosts` names the guest's hostname
+      (`127.0.0.1 (none)`), and Metabase's first start passed it. The variable `HOSTNAME` and a
+      Compose file's `hostname:` stay open.
     - A start script that writes many places of the root gets a hint for the first one only.
       Metabase's adds a user to `/etc/group` and `/etc/passwd`, makes `/metabase.db`, and changes
       the mode of `/app/metabase.jar`; `--auto` named `/etc/group`, and the build warned only
       about `/plugins`. Appsmith's renews `/etc/ssl/certs`. `writable: true` covers Metabase, but
       it copies the image onto the data disk, which Appsmith's 2.4 GB image does not fit.
+      Closed by Milestone 479 (tentative number): a write to `/etc` or to the root's top gives
+      the service `writable: overlay`, which keeps only the changes. Metabase's `--auto` passed
+      its run without faults 590 s after the start. It needed that overlay, and then more guest
+      RAM after Java's `OutOfMemoryError`.
     - Two readiness checks fail. One never passes, and one passes too early.
       - `hydo-drive ready redis` sends no password, and Baserow's Compose file starts Redis with
         `--requirepass`. The check never passed. `--auto` stopped after 13 minutes and 43
@@ -4027,27 +4044,46 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       inner `chpst` runs as that user and ends with `chpst: setgroups: Operation not permitted`.
       Umami's check failed 60 tries of 60 in its last minute. The diagnosis ran the check once
       more as root, where it passed, and did not say that the users differed.
+      Milestone 479 (tentative number) ran Umami on that fix: its run without faults passed
+      after 104 s, without a hand edit.
     - The scan reads no Next.js route files. Umami's whole API is `export async function POST`
       in `src/app/api/**/route.ts`, the layout of Next.js's App Router.
+      Closed by Milestone 479 (tentative number): the scan reads the App Router's
+      `app/**/route.ts` and the Pages Router's `pages/api/**`.
     - For Docmost the scan chose `POST /attachments/delete`, a delete, without the prefix
       `/api` that `app.setGlobalPrefix` gives every NestJS route. Docmost's data routes are
       `POST /api/pages/create` and `POST /api/pages/update`, and they need a workspace and a
       sign-in (`POST /api/auth/setup`). So `--auto` left Docmost out and tested PostgreSQL and
       Redis.
+      Closed by Milestone 479 (tentative number), but for the sign-in: the scan adds NestJS's
+      global prefix, and the trial write takes a route that makes an item, never one that
+      removes an item. Docmost's plan names `POST /api/attachments/upload-image`. Its first user
+      is made by a request, so its API stays a comment of the plan (open item 279).
     - PhotoPrism's Compose file names its administrator (`PHOTOPRISM_ADMIN_USER`,
       `PHOTOPRISM_ADMIN_PASSWORD`), and its OpenAPI description has `POST /api/v1/session`.
       `--auto` did not sign in, and its trial write got `401`. Its write was a `PUT` of an
       album with an id that the client chose, but only `POST /api/v1/albums` makes an album.
+      Closed by Milestone 479 (tentative number): the client signs in as the administrator that
+      the Compose file names, through the description's sign-in operation, and a `POST` that
+      makes items comes before a `PUT` of a client's id. PhotoPrism's run without faults passed
+      after 178 s.
     - Docmost's Compose file has the placeholder `APP_SECRET: 'REPLACE_WITH_LONG_SECRET'`,
       which Docmost refuses at its start. `--auto` kept it. The diagnosis named the reason well.
+      Closed by Milestone 479 (tentative number): the import gives a placeholder secret a test
+      value in the form that the documentation names.
     - Docmost writes its web app's `index.html` at every start
       (`apps/server/src/integrations/static/static.module.ts:66-73`). On the read-only root the
       start failed with `Application failed to start`, and its logger left out the error. The
       folder belongs to the service's user, so the build's warning about folders that every
       user may write did not name it. `--auto` finds a write to the read-only root only in the
       logs, so it named nothing. The run kept only the last of nine starts' output: two lines.
+      Closed by Milestone 479 (tentative number), but for the kept output (open item 279): a
+      service that exits at its start while its logs name no cause gets `writable: overlay`
+      once. Docmost's run without faults then passed after 216 s.
     - The import warned for Docmost and PhotoPrism that "the variables come from
       .env.example", but neither Compose file uses a variable.
+      Closed by Milestone 479 (tentative number): the import reads an example `.env` only for a
+      Compose file that uses a variable.
     - PhotoPrism's root of 3,776 MiB leaves a data disk of 256 MiB in the 4,096 MiB that hvx
       maps. `--auto` made it so by itself, and photos would not fit.
 
@@ -4062,6 +4098,35 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       image's file system metadata from the disk for the first time.
     - No run of an image with a client partition was measured. The test
       `the_reader_answers_as_one_debugfs_per_file` covers the client partition's `.plan`.
+
+279. What Milestone 479 (tentative number) left of `hydo onboard --auto`'s run without faults on
+    apps that it has never seen. The number may change at the merge. Open item 277 (campaign R)
+    has the gaps that the milestone took up.
+    - A first start that makes its first user through a request, or a default administrator
+      that only the documentation names, gets no sign-in. Docmost makes its workspace and
+      administrator through `POST /api/auth/setup`, and Umami's default administrator is in its
+      documentation. Both apps' own APIs stay comments of the plan, and their runs drive only
+      PostgreSQL and Redis.
+    - `writable: overlay` after an exit without a named cause is a guess. A service that exits for
+      another cause that its log does not name costs one more build and run. Docmost's cause is
+      known from its source only: its logger drops the error of its write of `index.html`.
+    - A run keeps only the last start's output in `logs/<service>.log`. The diagnosis reads the
+      earlier starts' `.log.old` in the guest, but `--auto` reads the kept folder. Docmost's nine
+      starts left two lines.
+    - A secret that a program refuses without naming its variable is not found. An example is
+      Laravel's `Unsupported cipher or incorrect key length`. The import takes such a secret's
+      length only from its placeholder or the documentation (`SomeRandomStringOf32CharsExactly`
+      gives 32 characters).
+    - The request body of a create from an OpenAPI description has every optional field. Fields
+      such as an order or a country code get the item's value, and an app that checks them
+      refuses the write.
+    - A Next.js catch-all route (`[...slug]`, Payload's whole API) has a parameter in its path,
+      and the trial write takes no such route.
+    - Gotify's first exploration failed 6 of 20 schedules: after a power cut a user that the API
+      acknowledged was gone. Gotify keeps its users in SQLite. Not investigated.
+    - `--auto` fitted PhotoPrism's disk with a data disk of 256 MiB beside its root of 3,776
+      MiB, too small for photos (item 277).
+    - The variable `HOSTNAME` and a Compose file's `hostname:` do not reach a service (item 249).
 
 280. What Milestone 480 (tentative number) left of the bounds on hvx's loops with interrupts off.
     - The main module still has the old loops. It holds a host CPU with interrupts off on a

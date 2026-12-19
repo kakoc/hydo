@@ -80,6 +80,13 @@ acknowledges with the answer of `SAVE`.
   without a password. A service that waits for another may run its migrations past its
   `ready_timeout` while its output grows, and a run whose service wrote to its read-only root
   gets a tmpfs there and runs once more.
+- Milestone 479 (tentative number) made the run without faults pass on apps that `--auto` had
+  never seen, by causes that many apps share (open item 277). The import gives a placeholder
+  or required secret a test value in its documented form. A failed run gets a tmpfs per
+  service, `writable: overlay` after a system write or an exit without a named cause, a secret
+  that the log refuses, and more RAM after an out-of-memory error. The plan signs in as the
+  Compose file's administrator and reads Swagger 2.0, and the scan reads Next.js and NestJS's
+  global prefix.
 - `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
   without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
   step prints its time, and a step that needs a person stops with one line.

@@ -116,9 +116,19 @@ fn chatwoots_guide_steps() {
     );
     // the env_file's values come from the example beside it
     let rails = entry(&m, "rails");
+    // Milestone 479 (tentative number): the example's placeholder secret became a test
+    // secret, in hexadecimal digits as the placeholder says
+    let hex = hydo_compose::interp::secret_of_form(
+        "SECRET_KEY_BASE",
+        hydo_compose::interp::SecretForm::Hex(64),
+    );
     assert!(
-        rails.contains("      SECRET_KEY_BASE: \"replace_with_lengthy_secure_hex\""),
+        rails.contains(&format!("      SECRET_KEY_BASE: \"{hex}\"")),
         "{rails}"
+    );
+    assert!(
+        m.contains("SECRET_KEY_BASE is the placeholder \"replace_with_lengthy_secure_hex\""),
+        "{m}"
     );
     assert!(
         m.contains("env_file .env does not exist: its values come from .env.example"),
@@ -230,4 +240,58 @@ fn campaign_l_and_m_import_steps() {
     assert!(entry(&m, "web").contains("chmod 0666"), "{m}");
     assert!(!entry(&m, "db").contains("chmod 0666"), "{m}");
     assert!(!entry(&m, "cron").contains("chmod 0666"), "{m}");
+}
+
+/// Milestone 479 (tentative number): campaign R's Compose files. Docmost's placeholder
+/// `APP_SECRET`, which its server refuses, and Umami's required `APP_SECRET` without a `.env`
+/// and its placeholder two-factor key, each a test secret in the form that the file's comment
+/// names; a password placeholder stays (the database's URL holds the same value). A file
+/// without variables reads no example `.env` and warns of none.
+#[test]
+fn campaign_r_placeholder_secrets() {
+    let m = import(
+        "docmost",
+        r#"services:
+  docmost:
+    image: docmost/docmost:latest
+    environment:
+      APP_URL: 'http://localhost:3000'
+      APP_SECRET: 'REPLACE_WITH_LONG_SECRET'
+      DATABASE_URL: 'postgresql://docmost:STRONG_DB_PASSWORD@db:5432/docmost'
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: STRONG_DB_PASSWORD
+"#,
+        &[(".env.example", "APP_SECRET=\n")],
+    );
+    let d = entry(&m, "docmost");
+    let t = hydo_compose::interp::test_secret("APP_SECRET");
+    assert!(d.contains(&format!("      APP_SECRET: \"{t}\"")), "{d}");
+    assert!(d.contains("STRONG_DB_PASSWORD@db"), "a password stays: {d}");
+    assert!(entry(&m, "db").contains("      POSTGRES_PASSWORD: \"STRONG_DB_PASSWORD\""));
+    assert!(!m.contains("no .env beside the Compose file"), "{m}");
+    let u = import(
+        "umami",
+        r#"services:
+  umami:
+    image: ghcr.io/umami-software/umami:latest
+    environment:
+      DATABASE_URL: postgresql://umami:umami@db:5432/umami
+      # Generate with: openssl rand -hex 32
+      APP_SECRET: ${APP_SECRET:?Set APP_SECRET in your .env file}
+      # Required for two-factor authentication, generate with: openssl rand -hex 32
+      TWO_FACTOR_ENCRYPTION_KEY: replace-me-with-a-64-character-hex-string
+"#,
+        &[],
+    );
+    let e = entry(&u, "umami");
+    for k in ["APP_SECRET", "TWO_FACTOR_ENCRYPTION_KEY"] {
+        let v = hydo_compose::interp::secret_of_form(k, hydo_compose::interp::SecretForm::Hex(64));
+        assert!(e.contains(&format!("      {k}: \"{v}\"")), "{k}: {e}");
+    }
+    assert!(
+        u.contains("${APP_SECRET} is required and not set (Set APP_SECRET in your .env file); it became the test secret"),
+        "{u}"
+    );
 }

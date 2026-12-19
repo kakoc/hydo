@@ -53,6 +53,7 @@ root:
     /etc/hosts: |   # Kubernetes Service and pod names -> each service's addr:
       127.0.0.1 localhost
       ::1 localhost ip6-localhost ip6-loopback
+      127.0.0.1 (none)
       10.89.0.11 kv-0-init-volume-permissions
       10.89.0.12 kv-0 kv-headless kv-headless.default kv-headless.default.svc kv-headless.default.svc.cluster.local kv-0.kv-headless kv-0.kv-headless.default kv-0.kv-headless.default.svc kv-0.kv-headless.default.svc.cluster.local
       10.89.0.13 kv-1-init-volume-permissions

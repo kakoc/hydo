@@ -115,6 +115,9 @@ pub struct Interp {
     pub shell: Vec<(String, String)>,
     pub use_env: bool,
     used_shell: Vec<String>,
+    /// Milestone 479 (tentative number): the texts that may say how a secret is made (the
+    /// Compose file with its comments, the README, the example `.env`), for [`secret_form`].
+    pub docs: Vec<String>,
 }
 
 fn lookup<'a>(v: &'a [(String, String)], k: &str) -> Option<&'a String> {
@@ -128,6 +131,7 @@ impl Interp {
             shell,
             use_env,
             used_shell: Vec::new(),
+            docs: Vec::new(),
         }
     }
 
@@ -236,12 +240,13 @@ impl Interp {
             return Ok(match v {
                 None if secret_name(&k) => {
                     // Milestone 437 (tentative number): Twenty's server stops without its
-                    // ENCRYPTION_KEY, which its guide has a person generate
-                    let s = test_secret(&k);
+                    // ENCRYPTION_KEY, which its guide has a person generate. Milestone 479
+                    // (tentative number): in the form that the documentation names
+                    let (s, how) = documented_secret(&k, None, &self.docs);
                     w.warn(
                         "interpolation",
                         format!(
-                            "{wh}: ${{{k}}} is not set; it became the test secret {s} (the guide has a person generate one, and an empty one stops the program)"
+                            "{wh}: ${{{k}}} is not set; it became the test secret {s}{how} (the guide has a person generate one, and an empty one stops the program)"
                         ),
                     );
                     s
@@ -269,6 +274,20 @@ impl Interp {
                 } else {
                     Ok(v.unwrap_or_default())
                 }
+            }
+            Some('?') if unset && secret_name(&k) => {
+                // Milestone 479 (tentative number): a secret that the Compose file requires
+                // (`${APP_SECRET:?Set APP_SECRET in your .env file}`, Umami's) and that no `.env`
+                // sets gets the test secret, as an unset `${APP_SECRET}` does since Milestone 437
+                let (s, how) = documented_secret(&k, None, &self.docs);
+                w.warn(
+                    "interpolation",
+                    format!(
+                        "{wh}: ${{{k}}} is required and not set ({}); it became the test secret {s}{how} (the guide has a person generate one)",
+                        if arg.is_empty() { "no .env sets it" } else { arg.as_str() }
+                    ),
+                );
+                Ok(s)
             }
             Some('?') => {
                 if unset {
@@ -376,6 +395,283 @@ pub fn test_secret(k: &str) -> String {
     )
 }
 
+/// Milestone 479 (tentative number): a variable that holds a secret of the application itself:
+/// [`secret_name`], or a name that ends in `SECRET`, `_KEY`, `_TOKEN`, `_SALT` or `_PEPPER`
+/// without a word of another service's key (`STRIPE`, `AWS`, `SMTP`, [`secret_name`]'s list), a
+/// public key or a client's id. A password is not one: its placeholder works as a password, and
+/// another service often holds the same value (a database's URL).
+pub fn own_secret_name(k: &str) -> bool {
+    if secret_name(k) {
+        return true;
+    }
+    let up = k.to_ascii_uppercase();
+    let words: Vec<&str> = up.split('_').filter(|w| !w.is_empty()).collect();
+    let Some(last) = words.last() else {
+        return false;
+    };
+    const FOREIGN: &[&str] = &[
+        "STRIPE",
+        "AWS",
+        "S3",
+        "SMTP",
+        "MAIL",
+        "GOOGLE",
+        "MICROSOFT",
+        "AZURE",
+        "GITHUB",
+        "GITLAB",
+        "SLACK",
+        "TWITTER",
+        "FB",
+        "FACEBOOK",
+        "SENTRY",
+        "MAILGUN",
+        "OPENAI",
+        "OAUTH",
+        "CLIENT",
+        "RECAPTCHA",
+        "TURNSTILE",
+        "VAPID",
+        "PUSH",
+        "PUBLIC",
+        "PUB",
+        "ID",
+        "LICENSE",
+        "API",
+        "ANTHROPIC",
+        "GEMINI",
+        "MAPBOX",
+        "SENDGRID",
+        "TWILIO",
+        "OIDC",
+        "SAML",
+        "LDAP",
+        "SSO",
+        "FALLBACK",
+        "OLD",
+        "PREVIOUS",
+        "ROTATION",
+        "FILE",
+        "PATH",
+        "DIR",
+        "URL",
+    ];
+    matches!(*last, "SECRET" | "KEY" | "TOKEN" | "SALT" | "PEPPER")
+        && words.len() >= 2
+        && !words.iter().any(|w| FOREIGN.contains(w))
+}
+
+/// Milestone 479 (tentative number): a value that a Compose file or an example `.env` leaves
+/// for a person to replace (`REPLACE_WITH_LONG_SECRET`, `replace-me-with-a-64-character-hex-string`,
+/// `changeme`, `your-secret`, `<secret>`). Docmost's server refuses its file's `APP_SECRET` at
+/// its start.
+pub fn placeholder(v: &str) -> bool {
+    let low = v.trim().to_ascii_lowercase();
+    if low.is_empty() {
+        return false;
+    }
+    const WORDS: &[&str] = &[
+        "replace",
+        "change",
+        "your",
+        "generate",
+        "random",
+        "placeholder",
+        "insert",
+        "fill",
+        "todo",
+        "xxx",
+        "here",
+        "setme",
+        "set_me",
+        "set-me",
+        "putsome",
+        "put_",
+        "put-",
+        "example",
+        "something",
+        "long_secret",
+        "long-secret",
+        "strong",
+    ];
+    WORDS.iter().any(|w| low.contains(w))
+        || (low.starts_with('<') && low.ends_with('>'))
+        || matches!(
+            low.as_str(),
+            "secret" | "changeit" | "supersecret" | "mysecret" | "..."
+        )
+}
+
+/// The form of a generated secret that a text names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretForm {
+    /// `n` hexadecimal digits (`openssl rand -hex <n/2>`, "a 64-character hex string").
+    Hex(usize),
+    /// Base64 of `n` bytes (`openssl rand -base64 <n>`).
+    Base64(usize),
+}
+
+/// The number before or after a word in a text: `rand -hex 32`, `64-character`, `32 characters`.
+fn number_near(t: &str, after: &str) -> Option<usize> {
+    let i = t.find(after)? + after.len();
+    let n: String = t[i..]
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    n.parse().ok().filter(|n| (8..=512).contains(n))
+}
+
+/// The number just before `word` in `t` (`64-character`, `32 characters`).
+fn number_before(t: &str, word: &str) -> Option<usize> {
+    let i = t.find(word)?;
+    let head = t[..i].trim_end_matches([' ', '-']);
+    let n: String = head
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    n.parse().ok().filter(|n| (8..=512).contains(n))
+}
+
+/// The form that one line names (`openssl rand -hex 32`, `openssl rand -base64 32`, "a
+/// 64-character hex string", "at least 32 characters").
+pub fn form_in(line: &str) -> Option<SecretForm> {
+    let l = line.to_ascii_lowercase();
+    if let Some(n) = number_near(&l, "rand -hex") {
+        return Some(SecretForm::Hex(2 * n));
+    }
+    if let Some(n) = number_near(&l, "rand -base64") {
+        return Some(SecretForm::Base64(n));
+    }
+    let chars = number_before(&l, "char");
+    if let Some(n) = chars {
+        return Some(SecretForm::Hex(n));
+    }
+    if let Some(n) = number_before(&l, "hex") {
+        return Some(SecretForm::Hex(n));
+    }
+    if let Some(n) = number_before(&l, "byte") {
+        return Some(if l.contains("hex") {
+            SecretForm::Hex(2 * n)
+        } else {
+            SecretForm::Base64(n)
+        });
+    }
+    None
+}
+
+/// Milestone 479 (tentative number): the form that the documentation names for the variable
+/// `k`: a line that names it, or the three lines above it (a Compose file's comment), in each
+/// of `docs`.
+pub fn secret_form(k: &str, docs: &[String]) -> Option<SecretForm> {
+    let named = |l: &str| {
+        l.match_indices(k).any(|(i, _)| {
+            let before = l[..i].chars().last();
+            let after = l[i + k.len()..].chars().next();
+            !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+    };
+    for d in docs {
+        let lines: Vec<&str> = d.lines().collect();
+        for (i, l) in lines.iter().enumerate() {
+            if !named(l) {
+                continue;
+            }
+            // the line itself, then its comment lines above it, nearest first
+            if let Some(f) = form_in(l) {
+                return Some(f);
+            }
+            for j in (i.saturating_sub(3)..i).rev() {
+                let t = lines[j].trim_start();
+                if !(t.starts_with('#') || t.starts_with("//")) {
+                    break;
+                }
+                if let Some(f) = form_in(t) {
+                    return Some(f);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Bytes of a secret: SHA-256 of the variable's name, chained, so that every import gives the
+/// same value.
+fn secret_bytes(k: &str, n: usize) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    let mut out = Vec::new();
+    let mut i = 0u32;
+    while out.len() < n {
+        let mut h = Sha256::new();
+        h.update(b"hydo-test-secret\0");
+        h.update(k.as_bytes());
+        h.update(i.to_be_bytes());
+        out.extend_from_slice(&h.finalize());
+        i += 1;
+    }
+    out.truncate(n);
+    out
+}
+
+/// The test secret of the variable `k` in the form `f`.
+pub fn secret_of_form(k: &str, f: SecretForm) -> String {
+    match f {
+        SecretForm::Hex(n) => secret_bytes(k, n.div_ceil(2))
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()[..n]
+            .to_string(),
+        SecretForm::Base64(n) => {
+            const A: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let b = secret_bytes(k, n);
+            let mut s = String::new();
+            for c in b.chunks(3) {
+                let v = (c[0] as u32) << 16
+                    | (*c.get(1).unwrap_or(&0) as u32) << 8
+                    | *c.get(2).unwrap_or(&0) as u32;
+                for (j, sh) in [18, 12, 6, 0].iter().enumerate() {
+                    s.push(if j <= c.len() {
+                        A[(v >> sh) as usize & 63] as char
+                    } else {
+                        '='
+                    });
+                }
+            }
+            s
+        }
+    }
+}
+
+/// Milestone 479 (tentative number): the test secret of `k` and how it was made: in the form
+/// that the placeholder `value` or the documentation names, else [`test_secret`].
+pub fn documented_secret(k: &str, value: Option<&str>, docs: &[String]) -> (String, String) {
+    // a placeholder that says hex without a length (Chatwoot's
+    // `replace_with_lengthy_secure_hex`): 64 digits, `openssl rand -hex 32`'s
+    let hex = value
+        .filter(|v| v.to_ascii_lowercase().contains("hex"))
+        .map(|_| SecretForm::Hex(64));
+    match value
+        .and_then(form_in)
+        .or_else(|| secret_form(k, docs))
+        .or(hex)
+    {
+        Some(f) => (
+            secret_of_form(k, f),
+            match f {
+                SecretForm::Hex(n) => format!(", {n} hexadecimal digits as the documentation asks"),
+                SecretForm::Base64(n) => format!(", base64 of {n} bytes as the documentation asks"),
+            },
+        ),
+        None => (test_secret(k), String::new()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,6 +692,80 @@ mod tests {
                 .unwrap(),
             "hydo-test-secret-encryption-key-0123456789abcdef0123456789abcdef|"
         );
+    }
+
+    /// Milestone 479 (tentative number): a placeholder of an application's own secret, and a
+    /// required one, get a test secret in the form that the documentation names.
+    #[test]
+    fn a_placeholder_secret_gets_a_documented_test_value() {
+        assert!(placeholder("REPLACE_WITH_LONG_SECRET"));
+        assert!(placeholder("replace-me-with-a-64-character-hex-string"));
+        assert!(placeholder("changeme"));
+        assert!(placeholder("<your secret>"));
+        assert!(!placeholder("4d5cb825dfaab05b9f"));
+        assert!(!placeholder(""));
+        assert!(own_secret_name("APP_SECRET"));
+        assert!(own_secret_name("TWO_FACTOR_ENCRYPTION_KEY"));
+        assert!(own_secret_name("NEXTAUTH_SECRET"));
+        assert!(own_secret_name("UTILS_SECRET"));
+        assert!(own_secret_name("HYDO_SESSION_TOKEN"));
+        assert!(!own_secret_name("STRIPE_SECRET_KEY"));
+        assert!(!own_secret_name("OPENAI_API_KEY"));
+        assert!(!own_secret_name("POSTGRES_PASSWORD"));
+        assert!(!own_secret_name("VAPID_PUBLIC_KEY"));
+        assert!(!own_secret_name("SECRET"));
+        assert_eq!(
+            form_in("# Generate with: openssl rand -hex 32"),
+            Some(SecretForm::Hex(64))
+        );
+        assert_eq!(
+            form_in("openssl rand -base64 32"),
+            Some(SecretForm::Base64(32))
+        );
+        assert_eq!(
+            form_in("replace-me-with-a-64-character-hex-string"),
+            Some(SecretForm::Hex(64))
+        );
+        assert_eq!(
+            form_in("at least 32 characters long"),
+            Some(SecretForm::Hex(32))
+        );
+        assert_eq!(form_in("a random string"), None);
+        // Laravel's example `APP_KEY`, exactly 32 characters
+        assert!(placeholder("SomeRandomStringOf32CharsExactly"));
+        assert_eq!(
+            form_in("SomeRandomStringOf32CharsExactly"),
+            Some(SecretForm::Hex(32))
+        );
+        let compose = "services:\n  umami:\n    environment:\n      # Generate with: openssl rand -hex 32\n      APP_SECRET: ${APP_SECRET:?Set APP_SECRET in your .env file}\n".to_string();
+        assert_eq!(
+            secret_form("APP_SECRET", std::slice::from_ref(&compose)),
+            Some(SecretForm::Hex(64))
+        );
+        assert_eq!(
+            secret_form("OTHER_SECRET", std::slice::from_ref(&compose)),
+            None
+        );
+        let hex = secret_of_form("APP_SECRET", SecretForm::Hex(64));
+        assert_eq!(hex.len(), 64);
+        assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(hex, secret_of_form("APP_SECRET", SecretForm::Hex(64)));
+        assert_ne!(hex, secret_of_form("JWT_SECRET", SecretForm::Hex(64)));
+        assert_eq!(secret_of_form("K", SecretForm::Base64(32)).len(), 44);
+        assert!(secret_of_form("K", SecretForm::Base64(32)).ends_with('='));
+        // the required variable of Umami's Compose file, with no .env
+        let mut w = Warn::default();
+        let mut i = Interp::new(vec![], vec![], false);
+        i.docs = vec![compose];
+        let got = i
+            .sub(
+                "${APP_SECRET:?Set APP_SECRET in your .env file}",
+                "w",
+                &mut w,
+            )
+            .unwrap();
+        assert_eq!(got, hex);
+        assert!(i.sub("${DB_HOST:?need}", "w", &mut w).is_err());
     }
 
     #[test]

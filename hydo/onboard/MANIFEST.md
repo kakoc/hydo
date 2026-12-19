@@ -4205,14 +4205,29 @@ command that writes it, and `{v}` its value, `hydo-<id>`. The plan writer of `hy
    answer. Any other store acknowledges with the answer of `SAVE` after the write, because its
    documented promise is the snapshot. A service started with `--replicaof` or `--slaveof` is a
    replica of the resource it names. Meilisearch is written through its documents API.
-2. The repository's OpenAPI description (`openapi.*` or `swagger.*`, version 3.0 or 3.1), for the
-   first service with a port that is no known store. A `PUT` of `<collection>/{x}` with a `GET`
-   names the item by the client's id. A `POST` of a collection with a `GET` of
-   `<collection>/{x}` takes the id from the answer's `id` field. The body comes from the request
-   schema: strings hold `{v}`, numbers `1`, and enumerations their first value.
-3. `hydo rules scan --kind writes`: the first `POST` route of the class `data`, with the body
-   `{"name":"{v}","title":"{v}","value":"{v}"}`, the id from the answer's `id`, and a read at
-   `<path>/{sid}`. Such a resource is marked `guess`.
+2. The repository's OpenAPI description (`openapi.*` or `swagger.*`, or a JSON or YAML file whose
+   top level has the `openapi` or `swagger` key; version 2.0, 3.0 or 3.1), for the first
+   service with a port that is no known store. A `POST` of a collection with a `GET` of
+   `<collection>/{x}` takes the id from the answer's field that `{x}` names, else its `id` (or
+   `ID`, `UID`, `uuid`). Only a description without such a `POST` gets a `PUT` of
+   `<collection>/{x}` with a `GET`, which names the item by the client's id. The body comes from the request schema: strings hold
+   `{v}`, numbers `1`, and enumerations their first value.
+3. `hydo rules scan --kind writes`: the first `POST` route of the class `data` whose words say
+   that it makes an item (`create`, `add`, `new`, `save`), else the first that does not remove
+   one (`delete`, `remove`, `archive`). The body is `{"name":"{v}","title":"{v}","value":"{v}"}`,
+   the id comes from the answer's `id`, and the read is at `<path>/{sid}`. Such a resource is
+   marked `guess`.
+
+Milestone 479 (tentative number): an app whose Compose file names an account signs in as that
+user. The account is a pair such as `<P>_ADMIN_USER` and `<P>_ADMIN_PASSWORD`, or a
+password alone such as `GOTIFY_DEFAULTUSER_PASS` with the user `admin`. A database's or a mail
+server's account does not count. The plan's sign-in is, in this order:
+
+- a `login` line for the description's sign-in operation (a `POST` of `.../session`,
+  `.../login` or `.../signin` with a JSON body), with the token from its answer;
+- a `header Authorization: Basic ...` line when the description declares basic authentication;
+- a guess: a sign-in route of the scan, else basic authentication. A guessed sign-in leaves
+  the write a comment of the plan beside other resources, as before.
 
 The commands and checks:
 

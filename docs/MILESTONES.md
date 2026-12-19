@@ -2029,3 +2029,11 @@ build machine, before 2026-10-13.
   (likely a hydo bug) and names the services not ready yet. `hydo inspect logs` answers a run
   without an ending. The guide documents `HVM_RUN_EXITS` and `HYDO_KVM_RUN_EXITS`. The regression
   `examples-mac/mysql-copyup` covers Milestone 459's hang (open item 283).
+- Milestone 479 (tentative number): `hydo onboard --auto`'s run without faults passes on apps it
+  has never seen, by general causes. The import gives a placeholder or required secret a test
+  value in its documented form, and `/etc/hosts` names the guest's hostname. A failed run gets a
+  tmpfs per service, or `writable: overlay` for system writes and exits without a named cause.
+  It also gets a secret that the log names and more RAM after an out-of-memory error. The
+  client signs in as the Compose file's administrator, reads Swagger 2.0, and prefers creates.
+  The scan reads Next.js and NestJS's global prefix. Umami, Docmost, PhotoPrism, Gotify, and Metabase passed
+  without a hand edit (Umami 104 s, Docmost 216 s, PhotoPrism 178 s, Gotify 43 s, Metabase 590 s). Nothing recorded moved (open item 279)

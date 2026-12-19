@@ -432,6 +432,49 @@ fn in_out_dir(out: &str, file: &str) -> String {
     }
 }
 
+/// Milestone 479 (tentative number): whether a Compose file's text uses a variable (`$VAR`,
+/// `${VAR}`; `$$` is a literal dollar sign).
+fn uses_variables(text: &str) -> bool {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'$' {
+            match b.get(i + 1) {
+                Some(b'$') => {
+                    i += 2;
+                    continue;
+                }
+                Some(c) if *c == b'{' || c.is_ascii_alphabetic() || *c == b'_' => return true,
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Milestone 479 (tentative number): the texts that may say how the project's secrets are made:
+/// the Compose file (its comments), the README files and the example `.env` files beside it.
+fn secret_docs(dir: &str, compose: &str) -> Vec<String> {
+    let mut docs = vec![compose.to_string()];
+    for n in [
+        "README.md",
+        "readme.md",
+        "README",
+        "README.rst",
+        ".env.example",
+        ".env.sample",
+        ".env.dist",
+        ".env.template",
+        "example.env",
+    ] {
+        if let Ok(t) = std::fs::read_to_string(join(dir, n)) {
+            docs.push(t);
+        }
+    }
+    docs
+}
+
 /// Milestone 437 (tentative number): the example of a missing environment file that a project
 /// keeps beside it (`.env.example`, `.env.sample`, `.env.dist`, `.env.template`, and Immich's
 /// `example.env` for `.env`).
@@ -1343,7 +1386,9 @@ impl<'a> Importer<'a> {
             self.o.env_files.clone()
         } else if Path::new(&dot).is_file() {
             vec![dot]
-        } else if let Some(ex) = example_beside(&dot) {
+        } else if let Some(ex) = example_beside(&dot).filter(|_| uses_variables(&text)) {
+            // Milestone 479 (tentative number): only for a file that uses a variable; Docmost's
+            // and PhotoPrism's use none, and the warning only hid the others
             // Milestone 437 (tentative number): the project's guide copies its example to .env
             // (Twenty's and Chatwoot's do), and Compose without it leaves each ${VAR} empty
             self.w.warn(
@@ -1376,6 +1421,9 @@ impl<'a> Importer<'a> {
             })
             .collect();
         self.interp = Interp::new(envf, shell, self.o.use_env);
+        // Milestone 479 (tentative number): the texts that say how a secret is made, for the
+        // test secrets of placeholders and of unset variables
+        self.interp.docs = secret_docs(&self.cdir, &text);
         self.doc = self.interp.walk(&doc, "compose", &mut self.w)?;
         self.anchors = anchor_services(&text);
         for k in self.doc.iter_keys() {
@@ -2702,6 +2750,26 @@ impl<'a> Importer<'a> {
         }
         for (k, v) in self.env_of(s.get("environment"), &wh)? {
             put(&mut env, k, unesc(&v));
+        }
+        // Milestone 479 (tentative number): a secret of the application that the Compose file or
+        // its example `.env` leaves as a placeholder (Docmost's `APP_SECRET:
+        // 'REPLACE_WITH_LONG_SECRET'`, which its server refuses at its start) gets a test secret,
+        // in the form that the documentation names, as an unset one does since Milestone 437
+        for (k, v) in env.iter_mut() {
+            if !(interp::own_secret_name(k) && interp::placeholder(v)) {
+                continue;
+            }
+            let (t, how) = interp::documented_secret(k, Some(v), &self.interp.docs);
+            self.w.warn(
+                "environment",
+                format!(
+                    "{wh}: {k} is the placeholder {v:?}, which the guide has a person replace; it became the test secret {t}{how}"
+                ),
+            );
+            svc.comments.push(format!(
+                "env {k}: the Compose file's placeholder {v:?} became a test secret{how} (hydo compose)"
+            ));
+            *v = t;
         }
         // Milestone 445 (tentative number): a command that installs packages at each start
         // (Firefly III's cron: `apk add tzdata && ...`) needs a package mirror, which the guest
@@ -4258,8 +4326,12 @@ impl<'a> Importer<'a> {
                 ));
             }
         }
-        let mut hosts =
-            String::from("127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n");
+        // Milestone 479 (tentative number): the guest's own hostname, `(none)`, as Docker gives
+        // each container a line for its hostname (Metabase's scheduler stopped its first start
+        // with "Couldn't get host name" without it)
+        let mut hosts = String::from(
+            "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n127.0.0.1 (none)\n",
+        );
         for (ip, al) in &self.hosts {
             hosts.push_str(&format!("{ip} {}\n", al.join(" ")));
         }
