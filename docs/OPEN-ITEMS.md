@@ -4021,3 +4021,24 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `--auto` fitted PhotoPrism's disk with a data disk of 256 MiB beside its root of 3,776
       MiB, too small for photos (item 277).
     - The variable `HOSTNAME` and a Compose file's `hostname:` do not reach a service (item 249).
+293. What Milestone 493 (tentative number) left of `--auto`'s first user. The number may change
+    at the merge.
+    - A bound folder that belongs to root stops a service that runs as another user. Vikunja runs
+      as the user 1000, and its documentation has a person run `chown 1000` of `./files` and
+      `./db`. The log names the cause (`permission denied`, `dir owner uid=0`), but `--auto`
+      gives the service `writable: overlay`, which does not help. The folder could get the
+      service's user in the service's `setup`.
+    - A description's create body fills read-only time fields and nested objects with text, and
+      Vikunja refused it (`400 Invalid model provided`). Item 279 has the same gap for optional
+      fields.
+    - A default account counts only when one line of a README or of a page under `docs/` names
+      the user and the password, next to a word such as `default`, `login` or `account`. A table
+      of variables or a screenshot of the sign-in page is not read.
+    - The body reader knows NestJS classes and zod objects. Express's `req.body` fields, Python's
+      Pydantic models and Go's structs are not read, so such a route's body stays a guess.
+    - A `firstuser` request with a token from another request (Metabase's setup takes the
+      `setup-token` of `GET /api/session/properties`) is not made. The scan does not read
+      Clojure routes.
+    - The trial write takes the first collection whose body the reader fills. It does not prefer
+      the item that the app is about. Docmost's plan writes groups, not pages, because a page
+      names its space by id.

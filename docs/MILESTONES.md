@@ -1974,5 +1974,6 @@ build machine, before 2026-10-13.
   when the app needs a first user. The plan finds that user through a setup or sign-up request of
   the description or the code, or the README's default account, and `hydo-drive init` keeps the
   first sign-in that works. Request bodies come from NestJS classes and zod objects, and the
-  trial write takes a collection that the API reads back, also by a `POST`. MILESTONE_NUMBERS.
+  trial write takes a collection that the API reads back, also by a `POST`. Umami passed after 106 s and Docmost after 402 s, each writing through
+  its own API; PhotoPrism, Gotify, and Metabase still pass.
   Nothing recorded moved (open item 293)

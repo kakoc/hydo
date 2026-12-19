@@ -1349,17 +1349,18 @@ required secret. Docmost 0.98.1 passed after 216 s (before: step 4 after 154 s),
 after 43 s (before: 61 s). Metabase 0.66.1 passed after 590 s (before: 162 s). PhotoPrism passed after 178 s, signed in as the administrator of its Compose file (before: step 4 after 337 s). The details are in
 `docs/HISTORY.md` Milestone 479; open item 279 has what stays open.
 
-**The first user of an app that `--auto` has never seen (M493, tentative number).** When the
-Compose file names no account, the plan finds one in this order: a setup or sign-up operation of
-the OpenAPI description, such a route of the write scan, and a default account that the README or
-`docs/` documents. A user that the plan makes has test values only (`hydo-drive`,
+**The first user of an app that `--auto` has never seen (M493, tentative number).** The Compose
+file may name no account. Then the plan takes the first of these: a setup or sign-up operation of
+the OpenAPI description, such a route of the write scan, or the README's default account. A user that the plan makes has test values only (`hydo-drive`,
 `hydo-drive@example.com`, `Hydo-drive-pass-1`). Each account is a `login` line after its
 `firstuser` request, and `hydo-drive init` keeps the first sign-in that works. `token auto` takes a
 usual token field or the answer's cookies. The bodies of these requests and of the trial write
 come from the code that validates them: a NestJS `@Body()` class or a zod object. The trial write
 prefers a collection whose item the API reads back, also by a `POST <col>/info` with the id in
 its body (`read POST`). A description's `PUT` of a collection makes an item where no `POST` does.
-CURRENT_STATE_NUMBERS The details are in `docs/HISTORY.md` Milestone 493; open item 293 has what
+With `--workers 1` on hvx, Umami 3.5.1 passed after 106 s, signed in as its README's `admin`
+and writing links. Docmost 0.98.1 passed after 402 s, with its first user made through
+`POST /api/auth/setup`, writing groups. PhotoPrism, Gotify, and Metabase still pass. The details are in `docs/HISTORY.md` Milestone 493; open item 293 has what
 stays open.
 
 ## Fixes from onboardings and trials
