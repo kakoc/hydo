@@ -1819,3 +1819,11 @@ build machine, before 2026-10-13.
   twice to the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the
   Mac, and KVM, where a runner rebuilt the Linux tarball byte for byte. The tag's workflow
   published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names 0.13.0
+- The 0.13.1 release (no milestone number): published from `b2ea6bf9` on 2026-12-19. It is 0.13.0
+  with Milestone 472's fix of the Compose import's readiness check and a warning of `hydo build
+  --check` for a check that an older import wrote with `chpst -u`. It raises the version in the
+  skill too and re-pins `hydo-world`, `hydo-world-tls` and `hydo-grpc`, which moved 9 hvx and 9 Mac
+  images (docs/REBASELINE.md section 42 of the release branch). Both releases were built twice to
+  the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and
+  KVM. The tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap
+  names 0.13.1.

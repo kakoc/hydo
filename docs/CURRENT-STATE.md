@@ -12,6 +12,18 @@ Each paragraph gives the current values and where the details are.
 
 `AGENTS.md` gives the newest release. These are the releases before it.
 
+hydo 0.13.0 was published on 2026-12-18 from the release commit `fc8b324b` (the branch
+`release-0.13.0`, merged into `main`). The GitHub release `v0.13.0` holds both tarballs, their
+sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
+`hydo-linux-0.13.0.tar.gz` `b6648e69…`, `hydo-mac-0.13.0.tar.gz` (signed and notarized) `e2b78136…`
+and `hydo-skill-0.13.0.tar.gz` `243817d9…`. Each platform was built twice to the same bytes, and a
+KVM runner rebuilt the Linux tarball byte for byte with the pinned C compiler. The tag's workflow
+(run 50336877917) published the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI
+and npm, and the Go tag `sdk/go/v0.13.0`. 0.13.0 holds Milestones 435 to 447, 449 to 453, and 459
+at the fingerprint epoch 8, and its pass re-recorded every value of `hydo/onboard/recorded.json`
+(docs/REBASELINE.md section 41). The Linux release ships the kernel module source of 0.12.0. The
+record is the section "The 0.13.0 release" of `docs/HISTORY.md`.
+
 hydo 0.12.0 was published on 2026-12-17 from the release commit `d9daf22b` (the
 branch `release-0.12.0`, merged into `main`). The GitHub release `v0.12.0` holds both tarballs,
 their sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
