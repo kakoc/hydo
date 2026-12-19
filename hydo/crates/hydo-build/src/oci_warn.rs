@@ -142,7 +142,7 @@ pub fn service_hostname_warnings(m: &Value) -> Vec<String> {
     let mut out = Vec::new();
     for sv in m["services"].as_array().into_iter().flatten() {
         let addr = sv.get("addr").and_then(Value::as_str).unwrap_or_default();
-        let hn = crate::shell::service_hostname(sv);
+        let hn = crate::shell::service_hostname(m, sv);
         let named = text.lines().any(|l| {
             let mut w = l.split('#').next().unwrap_or("").split_whitespace();
             w.next() == Some(addr) && w.any(|x| x == hn)
