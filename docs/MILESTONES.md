@@ -1954,3 +1954,9 @@ build machine, before 2026-10-13.
   all 21 recorded Mac images kept their bytes. The voting build's disk thread took about 1 s
   instead of 6 s to 12 s. At a test epoch 9, two builds of three images took 31 s instead of 40 s
   to 47 s. The epoch stays 8 (open item 254).
+- Milestone 480 (tentative number): no snapshot or ioctl sequence holds a host CPU with
+  interrupts off on hvx. With the in-kernel scheduler, a branch count far past the next tick
+  made the module land every missed tick in one loop. This was the `rcu detected stall` of
+  Milestone 476's syzkaller run. A loop top now lands at most 256 ticks. Snapshots with more than 8 RX
+  frames and NMIs to reinject get `EINVAL`, and a virtio-blk kick moves at most 1 GiB.
+  `hvx_bounds_test` checks each. Nothing recorded moved (open item 280).

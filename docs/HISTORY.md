@@ -38326,3 +38326,128 @@ and the inventory.
 **What stays.** Open item 254 names the two cases that still boot a helper VM: a file system
 outside 35 MiB to 6,144 MiB, and a root on the disk (`guest.root: disk`). The fingerprint epoch
 stays 8, and no recorded value moves.
+
+## Milestone 480 (tentative number): no snapshot or ioctl sequence holds a host CPU with interrupts off on hvx
+
+Milestone 476's syzkaller smoke run on a GitHub runner with a Xeon 6975P-C reported `INFO: rcu
+detected stall`. The stack ended in `hvx_run_vcpu`, at the loop that lands the ticks of the PMU
+branch clock. The PMU branch clock is the clock of the guest's retired conditional branches: a
+tick is due each time the count reaches the next target. The fuzzer's program (number 6021 of
+the run) did three things:
+
+- It made a VM with 8 vCPUs, the in-kernel scheduler (`HVX_VM_SMP_SCHED`) and the PMU branch
+  clock.
+- It gave the VM a snapshot (`HVX_SET_SNAPSHOT`) whose branch count `pmu_total` was far past
+  its next tick target `pmu_next`. The module took both fields as they came.
+- It ran the VM (`HVX_RUN`).
+
+**The cause.** The run loop lands due ticks at its top, with interrupts off, in a `while` loop
+over `pmu_total >= pmu_next`. A real run lands one tick there: the landing step stops on the
+target, and the next target is higher. A VM without the scheduler returns `HVX_EXIT_THROTTLE`
+to userspace after 256 ticks, because each tick weighs 256 on the THROTTLE cadence of 65,536.
+With the scheduler, the loop only recorded the stop (`HVX_SCHED_STOP_THROTTLE`) and went on with
+`continue`. It landed one tick per missed period, about 2^42 ticks for a count of 2^62 and a
+period of 2^20 branches. The code is the same in `main`'s module, so the stall is older than
+Milestone 476. The smoke run of `main`'s module in the same run did not reach it by chance.
+
+**The fix.** The scheduler's path leaves the loop once a stop is due (`if (vm->sched_stop)
+break;`). The cadence starts below 65,536 after every THROTTLE, so a loop top lands at most 256
+ticks. `HVX_SET_SCHED` sets the cadence from userspace, and a value near 2^32 wraps once, so
+the bound there is 512 ticks. The ticks still due land in later run calls, 256 per call. A
+real run never has more than one due tick at a loop top, so its path does not change. The
+snapshot is not checked: `HVX_SET_PMU` and `HVX_SET_SCHED` can make the same gap after
+`HVX_SET_SNAPSHOT`, and the bound covers all three.
+
+**The audit.** Every other loop of the module was read for a count that an ioctl argument or
+guest RAM sets. The loops of the run path run with interrupts off. The ioctl handlers run with
+preemption on, and their loops over disk or RAM pages end at the sizes that `HVX_CREATE_VM` and
+`HVX_SET_DISK` allow. Milestone 97 already bounded the virtqueue walks, the REP string I/O, and the held writes. Three more paths
+could hold a CPU, and each is now bounded:
+
+- The virtio-net RX FIFO. `HVX_SET_SNAPSHOT` took any `vnet_rx_head` and `vnet_rx_tail`, so the
+  FIFO could claim up to 2^32 frames. With a net fault that drops every frame, a receiveq kick
+  consumed all of them without taking a guest buffer. The snapshot is now refused with `EINVAL`
+  when the FIFO holds more than its 8 slots. `HVX_PUT_RX` never fills more.
+- An NMI to reinject. `HVX_SET_SCHED` took any event to reinject, an NMI too. After its
+  delivery the guest keeps NMI blocking until an `IRET`. The run loop gives the CPU back to the
+  host scheduler (`HVX_EXIT_PREEMPT`) only at a boundary with no blocking at all. So a guest
+  that never returns from the NMI held the CPU with preemption off. A VM without the scheduler
+  still stopped after 2^20 host interrupts, about 17 minutes. The module never delivers an NMI,
+  so no run cuts one short. `HVX_SET_SCHED` now refuses an NMI with `EINVAL`.
+- The bytes of a virtio-blk kick. The descriptor budget of Milestone 97 bounds the walk to
+  131,072 descriptors. Each data descriptor still moved up to 4 GiB. A kick could move terabytes
+  with interrupts off, for example from a sparse disk of 32 GiB. A kick now moves at most 1 GiB
+  (`HVX_VQ_KICK_BYTES`). The data descriptor that crosses it moves nothing and fails its
+  request with `VIRTIO_BLK_S_IOERR`. The requests after it wait for the next kick. The bytes of
+  held writes that a read overlays count too. A Linux guest moves far less. This device offers
+  256 descriptors and no `VIRTIO_BLK_F_SEG_MAX`. So a kick holds at most 85 requests, each with
+  one data segment of at most 1,280 KiB, about 110 MiB in all.
+
+**The test.** `hv/hvx/hvx_bounds_test.c` builds each state and checks the module's answer:
+
+- A: a snapshot with 9 frames in the RX FIFO gets `EINVAL`, and one with 8 is accepted. A
+  module that accepts 9 lacks this milestone: the test prints `SKIP` there and stops before
+  the parts that would hold the CPU. So the debug VM of a baseline module skips it.
+- B: an NMI to reinject gets `EINVAL`, and an external interrupt is accepted.
+- C: a branch count of 2^62 with the next target at the first period of 2^20. Three VMs get eight
+  run calls each: two vCPUs with the scheduler, the same with the cadence at `0xffffff00`, and
+  one vCPU. Each call must return within a second and land at most 512 ticks. Without the
+  PMU branch clock this part is not run.
+- D: one kick of 1,000 requests from a sparse disk of 32 GiB, each with 40 data descriptors of
+  32 MiB. The run call must return within 10 s, with one request completed and its status
+  `VIRTIO_BLK_S_IOERR`.
+
+The test is in the test lists of `hv/hvx/deploy-metal.sh`, `hv/hvx/gc/side-suite.sh` and
+`hv/hvx/safety/build-debug.sh`.
+
+**The proof on the bare-metal machine.** The side module `hvxsb` (`/dev/hvxsb`, srcversion
+`38C8E5602054A73BF3D8EFC`) ran beside the main module, one VM at a time through `~/bin/hvx-run`:
+
+- `hvx_bounds_test` passed. The run calls of part C took less than 1 ms each and landed 256
+  ticks, 257 with the cadence near 2^32. Part D's run call took 0.076 s.
+- `hv/hvx/gc/side-suite.sh off tests smp boots repro` printed `ALL PASS` for each of its four
+  parts. They are 29 hand-written tests with their recorded fingerprints, `hvx_bounds_test`
+  among them, and 4 tests of the in-kernel scheduler. They are also 3 boots (`7a5559028ffbf52c`,
+  `36583d533d7c989b`, `6584c954c2839491`) and the 2 explorer reproducers, twice each.
+- `hvx_hugeram_test 8192` gave the RAM hash `b71aaf1096f96f02` in all three rounds.
+- The pinned reproducers gave their recorded fingerprints under `hydo run`. On
+  `~/hydo/build/m204` they were `a76d7fe857fdb37c` and `efbde7b57264be0f`. On
+  `~/hydo/build/rel080` they were `db33d71069816103` and `c421af1ccb714225`.
+
+**The safety net.** The bundles were built on the bare-metal machine against Milestone 465's
+debug kernel:
+
+- `debug`: this branch's `hvx.c` (`hvx.ko` `428bdb85d4561266`);
+- `debug-orig`: the `hvx.c` of `main` at `0fcb4602`, the unchanged module (`f92f611892d1e617`).
+
+They ran on GitHub's runners (`hv/hvx/safety/safety.sh runner`):
+
+- The debug runs (run 50451366652, 6 debug jobs). Three jobs got an AMD host and stopped at
+  their first step, as the script expects. The other three jobs ran both bundles in turn on one
+  host, under the debug kernel (KASAN, UBSAN, kmemleak, lockdep) in QEMU. None printed a splat
+  line, and each printed `KMEMLEAK objects=0`. Each printed `no test fails that passes with the
+  baseline`.
+- On two Xeon 6975P-C hosts, 38 tests passed with the change and 6 were skipped.
+  `hvx_bounds_test` passed all four parts there. Part C's run calls took at most 0.002 s and
+  landed 256 ticks, 257 with the cadence near 2^32. Part D's run call took 0.060 s. The unchanged
+  module passed 37 tests and skipped 7, `hvx_bounds_test` among them, as designed. Both modules
+  gave the same boot fingerprints (`7a5559028ffbf52c`, `36583d533d7c989b`).
+- On a Xeon 6973P-C host, 24 tests passed with the change, 18 were skipped, and 3 failed. The
+  unchanged module passed 23 tests, skipped 19, and failed the same 3. Part C of
+  `hvx_bounds_test` did not run there, because that host has no PMU in the VM.
+- Each job's summary says `exit status 1`, because a test failed with both modules. On the
+  6975P-C it was `hvx_bigram_test` (`HVX_EXIT_STALL`), and on the 6973P-C the three Linux boots
+  (the guest panics in `native_io_apic_read`, and the test times out). `hv/hvx/SAFETY.md` lists
+  both as results of the host. Its table now has a row for the 6973P-C.
+- The smoke runs took 20 minutes with 2 VMs each. The unchanged module ran in run 50451366652 on
+  a Xeon 6975P-C: 21,170 programs, corpus 288, coverage 7,995. The change ran in run 50469567252
+  on a Xeon 6973P-C, because the first smoke job of the change got an AMD host: 28,624 programs,
+  corpus 319, coverage 11,070. Each found one title, `suppressed report`. All 23 logs of the
+  unchanged module and all 9 of the change are out-of-memory kills of fuzzing programs in the
+  3 GiB VM. Neither found a report of hvx.
+
+The verdict: the change passed the safety net, with no splat and no leak, and its tests failed
+only where the baseline failed on the same host.
+
+Nothing recorded moved, so the fingerprint epoch stays 8. The main module still has the old
+loops until it is reloaded from `main` (open item 280).

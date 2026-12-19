@@ -3975,3 +3975,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       check never passes. `hydo build --check` does not warn of it.
     - `HYDO_KVM_PHASES` counts only the engine. The host's side of a stop (the controller, the
       resource account's read of a dump) shows only as the engine's wait.
+
+280. What Milestone 480 (tentative number) left of the bounds on hvx's loops with interrupts off.
+    - The main module still has the old loops. It holds a host CPU with interrupts off on a
+      snapshot whose branch count is far past its next tick, with the in-kernel scheduler. Only
+      the side module `hvxsb` has the bounds until the main module is reloaded from `main`.
+    - A guest that never leaves a state with interrupt blocking still keeps the run loop from
+      giving the CPU back to the host scheduler. After this milestone only an NMI's blocking
+      lasts longer than one instruction, and no NMI reaches a guest. A new path that delivers
+      NMIs, for example NMI IPIs between vCPUs (open item 4), needs the same check again.

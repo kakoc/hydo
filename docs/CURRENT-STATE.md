@@ -351,6 +351,15 @@ Flag in nested VMX, and the 6975P-C runners have a PMU that does not count branc
 `run-debug.sh` names those skips, and `hv/hvx/SAFETY.md` has the table by model. Milestone 451's
 sparse disks and Milestone 454's `HVX_VM_TSC_JITTER` passed it.
 
+**Bounds on the loops with interrupts off (M480, tentative number).** No snapshot or ioctl
+sequence makes the run loop hold a host CPU for long. A snapshot can put the branch count far
+past the next tick of the PMU branch clock. With the in-kernel scheduler, a run call then lands
+at most 256 ticks at one loop top, as a VM without the scheduler did before. `HVX_SET_SNAPSHOT`
+refuses an RX FIFO of more than 8 frames, `HVX_SET_SCHED` refuses an NMI to reinject, and a
+virtio-blk kick moves at most 1 GiB (`HVX_VQ_KICK_BYTES`). `hvx_bounds_test` checks each. Only
+the side module `hvxsb` has the bounds until the main module is reloaded (open item 280).
+Details: `docs/HISTORY.md` Milestone 480.
+
 **The CMOS clock and the RAM's tree hash, waiting for the epoch 9 (M470, tentative number).** A
 module built from `main` has the CMOS clock (`HVX_VM_CMOS_CLOCK`): the ports `0x70` and
 `0x71` answer, and the time registers read the guest's virtual TSC as seconds since 1970-01-01. The
