@@ -568,6 +568,9 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
         ));
         step_time(ctx, io, "the programs that gather entropy from the clock");
     }
+    // Milestone 482 (tentative number): the manifest's own /etc/hosts without the guest's host
+    // name
+    owners.extend(oci_warn::hosts_own_name_warnings(m, &a.arch));
     // the disk that its assembly would refuse, before anything is unpacked (Milestone 367)
     if let Some(r) = image::disk_refusal(m) {
         errln(io, &r);

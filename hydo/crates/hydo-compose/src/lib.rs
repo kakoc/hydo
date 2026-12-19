@@ -31,6 +31,7 @@ pub mod shlex;
 pub mod start;
 pub mod yaml;
 
+use hydo_image::own_name_line_all;
 use interp::{parse_env_file, read_text, Interp};
 use pyval::{as_list, dumps_str, pstr, repr, Y};
 use regex::Regex;
@@ -4326,12 +4327,12 @@ impl<'a> Importer<'a> {
                 ));
             }
         }
-        // Milestone 479 (tentative number): the guest's own hostname, `(none)`, as Docker gives
-        // each container a line for its hostname (Metabase's scheduler stopped its first start
-        // with "Couldn't get host name" without it)
-        let mut hosts = String::from(
-            "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n127.0.0.1 (none)\n",
-        );
+        let mut hosts =
+            String::from("127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n");
+        // Milestone 482 (tentative number): the guest's own host name (`hvm` on the Mac engine,
+        // `(none)` on hvx and KVM), as Docker writes each container's host name into its
+        // /etc/hosts; Kafka's broker stopped with `UnknownHostException: hvm` without it
+        hosts.push_str(&own_name_line_all());
         for (ip, al) in &self.hosts {
             hosts.push_str(&format!("{ip} {}\n", al.join(" ")));
         }
@@ -4340,9 +4341,9 @@ impl<'a> Importer<'a> {
             block(&hosts, 6).replacen(
                 "|\n",
                 if self.o.origin.is_some() {
-                    "|   # Kubernetes Service and pod names -> each service's addr:\n"
+                    "|   # the guest's host name (hvm: the Mac, (none): hvx, KVM); Kubernetes Service and pod names -> each service's addr:\n"
                 } else {
-                    "|   # Compose service names -> each service's addr:\n"
+                    "|   # the guest's host name (hvm: the Mac, (none): hvx, KVM); Compose service names -> each service's addr:\n"
                 },
                 1
             )
@@ -4657,15 +4658,15 @@ impl<'a> Importer<'a> {
                     "# checked against the pin in {lock} (HYDO_DOCKER=<cli> names another Docker CLI;"
                 ));
                 l.push(
-                    "# HYDO_ACCEPT_REBUILD=1 takes a save of other bytes and re-pins it).".into(),
+                    "# HYDO_ACCEPT_REBUILD=1 takes a save of other bytes and re-pins it). A file that is".into(),
                 );
-                for (arch, other, test, path) in [
-                    ("x86_64", "arm64", "-f", x86),
-                    ("arm64", "x86_64", "-e", arm),
-                ] {
+                l.push(
+                    "# there is saved again when the local Docker's image under the name changed."
+                        .into(),
+                );
+                for (arch, other, path) in [("x86_64", "arm64", x86), ("arm64", "x86_64", arm)] {
                     l.push(format!(
-                        "[ \"$A\" = {other} ] || [ {test} {} ] || \"$F\" docker --docker \"${{HYDO_DOCKER:-}}\" --accept \"${{HYDO_ACCEPT_REBUILD:-0}}\" {arch} {} {lock} {rf} || SAVED=1",
-                        shlex::quote(path),
+                        "[ \"$A\" = {other} ] || \"$F\" docker --docker \"${{HYDO_DOCKER:-}}\" --accept \"${{HYDO_ACCEPT_REBUILD:-0}}\" {arch} {} {lock} {rf} || SAVED=1",
                         shlex::quote(path),
                     ));
                 }
@@ -4722,7 +4723,7 @@ impl<'a> Importer<'a> {
             l.push("[ -z \"${LOCAL:-}\" ] || { echo \"fetch-images.sh: an image built locally is missing (above)\" >&2; exit 1; }".into());
         }
         if !saved.is_empty() {
-            l.push("[ -z \"${SAVED:-}\" ] || { echo \"fetch-images.sh: an image saved from the local Docker is missing (above)\" >&2; exit 1; }".into());
+            l.push("[ -z \"${SAVED:-}\" ] || { echo \"fetch-images.sh: an image saved from the local Docker is missing or changed (above)\" >&2; exit 1; }".into());
         }
         if done.is_empty() {
             return l.join("\n") + "\n";

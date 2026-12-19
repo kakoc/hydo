@@ -2050,3 +2050,9 @@ build machine, before 2026-10-13.
   compose` set the key in a manifest that they write, so `--auto`'s first run of a Rust service on
   rustls passed on the Mac and on hvx. The diagnosis names such a program that a workload starts.
   No recorded value moves (open item 284).
+- Milestone 482 (tentative number): the guest's host name (`hvm` on the Mac, `(none)` on hvx and
+  KVM) resolves. `hydo compose` writes `127.0.1.1 hvm (none)` into the manifest's `/etc/hosts`,
+  `guest.hosts_own_name` adds the line to hydo's own `/etc/hosts` (the default from epoch 9),
+  `hydo build --check` warns of a manifest's file without it, and the diagnosis names a failed
+  lookup. fetch-images.sh saves an image of `--from-docker` again when the local Docker's image
+  under its name changed, and `hydo build` warns of the old file.

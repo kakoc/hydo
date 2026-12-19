@@ -560,6 +560,13 @@
             "null"
           ]
         },
+        "hosts_own_name": {
+          "description": "hydo's /etc/hosts (the guest's and each image service's own) names the guest's host name\n(`hvm` on the Mac, `(none)` on hvx and KVM) at 127.0.1.1, so a program that looks up its\nown host name finds it, as Docker writes each container's name into its /etc/hosts\n(Kafka's broker stops with `UnknownHostException` without it). An /etc/hosts of\n`root.text` stays as written. The default for images built at the fingerprint epoch 9 and\nlater; an image built earlier keeps its bytes (Milestone 482).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "proc_io": {
           "description": "The Mac and KVM engines boot the guest with a kernel that has per-process I/O\naccounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in\nTypesense stops without it). The default for images built at fingerprint epoch 7 and\nlater; an image built earlier keeps the kernels it was built for. false: the guest\nkernels of epoch 6, without the file, and their timing. hvx's guest kernel always has the\nfile (Milestone 376).",
           "type": [

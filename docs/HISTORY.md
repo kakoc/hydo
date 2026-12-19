@@ -40412,3 +40412,139 @@ These ran and passed:
 
 **What stays open** is in open item 284. KVM did not run the example, and the build looks up only
 the words of a service's command, not the programs that its entrypoint script starts.
+
+## Milestone 482 (tentative number): the guest's own host name in `/etc/hosts`, and images of the local Docker that a build replaced
+
+A user onboarded a 16-service system with MySQL, Kafka, and Rust services on the Mac engine with
+hydo 0.13.1. Two gaps cost them time. Their one-broker Kafka never started. And after a local
+`docker build`, a whole run used the old image of a service. This milestone fixes both causes for
+every project. The fingerprint epoch stays 8.
+
+**The guest's host name.** The guest has one host name, which every service shares:
+
+- `hvm` on the Mac engine, because its kernels set `CONFIG_DEFAULT_HOSTNAME="hvm"`
+  (`hv/hvm/linux/hvm.config`);
+- `(none)`, Linux's own default, on hvx and KVM, whose kernels set none.
+
+Nothing in the guest calls `sethostname`. The `/etc/hosts` of a Compose import (`root.text`) named
+`localhost` and the services, and hydo's own `/etc/hosts` named `localhost`, the services and
+their `aliases:`. Neither named the host name. Docker writes each container's host name into the
+container's `/etc/hosts`, so programs expect to find it. Kafka's broker resolves
+`InetAddress.getLocalHost()` for a listener without an address (`PLAINTEXT://:9092`), and it
+stopped with `java.net.UnknownHostException: hvm: hvm: Try again`.
+
+**The changes for the host name.**
+
+- `hydo compose` and `hydo k8s` write the line `127.0.1.1 hvm (none)` into the manifest's
+  `/etc/hosts`, after `localhost`, with a comment that names it. An import does not know the
+  engine it will run on, so the line names both. 127.0.1.1 is a loopback address, as Debian gives
+  a machine's own name, so it answers in the guest and in each service's network namespace. The
+  manifest's text is not in any recorded image, so the change needs no epoch.
+- `guest.hosts_own_name: true` adds `127.0.1.1 <host name>` to the `/etc/hosts` that hydo
+  writes: the guest's own when the manifest gives none, and each image service's tree's. hydo
+  never changes an `/etc/hosts` of `root.text`. The file is in the image, so the default waits for
+  the fingerprint epoch 9 (`hydo_image::EpochDefaults::hosts_own_name`).
+  `hydo_image::guest_hostname` names each architecture's host name.
+- `hydo build --check` warns when `root.text`'s `/etc/hosts` lacks the host name of the
+  architecture it builds, and names the line to add (`hydo_build::oci_warn::hosts_own_name_warnings`).
+- The diagnosis names a failed lookup of the guest's own host name, `hvm` or `(none)`, in a
+  service's log. The words come from Java (`UnknownHostException`), glibc (`Name or service not
+  known`, `Temporary failure in name resolution`), musl (`Name does not resolve`, `Try again`), Go
+  (`no such host`), Node (`ENOTFOUND`, `EAI_AGAIN`), Erlang (`nxdomain`) and sudo (`unable to
+  resolve host`). The host name must be a word of the same line.
+- MANIFEST.md has the section "The guest's own host name", and `hydo guide hazards` the item.
+
+**Proof on hvx** (the bare-metal machine, a copy of the 0.13.1 Linux release with this branch's
+`hydo` and `hydo-fetch-image`). A generic Compose file of `apache/kafka-native:3.9.1` in KRaft mode
+(broker and controller in one process, `KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093`)
+was imported. The workload connects to the broker in each of 20 steps, and the invariant checks
+that it answers at the end. The image's entrypoint writes under `/opt/kafka`, so the service has
+`writable: true`. Three manifests:
+
+- `old`: the import without the line, as 0.13.1 wrote it. `hydo build --check` warned "root.text's
+  /etc/hosts does not name the guest's host name (none)". `disk=none | run` gave `ERROR service
+  start (kafka)` with `fp=e3deeb261a1049d7` twice, the same as with 0.13.1's own `hydo`. The log
+  says `java.net.UnknownHostException: (none): (none): Try again`, and the diagnosis named the
+  lookup and the line to add.
+- `new`: this branch's import. `disk=none | run` gave `OK` with `fp=e2558ac982416386` twice, and
+  `disk=none | run K=kafka@5+2` gave `OK` with `fp=32e7a75b1c0a5609` twice.
+- `own`: no `/etc/hosts` in `root.text`, and `guest.hosts_own_name: true`. The guest's
+  `/etc/hosts` ended with `127.0.1.1 (none)`. `disk=none | run` gave `OK` with
+  `fp=51e17d41a4dacadb` twice.
+
+The release's `hydo` and this branch's built the quickstart's Redis example to the same disk,
+`09bf06a4…`, the recorded one.
+
+**Proof on the Mac engine** (a copy of the signed 0.13.1 Mac release with this branch's `hydo`
+and `hydo-fetch-image`, `HVM_RAM_SHARE` unset, one VM at a time). The same three manifests:
+
+- `old`: `hydo build --check` warned "root.text's /etc/hosts does not name the guest's host name
+  hvm". `disk=none | run` gave `ERROR service start (kafka)` with `fp=7f23026fbc6359ab` twice, and
+  the diagnosis said "kafka: it looks up its own host name `hvm` (the guest's), which the guest's
+  /etc/hosts does not name, and stops".
+- `new`: `disk=none | run` gave `OK` with `fp=03686ddcd2ef19e0` twice, and `disk=none | run
+  K=kafka@5+2` gave `OK` with `fp=cb117301f92b63b7` twice.
+- `own`: the guest's `/etc/hosts` and the service's tree's ended with `127.0.1.1 hvm`. `disk=none
+  | run` gave `OK` with `fp=b295630e1b678b7c` twice.
+
+The release's `hydo` and this branch's built the quickstart's Redis example to the same initramfs,
+`02fde293…`, the recorded one.
+
+**Images of the local Docker that a build replaced.** `hydo compose --from-docker` saves an image
+that hydo cannot fetch from its registry from the local Docker, and pins its digest
+(`from_docker: true` in `hydo-compose.lock.json`). The generated fetch-images.sh ran `hydo-fetch-image
+docker` only when the image file was missing (`[ -f <file> ] || ...`). After a local `docker build`
+under the pinned name, the script did nothing, also with `HYDO_ACCEPT_REBUILD=1`, and `hydo build`
+built the old image without a word.
+
+**The changes for the images.**
+
+- fetch-images.sh calls `hydo-fetch-image docker` for every such file. When the file is there,
+  `hydo-fetch-image` first compares it with the local Docker's image under the name. It reads the
+  file's ids: the config digest of each image of its `manifest.json` (the image id of Docker's own
+  store) and each manifest digest of its `index.json` (the image id of the containerd store). It
+  compares them with `docker image inspect --platform linux/<arch> --format '{{.Id}}'`, and without
+  `--platform` for a Docker that lacks it.
+- The same image keeps the file. So does an image that the local Docker does not hold, or no
+  Docker CLI at all. Another image is saved again and compared with the pin. It stops with the
+  new file beside the old one until `HYDO_ACCEPT_REBUILD=1` re-pins it, as for a missing file.
+- `hydo build` and `hydo build --check` warn of each such file whose image the local Docker
+  replaced, with the command that saves it. For a fetch-images.sh of an older import, which skips
+  a file that is there, the command is `hydo-fetch-image docker --accept 1 ...` itself
+  (`hydo_compose::localbuild::stale_warnings`).
+
+**Proof with Docker on this Mac** (Docker 28.4.0 with the containerd image store). A Dockerfile
+`FROM debian:bookworm-slim` with `ARG V` was built as `hydo-m482-probe:1` and imported with
+`--from-docker`:
+
+1. fetch-images.sh with the file there said "the local Docker's hydo-m482-probe:1 for
+   linux/arm64, sha256:ccacfad9…, as saved" and exited 0.
+2. `docker build --build-arg V=2 -t hydo-m482-probe:1` built another image under the name.
+3. `hydo build --check` warned: "./images/hydo-m482-probe-1-arm64-oci is not the local Docker's
+   hydo-m482-probe:1 for linux/arm64 any more ... To save the new one and re-pin it:
+   HYDO_ACCEPT_REBUILD=1 sh ./fetch-images.sh".
+4. fetch-images.sh said the file is not the local Docker's image any more, saved it again, stopped
+   at the pin, and exited 1. The file kept its bytes (`ed16c7b4…`), and the new one waited at
+   `.rebuilt`.
+5. `HYDO_ACCEPT_REBUILD=1 sh fetch-images.sh` re-pinned the image and exited 0. The file became
+   `1a3358c9…`.
+6. `hydo build --check` warned no more.
+
+The test `private_registry::with_docker_a_private_registry_and_from_docker` does the same steps
+with Docker's `registry:2` and images loaded from archives, and checks that a missing Docker CLI
+keeps the file.
+
+**Checks.** `cargo fmt --all --check`; `cargo clippy -p hydo-image -p hydo-manifest -p hydo-build
+-p hydo-compose -p hydo --all-targets -- -D warnings`; the tests of `hydo-image` (23),
+`hydo-manifest` (104), `hydo-build` (67 and 36), `hydo-compose` (48 and 45, the Docker test run
+with Docker), `hydo` (330 and 85, with `equivalence::cli_matches_golden`), `hydo-config` (8) and
+`hydo-agents --test it` (16) passed; `sh ci/vale.sh` found nothing.
+
+**What moves.** No recorded value moves at the epoch 8: the import's text is in no recorded image,
+the rest is the host's, and `hosts_own_name` is off. At the epoch 9, every image without a
+`root.text` `/etc/hosts` and every image service's tree gets one more line in `/etc/hosts`, so
+their bytes and fingerprints move with the epoch. The text goldens of the import
+(`hydo-compose`'s `golden.json`, `k8s-cluster.yaml`, `k8s-voting.yaml`), the validators' answers
+(the unknown-key message names `hosts_own_name`; the `--check` lines of the TigerBeetle example
+gain the warning), the CLI golden of `hydo guide manifest`, the skill's hash and the schema were
+recorded again. Open item 285 has what is left.

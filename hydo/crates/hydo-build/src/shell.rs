@@ -116,6 +116,33 @@ pub fn resolv_conf_on(m: &Value) -> bool {
         .unwrap_or(hydo_image::defaults(hydo_image::EPOCH, "x86_64").resolv_conf)
 }
 
+/// Milestone 482 (tentative number): the line of hydo's /etc/hosts that names the guest's own
+/// host name on `arch` (`127.0.1.1 hvm` on arm64, `127.0.1.1 (none)` on x86_64), when
+/// `guest.hosts_own_name` or the epoch this hydo builds at turns it on
+/// ([`hydo_image::EpochDefaults::hosts_own_name`]); None otherwise.
+pub fn own_name_line(m: &Value, arch: &str) -> Option<String> {
+    let on = m
+        .get("guest")
+        .and_then(|g| g.get("hosts_own_name"))
+        .and_then(Value::as_bool)
+        .unwrap_or(hydo_image::defaults(hydo_image::EPOCH, arch).hosts_own_name);
+    on.then(|| {
+        format!(
+            "{} {}\n",
+            hydo_image::OWN_NAME_ADDR,
+            hydo_image::guest_hostname(arch)
+        )
+    })
+}
+
+/// [`default_hosts`] and, when it is on, the guest's own host name ([`own_name_line`]): the
+/// guest's /etc/hosts on `arch` when the manifest gives none.
+pub fn default_hosts_for(m: &Value, arch: &str) -> String {
+    let mut h = default_hosts(m);
+    h.push_str(&own_name_line(m, arch).unwrap_or_default());
+    h
+}
+
 /// `default_hosts(m)`: /etc/hosts when the manifest gives none.
 ///
 /// Milestone 431: a service's `aliases:` follow its name on its line (with network: loopback, on

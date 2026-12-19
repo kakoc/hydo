@@ -1054,7 +1054,7 @@ pub fn build(
         }
     }
     stage_files(&m, manifest_path, &r, &|s| store.view(s).exists())?;
-    default_etc(&r, &shell::default_hosts(&m))?;
+    default_etc(&r, &shell::default_hosts_for(&m, "x86_64"))?;
     default_resolv(&r, &m)?;
     let trust = tls_stage(&mut p.data, &tls_eps, &r, io)?;
     let tools = ShellTools {

@@ -902,6 +902,14 @@ pub struct Guest {
     /// runs it had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_as_user: Option<bool>,
+    /// hydo's /etc/hosts (the guest's and each image service's own) names the guest's host name
+    /// (`hvm` on the Mac, `(none)` on hvx and KVM) at 127.0.1.1, so a program that looks up its
+    /// own host name finds it, as Docker writes each container's name into its /etc/hosts
+    /// (Kafka's broker stops with `UnknownHostException` without it). An /etc/hosts of
+    /// `root.text` stays as written. The default for images built at the fingerprint epoch 9 and
+    /// later; an image built earlier keeps its bytes (Milestone 482).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosts_own_name: Option<bool>,
     /// The Mac and KVM engines boot the guest with a kernel that has per-process I/O
     /// accounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in
     /// Typesense stops without it). The default for images built at fingerprint epoch 7 and

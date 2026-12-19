@@ -43,6 +43,13 @@ Check each item and report what you found.
   needs a license, or a changed copy of the file that decides it: put the copy into the root
   with `root.files` and mount it over the image's file with `mounts:`. The example
   `hydo/onboard/examples/rocketchat` does this (`hydo/airgap/`).
+- **The guest's own host name.** Every service shares the guest's host name: `hvm` on the Mac
+  engine, `(none)` on hvx and KVM. A program that looks it up stops at its start when
+  `/etc/hosts` lacks it, as Kafka's broker does with `java.net.UnknownHostException: hvm` for a
+  listener without an address. `hydo compose` writes `127.0.1.1 hvm (none)` into the manifest's
+  `/etc/hosts`. Add that line to a hand-written `root.text` `/etc/hosts`, or set
+  `guest.hosts_own_name: true` (MANIFEST.md, "The guest's own host name"). `hydo build --check`
+  warns when the line is missing.
 - **Listening address.** On one shared loopback network, bind every service to 127.0.0.1 (or to
   its `addr:`). With `network: bridge`, a service that others call must listen on `0.0.0.0` or on
   its `addr:`. Inside its namespace, 127.0.0.1 is reachable only from the service itself, as in a

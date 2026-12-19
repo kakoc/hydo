@@ -1542,12 +1542,71 @@ pub fn crawl_line(dir: &Path) -> Option<String> {
     })
 }
 
-/// What [`KNOWN_HAZARDS`] says about a log's text, the first entry whose words are all in it.
-fn known_hazard(text: &str) -> Option<&'static str> {
+/// What [`KNOWN_HAZARDS`] says about a log's text, the first entry whose words are all in it;
+/// else what [`own_name_hazard`] says.
+fn known_hazard(text: &str) -> Option<String> {
     KNOWN_HAZARDS
         .iter()
         .find(|(words, _)| words.iter().all(|w| text.contains(w)))
-        .map(|(_, why)| *why)
+        .map(|(_, why)| why.to_string())
+        .or_else(|| own_name_hazard(text))
+}
+
+/// Milestone 482 (tentative number): the words with which a program, or the library it calls,
+/// reports a name it could not look up: Java's exception, glibc's and musl's texts of
+/// getaddrinfo's errors (`EAI_NONAME`, `EAI_AGAIN`), Go's, Node's, Erlang's (RabbitMQ's `epmd
+/// error for host ...: nxdomain`) and sudo's.
+const LOOKUP_FAILED: &[&str] = &[
+    "UnknownHostException",
+    "Name or service not known",
+    "Temporary failure in name resolution",
+    "Name does not resolve",
+    "Try again",
+    "getaddrinfo",
+    "no such host",
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "nxdomain",
+    "unable to resolve host",
+];
+
+/// Whether `line` names `name` as a word of its own (not inside a longer host name).
+fn names_word(line: &str, name: &str) -> bool {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    line.match_indices(name).any(|(i, _)| {
+        let before = line[..i].chars().next_back();
+        let after = line[i + name.len()..].chars().next();
+        !before.is_some_and(part) && !after.is_some_and(part)
+    })
+}
+
+/// Milestone 482 (tentative number): a log line where a lookup of the guest's own host name
+/// failed (`hvm` on the Mac engine, `(none)` on hvx and KVM), and what to do. Kafka's broker,
+/// which resolves `InetAddress.getLocalHost()` for a listener on 0.0.0.0, stopped at its start
+/// with `java.net.UnknownHostException: hvm: hvm: Try again`, because the manifest's own
+/// /etc/hosts named the services and `localhost` only; Docker writes each container's host name
+/// into its /etc/hosts.
+fn own_name_hazard(text: &str) -> Option<String> {
+    let names = [
+        hydo_image::guest_hostname("arm64"),
+        hydo_image::guest_hostname("x86_64"),
+    ];
+    let name = text.lines().find_map(|l| {
+        if !LOOKUP_FAILED.iter().any(|w| l.contains(w)) {
+            return None;
+        }
+        names.into_iter().find(|n| names_word(l, n))
+    })?;
+    Some(format!(
+        "it looks up its own host name `{name}` (the guest's), which the guest's /etc/hosts does \
+         not name, and stops (Java's InetAddress.getLocalHost(), which Kafka's broker calls for a \
+         listener on 0.0.0.0, throws UnknownHostException; Docker writes each container's host \
+         name into its /etc/hosts): add the line `{}` to root.text's /etc/hosts (`hydo compose` \
+         writes it since Milestone 482; `hydo build --check` warns when it is missing), or, \
+         when hydo writes /etc/hosts, set guest.hosts_own_name: true (the default from the \
+         fingerprint epoch 9)",
+        hydo_image::own_name_line_all().trim_end()
+    ))
 }
 
 /// Milestone 428: put the known hazard of each service log in `logs` ((service, text)) first
@@ -2849,6 +2908,38 @@ mod tests {
                 .contains("pid_namespace: true")
         );
         assert_eq!(known_hazard("Operation not permitted"), None);
+        // Milestone 482 (tentative number): a lookup of the guest's own host name
+        let kafka = "[2026-12-19 10:00:00,000] ERROR Exiting Kafka due to fatal exception (kafka.Kafka$)\njava.net.UnknownHostException: hvm: hvm: Try again\n\tat java.base/java.net.InetAddress.getLocalHost(InetAddress.java:1915)";
+        let why = known_hazard(kafka).unwrap();
+        assert!(why.contains("own host name `hvm`"), "{why}");
+        assert!(why.contains("127.0.1.1 hvm (none)") && why.contains("guest.hosts_own_name"));
+        for (line, name) in [
+            (
+                "java.net.UnknownHostException: (none): (none): Name or service not known",
+                "(none)",
+            ),
+            (
+                "sudo: unable to resolve host (none): Name or service not known",
+                "(none)",
+            ),
+            (
+                "ERROR: epmd error for host hvm: nxdomain (non-existing domain)",
+                "hvm",
+            ),
+            ("getaddrinfo(hvm): Name does not resolve", "hvm"),
+            ("Error: getaddrinfo ENOTFOUND hvm", "hvm"),
+            ("lookup (none): no such host", "(none)"),
+        ] {
+            let why = own_name_hazard(line).unwrap_or_else(|| panic!("{line}"));
+            assert!(why.contains(&format!("`{name}`")), "{line}: {why}");
+        }
+        // another name, or the own name without a failed lookup, is not this hazard
+        assert_eq!(
+            own_name_hazard("java.net.UnknownHostException: kafka-1"),
+            None
+        );
+        assert_eq!(own_name_hazard("lookup hvmx: no such host"), None);
+        assert_eq!(own_name_hazard("booted on hvm (none)"), None);
         // Milestone 434: Rocket.Chat's air-gapped restriction, in hydo-drive's trial write
         let rc = "hydo-drive: r0: write POST /api/v1/chat.sendMessage answered 400: {\"success\":false,\"error\":\"restricted-workspace\"}";
         assert!(known_hazard(rc)

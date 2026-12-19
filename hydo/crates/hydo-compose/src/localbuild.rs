@@ -246,17 +246,85 @@ pub fn save(
     }
 }
 
+/// `<docker> image inspect --platform linux/<arch> --format {{.Id}} <reference>` (Milestone
+/// 482, tentative number): the id by which the local Docker names its image of `reference` for
+/// `arch` now. A Docker without `--platform` for `inspect` (before 28, or Podman) is asked
+/// without it, and its one image's architecture is checked.
+pub fn docker_image_id(docker: &str, arch: &str, reference: &str) -> Result<String, String> {
+    let plat = format!("linux/{}", plat_key(arch));
+    let ask = |with_platform: bool| -> Result<String, String> {
+        let mut c = Command::new(docker);
+        c.args(["image", "inspect"]);
+        if with_platform {
+            c.args(["--platform", &plat]);
+        }
+        let o = c
+            .args(["--format", "{{.Id}} {{.Architecture}}", reference])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("{docker} image inspect: {e}"))?;
+        if !o.status.success() {
+            return Err(String::from_utf8_lossy(&o.stderr).trim().to_string());
+        }
+        let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        let (id, got) = out.split_once(' ').unwrap_or((out.as_str(), ""));
+        if !with_platform && !got.is_empty() && got != plat_key(arch) {
+            return Err(format!(
+                "the local Docker holds {reference} for linux/{got}, not {plat}"
+            ));
+        }
+        Ok(id.to_string())
+    };
+    match ask(true) {
+        Ok(id) => Ok(id),
+        Err(e) if e.contains("unknown flag") || e.contains("--platform") => ask(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// What the local Docker holds under a reference, beside an image file saved from it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fresh {
+    /// The file holds the local Docker's image (the id given).
+    Same(String),
+    /// The local Docker's image (the id given) is not the file's: it was built or pulled again
+    /// after the file was saved.
+    Other(String),
+    /// It cannot be told (the reason): the image is not in the local Docker, or the file
+    /// cannot be read.
+    Unknown(String),
+}
+
+/// Milestone 482 (tentative number): whether the image file `out` still holds the local
+/// Docker's image of `reference` for `arch`. A local `docker build` under the pinned name, or a
+/// pull, gives the name another image, and fetch-images.sh kept the old file because it was
+/// there.
+pub fn freshness(docker: &str, arch: &str, out: &str, reference: &str) -> Fresh {
+    let id = match docker_image_id(docker, arch, reference) {
+        Ok(id) => id,
+        Err(e) => return Fresh::Unknown(e),
+    };
+    match ocilocal::file_ids(out) {
+        Ok(ids) if ids.contains(&id) => Fresh::Same(id),
+        Ok(_) => Fresh::Other(id),
+        Err(e) => Fresh::Unknown(e.0),
+    }
+}
+
 const DOCKER_USAGE: &str =
     "hydo-fetch-image docker -- save one image from the local Docker and check it against its pin
 (fetch-images.sh calls it for the images that `hydo compose --from-docker` took from there).
 
     hydo-fetch-image docker [--docker CLI] [--accept 0|1] <x86_64|arm64> <out> <lock> <ref>
 
-It runs `<cli> save --platform linux/<arch> <ref>`, reads the digest of the saved image, and
-compares it with the lock file's pin for <ref>. The same digest, or no pin yet (then it is
-recorded), puts the file at <out>. Another digest keeps the new file at <out>.rebuilt and exits
-1, unless --accept 1 (fetch-images.sh: HYDO_ACCEPT_REBUILD=1) takes it and re-pins. Exit status
-3: no Docker CLI answered.
+When <out> is there, it first compares the file with the local Docker's image of <ref> (`<cli>
+image inspect --platform linux/<arch>`): the same image, an image the local Docker does not hold,
+or no Docker CLI keeps the file and exits 0. Otherwise (no file, or the local Docker's image was
+built or pulled again since the file was saved) it runs `<cli> save --platform linux/<arch>
+<ref>`, reads the digest of the saved image, and compares it with the lock file's pin for <ref>.
+The same digest, or no pin yet (then it is recorded), puts the file at <out>. Another digest
+keeps the new file at <out>.rebuilt and exits 1, unless --accept 1 (fetch-images.sh:
+HYDO_ACCEPT_REBUILD=1) takes it and re-pins. Exit status 3: no file and no Docker CLI answered.
 ";
 
 /// `hydo-fetch-image docker ...`: the exit status.
@@ -287,8 +355,18 @@ pub fn docker_main(a: &[String]) -> i32 {
     }
     let (arch, out, lock, rf) = (&pos[0], &pos[1], &pos[2], &pos[3]);
     let p = "fetch-images.sh";
+    let pk = plat_key(arch);
+    let there = Path::new(out).exists();
     let d = match find_docker(docker.as_deref()) {
         Docker::Found(d) => d,
+        // Milestone 482 (tentative number): a file that is there is used without a Docker
+        _ if there => {
+            eprintln!(
+                "{p}: {out} is there; no Docker CLI answers, so it is not compared with the local \
+                 Docker's {rf}"
+            );
+            return 0;
+        }
         other => {
             eprintln!(
                 "{p}: {out} is saved from the local Docker (hydo compose --from-docker), but {}. \
@@ -301,6 +379,29 @@ pub fn docker_main(a: &[String]) -> i32 {
             return 3;
         }
     };
+    // Milestone 482 (tentative number): a file that is there is compared with the local
+    // Docker's image; before, the script skipped it, and a local `docker build` under the pinned
+    // name left the old image in the file, which `hydo build` used without a word
+    if there {
+        match freshness(&d, arch, out, rf) {
+            Fresh::Same(id) => {
+                eprintln!("{p}: {out}: the local Docker's {rf} for linux/{pk}, {id}, as saved");
+                return 0;
+            }
+            Fresh::Unknown(why) => {
+                eprintln!(
+                    "{p}: {out} is there and kept; it is not compared with the local Docker's \
+                     {rf}: {why}"
+                );
+                return 0;
+            }
+            Fresh::Other(id) => eprintln!(
+                "{p}: {out} is not the local Docker's {rf} for linux/{pk} any more: the local \
+                 Docker's image is {id}, built or pulled again after the file was saved. Saving it \
+                 again"
+            ),
+        }
+    }
     let (part, info) = match save(p, &d, ".", arch, rf, out) {
         Ok(x) => x,
         Err(e) => {
@@ -309,6 +410,119 @@ pub fn docker_main(a: &[String]) -> i32 {
         }
     };
     check_pin(&SAVED, p, &part, &info, arch, out, rf, lock, rf, accept)
+}
+
+/// Milestone 482 (tentative number): the warnings of `hydo build` about the image files that
+/// fetch-images.sh saved from the local Docker (`from_docker: true` in `hydo-compose.lock.json`
+/// beside the manifest at `manifest`) for `arch`, whose image the local Docker no longer holds
+/// under that name: built or pulled again after the save. Each names the command that saves it
+/// again. Nothing when the manifest has no such image or no Docker CLI answers.
+pub fn stale_warnings(manifest: &str, arch: &str) -> Vec<String> {
+    let mdir = Path::new(manifest)
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let Some(lock) = std::fs::read(mdir.join("hydo-compose.lock.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    else {
+        return Vec::new();
+    };
+    // the short names (`name:tag`, a service's image_ref) of the images saved from the Docker
+    let saved: Vec<(String, String)> = lock["images"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, e)| e["from_docker"] == serde_json::Value::Bool(true))
+        .map(|(rf, e)| {
+            let name = e["name"].as_str().unwrap_or("").to_string();
+            let short = match e["tag"].as_str() {
+                Some(t) if !t.is_empty() => format!("{name}:{t}"),
+                _ => name,
+            };
+            (short, rf.clone())
+        })
+        .collect();
+    if saved.is_empty() {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read_to_string(manifest) else {
+        return Vec::new();
+    };
+    let Ok(m) = hydo_manifest::yaml::parse_yaml(&text, manifest) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(String, String)> = Vec::new();
+    for sv in m["services"].as_array().into_iter().flatten() {
+        let Some(short) = sv["image_ref"].as_str() else {
+            continue;
+        };
+        let Some((_, rf)) = saved.iter().find(|(s, _)| s == short) else {
+            continue;
+        };
+        let path = match &sv["image"] {
+            serde_json::Value::String(p) => p.clone(),
+            v => match v[arch].as_str() {
+                Some(p) => p.to_string(),
+                None => continue,
+            },
+        };
+        if !files.iter().any(|(p, _)| *p == path) {
+            files.push((path, rf.clone()));
+        }
+    }
+    if files.is_empty() {
+        return Vec::new();
+    }
+    // `docker`, else `podman` (HYDO_DOCKER is fetch-images.sh's variable, not hydo's)
+    let Docker::Found(d) = find_docker(None) else {
+        return Vec::new();
+    };
+    let script = mdir.join("fetch-images.sh");
+    let script_text = std::fs::read_to_string(&script).unwrap_or_default();
+    let mut out = Vec::new();
+    for (path, rf) in files {
+        let full = mdir.join(&path);
+        if !full.exists() {
+            continue;
+        }
+        let Fresh::Other(id) = freshness(&d, arch, &full.display().to_string(), &rf) else {
+            continue;
+        };
+        // a fetch-images.sh of hydo 0.13 and before skips a file that is there
+        let old = script_text.lines().any(|l| {
+            l.contains("\"$F\" docker ")
+                && l.contains(&shlex::quote(&path))
+                && (l.contains("|| [ -f ") || l.contains("|| [ -e "))
+        });
+        let cmd = if script_text.is_empty() || old {
+            format!(
+                "cd {} && hydo-fetch-image docker --accept 1 {arch} {} hydo-compose.lock.json {}{}",
+                shlex::quote(&mdir.display().to_string()),
+                shlex::quote(&path),
+                shlex::quote(&rf),
+                if old {
+                    " (this fetch-images.sh, of an older hydo compose, skips a file that is \
+                     there; hydo compose writes one that compares it)"
+                } else {
+                    ""
+                }
+            )
+        } else {
+            format!(
+                "HYDO_ACCEPT_REBUILD=1 sh {}",
+                shlex::quote(&script.display().to_string())
+            )
+        };
+        out.push(format!(
+            "{} is not the local Docker's {rf} for linux/{} any more: the local Docker's image is \
+             {id}, built or pulled again after fetch-images.sh saved the file, and this build \
+             uses the old image. To save the new one and re-pin it: {cmd}",
+            full.display(),
+            plat_key(arch)
+        ));
+    }
+    out
 }
 
 const BUILD_USAGE: &str =

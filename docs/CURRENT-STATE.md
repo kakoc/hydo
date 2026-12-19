@@ -1137,7 +1137,8 @@ looked, and suggests `docker login <host>` or `--from-docker`. With `--from-dock
 whose registry refuses or does not answer is saved from the local Docker (`docker save
 --platform`) and pinned in the lock file (`from_docker: true`). fetch-images.sh saves a missing
 file again with `hydo-fetch-image docker` and stops at another digest until
-`HYDO_ACCEPT_REBUILD=1`. A registry on the loopback is reached over plain HTTP, as Docker does.
+`HYDO_ACCEPT_REBUILD=1`. Since M482 it also compares a file that is there with the local Docker's
+image under the name, and `hydo build` warns when they differ. A registry on the loopback is reached over plain HTTP, as Docker does.
 The proof is a registry in the test process and Docker's `registry:2` with htpasswd, never a
 real registry. Since M347 an image with only a linux/arm64 build is imported without
 `--from-docker`, and its settings come from that build. `hydo compose` warns that it runs on
@@ -1443,8 +1444,8 @@ addresses a cause that many apps share; none names an app.
   `.env` leaves a placeholder (`REPLACE_WITH_LONG_SECRET`, `change-me`) or requires it unset
   (`${APP_SECRET:?}`). The value has the form that the placeholder, a comment, or the README
   names (`openssl rand -hex 32` gives 64 hexadecimal digits). The import reads an example `.env`
-  only for a file that uses a variable, and its `/etc/hosts` has `127.0.0.1 (none)` for the
-  guest's hostname.
+  only for a file that uses a variable, and its `/etc/hosts` names the guest's host name with
+  M482's line `127.0.1.1 hvm (none)`.
 - A failed run without faults gets one more build and run for each of these fixes:
   - a tmpfs for each service whose own log names a folder of its read-only root;
   - `writable: overlay` for a write to `/etc` or the root's top, or for an exit without a named
@@ -1968,6 +1969,24 @@ system with MySQL, Kafka, and Rust services. None moves a recorded value; the ep
   `HYDO_*` variables, `/tmp/hydo` and `/data`, besides the image's environment.
 
 The details are in `docs/HISTORY.md` Milestone 485; open item 281 has what is left.
+
+**The guest's host name and stale images from the local Docker (M482, tentative number).** Two
+gaps of a user's onboarding of a 16-service system with MySQL, Kafka, and Rust services on the Mac.
+The epoch stays 8:
+- The guest's host name is `hvm` on the Mac engine and `(none)` on hvx and KVM, and `/etc/hosts`
+  did not name it. Kafka's broker stopped with `java.net.UnknownHostException: hvm` for a
+  listener without an address. `hydo compose` and `hydo k8s` now write `127.0.1.1 hvm (none)`
+  into the manifest's `/etc/hosts`.
+- `guest.hosts_own_name: true` adds `127.0.1.1 <host name>` to the `/etc/hosts` that hydo writes.
+  It is the default from the fingerprint epoch 9 (`hosts_own_name`).
+- `hydo build --check` warns when the manifest's own `/etc/hosts` lacks the host name. The
+  diagnosis names a failed lookup of the guest's own host name (Java, glibc, musl, Go, Node,
+  Erlang and sudo texts) and the line to add.
+- fetch-images.sh compares an image file saved with `--from-docker` with the local Docker's image
+  under the name, saves it again when it changed, and stops at the pin until
+  `HYDO_ACCEPT_REBUILD=1`. `hydo build` warns about such a file with the command that saves it.
+
+The details are in `docs/HISTORY.md` Milestone 482; open item 285 has what is left.
 
 ## Rules and audits
 
