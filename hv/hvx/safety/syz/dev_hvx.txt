@@ -32,6 +32,8 @@ ioctl$HVX_SET_DISK(fd fd_hvx, cmd const[HVX_SET_DISK], arg ptr[in, hvx_disk_set]
 ioctl$HVX_SET_DISK_edge(fd fd_hvx, cmd const[HVX_SET_DISK], arg ptr[in, hvx_disk_edge])
 ioctl$HVX_GET_DISK(fd fd_hvx, cmd const[HVX_GET_DISK], arg ptr[inout, hvx_disk_get])
 ioctl$HVX_GET_DISK_MAP(fd fd_hvx, cmd const[HVX_GET_DISK_MAP], arg ptr[inout, hvx_disk_map])
+ioctl$HVX_GET_CMOS(fd fd_hvx, cmd const[HVX_GET_CMOS], arg ptr[out, array[int8, HVX_SIZEOF_hvx_cmos]])
+ioctl$HVX_SET_CMOS(fd fd_hvx, cmd const[HVX_SET_CMOS], arg ptr[in, hvx_cmos])
 ioctl$HVX_SET_FAULT(fd fd_hvx, cmd const[HVX_SET_FAULT], arg ptr[in, hvx_fault])
 ioctl$HVX_GET_FAULT(fd fd_hvx, cmd const[HVX_GET_FAULT], arg ptr[out, array[int8, HVX_SIZEOF_hvx_fault]])
 ioctl$HVX_NET_ATTACH(fd fd_hvx, cmd const[HVX_NET_ATTACH], arg ptr[in, hvx_net_config])
@@ -63,7 +65,7 @@ ioctl$HVX_GET_TURNCTL(fd fd_hvx, cmd const[HVX_GET_TURNCTL], arg ptr[out, array[
 hvx_open_flags = O_RDWR, O_CLOEXEC
 hvx_mmap_offset = 0, HVX_DISK_MMAP_OFFSET
 hvx_guest_flags = 1, 2
-hvx_vm_flags = HVX_VM_IDLE_HEARTBEAT, HVX_VM_X86_64_V2, HVX_VM_PMU_CLOCK, HVX_VM_PAUSE_EXIT, HVX_VM_PT_TRACE, HVX_VM_SMP_SCHED, HVX_VM_SMP_BOOT, HVX_VM_X86_64_V3, HVX_VM_CPU_CACHE, HVX_VM_TSC_JITTER
+hvx_vm_flags = HVX_VM_IDLE_HEARTBEAT, HVX_VM_X86_64_V2, HVX_VM_PMU_CLOCK, HVX_VM_PAUSE_EXIT, HVX_VM_PT_TRACE, HVX_VM_SMP_SCHED, HVX_VM_SMP_BOOT, HVX_VM_X86_64_V3, HVX_VM_CPU_CACHE, HVX_VM_TSC_JITTER, HVX_VM_CMOS_CLOCK
 hvx_run_flags = HVX_RUN_SINGLE_STEP, HVX_RUN_RESET_ICOUNT
 hvx_tsc_mode = HVX_TSC_COUNTER, HVX_TSC_ICOUNT
 hvx_disk_flags = HVX_DISK_NO_IDMAP, HVX_DISK_SPARSE
@@ -177,6 +179,11 @@ hvx_disk_edge {
 	flags	flags[hvx_disk_flags, int64]
 }
 hvx_disk_edge_sizes = 0, 1, 0x100000001, 0x800000000, 0x800000001, 0xffffffffffffffff
+hvx_cmos {
+	index	int32[0:130]
+	reserved	const[0, int32]
+	ram	array[int8, 128]
+}
 hvx_disk_map {
 	bitmap	ptr64[out, array[int64, 0:64]]
 	n_pages	int64[0:4200]

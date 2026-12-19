@@ -34,11 +34,12 @@ hvx_linux hvx_boot_verify hvx_disk_boot_verify"
 REPROS="hvx_repro_pageleak hvx_repro_pmu hvx_repro_txlen hvx_repro_unsync hvx_repro_pcishift hvx_repro_diskrace hvx_repro_repins hvx_repro_vqloop"
 
 D="$SAFETY/${DEBUG_OUT:-debug}"	# DEBUG_OUT/HVX_C: build another hvx.c (e.g. the unfixed one) into its own bundle
+# HVX_ABI: the hvx_abi.h for that hvx.c (an older module needs its own header: Milestone 478)
 rm -rf "$D/root"; mkdir -p "$D/root"/{bin,hvx,guest,proc,sys,dev,tmp}
 
 # 1. the module, built against the debug kernel (KASAN/KCOV/UBSAN flags come from its kbuild)
 rm -rf "$D/mod"; mkdir -p "$D/mod"
-cp "${HVX_C:-$HVX/hvx.c}" "$D/mod/hvx.c"; cp "$HVX/hvx_abi.h" "$HVX/Makefile" "$D/mod/"
+cp "${HVX_C:-$HVX/hvx.c}" "$D/mod/hvx.c"; cp "${HVX_ABI:-$HVX/hvx_abi.h}" "$D/mod/hvx_abi.h"; cp "$HVX/Makefile" "$D/mod/"
 echo "make -C '$K' M='$D/mod' modules" > "$D/mod/build.sh"
 safety_build "$D/mod/build.sh" "$D/mod/make.log" gnumake flex bison bc elfutils openssl perl
 grep -E 'warning:|error:' "$D/mod/make.log" | grep -v 'compiler differs' || true
