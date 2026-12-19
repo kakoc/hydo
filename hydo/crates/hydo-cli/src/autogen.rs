@@ -1148,6 +1148,13 @@ fn answer_id(spec: &Value, op: &Value) -> Option<String> {
                 if p.contains_key("id") {
                     return Some("id".into());
                 }
+                // Milestone 479 (tentative number): the item's own id (`ID`, `UID`, `uuid`)
+                // before another's (`ParentUID`, `CoverUID`)
+                for own in ["id", "uid", "uuid", "_id"] {
+                    if let Some(k) = p.keys().find(|k| k.eq_ignore_ascii_case(own)) {
+                        return Some(k.clone());
+                    }
+                }
                 if let Some(k) = p.keys().find(|k| k.to_ascii_lowercase().ends_with("id")) {
                     return Some(k.clone());
                 }
@@ -1210,10 +1217,57 @@ fn array_path(spec: &Value, schema: &Value) -> Option<String> {
 
 /// Milestone 429: the lines that an OpenAPI description gives beside the write and the read of a
 /// collection `col`: the collection's list, with its count when its answer has one.
+/// Milestone 479 (tentative number): the query of a list's required parameters (PhotoPrism's
+/// `GET /api/v1/albums` answers `400` without `count`): each one's default, example or first
+/// value of its enumeration, else a number's maximum or 1000. None when a required parameter
+/// has no such value (the plan then has no `list` line).
+fn required_query(spec: &Value, op: &Value) -> Option<String> {
+    let mut q: Vec<String> = Vec::new();
+    for p in op
+        .get("parameters")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let p = resolve(spec, p);
+        if p["in"] != "query" || p["required"] != true {
+            continue;
+        }
+        let name = p["name"].as_str()?;
+        // Swagger 2.0 keeps the type on the parameter, OpenAPI 3 in its schema
+        let sch = p.get("schema").map(|x| resolve(spec, x)).unwrap_or(p);
+        let v = sch
+            .get("default")
+            .or_else(|| sch.get("example"))
+            .or_else(|| sch.get("enum").and_then(|e| e.get(0)))
+            .cloned()
+            .or_else(|| match sch["type"].as_str() {
+                Some("integer" | "number") => Some(
+                    sch.get("maximum")
+                        .and_then(Value::as_u64)
+                        .map(|m| m.min(1000))
+                        .unwrap_or(1000)
+                        .into(),
+                ),
+                _ => None,
+            })?;
+        let v = match v {
+            Value::String(x) => x,
+            other => other.to_string(),
+        };
+        q.push(format!("{name}={}", form_value(&v)));
+    }
+    Some(q.join("&"))
+}
+
 fn openapi_ops(spec: &Value, base: &str, paths: &Map<String, Value>, col: &str) -> Vec<String> {
     let mut o = Vec::new();
     if let Some(get) = paths.get(col).and_then(|x| x.get("get")) {
-        o.push(format!("  list {base}{col}"));
+        let Some(q) = required_query(spec, get) else {
+            return o;
+        };
+        let q = if q.is_empty() { q } else { format!("?{q}") };
+        o.push(format!("  list {base}{col}{q}"));
         if let Some(c) = answer_schema(spec, get).and_then(|s| count_prop(spec, s)) {
             o.push(format!("  count {c}"));
         }
@@ -1357,6 +1411,443 @@ fn openapi_secured(spec: &Value, lines: &[String]) -> bool {
     }
 }
 
+/// Milestone 479 (tentative number): a Swagger 2.0 description in the shape of OpenAPI 3, as
+/// far as the plan reads it: `basePath` as the first server, an operation's `in: body`
+/// parameter as its `requestBody`, an answer's `schema` as its JSON content, and
+/// `securityDefinitions` as `components.securitySchemes`. An OpenAPI 3 description is returned
+/// as it is.
+pub fn as_openapi3(mut spec: Value) -> Value {
+    if spec.get("swagger").is_none() || spec.get("openapi").is_some() {
+        return spec;
+    }
+    if let Some(b) = spec
+        .get("basePath")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    {
+        spec["servers"] = serde_json::json!([{ "url": b }]);
+    }
+    if let Some(d) = spec.get("securityDefinitions").cloned() {
+        spec["components"]["securitySchemes"] = d;
+    }
+    if let Some(paths) = spec.get_mut("paths").and_then(Value::as_object_mut) {
+        for ops in paths.values_mut() {
+            let Some(ops) = ops.as_object_mut() else {
+                continue;
+            };
+            for op in ops.values_mut() {
+                let Some(o) = op.as_object_mut() else {
+                    continue;
+                };
+                let body = o
+                    .get("parameters")
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.iter().find(|x| x["in"] == "body"))
+                    .and_then(|x| x.get("schema"))
+                    .cloned();
+                if let Some(schema) = body {
+                    o.insert(
+                        "requestBody".into(),
+                        serde_json::json!({"content": {"application/json": {"schema": schema}}}),
+                    );
+                }
+                if let Some(rs) = o.get_mut("responses").and_then(Value::as_object_mut) {
+                    for r in rs.values_mut() {
+                        if let Some(schema) = r.get("schema").cloned() {
+                            r["content"] =
+                                serde_json::json!({"application/json": {"schema": schema}});
+                        }
+                    }
+                }
+            }
+        }
+    }
+    spec
+}
+
+/// The path part of an OpenAPI description's first server (`https://api.x/v1` gives `/v1`).
+fn spec_base(spec: &Value) -> String {
+    spec.get("servers")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(|s| s.get("url"))
+        .and_then(Value::as_str)
+        .map(|u| {
+            let p = u
+                .split("://")
+                .nth(1)
+                .map(|r| r.find('/').map(|k| &r[k..]).unwrap_or(""))
+                .unwrap_or(u);
+            p.trim_end_matches('/').to_string()
+        })
+        .unwrap_or_default()
+}
+
+/// Milestone 479 (tentative number): the user and the password of an account that a service's
+/// environment names, and the names of the variables: `<P>_PASSWORD` (or `_PASS`, `_PASSWD`,
+/// `_PWD`) with `<P>_USER` (or `_USERNAME`, `_NAME`, `_LOGIN`, `_EMAIL`), where `<P>` names an
+/// administrator or a first user (`ADMIN`, `SUPERUSER`, `DEFAULTUSER`, `OWNER`, `INITIAL`) and
+/// no other service's account (a database's, a mail server's). An administrator without a user
+/// variable is `admin`, the default of most apps (Gotify's `GOTIFY_DEFAULTUSER_PASS`). A pair of
+/// `<P>_USERNAME` and `<P>_PASSWORD` counts without such a word, after the administrators.
+pub fn named_signin(s: &Svc) -> Option<(String, String, String)> {
+    const PASS: &[&str] = &["_PASSWORD", "_PASSWD", "_PASS", "_PWD"];
+    const USER: &[&str] = &[
+        "_USERNAME",
+        "_USER_NAME",
+        "_USER",
+        "_LOGIN",
+        "_EMAIL",
+        "_MAIL",
+        "_NAME",
+    ];
+    const ACCOUNT: &[&str] = &[
+        "ADMIN",
+        "ADMINISTRATOR",
+        "SUPERUSER",
+        "DEFAULTUSER",
+        "OWNER",
+        "INITIAL",
+        "DEFAULT",
+        "FIRST",
+        "SUPERADMIN",
+        "ROOTUSER",
+    ];
+    const OTHER: &[&str] = &[
+        "DB",
+        "DATABASE",
+        "POSTGRES",
+        "POSTGRESQL",
+        "PG",
+        "MYSQL",
+        "MARIADB",
+        "MONGO",
+        "MONGODB",
+        "REDIS",
+        "SMTP",
+        "MAIL",
+        "EMAIL",
+        "S3",
+        "MINIO",
+        "RABBITMQ",
+        "AMQP",
+        "LDAP",
+        "KEYSTORE",
+        "TRUSTSTORE",
+        "SSL",
+        "TLS",
+        "CERT",
+        "PROXY",
+        "ELASTIC",
+        "ELASTICSEARCH",
+        "CLICKHOUSE",
+        "NATS",
+        "KAFKA",
+        "MQTT",
+        "SQL",
+        "CACHE",
+        "QUEUE",
+        "BROKER",
+        "SFTP",
+        "FTP",
+        "IMAP",
+        "SMB",
+        "VNC",
+        "REGISTRY",
+        "DOCKER",
+        "GIT",
+        "MEILI",
+        "TYPESENSE",
+        "OPENSEARCH",
+        "VALKEY",
+    ];
+    let get = |k: &str| {
+        s.env
+            .iter()
+            .find(|(x, v)| x == k && !v.is_empty())
+            .map(|(_, v)| v.clone())
+    };
+    let mut best: Option<(u8, String, String, String)> = None;
+    for (k, pw) in &s.env {
+        let Some(pre) = PASS.iter().find_map(|x| k.strip_suffix(x)) else {
+            continue;
+        };
+        if pw.is_empty() || pre.is_empty() {
+            continue;
+        }
+        let words: Vec<&str> = pre.split('_').collect();
+        if words.iter().any(|w| OTHER.contains(w)) {
+            continue;
+        }
+        let account = words.iter().any(|w| ACCOUNT.contains(w));
+        let user = USER
+            .iter()
+            .map(|x| format!("{pre}{x}"))
+            .find_map(|uk| get(&uk).map(|u| (uk, u)));
+        let (rank, u, names) = match (account, user) {
+            (true, Some((uk, u))) => (2, u, format!("{uk} and {k}")),
+            (true, None) => (1, "admin".to_string(), format!("{k}, with the user admin")),
+            (false, Some((uk, u))) if uk.ends_with("_USERNAME") => (0, u, format!("{uk} and {k}")),
+            _ => continue,
+        };
+        if best.as_ref().is_none_or(|b| rank > b.0) {
+            best = Some((rank, u, pw.clone(), names));
+        }
+    }
+    best.map(|(_, u, p, n)| (u, p, n))
+}
+
+/// The property names of a sign-in's body that take the user and the password.
+fn is_user_field(k: &str) -> bool {
+    let n = k.to_ascii_lowercase().replace(['_', '-'], "");
+    matches!(
+        n.as_str(),
+        "username"
+            | "user"
+            | "login"
+            | "loginid"
+            | "email"
+            | "identifier"
+            | "emailorusername"
+            | "account"
+            | "name"
+            | "usernameoremail"
+            | "emailorldaploginid"
+    )
+}
+
+fn is_password_field(k: &str) -> bool {
+    let n = k.to_ascii_lowercase().replace(['_', '-'], "");
+    matches!(n.as_str(), "password" | "pass" | "passwd" | "pwd")
+}
+
+/// The token's field in a sign-in's answer: one of the usual names, at the top or under `data`,
+/// else `access_token`, OAuth's name.
+fn token_field(spec: &Value, op: &Value) -> String {
+    const NAMES: &[&str] = &[
+        "access_token",
+        "accessToken",
+        "token",
+        "jwt",
+        "id_token",
+        "auth_token",
+        "authToken",
+        "session_token",
+        "sessionToken",
+    ];
+    let Some(sch) = answer_schema(spec, op) else {
+        return "access_token".into();
+    };
+    for (pre, s) in [
+        ("", sch),
+        ("data.", resolve(spec, &sch["properties"]["data"])),
+    ] {
+        if let Some(p) = s.get("properties").and_then(Value::as_object) {
+            if let Some(n) = NAMES.iter().find(|n| p.contains_key(**n)) {
+                return format!("{pre}{n}");
+            }
+        }
+    }
+    "access_token".into()
+}
+
+/// Milestone 479 (tentative number): the sign-in operation of an OpenAPI description: a POST
+/// whose last part is `login`, `session`, `sessions`, `signin`, `sign-in`, `authenticate` or
+/// `auth` (not OAuth's, OpenID's or SAML's), whose body has a password, or no schema. Its
+/// path, its JSON body with the user and the password, and the token's field.
+fn login_op(spec: &Value, user: &str, pw: &str) -> Option<(String, String, String)> {
+    const LAST: &[&str] = &[
+        "login",
+        "signin",
+        "sign-in",
+        "sign_in",
+        "session",
+        "sessions",
+        "authenticate",
+        "auth",
+    ];
+    let paths = spec.get("paths")?.as_object()?;
+    let mut cands: Vec<(usize, &String, &Value)> = paths
+        .iter()
+        .filter_map(|(p, ops)| {
+            let low = p.to_ascii_lowercase();
+            if [
+                "oauth", "oidc", "saml", "logout", "2fa", "otp", "sso", "token",
+            ]
+            .iter()
+            .any(|w| low.contains(w))
+            {
+                return None;
+            }
+            let last = low.trim_end_matches('/').rsplit('/').next()?;
+            let rank = LAST.iter().position(|x| *x == last)?;
+            Some((rank, p, ops.get("post")?))
+        })
+        .collect();
+    cands.sort_by_key(|(r, p, _)| (*r, p.len()));
+    cands.into_iter().find_map(|(_, p, op)| {
+        // a sign-in by a form (Gotify's `/auth/local/login` takes basic authentication and a
+        // form) is not this JSON one
+        let form = op
+            .get("consumes")
+            .and_then(Value::as_array)
+            .is_some_and(|c| {
+                !c.iter()
+                    .any(|x| x.as_str().is_some_and(|x| x.contains("json")))
+            })
+            || op
+                .get("parameters")
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|x| x["in"] == "formData"))
+            || op
+                .get("requestBody")
+                .and_then(|rb| resolve(spec, rb).get("content"))
+                .and_then(Value::as_object)
+                .is_some_and(|c| !c.keys().any(|k| k.contains("json")));
+        if form {
+            return None;
+        }
+        let schema = op
+            .get("requestBody")
+            .map(|rb| resolve(spec, rb))
+            .and_then(|rb| {
+                rb.get("content")?
+                    .as_object()?
+                    .iter()
+                    .find(|(k, _)| k.contains("json"))
+                    .map(|(_, v)| v)
+            })
+            .and_then(|m| m.get("schema"))
+            .map(|s| resolve(spec, s));
+        let props: Vec<String> = schema
+            .and_then(|s| s.get("properties"))
+            .and_then(Value::as_object)
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default();
+        let mut body = Map::new();
+        if props.is_empty() {
+            body.insert("username".into(), user.into());
+            if user.contains('@') {
+                body.insert("email".into(), user.into());
+            }
+            body.insert("password".into(), pw.into());
+        } else {
+            let pass = props.iter().find(|k| is_password_field(k))?;
+            // the user's name in one field: `username` before `email` unless the user is an
+            // address
+            let users: Vec<&String> = props.iter().filter(|k| is_user_field(k)).collect();
+            let field = users
+                .iter()
+                .find(|k| (k.to_ascii_lowercase().contains("mail")) == user.contains('@'))
+                .or(users.first())?;
+            body.insert((*field).clone(), user.into());
+            body.insert(pass.clone(), pw.into());
+        }
+        Some((
+            format!("{}{p}", spec_base(spec)),
+            Value::Object(body).to_string(),
+            token_field(spec, op),
+        ))
+    })
+}
+
+/// Whether an OpenAPI description declares basic authentication (`type: basic` in Swagger 2.0,
+/// `scheme: basic` of `type: http` in OpenAPI 3).
+fn declares_basic(spec: &Value) -> bool {
+    spec.pointer("/components/securitySchemes")
+        .and_then(Value::as_object)
+        .is_some_and(|m| {
+            m.values().any(|v| {
+                v["type"] == "basic"
+                    || (v["type"] == "http"
+                        && v["scheme"]
+                            .as_str()
+                            .is_some_and(|x| x.eq_ignore_ascii_case("basic")))
+            })
+        })
+}
+
+/// Milestone 479 (tentative number): the plan's lines that sign in as `user` with `pw`, how,
+/// and whether a description says so (else they are a guess): the description's sign-in
+/// operation, basic authentication that it declares, a sign-in route of the scan with a guessed
+/// body, or basic authentication.
+fn signin_lines(
+    spec: Option<&Value>,
+    writes: Option<&crate::writescan::Writes>,
+    user: &str,
+    pw: &str,
+) -> (Vec<String>, String, bool) {
+    let basic = format!(
+        "  header Authorization: Basic {}",
+        crate::htmlreport::base64(format!("{user}:{pw}").as_bytes())
+    );
+    if let Some(spec) = spec {
+        if let Some((path, body, token)) = login_op(spec, user, pw) {
+            return (
+                vec![
+                    format!("  login POST {path} {body}"),
+                    format!("  token json {token}"),
+                ],
+                format!("through the description's POST {path}"),
+                true,
+            );
+        }
+        if declares_basic(spec) {
+            return (
+                vec![basic],
+                "by basic authentication, which the description declares".into(),
+                true,
+            );
+        }
+    }
+    let route = writes.and_then(|w| {
+        w.routes.iter().find(|r| {
+            let last = r
+                .path
+                .trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .unwrap_or("");
+            r.method == "POST"
+                && r.class == "session"
+                && !r.path.contains('{')
+                && matches!(
+                    last.to_ascii_lowercase().as_str(),
+                    "login" | "signin" | "sign-in" | "session" | "sessions" | "authenticate"
+                )
+        })
+    });
+    if let Some(r) = route {
+        let mut body = Map::new();
+        body.insert(
+            if user.contains('@') {
+                "email"
+            } else {
+                "username"
+            }
+            .into(),
+            user.into(),
+        );
+        body.insert("password".into(), pw.into());
+        return (
+            vec![
+                format!("  login POST {} {}", r.path, Value::Object(body)),
+                "  token json access_token".into(),
+            ],
+            format!(
+                "through the sign-in route POST {} ({}:{}), with a guessed body and token",
+                r.path, r.file, r.line
+            ),
+            false,
+        );
+    }
+    (
+        vec![basic],
+        "by basic authentication, a guess: no sign-in route was found".into(),
+        false,
+    )
+}
+
 /// One HTTP resource read from an OpenAPI description: the lines under `resource ... http`.
 pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
     let paths = spec.get("paths")?.as_object()?;
@@ -1392,12 +1883,58 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
             None
         }
     };
-    // 1. PUT <col>/{x} with GET: the client names the item
+    // 1. POST <col> and GET <col>/{x}: the system names the item. Milestone 479 (tentative
+    // number): before a PUT of an id that the client chooses, which is most often an update of
+    // an item that the system made (PhotoPrism's `PUT /api/v1/faces/{id}` of faces that its
+    // detector makes)
+    for p in &names {
+        let Some((col, param)) = item_of(p) else {
+            continue;
+        };
+        let (Some(post), Some(_)) = (
+            paths.get(&col).and_then(|o| o.get("post")),
+            paths[*p].get("get"),
+        ) else {
+            continue;
+        };
+        let body = json_body(spec, post).unwrap_or(Value::Object(Map::new()));
+        // Milestone 479 (tentative number): the answer's field that the read's parameter names
+        // (PhotoPrism's `{uid}` is the album's `UID`; its `ID` is a number that the read does
+        // not take), else the answer's id
+        let named = answer_schema(spec, post).and_then(|sch| {
+            let want = param.trim_matches(['{', '}']);
+            props_of(spec, sch)
+                .into_iter()
+                .map(|(k, _)| k)
+                .find(|k| k.eq_ignore_ascii_case(want))
+                .cloned()
+        });
+        let id = named
+            .or_else(|| answer_id(spec, post))
+            .unwrap_or_else(|| "id".into());
+        let mut lines = vec![
+            format!("  write POST {base}{col} {body}"),
+            format!("  sid json {id}"),
+            format!("  read {base}{col}/{{sid}}"),
+        ];
+        lines.extend(openapi_ops(spec, &base, paths, &col));
+        return Some((
+            lines,
+            format!("the OpenAPI description's POST {col} and GET {p}"),
+        ));
+    }
+    // 2. PUT <col>/{x} with GET: the client names the item (a key-value API)
     for p in &names {
         let Some((col, param)) = item_of(p) else {
             continue;
         };
         let ops = &paths[*p];
+        // Milestone 479 (tentative number): a PUT with an id that the client chooses makes the
+        // item only where no POST of the collection does; beside such a POST it is an update of
+        // an item that exists (PhotoPrism's `PUT /api/v1/albums/{uid}` got 404 for a new id)
+        if paths.get(&col).and_then(|o| o.get("post")).is_some() {
+            continue;
+        }
         if let (Some(put), Some(_)) = (ops.get("put"), ops.get("get")) {
             let body = json_body(spec, put).unwrap_or(Value::Object(Map::new()));
             let mut lines = vec![
@@ -1411,28 +1948,6 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
                 format!("the OpenAPI description's PUT {p} and GET {p} ({param})"),
             ));
         }
-    }
-    // 2. POST <col> and GET <col>/{x}: the system names the item
-    for p in &names {
-        let Some((col, _)) = item_of(p) else { continue };
-        let (Some(post), Some(_)) = (
-            paths.get(&col).and_then(|o| o.get("post")),
-            paths[*p].get("get"),
-        ) else {
-            continue;
-        };
-        let body = json_body(spec, post).unwrap_or(Value::Object(Map::new()));
-        let id = answer_id(spec, post).unwrap_or_else(|| "id".into());
-        let mut lines = vec![
-            format!("  write POST {base}{col} {body}"),
-            format!("  sid json {id}"),
-            format!("  read {base}{col}/{{sid}}"),
-        ];
-        lines.extend(openapi_ops(spec, &base, paths, &col));
-        return Some((
-            lines,
-            format!("the OpenAPI description's POST {col} and GET {p}"),
-        ));
     }
     None
 }
@@ -1664,11 +2179,82 @@ pub fn rails_body(controller: &str) -> Option<String> {
     })
 }
 
-fn from_routes(top: &Path) -> Option<(Vec<String>, String)> {
-    let w = crate::writescan::scan_writes(top);
-    let r = w.routes.iter().find(|r| {
-        r.method == "POST" && r.class == "data" && !r.path.contains('{') && r.path.starts_with('/')
-    })?;
+/// Milestone 479 (tentative number): verbs of a route that removes or ends something, which a
+/// trial write must not be (Docmost's first data route was `POST /attachments/delete`).
+const REMOVE_WORDS: &[&str] = &[
+    "delete",
+    "remove",
+    "destroy",
+    "clear",
+    "purge",
+    "archive",
+    "unarchive",
+    "disable",
+    "revoke",
+    "unlink",
+    "detach",
+    "logout",
+    "reset",
+    "restore",
+    "cancel",
+    "close",
+    "leave",
+    "unsubscribe",
+    "unshare",
+    "trash",
+    "erase",
+    "drop",
+    "deactivate",
+    "unpublish",
+    "decline",
+    "reject",
+];
+
+/// Words of a route of an account's sign-in, which a trial write comes after.
+const ACCOUNT_WORDS: &[&str] = &[
+    "auth", "login", "logout", "verify", "session", "sessions", "token", "password", "register",
+    "signup", "signin", "oauth", "account", "otp", "mfa", "2fa",
+];
+
+/// Verbs of a route that makes something: a trial write's first choice.
+const CREATE_WORDS: &[&str] = &[
+    "create", "add", "new", "insert", "save", "upload", "store", "make", "append", "post",
+    "publish", "submit", "send", "write",
+];
+
+fn from_routes(top: &Path, w: &crate::writescan::Writes) -> Option<(Vec<String>, String)> {
+    let cands: Vec<&crate::writescan::Route> = w
+        .routes
+        .iter()
+        .filter(|r| {
+            r.method == "POST"
+                && r.class == "data"
+                && !r.path.contains('{')
+                && r.path.starts_with('/')
+        })
+        .collect();
+    // Milestone 479 (tentative number): in the scan's order, a route that says that it makes
+    // something first, then one that says nothing of removing
+    let said = |r: &crate::writescan::Route, list: &[&str]| {
+        crate::writescan::route_words(r)
+            .iter()
+            .any(|x| list.contains(&x.as_str()))
+    };
+    // and the routes of an account's sign-in after the data (Umami's `POST /api/auth/verify`,
+    // which the scan's classes call data)
+    // (the path's words only: a NestJS handler's parameters name `@AuthUser()` on every route)
+    let account = |r: &crate::writescan::Route| {
+        r.path
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| ACCOUNT_WORDS.contains(&w.to_ascii_lowercase().as_str()))
+    };
+    let data = |r: &crate::writescan::Route| !said(r, REMOVE_WORDS) && !account(r);
+    let r = cands
+        .iter()
+        .find(|r| said(r, CREATE_WORDS) && data(r))
+        .or_else(|| cands.iter().find(|r| data(r)))
+        .or_else(|| cands.iter().find(|r| !said(r, REMOVE_WORDS)))
+        .or_else(|| cands.first())?;
     // Milestone 445 (tentative number): a route at the root (`/`, Gotify's chain before its
     // prefix was read) keeps its slash
     // Milestone 445 (tentative number): Django serves `/api/bookmarks/` and redirects the path
@@ -1987,26 +2573,38 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     }
     if let Some(s) = app.filter(|_| strapi.is_none()) {
         // (lines, why, whether a credential that the plan lacks or a guess may refuse it)
-        let found = openapi_files(top)
-            .into_iter()
-            .find_map(|p| {
-                let t = std::fs::read_to_string(&p).ok()?;
-                let spec = hydo_compose::openapi::load_spec(&t).ok()?;
-                from_openapi(&spec).map(|(l, w)| {
-                    let secured = openapi_secured(&spec, &l);
-                    (
-                        l,
-                        format!("{w}, {}", p.strip_prefix(top).unwrap_or(&p).display()),
-                        secured,
-                    )
-                })
-            })
-            .or_else(|| from_routes(top).map(|(l, w)| (l, w, true)));
+        let mut spec_of: Option<Value> = None;
+        let found = openapi_files(top).into_iter().find_map(|p| {
+            let t = std::fs::read_to_string(&p).ok()?;
+            // Milestone 479 (tentative number): a Swagger 2.0 description too (PhotoPrism's,
+            // Gotify's), in OpenAPI 3's shape
+            let spec = as_openapi3(hydo_compose::openapi::load_spec(&t).ok()?);
+            let (l, w) = from_openapi(&spec)?;
+            let secured = openapi_secured(&spec, &l);
+            spec_of = Some(spec);
+            Some((
+                l,
+                format!("{w}, {}", p.strip_prefix(top).unwrap_or(&p).display()),
+                secured,
+            ))
+        });
+        let mut writes = None;
+        let found = found.or_else(|| {
+            let w = crate::writescan::scan_writes(top);
+            let f = from_routes(top, &w).map(|(l, why)| (l, why, true));
+            writes = Some(w);
+            f
+        });
         // Milestone 445 (tentative number): an app with a documented default sign-in sends it
         // with every request (Grafana's admin:admin by basic authentication, campaign N), so
-        // its writes need no sign-in that the plan lacks
-        let found = match (found, default_signin(s)) {
-            (Some((mut lines, why, _)), Some(h)) => {
+        // its writes need no sign-in that the plan lacks. Milestone 479 (tentative number): an
+        // app whose administrator the Compose file names (PhotoPrism's `PHOTOPRISM_ADMIN_USER`
+        // and `PHOTOPRISM_ADMIN_PASSWORD`) signs in as that user: through the description's
+        // sign-in operation, else by basic authentication that the description declares; a
+        // sign-in that only a guess gives (a route of the scan, or basic authentication that
+        // nothing declares) leaves the write as uncertain as before
+        let found = match (found, default_signin(s), named_signin(s)) {
+            (Some((mut lines, why, _)), Some(h), _) => {
                 lines.insert(0, h);
                 Some((
                     lines,
@@ -2014,7 +2612,20 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                     false,
                 ))
             }
-            (f, _) => f,
+            (Some((mut lines, why, secured)), None, Some((u, pw, names))) => {
+                let (sign, how, sure) = signin_lines(spec_of.as_ref(), writes.as_ref(), &u, &pw);
+                for (i, l) in sign.into_iter().enumerate() {
+                    lines.insert(i, l);
+                }
+                Some((
+                    lines,
+                    format!(
+                        "{why}, signed in as the user that the Compose file names ({names}) {how}"
+                    ),
+                    secured && !sure,
+                ))
+            }
+            (f, _, _) => f,
         };
         // Milestone 437 (tentative number): such a write, beside resources that hydo-drive or
         // hydo-sql write by their protocol, is a comment: its refusal at the trial write stopped
@@ -3297,6 +3908,7 @@ pub fn add_overlay_on_full_root(text: &str, svc: &str) -> Option<(String, String
 pub fn read_only_hints(logs: &str) -> Vec<String> {
     read_only_dirs(logs)
         .iter()
+        .filter(|d| *d != "/")
         .map(|d| format!("a program wrote to {d} on its read-only root: add `- {{tmpfs: true, dst: {d}, copy_up: true}}` to that service's mounts: in hydo/hydo.yaml (or a storage directory for data that must last)"))
         .collect()
 }
@@ -3334,13 +3946,194 @@ pub fn read_only_dirs(logs: &str) -> Vec<String> {
             {
                 d
             }
+            // Milestone 479 (tentative number): a file at the root (Metabase's `/metabase.db`)
+            // is in the folder `/`, which only a writable root covers
+            Some(("", last)) if last.contains('.') => "/",
             _ => p,
         };
-        if d.len() > 1 && !dirs.iter().any(|x| x == d) {
+        if (d.len() > 1 || p.len() > 1) && !dirs.iter().any(|x| x == d) {
             dirs.push(d.to_string());
         }
     }
     dirs
+}
+
+/// Milestone 479 (tentative number): the folders that each service's own log
+/// (`logs/<service>.log` of the run folder `out`) says it could not write on its read-only
+/// root; the folders of all of the run's logs go to the service that the verdict names when no
+/// service's log names one.
+pub fn read_only_by_service(
+    out: &Path,
+    manifest: &str,
+    logs: &str,
+    verdict_svc: Option<&str>,
+) -> Vec<(String, Vec<String>)> {
+    let names: Vec<String> = services(manifest)
+        .map(|v| v.into_iter().map(|s| s.name).collect())
+        .unwrap_or_default();
+    let mut v: Vec<(String, Vec<String>)> = names
+        .iter()
+        .filter_map(|n| {
+            let b = std::fs::read(out.join("logs").join(format!("{n}.log"))).ok()?;
+            let d = read_only_dirs(&String::from_utf8_lossy(&b));
+            (!d.is_empty()).then(|| (n.clone(), d))
+        })
+        .collect();
+    if v.is_empty() {
+        if let Some(s) = verdict_svc {
+            let d = read_only_dirs(logs);
+            if !d.is_empty() {
+                v.push((s.to_string(), d));
+            }
+        }
+    }
+    v
+}
+
+/// Milestone 479 (tentative number): the first line of a run's logs that says that a program
+/// ran out of memory: Java's `OutOfMemoryError`, Node's `heap out of memory`, Python's
+/// `MemoryError`, `Cannot allocate memory`, or the kernel's OOM killer.
+pub fn out_of_memory(logs: &str) -> Option<String> {
+    const SAID: &[&str] = &[
+        "outofmemoryerror",
+        "heap out of memory",
+        "memoryerror",
+        "cannot allocate memory",
+        "out of memory: kill",
+        "oom-kill",
+    ];
+    logs.lines()
+        .find(|l| {
+            let low = l.to_ascii_lowercase();
+            SAID.iter().any(|w| low.contains(w))
+        })
+        .map(|l| l.trim().chars().take(120).collect())
+}
+
+/// Milestone 479 (tentative number): whether a failed run's diagnosis says that a service
+/// exited before its readiness check passed (`service-exited`), or the run has no diagnosis and
+/// its verdict is a service's start.
+fn exited_at_start(out: &Path) -> bool {
+    let Some(r) = json_at(&out.join("result.json")) else {
+        return false;
+    };
+    match r["diagnosis"]["failure"].as_str() {
+        Some(f) => f == "service-exited",
+        None => r["verdict"]["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("ERROR service start (")),
+    }
+}
+
+/// Whether the service `svc` of a manifest's text runs an image (`image:` or `image_ref:`).
+fn image_service(text: &str, svc: &str) -> bool {
+    let head = format!("\n  - name: {svc}\n");
+    let Some(at) = text.find(&head) else {
+        return false;
+    };
+    let body = &text[at + head.len()..];
+    let end = body.find("\n  - ").unwrap_or(body.len());
+    body[..end].lines().any(|l| {
+        let t = l.trim_start();
+        l.starts_with("    ")
+            && !l.starts_with("     ")
+            && (t.starts_with("image:") || t.starts_with("image_ref:"))
+    })
+}
+
+/// Milestone 479 (tentative number): a secret that a service's log names where the service
+/// refused to start: a line with the name of a secret variable of the service's environment
+/// ([`hydo_compose::interp::own_secret_name`]) and a word of refusal (`invalid`, `must`,
+/// `required`, `at least`, `length`, `missing`). The variable gets the test secret in the form
+/// that the line names ("at least 32 characters", "64 hex"), else 64 hexadecimal digits; a
+/// variable that the service lacks is added. Some((the new manifest, what changed)); None when
+/// no log names such a variable or the value would not change.
+pub fn secret_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> {
+    use hydo_compose::interp::{form_in, own_secret_name, secret_of_form, SecretForm};
+    const REFUSAL: &[&str] = &[
+        "invalid",
+        "must",
+        "required",
+        "at least",
+        "length",
+        "missing",
+        "not set",
+        "too short",
+        "should be",
+        "expected",
+        "refus",
+        "is not",
+        "isnotin",
+        "minlength",
+        "empty",
+        "failed",
+        "constraint",
+    ];
+    for s in services(manifest).ok()? {
+        let Ok(b) = std::fs::read(out.join("logs").join(format!("{}.log", s.name))) else {
+            continue;
+        };
+        let log = String::from_utf8_lossy(&b);
+        // the end of the log, where a refused start says why; a warning refuses nothing
+        // (Metabase warns that `MB_SESSION_SECRET_KEY` is not set, and starts)
+        let lines: Vec<&str> = log.lines().collect();
+        for line in &lines[lines.len().saturating_sub(60)..] {
+            let low = line.to_ascii_lowercase();
+            if !REFUSAL.iter().any(|w| low.contains(w)) || low.contains("warn") {
+                continue;
+            }
+            // the upper-case names in the line that name a secret of the application
+            let names: Vec<String> = line
+                .split(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+                .filter(|w| w.len() > 3 && w.contains('_') && own_secret_name(w))
+                .map(str::to_string)
+                .collect();
+            for k in names {
+                let form = form_in(line).unwrap_or(SecretForm::Hex(64));
+                let v = secret_of_form(&k, form);
+                let why = format!(
+                    "hydo onboard --auto: {} refused it at its start: {}",
+                    s.name,
+                    line.trim()
+                        .chars()
+                        .take(160)
+                        .collect::<String>()
+                        .replace('"', "'")
+                );
+                match s.env.iter().find(|(x, _)| *x == k) {
+                    Some((_, old)) if *old == v => continue,
+                    Some(_) => {
+                        let t = set_env(manifest, &s.name, &k, &v, &why)?;
+                        return Some((t, format!("{} refused {k} at its start (its log: {}); the test secret of {} characters in hydo/hydo.yaml", s.name, line.trim().chars().take(160).collect::<String>(), v.len())));
+                    }
+                    None => {
+                        let (t, _) = add_env(manifest, &s.name, &[(k.as_str(), v.as_str())], &why)?;
+                        return Some((t, format!("{} needs {k} at its start (its log: {}); the test secret of {} characters in hydo/hydo.yaml", s.name, line.trim().chars().take(160).collect::<String>(), v.len())));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The value of the key `k` in the `env:` of the service `svc` of a manifest's text, set to `v`
+/// with the comment `why`. None when the service or the key is not there.
+pub fn set_env(text: &str, svc: &str, k: &str, v: &str, why: &str) -> Option<String> {
+    let head = format!("\n  - name: {svc}\n");
+    let start = text.find(&head)? + head.len();
+    let end = text[start..]
+        .find("\n  - name: ")
+        .map(|i| start + i)
+        .unwrap_or(text.len());
+    let key = format!("\n      {k}:");
+    let at = start - 1 + text[start - 1..end].find(&key)? + 1;
+    let le = at + text[at..].find('\n').unwrap_or(text.len() - at);
+    Some(format!(
+        "{}      {k}: \"{v}\"   # {why}{}",
+        &text[..at],
+        &text[le..]
+    ))
 }
 
 /// Milestone 437 (tentative number): the folder to give a tmpfs for a folder that a program
@@ -3556,6 +4349,12 @@ pub fn run_auto(
     // Milestone 437 (tentative number): a run whose service could not write to its read-only
     // root gets a tmpfs there and runs once more, as a person does with the diagnosis
     let mut tries = 0;
+    // Milestone 479 (tentative number): each fix of a failed run without faults is made once
+    // (a secret, an overlay) or while it finds something new (the folders of a read-only root)
+    let mut secret_fixed = false;
+    let mut overlay_fixed = false;
+    let mut tmpfs_rounds = 0;
+    let mut oom_raises = 0;
     let (text, run_s, explored) = loop {
         tries += 1;
         let (ok, _) = step(
@@ -3668,28 +4467,122 @@ pub fn run_auto(
                 }
             }
         }
-        let mut roots: Vec<String> = Vec::new();
-        for d in read_only_dirs(&logs) {
-            let r = scratch_root(&d);
-            if !roots.contains(&r) && !manifest.contains(&format!("dst: {r},")) {
-                roots.push(r);
+        let svc = verdict_service(&text, &manifest);
+        // Milestone 479 (tentative number): a program that ran out of memory at the import's
+        // guess of guest RAM (Metabase's JVM takes a quarter of the RAM for its heap, where
+        // Docker gives it a quarter of the host's): the services' room grows as after a SPIN,
+        // at most twice
+        if !had_hydo && oom_raises < 2 {
+            if let Some(line) = out_of_memory(&logs) {
+                if let Some((t, what)) =
+                    grow_services_ram(&manifest, None, true, "had a program run out of memory")
+                {
+                    let t = t.replace(
+                        ", as a guest out of memory does on the Mac and KVM engines",
+                        "",
+                    );
+                    let what = what.replace(
+                        ", which a guest out of memory gives on the Mac and KVM engines,",
+                        "",
+                    );
+                    if std::fs::write(&y, t).is_ok() {
+                        oom_raises += 1;
+                        println!("hydo: auto: the run without faults did not pass ({text}): a program ran out of memory ({line}): {what}");
+                        continue;
+                    }
+                }
             }
         }
-        let svc = verdict_service(&text, &manifest);
-        if let (false, 1, Some(svc)) = (roots.is_empty() || had_hydo, tries, &svc) {
-            let paths: Vec<&str> = roots.iter().map(String::as_str).collect();
-            if let Some(t) = add_tmpfs(
-                &manifest,
-                svc,
-                &paths,
-                "hydo onboard --auto: the service wrote here on its read-only root in the run without faults",
-            ) {
+        // Milestone 479 (tentative number): a secret that a service's log names when it
+        // refuses to start (a placeholder that the import did not know, a length that the
+        // program asks): the test secret in the form that the log names, and the run once more
+        if !had_hydo && !secret_fixed {
+            if let Some((t, what)) = secret_from_logs(&manifest, &clean) {
                 if std::fs::write(&y, t).is_ok() {
-                    println!(
-                        "hydo: auto: the run without faults did not pass ({text}): {svc} wrote to {} on its read-only root; a tmpfs there in hydo/hydo.yaml, and the image and the run once more",
-                        roots.join(", ")
-                    );
+                    secret_fixed = true;
+                    println!("hydo: auto: the run without faults did not pass ({text}): {what}; the image and the run once more");
                     continue;
+                }
+            }
+        }
+        // Milestone 437 (tentative number), for the service that the verdict names; Milestone
+        // 479 (tentative number): for each service whose own log names a folder, and again
+        // while a run finds new folders (Metabase's start script writes four places); only when a
+        // service's start failed (PhotoPrism's writes to `/etc/ssl/certs` stopped nothing)
+        let mut fixed: Vec<String> = Vec::new();
+        let mut t = manifest.clone();
+        if !had_hydo && tmpfs_rounds < 3 && svc.is_some() {
+            for (s, dirs) in read_only_by_service(&clean, &manifest, &logs, svc.as_deref()) {
+                // a write to the system's files or to the root's top (`/etc/group`,
+                // `/metabase.db`): the root of a container, `writable: overlay`, as no tmpfs of
+                // one folder covers a start script that writes there
+                let system = dirs
+                    .iter()
+                    .any(|d| d == "/" || d == "/etc" || d.starts_with("/etc/"));
+                if system && image_service(&t, &s) {
+                    if let Some(t2) = add_overlay(
+                        &t,
+                        &s,
+                        "hydo onboard --auto: it wrote to the system's files on its read-only root in the run without faults; its writes go to a layer on the data disk, as a container's do",
+                    ) {
+                        t = t2;
+                        overlay_fixed = true;
+                        fixed.push(format!(
+                            "{s} wrote to {} (a container's writable root for it, writable: overlay)",
+                            dirs.join(", ")
+                        ));
+                        continue;
+                    }
+                }
+                let mut roots: Vec<String> = Vec::new();
+                for d in dirs.into_iter().filter(|d| d != "/") {
+                    let r = scratch_root(&d);
+                    if !roots.contains(&r) && !t.contains(&format!("dst: {r},")) {
+                        roots.push(r);
+                    }
+                }
+                if roots.is_empty() {
+                    continue;
+                }
+                let paths: Vec<&str> = roots.iter().map(String::as_str).collect();
+                if let Some(t2) = add_tmpfs(
+                    &t,
+                    &s,
+                    &paths,
+                    "hydo onboard --auto: the service wrote here on its read-only root in the run without faults",
+                ) {
+                    t = t2;
+                    fixed.push(format!("{s} wrote to {}", roots.join(", ")));
+                }
+            }
+        }
+        if !fixed.is_empty() && std::fs::write(&y, &t).is_ok() {
+            tmpfs_rounds += 1;
+            println!(
+                "hydo: auto: the run without faults did not pass ({text}): {} on its read-only root; a tmpfs there in hydo/hydo.yaml, and the image and the run once more",
+                fixed.join("; ")
+            );
+            continue;
+        }
+        // Milestone 479 (tentative number): a service that exited at its start while its logs
+        // name no cause that hydo knows: Docker gives a container a writable layer, and a
+        // write to the read-only root is the most common cause that a log does not name (Docmost's
+        // logger dropped the error of its write of `index.html`). The service gets the root of a
+        // container (`writable: overlay`, its writes in a layer on the data disk), once
+        if !had_hydo && !overlay_fixed && exited_at_start(&clean) {
+            if let Some(s) = svc.as_deref().filter(|s| image_service(&manifest, s)) {
+                if let Some(t) = add_overlay(
+                    &manifest,
+                    s,
+                    "hydo onboard --auto: it exited at its start in the run without faults, and its logs named no cause; its writes go to a layer on the data disk, as a container's do",
+                ) {
+                    if std::fs::write(&y, t).is_ok() {
+                        overlay_fixed = true;
+                        println!(
+                            "hydo: auto: the run without faults did not pass ({text}): {s} exited at its start, and its logs name no cause that hydo knows; a container's writable root for it (writable: overlay) in hydo/hydo.yaml, and the image and the run once more"
+                        );
+                        continue;
+                    }
                 }
             }
         }
@@ -4995,5 +5888,227 @@ mod tests {
             !plan_has_resource(&g.plan) && g.plan.contains("# resource r0 http 127.0.0.1:5432")
         );
         assert!(g.manifest.contains("final: hydo-drive readback"));
+    }
+
+    fn svc(name: &str, env: &[(&str, &str)]) -> Svc {
+        Svc {
+            name: name.into(),
+            image: format!("example/{name}:1"),
+            cmd: vec![],
+            env: env
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            addr: None,
+            port: Some(2342),
+        }
+    }
+
+    /// Milestone 479 (tentative number): the account that a Compose file names for an app, not
+    /// a database's or a mail server's.
+    #[test]
+    fn a_named_administrator_is_found() {
+        let p = svc(
+            "photoprism",
+            &[
+                ("PHOTOPRISM_DATABASE_PASSWORD", "dbpw"),
+                ("PHOTOPRISM_ADMIN_USER", "admin"),
+                ("PHOTOPRISM_ADMIN_PASSWORD", "insecure"),
+            ],
+        );
+        assert_eq!(
+            named_signin(&p),
+            Some((
+                "admin".into(),
+                "insecure".into(),
+                "PHOTOPRISM_ADMIN_USER and PHOTOPRISM_ADMIN_PASSWORD".into()
+            ))
+        );
+        let g = svc("gotify", &[("GOTIFY_DEFAULTUSER_PASS", "admin")]);
+        assert_eq!(named_signin(&g).unwrap().0, "admin");
+        let d = svc(
+            "app",
+            &[
+                ("DB_PASSWORD", "x"),
+                ("SMTP_PASSWORD", "y"),
+                ("POSTGRES_PASSWORD", "z"),
+                ("APP_ADMIN_PASSWORD", ""),
+            ],
+        );
+        assert_eq!(named_signin(&d), None);
+        let pair = svc("app", &[("KIMAI_USERNAME", "u"), ("KIMAI_PASSWORD", "p")]);
+        assert_eq!(named_signin(&pair).unwrap().0, "u");
+    }
+
+    /// Milestone 479 (tentative number): a Swagger 2.0 description in OpenAPI 3's shape; a PUT
+    /// beside the collection's POST is an update, so the POST makes the trial item; the
+    /// description's sign-in operation signs in as the named administrator.
+    #[test]
+    fn a_swagger_description_with_its_sign_in() {
+        let spec: Value = serde_json::from_str(r##"{"swagger":"2.0","basePath":"/",
+          "securityDefinitions":{"BearerAuth":{"type":"apiKey","in":"header","name":"Authorization"}},
+          "paths":{
+            "/api/v1/albums":{"post":{"parameters":[{"in":"body","name":"album","schema":{"$ref":"#/definitions/form.Album"}}],
+                "responses":{"200":{"schema":{"$ref":"#/definitions/entity.Album"}}}},
+              "get":{"parameters":[{"in":"query","name":"count","required":true,"type":"integer","maximum":100000},{"in":"query","name":"q","type":"string"}]}},
+            "/api/v1/albums/{uid}":{"get":{"responses":{"200":{"schema":{"$ref":"#/definitions/entity.Album"}}}},
+                "put":{"parameters":[{"in":"body","name":"album","schema":{"$ref":"#/definitions/form.Album"}}]}},
+            "/api/v1/session":{"post":{"parameters":[{"in":"body","name":"login","schema":{"$ref":"#/definitions/form.Login"}}],
+                "responses":{"200":{"schema":{"$ref":"#/definitions/gin.H"}}}}},
+            "/api/v1/oauth/token":{"post":{}},
+            "/auth/local/login":{"post":{"consumes":["application/x-www-form-urlencoded"],"parameters":[{"in":"formData","name":"name","type":"string"}]}}},
+          "definitions":{
+            "form.Album":{"type":"object","properties":{"Title":{"type":"string"}}},
+            "entity.Album":{"type":"object","properties":{"CoverUID":{"type":"string"},"ID":{"type":"integer"},"Title":{"type":"string"},"UID":{"type":"string"}}},
+            "form.Login":{"type":"object","properties":{"code":{"type":"string"},"email":{"type":"string"},"password":{"type":"string"},"username":{"type":"string"}}},
+            "gin.H":{"type":"object","additionalProperties":{}}}}"##).unwrap();
+        let spec = as_openapi3(spec);
+        let (l, why) = from_openapi(&spec).unwrap();
+        assert_eq!(
+            l[0], "  write POST /api/v1/albums {\"Title\":\"{v}\"}",
+            "{why}"
+        );
+        assert_eq!(l[1], "  sid json UID");
+        assert_eq!(l[2], "  read /api/v1/albums/{sid}");
+        assert_eq!(l[3], "  list /api/v1/albums?count=1000");
+        let (sign, how, sure) = signin_lines(Some(&spec), None, "admin", "insecure");
+        assert_eq!(
+            sign,
+            vec![
+                "  login POST /api/v1/session {\"username\":\"admin\",\"password\":\"insecure\"}",
+                "  token json access_token",
+            ]
+        );
+        assert!(sure && how.contains("POST /api/v1/session"), "{how}");
+        // basic authentication that a description declares
+        let basic: Value = serde_json::from_str(
+            r#"{"swagger":"2.0","securityDefinitions":{"basicAuth":{"type":"basic"}},"paths":{}}"#,
+        )
+        .unwrap();
+        let (sign, _, sure) = signin_lines(Some(&as_openapi3(basic)), None, "admin", "admin");
+        assert_eq!(sign, vec!["  header Authorization: Basic YWRtaW46YWRtaW4="]);
+        assert!(sure);
+        // nothing that says how: a guess
+        let (_, how, sure) = signin_lines(None, None, "admin", "admin");
+        assert!(!sure && how.contains("guess"), "{how}");
+    }
+
+    /// Milestone 479 (tentative number): the trial write of the route scan says that it makes
+    /// something, and is never a delete.
+    #[test]
+    fn the_trial_route_makes_and_does_not_delete() {
+        let w = crate::writescan::scan_texts(&[(
+            "src/attachment.controller.ts",
+            "import { Controller, Post } from '@nestjs/common';\n@Controller()\nexport class C {\n  @Post('attachments/delete')\n  deleteAttachment() {}\n  @Post('attachments/info')\n  info() {}\n  @Post('auth/verify')\n  verify() {}\n  @Post('comments/update')\n  update(@AuthUser() user: User) {}\n  @Post('pages/create')\n  createPage(@AuthUser() user: User) {}\n}\n",
+        )]);
+        let (l, why) = from_routes(Path::new("/nonexistent"), &w).unwrap();
+        assert!(
+            l[0].starts_with("  write POST /pages/create "),
+            "{l:?} {why}"
+        );
+    }
+
+    /// Milestone 479 (tentative number): a secret that a service's log names at its refused
+    /// start gets a test secret; a placeholder that the import did not know, or a missing one.
+    #[test]
+    fn a_secret_named_by_a_refused_start() {
+        let dir = std::env::temp_dir().join(format!("hydo-secret-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let m = "format: 1\nname: x\nservices:\n  - name: app\n    image_ref: \"x:1\"\n    env:\n      APP_SECRET: \"not-a-known-placeholder\"\n      DATABASE_URL: \"postgres://a\"\n  - name: db\n    image_ref: \"postgres:16\"\n    env:\n      POSTGRES_PASSWORD: \"pw\"\n";
+        std::fs::write(
+            dir.join("logs/app.log"),
+            "[Nest] ERROR property APP_SECRET has failed the following constraints: minLength\n",
+        )
+        .unwrap();
+        let (t, what) = secret_from_logs(m, &dir).unwrap();
+        let want = hydo_compose::interp::secret_of_form(
+            "APP_SECRET",
+            hydo_compose::interp::SecretForm::Hex(64),
+        );
+        assert!(
+            t.contains(&format!(
+                "      APP_SECRET: \"{want}\"   # hydo onboard --auto: app refused it"
+            )),
+            "{t}"
+        );
+        assert!(t.contains("      DATABASE_URL: \"postgres://a\"\n"), "{t}");
+        assert!(what.contains("app refused APP_SECRET"), "{what}");
+        // the same again changes nothing
+        assert!(secret_from_logs(&t, &dir).is_none());
+        // a warning refuses nothing
+        std::fs::write(
+            dir.join("logs/app.log"),
+            "WARN models.session :: SESSION_SECRET_KEY is not set; session keys are stored without a signature\n",
+        )
+        .unwrap();
+        assert!(secret_from_logs(m, &dir).is_none());
+        // a secret that the service lacks, with the length that the log asks
+        std::fs::write(
+            dir.join("logs/app.log"),
+            "Error: JWT_SECRET is required and must be at least 48 characters\n",
+        )
+        .unwrap();
+        let (t2, _) = secret_from_logs(m, &dir).unwrap();
+        let jwt = hydo_compose::interp::secret_of_form(
+            "JWT_SECRET",
+            hydo_compose::interp::SecretForm::Hex(48),
+        );
+        assert!(t2.contains(&format!("      JWT_SECRET: \"{jwt}\"")), "{t2}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 479 (tentative number): each service's own log names its folders; a service
+    /// that exited at its start without a named cause gets a container's writable root.
+    #[test]
+    fn read_only_folders_by_service_and_an_exit_without_a_cause() {
+        let dir = std::env::temp_dir().join(format!("hydo-ro-svc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let m = "format: 1\nname: x\nservices:\n  - name: web\n    image_ref: \"x:1\"\n  - name: worker\n    image_ref: \"x:1\"\n";
+        std::fs::write(
+            dir.join("logs/worker.log"),
+            "Error: EROFS: read-only file system, open '/app/tmp/cache/x.json'\n",
+        )
+        .unwrap();
+        assert_eq!(
+            read_only_by_service(&dir, m, "", Some("web")),
+            vec![("worker".to_string(), vec!["/app/tmp/cache".to_string()])]
+        );
+        std::fs::remove_file(dir.join("logs/worker.log")).unwrap();
+        assert_eq!(
+            read_only_by_service(&dir, m, "/etc/group: Read-only file system", Some("web")),
+            vec![("web".to_string(), vec!["/etc/group".to_string()])]
+        );
+        std::fs::write(
+            dir.join("result.json"),
+            r#"{"verdict":{"kind":"error","text":"ERROR service start (web)"},"diagnosis":{"failure":"service-exited"}}"#,
+        )
+        .unwrap();
+        assert!(exited_at_start(&dir));
+        std::fs::write(
+            dir.join("result.json"),
+            r#"{"verdict":{"kind":"error","text":"ERROR service start (web)"},"diagnosis":{"failure":"service-not-ready"}}"#,
+        )
+        .unwrap();
+        assert!(!exited_at_start(&dir));
+        // the system's files and a file at the root's top
+        assert_eq!(
+            read_only_dirs("chown: /etc/group: Read-only file system\ntouch: /metabase.db: Read-only file system\n"),
+            vec!["/etc/group".to_string(), "/".to_string()]
+        );
+        assert!(read_only_hints("touch: /metabase.db: Read-only file system").is_empty());
+        assert_eq!(
+            out_of_memory("x\nAborting due to java.lang.OutOfMemoryError: Java heap space\n")
+                .as_deref(),
+            Some("Aborting due to java.lang.OutOfMemoryError: Java heap space")
+        );
+        assert!(out_of_memory("maxmemory 100mb\n").is_none());
+        assert!(image_service(m, "web"));
+        assert!(!image_service(
+            "services:\n  - name: web\n    cmd: [x]\n",
+            "web"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

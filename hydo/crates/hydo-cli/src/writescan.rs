@@ -471,6 +471,14 @@ fn reads_by_name(path: &str, handler: &str) -> bool {
     has(&h, STRONG_READS).is_some() && has(&h, WRITE_VERBS).is_none()
 }
 
+/// Milestone 479 (tentative number): the words of a route's path and of its handler's name,
+/// for `hydo onboard --auto`'s choice of a trial write.
+pub fn route_words(r: &Route) -> Vec<String> {
+    let mut w = words(&r.path);
+    w.extend(verb_words(&r.handler));
+    w
+}
+
 /// Words that say that a name reads wherever they stand in it.
 const STRONG_READS: &[&str] = &["query", "search", "get", "list", "fetch", "lookup", "find"];
 
@@ -5777,6 +5785,38 @@ pub fn scan_writes(root: &Path) -> Writes {
             _ => {}
         }
     }
+    // Milestone 479 (tentative number): Next.js's route files, which name their routes by their
+    // folders (Umami's whole API is `export async function POST` in `src/app/api/**/route.ts`)
+    for (fi, f) in files.iter().enumerate() {
+        if f.lang != Lang::Js {
+            continue;
+        }
+        let Some(path) = next_route_path(&f.rel) else {
+            continue;
+        };
+        for (m, line) in next_methods(&f.rel, &f.code) {
+            cands.push(Cand {
+                method: m.into(),
+                path: path.clone(),
+                handler: m.into(),
+                handler_line: Some(line),
+                file: fi,
+                line,
+                source: "Next.js",
+                shape: "a route file",
+                owner: None,
+                owner_fn: None,
+                also: Vec::new(),
+            });
+        }
+    }
+    // Milestone 479 (tentative number): NestJS's `app.setGlobalPrefix('api')` comes before every
+    // controller's path (Docmost's `POST /api/pages/create`)
+    if let Some(p) = nest_global_prefix(&files) {
+        for c in cands.iter_mut().filter(|c| c.source == "NestJS") {
+            c.path = join_path(&p, &c.path);
+        }
+    }
     rocket_mounts(&files, &rust_files, &mut cands, &mut mounts);
     // Milestone 445 (tentative number): the prefixes of routers that other routers mount, across
     // files (Express's `app.use('/admin', ...)`, FastAPI's `include_router`)
@@ -6342,6 +6382,103 @@ fn make_route(
     }
 }
 
+/// Milestone 479 (tentative number): the path of a Next.js route file: the App Router's
+/// `app/<folders>/route.ts` (route groups `(name)` and slots `@name` left out, `[id]` and
+/// `[...slug]` as `{id}` and `{slug}`), or the Pages Router's `pages/api/<path>.ts`
+/// (`index` is its folder).
+fn next_route_path(rel: &str) -> Option<String> {
+    let parts: Vec<&str> = rel.split('/').collect();
+    let (file, dirs) = parts.split_last()?;
+    let (stem, ext) = file.rsplit_once('.')?;
+    if !matches!(ext, "ts" | "js" | "tsx" | "jsx" | "mjs" | "mts") {
+        return None;
+    }
+    let seg = |d: &str| -> Option<String> {
+        if (d.starts_with('(') && d.ends_with(')')) || d.starts_with('@') {
+            return None;
+        }
+        Some(match d.strip_prefix('[') {
+            Some(r) => format!(
+                "{{{}}}",
+                r.trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .trim_start_matches("...")
+            ),
+            None => d.to_string(),
+        })
+    };
+    if stem == "route" {
+        let at = dirs.iter().rposition(|d| *d == "app")?;
+        let p: Vec<String> = dirs[at + 1..].iter().filter_map(|d| seg(d)).collect();
+        return Some(format!("/{}", p.join("/")));
+    }
+    let at = dirs
+        .iter()
+        .rposition(|d| *d == "pages")
+        .filter(|i| dirs.get(i + 1) == Some(&"api"))?;
+    let mut p: Vec<String> = dirs[at + 1..].iter().filter_map(|d| seg(d)).collect();
+    if stem != "index" {
+        p.extend(seg(stem));
+    }
+    Some(format!("/{}", p.join("/")))
+}
+
+/// The write methods of a Next.js route file and their lines: the App Router's exported
+/// functions (`export async function POST`, `export const POST =`), or the methods that a Pages
+/// Router's handler compares `req.method` with.
+fn next_methods(rel: &str, code: &[String]) -> Vec<(&'static str, usize)> {
+    const WRITES: &[&str] = &["POST", "PUT", "PATCH", "DELETE"];
+    let mut out: Vec<(&'static str, usize)> = Vec::new();
+    let app = rel
+        .rsplit('/')
+        .next()
+        .is_some_and(|f| f.starts_with("route."));
+    for (i, l) in code.iter().enumerate() {
+        let t = l.trim_start();
+        for m in WRITES {
+            let hit = if app {
+                [
+                    format!("export async function {m}("),
+                    format!("export function {m}("),
+                    format!("export const {m} ="),
+                    format!("export const {m}:"),
+                    format!("export const {m}="),
+                    format!("as {m} }}"),
+                    format!("as {m},"),
+                ]
+                .iter()
+                .any(|x| t.contains(x.as_str()))
+            } else {
+                l.contains("method")
+                    && (l.contains(&format!("'{m}'")) || l.contains(&format!("\"{m}\"")))
+            };
+            if hit && !out.iter().any(|(x, _)| x == m) {
+                out.push((m, i));
+            }
+        }
+    }
+    out
+}
+
+/// Milestone 479 (tentative number): the prefix of NestJS's `app.setGlobalPrefix('<p>')`, which
+/// every controller's route gets.
+fn nest_global_prefix(files: &[Src]) -> Option<String> {
+    files
+        .iter()
+        .filter(|f| f.lang == Lang::Js && f.head.contains("@nestjs/"))
+        .flat_map(|f| f.code.iter())
+        .find_map(|l| {
+            let at = l.find("setGlobalPrefix(")? + "setGlobalPrefix(".len();
+            let r = l[at..].trim_start();
+            let q = r
+                .chars()
+                .next()
+                .filter(|c| matches!(*c, '\'' | '"' | '`'))?;
+            let v = &r[1..1 + r[1..].find(q)?];
+            (!v.is_empty() && !v.contains('$')).then(|| normalize_path(&format!("/{v}")))
+        })
+}
+
 /// Ranks the routes: resources by their best route, then the routes of each resource.
 fn rank(routes: &mut [Route]) {
     for r in routes.iter_mut() {
@@ -6788,6 +6925,60 @@ mod tests {
             "MemoService"
         );
         assert_eq!(resource_of("POST", "/v1/memos:batchDelete"), "memos");
+    }
+
+    #[test]
+    fn next_and_nest_routes() {
+        // Milestone 479 (tentative number): Next.js's route files and NestJS's global prefix
+        assert_eq!(
+            next_route_path("src/app/api/websites/[websiteId]/route.ts").as_deref(),
+            Some("/api/websites/{websiteId}")
+        );
+        assert_eq!(
+            next_route_path("app/(main)/api/[...slug]/route.js").as_deref(),
+            Some("/api/{slug}")
+        );
+        assert_eq!(
+            next_route_path("src/pages/api/users/index.ts").as_deref(),
+            Some("/api/users")
+        );
+        assert_eq!(next_route_path("src/pages/users.tsx"), None);
+        assert_eq!(next_route_path("src/app/page.tsx"), None);
+        let w = scan_texts(&[
+            (
+                "src/app/api/websites/route.ts",
+                "import { z } from 'zod';\nexport async function GET(request: Request) {\n  return 1;\n}\nexport async function POST(request: Request) {\n  return 2;\n}\n",
+            ),
+            (
+                "src/pages/api/notes.ts",
+                "export default function handler(req, res) {\n  if (req.method === 'POST') {\n    res.json({});\n  }\n}\n",
+            ),
+            (
+                "apps/server/src/main.ts",
+                "import { NestFactory } from '@nestjs/core';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  app.setGlobalPrefix('api');\n}\n",
+            ),
+            (
+                "apps/server/src/pages.controller.ts",
+                "import { Controller, Post } from '@nestjs/common';\n@Controller('pages')\nexport class PageController {\n  @Post('create')\n  create(@Body() dto: CreatePageDto) {\n    return 1;\n  }\n}\n",
+            ),
+        ]);
+        let got: Vec<(String, String, String)> = w
+            .routes
+            .iter()
+            .map(|r| (r.method.clone(), r.path.clone(), r.source.clone()))
+            .collect();
+        for want in [
+            ("POST", "/api/websites", "Next.js"),
+            ("POST", "/api/notes", "Next.js"),
+            ("POST", "/api/pages/create", "NestJS"),
+        ] {
+            assert!(
+                got.iter()
+                    .any(|(m, p, s)| (m.as_str(), p.as_str(), s.as_str()) == want),
+                "{want:?} in {got:?}"
+            );
+        }
+        assert!(!got.iter().any(|(m, _, _)| m == "GET"), "{got:?}");
     }
 
     #[test]
