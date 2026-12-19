@@ -55,6 +55,13 @@ see pages from `__get_free_page`). `hvx_repro_bigalloc` (a 3 GiB VM and a 4 GiB 
 the default list because it needs a VM smaller than 3 GiB:
 `VM_MEM=2048 run-debug.sh hvx_repro_bigalloc`.
 
+`hvx_bounds_test` (Milestone 480) builds four states that held a CPU with interrupts off before
+that milestone. They are a branch count far past the next tick, a long RX FIFO, an NMI to
+reinject, and a virtio-blk kick of terabytes. Its first check finds out whether the module has
+the bounds. A module without them is, for example, the baseline bundle `debug-orig` of an older
+`main`. There the test prints `SKIP` and stops before the parts that would hold the CPU, so the
+debug VM still finishes.
+
 What the nested VM cannot cover: the build machine CPU is hybrid and KVM gives a nested guest no PMU
 (M17), so `HVX_VM_PMU_CLOCK` and everything on it (the several-vCPU scheduler, tick jitter,
 extra ticks, turn control, the 2-vCPU boot) fails with ENODEV there and is reported as SKIP;
@@ -135,6 +142,7 @@ host and not from the module:
 | CPU model (runner kernel) | what the host lacks | tests that skip or fail with every module |
 |---|---|---|
 | Xeon Platinum 8573C (`-azure`) | the Monitor Trap Flag in nested VMX, and a PMU in the VM | 12 tests that use `HVX_RUNC` skip. 6 tests of the PMU clock skip. The 3 Linux boots fail: the guest panics in `native_io_apic_read`, and the test times out. |
+| Xeon 6973P-C (`-azure`) | the Monitor Trap Flag in nested VMX, and a PMU in the VM | The same tests as on the 8573C skip or fail (Milestones 476 and 480). |
 | Xeon 6975P-C (`-aws`) | an exact PMU: it counted 199,999,999 of 200,000,000 guest branches | 6 tests of the PMU clock skip. `hvx_bigram_test` fails with `HVX_EXIT_STALL`: writing 3 GiB of guest RAM takes more than 10 seconds there. |
 
 On the 6975P-C every other test passes, and the three Linux boots give the same fingerprints

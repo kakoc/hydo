@@ -3167,13 +3167,14 @@ static bool vblk_unsync_stash(struct hvx_vm *vm, u64 doff, u64 gpa, u32 len)
 
 /* Read-your-writes: overlay any held (un-flushed) bytes that intersect a READ of
  * [doff..doff+len) onto the guest buffer already filled from the backing image. */
-static void vblk_unsync_overlay(struct hvx_vm *vm, u64 gpa, u64 doff, u32 len)
+static u64 vblk_unsync_overlay(struct hvx_vm *vm, u64 gpa, u64 doff, u32 len)
 {
 	struct hvx_vblk *d = &vm->vblk;
+	u64 moved = 0;			/* M480: bytes copied, for HVX_VQ_KICK_BYTES */
 	u32 i;
 
 	if (d->unsync_n == 0)
-		return;
+		return 0;
 	for (i = 0; i < d->unsync_n; i++) {		/* insertion order: later writes win */
 		u64 es = d->unsync[i].doff, ee = es + d->unsync[i].len;
 		u64 rs = doff, re = doff + len, os, oe;
@@ -3187,7 +3188,9 @@ static void vblk_unsync_overlay(struct hvx_vm *vm, u64 gpa, u64 doff, u32 len)
 		hvx_guest_rw(vm, gpa + (os - rs),
 			     d->unsync_data + (size_t)i * HVX_UNSYNC_ENTBYTES + (os - es),
 			     (u32)(oe - os), true);
+		moved += oe - os;
 	}
+	return moved;
 }
 
 /* A newer PERSISTED write to a range supersedes any held (un-flushed) bytes there:
@@ -3247,6 +3250,17 @@ static void vblk_unsync_commit(struct hvx_vm *vm)
  */
 #define HVX_VQ_MAX_SIZE		32768U
 #define HVX_VQ_KICK_BUDGET	(4U * HVX_VQ_MAX_SIZE)	/* descriptor reads per kick */
+/*
+ * M480: bytes one virtio-blk kick moves. The descriptor budget above bounds the walk but not
+ * the copies: each data descriptor moves up to 4 GiB (desc.len), so a chain of large or
+ * self-linked data descriptors copied terabytes with interrupts off. A Linux guest moves
+ * far less: this device offers a queue of 256 descriptors and no VIRTIO_BLK_F_SEG_MAX, so a
+ * request is a header, one data segment of at most 1280 KiB (the default max_sectors_kb)
+ * and a status byte, and a kick holds at most 85 requests, about 110 MiB. A data
+ * descriptor past this budget fails its request with VIRTIO_BLK_S_IOERR and moves nothing,
+ * and the requests after it wait for the next kick.
+ */
+#define HVX_VQ_KICK_BYTES	(1ULL << 30)
 static inline int hvx_vq_chain_max(u32 qsize)
 {
 	return (int)(qsize < HVX_VQ_MAX_SIZE ? qsize : HVX_VQ_MAX_SIZE) + 2;
@@ -3294,15 +3308,18 @@ static void virtio_blk_process(struct hvx_vcpu *vcpu)
 	struct { u16 head; u32 used_len; } pend[HVX_FAULT_REORDER_MAX];	/* M22 reorder buffer */
 	int n_pend = 0;
 	u32 walked = 0;			/* descriptors read this kick (M97 bound) */
+	u64 moved = 0;			/* bytes moved this kick (M480 bound) */
 
 	if (!d->disk_pages || !d->qready || d->qsize == 0)
 		return;
 	if (!hvx_guest_rw(vm, d->avail_gpa + 2, &avail_idx, 2, false))
 		return;
 
-	/* a kick that would read more than HVX_VQ_KICK_BUDGET descriptors (no valid
-	 * driver does) leaves the rest of the avail ring for the next kick */
-	while ((u16)d->last_avail != avail_idx && walked < HVX_VQ_KICK_BUDGET) {
+	/* a kick that would read more than HVX_VQ_KICK_BUDGET descriptors or move more
+	 * than HVX_VQ_KICK_BYTES (no valid driver does) leaves the rest of the avail ring
+	 * for the next kick */
+	while ((u16)d->last_avail != avail_idx && walked < HVX_VQ_KICK_BUDGET &&
+	       moved < HVX_VQ_KICK_BYTES) {
 		u16 slot = (u16)((u32)d->last_avail % d->qsize);
 		u16 head, di;
 		u32 type = 0;
@@ -3377,8 +3394,15 @@ static void virtio_blk_process(struct hvx_vcpu *vcpu)
 				have_status = true;
 			} else {			/* data descriptor(s) */
 				bool ok = true;
+				/* M480: past the kick's byte budget, move nothing */
+				bool over = moved >= HVX_VQ_KICK_BYTES ||
+					    desc.len > HVX_VQ_KICK_BYTES - moved;
 
-				if (fclass == VBF_ERROR) {
+				if (!over)
+					moved += desc.len;
+				if (over) {
+					status = VIRTIO_BLK_S_IOERR;
+				} else if (fclass == VBF_ERROR) {
 					/* I/O error: transfer no data (used_len stays status-only) */
 					status = VIRTIO_BLK_S_IOERR;
 				} else if (type == VIRTIO_BLK_T_OUT && fclass == VBF_DROP) {
@@ -3418,7 +3442,8 @@ static void virtio_blk_process(struct hvx_vcpu *vcpu)
 						/* read-your-writes: overlay any held un-flushed bytes (M26;
 						 * inert when the cache is empty, so pre-M26 is unchanged) */
 						if (ok)
-							vblk_unsync_overlay(vm, desc.addr, doff, desc.len);
+							moved += vblk_unsync_overlay(vm, desc.addr, doff,
+										     desc.len);
 					} else {
 						ok = vblk_disk_rw(vm, desc.addr, doff, desc.len, false);
 						/* a newer persisted write supersedes any held bytes (M26) */
@@ -5757,6 +5782,22 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 					guard += HVX_PMU_TICK_GUARD;
 					if (guard >= HVX_MAX_INKERNEL_EXITS)
 						vm->sched_stop |= HVX_SCHED_STOP_THROTTLE;
+					/*
+					 * M480: a stop is due, so land no more ticks here. A
+					 * real run lands one tick per loop top (the landing
+					 * step stops on the target, and the next target is
+					 * above it). A snapshot, HVX_SET_SCHED or HVX_SET_PMU
+					 * can put the branch count far past the target; this
+					 * loop then ran once per missed period with interrupts
+					 * off (a syzkaller run held a host CPU until the RCU
+					 * stall detector fired). Now the cadence stops it after
+					 * at most 256 ticks, or 512 when HVX_SET_SCHED put the
+					 * cadence near 2^32 and it wraps, as a VM without the
+					 * scheduler stops (THROTTLE below); the ticks still due
+					 * land in later calls.
+					 */
+					if (vm->sched_stop)
+						break;
 					continue;
 				}
 				if (max_insns && stepped >= max_insns) {
@@ -7966,8 +8007,12 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		/* M97: vnet_tx_len is an offset into the fixed tx_buf (GET_TX copies that
 		 * many bytes out of it, the next TX capture appends at it); a larger value
 		 * read and wrote past the buffer. Only a forged snapshot can hold one. */
+		/* M480: the RX FIFO holds at most HVX_VNET_RX_SLOTS frames (HVX_PUT_RX); a forged
+		 * head/tail pair made the next receiveq kick consume up to 2^32 frames with
+		 * interrupts off (each dropped by a net fault takes no guest buffer) */
 		if ((s->tsc_mode != HVX_TSC_COUNTER && s->tsc_mode != HVX_TSC_ICOUNT) ||
-		    s->vnet_tx_len > HVX_VNET_TX_CAP) {
+		    s->vnet_tx_len > HVX_VNET_TX_CAP ||
+		    s->vnet_rx_tail - s->vnet_rx_head > HVX_VNET_RX_SLOTS) {
 			kfree(s);
 			ret = -EINVAL;
 			break;
@@ -8647,7 +8692,12 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		for (i = 0; i < vm->n_vcpus; i++)
 			if (sc->v[i].halt_len > 15 || sc->v[i].halted > HVX_HALT_SIPI ||
 			    (sc->v[i].halted == HVX_HALT_SIPI && !vm->smp_boot) ||
-			    (sc->v[i].reinj_valid && !(sc->v[i].reinj_info & 0x80000000U)))
+			    (sc->v[i].reinj_valid && !(sc->v[i].reinj_info & 0x80000000U)) ||
+			    /* M480: the module never delivers an NMI, so no run cuts one
+			     * short; a forged one left the guest's NMI blocking set for
+			     * good, and the run loop gives the host CPU back only at a
+			     * boundary with no blocking at all (HVX_EXIT_PREEMPT) */
+			    (sc->v[i].reinj_valid && ((sc->v[i].reinj_info >> 8) & 7) == 2))
 				ret = -EINVAL;
 		if (ret) { kfree(sc); break; }
 		if (vm->sched_on) {

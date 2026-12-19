@@ -4012,13 +4012,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A latest landing of 262,144 branches instead of 65,536 would land more ticks at exits.
       Chatwoot's boot and run would spend 1.8 s and 1.4 s less in steps, and its ticks would
       come up to a quarter of a tick's period late.
-    - The syzkaller smoke run of this milestone found a stall of the module that its change does
-      not reach. The fuzzer made a VM with the in-kernel scheduler and the branch clock. It gave
-      the VM a snapshot whose branch count is far past its next tick, which `HVX_SET_SNAPSHOT`
-      does not check. The run call then landed every missed tick in one loop with interrupts
-      off, and the kernel reported `rcu detected stall`. A VM without the scheduler returns to
-      userspace after 256 such ticks. The code is the same in `main`'s module. A fix needs a
-      bound on that loop, or a check of the snapshot.
 
 277. What `hydo onboard --auto` lacked on the three apps of campaign R (Milestone 477, tentative
     number). Umami 3.5.1 stopped at step 4 after 2 minutes 28 seconds. Docmost 0.98.1 stopped at
@@ -4069,3 +4062,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       image's file system metadata from the disk for the first time.
     - No run of an image with a client partition was measured. The test
       `the_reader_answers_as_one_debugfs_per_file` covers the client partition's `.plan`.
+
+280. What Milestone 480 (tentative number) left of the bounds on hvx's loops with interrupts off.
+    - The main module still has the old loops. It holds a host CPU with interrupts off on a
+      snapshot whose branch count is far past its next tick, with the in-kernel scheduler. Only
+      the side module `hvxsb` has the bounds until the main module is reloaded from `main`.
+    - A guest that never leaves a state with interrupt blocking still keeps the run loop from
+      giving the CPU back to the host scheduler. After this milestone only an NMI's blocking
+      lasts longer than one instruction, and no NMI reaches a guest. A new path that delivers
+      NMIs, for example NMI IPIs between vCPUs (open item 4), needs the same check again.

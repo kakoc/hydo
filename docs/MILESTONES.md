@@ -1995,3 +1995,9 @@ build machine, before 2026-10-13.
   `debugfs` starts per process. Runs took 29.6 s to 33.3 s instead of 32.9 s to 55.0 s, with the
   same fingerprint. `explore.yml` runs again: a release file without a kernel pin failed its
   build job since 0.13.0. Nothing recorded moved (open item 278).
+- Milestone 480 (tentative number): no snapshot or ioctl sequence holds a host CPU with
+  interrupts off on hvx. With the in-kernel scheduler, a branch count far past the next tick
+  made the module land every missed tick in one loop. This was the `rcu detected stall` of
+  Milestone 476's syzkaller run. A loop top now lands at most 256 ticks. Snapshots with more than 8 RX
+  frames and NMIs to reinject get `EINVAL`, and a virtio-blk kick moves at most 1 GiB.
+  `hvx_bounds_test` checks each. Nothing recorded moved (open item 280).
