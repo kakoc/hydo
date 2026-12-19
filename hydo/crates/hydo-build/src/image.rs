@@ -1368,6 +1368,9 @@ pub const DISK_MAX_BYTES: u64 = 4 << 30;
 /// user can read; the module is the one of `HVX_DEV` (`/dev/hvx`: `hvx`). Without such a module
 /// (an older one, none, the Mac) the limit stays [`DISK_MAX_BYTES`].
 pub fn disk_max_bytes() -> u64 {
+    if let Some(&fixed) = FIXED_DISK_MAX.get() {
+        return fixed;
+    }
     static MAX: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *MAX.get_or_init(|| {
         let dev = HVX_DEV
@@ -1380,6 +1383,16 @@ pub fn disk_max_bytes() -> u64 {
         let param = fs::read_to_string(format!("/sys/module/{name}/parameters/disk_max_mib")).ok();
         disk_max_of(param.as_deref())
     })
+}
+
+/// A limit that [`disk_max_bytes`] returns instead of the loaded module's, for tests that check
+/// the refusals and warnings at a known limit whichever hvx module the machine has loaded.
+static FIXED_DISK_MAX: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+/// Fix [`disk_max_bytes`] to `bytes` for the rest of the process (tests only: a program reads
+/// the loaded module's limit). A second call keeps the first value.
+pub fn fix_disk_max_bytes(bytes: u64) {
+    let _ = FIXED_DISK_MAX.set(bytes);
 }
 
 /// The hvx device whose module [`disk_max_bytes`] asks (`HVX_DEV`, set by the program's main

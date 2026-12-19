@@ -83,6 +83,8 @@ fn warnings(dir: &Path, arch: &str, extra: Value) -> Vec<String> {
 
 #[test]
 fn roots_that_do_not_fit_are_named_before_the_build_unpacks_them() {
+    // the limit of a module without sparse disks, whichever module the machine has loaded
+    hydo_build::image::fix_disk_max_bytes(hydo_build::image::DISK_MAX_BYTES);
     let tmp = TmpDir::fresh(
         std::env::temp_dir().join(format!("hydo-build-root-fit-{}", std::process::id())),
     );
@@ -199,6 +201,8 @@ fn a_staged_root_counts_each_file_once_in_pages() {
 /// the build stopped after it had unpacked the images.
 #[test]
 fn the_services_own_file_systems_count_against_the_disk() {
+    // the limit of a module without sparse disks, whichever module the machine has loaded
+    hydo_build::image::fix_disk_max_bytes(hydo_build::image::DISK_MAX_BYTES);
     let tmp = TmpDir::fresh(
         std::env::temp_dir().join(format!("hydo-build-root-fit-vols-{}", std::process::id())),
     );
@@ -324,6 +328,8 @@ fn a_storage_file_system_its_user_cannot_write_is_named() {
 /// of own file systems 5 MiB over; both passed `--check` before.
 #[test]
 fn the_x86_disk_counts_the_partition_table_and_hydos_own_files() {
+    // the limit of a module without sparse disks, whichever module the machine has loaded
+    hydo_build::image::fix_disk_max_bytes(hydo_build::image::DISK_MAX_BYTES);
     let refusal = hydo_build::oci::x86_disk_refusal;
     // Gitea: root.size_mib 3584 and data 512 are 4097 MiB with the partition table
     let m = json!({"name": "g", "root": {"size_mib": 3584}, "data": {"size_mib": 512}});
