@@ -50,6 +50,7 @@ hydo-compose::placeholder                fast
 hydo-compose::private_registry           fast
 hydo-compose::pycheck                    fast
 hydo-compose::registry                   fast
+hydo-compose::reimport                   fast
 hydo-compose::start_and_clock            fast
 hydo-compose::ulimits                    fast
 hydo-compose::upgrade_to                 fast
