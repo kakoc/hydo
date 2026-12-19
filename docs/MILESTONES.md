@@ -1977,3 +1977,8 @@ build machine, before 2026-10-13.
   trial write takes a collection that the API reads back, also by a `POST`. Umami passed after 106 s and Docmost after 402 s, each writing through
   its own API; PhotoPrism, Gotify, and Metabase still pass.
   Nothing recorded moved (open item 293)
+- Milestone 495 (tentative number): a service that is not root owns its empty data folders
+  (`owner: user` on a mount, which the import writes). `--auto`'s create bodies from an
+  OpenAPI description leave out the fields that the server sets. Vikunja 2.8.0's example Compose
+  file passed its run without faults after 23 s with no hand edit, writing labels through its
+  own API. Umami and Gotify still pass. Nothing recorded moved (open item 293)
