@@ -319,14 +319,15 @@ host-call port by default (M140), also with several vCPUs since M205. An image b
 fingerprint epoch 5 boots with `tsc=reliable` and a virtual TSC step of 1 µs, so the guest's
 clocks follow the virtual TSC exactly (M323). Since M261 a `cf=` power
 cut comes at the first stop after the k-th flush, not at the workload's end. The run engine is the Rust
-crate `hydo-hvx`, which runs inside `hydo` when the process can open `/dev/hvx`. The loaded
-module maps a disk of at most 4 GiB. Since M451 (tentative number) a module built from `main`
-takes a sparse disk of up to 32 GiB (`HVX_DISK_SPARSE`), whose pages take host memory at their
-first write. The engine asks for one for a disk larger than 4 GiB, and `hydo build` allows such a disk
-when the module of `HVX_DEV` says so. Only the side module `hvxbd` has it until the main module
-is reloaded (open item 252). Details:
-`docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179 and 451; the module's safety net is
-`hv/hvx/SAFETY.md`.
+crate `hydo-hvx`, which runs inside `hydo` when the process can open `/dev/hvx`. Since M451
+(tentative number) the module takes a sparse disk of up to 32 GiB (`HVX_DISK_SPARSE`), whose pages
+take host memory at their first write. The engine asks for one for a disk larger than 4 GiB, and
+`hydo build` allows such a disk when the module of `HVX_DEV` says so. A module without the
+feature, such as the one that 0.13.0 ships, maps a disk of at most 4 GiB. The main module on the
+bare-metal machine has it since M478 (tentative number), srcversion `50189A3BAE396F349F4F6A8`,
+loaded on 2026-12-19 (open item 252). Details:
+`docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179, 451 and 478; the module's safety
+net is `hv/hvx/SAFETY.md`.
 
 **A boot's stops without the host (M467, tentative number).** A controlled run on hvx stops after
 every 16 events of the instruction clock, and at each stop the engine waited for the host's
@@ -348,7 +349,9 @@ engine prints where a boot's time goes (`PHASES <tag> boot`, `BOOTSTOP`). Detail
 compares each module change with the baseline there. The 8573C runners lack the Monitor Trap
 Flag in nested VMX, and the 6975P-C runners have a PMU that does not count branches exactly.
 `run-debug.sh` names those skips, and `hv/hvx/SAFETY.md` has the table by model. Milestone 451's
-sparse disks and Milestone 454's `HVX_VM_TSC_JITTER` passed it.
+sparse disks and Milestone 454's `HVX_VM_TSC_JITTER` passed it, and Milestone 478 ran it on the
+module of `main` with all three new features. syzkaller's description covers their ioctls and
+flags, and `build-debug.sh` builds a baseline of an older module with its own header (`HVX_ABI`).
 
 **The CMOS clock and the RAM's tree hash, waiting for the epoch 9 (M470, tentative number).** A
 module built from `main` has the CMOS clock (`HVX_VM_CMOS_CLOCK`): the ports `0x70` and
@@ -359,8 +362,9 @@ the tree of page hashes of the Mac and KVM engines (`hydo_hvx::ramtree`). Both a
 epoch 9 (`hydo_image::EpochDefaults::hvx_cmos_clock` and `hvx_ram_tree`). The epoch 9 is not
 this hydo's epoch yet, so every image runs as before. With a test image of the epoch 9 on the side
 module `hvxrtc`, the Vaultwarden example's boot took about 3.0 s instead of 5.4 s. A
-fingerprint of Chatwoot's 3 GiB guest took 0.23 s instead of 2.0 s. Only `hvxrtc` has the clock
-until the main module is reloaded (open item 270). Details: `docs/HISTORY.md` Milestone 470.
+fingerprint of Chatwoot's 3 GiB guest took 0.23 s instead of 2.0 s. The main module on the
+bare-metal machine has the clock since M478 (open item 270). Details: `docs/HISTORY.md`
+Milestones 470 and 478.
 
 **The Mac engine.** `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 through Hypervisor.framework,
 with two guest kernels: `Image-explore`, and `Image-explore-netns` for `network: bridge`. An image
@@ -472,8 +476,8 @@ clock ended after 123 s with `--run-limit 120`, where it had not ended in an hou
 format-1 addition) moves the guest's clock by a seeded amount at each read. On hvx that is 0 to
 1,023 units of the TSC (`HVX_VM_TSC_JITTER`, a hash of the vCPU and its count of reads). On KVM
 it is 0 to 1,023 ns at each read of the engine's clock port. Go's and AWS-LC's FIPS modes then start, each
-schedule with one fingerprint (the example `fips-entropy`). Only the side module `hvxcj` has the
-flag until the main module is loaded with it (open item 255). `guest.work_clock: true` moves the
+schedule with one fingerprint (the example `fips-entropy`). The main module on the bare-metal
+machine has the flag since M478 (open item 255). `guest.work_clock: true` moves the
 KVM engine's clock by 2 ns for each user-mode conditional branch since the vCPU's last exit. The
 branch tick's counter counts them, so the key needs the same Intel hosts. Syncthing's LinuxServer
 image then starts in 5 to 8 s of host time on a Xeon 6975P-C, where it ended as a SPIN after

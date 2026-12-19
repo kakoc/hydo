@@ -3553,17 +3553,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the disk. It measured the Mac's build. What stays is in open item 254.
 
 252. What Milestone 451 (tentative number) left of the limits of the engines.
-    - Reload the main module with the sparse disks. The user does it, after every other
-      session is told. Only the side module `hvxbd` has them now, and it passed the whole suite
-      and the pinned reproducers. With the main module `hydo build` keeps its limit of 4,096
-      MiB, and Windmill's image of 4,133 MiB does not fit.
+    - Closed by Milestone 478 (tentative number): the main module on the bare-metal machine has
+      the sparse disks since 2026-12-19 (srcversion `50189A3BAE396F349F4F6A8`, `main` at
+      `0fcb4602`). The safety net passed on the combined module first.
+      `deploy-metal.sh load` printed `ALL PASS (38 checks)`.
     - Closed by Milestone 465 (tentative number): the hvx safety net ran on GitHub's Intel
       runners. Under KASAN, kmemleak, UBSAN, and lockdep the module of `main` gave no splat and no
       leak. Its tests failed only where `hvx.c` before Milestone 451 failed on the same host.
       `hvx_sparse_test` passed on both models. syzkaller ran 20 minutes and found no crash in hvx.
     - Ship the module with the sparse disks. The 0.13.0 release ships the module source of 0.12.0
-      (`hydo/dist/linux/module/`, the module loaded on the bare-metal machine) because the
-      safety net had not run. After the safety net and the reload,
+      (`hydo/dist/linux/module/`, the module that the bare-metal machine had loaded) because the
+      safety net had not run. The safety net and the reload are done (Milestone 478). In the next
+      release,
       `hydo/dist/linux/build-release.sh` copies `hv/hvx/hvx.c` and `hvx_abi.h` again, the
       module's entry of `hydo/dist/linux/third-party.json` names them, and the folder goes.
       Until then a release gives disks of at most 4 GiB on hvx.
@@ -3645,13 +3646,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 255. What Milestone 454 (tentative number) left of programs that time their own work. The number
     may change when the branches of Milestones 445 to 454 are merged.
-    - Load the main module with `HVX_VM_TSC_JITTER`: this needs the user, after every other
-      session is told. Only the side module `hvxcj` has it now, and it passed the whole suite,
-      `hvx_hugeram_test` and the pinned reproducers. With the main module an image with
-      `guest.clock_jitter: true` stops before the boot and says why.
-    - Run the hvx safety net on the change before that load: the smoke run of syzkaller and the
-      suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
-      during Milestone 454.
+    - Closed by Milestone 478 (tentative number): the main module on the bare-metal machine has
+      `HVX_VM_TSC_JITTER` since 2026-12-19 (srcversion `50189A3BAE396F349F4F6A8`).
+    - Closed by Milestones 465 and 478 (tentative numbers): the safety net ran on GitHub's Intel
+      runners instead of the build machine. It ran on the change alone first, and then on the
+      combined module of `main`. Neither run found a splat, a leak, or a crash in hvx.
     - The Mac engine has no answer for either key. Its guest reads the arch counter without an
       exit, so the engine cannot add an amount to a read, and it has no counter of the guest's
       branches. arm64 images ignore both keys, so Go's and AWS-LC's FIPS modes still stop there.
@@ -3914,9 +3913,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       it. The longest recorded runs that ran with it took 85 s on KVM and 19 s on the Mac.
 
 270. What Milestone 470 (tentative number) left of the CMOS clock and the RAM's tree on hvx.
-    - The user must reload the main module with the clock. Until then only the side module
-      `hvxrtc` has it. The main module refuses each run of an image of the epoch 9. So the
-      reload must come before a release raises the epoch to 9.
+    - Closed by Milestone 478 (tentative number): the main module on the bare-metal machine has
+      the clock since 2026-12-19 (srcversion `50189A3BAE396F349F4F6A8`), so it runs images of
+      the epoch 9. A host that loads the module that 0.13.0 ships still refuses them, so a
+      release that raises the epoch to 9 must ship the module of `main`.
     - Raise `hydo_image::EPOCH` to 9 in a release, with the re-recording pass of every hvx value
       (open item 105, docs/REBASELINE.md section 42). Until then no hydo builds an image of the
       epoch 9; the milestone's proof used copies of images of the epoch 8 whose record says 9.
