@@ -91,12 +91,24 @@ pub fn write(ram: &[u8], base: u64, cpus: &[String], path: &str) -> Result<u64, 
     let mut f = File::create(path).map_err(|e| format!("{path}: {e}"))?;
     f.write_all(head.as_bytes())
         .map_err(|e| format!("{path}: {e}"))?;
-    for (i, page) in ram.chunks(PAGE).enumerate() {
-        if page.iter().all(|&b| b == 0) {
-            continue;
+    // each run of pages that are not zero in one write, its zero pages holes of the file. A
+    // write per page and a byte-wise compare took about 10 s for a guest of 5,888 MiB at a run's
+    // end (Milestones 486 and 487, tentative numbers)
+    let mut run: Option<usize> = None;
+    let pages = ram.len().div_ceil(PAGE);
+    for i in 0..=pages {
+        let zero =
+            i == pages || hydo_hvx::fnv::is_zero(&ram[i * PAGE..((i + 1) * PAGE).min(ram.len())]);
+        match (zero, run) {
+            (false, None) => run = Some(i),
+            (true, Some(s)) => {
+                let bytes = &ram[s * PAGE..(i * PAGE).min(ram.len())];
+                f.write_all_at(bytes, off + (s * PAGE) as u64)
+                    .map_err(|e| format!("{path}: {e}"))?;
+                run = None;
+            }
+            _ => {}
         }
-        f.write_all_at(page, off + (i * PAGE) as u64)
-            .map_err(|e| format!("{path}: {e}"))?;
     }
     let end = off + len.div_ceil(PAGE as u64) * PAGE as u64;
     f.set_len(end).map_err(|e| format!("{path}: {e}"))?;
@@ -107,6 +119,33 @@ pub fn write(ram: &[u8], base: u64, cpus: &[String], path: &str) -> Result<u64, 
 mod tests {
     use super::*;
     use hydo_contracts::stacks::mem::{Arch, Dump, Phys};
+
+    /// Milestone 487 (tentative number): runs of pages written at once read back as the RAM.
+    #[test]
+    fn runs_of_pages_read_back() {
+        let d = std::env::temp_dir().join(format!("hydo-hvm-dump-runs-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let p = d.join("x.dump");
+        let base = 0x4000_0000u64;
+        let mut ram = vec![0u8; 7 * PAGE];
+        for (i, v) in [(1usize, 1u8), (2, 2), (4, 4), (6, 6)] {
+            ram[i * PAGE + 3] = v;
+        }
+        write(
+            &ram,
+            base,
+            &[vcpu_json(&Regs::default(), 0)],
+            p.to_str().unwrap(),
+        )
+        .unwrap();
+        let dump = Dump::open(&p).unwrap();
+        for i in 0..7 {
+            let mut b = [9u8; PAGE];
+            assert!(dump.read(base + (i * PAGE) as u64, &mut b));
+            assert_eq!(&b[..], &ram[i * PAGE..(i + 1) * PAGE], "page {i}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn the_stacks_reader_reads_a_mac_dump() {

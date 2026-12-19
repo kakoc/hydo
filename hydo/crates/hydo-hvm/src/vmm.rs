@@ -1795,7 +1795,9 @@ impl Vmm {
             h = self.vio.hash(h);
         }
         if self.ram_tree {
-            crate::ramtree::hash_bytes(h, self.ram.bytes(), crate::ramtree::threads())
+            // a zero page's hash without mixing its words: the same value (Milestone 487,
+            // tentative number; most of a large guest's RAM is zero)
+            crate::ramtree::hash_bytes_zskip(h, self.ram.bytes(), crate::ramtree::threads())
         } else {
             crate::fnv::mix64(self.ram.bytes(), h)
         }

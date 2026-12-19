@@ -202,6 +202,8 @@ struct XSnap {
     v: VSnap,
     m: Mach,
     ram: Option<Mem>,
+    /// Which pages of `ram`'s file were ever written ([`snap_store`]); the others are holes.
+    held: Vec<bool>,
     base: Option<Base>,
     vio: Option<virtio::Save>,
     con: Vec<u8>,
@@ -969,15 +971,54 @@ fn tick_jitter(s: &Schedule) -> Tjit {
     t
 }
 
-/// `dst = src`, writing only the 16 KiB pages that differ (Milestone 179): the same bytes as a
-/// plain copy, but a page the guest never touched stays a hole in the snapshot's file and is not
-/// faulted into guest RAM, so an 8 GiB guest's snapshots take the disk and memory its guest used,
-/// not 8 GiB each.
-fn copy_changed(dst: &mut [u8], src: &[u8]) {
-    assert_eq!(dst.len(), src.len());
-    for (d, s) in dst.chunks_mut(PG as usize).zip(src.chunks(PG as usize)) {
-        if d != s {
+/// `snap = ram` for a snapshot's own copy of guest RAM (`HVM_RAM_SHARE=0`): the same bytes as a
+/// plain copy, written only where they differ (Milestone 179). `held[k]` says whether page k of the
+/// snapshot's file was ever written; a page that was not is a hole and reads as zeros, so a zero
+/// page of RAM over it is left alone and the hole is never read. Reading a hole made the kernel
+/// give the file a page of zeros, which cost as much as copying it: every snapshot of a guest of
+/// 3 GiB read 3 GiB, whatever the guest used (Milestone 487, tentative number).
+fn snap_store(snap: &mut [u8], held: &mut [bool], ram: &[u8]) {
+    assert_eq!(snap.len(), ram.len());
+    let pages = snap.chunks_mut(PG as usize).zip(ram.chunks(PG as usize));
+    for ((d, s), h) in pages.zip(held.iter_mut()) {
+        if *h {
+            if d != s {
+                d.copy_from_slice(s);
+            }
+        } else if !crate::mem::is_zero(s) {
             d.copy_from_slice(s);
+            *h = true;
+        }
+    }
+}
+
+/// `ram = snap`, the restore's half of [`snap_store`]: a page the snapshot holds is copied where it
+/// differs, and a page it does not hold (zero) clears a page of RAM that is not zero, without
+/// reading the snapshot's hole. Each page written is added to `wrote` (offset, length; adjacent
+/// pages joined): the only bytes whose instructions the host must make coherent, because a page
+/// the host did not write holds the bytes it held before (Milestone 487, tentative number).
+fn snap_load(ram: &mut [u8], snap: &[u8], held: &[bool], wrote: &mut Vec<(usize, usize)>) {
+    assert_eq!(snap.len(), ram.len());
+    let pg = PG as usize;
+    let pages = ram.chunks_mut(pg).zip(snap.chunks(pg));
+    for (k, ((d, s), &h)) in pages.zip(held.iter()).enumerate() {
+        let changed = if h {
+            d != s && {
+                d.copy_from_slice(s);
+                true
+            }
+        } else {
+            !crate::mem::is_zero(d) && {
+                d.fill(0);
+                true
+            }
+        };
+        if changed {
+            let at = k * pg;
+            match wrote.last_mut() {
+                Some((a, n)) if *a + *n == at => *n += d.len(),
+                _ => wrote.push((at, d.len())),
+            }
         }
     }
 }
@@ -994,7 +1035,7 @@ fn xsnap_take(vm: &mut Vmm, s: &mut XSnap, name: &str, snap_dir: &str, share: bo
         // same bytes is found and kept)
         let ram = vm.ram.bytes();
         let key = if named {
-            crate::ramtree::hash_bytes(OFFSET, ram, crate::ramtree::threads())
+            crate::ramtree::hash_bytes_zskip(OFFSET, ram, crate::ramtree::threads())
         } else {
             0
         };
@@ -1015,14 +1056,21 @@ fn xsnap_take(vm: &mut Vmm, s: &mut XSnap, name: &str, snap_dir: &str, share: bo
         }
     } else if s.ram.is_none() {
         match Mem::file_backed(snap_dir, name, vm.ram_size as usize) {
-            Ok(m) => s.ram = Some(m),
+            Ok(m) => {
+                s.held = vec![false; m.len().div_ceil(PG as usize)];
+                s.ram = Some(m);
+            }
             Err(e) => fatal(1, &format!("{e}")),
         }
     }
     s.v = vm.vtake();
     s.m = vm.m;
     if !share {
-        copy_changed(s.ram.as_mut().unwrap().bytes_mut(), vm.ram.bytes());
+        snap_store(
+            s.ram.as_mut().unwrap().bytes_mut(),
+            &mut s.held,
+            vm.ram.bytes(),
+        );
     }
     if vm.vio.attached() {
         s.vio = Some(vm.vio.save());
@@ -1039,12 +1087,17 @@ fn xsnap_restore(vm: &mut Vmm, s: &XSnap, check: bool) {
     } else {
         vm.fresh_vm();
         vm.spin_reset();
-        copy_changed(
+        let mut wrote = Vec::new();
+        snap_load(
             vm.ram.bytes_mut(),
             s.ram.as_ref().expect("a snapshot").bytes(),
+            &s.held,
+            &mut wrote,
         );
-        let (p, n) = (vm.ram.ptr(), vm.ram.len());
-        crate::hv::icache_invalidate(p, n);
+        let p = vm.ram.ptr();
+        for (at, n) in wrote {
+            crate::hv::icache_invalidate(p.wrapping_add(at), n);
+        }
     }
     vm.vput(&s.v);
     vm.m = s.m;
@@ -2085,5 +2138,53 @@ mod host_time_tests {
             v.contains("at pc 0x4012a0") && v.contains("--run-limit SECS"),
             "{v}"
         );
+    }
+}
+
+#[cfg(test)]
+mod snap_copy_tests {
+    use super::*;
+
+    /// Milestone 487 (tentative number): a snapshot's own copy of RAM holds the same bytes as a
+    /// plain copy, writes only the pages that are not zero, and a restore gives back the bytes and
+    /// names exactly the pages it wrote.
+    #[test]
+    fn a_snapshot_copy_skips_its_holes_and_a_restore_names_what_it_wrote() {
+        let pg = PG as usize;
+        let pages = 12;
+        let mut ram = vec![0u8; pages * pg];
+        ram[pg + 5] = 1; // page 1
+        ram[4 * pg..5 * pg].fill(7); // page 4
+        ram[5 * pg] = 9; // page 5
+        let mut snap = vec![0u8; pages * pg];
+        let mut held = vec![false; pages];
+        snap_store(&mut snap, &mut held, &ram);
+        assert_eq!(snap, ram);
+        let at: Vec<usize> = (0..pages).filter(|&k| held[k]).collect();
+        assert_eq!(at, [1, 4, 5]);
+
+        // the run writes pages 0, 5 and 6 and clears page 4
+        let mut run = ram.clone();
+        run[3] = 2;
+        run[5 * pg + 1] = 3;
+        run[6 * pg..7 * pg].fill(4);
+        run[4 * pg..5 * pg].fill(0);
+        let mut wrote = Vec::new();
+        snap_load(&mut run, &snap, &held, &mut wrote);
+        assert_eq!(run, ram);
+        assert_eq!(wrote, [(0, pg), (4 * pg, 3 * pg)]);
+
+        // a second snapshot into the same file: page 4 becomes zero and stays held, page 9 is new
+        let mut ram2 = ram.clone();
+        ram2[4 * pg..5 * pg].fill(0);
+        ram2[9 * pg + 100] = 5;
+        snap_store(&mut snap, &mut held, &ram2);
+        assert_eq!(snap, ram2);
+        assert!(held[4] && held[9] && !held[8]);
+        let mut wrote = Vec::new();
+        let mut back = ram.clone();
+        snap_load(&mut back, &snap, &held, &mut wrote);
+        assert_eq!(back, ram2);
+        assert_eq!(wrote, [(4 * pg, pg), (9 * pg, pg)]);
     }
 }
