@@ -91,23 +91,30 @@ Check each item and report what you found.
   check compares times from before and after a power cut, set `guest.clock_after_cut`. Set it
   too when the system stores times and checks them when it starts (hybrid clocks, leases).
   Without it the recovery boot's clock starts at `clock_start` again (`hydo guide faults`).
-- **Programs in FIPS mode.** A program whose crypto library runs in FIPS mode cannot start in
-  the guest without `guest.clock_jitter: true`. Such a library tests its entropy source when it
-  starts, and the source times short pieces of work with the clock. Each read of the clock moves
-  the guest's clock by the same step, so the times repeat and the test fails. With the key each
-  read also moves the clock by a seeded amount (MANIFEST.md, "Programs that time their own
-  work"). Both cases below then start on KVM, and on hvx with a module built from this hydo
-  (`hydo module install`). The Mac engine has no answer. Without the key two cases are known:
+- **Programs that gather entropy from the clock.** Some crypto libraries time short pieces of
+  work with the clock when they start, and test that the times vary. Each read of the guest's
+  clock moves it by the same step, so the times repeat and the test fails. Set
+  `guest.clock_jitter: true`: each read then also moves the clock by a seeded amount, the same in
+  every run (MANIFEST.md, "Programs that time their own work"). The key works on all three
+  engines: on hvx with a module built from this hydo (`hydo module install`), on KVM, and on the
+  Mac engine. Three cases are known:
+  - Recent AWS-LC seeds its random generator from CPU jitter at its first use, also outside FIPS
+    mode. Rust programs get it through rustls' default crypto provider `aws-lc-rs` (aws-lc-sys
+    0.48 has it). Without the key the program stops with SIGABRT (exit status 134) and prints
+    nothing. The example `rustls-entropy` shows it.
+  - AWS-LC in FIPS mode, as Rust's `aws-lc-rs` builds it with its `fips` feature, stops with
+    `AWS-LC FIPS failure caused by: CPU Jitter entropy RNG initialization failed` (exit status
+    134). Set the key, run a build without FIPS mode, or run the programs that the entrypoint
+    starts (the authentik example runs authentik's Python programs instead of its Rust
+    entrypoint `ak`).
   - Go with `GODEBUG=fips140=on` (Go 1.24 and later) stops with `panic: fips140/drbg: failed to
     obtain initial entropy`. Set the key, or turn the mode off. When an image's entrypoint sets
     the variable itself, run the program directly with `entrypoint:` (the SeaweedFS example).
-  - AWS-LC in FIPS mode, as Rust's `aws-lc-rs` builds it with its `fips` feature, stops with
-    `AWS-LC FIPS failure caused by: CPU Jitter entropy RNG initialization failed` (exit status
-    134). The mode is compiled in, so no setting of the program turns it off. Set the key, run a
-    build without FIPS mode, or run the programs that the entrypoint starts (the authentik
-    example runs authentik's Python programs instead of its Rust entrypoint `ak`).
 
   `hydo inspect diagnose` and `hydo run` name the cause when a service's log has either message.
+  When a service stops with SIGABRT and its log names no cause, they look at its program in the
+  image's root tree. A program with AWS-LC's jitter functions (`jent_`) gets the line "AWS-LC's
+  jitter entropy failed in the deterministic guest", and the key to set.
 - **Programs that measure themselves for a fixed time.** The Mac and KVM engines move the guest's
   clock only at VM exits, a few microseconds each. A program that computes for a fixed time of
   its own clock between few exits then takes far longer in host time. Syncthing measures its

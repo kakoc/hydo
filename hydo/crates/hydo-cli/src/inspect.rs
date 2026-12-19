@@ -18,6 +18,7 @@
 
 pub mod diagnose;
 pub mod drive;
+pub mod entropy;
 pub mod session;
 pub mod stacks;
 pub mod timeline;

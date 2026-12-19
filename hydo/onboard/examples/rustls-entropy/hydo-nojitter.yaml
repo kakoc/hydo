@@ -1,0 +1,56 @@
+# A Rust program on rustls' default crypto provider (aws-lc-rs, without its fips feature) starts
+# in the guest (Milestone 481, tentative number). Recent AWS-LC seeds its random generator from
+# CPU jitter at the first use, also outside FIPS mode. Its jitter source times short pieces of
+# work with the clock and tests the differences. Without guest.clock_jitter every read of the
+# guest's clock moves it by the same step, the tests fail, and the program aborts (SIGABRT,
+# status 134) without a word. hydo-nojitter.yaml is the same project without the key: its
+# service `signer` dies at its start, and the diagnosis names the cause.
+#   sh build.sh [arm64|x86_64]    # rustlsrng.bin, for the image's architecture
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"    # OK: the service and 4 of 4 starts drew random bytes and signed
+format: 1
+name: rustls-entropy-nojitter
+description: a Rust program on rustls' default provider (aws-lc-rs) starts with seeded clock reads
+
+guest:
+  clock_jitter: false  # every read moves the clock by the same step: the program aborts
+
+root:
+  files:
+    - {src: rustlsrng.bin, dst: /bin/rustlsrng, mode: "0755"}
+
+data:
+  size_mib: 64
+  dirs: [rng]
+
+# a service that signs, as a service that issues JSON Web Tokens does: it draws random bytes and
+# signs at its start, then runs on
+services:
+  - name: signer
+    cmd: /bin/rustlsrng --serve /tmp/signer.ready
+    ready: test -s /tmp/signer.ready
+
+# one step = one more start of the program; the step is acknowledged when it draws random bytes
+# and signs. Each step's output goes to the console.
+workload:
+  steps: 4
+  run: |
+    i=$HYDO_FROM
+    while [ $i -lt $HYDO_TO ]; do
+      /bin/rustlsrng > /tmp/rustlsrng.out 2>&1; s=$?
+      o=$(head -n 1 /tmp/rustlsrng.out)
+      echo "rustls-entropy: step $i: status $s: $o" > /dev/ttyS0
+      if [ "$s" = 0 ]; then
+        echo "$i $o" >> /data/rng/out; sync; echo $i >> $HYDO_ACKED
+      fi
+      i=$((i + 1))
+    done
+  timeout: 300
+
+invariants:
+  - id: rng.program_starts
+    msg: every step's program drew random bytes through rustls' default provider and signed
+    cmd: |
+      n=$(wc -l < $HYDO_ACKED)
+      if [ "$n" = 4 ]; then echo "steps=$n, the program started each time"; exit 0; fi
+      echo "acked=$n of 4"; tail -n 2 /data/rng/out 2>/dev/null; exit 1

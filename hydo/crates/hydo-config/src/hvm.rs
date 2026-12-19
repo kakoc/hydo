@@ -141,6 +141,9 @@ pub struct Options {
     pub contracts: Option<String>,
     /// `HYDO_GUEST_DISKS`: the image's added disks (Milestone 263).
     pub guest_disks: Option<String>,
+    /// `HYDO_CLOCK_JITTER`, set: seeded reads of the guest's counter (`guest.clock_jitter`,
+    /// Milestone 481, tentative number).
+    pub clock_jitter: bool,
 }
 
 impl Options {
@@ -200,6 +203,7 @@ impl Options {
             preempt_record: e.set_not_0(HYDO_PREEMPT_RECORD),
             contracts: t(HYDO_CONTRACTS).filter(|p| !p.is_empty()),
             guest_disks: t(HYDO_GUEST_DISKS).filter(|p| !p.is_empty()),
+            clock_jitter: e.is_set(HYDO_CLOCK_JITTER),
         }
     }
 }

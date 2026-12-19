@@ -618,6 +618,9 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
             }
         }
     }
+    // Milestone 481 (tentative number): a program that aborted without a word and carries
+    // AWS-LC's CPU jitter entropy source, from its file in the image's root tree
+    add_jitter_entropy(rec, &mut d, &exits);
     d.exits = exits.into_iter().rev().take(10).collect();
     d.exits.reverse();
     let dir = rec.dir.display();
@@ -644,6 +647,39 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
             .insert(1, format!("hydo inspect logs {dir} {s} --lines 80"));
     }
     Some(d)
+}
+
+/// Milestone 481 (tentative number): name AWS-LC's jitter entropy as the cause of each aborted
+/// process ([`super::entropy::cause`]) first among the likely causes, and in the summary for the
+/// failed process itself. It reads the programs' files in the image's root tree beside the run's
+/// image, and the services' logs that the run kept; without the tree it says nothing.
+fn add_jitter_entropy(rec: &Recorded, d: &mut Diagnosis, exits: &[ProcessEnd]) {
+    if !exits.iter().any(super::entropy::aborted) {
+        return;
+    }
+    let Some(root) = super::drive::resolve(&rec.image_text, &rec.dir)
+        .and_then(|i| hydo_contracts::stacks::root_of(&i))
+    else {
+        return;
+    };
+    let kept = kept_logs(&rec.dir);
+    let main = d.process.clone();
+    let mut found = Vec::new();
+    for p in main.iter().chain(exits.iter().rev()) {
+        let log = kept_log_of(&kept, &p.handle, false);
+        if let Some(why) = super::entropy::cause(&root, p, log) {
+            if !found.contains(&why) {
+                if main.as_ref() == Some(p) {
+                    d.summary.push_str(&format!("; {why}"));
+                }
+                found.push(why);
+            }
+        }
+    }
+    for why in found.into_iter().rev() {
+        d.likely.retain(|l| !l.contains("aborted itself (SIGABRT"));
+        d.likely.insert(0, why);
+    }
 }
 
 /// A service that was down in the verdict's conversation: its process ended (by itself, not by
@@ -1406,15 +1442,15 @@ const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
         "its crypto library runs in FIPS mode (AWS-LC, as Rust's aws-lc-rs with its fips \
          feature builds it), whose CPU jitter entropy source cannot start in the guest: each \
          read of the clock moves the guest's clock by the same step, so the source's health \
-         test finds no jitter (`hydo guide hazards`, \"Programs in FIPS mode\"); set \
-         guest.clock_jitter: true (hvx and KVM), run a build without FIPS mode, or run the \
+         test finds no jitter (`hydo guide hazards`, \"Programs that gather entropy from the \
+         clock\"); set guest.clock_jitter: true, run a build without FIPS mode, or run the \
          program the entrypoint starts",
     ),
     (
         &["fips140/drbg: failed to obtain initial entropy"],
         "Go's FIPS mode (GODEBUG=fips140=on) cannot gather its first entropy in the guest \
-         (`hydo guide hazards`, \"Programs in FIPS mode\"); set guest.clock_jitter: true \
-         (hvx and KVM), or turn the mode off",
+         (`hydo guide hazards`, \"Programs that gather entropy from the clock\"); set \
+         guest.clock_jitter: true, or turn the mode off",
     ),
     (
         &["restricted-workspace"],

@@ -1212,7 +1212,8 @@ pub fn validate(m: &mut Value) -> R<()> {
             )));
         }
     }
-    // Milestone 454: seeded clock reads (hvx and KVM) and the KVM engine's clock of the guest's work
+    // Milestone 454: seeded clock reads (hvx and KVM; the Mac engine since Milestone 481) and the
+    // KVM engine's clock of the guest's work
     for (k, what) in [
         (
             "clock_jitter",

@@ -495,7 +495,7 @@ pub fn write_compiled(
         )?;
     }
     // Milestone 454: `guest.clock_jitter`, a seeded amount at each read of the guest's clock (hvx
-    // and KVM), and `guest.work_clock`, the KVM engine's clock that counts the guest's branches;
+    // and KVM, and the Mac engine since Milestone 481), and `guest.work_clock`, the KVM engine's clock that counts the guest's branches;
     // nothing is written without them, so other images keep their bytes
     if clock_jitter(&p.data) {
         fsx::write_text(&r.join("etc/hydo/clock-jitter"), "on\n")?;

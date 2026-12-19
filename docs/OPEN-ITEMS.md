@@ -3685,6 +3685,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The Mac engine has no answer for either key. Its guest reads the arch counter without an
       exit, so the engine cannot add an amount to a read, and it has no counter of the guest's
       branches. arm64 images ignore both keys, so Go's and AWS-LC's FIPS modes still stop there.
+    - Load the main module with `HVX_VM_TSC_JITTER`: this needs the user, after every other
+      session is told. The main module loaded on 2026-12-19 (srcversion
+      `50189A3BAE396F349F4F6A8`) ran an image with the key in Milestone 481 (tentative number). Only the side module `hvxcj` has it now, and it passed the whole suite,
+      `hvx_hugeram_test` and the pinned reproducers. With the main module an image with
+      `guest.clock_jitter: true` stops before the boot and says why.
+    - Run the hvx safety net on the change before that load: the smoke run of syzkaller and the
+      suite under KASAN (`hv/hvx/SAFETY.md`). They need the build machine, which did not answer
+      during Milestone 454.
+    - The Mac engine has no answer for `guest.work_clock`: it has no counter of the guest's
+      branches. `guest.clock_jitter` works there since Milestone 481 (tentative number): every
+      read of the guest's clock is a trapped read of `CNTPCT_EL0`, so the engine adds the amount.
     - `guest.work_clock` runs only on hosts whose counters count a guest: of GitHub's runners the
       Xeon 6975P-C, 8 of the 28 jobs of Milestone 454. Elsewhere the image is refused before the
       boot, and without the key the crawl watcher of Milestone 452 ends such a run. A faster step
@@ -4190,3 +4201,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       process's memory map from the dump.
     - The rule of the stuck case rests on Milestone 459's hang and the scripted vCPU. A device
       that raises its interrupt in a loop while the timer still ticks is judged busy.
+
+284. What Milestone 481 (tentative number) left of seeded counter reads and AWS-LC's jitter source.
+    - Run the example `rustls-entropy` on KVM, with and without the key, each schedule twice. The
+      KVM engine did not change, but the example did not run there: `explore.yml` stopped in its
+      release setup on GitHub's `main` (`0fcb4602`), and the branch `release-0.13.1` has no
+      Milestone 454. After the merge is pushed, run `explore.yml` with the example
+      `hydo/onboard/examples/rustls-entropy` and `prepare: sh build.sh x86_64`.
+    - Decide whether `hydo onboard --auto` and `hydo build --check` find AWS-LC's jitter source in
+      the services' programs at the build (the read of `inspect::entropy`) and set or name
+      `guest.clock_jitter`. The key changes every run's clock, so setting it by default for such
+      images would be a default of the fingerprint epoch 9.
+    - A program that runs from a workload command and aborts is not named: the workload's shell
+      reports the status, and only a service's or a command's own end is read.

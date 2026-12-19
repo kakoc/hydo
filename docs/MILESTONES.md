@@ -2037,3 +2037,10 @@ build machine, before 2026-10-13.
   client signs in as the Compose file's administrator, reads Swagger 2.0, and prefers creates.
   The scan reads Next.js and NestJS's global prefix. Umami, Docmost, PhotoPrism, Gotify, and Metabase passed
   without a hand edit (Umami 104 s, Docmost 216 s, PhotoPrism 178 s, Gotify 43 s, Metabase 590 s). Nothing recorded moved (open item 279)
+- Milestone 481 (tentative number): `guest.clock_jitter` works on the Mac engine. Every clock
+  read of the guest reaches the counter `CNTPCT_EL0`, and each read first moves it by a seeded 0
+  to 63 ticks. A Rust program on rustls' default provider aws-lc-rs aborted with status 134
+  without the key, because recent AWS-LC uses CPU jitter also without FIPS mode. With the key the
+  example `rustls-entropy` passed twice with one fingerprint on the Mac and on hvx. The diagnosis names
+  AWS-LC's jitter source when an aborted service's program has its `jent_` functions. No recorded
+  value moves (open item 284).

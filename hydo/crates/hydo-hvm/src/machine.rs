@@ -190,6 +190,24 @@ pub fn mix(mut x: u64) -> u64 {
 }
 pub const GOLDEN: u64 = 0x9e37_79b9_7f4a_7c15;
 
+/// The key of the seeded counter reads (`guest.clock_jitter`), hvx's `HVX_TSC_JITTER_KEY`
+/// ("jitterts").
+pub const CLOCK_JITTER_KEY: u64 = 0x6a69_7474_6572_7473;
+/// The largest amount of one read, in ticks of [`CNTFRQ`] (63 ticks: 2.6 us at 24 MHz, less than
+/// one exit's step of 64 ticks).
+pub const CLOCK_JITTER_MASK: u64 = 63;
+
+/// Milestone 481 (tentative number): what the read of the guest's counter number `k` (the
+/// machine's `n_cntpct` before it) adds to the counter first, with `guest.clock_jitter`. Without
+/// it every read moves the counter by the same step per exit, so the differences of two reads
+/// around the same work are all equal: AWS-LC's CPU jitter source (jitterentropy), which recent
+/// AWS-LC uses also outside FIPS mode, then fails its start-up tests and aborts the program
+/// (status 134), and Go's FIPS mode panics. A pure function of `k`, so a run and its replay read
+/// the same values.
+pub fn clock_jitter_ticks(k: u64) -> u64 {
+    mix(CLOCK_JITTER_KEY ^ k) & CLOCK_JITTER_MASK
+}
+
 /// Seeded tick jitter (`struct tjit`), counted in exits; host-side, in no snapshot.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Tjit {
@@ -583,5 +601,68 @@ mod starved_tests {
             u64::MAX - 10,
             IRQ_STARVED_TICKS
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Milestone 481 (tentative number): the seeded counter reads of `guest.clock_jitter` are
+    /// bounded, take many values, and pass the start-up tests of the entropy sources that time
+    /// short work: AWS-LC's jitterentropy (a difference, or its first or second derivative, of
+    /// 0 counts as stuck) and Go's FIPS source (the low byte of the time in nanoseconds; 41
+    /// equal bytes in a row, or one byte 410 times in 512, fail).
+    #[test]
+    fn clock_jitter_reads_are_bounded_varied_and_pass_the_entropy_tests() {
+        let amounts: Vec<u64> = (0..1024).map(clock_jitter_ticks).collect();
+        assert!(amounts.iter().all(|&a| a <= CLOCK_JITTER_MASK));
+        let distinct: std::collections::BTreeSet<u64> = amounts.iter().copied().collect();
+        assert_eq!(distinct.len(), 64, "every amount of 0..=63 occurs");
+        // the same reads give the same amounts
+        assert_eq!(
+            amounts,
+            (0..1024).map(clock_jitter_ticks).collect::<Vec<_>>()
+        );
+        // a loop that reads the counter around the same work: one exit (one step of 64 ticks)
+        // between two reads, as a counter read traps
+        let step = 64u64;
+        let mut t = 0u64;
+        let mut reads = Vec::new();
+        for k in 0..1024u64 {
+            t += clock_jitter_ticks(k);
+            reads.push(t);
+            t += step;
+        }
+        let d: Vec<i64> = reads.windows(2).map(|w| (w[1] - w[0]) as i64).collect();
+        let d2: Vec<i64> = d.windows(2).map(|w| w[1] - w[0]).collect();
+        let d3: Vec<i64> = d2.windows(2).map(|w| w[1] - w[0]).collect();
+        let stuck = (0..d3.len())
+            .filter(|&i| d[i + 2] == 0 || d2[i + 1] == 0 || d3[i] == 0)
+            .count();
+        assert!(
+            stuck * 10 < d3.len(),
+            "stuck {stuck} of {} (jitterentropy fails at 9 in 10)",
+            d3.len()
+        );
+        // Go's tests on the low byte of the differences in nanoseconds
+        let bytes: Vec<u8> = d
+            .iter()
+            .map(|&x| ((x as u128 * 1_000_000_000 / CNTFRQ as u128) & 0xff) as u8)
+            .collect();
+        let mut run = 1;
+        let mut longest = 1;
+        for w in bytes.windows(2) {
+            run = if w[0] == w[1] { run + 1 } else { 1 };
+            longest = longest.max(run);
+        }
+        assert!(longest < 41, "a run of {longest} equal bytes");
+        for win in bytes.chunks(512) {
+            let mut n = [0u32; 256];
+            for &b in win {
+                n[b as usize] += 1;
+            }
+            assert!(n.iter().all(|&c| c < 410));
+        }
     }
 }
