@@ -39,7 +39,9 @@ pub fn ready_chpst(ready: &str, svc: &str) -> Option<String> {
         }
         let mut j = i + 2;
         let start = j;
-        if w.get(j).is_some_and(|t| *t == "busybox" || t.ends_with("/busybox")) {
+        if w.get(j)
+            .is_some_and(|t| *t == "busybox" || t.ends_with("/busybox"))
+        {
             j += 1;
         }
         if w.get(j) != Some(&"chpst") || w.get(j + 1) != Some(&"-u") {
@@ -796,9 +798,7 @@ mod tests {
     /// warns when the check runs as the service's user, and names the words to remove.
     #[test]
     fn a_readiness_check_with_chpst_warns_from_the_epoch_8() {
-        let m = |ready: &str, guest: Value| {
-            json!({"guest": guest, "services": [{"name": "server", "ready": ready}]})
-        };
+        let m = |ready: &str, guest: Value| json!({"guest": guest, "services": [{"name": "server", "ready": ready}]});
         let old = "timeout 30 hydo-oci server /.hydo/busybox chpst -u 1000 curl -f http://127.0.0.1:3000/healthz";
         let w = ready_chpst_warnings(&m(old, json!({})), 8);
         assert_eq!(w.len(), 1, "{w:?}");
