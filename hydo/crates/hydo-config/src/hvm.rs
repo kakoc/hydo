@@ -50,6 +50,9 @@ pub struct Options {
     pub max_exits: Option<String>,
     /// `HVM_RUN_EXITS`: the engine's exit budget per phase (default 50,000,000).
     pub run_exits: Option<String>,
+    /// `HVM_IRQ_STARVED_TICKS`: the wait of a starved timer interrupt (`off`: never stepped;
+    /// unset: the image's epoch's).
+    pub irq_starved_ticks: Option<String>,
     /// `HVM_WALL_SECS`: host seconds each phase of a run may take (`--run-limit SECS`, Milestone
     /// 462, tentative number; unset: 7,200 since Milestone 469, tentative number; `0`: no
     /// limit).
@@ -149,6 +152,7 @@ impl Options {
             max_exits: t(HVM_MAX_EXITS),
             run_exits: t(HVM_RUN_EXITS),
             wall_secs: t(HVM_WALL_SECS),
+            irq_starved_ticks: t(HVM_IRQ_STARVED_TICKS),
             echo: e.is_set(HVM_ECHO),
             trace: t(HVM_TRACE),
             trace_watch: t(HVM_TRACE_WATCH),

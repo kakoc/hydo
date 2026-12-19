@@ -316,8 +316,14 @@ variables! {
     HVM_STEP: Hvm, Developer, "number", "64", "hydo-hvm";
     /// The exit budget of `hydo-hvm hvm`.
     HVM_MAX_EXITS: Hvm, Developer, "number", "200000000", "hydo-hvm hvm";
-    /// The engine's exit budget per phase of a run.
+    /// The engine's exit budget per phase of a run (`hydo guide checks`, "The exit budget").
     HVM_RUN_EXITS: Hvm, Developer, "number", "50000000", "hydo-hvm";
+    /// Ticks of the 24 MHz counter that a due timer interrupt waits at exits with interrupts
+    /// masked before the engine steps the guest to the unmask (Milestone 459, tentative number).
+    /// `off` never steps: Milestone 459's hang again, the test of a used-up exit budget whose
+    /// guest gets no timer interrupt (Milestone 484, tentative number). An empty value means
+    /// the default.
+    HVM_IRQ_STARVED_TICKS: Hvm, Developer, "number, or `off`", "the image's epoch: 96000 (one tick period) from 8 on, 24000000 (one second) before", "hydo-hvm";
     /// Host seconds each phase of a run (the workload, the checks, the recovery) may take; a
     /// phase that takes longer ends the run with `TIMEOUT <phase>`, or with `ERROR host time
     /// <phase>` when a crawling clock made it slow (`--run-limit SECS`, Milestone 462, tentative
@@ -768,12 +774,16 @@ variables! {
     /// A port nothing listens on, for hydo-read's store tests.
     HYDO_TEST_DEADPORT: Tests, Test, "address", "skipped", "hydo-read tests";
     /// An unpacked Mac release for the comparison of hydo-build's empty file system with the
-    /// helper VM's `mke2fs` (`mac_datafs::`, ignored, Milestone 475).
-    HYDO_TEST_MAC_RELEASE: Tests, Test, "path", "", "hydo-build tests";
+    /// helper VM's `mke2fs` (`mac_datafs::`, ignored, Milestone 475), and for the Mac engine's
+    /// regressions (`mac_regressions::`, ignored, Milestone 484, tentative number).
+    HYDO_TEST_MAC_RELEASE: Tests, Test, "path", "", "hydo-build tests, hydo tests";
+    /// A file that every VM of `mac_regressions::` holds with `lockf`, so that other VMs of the
+    /// Mac wait (Milestone 484, tentative number).
+    HYDO_TEST_MAC_LOCK: Tests, Test, "path", "no lock", "hydo tests";
     /// The sizes in MiB that `mac_datafs::` compares (`64,100-120`).
     HYDO_TEST_MAC_MIBS: Tests, Test, "list", "the test's list, 35 MiB to 6,144 MiB", "hydo-build tests";
-    /// The folder for the files of `mac_datafs::`.
-    HYDO_TEST_MAC_WORK: Tests, Test, "path", "the temporary directory", "hydo-build tests";
+    /// The folder for the files of `mac_datafs::` and `mac_regressions::` (its fetched image).
+    HYDO_TEST_MAC_WORK: Tests, Test, "path", "the temporary directory", "hydo-build tests, hydo tests";
 
     // ------------------------------------------------------------------ Guest
     /// The workload's step count (for invariants).

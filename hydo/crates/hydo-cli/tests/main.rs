@@ -15,6 +15,7 @@ mod explore_refusal;
 mod findings;
 mod inspect_explore;
 mod inspect_sessions;
+mod mac_regressions;
 mod migrate;
 mod onboard;
 mod readme;

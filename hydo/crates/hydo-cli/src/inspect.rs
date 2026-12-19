@@ -1037,6 +1037,13 @@ pub fn target_of(rec: &Recorded, at: &str) -> Result<Target, Problem> {
                 rec.dir.display()
             ));
         }
+        // Milestone 484 (tentative number): and each service's log read there
+        if rec.end().is_none() && rec.dir.join(diagnose::LOGS_DIR).is_dir() {
+            t.push(format!(
+                "hydo inspect logs {} <service>   (the end of a service's log where the engine ended the run)",
+                rec.dir.display()
+            ));
+        }
         t
     };
     let t = if at == "end" {
@@ -1386,6 +1393,20 @@ fn call(ctx: &Ctx, op: &str, rest: &[String]) -> Result<Value, Problem> {
                 return r.map(|a| serde_json::to_value(&a).unwrap_or(Value::Null));
             }
         }
+        // Milestone 484 (tentative number): and the services' logs read there
+        if let (
+            Req::Logs {
+                service,
+                lines,
+                max_bytes,
+            },
+            "end",
+        ) = (&req, at.as_str())
+        {
+            if let Some(r) = logs_at_engine_end(p, service, *lines, *max_bytes) {
+                return r.map(|a| serde_json::to_value(&a).unwrap_or(Value::Null));
+            }
+        }
         if matches!(req, Req::Status | Req::Stop) {
             return Err(Problem::new(
                 "usage",
@@ -1399,9 +1420,135 @@ fn call(ctx: &Ctx, op: &str, rest: &[String]) -> Result<Value, Problem> {
     session::call(ctx, first, req)
 }
 
+/// Milestone 484 (tentative number): `hydo inspect logs <run dir> <service> [--at end]` of a run
+/// that the engine ended (its exit budget, a SPIN, its time limit). Such a run has no stop where
+/// the verdict was given, so no replay reaches its end; the run read the end of each service's
+/// log from the guest's memory where the engine ended it (`logs/<service>.log`, Milestone 449).
+/// The answer is that file's last `lines` lines, at most `max_bytes` from its end. None: the run
+/// has an end where a replay reads, or it kept no logs. A service without a kept log is refused
+/// with the services that have one.
+pub fn logs_at_engine_end(
+    dir: &Path,
+    service: &str,
+    lines: u64,
+    max_bytes: u64,
+) -> Option<Result<Inspect, Problem>> {
+    let logs = dir.join(diagnose::LOGS_DIR);
+    if !logs.is_dir()
+        || crate::inspect::drive::Recorded::load(dir)
+            .ok()
+            .is_some_and(|r| r.end().is_some())
+    {
+        return None;
+    }
+    let file = logs.join(format!("{service}.log"));
+    let Ok(b) = std::fs::read(&file) else {
+        let mut have: Vec<String> = std::fs::read_dir(&logs)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.strip_suffix(".log").map(str::to_string)
+            })
+            .collect();
+        have.sort();
+        return Some(Err(Problem::new(
+            "refused",
+            format!(
+                "the run has no ending recorded, and its logs read where the engine ended it \
+                 have no log of {service} (they have: {})",
+                if have.is_empty() {
+                    "none".to_string()
+                } else {
+                    have.join(", ")
+                }
+            ),
+            have.iter()
+                .map(|s| format!("hydo inspect logs {} {s}", dir.display()))
+                .collect(),
+        )));
+    };
+    let text = String::from_utf8_lossy(&b).into_owned();
+    let all: Vec<&str> = text.lines().collect();
+    let keep = all.len().saturating_sub(lines as usize);
+    let mut out = all[keep..].join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    let mut notes = vec![format!(
+        "read where the engine ended the run, from the guest's memory at that stop (the end of \
+         the service's log that the guest's page cache held, at most {} bytes); nothing was \
+         sent to the guest",
+        hydo_control::outputs::KEEP
+    )];
+    let mut truncated = false;
+    if out.len() as u64 > max_bytes {
+        let cut = out.len() - max_bytes as usize;
+        let from = out[cut..].find('\n').map(|i| cut + i + 1).unwrap_or(cut);
+        out = out[from..].to_string();
+        truncated = true;
+        notes.push(
+            "the output is longer than --max-bytes, so the end of the log is shown (a larger \
+             --max-bytes shows more of it)"
+                .into(),
+        );
+    }
+    let at = std::fs::read_to_string(dir.join(hydo_control::resources::STACKS_AT_END))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Inspect>(&t).ok())
+        .and_then(|i| i.at);
+    let bytes = out.len() as u64;
+    Some(Ok(Inspect {
+        op: "logs".into(),
+        at,
+        exec: Some(hydo_results::InspectExec {
+            argv: vec![
+                "tail".into(),
+                "-n".into(),
+                lines.to_string(),
+                format!("/tmp/hydo/{service}.log"),
+            ],
+            service: Some(service.to_string()),
+            stdout: hydo_results::InspectText {
+                text: Some(out),
+                bytes,
+                truncated,
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
+        notes,
+        ..Inspect::default()
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 484 (tentative number): the logs of a run without an ending come from the
+    /// end of each service's log that the run read where the engine ended it.
+    #[test]
+    fn logs_of_a_run_without_an_ending_come_from_its_end() {
+        let d = std::env::temp_dir().join(format!("hydo-logs-at-end-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(logs_at_engine_end(&d, "db", 50, 1000).is_none(), "no logs/");
+        std::fs::create_dir_all(d.join("logs")).unwrap();
+        std::fs::write(d.join("logs/db.log"), "one\ntwo\nthree\n").unwrap();
+        let a = logs_at_engine_end(&d, "db", 2, 1000).unwrap().unwrap();
+        let x = a.exec.unwrap();
+        assert_eq!(x.stdout.text.as_deref(), Some("two\nthree\n"));
+        assert_eq!(x.service.as_deref(), Some("db"));
+        assert!(a.notes[0].starts_with("read where the engine ended the run"));
+        let a = logs_at_engine_end(&d, "db", 50, 7).unwrap().unwrap();
+        assert_eq!(a.exec.unwrap().stdout.text.as_deref(), Some("three\n"));
+        let p = logs_at_engine_end(&d, "web", 50, 1000)
+            .unwrap()
+            .unwrap_err();
+        assert!(p.message.contains("(they have: db)"), "{}", p.message);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn requests_round_trip_through_json() {

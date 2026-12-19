@@ -2023,3 +2023,9 @@ build machine, before 2026-10-13.
   same fingerprints. Every run's account reads the guest's memory. `hydo run` and `hydo explore`
   name a guest that used far less than its size, and `hydo onboard --auto` lowers a new
   manifest's size. No recorded value moves (open item 281).
+- Milestone 484 (tentative number): a phase that uses up the Mac or KVM engine's exit budget says
+  what the guest did in its last exits. It gives the kinds of exit, the named addresses, the clock
+  and the timer interrupts. The verdict tells a busy guest from one that no timer interrupt reached
+  (likely a hydo bug) and names the services not ready yet. `hydo inspect logs` answers a run
+  without an ending. The guide documents `HVM_RUN_EXITS` and `HYDO_KVM_RUN_EXITS`. The regression
+  `examples-mac/mysql-copyup` covers Milestone 459's hang (open item 283).

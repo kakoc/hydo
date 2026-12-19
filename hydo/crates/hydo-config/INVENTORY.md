@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-80 user-facing and 105 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 46 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+80 user-facing and 106 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 47 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -103,7 +103,8 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HVM_MEM_MB` | user | number | 1024 (hydo-hvm hvm: 256) | hydo-hvm | Guest RAM in MiB (the engine: 256..8192, default 1024; `hydo-hvm hvm`: default 256); `--ram-mib` wins. |
 | `HVM_STEP` | developer | number | 64 | hydo-hvm | Virtual ticks of the 24 MHz counter per VM exit. |
 | `HVM_MAX_EXITS` | developer | number | 200000000 | hydo-hvm hvm | The exit budget of `hydo-hvm hvm`. |
-| `HVM_RUN_EXITS` | developer | number | 50000000 | hydo-hvm | The engine's exit budget per phase of a run. |
+| `HVM_RUN_EXITS` | developer | number | 50000000 | hydo-hvm | The engine's exit budget per phase of a run (`hydo guide checks`, "The exit budget"). |
+| `HVM_IRQ_STARVED_TICKS` | developer | number, or `off` | the image's epoch: 96000 (one tick period) from 8 on, 24000000 (one second) before | hydo-hvm | Ticks of the 24 MHz counter that a due timer interrupt waits at exits with interrupts masked before the engine steps the guest to the unmask (Milestone 459, tentative number). `off` never steps: Milestone 459's hang again, the test of a used-up exit budget whose guest gets no timer interrupt (Milestone 484, tentative number). An empty value means the default. |
 | `HVM_WALL_SECS` | developer | number | 7200 | hydo-hvm | Host seconds each phase of a run (the workload, the checks, the recovery) may take; a phase that takes longer ends the run with `TIMEOUT <phase>`, or with `ERROR host time <phase>` when a crawling clock made it slow (`--run-limit SECS`, Milestone 462, tentative number). The default is a backstop for a run that would never end (Milestone 469, tentative number). 0: no limit. |
 | `HVM_ECHO` | developer | flag: set | - | hydo-hvm | Set: copy the console to stdout as it is written. |
 | `HVM_TRACE` | developer | path | - | hydo-hvm | One line per VM exit into this file (and the interrupted PC at each acknowledge). |
@@ -291,9 +292,10 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_TEST_POSTGRES` | test | address | skipped | hydo-read tests | A live PostgreSQL for hydo-read's store tests. |
 | `HYDO_TEST_REDIS` | test | address | skipped | hydo-read tests | A live Redis for hydo-read's store tests. |
 | `HYDO_TEST_DEADPORT` | test | address | skipped | hydo-read tests | A port nothing listens on, for hydo-read's store tests. |
-| `HYDO_TEST_MAC_RELEASE` | test | path | - | hydo-build tests | An unpacked Mac release for the comparison of hydo-build's empty file system with the helper VM's `mke2fs` (`mac_datafs::`, ignored, Milestone 475). |
+| `HYDO_TEST_MAC_RELEASE` | test | path | - | hydo-build tests, hydo tests | An unpacked Mac release for the comparison of hydo-build's empty file system with the helper VM's `mke2fs` (`mac_datafs::`, ignored, Milestone 475), and for the Mac engine's regressions (`mac_regressions::`, ignored, Milestone 484, tentative number). |
+| `HYDO_TEST_MAC_LOCK` | test | path | no lock | hydo tests | A file that every VM of `mac_regressions::` holds with `lockf`, so that other VMs of the Mac wait (Milestone 484, tentative number). |
 | `HYDO_TEST_MAC_MIBS` | test | list | the test's list, 35 MiB to 6,144 MiB | hydo-build tests | The sizes in MiB that `mac_datafs::` compares (`64,100-120`). |
-| `HYDO_TEST_MAC_WORK` | test | path | the temporary directory | hydo-build tests | The folder for the files of `mac_datafs::`. |
+| `HYDO_TEST_MAC_WORK` | test | path | the temporary directory | hydo-build tests, hydo tests | The folder for the files of `mac_datafs::` and `mac_regressions::` (its fetched image). |
 
 ## The guest interface (never read from hydo's environment)
 

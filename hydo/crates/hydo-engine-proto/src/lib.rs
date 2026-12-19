@@ -50,6 +50,7 @@
 //! `hydo-engine/tests/lockstep.rs` (every line of the recorded transcripts of both engines prints
 //! back byte for byte) keep the two forms one.
 
+pub mod budget;
 pub mod crawl;
 
 use hydo_schedule::Schedule;

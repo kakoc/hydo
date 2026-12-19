@@ -2139,3 +2139,119 @@ fn a_phase_out_of_its_host_time_ends_as_a_timeout() {
         (&off.fp, &off.wfp, &off.verdict)
     );
 }
+
+/// Milestone 484 (tentative number): a guest that reads its clock forever. `cli`: with interrupts
+/// off, so the armed timer's interrupt never reaches it; else with them on, so it takes its ticks.
+fn clock_loop(cli: bool) -> Program {
+    use Op::*;
+    let mut ops = vec![
+        Out(0x21, 1, 0xff),
+        Out(0xa1, 1, 0xff),
+        Out(0x20, 1, 0x11),
+        Out(0x21, 1, 0x30),
+        Out(0x21, 1, 0x04),
+        Out(0x21, 1, 0x01),
+        Out(0xa0, 1, 0x11),
+        Out(0xa1, 1, 0x38),
+        Out(0xa1, 1, 0x02),
+        Out(0xa1, 1, 0x01),
+        Out(0x21, 1, 0xfe), // IRQ 0 only
+        Print(b"boot\n".to_vec()),
+        Out(PORT_TIMER, 4, 1_000_000),
+        if cli { Cli } else { Sti },
+        InPair(PORT_CLOCK), // 14
+        Jmp(14),
+    ];
+    let handler = ops.len();
+    ops.extend([Inc, Out(0x20, 1, 0x60), Out(PORT_TIMER, 4, 1_000_000), Iret]);
+    Program {
+        ops,
+        handlers: HashMap::from([(TIMER_VECTOR, handler)]),
+    }
+}
+
+/// Milestone 484 (tentative number): a phase that uses up its exit budget says what the guest did
+/// in its last exits. A guest with interrupts off that the armed timer's interrupt never reaches
+/// is stuck (likely a hydo bug); one that takes its ticks is busy. The data line reads back, and
+/// a run that ends inside its budget writes no line.
+#[test]
+fn a_used_up_exit_budget_says_whether_the_guest_was_stuck_or_busy() {
+    use hydo_engine_proto::budget::{Class, Summary, BUSY_WORDS, STUCK_WORDS};
+    for (cli, class, words) in [
+        (true, Class::Stuck, STUCK_WORDS),
+        (false, Class::Busy, BUSY_WORDS),
+    ] {
+        let o = KvmOptions {
+            run_exits: Some("1000000".into()),
+            ..KvmOptions::default()
+        };
+        let diag = DiagLines::default();
+        let (mut h, _) = Host::start_full(
+            Mode::Serve {
+                boot: Some(sched("rb=4 | run")),
+            },
+            Script::new(clock_loop(cli)),
+            1,
+            o,
+            None,
+            None,
+            Box::new(diag.clone()),
+        );
+        boot(&mut h);
+        h.recv();
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: "c".into(),
+            schedule: sched("rb=100000 | run"),
+        }))
+        .unwrap();
+        let r = h.drive(|_, _, _, _| false);
+        h.quit();
+        assert_eq!(
+            r.verdict,
+            format!("ERROR workload: exit budget exhausted {words}"),
+            "cli={cli}"
+        );
+        let text = diag.text();
+        let s = Summary::find(&text).unwrap_or_else(|| panic!("no data line: {text}"));
+        assert_eq!(s.class(), class, "{text}");
+        assert_eq!((s.budget, s.exits), (1_000_000, 100_000), "{text}");
+        assert_eq!(
+            s.kinds.first().map(|k| k.0.as_str()),
+            Some("counter"),
+            "{text}"
+        );
+        assert!(
+            text.contains("hydo-kvm: exit budget: the workload phase used up its 1,000,000 exits"),
+            "{text}"
+        );
+        if cli {
+            assert_eq!(s.timer_taken, 0, "{text}");
+        } else {
+            assert!(s.timer_taken > 0, "{text}");
+        }
+    }
+    // inside the budget: no line
+    let diag = DiagLines::default();
+    let (mut h, _) = Host::start_full(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        Script::new(program(3)),
+        1,
+        KvmOptions::default(),
+        None,
+        None,
+        Box::new(diag.clone()),
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "c".into(),
+        schedule: sched("rb=4 | run"),
+    }))
+    .unwrap();
+    let r = to_the_end(&mut h);
+    h.quit();
+    assert!(r.verdict.starts_with("HYDO-ORACLE: OK"), "{}", r.verdict);
+    assert!(!diag.text().contains("exit budget"), "{}", diag.text());
+}

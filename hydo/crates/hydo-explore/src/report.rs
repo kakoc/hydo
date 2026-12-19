@@ -176,7 +176,8 @@ pub fn same_failure(v_ref: &str, v: &str) -> bool {
 ///   reason, and `ERROR restart after the faults`;
 /// - a workload or a check that does not end: `TIMEOUT workload`, `TIMEOUT check`, `TIMEOUT
 ///   recovery`, and the Mac engine's `ERROR workload: exit budget exhausted` and `ERROR check:
-///   exit budget exhausted`.
+///   exit budget exhausted`, unless no timer interrupt reached the guest (Milestone 484,
+///   tentative number: [`hydo_engine::budget::STUCK_WORDS`], likely hydo's own loop).
 ///
 /// Every other error is hydo's or its engine's (a lost worker, a refused schedule, a guest that
 /// could not be set up) and is not shrunk. A service that does not start again after hydo damaged
@@ -202,7 +203,10 @@ pub fn shrinks(v: &str, class: &str, damage: bool) -> bool {
                 "ERROR check: exit budget exhausted",
             ]
             .iter()
-            .any(|p| b.starts_with(p));
+            .any(|p| b.starts_with(p))
+                // Milestone 484 (tentative number): a phase that no timer interrupt reached is
+                // likely hydo's own loop, not the system's
+                && !b.contains(hydo_engine::budget::STUCK_WORDS);
             (restart || endless) && (damage || !detected_damage(v, class))
         }
         _ => false,
@@ -242,5 +246,34 @@ pub fn cell(v: &Value) -> String {
     match v {
         Value::Number(n) if n.is_f64() => float_repr(n.as_f64().unwrap_or(0.0)),
         other => py_str(other),
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::shrinks;
+
+    /// Milestone 484 (tentative number): a used-up exit budget is shrunk as the system's
+    /// endless phase, unless no timer interrupt reached the guest (likely hydo's own loop).
+    #[test]
+    fn a_stuck_exit_budget_is_not_shrunk() {
+        assert!(shrinks(
+            "ERROR workload: exit budget exhausted",
+            "kill",
+            false
+        ));
+        assert!(shrinks(
+            "ERROR check: exit budget exhausted (the guest was busy) while the check `x` ran",
+            "kill",
+            false
+        ));
+        assert!(!shrinks(
+            &format!(
+                "ERROR workload: exit budget exhausted {}",
+                hydo_engine::budget::STUCK_WORDS
+            ),
+            "kill",
+            false
+        ));
     }
 }

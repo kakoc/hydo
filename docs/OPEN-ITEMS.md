@@ -4114,3 +4114,14 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       fingerprints.
     - Closed by Milestone 490 (tentative number), merged before this item: on hvx and KVM,
       `hydo` reads an x86_64 image's own files with two `debugfs` starts per process.
+
+283. What Milestone 484 (tentative number) left of the diagnosis of a used-up exit budget.
+    - hvx has no exit budget and no count of a phase's last exits. Its VM loop runs in the
+      kernel module, so the count needs a module change. A phase out of time keeps only the
+      stacks of Milestone 466.
+    - The KVM engine's count ran only on its scripted vCPU, not on a KVM host.
+    - A user-mode address is named by a frame's function in the stacks at the engine's end, or
+      else by the program that a vCPU ran there. A program and the offset in it would need the
+      process's memory map from the dump.
+    - The rule of the stuck case rests on Milestone 459's hang and the scripted vCPU. A device
+      that raises its interrupt in a loop while the timer still ticks is judged busy.

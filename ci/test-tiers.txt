@@ -204,6 +204,7 @@ hydo::explore_refusal                    fast
 hydo::findings                           fast
 hydo::inspect_explore                    fast
 hydo::inspect_sessions                   fast
+hydo::mac_regressions                    fast
 hydo::migrate                            fast
 hydo::onboard                            fast
 hydo::readme                             fast

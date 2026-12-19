@@ -1,0 +1,46 @@
+# One MySQL 8.4 image service whose data directories are `copy_up` mounts on the data disk
+# (Milestone 484, tentative number). This is the generic case of Milestone 459's hang: on the Mac
+# engine of hydo 0.12.0 mysqld waited at its start for the times() system call to change, the
+# guest's timer interrupt never came, and every run ended `ERROR ...: exit budget exhausted`.
+# The test `hydo --test it mac_regressions::` builds it, runs it on the Mac engine and checks its
+# verdict and its fingerprint at the fingerprint epoch 8.
+# The image is the official arm64 image, pinned by its manifest digest:
+#   hydo-fetch-image docker.io/library/mysql \
+#     sha256:499bc21f390219c18d05b092c84d667bbcc1dcad282fbdf5a467b90e2cf092f6 mysql:8.4 \
+#     mysql-8.4-arm64.docker.tar
+# Build and run on a Mac:
+#   hydo build hydo/onboard/examples-mac/mysql-copyup/hydo.yaml
+#   hydo run "disk=none dseed=1 | run"     -> OK, the row written by the workload is there
+format: 1
+name: mysql-copyup
+description: MySQL 8.4 from its official image with copy_up mounts; it must start and keep a row.
+network: loopback
+guest:
+  ram_mib: 2560
+  clock_start: 1797552000
+data:
+  size_mib: 1024
+  dirs: [vol/mysql-data, vol/mysql-lib]
+services:
+  - name: mysql
+    image: {arm64: mysql-8.4-arm64.docker.tar}
+    image_ref: "mysql:8.4"
+    env:
+      MYSQL_ROOT_PASSWORD: "root"
+    port: 3306
+    ready: hydo-oci mysql mysqladmin ping -h 127.0.0.1 -uroot -proot
+    ready_timeout: 240
+    restart: "always"
+    mounts:
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /run/mysqld, copy_up: true}
+      - {src: /data/vol/mysql-data, dst: /var/lib/mysql-seeded, copy_up: true}
+      - {src: /data/vol/mysql-lib, dst: /var/lib/mysql, copy_up: true}
+workload:
+  steps: 4
+  timeout: 240
+test:
+  parallel: 1
+  per_round: 1
+  round_ms: 500
+faults: [kill]

@@ -2081,6 +2081,18 @@ threads that waited for a vCPU. On hvx a phase that ran out of time named mysqld
 `__arm64_sys_times` in the kernel stack. The details are in `docs/HISTORY.md` Milestone 466
 (open item 265).
 
+**What the guest did when a phase used up its exit budget (M484, tentative number; the Mac and
+KVM).** The engines count the last tenth of each phase's budget, at most 1,000,000 exits, and
+write what the guest did there when the budget runs out. The host names the addresses with the
+guest kernel's symbols (`budget-at-end.json`), and the diagnosis gives the advice and the
+numbers first. The verdict says `(the guest was busy)` or `(no timer interrupt reached the
+guest: likely a hydo bug)`, and names the services that were not ready yet, in the boot too.
+`hydo inspect logs <run dir> <service>` answers a run without an ending from the logs that the
+run read where the engine ended it. On the Mac, the regression `examples-mac/mysql-copyup`
+passes with `fp=e5ad5803e76d3bd4` at epoch 8; with `HVM_RUN_EXITS=2000000` its boot names
+`mysql` and a busy guest. The guide's "The exit budget" (`hydo guide checks`) documents the
+settings. The details are in `docs/HISTORY.md` Milestone 484 (open item 283).
+
 **Each service's resources at its exit and at the verdict (M406 and M418, tentative numbers; hvx
 and the Mac).** At
 each stop where the agent reports a service's `exit`, and at the stop of the verdict, the engine

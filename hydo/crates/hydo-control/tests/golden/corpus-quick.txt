@@ -163,6 +163,7 @@ input	hydo/onboard/examples/yugabyte/hydo/hydo.yaml	49b022282c7f370ee71d4be2a804
 input	hydo/onboard/examples/zulip/hydo/hydo.yaml	fd666e3d9a969bfa2f08c3e67f9cc2e0216fb2fdd7072d070cd1d1b3b895158c
 input	hydo/onboard/examples-mac/ledger-spin/hydo.yaml	d96e52346aea16c51169e2b16307646a341f2143faabd1b9cb2d4db29c3ef65c
 input	hydo/onboard/examples-mac/ledger/hydo.yaml	01cf6c04e2c7c83d49bbca58d5c8ff4efb95539bbb472a7a2d7f649995765184
+input	hydo/onboard/examples-mac/mysql-copyup/hydo.yaml	c18f8b5d12c731a7d5daae15a15d480731c0b8110317b42e0e5e1557868a8ee4
 input	hydo/onboard/examples-mac/redis-bridge/hydo.yaml	bcc3a34e69784a0133b1d6b3a5faeb4cdfa52c90ab219fd7536332539d797840
 input	hydo/onboard/examples-mac/redis-ram/hydo.yaml	8cf023cbdd0b096987f1389f758c5334d62ad1b4a84f069394eb34bb38d83f45
 input	hydo/onboard/examples-mac/redis/hydo-configs.yaml	8eba6d22361aba01d2be7df9ebc0a7ac69af38aa3639978bd60e65060df77a19
@@ -17896,6 +17897,7 @@ chunk	hydo/onboard/examples-mac/ledger/hydo.yaml	104	500	bc0006a0a1d4b739625b3f3
 chunk	hydo/onboard/examples-mac/ledger/hydo.yaml	105	500	74bf5d6b5bd4fe60cae94fcff70d2aab1750c98bb82f1427d3dcb34899e56fba
 chunk	hydo/onboard/examples-mac/ledger/hydo.yaml	106	500	002a7bd9937fa7f28314de19abaa0fc496a4d4ad75f50d2d93b5b125595f18e7
 chunk	hydo/onboard/examples-mac/ledger/hydo.yaml	107	363	f294fddc7b75ac5d43a02fa20552a145dc553fdfe0b4c3393bc400dc5a096de2
+manifest	hydo/onboard/examples-mac/mysql-copyup/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples-mac/redis-bridge/hydo.yaml	core
 boot	hydo/onboard/examples-mac/redis-bridge/hydo.yaml	hydo/onboard/examples-mac/redis-bridge/hydo.yaml#0	snapshot	0943e07aac57836a
 counts	hydo/onboard/examples-mac/redis-bridge/hydo.yaml	identity=353 recovery:error=12 recovery:ok=68 recovery:violation=41 refused=1 run:cut=121 run:error=52 run:ok=181 run:violation=97 token:C=128 token:F=103 token:H=276 token:K=183 token:N=125 token:O=30 token:P=186 token:Q=1 token:T=154 token:X=4 token:Z=1 written=98

@@ -39850,3 +39850,107 @@ resource account's memory); `cargo test -p hydo-control` (92 lib and 140 `it` pa
 and `autogen::tests::a_guest_far_above_its_use_goes_down`); `cargo test -p hydo-engine` and `-p
 hydo-config`; `cargo test -p hydo-agents --test it` (16 pass); `cargo test -p hydo --test it
 equivalence::cli_matches_golden` passes. `sh ci/vale.sh` finds nothing new in the changed files.
+
+## Milestone 484 (tentative number): what the guest did when a phase used up its exit budget
+
+Status: done on 2026-12-19 on the branch `m484-exit-budget-diagnosis`. The Mac runs were on this
+Mac, one VM at a time, with `HVM_RAM_SHARE=0`. The KVM engine's change was tested on its
+scripted vCPU. Nothing recorded moves, and the fingerprint epoch stays 8.
+
+**Why.** A user onboarded a 16-service system with MySQL, Kafka and Rust services on the Mac
+engine. On hydo 0.12.0 every run ended `ERROR boot: exit budget exhausted` (the starved timer
+interrupt of Milestone 459). The verdict named no service and no cause. The run had no ending,
+so `hydo inspect logs <run> <service> --at end` refused it. Finding the cause took about two
+hours of `hydo inspect start --at boot:<n>`, `ps`, `stacks` and `exec`. A budget of 200,000,000
+exits did not help, and `HVM_RUN_EXITS` was in no guide topic.
+
+**What changed.**
+
+- The last exits of a phase (`hydo_engine_proto::budget`). The Mac and KVM engines count the
+  last tenth of each phase's budget, at most 1,000,000 exits. They count each exit's kind, the
+  address and mode where the guest made it, the timer interrupts and all interrupts taken, the
+  idle waits, how far the guest's clock moved, and the exits at which the timer's interrupt was
+  due and not taken. The count only reads the vCPU, and a phase that ends earlier never reaches
+  it. When the budget runs out, the engine writes a line in words and a data line to its log,
+  before the stop where the host reads the guest.
+- Two cases, each with its own words after `exit budget exhausted`:
+  - `(the guest was busy)`: the guest took its timer interrupts. The advice names the setting
+    (`HVM_RUN_EXITS`, `HYDO_KVM_RUN_EXITS`), twice the budget first, and up to 4 times the
+    default.
+  - `(no timer interrupt reached the guest: likely a hydo bug)`: the clock moved 100 ms or more,
+    the guest took fewer than one timer interrupt per 100 ms of it, and either the interrupt was
+    due at half of the exits or more or the guest never waited idle. The advice says what to
+    send. The explorer does not shrink such a run, and an `eventually_` check that failed
+    meanwhile is named, not turned into the system's violation.
+- The verdict names the services whose readiness check had not passed (the controller's set of
+  starting services), in the boot too: a boot that the engine ended now gets the controller's
+  verdict in its RESULT line.
+- At the engine's last stop, the host names the addresses with the guest kernel's `System.map`,
+  or a user address with the program from the stacks of Milestone 466. It writes
+  `budget-at-end.json` beside `stacks-at-end.json`. The diagnosis of `hydo run` and `hydo inspect
+  diagnose` puts two lines first: the advice, then the numbers with the named addresses.
+- `hydo inspect logs <run dir> <service>` of a run without an ending answers from the end of the
+  service's log that the run read from the guest's memory (`logs/<service>.log`, Milestone 449).
+  A service without such a log is refused with the services that have one. The refusal of
+  `--at end` names the command.
+- `HVM_IRQ_STARVED_TICKS` (developer, `off` never steps) sets Milestone 459's wait of a starved
+  timer interrupt. `off` makes Milestone 459's hang again, for the test of the stuck case.
+- The guide's section "The exit budget" (`hydo guide checks`) describes both cases, the two
+  settings, when a larger budget makes sense, and hvx's time limit of a phase. hvx has no exit
+  budget: its limit is host time (`HVX_EXPLORE_WALL_SECS`, `--run-limit`), and its phase ends as
+  `TIMEOUT <phase>` with the stacks of Milestone 466.
+- The regression of Milestone 459's hang: `hydo/onboard/examples-mac/mysql-copyup`, the official
+  `mysql:8.4` arm64 image (MySQL 8.4.13, pinned by its manifest digest) with `copy_up` mounts on
+  the data disk and a readiness check with `mysqladmin ping`. M459's own tests had the shell's
+  `times` loop (`examples-mac/times-loop`) and no MySQL. The test `hydo --test it
+  mac_regressions::` builds it, runs `disk=none dseed=1 | run` on the Mac engine and checks `OK`
+  and the fingerprint of epoch 8. It boots VMs, so it is ignored unless asked for, as
+  `mac_datafs::` is (`ci/test-tiers.txt`: `hydo::mac_regressions fast`).
+
+**Proof on the Mac** (`~/hydo-m484-mac`, the image built by this branch at epoch 8,
+`3187661d…`):
+
+| Run | Result |
+|---|---|
+| `disk=none dseed=1 \| run`, this branch, twice | `OK invariants=2 held`, `fp=e5ad5803e76d3bd4`, `ctl=88d93f3a2fd6288b`, both times |
+| the same with `main`'s `hydo` and `hydo-hvm` | the same `fp`, `ctl` and `inh` |
+| `HVM_RUN_EXITS=2000000` | ERROR boot: exit budget exhausted (the guest was busy) while the service `mysql` was not ready yet (...) |
+| `HVM_IRQ_STARVED_TICKS=off` | ERROR boot: exit budget exhausted (no timer interrupt reached the guest: likely a hydo bug) while the service `mysql` was not ready yet (...), after 781,251 stops and 76.4 s |
+
+The busy boot's numbers, as the diagnosis gives them: in the last 200,000 of its 2,000,000
+exits the guest's clock moved 1.035 s, and the guest took 1,865 timer interrupts. The timer's
+interrupt was due at 38% of the exits: mysqld's loop on `times()`, which Milestone 459's single
+steps end (69,331 of the exits). `arch_counter_get_cntpct+0x4` made 93,823 of them.
+
+The stuck boot is Milestone 459's hang made again by the engine's setting. Its numbers: in the
+last 1,000,000 of its 50,000,000 exits the guest's clock moved 2.667 s, and the guest took no
+interrupt at all. The timer's interrupt was due at 100% of the exits, and every exit was a read
+of the clock at `arch_counter_get_cntpct+0x4`. The third line of the diagnosis is Milestone
+466's: `vCPU 0 ran mysqld (pid 201, tid 201) in kernel mode in arch_counter_get_cntpct+0x8, in
+the system call times`. The first line says to report it, and that a larger `HVM_RUN_EXITS` does
+not help. This is what the user found in two hours, now in the run's first lines.
+
+`hydo inspect logs runs/boot mysql --lines 5` of the busy boot printed the end of MySQL's log,
+up to `Received SHUTDOWN from user root` of the image's entrypoint. `hydo inspect logs runs/boot
+web` was refused with `(they have: mysql)`.
+
+**Proof on KVM.** The test `engine::a_used_up_exit_budget_says_whether_the_guest_was_stuck_or_busy`
+of `hydo-kvm` runs the engine on its scripted vCPU with a budget of 1,000,000 exits. A guest that
+reads its clock in a loop with interrupts off, with the timer armed, ends `ERROR workload: exit
+budget exhausted (no timer interrupt reached the guest: likely a hydo bug)`, with no timer
+interrupt in its last 100,000 exits. The same loop with interrupts on takes its ticks and ends
+`(the guest was busy)`. A run inside its budget writes no line.
+
+**Tests.** On this Mac, all passed: `cargo fmt --all --check`; clippy with `-D warnings` and
+`--all-targets` on the changed crates (macOS only, not for `x86_64-unknown-linux-musl`); the
+tests of `hydo-engine-proto`, `hydo-hvm`, `hydo-kvm`, `hydo-config` (its inventory, with the new
+`HYDO_TEST_MAC_LOCK`), `hydo-engine`, `hydo-control`, `hydo-explore`, `hydo` (with
+`equivalence::cli_matches_golden`) and `hydo-agents --test it`; `sh ci/vale.sh`. The ignored test
+`mac_regressions::mysql_copyup_starts` ran once through cargo with this Mac's 0.13.1 release
+tree, the branch's `hydo-hvm` and the Mac's VM lock: it passed with `fp=e5ad5803e76d3bd4`
+in 872 s, most of them waiting for the lock. The goldens that list every example manifest were recorded again for the new
+example: `hydo-control`'s `corpus-quick.txt` (two lines added) and `hydo-explore`'s
+`identity-quick.txt` and `corpus-full.txt` (the new input, and the sampled chunks that the new
+input shifts).
+
+**What stays open** is in open item 283.

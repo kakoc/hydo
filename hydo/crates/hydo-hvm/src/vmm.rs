@@ -254,6 +254,10 @@ pub struct Vmm {
     /// between exits ([`hydo_engine_proto::crawl`], `HVM_CRAWL_SECS`), as on KVM since Milestone
     /// 452. In no snapshot and no fingerprint.
     pub crawl: hydo_engine_proto::crawl::Crawl,
+    /// Milestone 484 (tentative number): the last exits of the current phase
+    /// ([`hydo_engine_proto::budget`]), for the line of a phase that used up its exit budget.
+    /// It only counts: in no snapshot and no fingerprint.
+    pub bw: hydo_engine_proto::budget::Window,
     /// the host time at which the current exit-free stretch started: the last real exit, a
     /// resolved loop, or the run loop's entry
     stretch_t0: std::time::Instant,
@@ -347,6 +351,7 @@ impl Vmm {
             ram_tree: o.ram_tree,
             irq_starved_ticks: o.irq_starved_ticks,
             deadline: None,
+            bw: hydo_engine_proto::budget::Window::default(),
             crawl: hydo_engine_proto::crawl::Crawl::new(
                 hydo_engine_proto::crawl::HVM,
                 o.crawl_secs,
@@ -825,6 +830,7 @@ impl Vmm {
                 }
                 setb(&mut self.m.gic.active, i as usize, true);
                 setb(&mut self.m.gic.pending, i as usize, false);
+                self.bw.irq(self.m.exits, i as usize == TIMER_INTID);
                 i
             }
             0x14 => 0xff,
@@ -1178,6 +1184,7 @@ impl Vmm {
     }
     fn idle_wait(&mut self) -> bool {
         self.m.n_wfi += 1;
+        self.bw.idle(self.m.exits);
         if self.irq_line() {
             if self.rd(HV_REG_CPSR) & 0x80 != 0 {
                 self.start_stepping();
@@ -1306,6 +1313,36 @@ impl Vmm {
     /// The guest's clock in nanoseconds (it counts ticks of [`CNTFRQ`]).
     fn vtime_ns(&self) -> u64 {
         (self.m.vtime as u128 * 1_000_000_000 / CNTFRQ as u128) as u64
+    }
+
+    /// Milestone 484 (tentative number): one exit in the window of the phase's last exits
+    /// ([`hydo_engine_proto::budget::Window`]): its kind, the guest's address and mode, and
+    /// whether the timer's interrupt was due and not taken. It only reads the vCPU.
+    fn budget_exit(&mut self, ec: u64, pa: u64, syndrome: u64) {
+        let kind = match ec {
+            0x24 if (GICD_BASE..GICD_BASE + 0x1000).contains(&pa) => "gicd",
+            0x24 if (GICC_BASE..GICC_BASE + 0x2000).contains(&pa) => "gicc",
+            0x24 if (UART_BASE..UART_BASE + 0x100).contains(&pa) => "uart",
+            0x24 if pa >= RAM_BASE + self.ram_size || pa < RAM_BASE => "virtio",
+            0x24 => "mmio",
+            // CNTPCT_EL0 or CNTVCT_EL0 read (op0 3, op1 3, CRn 14, CRm 0)
+            0x18 if (syndrome >> 10) & 15 == 14 && (syndrome >> 1) & 15 == 0 => "counter",
+            0x18 => "sysreg",
+            0x16 => "hvc",
+            0x01 => "wfi",
+            0x32 | 0x33 => "step",
+            _ => "other",
+        };
+        let w = self.where_now();
+        // the timer's level without timer_level's count of applied jitter
+        let due = self.m.cntp_ctl & 3 == 1 && self.m.vtime >= self.timer_due();
+        let ns = self.vtime_ns();
+        self.bw.exit(self.m.exits, ns, kind, w.pc, w.kernel, due);
+    }
+
+    /// Milestone 484 (tentative number): the summary of the phase's last exits, at its end.
+    pub fn budget_summary(&self, phase: &str) -> hydo_engine_proto::budget::Summary {
+        self.bw.summary(phase, self.vtime_ns())
     }
 
     /// A new exit-free stretch starts: at a real exit, or where a proven loop was resolved.
@@ -1612,6 +1649,9 @@ impl Vmm {
                 );
             }
             let ec = e2;
+            if self.bw.counts(self.m.exits) {
+                self.budget_exit(ec, e.pa, e.syndrome);
+            }
             if self.trace.is_some() {
                 let (pc, cpsr) = (self.rd(HV_REG_PC), self.rd(HV_REG_CPSR));
                 let ex = self.m.exits;

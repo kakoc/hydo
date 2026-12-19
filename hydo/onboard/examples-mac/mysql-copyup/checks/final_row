@@ -1,0 +1,6 @@
+#!/bin/sh
+# hydo-msg: the row that the workload stored is there
+hydo-oci mysql mysqladmin ping -h 127.0.0.1 -uroot -proot >/dev/null 2>&1 || { echo "mysql is down"; exit 2; }
+n=$(hydo-oci mysql mysql -h 127.0.0.1 -uroot -proot -N -e "SELECT COUNT(*) FROM t.r" 2>/dev/null)
+echo "rows: ${n:-none}"
+[ "$n" = 1 ]
