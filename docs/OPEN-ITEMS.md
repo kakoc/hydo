@@ -3998,11 +3998,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 279. What Milestone 479 (tentative number) left of `hydo onboard --auto`'s run without faults on
     apps that it has never seen. The number may change at the merge. Open item 277 (campaign R)
     has the gaps that the milestone took up.
-    - A first start that makes its first user through a request, or a default administrator
-      that only the documentation names, gets no sign-in. Docmost makes its workspace and
-      administrator through `POST /api/auth/setup`, and Umami's default administrator is in its
-      documentation. Both apps' own APIs stay comments of the plan, and their runs drive only
-      PostgreSQL and Redis.
+    - Done in Milestone 493 (tentative number): a first user that a setup or sign-up request
+      makes, or a default account that the README documents, gets a sign-in. Docmost's and
+      Umami's own APIs are resources of the plan. Item 293 has what that milestone left.
     - `writable: overlay` after an exit without a named cause is a guess. A service that exits for
       another cause that its log does not name costs one more build and run. Docmost's cause is
       known from its source only: its logger drops the error of its write of `index.html`.

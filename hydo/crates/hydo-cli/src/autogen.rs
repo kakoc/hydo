@@ -1398,10 +1398,7 @@ fn openapi_secured(spec: &Value, lines: &[String]) -> bool {
     // the description's path that ends the plan's (the plan adds the servers' base)
     let op = paths
         .iter()
-        .filter(|(k, _)| {
-            let key = k.split('{').next().unwrap_or(k);
-            path.ends_with(k.as_str()) || (k.contains('{') && path.contains(key))
-        })
+        .filter(|(k, _)| tail_matches(&path, k))
         .max_by_key(|(k, _)| k.len())
         .and_then(|(_, v)| v.get(&method));
     match op {
@@ -1409,6 +1406,19 @@ fn openapi_secured(spec: &Value, lines: &[String]) -> bool {
         Some(_) => req(spec.get("security")),
         None => false,
     }
+}
+
+/// Whether a plan's path ends with a description's path, part by part, where a `{x}` part of
+/// the description matches any part (Milestone 493, tentative number: Vikunja's `/{username}/
+/// avatar` matched every path that holds a `/` before, and hid the operation's security).
+fn tail_matches(path: &str, key: &str) -> bool {
+    let p: Vec<&str> = path.split('?').next().unwrap_or(path).split('/').collect();
+    let k: Vec<&str> = key.trim_start_matches('/').split('/').collect();
+    k.len() <= p.len()
+        && p[p.len() - k.len()..]
+            .iter()
+            .zip(&k)
+            .all(|(a, b)| a == b || (b.starts_with('{') && b.ends_with('}')))
 }
 
 /// Milestone 479 (tentative number): a Swagger 2.0 description in the shape of OpenAPI 3, as
@@ -2377,17 +2387,22 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
     // 1. POST <col> and GET <col>/{x}: the system names the item. Milestone 479 (tentative
     // number): before a PUT of an id that the client chooses, which is most often an update of
     // an item that the system made (PhotoPrism's `PUT /api/v1/faces/{id}` of faces that its
-    // detector makes)
-    for p in &names {
+    // detector makes). Milestone 493 (tentative number): then a PUT of the collection, an API
+    // whose PUT makes an item and whose POST updates one (Vikunja's `PUT /labels`)
+    for (verb, p) in ["post", "put"]
+        .iter()
+        .flat_map(|v| names.iter().map(move |p| (*v, p)))
+    {
         let Some((col, param)) = item_of(p) else {
             continue;
         };
         let (Some(post), Some(_)) = (
-            paths.get(&col).and_then(|o| o.get("post")),
+            paths.get(&col).and_then(|o| o.get(verb)),
             paths[*p].get("get"),
         ) else {
             continue;
         };
+        let upper = verb.to_ascii_uppercase();
         let body = json_body(spec, post).unwrap_or(Value::Object(Map::new()));
         // Milestone 479 (tentative number): the answer's field that the read's parameter names
         // (PhotoPrism's `{uid}` is the album's `UID`; its `ID` is a number that the read does
@@ -2404,14 +2419,14 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
             .or_else(|| answer_id(spec, post))
             .unwrap_or_else(|| "id".into());
         let mut lines = vec![
-            format!("  write POST {base}{col} {body}"),
+            format!("  write {upper} {base}{col} {body}"),
             format!("  sid json {id}"),
             format!("  read {base}{col}/{{sid}}"),
         ];
         lines.extend(openapi_ops(spec, &base, paths, &col));
         return Some((
             lines,
-            format!("the OpenAPI description's POST {col} and GET {p}"),
+            format!("the OpenAPI description's {upper} {col} and GET {p}"),
         ));
     }
     // 2. PUT <col>/{x} with GET: the client names the item (a key-value API)
@@ -2423,7 +2438,11 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
         // Milestone 479 (tentative number): a PUT with an id that the client chooses makes the
         // item only where no POST of the collection does; beside such a POST it is an update of
         // an item that exists (PhotoPrism's `PUT /api/v1/albums/{uid}` got 404 for a new id)
-        if paths.get(&col).and_then(|o| o.get("post")).is_some() {
+        if paths
+            .get(&col)
+            .and_then(|o| o.get("post").or_else(|| o.get("put")))
+            .is_some()
+        {
             continue;
         }
         if let (Some(put), Some(_)) = (ops.get("put"), ops.get("get")) {
@@ -6822,6 +6841,51 @@ mod tests {
         assert_eq!(documented_default(&p), None);
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&p);
+    }
+
+    /// Milestone 493 (tentative number): a Swagger 2.0 description whose `PUT` of a collection
+    /// makes an item and whose register operation makes the first user; a path parameter at
+    /// the root (`/{username}/avatar`) does not hide the operation's security.
+    #[test]
+    fn a_first_user_that_the_description_registers() {
+        let d = tree(
+            "first-user-swagger",
+            &[(
+                "pkg/swagger/swagger.json",
+                r##"{"swagger":"2.0","basePath":"/api/v1",
+                  "securityDefinitions":{"JWTKeyAuth":{"type":"apiKey","in":"header","name":"Authorization"}},
+                  "paths":{
+                    "/{username}/avatar":{"get":{"parameters":[{"in":"path","name":"username"}]}},
+                    "/labels":{"put":{"security":[{"JWTKeyAuth":[]}],"parameters":[{"in":"body","name":"label","schema":{"$ref":"#/definitions/Label"}}],
+                                      "responses":{"201":{"schema":{"$ref":"#/definitions/Label"}}}}},
+                    "/labels/{id}":{"get":{"security":[{"JWTKeyAuth":[]}]},
+                                    "put":{"security":[{"JWTKeyAuth":[]}],"parameters":[{"in":"path","name":"id"},{"in":"body","name":"label","schema":{"$ref":"#/definitions/Label"}}]}},
+                    "/register":{"post":{"parameters":[{"in":"body","name":"c","schema":{"$ref":"#/definitions/Register"}}]}},
+                    "/login":{"post":{"parameters":[{"in":"body","name":"c","schema":{"$ref":"#/definitions/Login"}}],
+                                      "responses":{"200":{"schema":{"type":"object","properties":{"token":{"type":"string"}}}}}}}
+                  },
+                  "definitions":{
+                    "Label":{"type":"object","properties":{"id":{"type":"integer"},"title":{"type":"string"}}},
+                    "Register":{"type":"object","properties":{"username":{"type":"string"},"email":{"type":"string"},"password":{"type":"string"}}},
+                    "Login":{"type":"object","properties":{"username":{"type":"string"},"password":{"type":"string"},"totp_passcode":{"type":"string"}}}
+                  }}"##,
+            )],
+        );
+        let m = "services:\n  - name: app\n    image: example/app:1\n    addr: 10.89.0.11\n    port: 3456\n    env:\n      APP_SECRET: x\n";
+        let g = generate(m, &d).unwrap();
+        let want = [
+            r#"  firstuser POST /api/v1/register {"username":"hydo-drive","email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
+            r#"  login POST /api/v1/login {"username":"hydo-drive","password":"Hydo-drive-pass-1"}"#,
+            "  token auto",
+            r#"  write PUT /api/v1/labels {"id":1,"title":"{v}"}"#,
+            "  sid json id",
+            "  read /api/v1/labels/{sid}",
+        ];
+        for w in want {
+            assert!(g.plan.contains(&format!("\n{w}\n")), "{w}\n{}", g.plan);
+        }
+        hydo_drive_parses(&g.plan);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// A plan that the generator writes is one that hydo-drive's parser takes: the lines that it
