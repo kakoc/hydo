@@ -1,5 +1,8 @@
 # build outputs (guest images, kernels, staged root trees) are produced on the build machine
 /build/
+# Milestone 489: the answers of `hydo build --check` that the hydo-build tests keep in the
+# crate's build folder
+/hydo/crates/hydo-build/build/clock-entropy/
 /target/
 # kernel-module and C build artefacts
 *.o

@@ -1150,7 +1150,62 @@ pub fn cmd_compose(ctx: &Ctx, argv: &[String]) -> i32 {
         die("usage: hydo compose <docker-compose.yaml> [--out hydo.yaml] [--images-dir DIR] [--env-file F] \
              [--profile P] [--use-env] [--no-resolve] [--lock FILE] [--no-build] [--docker CLI] [--from-docker]");
     }
-    hydo_compose::main_clock(argv, ctx.config.cli.init_clock_start)
+    // Milestone 489 (tentative number): a first import whose images are here already (built
+    // locally, saved from Docker, or fetched before) gets guest.clock_jitter: true when one of
+    // their programs gathers entropy from the clock
+    let out = compose_out(argv);
+    let existed = Path::new(&out).exists();
+    let rc = hydo_compose::main_clock(argv, ctx.config.cli.init_clock_start);
+    if rc == 0 && !existed {
+        compose_clock_jitter(ctx, &out);
+    }
+    rc
+}
+
+/// The manifest that `hydo compose` writes: `--out` / `-o`, else `hydo.yaml`.
+fn compose_out(argv: &[String]) -> String {
+    let mut it = argv.iter();
+    let mut out = "hydo.yaml".to_string();
+    while let Some(a) = it.next() {
+        if a == "--out" || a == "-o" {
+            if let Some(v) = it.next() {
+                out = v.clone();
+            }
+        } else if let Some(v) = a.strip_prefix("--out=") {
+            out = v.to_string();
+        }
+    }
+    out
+}
+
+/// Milestone 489 (tentative number): the programs of the new manifest `out` that gather entropy
+/// from the clock ([`hydo_build::entropy`]), read from its images when they are all here; when
+/// one is found, `guest.clock_jitter: true` with a comment that names it. Images that are not
+/// here yet are read by `hydo build --check` later, and `hydo onboard --auto` sets the key then.
+pub(crate) fn compose_clock_jitter(ctx: &Ctx, out: &str) {
+    let arch = if ctx.platform == crate::ctx::Platform::Mac {
+        "arm64"
+    } else {
+        "x86_64"
+    };
+    let bctx = hydo_build::Ctx::standalone(ctx.config.build.clone());
+    let Ok(found) = hydo_build::entropy::find_in_manifest(&bctx, out, arch) else {
+        return;
+    };
+    let Some(first) = found.iter().min_by_key(|f| f.what.rank()) else {
+        return;
+    };
+    let brief = first.brief();
+    let Some(t) = std::fs::read_to_string(out).ok().and_then(|text| {
+        crate::autogen::set_clock_jitter(&text, &hydo_build::entropy::comment(&brief))
+    }) else {
+        return;
+    };
+    if std::fs::write(out, t).is_ok() {
+        println!(
+            "hydo: compose: {brief}, a program that gathers entropy from the clock: guest.clock_jitter: true in {out}, so that each read of the guest's clock moves it by a seeded amount"
+        );
+    }
 }
 
 // ---------------------------------------------------------------- guide, skill, init (the hydo-agents crate)

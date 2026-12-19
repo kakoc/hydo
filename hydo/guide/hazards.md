@@ -107,14 +107,24 @@ Check each item and report what you found.
     134). Set the key, run a build without FIPS mode, or run the programs that the entrypoint
     starts (the authentik example runs authentik's Python programs instead of its Rust
     entrypoint `ak`).
-  - Go with `GODEBUG=fips140=on` (Go 1.24 and later) stops with `panic: fips140/drbg: failed to
-    obtain initial entropy`. Set the key, or turn the mode off. When an image's entrypoint sets
-    the variable itself, run the program directly with `entrypoint:` (the SeaweedFS example).
+  - Go's FIPS mode (`GODEBUG=fips140=on`, or a program built with `GOFIPS140`) stops with
+    `panic: fips140/drbg: failed to obtain initial entropy` from Go 1.26 on. Set the key, or turn
+    the mode off. When an image's entrypoint sets the variable itself, run the program directly
+    with `entrypoint:` (the SeaweedFS example).
+
+  `hydo build --check` finds such programs before the first run. It reads the programs of
+  `root.files` and each image service's program in its image. It names each one that carries
+  AWS-LC's jitter functions (`jent_`) or AWS-LC's source paths. It also names a Go program whose
+  build information or environment turns on FIPS mode. The check only warns about a manifest that has no key, because
+  the key changes the clock of every run, and with it the fingerprints of the runs recorded
+  before. `hydo onboard --auto` and `hydo compose` set the key in a manifest that they write, with
+  a comment that names the program.
 
   `hydo inspect diagnose` and `hydo run` name the cause when a service's log has either message.
-  When a service stops with SIGABRT and its log names no cause, they look at its program in the
-  image's root tree. A program with AWS-LC's jitter functions (`jent_`) gets the line "AWS-LC's
-  jitter entropy failed in the deterministic guest", and the key to set.
+  When a service or a workload command stops with SIGABRT (exit status 134) and its log names no
+  cause, they look at its program in the image's root tree. For a workload command, the programs
+  are those that its script names. For a program with AWS-LC's jitter functions, the line
+  says that AWS-LC's jitter entropy failed in the deterministic guest, and names the key to set.
 - **Programs that measure themselves for a fixed time.** The Mac and KVM engines move the guest's
   clock only at VM exits, a few microseconds each. A program that computes for a fixed time of
   its own clock between few exits then takes far longer in host time. Syncthing measures its
