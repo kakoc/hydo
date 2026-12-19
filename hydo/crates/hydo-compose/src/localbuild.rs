@@ -474,7 +474,8 @@ pub fn stale_warnings(manifest: &str, arch: &str) -> Vec<String> {
     if files.is_empty() {
         return Vec::new();
     }
-    let Docker::Found(d) = find_docker(std::env::var("HYDO_DOCKER").ok().as_deref()) else {
+    // `docker`, else `podman` (HYDO_DOCKER is fetch-images.sh's variable, not hydo's)
+    let Docker::Found(d) = find_docker(None) else {
         return Vec::new();
     };
     let script = mdir.join("fetch-images.sh");

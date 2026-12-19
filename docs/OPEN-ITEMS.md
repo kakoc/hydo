@@ -3977,3 +3977,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       checks.
     - `HYDO_KVM_PHASES` counts only the engine. The host's side of a stop (the controller, the
       resource account's read of a dump) shows only as the engine's wait.
+273. What Milestone 482 (tentative number) left of the guest's host name and of images saved from
+    the local Docker.
+    - 117 of the 120 example manifests in `hydo/onboard/examples` that write their own
+      `/etc/hosts` do not name the guest's host name, so `hydo build --check` warns for them. The
+      line would move their image bytes and fingerprints, so it waits for a batch re-baseline.
+    - The host name resolves to the loopback address 127.0.1.1, not to the service's own
+      address as in Docker. A program that sends its peers the address of its own host name
+      sends them an address that answers only inside its own namespace. The guest has one host
+      name for every service, so `/etc/hosts` cannot give each service its own address.
+    - At the fingerprint epoch 9, `guest.hosts_own_name` puts one more line into the `/etc/hosts`
+      of every image without a `root.text` one, and into every image service's tree. Every
+      such image's bytes and fingerprints move with the epoch.
+    - An image of a Compose `build:` service (`local_build: true`) is built again only when its
+      file is missing. A change of its sources still leaves the old file, without a warning.
