@@ -397,7 +397,14 @@ and share them, a restore maps the base again, and guest RAM is no longer locked
 counts half of the guest RAM once, and half of it and 256 MiB per worker. It lets as many workers
 boot at once as fit. `HVM_RAM_SHARE=0` turns it off (`docs/design/mac-cow.md`). On macOS 27 and
 later it is off unless `HVM_RAM_SHARE` is set, because the kernel panics on that mapping with
-`[SPTM] VIOLATION_ILLEGAL_DOWNGRADE` (M395). The engine raises the guest's IRQ line only at an
+`[SPTM] VIOLATION_ILLEGAL_DOWNGRADE` (M395). Without RAM bases each snapshot keeps its own copy of guest RAM
+in a sparse file. Since M487 (tentative number) the engine notes which pages of that file it
+wrote. A snapshot and a restore then never read the file's holes, and a restore makes the
+instruction cache coherent only over the pages it wrote. Before, every snapshot and restore read
+the whole guest RAM, whatever the guest used. The resource account's dump of guest RAM at a run's
+end now compares pages word by word and writes runs of pages at once. An exploration of Redis with
+8 seeds and one worker took 89 s at 3,072 MiB and 39 s at 1,024 MiB. It now takes 30 s and 14 s,
+with the same fingerprints. The engine raises the guest's IRQ line only at an
 exit where the guest has interrupts unmasked. Since M459 (tentative number), a timer interrupt
 can wait one tick period (4 ms of virtual time) for such an exit. Then the engine single-steps
 the guest to the instruction that unmasks, where the guest takes it. Before, a guest whose only
@@ -1820,6 +1827,12 @@ system with MySQL, Kafka, and Rust services. None moves a recorded value; the ep
 - `hydo run --memory` suggests a `guest.ram_mib`: the guest's use at the run's end, the peaks,
   the kernel's part, room, and on the Mac the root's unpacking at boot. A run of MySQL took 36 s
   at 1,024 MiB and 50 s to 54 s at 3,072 MiB on the Mac engine.
+- Since M487 (tentative number) every run's resource account reads `MemTotal` and `MemAvailable`
+  from the guest's memory at each stop (`resources.json`, `memory`), without a replay. `hydo run`
+  and the end of `hydo explore` print the suggestion when the guest used far less than
+  `guest.ram_mib`, and on the Mac how many workers the smaller size allows. `hydo onboard
+  --auto` lowers `guest.ram_mib` of a manifest it imported itself, once, before any fingerprint
+  is recorded.
 - `hydo guide manifest` lists what an image service's process gets from hydo: the run's
   `HYDO_*` variables, `/tmp/hydo` and `/data`, besides the image's environment.
 

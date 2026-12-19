@@ -165,3 +165,19 @@ On macOS 27.2.1 the kernel panicked twice in `hydo-hvm` with `[SPTM] VIOLATION_I
 while guest RAM was a private mapping of a RAM base. So the sharing is off by default on macOS 27
 and later (Milestone 395); `HVM_RAM_SHARE=1` turns it on there.
 
+
+Without the bases, guest RAM is locked again, and each snapshot keeps its RAM in an unlinked file
+that starts as one hole. Until Milestone 487 (tentative number) a snapshot compared every page of
+the RAM with the file, and a restore compared every page of the file with the RAM. Each read of a
+hole made a page of zeros in the file's page cache. A restore also made the instruction cache
+coherent over the whole RAM. So every snapshot and restore cost time in proportion to the guest's
+RAM. What the guest used did not matter. On a Redis guest of 3,072 MiB a snapshot took 1.1 s to 1.4 s. A restore
+took 0.7 s to 2.7 s, of which about 1.0 s were page compares and 0.56 s cache maintenance.
+
+Since Milestone 487 the engine keeps one flag per page of each snapshot's file: whether it ever
+wrote the page. A snapshot writes only the pages of RAM that are not zero or that the file holds.
+A restore reads only the pages the file holds, and it clears a page of RAM that is not zero where
+the file has a hole. It makes the instruction cache coherent only over the pages it wrote, because
+every other page holds the bytes it held before. The RAM's bytes after each step are the same as
+before, so no fingerprint moves. On the same guest a snapshot takes 0.1 s, and the largest
+resident set of a run fell from 9.9 GB to 3.7 GB.

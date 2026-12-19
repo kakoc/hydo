@@ -1972,3 +1972,9 @@ build machine, before 2026-10-13.
   tenth of the VM exits. `hydo run --memory` suggests a `guest.ram_mib` that counts the root: on
   the Mac a run took 36 s at 1,024 MiB and 50 s to 54 s at 3,072. No recorded value moves (open
   item 273).
+- Milestone 487 (tentative number): guest RAM sized from the runs. On macOS 27 the Mac engine's
+  snapshots and restores read only the pages they hold. The resource account's dump writes runs
+  of pages. An exploration of Redis at 3,072 MiB took 30 s instead of 89 s to 100 s, with the
+  same fingerprints. Every run's account reads the guest's memory. `hydo run` and `hydo explore`
+  name a guest that used far less than its size, and `hydo onboard --auto` lowers a new
+  manifest's size. No recorded value moves (open item 273).
