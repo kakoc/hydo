@@ -259,6 +259,10 @@ pub struct Vmm {
     /// a guest clock that crawls ([`crate::crawl`], Milestone 452): in no snapshot and no
     /// fingerprint
     crawl: crate::crawl::Crawl,
+    /// Milestone 484 (tentative number): the last exits of the current phase
+    /// ([`hydo_engine_proto::budget`]), for the line of a phase that used up its exit budget.
+    /// It only counts: in no snapshot and no fingerprint.
+    pub bw: hydo_engine_proto::budget::Window,
     /// Milestone 462 (tentative number): the host time at which the run loop ends the current
     /// phase with [`STOP_HOST_TIME`] (`HYDO_KVM_WALL_SECS`, `--run-limit`; None: no limit, as
     /// every recorded value was taken). In no snapshot and no fingerprint.
@@ -485,6 +489,7 @@ impl Vmm {
             bt_margin: o.branch_margin.max(32),
             bt: None,
             crawl: crate::crawl::Crawl::new(crate::crawl::KVM, o.crawl_secs),
+            bw: hydo_engine_proto::budget::Window::default(),
             deadline: None,
             cj: o.clock_jitter,
             wc_ns: o.work_clock,
@@ -739,6 +744,7 @@ impl Vmm {
             self.m.timer_armed = 0; // the one-shot timer is disarmed by its delivery
         }
         self.m.n_irq += 1;
+        self.bw.irq(self.m.exits, line == TIMER_IRQ);
         if self.trace.is_some() {
             let (ex, rip) = (self.m.exits, self.cpu().rip());
             self.trace_line(&format!(
@@ -760,17 +766,21 @@ impl Vmm {
             self.cpu_mut().request_window(true);
             return;
         }
+        let mut timer = false;
         if pic {
             let Some((v, line)) = self.m.pic.ack() else {
                 return;
             };
             if line == TIMER_IRQ {
                 self.m.timer_armed = 0;
+                timer = true;
             }
             debug_assert_eq!(v, vector);
         } else if let Some(sm) = self.smp.as_mut() {
             sm.apic[i].ack();
+            timer = vector == sm.apic[i].timer_vector();
         }
+        self.bw.irq(self.m.exits, timer);
         if let Some(sm) = self.smp.as_mut() {
             sm.spun[i] = None;
         }
@@ -929,6 +939,7 @@ impl Vmm {
     /// A HLT: Some(stop) when the run ends here.
     fn idle(&mut self) -> Option<i32> {
         self.m.n_hlt += 1;
+        self.bw.idle(self.m.exits);
         if self.smp.is_some() {
             // the turn ends; the scheduler runs another vCPU or moves the clock
             let i = self.cur;
@@ -1850,6 +1861,9 @@ impl Vmm {
         }
         self.m.vtime = self.m.vtime.wrapping_add(self.step);
         self.pct_at_exit();
+        if self.bw.counts(self.m.exits) {
+            self.budget_exit(e);
+        }
         if self.trace.is_some() {
             let (ex, rip) = (self.m.exits, self.cpu().rip());
             let line = match e {
@@ -1871,6 +1885,46 @@ impl Vmm {
             };
             self.trace_line(&line);
         }
+    }
+
+    /// Milestone 484 (tentative number): one exit in the window of the phase's last exits
+    /// ([`hydo_engine_proto::budget::Window`]): its kind, the guest's address and mode, and
+    /// whether the timer's interrupt was due and not taken (one vCPU; with several the count of
+    /// timer interrupts taken tells it). It only reads the vCPU.
+    fn budget_exit(&mut self, e: &Exit) {
+        let kind = match e {
+            Exit::Io { port, .. } => match *port {
+                PORT_CLOCK | PORT_WALL => "counter",
+                0x5e0..=0x5ff => "pio-hydo",
+                0x3f8..=0x3ff => "pio-serial",
+                0x40..=0x43 => "pio-pit",
+                0x20 | 0x21 | 0xa0 | 0xa1 => "pio-pic",
+                0x70 | 0x71 => "pio-cmos",
+                _ => "pio",
+            },
+            Exit::Mmio { addr, .. } => match *addr {
+                0xfee0_0000..=0xfee0_0fff => "lapic",
+                0xfec0_0000..=0xfec0_0fff => "ioapic",
+                a if (VIRTIO_BASE..VIRTIO_BASE + 0x10_0000).contains(&a) => "virtio",
+                _ => "mmio",
+            },
+            Exit::RdMsr { .. } | Exit::WrMsr { .. } => "msr",
+            Exit::Hlt => "hlt",
+            Exit::IrqWindow => "window",
+            _ => "other",
+        };
+        let rip = self.cpu().rip();
+        let due = self.smp.is_none()
+            && self.m.timer_armed != 0
+            && self.m.vtime >= self.timer_due();
+        let (ex, now) = (self.m.exits, self.m.vtime);
+        self.bw
+            .exit(ex, now, kind, rip, rip >= 0xffff_8000_0000_0000, due);
+    }
+
+    /// Milestone 484 (tentative number): the summary of the phase's last exits, at its end.
+    pub fn budget_summary(&self, phase: &str) -> hydo_engine_proto::budget::Summary {
+        self.bw.summary(phase, self.m.vtime)
     }
 
     /// Handle one exit of the guest (and the exits its instruction's completion needs): Some(stop)

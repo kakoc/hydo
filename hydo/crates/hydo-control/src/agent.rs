@@ -553,6 +553,7 @@ fn prefix_named(rest: &str) -> bool {
                 | "screens"
                 | crate::outputs::AGENT_EVENTS
                 | crate::resources::STACKS_AT_END
+                | crate::resources::BUDGET_AT_END
         )
 }
 
@@ -958,9 +959,11 @@ impl AgentEngine {
         // Milestone 466: every thread's stack where the engine ends the run
         let stacks_file = spec.outdir.join(crate::resources::stacks_file_name(""));
         let _ = std::fs::remove_file(&stacks_file);
+        let _ = std::fs::remove_file(spec.outdir.join(crate::resources::BUDGET_AT_END));
         let taker = self.account_setup(spec).map(|s| {
             crate::resources::Taker::new(s, spec.outdir.join("resources.dump"))
                 .with_stacks(stacks_file.clone())
+                .with_engine_log(errlog.clone())
         });
         let mut cr = self.inner.one_controlled(spec, &eng, &errlog)?;
         let mut note = String::new();
@@ -1060,6 +1063,7 @@ impl Engine for AgentEngine {
             crate::resources::Taker::new(s, spec.outdir.join(format!("{worker}.resources.dump")))
                 .logs_only()
                 .with_stacks(stacks_file)
+                .with_engine_log(stderr_log.to_path_buf())
         });
         let booted = {
             let mut ls = cb.session(None);
@@ -1084,6 +1088,7 @@ impl Engine for AgentEngine {
                     quiet: self.quiet,
                     recs: std::collections::HashMap::new(),
                     prefix: crate::prefix::Store::new(crate::prefix::keep(self.inner.kind())),
+                    errlog: stderr_log.to_path_buf(),
                 }))
             }
             Err(e) => {
@@ -1152,6 +1157,9 @@ pub struct AgentWorker {
     recs: std::collections::HashMap<String, Arc<Vec<crate::search::RecStop>>>,
     /// The snapshots of shrinks' runs (Milestone 340, [`crate::prefix`]).
     prefix: crate::prefix::Store,
+    /// Milestone 484 (tentative number): the worker engine's diagnostics, where it writes the
+    /// summary of a phase that used up its exit budget ([`crate::resources::Taker::with_engine_log`]).
+    errlog: PathBuf,
 }
 
 /// The driver of a state search's run: a recording run from S1, or a branch from a snapshot.
@@ -1272,6 +1280,10 @@ impl AgentWorker {
             .outdir
             .join(crate::resources::stacks_file_name(&prefix));
         let _ = std::fs::remove_file(&stacks_file);
+        let _ = std::fs::remove_file(
+            self.outdir
+                .join(format!("{prefix}{}", crate::resources::BUDGET_AT_END)),
+        );
         let mut d = RunDriver {
             booted: &self.booted,
             schedule: &full,
@@ -1281,6 +1293,7 @@ impl AgentWorker {
             account: self.resources.clone().map(|s| {
                 crate::resources::Taker::new(s, self.outdir.join(format!("{tag}.resources.dump")))
                     .with_stacks(stacks_file)
+                    .with_engine_log(self.errlog.clone())
             }),
             quiet: self.quiet,
         };
@@ -1420,6 +1433,7 @@ fn tag_files(dir: &Path, tag: &str) -> std::collections::BTreeMap<String, Vec<u8
                 && !n.ends_with(".err")
                 && !n.ends_with(".resources.json")
                 && !n.ends_with(crate::resources::STACKS_AT_END)
+                && !n.ends_with(crate::resources::BUDGET_AT_END)
             {
                 if let Ok(b) = std::fs::read(e.path()) {
                     out.insert(n, b);
@@ -1740,6 +1754,7 @@ mod tests {
             "first.control.recovery.jsonl",
             "first.resources.json",
             "first.stacks-at-end.json",
+            "first.budget-at-end.json",
             "first.logs/db.log",
             "first.agent-events.jsonl",
             "seed-1.log",
@@ -1748,8 +1763,9 @@ mod tests {
         }
         std::fs::write(d.join("boot.jsonl"), "boot").unwrap();
         let n = move_run_as_one(&from, "first", Some(&d.join("boot.jsonl")), &to);
-        // the tag's nine files of Milestones 453 and 466 and the agent events of Milestone 463
-        assert_eq!(n, 10);
+        // the tag's nine files of Milestones 453 and 466, the agent events of Milestone 463 and
+        // the summary of a used-up exit budget (Milestone 484, tentative number)
+        assert_eq!(n, 11);
         for (name, was) in [
             ("one.log", "first.log"),
             ("one.agent.log", "first.agent.log"),
@@ -1759,6 +1775,7 @@ mod tests {
             ("control.recovery.jsonl", "first.control.recovery.jsonl"),
             ("resources.json", "first.resources.json"),
             ("stacks-at-end.json", "first.stacks-at-end.json"),
+            ("budget-at-end.json", "first.budget-at-end.json"),
             ("logs/db.log", "first.logs/db.log"),
             // Milestone 463 (tentative number): a failed run's agent events
             ("agent-events.jsonl", "first.agent-events.jsonl"),

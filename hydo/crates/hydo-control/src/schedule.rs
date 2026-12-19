@@ -318,12 +318,24 @@ struct Doing {
 /// exit budget exhausted`, which named neither the check nor the stuck queries (open item 112).
 /// Anything else keeps the engine's words and names what ran. A check that failed fewer than
 /// [`KEPT_FAILING`] tries is only named: it had little time to hold.
-fn budget_verdict(verdict: &str, doing: &BTreeMap<String, Doing>) -> Option<String> {
+///
+/// Milestone 484 (tentative number): the services whose readiness check had not passed yet
+/// (`starting`) are named too: a user's boot ended `ERROR boot: exit budget exhausted`, which
+/// named no service. A phase in which no timer interrupt reached the guest
+/// ([`hydo_engine::budget::STUCK_WORDS`], likely a hydo bug) keeps its error: an eventually
+/// check that failed meanwhile is not the system's violation.
+fn budget_verdict(
+    verdict: &str,
+    doing: &BTreeMap<String, Doing>,
+    starting: &BTreeSet<String>,
+) -> Option<String> {
     if !verdict.contains("exit budget exhausted") {
         return None;
     }
+    let stuck = verdict.contains(hydo_engine::budget::STUCK_WORDS);
     let failing = doing
         .values()
+        .filter(|_| !stuck)
         .find(|d| d.live.is_some() && d.tries >= KEPT_FAILING && d.last.is_some());
     if let Some(d) = failing {
         let (id, after, within) = d.live.clone().unwrap_or_default();
@@ -337,7 +349,7 @@ fn budget_verdict(verdict: &str, doing: &BTreeMap<String, Doing>) -> Option<Stri
             inv_detail(&out)
         ));
     }
-    if doing.is_empty() {
+    if doing.is_empty() && starting.is_empty() {
         return None;
     }
     let what: Vec<String> = doing
@@ -348,11 +360,31 @@ fn budget_verdict(verdict: &str, doing: &BTreeMap<String, Doing>) -> Option<Stri
             n => format!("{} ({n} tries had failed)", d.what),
         })
         .collect();
+    let ran = (!what.is_empty()).then(|| format!(" while {} ran", what.join(" and ")));
+    let svcs: Vec<String> = starting.iter().map(|s| format!("`{s}`")).collect();
+    let not_ready = match svcs.len() {
+        0 => String::new(),
+        1 => format!(" while the service {} was not ready yet", svcs[0]),
+        _ => format!(
+            " while the services {} were not ready yet",
+            svcs.join(" and ")
+        ),
+    };
     Some(format!(
-        "{verdict} while {} ran (the engine's limit of VM exits for one phase of a run; hydo \
-         guide checks, \"The exit budget\")",
-        what.join(" and ")
+        "{verdict}{}{} (the engine's limit of VM exits for one phase of a run; hydo guide \
+         checks, \"The exit budget\")",
+        ran.unwrap_or_default(),
+        if ran_and(&what, &svcs) {
+            not_ready.replacen(" while", " and", 1)
+        } else {
+            not_ready
+        }
     ))
+}
+
+/// Whether [`budget_verdict`] names both what ran and the services not ready yet.
+fn ran_and(what: &[String], svcs: &[String]) -> bool {
+    !what.is_empty() && !svcs.is_empty()
 }
 
 /// One thread of the controller.
@@ -1040,7 +1072,11 @@ impl Controller for ScheduleController {
     }
 
     fn engine_ended(&self, verdict: &str) -> Option<String> {
-        budget_verdict(verdict, &self.flow.shared.doing)
+        budget_verdict(
+            verdict,
+            &self.flow.shared.doing,
+            &self.flow.shared.starting,
+        )
     }
 
     fn ranges_started(&self) -> u64 {
@@ -4545,7 +4581,8 @@ mod tests {
     fn a_used_up_exit_budget_names_what_ran() {
         let v = "ERROR check: exit budget exhausted";
         let mut d = BTreeMap::new();
-        assert_eq!(budget_verdict(v, &d), None);
+        let none = BTreeSet::new();
+        assert_eq!(budget_verdict(v, &d, &none), None);
         d.insert(
             "inv:0002".to_string(),
             Doing {
@@ -4561,7 +4598,7 @@ mod tests {
             },
         );
         assert_eq!(
-            budget_verdict(v, &d).unwrap(),
+            budget_verdict(v, &d, &none).unwrap(),
             "ERROR check: exit budget exhausted while the check `final_rows` and the workload's \
              steps 0 to 29 ran (the engine's limit of VM exits for one phase of a run; hydo guide \
              checks, \"The exit budget\")"
@@ -4570,7 +4607,8 @@ mod tests {
         assert_eq!(
             budget_verdict(
                 "ERROR check: SPIN (guest loops without exits; run invalid)",
-                &d
+                &d,
+                &none
             ),
             None
         );
@@ -4585,17 +4623,60 @@ mod tests {
             },
         );
         assert_eq!(
-            budget_verdict(v, &d).unwrap(),
+            budget_verdict(v, &d, &none).unwrap(),
             "HYDO-ORACLE: VIOLATION [queries.settle] not satisfied 370.12s after heal, deadline \
              480s: the engine's exit budget for the phase ran out after 37 failed tries of the \
              check (last check rc=1: 4 queries still running)"
         );
         // after fewer than 3 failed tries it names the check only
         d.get_mut("live:0003").unwrap().tries = 2;
-        assert!(budget_verdict(v, &d).unwrap().contains(
+        assert!(budget_verdict(v, &d, &none).unwrap().contains(
             "while the check `final_rows` and the eventually check `queries.settle` (2 tries had \
              failed) and the workload's"
         ));
+        // Milestone 484 (tentative number): a guest that no timer interrupt reached keeps the
+        // error, and an eventually check that failed meanwhile is only named
+        d.get_mut("live:0003").unwrap().tries = 37;
+        let stuck = format!(
+            "ERROR check: exit budget exhausted {}",
+            hydo_engine::budget::STUCK_WORDS
+        );
+        let w = budget_verdict(&stuck, &d, &none).unwrap();
+        assert!(
+            w.starts_with(&stuck) && w.contains("`queries.settle` (37 tries had failed)"),
+            "{w}"
+        );
+    }
+
+    /// Milestone 484 (tentative number): the services whose readiness check had not passed
+    /// when the boot used up its exit budget.
+    #[test]
+    fn a_used_up_exit_budget_names_the_services_not_ready() {
+        let v = "ERROR boot: exit budget exhausted (the guest was busy)";
+        let d = BTreeMap::new();
+        let mut st = BTreeSet::new();
+        st.insert("mysql".to_string());
+        assert_eq!(
+            budget_verdict(v, &d, &st).unwrap(),
+            "ERROR boot: exit budget exhausted (the guest was busy) while the service `mysql` \
+             was not ready yet (the engine's limit of VM exits for one phase of a run; hydo guide \
+             checks, \"The exit budget\")"
+        );
+        st.insert("kafka".to_string());
+        let mut d = BTreeMap::new();
+        d.insert(
+            "workload".to_string(),
+            Doing {
+                what: "the workload's steps 0 to 1".into(),
+                ..Doing::default()
+            },
+        );
+        assert_eq!(
+            budget_verdict("ERROR workload: exit budget exhausted", &d, &st).unwrap(),
+            "ERROR workload: exit budget exhausted while the workload's steps 0 to 1 ran and the \
+             services `kafka` and `mysql` were not ready yet (the engine's limit of VM exits for \
+             one phase of a run; hydo guide checks, \"The exit budget\")"
+        );
     }
 
     /// Milestone 328: the unpacked size from a gzip trailer, and none for an image that is no

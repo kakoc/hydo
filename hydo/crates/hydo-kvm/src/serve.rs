@@ -216,6 +216,9 @@ struct Ctl {
     /// until the next reported stop a stop with nothing to report is not reported
     /// ([`Host::ctl_stop`]).
     quiet: bool,
+    /// Milestone 484 (tentative number): the class of the last phase that used up its exit
+    /// budget, for its verdict's words ([`stop_words`]).
+    budget: Option<hydo_engine_proto::budget::Class>,
 }
 
 impl Default for Ctl {
@@ -238,6 +241,7 @@ impl Default for Ctl {
             endv: String::new(),
             rs: RunSt::default(),
             quiet: false,
+            budget: None,
         }
     }
 }
@@ -883,6 +887,15 @@ fn stop_name(s: i32) -> &'static str {
     }
 }
 
+/// Milestone 484 (tentative number): [`stop_name`], and for a used-up exit budget the words of
+/// its class ([`hydo_engine_proto::budget::Class::verdict_words`]) when the window counted it.
+fn stop_words(why: i32, budget: Option<hydo_engine_proto::budget::Class>) -> String {
+    match (why, budget) {
+        (STOP_LIMIT, Some(c)) => format!("{} {}", stop_name(why), c.verdict_words()),
+        _ => stop_name(why).to_string(),
+    }
+}
+
 /// Milestone 462 (tentative number): the verdict of a phase that ran out of its host time
 /// (`HYDO_KVM_WALL_SECS`, `--run-limit SECS`), in which the guest's clock moved `guest_secs`. A
 /// guest clock that crawls ([`crate::crawl`]), or one that moved less than
@@ -1025,6 +1038,8 @@ impl Engine {
         self.h.c.last_x = self.vm.m.exits;
         self.h.c.ended = 0;
         self.vm.max_exits = self.vm.m.exits + self.h.o.run_exits;
+        self.vm.bw.begin(self.vm.m.exits, self.vm.max_exits);
+        self.h.c.budget = None;
         let h = &mut self.h;
         let s = self.vm.run_until(&mut |vm| h.ctl_hook(vm));
         match self.h.c.ended {
@@ -1038,6 +1053,14 @@ impl Engine {
             _ => return -3,
         }
         self.h.c.at = self.vm.m.exits;
+        // Milestone 484 (tentative number): what the guest did in the phase's last exits, in
+        // the engine's log before the stop, where the host reads it with the guest's state
+        if s == STOP_LIMIT {
+            let sum = self.vm.budget_summary(self.h.c.phase.name());
+            self.h.say(&sum.line(hydo_engine_proto::budget::KVM));
+            self.h.say(&sum.data_line(hydo_engine_proto::budget::KVM));
+            self.h.c.budget = Some(sum.class());
+        }
         if self.h.ctl_stop(&mut self.vm, StopWhy::Exit) {
             return -3;
         }
@@ -1092,7 +1115,7 @@ impl Engine {
             wfp = self.xfp();
             self.h.ctl_verdict(&self.vm, r, 0)
         } else {
-            format!("ERROR boot: {}", stop_name(why))
+            format!("ERROR boot: {}", stop_words(why, self.h.c.budget))
         };
         self.save_log(tag, 0);
         let k = &self.h.c.k;
@@ -1344,7 +1367,7 @@ impl Engine {
     /// The verdict of a phase that the guest's stop `why` ended.
     fn phase_end(&self, why: i32, phase: &str) -> String {
         if why != STOP_HOST_TIME {
-            return format!("ERROR {phase}: {}", stop_name(why));
+            return format!("ERROR {phase}: {}", stop_words(why, self.h.c.budget));
         }
         let guest = self.phase_guest_secs();
         self.h.say(&format!(

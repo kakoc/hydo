@@ -235,6 +235,12 @@ impl Apic {
         (self.lvt[1] >> 17) & 3
     }
 
+    /// The vector of the timer's interrupt (Milestone 484, tentative number: the count of timer
+    /// interrupts in the last exits of a phase).
+    pub fn timer_vector(&self) -> u8 {
+        (self.lvt[1] & 0xff) as u8
+    }
+
     /// The clock value at which the timer fires next; 0 when it is not armed.
     pub fn timer_deadline(&self) -> u64 {
         self.deadline

@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo-msg: MySQL stores one row
+hydo-oci mysql mysql -h 127.0.0.1 -uroot -proot -e \
+  "CREATE DATABASE IF NOT EXISTS t; CREATE TABLE IF NOT EXISTS t.r (k INT PRIMARY KEY); REPLACE INTO t.r VALUES (1);" \
+  && echo stored

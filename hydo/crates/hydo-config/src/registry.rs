@@ -316,8 +316,14 @@ variables! {
     HVM_STEP: Hvm, Developer, "number", "64", "hydo-hvm";
     /// The exit budget of `hydo-hvm hvm`.
     HVM_MAX_EXITS: Hvm, Developer, "number", "200000000", "hydo-hvm hvm";
-    /// The engine's exit budget per phase of a run.
+    /// The engine's exit budget per phase of a run (`hydo guide checks`, "The exit budget").
     HVM_RUN_EXITS: Hvm, Developer, "number", "50000000", "hydo-hvm";
+    /// Ticks of the 24 MHz counter that a due timer interrupt waits at exits with interrupts
+    /// masked before the engine steps the guest to the unmask (Milestone 459, tentative number).
+    /// `off` never steps: Milestone 459's hang again, the test of a used-up exit budget whose
+    /// guest gets no timer interrupt (Milestone 484, tentative number). An empty value means
+    /// the default.
+    HVM_IRQ_STARVED_TICKS: Hvm, Developer, "number, or `off`", "the image's epoch: 96000 (one tick period) from 8 on, 24000000 (one second) before", "hydo-hvm";
     /// Host seconds each phase of a run (the workload, the checks, the recovery) may take; a
     /// phase that takes longer ends the run with `TIMEOUT <phase>`, or with `ERROR host time
     /// <phase>` when a crawling clock made it slow (`--run-limit SECS`, Milestone 462, tentative

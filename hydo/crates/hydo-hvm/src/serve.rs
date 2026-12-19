@@ -247,6 +247,9 @@ struct Ctl {
     /// until the next reported stop a stop with nothing to report is not reported
     /// ([`Host::ctl_stop`]).
     quiet: bool,
+    /// Milestone 484 (tentative number): the class of the last phase that used up its exit
+    /// budget, for its verdict's words ([`stop_words`]).
+    budget: Option<hydo_engine_proto::budget::Class>,
 }
 
 impl Default for Ctl {
@@ -269,6 +272,7 @@ impl Default for Ctl {
             endv: String::new(),
             rs: RunSt::default(),
             quiet: false,
+            budget: None,
         }
     }
 }
@@ -900,11 +904,21 @@ fn phase_end(
     wall_secs: f64,
     guest_secs: f64,
     crawl: Option<&str>,
+    budget: Option<hydo_engine_proto::budget::Class>,
 ) -> String {
     if why == STOP_HOST_TIME {
         return hydo_engine_proto::host_time_end(phase, wall_secs, guest_secs, crawl);
     }
-    format!("ERROR {phase}: {}", stop_name(why))
+    format!("ERROR {phase}: {}", stop_words(why, budget))
+}
+
+/// Milestone 484 (tentative number): [`stop_name`], and for a used-up exit budget the words of
+/// its class ([`hydo_engine_proto::budget::Class::verdict_words`]) when the window counted it.
+fn stop_words(why: i32, budget: Option<hydo_engine_proto::budget::Class>) -> String {
+    match (why, budget) {
+        (STOP_LIMIT, Some(c)) => format!("{} {}", stop_name(why), c.verdict_words()),
+        _ => stop_name(why).to_string(),
+    }
 }
 
 fn tj_wanted(t: &Tjit) -> bool {
@@ -1200,6 +1214,8 @@ impl Engine {
         self.h.c.last_x = self.vm.m.exits;
         self.h.c.ended = 0;
         self.vm.max_exits = self.vm.m.exits + self.h.o.run_exits;
+        self.vm.bw.begin(self.vm.m.exits, self.vm.max_exits);
+        self.h.c.budget = None;
         let h = &mut self.h;
         let s = self.vm.run_until(None, &mut |vm| h.ctl_hook(vm));
         match self.h.c.ended {
@@ -1213,6 +1229,14 @@ impl Engine {
             _ => return -3,
         }
         self.h.c.at = self.vm.m.exits;
+        // Milestone 484 (tentative number): what the guest did in the phase's last exits, in
+        // the engine's log before the stop, where the host reads it with the guest's state
+        if s == STOP_LIMIT {
+            let sum = self.vm.budget_summary(self.h.c.phase.name());
+            self.h.say(&sum.line(hydo_engine_proto::budget::HVM));
+            self.h.say(&sum.data_line(hydo_engine_proto::budget::HVM));
+            self.h.c.budget = Some(sum.class());
+        }
         if self.h.ctl_stop(&mut self.vm, StopWhy::Exit) {
             return -3;
         }
@@ -1275,7 +1299,7 @@ impl Engine {
             wfp = self.vm.xfp();
             self.h.ctl_verdict(&self.vm, r, 0)
         } else {
-            format!("ERROR boot: {}", stop_name(why))
+            format!("ERROR boot: {}", stop_words(why, self.h.c.budget))
         };
         self.save_log(tag, 0);
         let k = &self.h.c.k;
@@ -1485,6 +1509,7 @@ impl Engine {
             self.h.o.wall_secs,
             guest,
             self.vm.crawl.crawling(),
+            self.h.c.budget,
         )
     }
 
@@ -1930,6 +1955,12 @@ fn engine_main(
     } else {
         IRQ_STARVED_TICKS_OLD
     };
+    // Milestone 484 (tentative number): a developer's wait, `off` for none (Milestone 459's hang)
+    match o.irq_starved_ticks.as_deref().map(str::trim) {
+        Some("off") => vo.irq_starved_ticks = u64::MAX,
+        Some(v) if !v.is_empty() => vo.irq_starved_ticks = cstr::strtoull0(v.as_bytes()),
+        _ => {}
+    }
     let o_contracts = o.contracts.clone();
     let o_brk_protect = o.brk_protect;
     vo.ram_size = ram_mib << 20;
@@ -2053,33 +2084,48 @@ mod host_time_tests {
     #[test]
     fn a_phase_out_of_host_time_is_a_timeout() {
         assert_eq!(
-            phase_end(STOP_HOST_TIME, "workload", 60.0, 30.0, None),
+            phase_end(STOP_HOST_TIME, "workload", 60.0, 30.0, None, None),
             "TIMEOUT workload"
         );
         assert_eq!(
-            phase_end(STOP_HOST_TIME, "check", 60.0, 0.6, None),
+            phase_end(STOP_HOST_TIME, "check", 60.0, 0.6, None, None),
             "TIMEOUT check"
         );
         assert_eq!(
-            phase_end(STOP_LIMIT, "workload", 60.0, 0.0, None),
+            phase_end(STOP_LIMIT, "workload", 60.0, 0.0, None, None),
             "ERROR workload: exit budget exhausted"
+        );
+        // Milestone 484 (tentative number): the class of the phase's last exits
+        use hydo_engine_proto::budget::Class;
+        assert_eq!(
+            phase_end(STOP_LIMIT, "boot", 60.0, 0.0, None, Some(Class::Stuck)),
+            "ERROR boot: exit budget exhausted (no timer interrupt reached the guest: likely a hydo bug)"
+        );
+        assert_eq!(
+            phase_end(STOP_LIMIT, "check", 60.0, 0.0, None, Some(Class::Busy)),
+            "ERROR check: exit budget exhausted (the guest was busy)"
+        );
+        assert_eq!(
+            phase_end(STOP_HOST_TIME, "check", 60.0, 30.0, None, Some(Class::Busy)),
+            "TIMEOUT check"
         );
         assert!(!hydo_engine_proto::is_host_time(&phase_end(
             STOP_HOST_TIME,
             "workload",
             60.0,
             30.0,
+            None,
             None
         )));
         // a guest clock that moved less than a hundredth of the host time names it
-        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.2, None);
+        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.2, None, None);
         assert!(hydo_engine_proto::is_host_time(&v), "{v}");
         assert!(v.contains("300 times slower than the host's"), "{v}");
         // Milestone 469 (tentative number): a crawl that the watcher measured names it, the
         // address where the guest computed included
         let w = "the guest's clock moved 40.0 ms in 60 s of host time in which the guest computed \
                  between VM exits (the watchdog found it most often at pc 0x4012a0)";
-        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.04, Some(w));
+        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.04, Some(w), None);
         assert!(hydo_engine_proto::is_host_time(&v), "{v}");
         assert!(
             v.contains("at pc 0x4012a0") && v.contains("--run-limit SECS"),
