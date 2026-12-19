@@ -1925,6 +1925,9 @@ pub struct OciService {
     /// /etc/hosts that names the guest's own host name (`127.0.1.1 hvm`), or None
     /// ([`crate::shell::own_name_line`], [`hydo_image::EpochDefaults::hosts_own_name`]).
     pub own_name: Option<String>,
+    /// Milestone 488 (tentative number): each service has its own host name in a UTS namespace
+    /// of its own ([`crate::shell::service_hostnames_on`]), so `hydo-oci` enters it too.
+    pub uts: bool,
     /// Whether `user` is a user id alone that the image's `/etc/passwd` does not name (Milestone
     /// 447, tentative number): from the fingerprint epoch 8 such a user runs with the group 0, as
     /// Docker runs it ([`hydo_image::EpochDefaults::oci_uid_root_group`], [`OciService::run_as`]).
@@ -2321,6 +2324,7 @@ pub fn prepare(
     let (resolv_conf, ready_as_user) = (guest_key("resolv_conf"), guest_key("ready_as_user"));
     // Milestone 482 (tentative number): the guest's own host name in each tree's /etc/hosts
     let own_name = crate::shell::own_name_line(m, arch);
+    let uts = crate::shell::service_hostnames_on(m);
     let mut out = Vec::new();
     let n = m["services"].as_array().map(|a| a.len()).unwrap_or(0);
     for i in 0..n {
@@ -2404,6 +2408,7 @@ pub fn prepare(
         o.resolv_conf = resolv_conf;
         o.ready_as_user = ready_as_user;
         o.own_name = own_name.clone();
+        o.uts = uts;
     }
     Ok(out)
 }
@@ -2645,6 +2650,7 @@ fn one(
         resolv_conf: None,
         ready_as_user: None,
         own_name: None,
+        uts: false,
         nameless_uid: false,
     })
 }
@@ -3127,6 +3133,7 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
         resolv_conf: None,
         ready_as_user: None,
         own_name: None,
+        uts: false,
         nameless_uid: false,
     }
 }
@@ -3163,9 +3170,9 @@ if [ \"$HYDO_SVC\" = \"$s\" ] && [ -n \"$HYDO_VERSION\" ]; then t=$s@$HYDO_VERSI
 [ -n \"$t\" ] || t=$(/bin/busybox cat /tmp/hydo/oci-ver.$s 2>/dev/null)\n\
 [ -n \"$t\" ] && [ -x /etc/hydo/oci/$t/exec ] || t=$s\n";
 
-fn hydo_oci_versions(netns: bool) -> String {
+fn hydo_oci_versions(netns: bool, uts: bool) -> String {
     let base = if netns {
-        hydo_oci_netns()
+        hydo_oci_netns(uts)
     } else {
         HYDO_OCI.to_string()
     };
@@ -3184,12 +3191,22 @@ s=$1\n\
 shift\n\
 exec /etc/hydo/oci/$s/exec \"$@\"\n";
 
-fn hydo_oci_netns() -> String {
-    HYDO_OCI.replace(
+/// `hydo-oci` with network: bridge: the command runs in the service's network namespace and,
+/// with `uts` (Milestone 488, tentative number), in its UTS namespace, with its own host name.
+fn hydo_oci_netns(uts: bool) -> String {
+    let s = HYDO_OCI.replace(
         "exec /etc/hydo/oci/$s/exec \"$@\"\n",
         "[ -e /tmp/hydo/ns/$s ] || { echo \"hydo-oci: no network namespace for $s\" >&2; exit 125; }\n\
 exec /bin/busybox nsenter -n/tmp/hydo/ns/$s /etc/hydo/oci/$s/exec \"$@\"\n",
-    )
+    );
+    if uts {
+        s.replace(
+            "nsenter -n/tmp/hydo/ns/$s ",
+            "nsenter -n/tmp/hydo/ns/$s -u/tmp/hydo/uts/$s ",
+        )
+    } else {
+        s
+    }
 }
 
 fn mounts_json(ms: &[Mount]) -> Value {
@@ -4593,13 +4610,14 @@ pub fn stage_with(
             ),
         );
     }
+    let uts = oci.iter().any(|o| o.uts);
     let hb = root.join("bin/hydo-oci");
     fsx::write_text(
         &hb,
         &if oci.iter().any(|o| o.versioned) {
-            hydo_oci_versions(netns)
+            hydo_oci_versions(netns, uts)
         } else if netns {
-            hydo_oci_netns()
+            hydo_oci_netns(uts)
         } else {
             HYDO_OCI.to_string()
         },
@@ -5141,6 +5159,7 @@ mod tests {
             resolv_conf: None,
             ready_as_user: None,
             own_name: None,
+            uts: false,
             nameless_uid: false,
         }
     }

@@ -97,7 +97,8 @@ pub const VERSION: u64 = 1;
 /// ([`EpochDefaults::kvm_portable_fp`]). Milestone 476 (tentative number) keys a third hvx default
 /// on it, the landing of the hvx engine's ticks at the guest's exits
 /// ([`EpochDefaults::hvx_exit_tick`]). Milestone 482 (tentative number) keys on it the guest's
-/// own host name in hydo's `/etc/hosts` ([`EpochDefaults::hosts_own_name`]).
+/// own host name in hydo's `/etc/hosts` ([`EpochDefaults::hosts_own_name`]), and Milestone 488
+/// (tentative number) each service's own host name ([`EpochDefaults::service_hostnames`]).
 pub const EPOCH: u64 = 8;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
@@ -337,6 +338,18 @@ pub struct EpochDefaults {
     /// on. It decides the bytes of a new image only, and never changes an `/etc/hosts` that the
     /// manifest writes itself (`root.text`).
     pub hosts_own_name: bool,
+    /// What an absent `guest.service_hostnames` means for a system with `network: bridge`:
+    /// each service runs in a UTS namespace of its own, whose host name is the service's
+    /// `hostname:` or else its name, and hydo's `/etc/hosts` names it at the service's own
+    /// address. Docker gives each container its own host name, which resolves to the container's
+    /// address, and a cluster member that sends its peers its own host name (Kafka's brokers
+    /// with a listener without an address, Erlang's node names, Cassandra's and ZooKeeper's
+    /// members) needs one that its peers can reach. Before, every service had the guest's one
+    /// host name (Milestone 488, tentative number). The services' commands run in another way
+    /// and see another host name, so the values of runs move: from epoch 9. Before it,
+    /// `guest.service_hostnames: true` turns it on. A system with `network: loopback` keeps the
+    /// guest's one host name.
+    pub service_hostnames: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -413,6 +426,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_portable_fp: epoch >= 9,
         hvx_exit_tick: epoch >= 9,
         hosts_own_name: epoch >= 9,
+        service_hostnames: epoch >= 9,
     }
 }
 
@@ -946,6 +960,8 @@ mod tests {
                 assert!(!d.hvx_exit_tick, "epoch {e} {arch}");
                 // Milestone 482 (tentative number): the own host name in /etc/hosts too
                 assert!(!d.hosts_own_name, "epoch {e} {arch}");
+                // Milestone 488 (tentative number): each service's own host name too
+                assert!(!d.service_hostnames, "epoch {e} {arch}");
             }
         }
         // epoch 8 (Milestone 447, tentative number): every default that waited for it
@@ -985,10 +1001,12 @@ mod tests {
                 kvm_portable_fp: true,
                 hvx_exit_tick: true,
                 hosts_own_name: true,
+                service_hostnames: true,
                 ..eight
             }
         );
         assert!(defaults(9, "arm64").hosts_own_name);
+        assert!(defaults(9, "arm64").service_hostnames);
     }
 
     /// Milestone 482 (tentative number): the guest's host name of each architecture, and the

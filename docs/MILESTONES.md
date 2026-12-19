@@ -2056,3 +2056,8 @@ build machine, before 2026-10-13.
   `hydo build --check` warns of a manifest's file without it, and the diagnosis names a failed
   lookup. fetch-images.sh saves an image of `--from-docker` again when the local Docker's image
   under its name changed, and `hydo build` warns of the old file.
+- Milestone 488 (tentative number): each service of a `network: bridge` system has its own host
+  name in a UTS namespace of its own, at its own address. The key is `guest.service_hostnames`, the
+  default from epoch 9, with `hostname:`, which `hydo compose` writes. Three Kafka brokers that advertise their
+  host names form a cluster that clients reach on hvx and the Mac. fetch-images.sh builds a Compose
+  `build:` image again when its file is there, and `hydo build` warns of changed sources.

@@ -248,6 +248,15 @@ pub fn plan_of_image(image: &Path) -> Result<Plan, Unsupported> {
     if plan.ready_as_user.is_none() {
         plan.ready_as_user = Some(hydo_engine::image::image_defaults(image).1.ready_as_user);
     }
+    // Milestone 488 (tentative number): without `guest.service_hostnames` the image's epoch
+    // decides (from epoch 9)
+    if plan.service_hostnames.is_none() {
+        plan.service_hostnames = Some(
+            hydo_engine::image::image_defaults(image)
+                .1
+                .service_hostnames,
+        );
+    }
     // Milestone 338: from epoch 5 a timed pause of threads finds the workload as a reaction does
     plan.pause_largest_session = hydo_engine::image::image_defaults(image)
         .1

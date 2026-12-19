@@ -567,6 +567,13 @@
             "null"
           ]
         },
+        "service_hostnames": {
+          "description": "With network: bridge, each service has a host name of its own (`uname -n`): its\n`hostname:`, else its name, which hydo's /etc/hosts names at the service's address, as\nDocker gives each container its own host name. A cluster member that sends its peers its\nown host name (Kafka's brokers with a listener without an address, Erlang's node names)\nthen sends one that they reach. Not with network: loopback, where every service has the\nguest's one host name. The default for images built at the fingerprint epoch 9 and later\n(Milestone 488).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "proc_io": {
           "description": "The Mac and KVM engines boot the guest with a kernel that has per-process I/O\naccounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in\nTypesense stops without it). The default for images built at fingerprint epoch 7 and\nlater; an image built earlier keeps the kernels it was built for. false: the guest\nkernels of epoch 6, without the file, and their timing. hvx's guest kernel always has the\nfile (Milestone 376).",
           "type": [
@@ -1021,6 +1028,17 @@
           "items": {
             "$ref": "#/$defs/Text"
           }
+        },
+        "hostname": {
+          "description": "The service's own host name with `guest.service_hostnames` (network: bridge only),\nsuch as Compose's `hostname:` or its Compose name `kafka-1` beside the hydo name\n`kafka_1`; the default is the service's name (Milestone 488).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "depends_on": {
           "description": "Start after these services.",

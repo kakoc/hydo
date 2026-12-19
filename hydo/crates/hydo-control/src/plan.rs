@@ -143,6 +143,9 @@ pub struct PlanService {
     /// `ulimits:` (Milestone 428): the shell text that sets the service's resource limits
     /// before its process's `exec` (`hydo_manifest::ulimits::shell`); "" = none.
     pub ulimits: String,
+    /// The service's own host name with [`Plan::service_hostnames`] (Milestone 488, tentative
+    /// number): its `hostname:`, else its name.
+    pub hostname: String,
 }
 
 /// Another version of a service (`services[].versions`, Milestone 238), its commands resolved.
@@ -278,6 +281,13 @@ pub struct Plan {
     /// is absent): the image's fingerprint epoch decides
     /// (`hydo_image::EpochDefaults::ready_as_user`).
     pub ready_as_user: Option<bool>,
+    /// `guest.service_hostnames` (Milestone 488, tentative number): with network: bridge, each
+    /// service runs in a UTS namespace of its own (`<dir>/uts/<service>`), whose host name is
+    /// the service's [`PlanService::hostname`] (`schedule/netns.rs`). None (the key is absent):
+    /// the image's fingerprint epoch decides
+    /// (`hydo_image::EpochDefaults::service_hostnames`). Only with [`Plan::bridge`]
+    /// ([`Plan::uts`]).
+    pub service_hostnames: Option<bool>,
     /// `guest.reboot: true` (Milestone 263, docs/design/devices.md): a guest program may ask for
     /// a reboot with the console line `HYDO-REBOOT`.
     pub reboot: bool,
@@ -671,6 +681,9 @@ impl Plan {
                 version: get(s, "version").map(py::str_of).unwrap_or_default(),
                 compare: truthy_str(s, "compare"),
                 own_clock: get(s, "clock").map(py::str_of).as_deref() == Some("own"),
+                hostname: get(s, "hostname")
+                    .map(py::str_of)
+                    .unwrap_or_else(|| n.clone()),
                 ulimits: match get(s, "ulimits") {
                     Some(u) => hydo_manifest::ulimits::shell(
                         &hydo_manifest::ulimits::parse(u)
@@ -845,6 +858,7 @@ impl Plan {
             outcomes_after_cut: get(guest, "outcomes_after_cut").and_then(Value::as_bool),
             violation_logs: get(guest, "violation_logs").and_then(Value::as_bool),
             ready_as_user: get(guest, "ready_as_user").and_then(Value::as_bool),
+            service_hostnames: get(guest, "service_hostnames").and_then(Value::as_bool),
             reboot: get(guest, "reboot").is_some_and(py::truthy),
             cgroup2: get(guest, "cgroup2").and_then(Value::as_bool),
             path: get(guest, "path").and_then(Value::as_bool),
@@ -886,6 +900,17 @@ impl Plan {
 
     pub fn service(&self, name: &str) -> Option<&PlanService> {
         self.services.iter().find(|s| s.name == name)
+    }
+
+    /// Whether each service has its own host name in a UTS namespace of its own (Milestone 488,
+    /// tentative number): network: bridge and [`Plan::service_hostnames`].
+    pub fn uts(&self) -> bool {
+        self.bridge && self.service_hostnames == Some(true)
+    }
+
+    /// The UTS namespace file of a service with [`Plan::uts`] (`<dir>/uts/<service>`), else None.
+    pub fn uts_file(&self, svc: &str) -> Option<String> {
+        self.uts().then(|| format!("{}/uts/{svc}", self.layout.dir))
     }
 
     pub fn group(&self, name: &str) -> Option<&PlanGroup> {

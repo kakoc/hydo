@@ -40548,3 +40548,140 @@ their bytes and fingerprints move with the epoch. The text goldens of the import
 (the unknown-key message names `hosts_own_name`; the `--check` lines of the TigerBeetle example
 gain the warning), the CLI golden of `hydo guide manifest`, the skill's hash and the schema were
 recorded again. Open item 285 has what is left.
+
+## Milestone 488 (tentative number): each service's own host name, and changed sources of Compose builds
+
+Milestone 482 gave the guest's one host name an address, 127.0.1.1. Every service still shared
+that name: `hvm` on the Mac engine, `(none)` on hvx and KVM. Docker gives each container its own
+host name, which resolves to the container's own address. A cluster member that sends its peers
+its own host name or the address of it then sends a name that every member shares, at an address
+that answers only inside the sender's own namespace. This milestone gives each service of a
+`network: bridge` system its own host name. It also closes the other part that Milestone 482 left
+open: an image of a Compose `build:` service was built again only when its file was missing. The
+fingerprint epoch stays 8.
+
+**Each service's own host name.**
+
+- `guest.service_hostnames: true` runs each service in a UTS namespace of its own. The host
+  controller makes the namespace at the start of every boot, beside the service's network
+  namespace (`<dir>/uts/<service>`, `busybox unshare --uts=<file> busybox hostname <name>`). The
+  service's `setup:`, `cmd:` and readiness check run in it (`busybox nsenter -u<file>`, which
+  execs the command, so the agent's handle names the command's own process). So do `hydo-oci
+  <service>` and `hydo inspect exec --service`. The workload, the invariants and the other
+  commands in the guest's own namespace keep the guest's host name.
+- The host name is the service's new key `hostname:`, else its name. hydo's own `/etc/hosts`
+  names it on the service's line, at the service's address. `hydo build --check` warns when a
+  manifest's own `/etc/hosts` does not name a service's host name at its address
+  (`hydo_build::oci_warn::service_hostname_warnings`).
+- `hydo compose` writes `hostname:` from Compose's `hostname:`, else from the Compose service name
+  when it is not the hydo name (`kafka-1` for `kafka_1`). The import's `/etc/hosts` already named
+  both at the service's address.
+- The Mac engine's and KVM's default guest kernels have no UTS namespaces (`unshare` failed with
+  `Invalid argument` on the Mac). An image with the key boots the kernels for containers there,
+  as `pid_namespace: true` does (`hydo_build::record::kernel_variant`). hvx's kernel has them.
+  When the namespace cannot be made, the network's setup notes say which kernel the key needs.
+- The key and `hostname:` need `network: bridge`; with `network: loopback` every service shares
+  the guest's network and its one host name, and the validator refuses them.
+- The services' commands run in another way, so the default waits for the fingerprint epoch 9
+  (`hydo_image::EpochDefaults::service_hostnames`). Before it, the key turns it on.
+
+**Proof on hvx** (the bare-metal machine, a copy of the 0.13.1 Linux release with this branch's
+`hydo`, `hydo-build` and `hydo-fetch-image`). A generic Compose file of three
+`apache/kafka-native:3.9.1` brokers in KRaft mode was imported. Each broker is broker and
+controller in one process, with `KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093` and no
+advertised listener, so each advertises its own host name. The third broker has `hostname:
+broker3`. Two scripts in the root do what a Kafka client does. `kmeta` sends a Metadata request
+(version 0) for the topic `t` with `busybox printf` and `nc` and prints the brokers and the
+topic's replicas from the answer. `kreach` connects to each broker at the address it advertises.
+Each of the 20 steps of the workload runs `kreach`. The checks at the end are
+`kafka.clients_reach_every_broker` (three brokers with three host names, each one answers) and
+`kafka.replicated` (the topic `t` has three replicas in sync). In Docker the same Compose file gave
+three brokers, each at its container's own host name or `broker3`, and `isr 3`.
+
+Two manifests, the same import:
+
+- `old`: without the key, as at the epoch 8. `disk=none | run` gave `VIOLATION
+  [kafka.clients_reach_every_broker] kreach: 2 brokers, 1 host names` with `fp=72a8d19bfc8fce9f`
+  twice. Every broker advertised `hvm:9092`, the first name of the import's line `127.0.1.1 hvm
+  (none)`. That address is a loopback address in every namespace, so the workload's connections
+  to it failed, and each follower connected to its own namespace. Broker 2's log says
+  `Shrinking ISR from 2,1 to 2`, so the topic `t` lost its replication too.
+- `own`: `guest.service_hostnames: true`. `disk=none | run` gave `OK invariants=2 held` with
+  `isr 3` and `fp=f9146282b836dd78` twice. The image records the kernel variant `containers`,
+  which hvx does not boot (its own kernel has UTS namespaces), so the run is the same as with the
+  default kernel but for the record's bytes.
+
+The release's `hydo` and this branch's built the quickstart's Redis example to the same disk,
+`09bf06a4…`, the recorded one.
+
+**Proof on the Mac engine** (a copy of the signed 0.13.1 Mac release with this branch's `hydo`,
+`hydo-build` and `hydo-fetch-image`, `HVM_RAM_SHARE` unset, one VM at a time):
+
+- `old`: `disk=none | run` gave `VIOLATION [kafka.clients_reach_every_broker] kreach: 2 brokers,
+  1 host names` with `fp=7e78ac30273387fb` twice. Both brokers that had registered advertised
+  `hvm:9092`, and the leader's log says `Shrinking ISR from 1,2 to 1`.
+- `own`: the first build booted the default kernel for service networks, and the network's setup
+  stopped the run: `unshare: unshare(0x4000000): Invalid argument`, because that kernel has no UTS
+  namespaces. With the kernels for containers, which the image now records, `disk=none | run`
+  gave `OK invariants=2 held` with `isr 3` and `fp=9f66093541ea646c` twice.
+
+The release's `hydo` and this branch's built the quickstart's Redis example to the same initramfs,
+`02fde293…`, the recorded one.
+
+**Images of Compose `build:` services.** fetch-images.sh ran `hydo-fetch-image build` only when
+the image file was missing (`[ -f <file> ] || ...`). After a change of the service's sources, the
+script did nothing, and `hydo build` built the old image without a word.
+
+- fetch-images.sh calls `hydo-fetch-image build` for every such file. When the file is there, it
+  runs `docker build` first and compares the build's image (`docker image inspect --platform`)
+  with the file. Docker's build cache gives the same image when the build context, the Dockerfile
+  and the base image are the same, and then the file stays. Another image is saved and compared
+  with the pin. It stops with the new file beside the old one until `HYDO_ACCEPT_REBUILD=1`. A
+  file that is there stays when no Docker CLI answers or the build fails.
+- `hydo build` and `hydo build --check` warn of such a file when the local Docker's image under
+  the tag is another one (a `docker compose build` after the file was built), or when a file of
+  the build context is newer than the image file. The context walk leaves out `.git`, the
+  patterns of the context's `.dockerignore` and hydo's own files, and stops after 100,000
+  entries. The warning names the command (`hydo_compose::localbuild::stale_warnings`,
+  `newer_in_context`).
+- `hydo_compose::ocilocal::file_ids` reads an index inside the file's `index.json` too. A `docker
+  save` of a local build without `--platform` keeps the build's whole index (the image and its
+  attestation), and the image's own manifest, which `docker image inspect --platform` names, is
+  inside it. Without it, every unchanged build looked changed.
+
+**Proof with Docker on this Mac** (Docker 28.4.0 with the containerd image store). A Compose
+file with one service `build: ./app`, a Dockerfile `FROM apache/kafka-native:3.9.1` and `COPY
+msg.txt /msg.txt`:
+
+1. `hydo compose` built and pinned the image. fetch-images.sh with the file there built it again
+   and said "the build of localbuild-app:latest for linux/arm64 gives sha256:c42f21a0…, as built",
+   and exited 0. `hydo build --check` warned of nothing.
+2. After an edit of `app/msg.txt`, `hydo build --check` warned: "… app/msg.txt of its build
+   context app changed after fetch-images.sh built the file, and this build uses the old image. To
+   build it again (Docker's cache keeps an unchanged image) and re-pin it: HYDO_ACCEPT_REBUILD=1
+   sh ./fetch-images.sh".
+3. fetch-images.sh said the build gives another image, saved it, stopped at the pin and exited 1.
+   `HYDO_ACCEPT_REBUILD=1` re-pinned it and exited 0, and `hydo build --check` warned no more.
+4. After another edit and `docker compose build`, `hydo build --check` warned that the local
+   Docker's image under `localbuild-app:latest` is another one, with the same command.
+
+Before the change of `file_ids`, step 1 said the file was not the build any more, saved it, and
+found the same pin. The test `local_build::fetch_images_builds_a_file_that_is_there_again` does
+the same steps with a fake Docker CLI.
+
+**Checks.** `cargo fmt --all --check`; `cargo clippy -p hydo-image -p hydo-manifest -p hydo-build
+-p hydo-compose -p hydo-control -p hydo --all-targets -- -D warnings`; the tests of `hydo-image`
+(68), `hydo-manifest` (76 and 28), `hydo-build` (68 and 37), `hydo-compose` (49 and 46, the Docker
+test run with Docker), `hydo-control` (55 and 140), `hydo` (330 and 85, with
+`equivalence::cli_matches_golden`), `hydo-config` and `hydo-agents --test it` (16) passed; `sh
+ci/vale.sh` found nothing.
+
+**What moves.** No recorded value moves at the epoch 8: the key is off, the import's text is in no
+recorded image, and fetch-images.sh and the warnings are the host's. At the fingerprint epoch 9,
+every image with `network: bridge` gets the key: its services run in their own UTS namespaces, its
+`hydo-oci` enters them, its default `/etc/hosts` names a `hostname:` that is not the service's
+name, and its arm64 and KVM images boot the kernels for containers. Their bytes and fingerprints
+move with the epoch. The text goldens of the import (`hydo-compose`'s `golden.json` and
+`k8s-cluster.yaml`), the validators' answers (`hydo-manifest` and `hydo-build`: the unknown-key
+messages name `service_hostnames` and `hostname`), the CLI golden of `hydo guide manifest` and the
+schema were recorded again. Open item 285 has what is left.

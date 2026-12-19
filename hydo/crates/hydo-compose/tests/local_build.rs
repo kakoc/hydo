@@ -116,7 +116,8 @@ fn archive(path: &Path, arch: &str, created: &str, cmd: &str) -> String {
 }
 
 /// A fake Docker CLI in d/bin: `version` answers, `build` records its arguments in d/built,
-/// `save -o FILE` copies d/img-<variant>-<arch>.tar (the variant in d/variant). The archives of
+/// `save -o FILE` copies d/img-<variant>-<arch>.tar (the variant in d/variant), and `image
+/// inspect --platform linux/<arch>` prints the config digest of that image (Milestone 488). The archives of
 /// variants a (the first build), b (other bytes, the same settings) and c (other settings) are
 /// made for both architectures; the digests of this machine's architecture are returned.
 fn fake_docker(d: &Path) -> (PathBuf, [String; 3]) {
@@ -130,6 +131,7 @@ fn fake_docker(d: &Path) -> (PathBuf, [String; 3]) {
     ] {
         for a in ["amd64", "arm64"] {
             let x = archive(&d.join(format!("img-{v}-{a}.tar")), a, created, cmd);
+            std::fs::write(d.join(format!("id-{v}-{a}")), &x).unwrap();
             if a == host().1 {
                 dg.push(x);
             }
@@ -140,7 +142,7 @@ fn fake_docker(d: &Path) -> (PathBuf, [String; 3]) {
     executable(
         &f,
         &format!(
-            "#!/bin/sh\nd={}\ncase \"$1\" in\nversion) exit 0;;\nbuild) echo \"$*\" >> \"$d/built\"; echo \"$3\" > \"$d/plat\"; exit 0;;\nsave) p=$(cat \"$d/plat\"); cp \"$d/img-$(cat \"$d/variant\")-${{p#linux/}}.tar\" \"$3\"; exit 0;;\nesac\nexit 1\n",
+            "#!/bin/sh\nd={}\ncase \"$1\" in\nversion) exit 0;;\nbuild) echo \"$*\" >> \"$d/built\"; echo \"$3\" > \"$d/plat\"; exit 0;;\nsave) p=$(cat \"$d/plat\"); cp \"$d/img-$(cat \"$d/variant\")-${{p#linux/}}.tar\" \"$3\"; exit 0;;\nimage) p=${{4#linux/}}; echo \"$(cat \"$d/id-$(cat \"$d/variant\")-$p\") $p\"; exit 0;;\nesac\nexit 1\n",
             d.display()
         ),
     );
@@ -427,5 +429,86 @@ fn without_docker_the_import_says_what_to_install_and_the_script_pins_later() {
     );
     assert_eq!(rc, 0, "{m}");
     assert!(m.contains("port: 8080"), "{m}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Milestone 488 (tentative number): fetch-images.sh builds a file that is there again, keeps it
+/// when the build gives the same image, and saves it again (and stops at the pin) when the
+/// sources changed. `hydo build` warns of a build context that changed after the file was built.
+#[test]
+fn fetch_images_builds_a_file_that_is_there_again() {
+    let d = dir("again");
+    let (docker, [a, b, _]) = fake_docker(&d);
+    let docker = docker.display().to_string();
+    let (rc, m) = compose(&d, APP, &["--no-resolve", "--docker", &docker]);
+    assert_eq!(rc, 0, "{m}");
+    let f = read(d.join("shop/fetch-images.sh"));
+    assert!(!f.contains("|| [ -f "), "{f}");
+    let env = [(DOCKER, docker.as_str())];
+    // the same sources: Docker's cache gives the same image, and the file stays
+    std::fs::remove_file(d.join("built")).unwrap();
+    let (rc, e) = fetch(&d, &env);
+    assert_eq!(rc, 0, "{e}");
+    assert!(e.contains(&format!("gives {a}, as built")), "{e}");
+    assert!(read(d.join("built")).contains("build --platform"));
+    // changed sources: another image, saved again and stopped at the pin
+    std::fs::write(d.join("variant"), "b").unwrap();
+    let (rc, e) = fetch(&d, &env);
+    assert_eq!(rc, 1, "{e}");
+    assert!(e.contains(&format!("the build gives {b}")), "{e}");
+    assert!(
+        e.contains(&format!(
+            "built to {b}, but hydo-compose.lock.json pins {a}"
+        )),
+        "{e}"
+    );
+    assert!(e.contains("missing or changed"), "{e}");
+    let (rc, e) = fetch(&d, &[(DOCKER, docker.as_str()), (ACCEPT, "1")]);
+    assert_eq!(rc, 0, "{e}");
+    assert_eq!(
+        lock(&d)["images"]["shop-app"]["platforms"][host().1]["digest"],
+        b.as_str()
+    );
+    // without a Docker CLI the file that is there is kept
+    let (rc, e) = fetch(&d, &[(DOCKER, "/nonexistent/docker")]);
+    assert_eq!(rc, 0, "{e}");
+    assert!(e.contains("is there; no Docker CLI answers"), "{e}");
+    // hydo build: a file of the build context newer than the image file
+    let manifest = d.join("shop/hydo.yaml").display().to_string();
+    let ctx = d.join("shop/app");
+    std::fs::create_dir_all(&ctx).unwrap();
+    std::fs::write(ctx.join(".dockerignore"), "*.log\n").unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    let touch = |p: &Path, t: std::time::SystemTime| {
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+    };
+    for p in ["main.go", "debug.log"] {
+        std::fs::write(ctx.join(p), "x").unwrap();
+        touch(&ctx.join(p), old);
+    }
+    touch(&ctx.join(".dockerignore"), old);
+    let w = hydo_compose::localbuild::stale_warnings(&manifest, host().0);
+    assert!(w.iter().all(|x| !x.contains("build context")), "{w:?}");
+    // an ignored file changes: no warning
+    touch(&ctx.join("debug.log"), later);
+    let w = hydo_compose::localbuild::stale_warnings(&manifest, host().0);
+    assert!(w.iter().all(|x| !x.contains("build context")), "{w:?}");
+    // a source changes: the warning names it and the command
+    touch(&ctx.join("main.go"), later);
+    let w = hydo_compose::localbuild::stale_warnings(&manifest, host().0);
+    let w: Vec<&String> = w.iter().filter(|x| x.contains("build context")).collect();
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(
+        w[0].contains("main.go of its build context app changed"),
+        "{}",
+        w[0]
+    );
+    assert!(w[0].contains("HYDO_ACCEPT_REBUILD=1 sh "), "{}", w[0]);
     let _ = std::fs::remove_dir_all(&d);
 }

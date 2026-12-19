@@ -37,6 +37,17 @@ pub(super) fn veth(ctx: &Ctx, svc: &str) -> String {
     }
 }
 
+/// Milestone 488 (tentative number): a service's command in its own UTS namespace, with its own
+/// host name (`<busybox> nsenter -u<dir>/uts/<svc> <argv>`), when the services have their own
+/// host names ([`crate::plan::Plan::uts`]); the command as it is otherwise. busybox's nsenter
+/// execs the command, so the agent's handle names the command's own process.
+pub(super) fn in_uts(ctx: &Ctx, svc: &str, mut argv: Vec<String>) -> Vec<String> {
+    if let Some(f) = ctx.plan.uts_file(svc) {
+        argv.splice(0..0, [bb(ctx), "nsenter".into(), format!("-u{f}")]);
+    }
+    argv
+}
+
 /// A command run in a network namespace (None: the guest's own).
 pub(super) fn put(cmd: Command, ns: &Option<String>) -> Command {
     match cmd {
@@ -121,6 +132,15 @@ fn ns_setup(fx: &mut F<'_>, ctx: &Ctx, log: &mut String) -> Step<bool> {
             mode: None,
         }),
     )?;
+    if plan.uts() {
+        post(
+            fx,
+            Command::Mkdir(Mkdir {
+                path: format!("{}/uts", plan.layout.dir),
+                mode: None,
+            }),
+        )?;
+    }
     let gw_mac = mac(NET_GW, "02:42");
     if !ip(
         fx,
@@ -208,6 +228,37 @@ fn ns_setup(fx: &mut F<'_>, ctx: &Ctx, log: &mut String) -> Step<bool> {
             return Ok(false);
         }
         log.push_str(&format!("{}={a}@{vh}\n", s.name));
+        // Milestone 488 (tentative number): the service's own UTS namespace and host name
+        if let Some(u) = plan.uts_file(&s.name) {
+            if call(fx, write_cmd(&u, "", false))?.is_err() {
+                return Ok(false);
+            }
+            let e = env(fx, ctx, &[]);
+            let r = run(
+                fx,
+                vec![
+                    bb(ctx),
+                    "unshare".into(),
+                    format!("--uts={u}"),
+                    bb(ctx),
+                    "hostname".into(),
+                    s.hostname.clone(),
+                ],
+                e,
+                None,
+            )?;
+            log.push_str(&r.out);
+            if r.status != 0 {
+                log.push_str(&format!(
+                    "{}: no UTS namespace for its own host name {} (guest.service_hostnames): the \
+                     guest kernel needs UTS namespaces, which the kernels for containers have \
+                     (guest.kernel: containers on the Mac and KVM engines)\n",
+                    s.name, s.hostname
+                ));
+                return Ok(false);
+            }
+            log.push_str(&format!("{} host name {}\n", s.name, s.hostname));
+        }
     }
     Ok(true)
 }

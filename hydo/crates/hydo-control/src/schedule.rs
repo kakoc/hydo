@@ -2166,7 +2166,7 @@ fn launch_svc(fx: &mut F<'_>, ctx: &Ctx, s: &str) -> Step<Option<Vec<String>>> {
         let st = spawn_wait_in(
             fx,
             &format!("setup:{s}"),
-            run_argv(ctx, setup),
+            netns::in_uts(ctx, s, run_argv(ctx, setup)),
             e,
             &format!("{}/{s}.setup.log", l.dir),
             true,
@@ -2189,6 +2189,8 @@ fn launch_svc(fx: &mut F<'_>, ctx: &Ctx, s: &str) -> Step<Option<Vec<String>>> {
     if sv.own_clock {
         argv.splice(0..0, clock::own_clock_argv(ctx, s));
     }
+    // Milestone 488 (tentative number): in its own UTS namespace, with its own host name
+    let argv = netns::in_uts(ctx, s, argv);
     let id = fx.send(netns::put(
         spawn_cmd(s, argv, e.clone(), &log_file, false),
         &ns,
@@ -2468,7 +2470,7 @@ fn probe_once(
     // lives (AMBIGUOUS: the shell starts poll k one second after poll k-1 ENDED; the agent at k
     // seconds after the start, or when poll k-1 ended if later)
     let pid = fx.send(Command::Probe(Probe {
-        argv: run_argv(ctx, ready),
+        argv: netns::in_uts(ctx, s, run_argv(ctx, ready)),
         env: Some(e),
         cwd: None,
         uid: None,

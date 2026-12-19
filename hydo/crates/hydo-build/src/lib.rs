@@ -571,6 +571,8 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
     // Milestone 482 (tentative number): the manifest's own /etc/hosts without the guest's host
     // name
     owners.extend(oci_warn::hosts_own_name_warnings(m, &a.arch));
+    // Milestone 488 (tentative number): and without a service's own host name
+    owners.extend(oci_warn::service_hostname_warnings(m));
     // the disk that its assembly would refuse, before anything is unpacked (Milestone 367)
     if let Some(r) = image::disk_refusal(m) {
         errln(io, &r);

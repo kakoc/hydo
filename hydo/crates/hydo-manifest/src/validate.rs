@@ -106,6 +106,7 @@ pub const KNOWN_SVC: &[&str] = &[
     "pid_namespace",
     "ulimits",
     "aliases",
+    "hostname",
 ];
 /// The keys of a `services[].versions` entry (Milestone 238).
 pub const KNOWN_VERSION: &[&str] = &["name", "cmd", "setup", "ready", "description"];
@@ -175,6 +176,7 @@ pub(crate) const KNOWN_GUEST: &[&str] = &[
     "resolv_conf",
     "ready_as_user",
     "hosts_own_name",
+    "service_hostnames",
     "description",
 ];
 pub const KNOWN_KNOB: &[&str] = &[
@@ -533,6 +535,44 @@ fn validate_aliases(m: &Value, s: &Value, svcs: &[Value], wh: &str) -> R<()> {
     Ok(())
 }
 
+/// Milestone 488 (tentative number): `hostname:`, the service's own host name with
+/// `guest.service_hostnames` (network: bridge), as Compose's `hostname:` gives a container one.
+/// It may be the service's own name or one of its `aliases:`, never another service's name.
+fn validate_hostname(s: &Value, svcs: &[Value], wh: &str, bridge: bool) -> R<()> {
+    let Some(v) = obj_get(s, "hostname") else {
+        return Ok(());
+    };
+    let h = v.as_str().unwrap_or_default();
+    if !v.is_string() || !host_name_ok(h) || h == "localhost" {
+        return Err(err(format!(
+            "{wh}: hostname: {}: a host name (letters, digits, '-', '_' and '.', starting with a letter or a digit, at most 63 bytes)",
+            repr(v)
+        )));
+    }
+    if !bridge {
+        return Err(err(format!(
+            "{wh}: hostname: needs network: bridge (with network: loopback every service shares the guest's one host name)"
+        )));
+    }
+    let own = str_of(obj_get(s, "name").unwrap_or(&Value::Null));
+    let taken = svcs.iter().any(|o| {
+        let on = str_of(obj_get(o, "name").unwrap_or(&Value::Null));
+        on != own
+            && (on == h
+                || obj_get(o, "hostname").and_then(Value::as_str) == Some(h)
+                || obj_get(o, "aliases")
+                    .and_then(Value::as_array)
+                    .is_some_and(|l| l.iter().any(|y| y.as_str() == Some(h))))
+    });
+    if taken {
+        return Err(err(format!(
+            "{wh}: hostname: {} is already a name of another service",
+            repr_str(h)
+        )));
+    }
+    Ok(())
+}
+
 fn validate_addr(s: &Value, svcs: &[Value], wh: &str, bridge: bool) -> R<()> {
     let Some(av) = obj_get(s, "addr") else {
         return Ok(());
@@ -791,6 +831,7 @@ pub fn validate(m: &mut Value) -> R<()> {
         }
         validate_addr(s, &svcs, &wh, bridge)?;
         validate_aliases(m, s, &svcs, &wh)?;
+        validate_hostname(s, &svcs, &wh, bridge)?;
         if let Some(r) = obj_get(s, "restart") {
             crate::restart::Restart::parse(r).map_err(|m| err(format!("{wh}: restart: {m}")))?;
         }
@@ -1155,6 +1196,11 @@ pub fn validate(m: &mut Value) -> R<()> {
             "hosts_own_name",
             "hydo's /etc/hosts names the guest's own host name",
         ),
+        // Milestone 488: each service's own host name (network: bridge)
+        (
+            "service_hostnames",
+            "each service has its own host name, its hostname: or its name",
+        ),
     ] {
         if has(&guest, k)? {
             let c = index(&guest, k)?;
@@ -1165,6 +1211,11 @@ pub fn validate(m: &mut Value) -> R<()> {
                 )));
             }
         }
+    }
+    if obj_get(&guest, "service_hostnames") == Some(&Value::Bool(true)) && !has_netns(m) {
+        return Err(err(
+            "guest.service_hostnames: true needs network: bridge (with network: loopback every service shares the guest's network and its one host name)",
+        ));
     }
     // Milestone 428: the ends of the services' logs after a failed verdict
     if has(&guest, "violation_logs")? {

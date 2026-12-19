@@ -50,6 +50,13 @@ Check each item and report what you found.
   `/etc/hosts`. Add that line to a hand-written `root.text` `/etc/hosts`, or set
   `guest.hosts_own_name: true` (MANIFEST.md, "The guest's own host name"). `hydo build --check`
   warns when the line is missing.
+- **Members that advertise their own host name.** Without `guest.service_hostnames`, every
+  service has the guest's one host name, which resolves to a loopback address. A cluster member
+  that sends its peers its own host name then sends one that they cannot reach. Every Kafka
+  broker without an advertised listener advertises `hvm`, and an Erlang node is `rabbit@hvm` in
+  every service. With `network: bridge`, set `guest.service_hostnames: true` (the default from the
+  fingerprint epoch 9). Each service then has its `hostname:` or its name, at its own address
+  (MANIFEST.md, "Each service's own host name").
 - **Listening address.** On one shared loopback network, bind every service to 127.0.0.1 (or to
   its `addr:`). With `network: bridge`, a service that others call must listen on `0.0.0.0` or on
   its `addr:`. Inside its namespace, 127.0.0.1 is reachable only from the service itself, as in a

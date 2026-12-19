@@ -155,7 +155,7 @@ const UNSUPPORTED: &[(&str, &str)] = &[
     ("network_mode", "every service has its own network namespace on one bridge (or, with --network loopback, all share one loopback network); network_mode is ignored"),
     ("pid", "pid namespaces are not modelled; services see each other's processes"),
     ("ipc", "ipc namespaces are not modelled"),
-    ("uts", "uts namespaces are not modelled (the guest has one hostname)"),
+    ("uts", "with network: bridge each service has its own host name (its hostname:, else its name; guest.service_hostnames); uts: is ignored"),
     ("userns_mode", "user namespaces are not modelled"),
     ("cgroup", "cgroups are not modelled"),
     ("cgroup_parent", "cgroups are not modelled"),
@@ -1126,6 +1126,10 @@ struct Svc {
     /// The image starts s6-overlay's `/init` ([`starts_s6_overlay`]): `pid_namespace: true`
     /// (Milestone 443, tentative number).
     pid_namespace: bool,
+    /// Milestone 488 (tentative number): the service's own host name with network: bridge,
+    /// Compose's `hostname:` or else its Compose name, when it is not the hydo name; with its
+    /// reason for the comment.
+    hostname: Option<(String, &'static str)>,
 }
 
 /// One other version of an imported service (`--upgrade-to`, Milestone 392).
@@ -2664,6 +2668,7 @@ impl<'a> Importer<'a> {
             versions: Vec::new(),
             ulimits: Vec::new(),
             pid_namespace: false,
+            hostname: None,
         };
         // Milestone 392: the images of the service's other versions
         for (target, vref) in self.o.upgrade_to.clone() {
@@ -2954,6 +2959,17 @@ impl<'a> Importer<'a> {
         for k in ["container_name", "hostname"] {
             if let Some(v) = s.get(k).filter(|x| x.truthy()) {
                 aliases.push(pstr(v));
+            }
+        }
+        // Milestone 488 (tentative number): the container's own host name, which this line of
+        // /etc/hosts names at the service's address
+        if self.bridge {
+            let (h, why) = match s.get("hostname").filter(|x| x.truthy()) {
+                Some(v) => (pstr(v), "Compose's hostname:"),
+                None => (n.to_string(), "its Compose name"),
+            };
+            if h != svc.name {
+                svc.hostname = Some((h, why));
             }
         }
         if let Some(nets) = s.get("networks").filter(|x| x.is_map()) {
@@ -4425,6 +4441,18 @@ impl<'a> Importer<'a> {
             if !s.noaddr {
                 l.push_str(&format!("    addr: {}\n", s.addr));
             }
+            if let Some((h, why)) = &s.hostname {
+                // `hydo k8s` writes its manifest with this writer: the name is a Kubernetes one
+                let why = match (&self.o.origin, *why) {
+                    (Some(_), "its Compose name") => "its Kubernetes name",
+                    (Some(_), "Compose's hostname:") => "its hostname:",
+                    _ => why,
+                };
+                l.push_str(&format!(
+                    "    hostname: {}   # its own host name, {why} (guest.service_hostnames)\n",
+                    dumps_str(h)
+                ));
+            }
             if !s.depends_on.is_empty() {
                 l.push_str(&format!("    depends_on: {}\n", flow_list(&s.depends_on)));
             }
@@ -4697,13 +4725,15 @@ impl<'a> Importer<'a> {
                     "# another Docker CLI; HYDO_ACCEPT_REBUILD=1 takes a build of other bytes and re-pins it)."
                         .into(),
                 );
-                for (arch, other, test, path) in [
-                    ("x86_64", "arm64", "-f", x86),
-                    ("arm64", "x86_64", "-e", arm),
-                ] {
+                // Milestone 488 (tentative number): a file that is there is built again too, and
+                // kept when Docker's cache gives the same image
+                l.push(
+                    "# A file that is there is built again and kept when the build gives the same image."
+                        .into(),
+                );
+                for (arch, other, path) in [("x86_64", "arm64", x86), ("arm64", "x86_64", arm)] {
                     l.push(format!(
-                        "[ \"$A\" = {other} ] || [ {test} {} ] || \"$F\" build --docker \"${{HYDO_DOCKER:-}}\" --accept \"${{HYDO_ACCEPT_REBUILD:-0}}\" {arch} {} {t} {lock} {rf} -- {} || LOCAL=1",
-                        shlex::quote(path),
+                        "[ \"$A\" = {other} ] || \"$F\" build --docker \"${{HYDO_DOCKER:-}}\" --accept \"${{HYDO_ACCEPT_REBUILD:-0}}\" {arch} {} {t} {lock} {rf} -- {} || LOCAL=1",
                         shlex::quote(path),
                         localbuild::quoted(b)
                     ));
@@ -4720,7 +4750,7 @@ impl<'a> Importer<'a> {
         }
         done.sort();
         if !local.is_empty() {
-            l.push("[ -z \"${LOCAL:-}\" ] || { echo \"fetch-images.sh: an image built locally is missing (above)\" >&2; exit 1; }".into());
+            l.push("[ -z \"${LOCAL:-}\" ] || { echo \"fetch-images.sh: an image built locally is missing or changed (above)\" >&2; exit 1; }".into());
         }
         if !saved.is_empty() {
             l.push("[ -z \"${SAVED:-}\" ] || { echo \"fetch-images.sh: an image saved from the local Docker is missing or changed (above)\" >&2; exit 1; }".into());
