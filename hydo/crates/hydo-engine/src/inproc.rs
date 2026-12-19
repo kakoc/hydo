@@ -127,7 +127,7 @@ fn shared_lock(e: &Engine) -> Option<std::fs::File> {
 }
 
 /// The configuration the engine thread reads: the program's, then `env`, then `extra_env`.
-fn settings(h: &Hvx) -> hydo_config::Env {
+pub(crate) fn settings(h: &Hvx) -> hydo_config::Env {
     h.config
         .with(h.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .with_words(&h.extra_env)

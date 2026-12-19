@@ -646,6 +646,7 @@ fn run_engine_edited(
     if let Some(why) = hydo_engine::refusal_on(eng.kind(), spec.vcpus, spec.epoch, &s) {
         return Err(format!("the engine refuses the schedule: {why}"));
     }
+    let kind = eng.kind();
     let mut a = AgentEngine::for_image(eng, image).unwrap_or_else(|e| die(&format!("hydo: {e}")));
     if let Some(f) = edit {
         f(&mut a.plan);
@@ -669,6 +670,9 @@ fn run_engine_edited(
         Err(e) => die(&format!("cannot start the engine: {e}")),
     };
     let _ = std::fs::write(outdir.join("engine.log"), &run.output);
+    if kind == hydo_engine::EngineKind::Hvx {
+        check_device(ctx, &run.output, outdir, quiet);
+    }
     if !quiet {
         for line in engine_notes(&run.output) {
             println!("{line}");
@@ -678,6 +682,37 @@ fn run_engine_edited(
         }
     }
     Ok((run.result, run.output))
+}
+
+/// Milestone 494 (tentative number): the device an hvx run's engine opened must be the one the
+/// configuration names (`HVX_DEV`). `sudo` resets the environment, and before this milestone an
+/// engine started through a wrapper that did not pass the variable on opened the main module
+/// `/dev/hvx` while the run was meant for a side module. A run on another device than the one
+/// named stops `hydo` here, before its result is printed or recorded. A run on a side module
+/// says so before its RESULT line. An engine older than this milestone names no device and is
+/// not checked.
+fn check_device(ctx: &Ctx, output: &str, outdir: &Path, quiet: bool) {
+    let Some(d) = hydo_engine::hvx::Device::of_output(output) else {
+        return;
+    };
+    let want = hvxenv::dev(&ctx.config.engine);
+    if d.path != want {
+        die(&format!(
+            "the engine opened {} (module {}), not the device HVX_DEV names ({want}); the run in {} \
+             measured another module and is not recorded",
+            d.path,
+            d.module,
+            outdir.display()
+        ));
+    }
+    if !quiet && !d.is_default() {
+        println!(
+            "hydo: the engine ran on {} (module {}, srcversion {}), not on the main module /dev/hvx",
+            d.path,
+            d.module,
+            d.srcversion.as_deref().unwrap_or("unknown")
+        );
+    }
 }
 
 /// The file of a recording replay's run directory that holds the actions it repeated
@@ -1007,9 +1042,20 @@ fn run_document(
         i += 2;
     }
     if backend == "hvx" {
-        engine.module_srcversion = std::fs::read_to_string("/sys/module/hvx/srcversion")
-            .ok()
-            .map(|s| s.trim().to_string());
+        // Milestone 494 (tentative number): the device the engine says it opened and the module
+        // behind it; an engine older than that names none, and the main module is recorded
+        let elog = read_text(&outdir.join("engine.log")).unwrap_or_default();
+        match hydo_engine::hvx::Device::of_output(&elog) {
+            Some(d) => {
+                engine.module_srcversion = d.srcversion;
+                engine.device = Some(d.path);
+            }
+            None => {
+                engine.module_srcversion = std::fs::read_to_string("/sys/module/hvx/srcversion")
+                    .ok()
+                    .map(|s| s.trim().to_string());
+            }
+        }
     }
     run.engine = Some(engine);
     let texts: Vec<String> = consoles.iter().map(|c| c.1.clone()).collect();

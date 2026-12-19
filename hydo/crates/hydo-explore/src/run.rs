@@ -1559,9 +1559,17 @@ fn cache_identity(cx: &Cx) -> (String, String) {
     };
     let args = cx.engine_args();
     let host = match backend {
-        "hvx" => std::fs::read_to_string("/sys/module/hvx/srcversion")
-            .map(|s| format!("module={}", s.trim()))
-            .unwrap_or_else(|_| "module=?".into()),
+        // Milestone 494 (tentative number): the module behind the configured device, so that
+        // a side module's results never come from the main module's cache
+        "hvx" => match hvx::device_of(&cx.env.config.engine) {
+            d if d.is_default() => format!("module={}", d.srcversion.as_deref().unwrap_or("?")),
+            d => format!(
+                "module={} dev={} name={}",
+                d.srcversion.as_deref().unwrap_or("?"),
+                d.path,
+                d.module
+            ),
+        },
         _ => cache_host_key(
             hydo_engine::host_cpu(),
             backend == "kvm" && hydo_engine::kvm::portable_fp(&args),
@@ -4233,6 +4241,7 @@ impl Cx {
         } else {
             None
         };
+        let hvx_dev = (!hvm_b && !self.kvm).then(|| hvx::device_of(&self.env.config.engine));
         hydo_results::Engine {
             backend: Some(
                 if hvm_b {
@@ -4249,13 +4258,10 @@ impl Cx {
             vcpus: Some(self.vcpus as u64),
             cpu: Some(self.cpu.clone()),
             guest_kernel,
-            module_srcversion: if hvm_b || self.kvm {
-                None
-            } else {
-                std::fs::read_to_string("/sys/module/hvx/srcversion")
-                    .ok()
-                    .map(|s| s.trim().to_string())
-            },
+            // Milestone 494 (tentative number): the configured device and its module
+            module_srcversion: hvx_dev.as_ref().and_then(|d| d.srcversion.clone()),
+            // a side module's device only: an exploration on /dev/hvx records what it did before
+            device: hvx_dev.filter(|d| !d.is_default()).map(|d| d.path),
             workers: Some(workers as u64),
             host_cpu: hydo_results::HostCpu::of(hydo_engine::host_cpu()),
         }

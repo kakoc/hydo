@@ -53,7 +53,7 @@ hvx_rootfs_verify hvx_system_verify hvx_jvm_verify hvx_kafka_verify hvx_mysql_ve
 
 # Explicit file list: userspace sources only. hvx.c/hvx_abi.h go over only with `load`,
 # so a plain run never overwrites a newer module source that is being worked on on the bare-metal machine.
-FILES="hvx_boot.h hvx_sched_util.h"
+FILES="hvx_boot.h hvx_sched_util.h run-device.sh"
 for t in $TESTS $SMPTESTS $BIGTESTS $HARNESSES; do FILES="$FILES $t.c"; done
 [ $LOAD = 1 ] && FILES="$FILES hvx.c hvx_abi.h Makefile"
 echo ">> syncing to ~/$TREE/hv/hvx/ on the bare-metal machine ($([ $LOAD = 1 ] && echo 'with' || echo 'without') module sources) and the Rust workspace"
@@ -169,6 +169,8 @@ for p in explore-ob-stack-old-disk.img:a76d7fe857fdb37c explore-ob-stack-fix-dis
   n=0; while [ $n -lt 1800 ] && [ "$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)" -lt 6144 ]; do sleep 30; n=$((n+30)); done
   o=/var/tmp/deploy-metal-pin-$img; rm -rf "$o"
   out=$(HYDO_HVX_RUN=$R HYDO_HVX_EXPLORE=~/$TREE/target/release/hydo-hvx timeout 1800 $P/bin/hydo run $B/m204/$img "$S" --out "$o" 2>&1); rc=$?
+  # Milestone 494: the run's record must name the main module's device
+  dv=$(sh ~/$TREE/hv/hvx/run-device.sh "$o" /dev/hvx 2>&1) || rc=1; echo "    $dv"
   check "pinned $img" "$rc" "$(grep -a '^RESULT' <<< "$out" | grep -oE ' fp=[0-9a-f]{16}')" $want
 done
 

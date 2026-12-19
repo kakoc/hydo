@@ -205,9 +205,15 @@ pub struct Engine {
     /// hvm: the guest kernel and the first 16 hex digits of its SHA-256.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guest_kernel: Option<String>,
-    /// hvx: the loaded module's srcversion.
+    /// hvx: the srcversion of the module behind the device the engine opened (before Milestone
+    /// 494, always the main module `hvx`'s).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module_srcversion: Option<String>,
+    /// hvx: the device the engine opened (`/dev/hvx`, or a side module's such as `/dev/hvxsb`;
+    /// added in Milestone 494). A run's record names it always, an exploration's only for a side
+    /// module. Absent in a record of an older hydo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
     /// An exploration's worker count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workers: Option<u64>,

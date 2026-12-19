@@ -1988,3 +1988,9 @@ build machine, before 2026-10-13.
   both versions in the file. A file without the copy is not overwritten (`--base`, `--replace`).
   On Docker's voting app a re-import kept 10 edits, applied a new volume and an environment value,
   and the merged file built and ran `OK` on hvx. Nothing recorded moved.
+- Milestone 494 (tentative number): a run on hvx records the device its engine opened and the
+  module behind it (`engine.device`, `engine.module_srcversion`). The engine program gets
+  `HVX_DEV` after `sudo env`, and `hydo run` stops when the engine opened another device. The
+  pinned reproducers of Milestones 476 and 480 ran on the main module, not on their side
+  modules. The four gave their recorded fingerprints on the side module `hvxdp`, built from
+  `main`'s `hvx.c`. Nothing recorded moved.

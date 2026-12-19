@@ -344,6 +344,24 @@ loaded on 2026-12-19 (open item 252). Details:
 `docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179, 451 and 478; the module's safety
 net is `hv/hvx/SAFETY.md`.
 
+**The device of a run on hvx (M494, tentative number).** A side module is a copy of the module
+with its own device, such as `/dev/hvxsb`, loaded next to the main module `/dev/hvx`. `HVX_DEV`
+chooses the device. These four things hold:
+
+- The engine prints the device it opened and the module behind it, for example `hydo-hvx: the
+  device /dev/hvxsb (module hvxsb, srcversion 38C8E5602054A73BF3D8EFC)`.
+- `hydo run` writes both into `result.json` (`engine.device`, `engine.module_srcversion`). It
+  names a side module before the RESULT line, and it stops when the engine opened another device
+  than `HVX_DEV` names.
+- The engine program gets `HVX_DEV` among the words after `sudo env`, because `sudo` resets the
+  environment.
+- The explorer's record and result cache, and `hydo-bench rebaseline`'s cache, use the module of
+  the configured device.
+
+Before, a `hydo run` started as a user through the bare-metal machine's `~/bin/hvx-run` ran on the
+main module whatever `HVX_DEV` said. `hv/hvx/run-device.sh` checks a run's device in the scripts
+that prove a module.
+
 **A boot's stops without the host (M467, tentative number).** A controlled run on hvx stops after
 every 16 events of the instruction clock, and at each stop the engine waited for the host's
 answer. Now the host says `QUIET` at a stop while the schedule's controller would do nothing at the

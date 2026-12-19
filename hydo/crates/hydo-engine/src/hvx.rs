@@ -31,6 +31,14 @@ use hydo_schedule::Schedule;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub use hydo_hvx::device::Device;
+
+/// The device a configuration names (`HVX_DEV`, default `/dev/hvx`) and the module behind it on
+/// this host (Milestone 494, tentative number): what a record names instead of the main module.
+pub fn device_of(e: &hydo_config::engine::Engine) -> Device {
+    Device::of_path(e.dev())
+}
+
 /// How to start the hvx engine.
 #[derive(Clone, Debug)]
 pub struct Hvx {
@@ -71,6 +79,7 @@ impl Hvx {
             a.push("sudo".into());
             a.push("env".into());
             a.extend(self.extra_env.iter().cloned());
+            a.extend(self.device_word());
         }
         a.push(self.engine.display().to_string());
         a.extend(spec.engine_args(EngineKind::Hvx));
@@ -113,6 +122,29 @@ impl Hvx {
             argv.push(s.to_string());
         }
         argv
+    }
+
+    /// The device among the words after `sudo env` (Milestone 494, tentative number): `sudo`
+    /// resets the environment, so a configured `HVX_DEV` reaches the engine program only as a
+    /// word. Before, a wrapper that did not pass it on (the bare-metal machine's `~/bin/hvx-run`)
+    /// left the engine on the main module `/dev/hvx`. None when no device is configured or the
+    /// extra words name one already.
+    fn device_word(&self) -> Option<String> {
+        use hydo_config::registry::HVX_DEV;
+        let prefix = format!("{HVX_DEV}=");
+        if self.extra_env.iter().any(|w| w.starts_with(&prefix)) {
+            return None;
+        }
+        crate::inproc::settings(self)
+            .nonempty(HVX_DEV)
+            .map(|d| format!("{prefix}{d}"))
+    }
+
+    /// The device the engine opens: the configured `HVX_DEV`, else `/dev/hvx`.
+    pub fn device(&self) -> String {
+        crate::inproc::settings(self)
+            .nonempty(hydo_config::registry::HVX_DEV)
+            .unwrap_or_else(|| hydo_hvx::device::DEFAULT_DEV.to_string())
     }
 
     /// Whether the engine runs on a thread of this process (see the module comment).
@@ -221,5 +253,61 @@ fn no_guest_disks(spec: &BootSpec) -> Result<(), EngineError> {
              built: run this image on the Mac or KVM engine (docs/design/devices.md)"
                 .into(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec() -> BootSpec {
+        BootSpec {
+            image: "/i/x-disk.img".into(),
+            ram_mib: 2048,
+            vcpus: 1,
+            cpu: crate::CpuLevel::V2,
+            cpu_cache: false,
+            epoch: hydo_image::EPOCH,
+            kernel: "/g/bzImage".into(),
+            initrd: Some("/g/initramfs-kafka.cpio.gz".into()),
+            outdir: "/o".into(),
+            snapshots: crate::SnapshotStore::Memory,
+        }
+    }
+
+    fn hvx(env: Vec<(String, String)>, extra: Vec<String>, config: &[(&str, &str)]) -> Hvx {
+        Hvx {
+            engine: "/r/bin/hydo-hvx".into(),
+            hvx_run: Some("/r/libexec/hvx-run".into()),
+            extra_env: extra,
+            env,
+            config: hydo_config::Env::from_pairs(config.iter().copied()),
+        }
+    }
+
+    /// Milestone 494 (tentative number): `sudo` resets the environment, so a configured device
+    /// is a word after `sudo env`, from the wrapper's environment or the program's.
+    #[test]
+    fn the_device_passes_through_sudo() {
+        let words = |h: &Hvx| h.argv(&spec(), "serve")[..4].join(" ");
+        let side = vec![("HVX_DEV".to_string(), "/dev/hvxsb".to_string())];
+        let h = hvx(side.clone(), vec!["HVX_TURN_MARGIN=160".into()], &[]);
+        assert_eq!(
+            h.argv(&spec(), "serve")[..6].join(" "),
+            "/r/libexec/hvx-run sudo env HVX_TURN_MARGIN=160 HVX_DEV=/dev/hvxsb /r/bin/hydo-hvx"
+        );
+        assert_eq!(h.device(), "/dev/hvxsb");
+        let h = hvx(Vec::new(), Vec::new(), &[("HVX_DEV", "/dev/hvxtl")]);
+        assert_eq!(words(&h), "/r/libexec/hvx-run sudo env HVX_DEV=/dev/hvxtl");
+        // the extra words name it already: not twice
+        let h = hvx(side, vec!["HVX_DEV=/dev/hvxew".into()], &[]);
+        assert_eq!(words(&h), "/r/libexec/hvx-run sudo env HVX_DEV=/dev/hvxew");
+        assert_eq!(h.device(), "/dev/hvxew");
+        // no device configured (or an empty one): the command line of before
+        for config in [&[][..], &[("HVX_DEV", "")][..]] {
+            let h = hvx(Vec::new(), Vec::new(), config);
+            assert_eq!(words(&h), "/r/libexec/hvx-run sudo env /r/bin/hydo-hvx");
+            assert_eq!(h.device(), "/dev/hvx");
+        }
     }
 }

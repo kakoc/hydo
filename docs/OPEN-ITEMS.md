@@ -4057,3 +4057,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       .env.example", but neither Compose file uses a variable.
     - PhotoPrism's root of 3,776 MiB leaves a data disk of 256 MiB in the 4,096 MiB that hvx
       maps. `--auto` made it so by itself, and photos would not fit.
+
+283. What Milestone 494 (tentative number) left of the record of a run's hvx device.
+    - The explorer records the configured device, not the device that each worker's engine
+      opened. Its engines print the device's line, but the explorer does not compare it with
+      `HVX_DEV`, as `hydo run` does.
+    - `hydo run` takes the device only from `HVX_DEV`. A `--device` option would put the choice
+      on the command line, where a script's reader sees it.
+    - Milestone 476's `hydo-bench rebaseline --check` with `HVX_DEV=/dev/hvxtl` and the
+      rel080 pinned reproducers of Milestones 476 and 480 ran on the main module. This
+      milestone ran the four pinned reproducers on `main`'s `hvx.c` as a side module. Milestone
+      480's `hvx.c` is not merged, and its own values on a side module wait for a run after the
+      merge with `hv/hvx/gc/side-suite.sh`, which now checks the device.
+    - The scripts that are not committed (each milestone's `tools/` folder on the bare-metal
+      machine) check nothing. A script that runs `hydo` of a release before this milestone as a
+      user still reaches the main module through `~/bin/hvx-run`.
