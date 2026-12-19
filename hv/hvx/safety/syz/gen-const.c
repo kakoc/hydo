@@ -22,6 +22,10 @@
 #ifndef HVX_VM_EXIT_TICK
 #define HVX_VM_EXIT_TICK (1u << 13)
 #endif
+/* Milestone 491's (tentative number) exit window, for a header that is older */
+#ifndef HVX_VM_EXIT_WINDOW
+#define HVX_VM_EXIT_WINDOW (1u << 14)
+#endif
 
 #define C(x) printf("%s = %llu\n", #x, (unsigned long long)(x))
 #define S(t) printf("HVX_SIZEOF_%s = %zu\n", #t, sizeof(struct t))
@@ -40,9 +44,11 @@ int main(void)
 	C(HVX_SET_XTICK); C(HVX_GET_XTICK); C(HVX_SET_FLUSHCUT); C(HVX_GET_FLUSHCUT);
 	C(HVX_GET_SCHED); C(HVX_SET_SCHED); C(HVX_GET_FTSTAT); C(HVX_RESET_FTSTAT);
 	C(HVX_SET_TURNCTL); C(HVX_GET_TURNCTL); C(HVX_GET_DISK_MAP); C(HVX_GET_CMOS); C(HVX_SET_CMOS);
+	C(HVX_GET_EXIT_WINDOW);
 	C(HVX_VM_IDLE_HEARTBEAT); C(HVX_VM_X86_64_V2); C(HVX_VM_PMU_CLOCK); C(HVX_VM_PAUSE_EXIT);
 	C(HVX_VM_PT_TRACE); C(HVX_VM_SMP_SCHED); C(HVX_VM_SMP_BOOT); C(HVX_VM_X86_64_V3);
 	C(HVX_VM_CPU_CACHE); C(HVX_VM_TSC_JITTER); C(HVX_VM_CMOS_CLOCK); C(HVX_VM_EXIT_TICK);
+	C(HVX_VM_EXIT_WINDOW);
 	C(HVX_RUN_SINGLE_STEP); C(HVX_RUN_RESET_ICOUNT); C(HVX_TSC_COUNTER); C(HVX_TSC_ICOUNT);
 	C(HVX_DISK_NO_IDMAP); C(HVX_DISK_SPARSE); C(HVX_DISK_MAX); C(HVX_DISK_MAX_SPARSE); C(HVX_NET_NO_IDMAP); C(HVX_NET_PACED);
 	C(HVX_FAULT_DELAY); C(HVX_FAULT_ERROR); C(HVX_FAULT_DROP); C(HVX_FAULT_REORDER);
@@ -57,5 +63,6 @@ int main(void)
 	S(hvx_pt_config); S(hvx_pt_status); S(hvx_pt_read); S(hvx_tjitter); S(hvx_unsync_io);
 	S(hvx_unsync_rec); S(hvx_xtick); S(hvx_flushcut); S(hvx_sched); S(hvx_ftstat);
 	S(hvx_turnctl); S(hvx_disk_map); S(hvx_cmos);
+	S(hvx_exitwin); S(hvx_exitwin_ent);
 	return 0;
 }

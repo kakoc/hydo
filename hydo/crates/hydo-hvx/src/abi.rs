@@ -49,7 +49,7 @@ pub const HVX_TSC_JITTER_MASK: u64 = 1023;
 /// an update bit that never clears.
 pub const HVX_VM_CMOS_CLOCK: u32 = 1 << 12;
 /// M203: every flag a module of this ABI knows (`HVX_GET_CAPS`).
-pub const HVX_VM_KNOWN_FLAGS: u32 = (1 << 14) - 1;
+pub const HVX_VM_KNOWN_FLAGS: u32 = (1 << 15) - 1;
 /// Milestone 476 (tentative number): a tick of the PMU branch clock lands at the guest's next
 /// retired exit after its target branch, or [`HVX_PMU_LATE`] branches after it (hvx_abi.h), so
 /// that a tick that finds such an exit needs no single steps.
@@ -57,6 +57,17 @@ pub const HVX_VM_EXIT_TICK: u32 = 1 << 13;
 /// Milestone 476: the latest landing of a tick with [`HVX_VM_EXIT_TICK`], in guest branches after
 /// its target.
 pub const HVX_PMU_LATE: u64 = 1 << 16;
+/// Milestone 491 (tentative number): the module records the guest's last exits and counts its
+/// interrupts, idle waits and ticks (hvx_abi.h), for the host's account of a phase that ran out
+/// of its time ([`HVX_GET_EXIT_WINDOW`]). It only records.
+pub const HVX_VM_EXIT_WINDOW: u32 = 1 << 14;
+/// Milestone 491: the entries of the module's ring of events (`HVX_EXITWIN_N`).
+pub const HVX_EXITWIN_N: usize = 65536;
+/// Milestone 491: the reason of a tick of the PMU branch clock in the ring (`HVX_EXITWIN_TICK`).
+pub const HVX_EXITWIN_TICK: u32 = 0xffff;
+/// Milestone 491: the bit of an entry's `info` that says the timer's interrupt was due and not
+/// injected (`HVX_EXITWIN_DUE`).
+pub const HVX_EXITWIN_DUE: u32 = 1 << 18;
 /// Milestone 470: the CMOS clock's bytes (`HVX_CMOS_SZ`).
 pub const HVX_CMOS_SZ: usize = 128;
 /// Milestone 470: the virtual TSC's rate that the CMOS clock reads seconds by.
@@ -643,6 +654,41 @@ pub const HVX_GET_DISK_MAP: u64 = iowr::<hvx_disk_map>(71);
 pub const HVX_GET_CMOS: u64 = ior::<hvx_cmos>(72);
 pub const HVX_SET_CMOS: u64 = iow::<hvx_cmos>(73);
 
+pub const HVX_GET_EXIT_WINDOW: u64 = iowr::<hvx_exitwin>(74);
+
+/// `struct hvx_exitwin_ent` (Milestone 491, tentative number): one event of the module's ring.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct hvx_exitwin_ent {
+    pub rip: u64,
+    pub tsc: u64,
+    /// bits 0..15 the basic exit reason (or [`HVX_EXITWIN_TICK`]), 16..17 the CPL, bit 18
+    /// [`HVX_EXITWIN_DUE`], bits 24..31 the vCPU
+    pub info: u32,
+    pub aux: u32,
+}
+
+/// `struct hvx_exitwin` (Milestone 491, tentative number): the counters of the exit window and
+/// where the ring's entries go.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct hvx_exitwin {
+    pub ents: u64,
+    pub since: u64,
+    pub n: u32,
+    pub cap: u32,
+    pub events: u64,
+    pub ticks: u64,
+    pub irqs: u64,
+    pub timer_irqs: u64,
+    pub hlt: u64,
+    pub timer_due: u64,
+    pub user: u64,
+    pub tsc: u64,
+    pub hist: [u64; 64],
+    pub reserved: [u64; 4],
+}
+
 /// `struct hvx_cmos` (Milestone 470, tentative number): the CMOS clock's index register and its
 /// bytes as written.
 #[repr(C)]
@@ -768,7 +814,9 @@ pod!(
     hvx_dirty,
     hvx_caps,
     hvx_disk_map,
-    hvx_cmos
+    hvx_cmos,
+    hvx_exitwin_ent,
+    hvx_exitwin
 );
 
 /// The bytes of a field of a Pod struct (for the fingerprint's field-by-field hashing).

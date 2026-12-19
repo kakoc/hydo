@@ -188,6 +188,13 @@ static inline bool hvx_chaos_preempt(void)
  * pmu_guard=0 it makes M156's miscount happen on demand, with pmu_guard=1 no result may change. */
 static unsigned int chaos_nmi;
 module_param(chaos_nmi, uint, 0644);
+/* test_starve_timer=S (M491, tentative number): testing only. A VM made with HVX_VM_EXIT_WINDOW
+ * whose vCPU's virtual TSC has passed S seconds (HVX_CMOS_TSC_HZ) gets no more interrupts of its
+ * LAPIC timer: the posted vector stays pending, as if the module's delivery had a bug. It makes
+ * the starved timer that the host's account of an ended phase calls stuck. 0, the default: off;
+ * a VM without the flag never looks at it. */
+static unsigned int test_starve_timer;
+module_param(test_starve_timer, uint, 0644);
 static DEFINE_PER_CPU(int, hvx_chaos_nmi_pending);
 static int hvx_chaos_nmi_handler(unsigned int type, struct pt_regs *regs)
 {
@@ -1073,6 +1080,12 @@ struct hvx_vm {
 	 * writes are in the EPT dirty flags) and disk pages the device wrote. NULL without it. */
 	bool dl_on;
 	unsigned long *dl_ram;		/* [BITS_TO_LONGS(n_guest_pages)]; the disk's is vblk.dl */
+
+	/* the exit window (HVX_VM_EXIT_WINDOW, M491, tentative number): the ring of the last
+	 * HVX_EXITWIN_N events (NULL without the flag) and the counters since the VM was made.
+	 * Host-side only: in no snapshot, never read by any guest-visible path. */
+	struct hvx_exitwin_ent *ew;
+	u64 ew_events, ew_ticks, ew_irqs, ew_timer_irqs, ew_hlt, ew_due, ew_user, ew_tsc;
 };
 
 #define UART_BASE 0x3f8			/* 16550 COM1 base I/O port */
@@ -5529,6 +5542,75 @@ static bool hvx_vcpu_irq_ready(struct hvx_vcpu *v)
 	return hvx_dev_irq(v, &vec, &msix, &clr);
 }
 
+/*
+ * The exit window (HVX_VM_EXIT_WINDOW, M491, tentative number). Every function below only reads
+ * guest state and writes vm->ew and the ew_* counters, which no guest-visible path reads.
+ */
+static inline u32 hvx_timer_vec(const struct hvx_vcpu *v)
+{
+	return v->lapic.reg[X2APIC_LVT_TIMER - X2APIC_BASE_MSR] & 0xff;
+}
+
+static inline u64 hvx_vtsc(const struct hvx_vcpu *v)
+{
+	return (v->tsc_mode == HVX_TSC_ICOUNT) ? v->tsc + v->icount * v->tsc_step : v->tsc;
+}
+
+/* the timer's interrupt is due and not injected: posted (pending or queued), or its deadline
+ * has passed and the loop top has not posted it yet */
+static bool hvx_ew_timer_due(const struct hvx_vcpu *v)
+{
+	u32 tv = hvx_timer_vec(v);
+
+	if (tv < 0x20)
+		return false;
+	if ((v->inject_valid && (v->inject_vector & 0xff) == tv) || test_bit(tv, v->irr))
+		return true;
+	return v->lapic.tsc_deadline && hvx_vtsc(v) >= v->lapic.tsc_deadline;
+}
+
+/* one event: an exit the guest made (`reason`, its basic exit reason) or a tick */
+static void hvx_ew_record(struct hvx_vcpu *v, u32 reason, u32 aux)
+{
+	struct hvx_vm *vm = v->vm;
+	struct hvx_exitwin_ent *e = &vm->ew[vm->ew_events & (HVX_EXITWIN_N - 1)];
+	u32 cpl = ((u32)vmread(GUEST_SS_AR) >> 5) & 3;
+	bool due = hvx_ew_timer_due(v);
+	u64 t = hvx_vtsc(v);
+
+	e->rip = v->regs.rip;
+	e->tsc = t;
+	e->info = (reason & 0xffff) | (cpl << 16) | (due ? HVX_EXITWIN_DUE : 0) | (v->index << 24);
+	e->aux = aux;
+	vm->ew_events++;
+	vm->ew_ticks += reason == HVX_EXITWIN_TICK;
+	vm->ew_hlt += reason == EXIT_REASON_HLT;
+	vm->ew_due += due;
+	vm->ew_user += cpl == 3;
+	vm->ew_tsc = t;
+}
+
+/* an exit the guest made, with what tells where it went (the port, the GPA, the MSR) */
+static void hvx_ew_exit(struct hvx_vcpu *v, u32 basic)
+{
+	u32 aux = 0;
+
+	if (basic == EXIT_REASON_IO_INSTRUCTION)
+		aux = (u32)(vmread(EXIT_QUALIFICATION) >> 16) & 0xffff;
+	else if (basic == EXIT_REASON_EPT_VIOLATION)
+		aux = (u32)vmread(GUEST_PHYS_ADDR);
+	else if (basic == EXIT_REASON_RDMSR || basic == EXIT_REASON_WRMSR)
+		aux = (u32)v->regs.rcx;
+	hvx_ew_record(v, basic, aux);
+}
+
+/* test_starve_timer (testing only): the timer's posted interrupt is held back */
+static bool hvx_ew_starved(const struct hvx_vcpu *v)
+{
+	return test_starve_timer && (v->inject_vector & 0xff) == hvx_timer_vec(v) &&
+	       hvx_vtsc(v) >= (u64)test_starve_timer * HVX_CMOS_TSC_HZ;
+}
+
 static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 			bool single_step, u64 max_insns)
 {
@@ -5748,6 +5830,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				vcpu->pmu_land = (vcpu->pmu_land ^ vcpu->regs.rflags) * 0x100000001b3ULL;
 				vcpu->tsc += (xtra && vm->xt.tsc) ? vm->xt.tsc : vm->pmu_tick_tsc;
 				vcpu->icount += HVX_PMU_TICK_ICOUNT;
+				if (unlikely(vm->ew))
+					hvx_ew_record(vcpu, HVX_EXITWIN_TICK, 0);	/* M491 */
 				stepped++;
 				streak = 0;
 				if (sched) {
@@ -5841,6 +5925,10 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 		{
 			bool oneshot = vcpu->inject_valid && vcpu->icount >= vcpu->inject_at_icount;
 			u32 vec = 0;
+
+			/* M491 (tentative number): test_starve_timer holds the timer back (testing) */
+			if (unlikely(vm->ew) && oneshot && hvx_ew_starved(vcpu))
+				oneshot = false;
 			bool pend = false;
 			bool via_msix = false;	/* MSI is edge: consumed (irq_pending cleared) on delivery */
 			u32 *vnet_clear = NULL;	/* virtio-net MSI edge: the queue's irq_pending to drop */
@@ -5888,6 +5976,10 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 					VMW(VM_ENTRY_INTR_INFO,
 					    0x80000000U | (vec & 0xff)); /* valid, type 0 */
 					vcpu->lapic.in_service = vec | 0x10000;	/* nonzero until EOI */
+					if (unlikely(vm->ew)) {		/* M491: the exit window */
+						vm->ew_irqs++;
+						vm->ew_timer_irqs += (vec & 0xff) == hvx_timer_vec(vcpu);
+					}
 					if (oneshot) {
 						vcpu->inject_valid = 0;
 						hvx_oneshot_refill(vcpu);	/* next pending vector, if any */
@@ -6204,6 +6296,10 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 			}
 			continue;
 		}
+
+		/* M491 (tentative number): an exit the guest made, into the exit window */
+		if (unlikely(vm->ew) && !(reason & 0x80000000U))
+			hvx_ew_exit(vcpu, basic);
 
 		if (basic == EXIT_REASON_INTERRUPT_WINDOW) {
 			/* Not counted toward the deterministic `guard` cadence; does not
@@ -7131,6 +7227,8 @@ static void hvx_vm_free_pages(struct hvx_vm *vm)
 	kvfree(vm->hc_in);
 	vm->hc_out = vm->hc_in = NULL;
 	vm->hc_on = false;
+	kvfree(vm->ew);			/* M491: the exit window */
+	vm->ew = NULL;
 	kvfree(vm->dl_ram);
 	kvfree(vm->vblk.dl);
 	vm->dl_ram = NULL;
@@ -7297,14 +7395,19 @@ static int hvx_create_vm(struct hvx_vm *vm, struct hvx_config *cfg)
 	}
 	if (cfg->flags & HVX_VM_DIRTY_LOG)		/* M138: the RAM part of the dirty log */
 		vm->dl_ram = kvcalloc(BITS_TO_LONGS(n), sizeof(unsigned long), GFP_KERNEL);
+	if (cfg->flags & HVX_VM_EXIT_WINDOW)		/* M491: the exit window's ring */
+		vm->ew = kvcalloc(HVX_EXITWIN_N, sizeof(*vm->ew), GFP_KERNEL);
 	if (!vm->guest_pages || !vm->ept_pt || !vm->ept_pd || !vm->vcpu ||
 	    ((cfg->flags & HVX_VM_HOSTCALL) && (!vm->hc_out || !vm->hc_in)) ||
-	    ((cfg->flags & HVX_VM_DIRTY_LOG) && !vm->dl_ram)) {
+	    ((cfg->flags & HVX_VM_DIRTY_LOG) && !vm->dl_ram) ||
+	    ((cfg->flags & HVX_VM_EXIT_WINDOW) && !vm->ew)) {
 		hvx_vm_free_pages(vm);
 		return -ENOMEM;
 	}
 	vm->hc_on = !!(cfg->flags & HVX_VM_HOSTCALL);
 	vm->dl_on = !!(cfg->flags & HVX_VM_DIRTY_LOG);
+	vm->ew_events = vm->ew_ticks = vm->ew_irqs = vm->ew_timer_irqs = 0;	/* M491 */
+	vm->ew_hlt = vm->ew_due = vm->ew_user = vm->ew_tsc = 0;
 	vm->n_guest_pages = n;
 	vm->n_low_pages = nlow;
 	vm->n_ept_pt = npt;
@@ -7749,6 +7852,55 @@ static void hvx_reset_vm(struct hvx_vm *vm)
 	vm->hc_in_len = vm->hc_in_off = 0;
 	vm->hc_records = vm->hc_errors = 0;
 	hvx_dl_clear(vm);
+}
+
+/*
+ * HVX_GET_EXIT_WINDOW (M491, tentative number), under vm->lock: the counters and the newest
+ * entries of the ring from `since` on (hvx_abi.h).
+ */
+static noinline long hvx_ew_ioctl(struct hvx_vm *vm, void __user *uarg)
+{
+	struct hvx_exitwin w;
+	u64 from, n, done = 0;
+	unsigned int i, r;
+
+	if (copy_from_user(&w, uarg, sizeof(w)))
+		return -EFAULT;
+	from = w.since;
+	if (vm->ew_events > HVX_EXITWIN_N && from < vm->ew_events - HVX_EXITWIN_N)
+		from = vm->ew_events - HVX_EXITWIN_N;
+	if (from > vm->ew_events)
+		from = vm->ew_events;
+	n = w.ents ? vm->ew_events - from : 0;
+	if (n > w.n) {
+		from = vm->ew_events - w.n;
+		n = w.n;
+	}
+	while (done < n) {
+		u64 idx = (from + done) & (HVX_EXITWIN_N - 1);
+		u64 run = min_t(u64, n - done, HVX_EXITWIN_N - idx);
+
+		if (copy_to_user((void __user *)(uintptr_t)(w.ents + done * sizeof(*vm->ew)),
+				 &vm->ew[idx], run * sizeof(*vm->ew)))
+			return -EFAULT;
+		done += run;
+	}
+	w.n = (u32)n;
+	w.cap = HVX_EXITWIN_N;
+	w.events = vm->ew_events;
+	w.ticks = vm->ew_ticks;
+	w.irqs = vm->ew_irqs;
+	w.timer_irqs = vm->ew_timer_irqs;
+	w.hlt = vm->ew_hlt;
+	w.timer_due = vm->ew_due;
+	w.user = vm->ew_user;
+	w.tsc = vm->ew_tsc;
+	memset(w.hist, 0, sizeof(w.hist));
+	for (i = 0; i < vm->n_vcpus; i++)
+		for (r = 0; r < 64; r++)
+			w.hist[r] += vm->vcpu[i].exit_hist[r];
+	memset(w.reserved, 0, sizeof(w.reserved));
+	return copy_to_user(uarg, &w, sizeof(w)) ? -EFAULT : 0;
 }
 
 static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
@@ -9062,6 +9214,10 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	case HVX_SET_CMOS:
 		if (!vm->n_guest_pages || !vm->cmos_on) { ret = -EINVAL; break; }
 		ret = hvx_cmos_ioctl(vm, cmd, uarg);
+		break;
+	case HVX_GET_EXIT_WINDOW:	/* M491: what the guest did */
+		if (!vm->n_guest_pages || !vm->ew) { ret = -EINVAL; break; }
+		ret = hvx_ew_ioctl(vm, uarg);
 		break;
 	default:
 		ret = -ENOTTY;

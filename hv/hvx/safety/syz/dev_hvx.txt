@@ -61,11 +61,12 @@ ioctl$HVX_SET_TURNCTL(fd fd_hvx, cmd const[HVX_SET_TURNCTL], arg ptr[in, hvx_tur
 ioctl$HVX_GET_TURNCTL(fd fd_hvx, cmd const[HVX_GET_TURNCTL], arg ptr[out, array[int8, HVX_SIZEOF_hvx_turnctl]])
 ioctl$HVX_GET_CMOS(fd fd_hvx, cmd const[HVX_GET_CMOS], arg ptr[out, array[int8, HVX_SIZEOF_hvx_cmos]])
 ioctl$HVX_SET_CMOS(fd fd_hvx, cmd const[HVX_SET_CMOS], arg ptr[in, hvx_cmos])
+ioctl$HVX_GET_EXIT_WINDOW(fd fd_hvx, cmd const[HVX_GET_EXIT_WINDOW], arg ptr[inout, hvx_exitwin])
 
 hvx_open_flags = O_RDWR, O_CLOEXEC
 hvx_mmap_offset = 0, HVX_DISK_MMAP_OFFSET
 hvx_guest_flags = 1, 2
-hvx_vm_flags = HVX_VM_IDLE_HEARTBEAT, HVX_VM_X86_64_V2, HVX_VM_PMU_CLOCK, HVX_VM_PAUSE_EXIT, HVX_VM_PT_TRACE, HVX_VM_SMP_SCHED, HVX_VM_SMP_BOOT, HVX_VM_X86_64_V3, HVX_VM_CPU_CACHE, HVX_VM_TSC_JITTER, HVX_VM_CMOS_CLOCK, HVX_VM_EXIT_TICK
+hvx_vm_flags = HVX_VM_IDLE_HEARTBEAT, HVX_VM_X86_64_V2, HVX_VM_PMU_CLOCK, HVX_VM_PAUSE_EXIT, HVX_VM_PT_TRACE, HVX_VM_SMP_SCHED, HVX_VM_SMP_BOOT, HVX_VM_X86_64_V3, HVX_VM_CPU_CACHE, HVX_VM_TSC_JITTER, HVX_VM_CMOS_CLOCK, HVX_VM_EXIT_TICK, HVX_VM_EXIT_WINDOW
 hvx_run_flags = HVX_RUN_SINGLE_STEP, HVX_RUN_RESET_ICOUNT
 hvx_tsc_mode = HVX_TSC_COUNTER, HVX_TSC_ICOUNT
 hvx_disk_flags = HVX_DISK_NO_IDMAP, HVX_DISK_SPARSE
@@ -629,4 +630,14 @@ hvx_cmos {
 	index	int32[0:130]
 	reserved	const[0, int32]
 	ram	array[int8, 128]
+}
+
+# Milestone 491 (tentative number): the exit window; ents is a buffer of up to 64 entries of 24
+# bytes, and n and since range past it and past the ring
+hvx_exitwin {
+	ents	ptr64[out, array[int8, 0:1536]]
+	since	flags[hvx_counts, int64]
+	n	int32[0:70000]
+	cap	const[0, int32]
+	out	array[int8, 608]
 }
