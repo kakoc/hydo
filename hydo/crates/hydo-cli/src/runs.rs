@@ -1450,6 +1450,13 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     }
     print_warnings(&run);
     print_resources(&run);
+    // Milestone 487 (tentative number): a guest far above what it used (--memory says it after
+    // its replay)
+    if !memory {
+        if let Some(l) = crate::ramfit::run_note(&run, crate::ramfit::mac_sharing(ctx)) {
+            println!("{l}");
+        }
+    }
     // M178: why a failed run failed, after everything the run recorded is written (the
     // evidence is read by a separate replay; `--no-diagnose` skips it)
     if run.verdict.kind != "ok" {

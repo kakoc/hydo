@@ -136,8 +136,12 @@ Guest settings:
   without faults. Since hydo 0.14 `--memory` also suggests a `guest.ram_mib`. The suggestion
   counts what the guest used at the run's end, the root in RAM included, the peaks, the kernel's
   part, and room for the page cache. On the Mac it counts the root's unpacking at boot too.
-  Prefer it to a large guess. On the Mac engine a run of MySQL took 36 s of host time at 1,024
-  MiB and 50 s to 54 s at 3,072 MiB. `hydo explore` also runs more workers with a smaller guest.
+  Prefer it to a large guess. A smaller guest lets `hydo explore` run more workers: on the Mac a
+  worker counts twice its guest's RAM. Since hydo 0.14 each run reads the guest's memory at its
+  end without a replay. When the guest used far less than `guest.ram_mib`, `hydo run` and the
+  end of `hydo explore` print the suggestion, and on the Mac how many workers it allows. A new
+  `guest.ram_mib` changes every fingerprint of the image, so choose it before you save
+  regressions or record values.
 - On the Mac the image services' roots live in the guest's RAM too. The kernel unpacks the
   compressed root into a file system of half the RAM it has left. So a root of 467 MiB with an
   archive of 142 MiB needs 1,280 MiB. `hydo build --check` warns with the estimate in MiB when

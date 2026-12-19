@@ -2823,6 +2823,87 @@ pub fn fit_services_ram(text: &str, resources: &Value, first: bool) -> Option<(S
     grow_services_ram(text, Some(services_rss(resources)?), first, "")
 }
 
+/// The mark of a `guest.ram_mib` that [`lower_ram`] wrote: a run that then starves raises it again
+/// ([`ram_after_starved`]).
+const LOWERED: &str = "hydo onboard --auto: lowered from ";
+
+/// Milestone 487 (tentative number): a new manifest's `guest.ram_mib` far above what the guest
+/// used in the run without faults goes down to [`crate::ramfit`]'s suggestion before the first
+/// exploration, so that every run boots and restores less RAM and the explorer runs more workers
+/// (on the Mac one run of MySQL took 36 s at 1,024 MiB and 50 s at 3,072 MiB, and a worker counts
+/// twice its guest's RAM). `resources` is the run's `resources.json`, whose accounts read the
+/// guest's memory, and `root` the image's archive (unpacked MiB, compressed MiB) when its root is
+/// an initramfs. The services keep the room that [`fit_services_ram`] asks for after the same run,
+/// so a lowered guest is not raised again by it. Some((the new hydo.yaml, what changed)) when the
+/// guest is far above ([`crate::ramfit::far_above`]); None otherwise or without a `ram_mib:` line
+/// under `guest:`. Only `hydo onboard --auto` of a new manifest calls it: a new size changes
+/// every fingerprint.
+pub fn lower_ram(
+    text: &str,
+    resources: &Value,
+    root: Option<(u64, u64)>,
+) -> Option<(String, String)> {
+    let gi = text.find("\nguest:\n")? + "\nguest:".len();
+    let rel = text[gi..].find("\n  ram_mib: ")?;
+    if text[gi..gi + rel]
+        .lines()
+        .any(|l| !l.starts_with(' ') && !l.is_empty())
+    {
+        return None;
+    }
+    let li = gi + rel + 1;
+    let le = li + text[li..].find('\n').unwrap_or(text.len() - li);
+    let line = &text[li..le];
+    let ram = num_after(line, "  ram_mib: ")?;
+    let f = crate::ramfit::from_accounts(ram, [resources], root)?;
+    // the services' room after the change (fit_services_ram's rule): the import's share on the
+    // Mac, else the whole guest
+    const SHARE: &str = " MiB for the services and the kernel";
+    let room = line
+        .find(SHARE)
+        .filter(|_| !line.contains("# a guess:"))
+        .and_then(|e| {
+            let s = line[..e].rfind(|c: char| !c.is_ascii_digit())? + 1;
+            line[s..e].parse::<u64>().ok()
+        })
+        .unwrap_or(ram);
+    let services = services_rss(resources)
+        .map(|rss| (rss * 3 / 2 + 256).div_ceil(256) * 256)
+        .unwrap_or(0);
+    let new = f
+        .ram
+        .max(ram.saturating_sub(room.saturating_sub(services)))
+        .div_ceil(256)
+        * 256;
+    let g = crate::ramfit::RamFit { ram: new, ..f };
+    if !crate::ramfit::far_above(ram, &g) {
+        return None;
+    }
+    let new_room = room - (ram - new);
+    let new_line = format!(
+        "  ram_mib: {new}   # {new_room}{SHARE} ({LOWERED}{ram}: the guest used {} MiB in the run \
+         without faults; a smaller guest makes each run faster)",
+        f.used
+    );
+    let said = format!(
+        "the guest used about {} MiB of its {ram} MiB in the run without faults: guest.ram_mib \
+         {ram} -> {new} in hydo/hydo.yaml before any fingerprint is recorded, so that each run \
+         boots and restores less RAM and the exploration runs more workers; the image and the \
+         run once more",
+        f.used
+    );
+    Some((format!("{}{new_line}{}", &text[..li], &text[le..]), said))
+}
+
+/// [`lower_ram`] after the run in `dir` (its `resources.json` and its image's archive).
+pub fn lower_ram_after(manifest: &str, dir: &Path) -> Option<(String, String)> {
+    let res = json_at(&dir.join("resources.json"))?;
+    let image = json_at(&dir.join("result.json"))
+        .and_then(|r| r["image"]["path"].as_str().map(PathBuf::from));
+    let root = image.as_deref().and_then(crate::ramfit::initramfs_sizes);
+    lower_ram(manifest, &res, root)
+}
+
 /// Milestone 452 (tentative number): a run without faults that the Mac or KVM engine ended as a
 /// SPIN while the services' RAM was the import's guess. A guest out of memory reclaims pages in
 /// a kernel loop without VM exits: Twenty's run without faults ended so at the import's 1,280
@@ -2845,7 +2926,9 @@ pub fn ram_after_starved(text: &str, verdict: &str) -> Option<(String, String)> 
     // the import's guess, or on the Mac fit_ram's line that names the import's share
     text.lines()
         .find(|l| l.starts_with("  ram_mib: "))
-        .filter(|l| l.contains("# a guess:") || l.contains("the import's "))?;
+        .filter(|l| {
+            l.contains("# a guess:") || l.contains("the import's ") || l.contains(LOWERED)
+        })?;
     grow_services_ram(text, None, true, how)
 }
 
@@ -3652,6 +3735,20 @@ pub fn run_auto(
                     }
                 }
             }
+            // Milestone 487 (tentative number): a guest far above what it used goes down once,
+            // before the first exploration (`hydo explore --first-fit` stopped before its first
+            // schedule for the same reason)
+            if !had_hydo && tries == 1 && !explored {
+                if let Some((t, what)) = std::fs::read_to_string(&y)
+                    .ok()
+                    .and_then(|m| lower_ram_after(&m, &clean))
+                {
+                    if std::fs::write(&y, t).is_ok() {
+                        println!("hydo: auto: the run without faults passed ({text}), but {what}");
+                        continue;
+                    }
+                }
+            }
             break (text, run_s, explored);
         }
         let logs = run_logs(&clean);
@@ -3998,6 +4095,49 @@ mod tests {
         assert!(fit_services_ram(y, &res(&[300_000]), true).is_none());
         assert!(fit_services_ram(y, &serde_json::json!({}), true).is_none());
         assert!(fit_services_ram("name: a\nservices: []\n", &res(&[2_000_000]), true).is_none());
+    }
+
+    /// Milestone 487 (tentative number): a new manifest's guest far above what it used in the run
+    /// without faults goes down, and keeps the services' room that a restart needs.
+    #[test]
+    fn a_guest_far_above_its_use_goes_down() {
+        // MemTotal 2,960 MiB, the guest used `used` MiB, the services `rss` KiB of it
+        let res = |used: u64, rss: u64| -> Value {
+            serde_json::json!({"accounts": [{"at": "end",
+                "services": [{"service": "x", "rss_kib": rss}],
+                "memory": {"total_kib": 2_960 * 1024, "available_kib": (2_960 - used) * 1024}}]})
+        };
+        let imp = "name: a\nguest:\n  ram_mib: 3072   # a guess: 896 MiB for the services and the kernel; raise it if a service runs out\n  clock_start: 1\nservices: []\n";
+        let (t, said) = lower_ram(imp, &res(700, 300_000), None).unwrap();
+        // 700 + the kernel's 112 + a room of 256 -> 1,280
+        assert!(
+            t.contains("\nguest:\n  ram_mib: 1280   # 1280 MiB for the services and the kernel (hydo onboard --auto: lowered from 3072: the guest used 700 MiB in the run without faults; a smaller guest makes each run faster)\n  clock_start: 1\n"),
+            "{t}"
+        );
+        assert!(said.contains("guest.ram_mib 3072 -> 1280"), "{said}");
+        // the services' measure after it does not raise it again
+        assert!(fit_services_ram(&t, &res(700, 300_000), false).is_none());
+        // ... a guest that then starves goes up again
+        let (up, _) = ram_after_starved(
+            &t,
+            "ERROR workload: SPIN (guest loops without exits; run invalid)",
+        )
+        .unwrap();
+        assert!(
+            up.contains("\n  ram_mib: 2560   # 2560 MiB for the services"),
+            "{up}"
+        );
+        // services that need their room keep it: 1,000 MiB resident need 1,792 of the room
+        let (t2, _) = lower_ram(imp, &res(1_100, 1_024_000), None).unwrap();
+        assert!(t2.contains("\n  ram_mib: 1792   # 1792 MiB"), "{t2}");
+        // a root that unpacks at boot decides when it needs more
+        let (t3, _) = lower_ram(imp, &res(700, 300_000), Some((800, 220))).unwrap();
+        let boot = hydo_build::oci::ram_for_initramfs(800, 220).div_ceil(256) * 256;
+        assert!(t3.contains(&format!("\n  ram_mib: {boot}   #")), "{t3}");
+        // near its use, without a reading or a ram_mib: line: nothing
+        assert!(lower_ram(imp, &res(2_200, 300_000), None).is_none());
+        assert!(lower_ram(imp, &serde_json::json!({"accounts": []}), None).is_none());
+        assert!(lower_ram("name: a\nservices: []\n", &res(700, 300_000), None).is_none());
     }
 
     /// Milestone 451 (tentative number): a first start that fills a root in guest RAM gets an
