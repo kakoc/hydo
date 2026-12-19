@@ -421,7 +421,10 @@ Steps of a skill change:
 5. The builds of step 2 write `hydo-skill-<version>.tar.gz`, and steps 6 and 7 publish it.
 6. After step 7, check the update. `hydo skill update --check --to <a folder with the previous
    version>` exits with status 3, and `hydo skill update --to <that folder>` installs the new
-   version.
+   version. `sh hydo/dist/registries.sh marketplace <version>` must print `ok`. It reads the
+   marketplace file on the default branch of the GitHub repository. Until that branch has the
+   new version, `claude plugin update hydo@hydo` installs the previous one. `hydo update` then
+   reports the plugin as not current and exits with status 1 (Milestone 485).
 
 If a release lacks the skill's archive, `hydo skill update` names the missing file and changes
 nothing. Claude Code users still get the skill from `main`.

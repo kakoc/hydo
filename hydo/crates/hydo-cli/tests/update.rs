@@ -776,6 +776,94 @@ fn every_copy_of_the_skill_and_every_marketplace_install_is_updated() {
     assert_eq!(rc, 0, "{out}");
 }
 
+/// Claude Code installs what its copy of the marketplace lists, which can lag behind the
+/// release (Milestone 485: the plan said 0.12.0 -> 0.13.1, Claude Code installed 0.13.0). The
+/// update reads the installed version back and says what it got, why, and what to run.
+#[test]
+fn a_marketplace_that_lags_behind_the_release_is_reported_truthfully() {
+    let c = Case::new("lag", &own());
+    let sn = own();
+    let cfg = c.home().join(".claude");
+    std::fs::create_dir_all(cfg.join("plugins/marketplaces/hydo/.claude-plugin")).unwrap();
+    let installed = |v: &str| {
+        serde_json::json!({"version": 2, "plugins": {"hydo@hydo": [{"scope": "user", "version": v}]}})
+            .to_string()
+    };
+    std::fs::write(
+        cfg.join("plugins/installed_plugins.json"),
+        installed("0.0.9"),
+    )
+    .unwrap();
+    std::fs::write(
+        cfg.join("plugins/known_marketplaces.json"),
+        r#"{"hydo":{"source":{"source":"github","repo":"example/hydo"}}}"#,
+    )
+    .unwrap();
+    let listed = |v: &str| {
+        std::fs::write(
+            cfg.join("plugins/marketplaces/hydo/.claude-plugin/marketplace.json"),
+            serde_json::json!({"name": "hydo", "plugins": [{"name": "hydo", "version": v}]})
+                .to_string(),
+        )
+        .unwrap();
+    };
+    listed("0.0.9");
+    // the marketplace's refresh brings 0.1.0, one release behind; the update installs it
+    let after = installed("0.1.0");
+    c.fake(
+        &c.top.join("bin"),
+        "claude",
+        &format!(
+            "if [ \"$2\" = marketplace ]; then printf '%s' '{{\"name\":\"hydo\",\"plugins\":[{{\"name\":\"hydo\",\"version\":\"0.1.0\"}}]}}' > \"$CLAUDE_CONFIG_DIR/plugins/marketplaces/hydo/.claude-plugin/marketplace.json\"; fi\n\
+             if [ \"$2\" = update ]; then printf '%s' '{after}' > \"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json\"; fi"
+        ),
+    );
+    let hydo = Path::new(env!("CARGO_BIN_EXE_hydo"));
+    let env = [("CLAUDE_CONFIG_DIR", cfg.to_str().unwrap())];
+    let (rc, out) = c.run(hydo, &["update", "--check"], &env);
+    assert_eq!(rc, 3, "{out}");
+    assert!(
+        out.contains(&format!("plugin hydo@hydo 0.0.9 -> {sn}: claude plugin update hydo@hydo (Claude Code installs the version that its copy of hydo's marketplace lists)")),
+        "{out}"
+    );
+    let (rc, out) = c.run(hydo, &["update", "--yes"], &env);
+    assert_eq!(rc, 1, "the plugin did not reach the release: {out}");
+    assert!(
+        out.contains(&format!(
+            "Claude Code {}: plugin hydo@hydo 0.0.9 -> 0.1.0 (scope user)",
+            cfg.display()
+        )),
+        "what it did install is said: {out}"
+    );
+    assert!(
+        out.contains(&format!(
+            "FAILED: Claude Code {}: plugin hydo@hydo is 0.1.0, not {sn} (scope user): Claude \
+             Code installs the version that its copy of hydo's marketplace lists, and that copy \
+             (from github example/hydo (its default branch)) lists 0.1.0. The marketplace lists a \
+             release once the repository's main branch has it; run `hydo update` again later.",
+            cfg.display()
+        )),
+        "{out}"
+    );
+    assert!(!out.contains(&format!("0.0.9 -> {sn} (scope")), "{out}");
+    // once the marketplace lists the release, the next update installs it and passes
+    let after = installed(&sn);
+    c.fake(
+        &c.top.join("bin"),
+        "claude",
+        &format!(
+            "if [ \"$2\" = update ]; then printf '%s' '{after}' > \"$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json\"; fi"
+        ),
+    );
+    listed(&sn);
+    let (rc, out) = c.run(hydo, &["update", "--yes"], &env);
+    assert_eq!(rc, 0, "{out}");
+    assert!(
+        out.contains(&format!("plugin hydo@hydo 0.1.0 -> {sn} (scope user)")),
+        "{out}"
+    );
+}
+
 #[test]
 fn skill_install_and_update_register_their_copies() {
     let c = Case::new("register", &own());
