@@ -69,15 +69,16 @@ main checkout's file. It stops with a message that names the file when the file 
   userspace sources and the Rust workspace to `~/$HVX_METAL_TREE` (default `hydo`), builds there,
   runs the module tests and the two pinned reproducers through `hvx-run`, and compares each result
   with its baseline. It runs `hvx_hugeram_test 8192` (RAM hash `b71aaf1096f96f02`, M192) and
-  `hvx_cpucache_test` (M203). Its last run printed `ALL PASS (35 checks)` (M204).
+  `hvx_cpucache_test` (M203). Its last run printed `ALL PASS (38 checks)` (M478).
   - It syncs `hvx.c` and `hvx_abi.h` only with `load`, which also rebuilds and reloads the main
     module. `load` refuses when `~/bin/hvx-reload` does not build in `~/$HVX_METAL_TREE/hv/hvx`.
   - `flagships` also runs every real-service verify.
-- The main module loaded now is M203's: guest RAM up to 8 GiB, M156's PMU-clock guard, and the
-  CPUID cache leaves (`HVX_VM_CPU_CACHE`, `HVX_GET_CAPS`). Its srcversion is
-  `91D86B693F4D4035C368F9B`. The user reloaded it on 2026-11-08 from `main` at `8bcf6dc6`, and
-  `deploy-metal.sh` printed `ALL PASS (35 checks)`. The earlier modules are in `docs/HISTORY.md`
-  (Milestones 140, 156, 187 and 204).
+- The main module loaded now is M478's, from `main` at `0fcb4602`. It adds three opt-in features
+  to M203's module. They are M451's sparse disks (`HVX_DISK_SPARSE`), M454's seeded clock reads
+  (`HVX_VM_TSC_JITTER`), and M470's CMOS clock (`HVX_VM_CMOS_CLOCK`). Its srcversion is
+  `50189A3BAE396F349F4F6A8`. It was reloaded on 2026-12-19 with `deploy-metal.sh load`, which
+  printed `ALL PASS (38 checks)`. The earlier modules are in `docs/HISTORY.md` (Milestones 140,
+  156, 187, 204 and 478).
 - Rust: run `. ~/hydo-rust/env.sh` first (rustup with Rust 1.90.0 and the musl target). Build the
   run engine in a tree with `cargo build --release -p hydo-hvx`.
 - Nix (since M140): run `. ~/hydo-nixb-work/nixenv.sh` to put Nix 2.18.9 and the pinned nixpkgs

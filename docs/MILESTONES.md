@@ -1968,3 +1968,9 @@ build machine, before 2026-10-13.
   retired exit instead, or 65,536 branches after its target with half the steps. Chatwoot's boot
   of the epoch 9 spent 7.1 s in steps instead of 17.1 s. The epoch stays 8, so nothing recorded
   moved (open items 105, 267, 270 and 276).
+- Milestone 478 (tentative number): the combined module of `main` checked, and the main module
+  reloaded with it. Main's `hvx.c` has sparse disks, seeded clock reads, and the CMOS clock. It
+  passed the side suite (37 checks), `hvx_hugeram_test`, the four pinned reproducers, and the
+  safety net on GitHub's Intel runners (five hosts, no splat, no leak, no crash). syzkaller's description
+  now covers the CMOS clock. After 0.13.1 was published, `deploy-metal.sh load` reloaded the main
+  module (srcversion `50189A3BAE396F349F4F6A8`) and printed `ALL PASS (38 checks)`.

@@ -38734,3 +38734,85 @@ Before the merge, the tests from hydo-image to hydo-control passed on the branch
 ci/vale.sh` found nothing.
 
 **What the epoch 9 moves** is in docs/REBASELINE.md section 42.
+
+## Milestone 478 (tentative number): the combined module of `main` checked, and the main module reloaded with it
+
+**Why.** `main` at `27e6017e` has three opt-in module features that the loaded main module
+(srcversion `91D86B693F4D4035C368F9B`, loaded on 2026-11-08) lacks: Milestone 451's sparse disks
+(`HVX_DISK_SPARSE`), Milestone 454's seeded clock reads (`HVX_VM_TSC_JITTER`, bit 11), and
+Milestone 470's CMOS clock (`HVX_VM_CMOS_CLOCK`, bit 12, the ioctls 72 and 73). Each passed the
+safety net alone: Milestone 465 ran it for 451 and 454, and Milestone 470 ran it for its own side
+module. The combined `hvx.c` had not run it. Open items 252, 255 and 270 wait for the reload.
+
+**1. The side module on the bare-metal machine.** `m156/side.sh` built `hvx.c` of `27e6017e` as
+the side module `hvx478` (`/dev/hvx478`) in `~/hydo-m478/mod`. Its srcversion is
+`50189A3BAE396F349F4F6A8`, the value of the merge, and the `hvx.c` has sha256 `a6b05ce088de8b40`.
+The tree's `hydo` and `hydo-hvx` were built from the same commit in `~/hydo-m478/src`.
+
+- `gc/side-suite.sh off tests smp boots repro` against `/dev/hvx478` printed `ALL PASS (37
+  checks)`. Among them: `hvx_sparse_test` passed, `hvx_tscjit_test` gave `4859a3fa28947688`,
+  `hvx_cmos_test` gave `3782dce07d7a0c25`, the boots gave `7a5559028ffbf52c`, `36583d533d7c989b`
+  and `6584c954c2839491`, `hvx_sched_sweep_test` gave `39971eed9c2f35fe`, and each pinned
+  reproducer of the epoch 2 gave its value twice. The host's kernel log had no warning.
+- `hvx_hugeram_test 8192` gave `b71aaf1096f96f02` in each of its three VMs.
+- The pinned reproducers under `hydo run`, through `~/bin/hvx-run`, gave the recorded values:
+  `a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` on the images of `m204`, and
+  `db33d71069816103` and `c421af1ccb714225` on the images of `rel080`.
+
+The side module was unloaded after these runs.
+
+**2. The safety net on GitHub's Intel runners.** The runner mode of Milestone 465 (`safety.sh
+runner`) ran two bundles that the bare-metal machine built in `~/hydo-safety-m478` against
+Milestone 465's debug kernel:
+
+- `debug`: `hvx.c` of `27e6017e` (`hvx.ko` `2556c9ac1a45673c`);
+- `debug-orig`: the source of the loaded main module (`hydo/dist/linux/module/hvx.c`, which
+  0.13.0 ships) with its own `hvx_abi.h` (`03f36e78c2f13948`).
+
+Two changes to the safety net came with it:
+
+- The syzkaller description of `main` lacked Milestone 470's CMOS clock. `dev_hvx.txt` and
+  `gen-const.c` now describe `HVX_GET_CMOS`, `HVX_SET_CMOS`, `struct hvx_cmos` and the flag
+  `HVX_VM_CMOS_CLOCK`. The fuzzer now calls the ioctls of all three features and sets both new flags.
+- `build-debug.sh` takes `HVX_ABI`, the header for the `hvx.c` of `HVX_C`. Milestone 470 built its
+  baseline with the new header. That header's `HVX_VM_KNOWN_FLAGS` takes the bits 11 and 12, so
+  the old module's `HVX_GET_CAPS` named a clock that it did not have, and `hvx_cmos_test` failed
+  there. With its own header the baseline is the module that is loaded, and the test prints its
+  `PASS (without the flag only)`.
+
+- The smoke runs (run 50415599854) fuzzed each bundle for 20 minutes with 2 VMs, both on a Xeon
+  6975P-C. The combined module ran 30,891 programs (corpus 366, coverage 9,781), and the loaded
+  module 38,348 (corpus 353, coverage 7,822). syzkaller enabled 55 calls, the `ioctl$HVX_*` of
+  all three features among them. Neither bundle had a crash title.
+
+- The debug runs (run 50415209060): six jobs, each running both bundles in turn on one host
+  under the debug kernel (KASAN, UBSAN, lockdep, kmemleak) in QEMU. One job got an AMD host. One
+  ran on a Xeon Platinum 8573C and four on a Xeon 6975P-C. In every job the comparison printed
+  `no test fails that passes with the baseline`, no splat line came, and kmemleak found 0 objects
+  after each `rmmod`.
+- On the 8573C the combined module passed 23 tests, skipped 18 for the host's nested VMX (no
+  Monitor Trap Flag, no PMU), and failed the 3 Linux boots (`rc=143`), which fail with the loaded
+  module there too (Milestone 465's table).
+- On each 6975P-C the combined module passed 37 tests, the 3 Linux boots among them with
+  `7a5559028ffbf52c` and `36583d533d7c989b`, and skipped the 6 tests of the PMU clock (the host's
+  PMU counted 199,999,999 of 200,000,000 branches). `hvx_bigram_test` failed with both modules,
+  as in Milestone 465. The loaded module passed 35 and skipped 8.
+- `hvx_sparse_test`, `hvx_tscjit_test` and `hvx_cmos_test` passed with the combined module on
+  both models. With the loaded module the first two skipped (the module is older than Milestones
+  451 and 454), and `hvx_cmos_test` passed without the flag.
+
+**3. The reload.** The 0.13.1 release checked that the loaded main module was the one it ships, so the
+reload waited until 0.13.1 was published (2026-12-19, 04:40 UTC). No VM ran on the main module
+then. The loaded `hvx.ko` (srcversion `91D86B693F4D4035C368F9B`) was copied to
+`~/hydo-m478/prev` on the bare-metal machine first, to load it again if the new one failed.
+`deploy-metal.sh load` ran from `main` at `0fcb4602`, whose `hvx.c`, `hvx_abi.h` and `Makefile`
+are those of `27e6017e`. It reloaded the module through `~/bin/hvx-reload` and printed `ALL PASS
+(38 checks)`. The suite now has `hvx_sparse_test`, `hvx_tscjit_test` (`4859a3fa28947688`) and
+`hvx_cmos_test` (`3782dce07d7a0c25`), and `hvx_hugeram_test 8192` gave `b71aaf1096f96f02`. The
+pinned reproducers gave `a76d7fe857fdb37c` and `efbde7b57264be0f`. The main module's srcversion
+is now `50189A3BAE396F349F4F6A8`.
+
+**What stays.** A release still ships the module source of 0.12.0 (`hydo/dist/linux/module/`). The next
+release can ship `hv/hvx/hvx.c` again (open item 252). Until then a host that loads the shipped
+module has none of the three features, and it refuses images of the fingerprint epoch 9 (open
+item 270).

@@ -14,6 +14,10 @@
 #ifndef HVX_VM_TSC_JITTER
 #define HVX_VM_TSC_JITTER (1u << 11)
 #endif
+/* Milestone 470's CMOS clock, for a header that is older */
+#ifndef HVX_VM_CMOS_CLOCK
+#define HVX_VM_CMOS_CLOCK (1u << 12)
+#endif
 /* Milestone 476's (tentative number) ticks at the guest's exits, for a header that is older */
 #ifndef HVX_VM_EXIT_TICK
 #define HVX_VM_EXIT_TICK (1u << 13)
