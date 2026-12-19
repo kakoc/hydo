@@ -271,3 +271,51 @@ fn old_mongodb_keeps_the_default_cpu() {
     );
     assert!(m.contains("# cpu: v3"), "{m}");
 }
+
+/// Milestone 495 (tentative number): a service that is not root gets its folders on the data
+/// disk while they are empty (`owner: user`), as the documentation's `chown 1000` of a bind
+/// folder gives before the first `docker compose up` (Vikunja's example Compose file: Docker
+/// makes `./files` and `./db` as root, and Vikunja as the user 1000 cannot write there). A root
+/// service, a tmpfs and a folder of the read-only root keep their mounts.
+#[test]
+fn a_service_that_is_not_root_owns_its_data_folders() {
+    let y = import(
+        "owner",
+        "services:
+  vikunja:
+    image: vikunja/vikunja:2.8.0
+    user: \"1000\"
+    volumes:
+      - ./files:/app/vikunja/files
+      - ./db:/db
+      - cache:/cache
+    tmpfs: /tmp/x
+  db:
+    image: postgres:17
+    volumes:
+      - pg:/var/lib/postgresql/data
+volumes:
+  cache:
+  pg:
+",
+    );
+    let v = entry(&y, "vikunja").join("\n");
+    for want in [
+        "      - {src: /data/vol/bind-files, dst: /app/vikunja/files, owner: user}",
+        "      - {src: /data/vol/bind-db, dst: /db, owner: user}",
+        "      - {src: /data/vol/cache, dst: /cache, copy_up: true, owner: user}",
+        "      - {src: /etc/hosts, dst: /etc/hosts}\n",
+    ] {
+        assert!(v.contains(want), "{want}\n{v}");
+    }
+    assert!(
+        !v.lines()
+            .any(|l| l.contains("tmpfs: true") && l.contains("owner")),
+        "{v}"
+    );
+    assert!(y.contains("owner: user: its folders on the data disk (/app/vikunja/files, /db, /cache) belong to the user 1000 while they are empty"), "{y}");
+    let d = entry(&y, "db").join("\n");
+    assert!(!d.contains("owner"), "{d}");
+    // the written file is a valid project
+    hydo_manifest::from_embedded(&y, None).unwrap_or_else(|e| panic!("{e}\n{y}"));
+}

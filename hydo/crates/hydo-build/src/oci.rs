@@ -1507,6 +1507,64 @@ impl Tree {
         })
     }
 
+    /// Milestone 495 (tentative number): the numbers `<uid>:<gid>` of the user that a service
+    /// runs as (`user`, `name`, `uid`, `name:group` or `uid:gid`), from the image's
+    /// `/etc/passwd` and `/etc/group`, for a mount's `owner: user`. The group is the one that
+    /// the service gets: the named group, else the user's group in `/etc/passwd`, else for a user
+    /// id that the image does not name the group 0 when `root_group`
+    /// ([`OciService::run_as`]), else the group of the user's own number, as busybox's `chpst`
+    /// gives it. An empty user is root.
+    fn owner_of(&self, user: &str, root_group: bool) -> R<String> {
+        let num = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+        let (u, g) = match user.split_once(':') {
+            Some((u, g)) => (u.trim(), Some(g.trim())),
+            None => (user.trim(), None),
+        };
+        if u.is_empty() {
+            return Ok("0:0".into());
+        }
+        let read = |f: &str| -> Vec<Vec<String>> {
+            fs::read(self.abs(f))
+                .map(|b| {
+                    crate::splitlines(&String::from_utf8_lossy(&b))
+                        .iter()
+                        .map(|l| l.split(':').map(str::to_string).collect())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let pw = read("etc/passwd");
+        let entry = pw
+            .iter()
+            .find(|x| x.len() >= 4 && (x[0] == u || (num(u) && x[2] == u)));
+        let uid = match (num(u), entry) {
+            (true, _) => u.to_string(),
+            (false, Some(x)) => x[2].clone(),
+            (false, None) => {
+                return Err(format!(
+                    "mounts: owner: user: the image's /etc/passwd does not name the user {u}"
+                ))
+            }
+        };
+        let gid = match g.filter(|g| !g.is_empty()) {
+            Some(g) if num(g) => g.to_string(),
+            Some(g) => match read("etc/group").iter().find(|x| x.len() >= 3 && x[0] == g) {
+                Some(x) => x[2].clone(),
+                None => {
+                    return Err(format!(
+                        "mounts: owner: user: the image's /etc/group does not name the group {g}"
+                    ))
+                }
+            },
+            None => match entry {
+                Some(x) => x[3].clone(),
+                None if root_group => "0".into(),
+                None => uid.clone(),
+            },
+        };
+        Ok(format!("{uid}:{gid}"))
+    }
+
     /// The home directory of user (name or uid) from the image's /etc/passwd ("/" if unknown).
     fn home_of(&self, user: &str) -> String {
         if user.is_empty() {
@@ -1679,13 +1737,23 @@ pub struct Mount {
     pub tmpfs: bool,
     pub copy_up: bool,
     pub size: Option<String>,
+    /// `owner:` (Milestone 495, tentative number): `user` in the manifest, which [`stage`]
+    /// makes the service's `<uid>:<gid>` from the image's `/etc/passwd`, or `<uid>[:<gid>]`. An
+    /// empty `src:` folder gets this owner at the mount, after `copy_up`.
+    pub owner: Option<String>,
 }
 
 impl Mount {
-    /// The mount as text, for the key of a build's system part (`client::system_key`).
+    /// The mount as text, for the key of a build's system part (`client::system_key`). A mount
+    /// without `owner:` keeps the text of the builds before it.
     pub fn key_text(&self) -> String {
+        let own = self
+            .owner
+            .as_ref()
+            .map(|o| format!(" owner {o}"))
+            .unwrap_or_default();
         format!(
-            "{} {:?} {} {} {:?}",
+            "{} {:?} {} {} {:?}{own}",
             self.dst, self.src, self.tmpfs, self.copy_up, self.size
         )
     }
@@ -1861,17 +1929,17 @@ fn mounts_of(v: Option<Value>, wh: &str) -> Result<Vec<Mount>, Fail> {
         let w = format!("{wh}: mounts[{i}]");
         let Some(o) = e.as_object() else {
             return Err(m(format!(
-                "{w}: must be a mapping {{src|tmpfs, dst, copy_up, size}}"
+                "{w}: must be a mapping {{src|tmpfs, dst, copy_up, owner, size}}"
             )));
         };
         let mut bad: Vec<&String> = o
             .keys()
-            .filter(|k| !["src", "dst", "tmpfs", "copy_up", "size"].contains(&k.as_str()))
+            .filter(|k| !["src", "dst", "tmpfs", "copy_up", "owner", "size"].contains(&k.as_str()))
             .collect();
         bad.sort();
         if !bad.is_empty() {
             return Err(m(format!(
-                "{w}: unknown field(s) {} (known: copy_up, dst, size, src, tmpfs)",
+                "{w}: unknown field(s) {} (known: copy_up, dst, owner, size, src, tmpfs)",
                 bad.iter()
                     .map(|x| x.as_str())
                     .collect::<Vec<_>>()
@@ -1938,12 +2006,35 @@ fn mounts_of(v: Option<Value>, wh: &str) -> Result<Vec<Mount>, Fail> {
                 "{w}: copy_up: not on dst '/data' (the image's own /data is never visible: /data is the data disk)"
             )));
         }
+        // Milestone 495 (tentative number): `owner: user` or `<uid>[:<gid>]`, on a `src:` folder
+        let owner = match o.get("owner").filter(|x| !x.is_null()) {
+            None => None,
+            Some(ov) => {
+                let t = py::str_of(ov);
+                let num = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+                let parts: Vec<&str> = t.split(':').collect();
+                let ok = t == "user" || (parts.len() <= 2 && parts.iter().all(|p| num(p)));
+                if !ok {
+                    return Err(m(format!(
+                        "{w}: owner {}: `user` (the service's user) or `<uid>[:<gid>]` in numbers",
+                        py::repr(ov)
+                    )));
+                }
+                if tm {
+                    return Err(m(format!(
+                        "{w}: owner: only on a src: folder (a tmpfs takes the image folder's owner with copy_up)"
+                    )));
+                }
+                Some(t)
+            }
+        };
         out.push(Mount {
             dst: if home_dst { dst } else { py::normpath(&dst) },
             src: src.map(|x| py::str_of(&x)),
             tmpfs: tm,
             copy_up,
             size: size.map(|x| py::str_of(&x)),
+            owner,
         });
     }
     Ok(out)
@@ -2420,6 +2511,12 @@ fn mount_body_of<'a>(
             // a data-disk directory over the data disk's own bind (made by the head above, so
             // `hmnt` would always say yes): once per boot, guarded by the done file
             let s = mt.src.clone().unwrap_or_default();
+            if let Some(ow) = &mt.owner {
+                l.push(format!("    $BB mkdir -p {s}"));
+                l.push(format!(
+                    "    [ -n \"$($BB ls -A {s})\" ] || $BB chown {ow} {s}"
+                ));
+            }
             l.push(format!(
                 "    $BB mkdir -p {s} && $BB mount --bind {s} {d} || exit 125"
             ));
@@ -2436,6 +2533,17 @@ fn mount_body_of<'a>(
                 l.push(format!("      $BB mkdir -p {s}"));
                 l.push(format!(
                     "      if [ -d {d} ] && [ -z \"$($BB ls -A {s})\" ]; then $BB cp -a {d}/. {s}/ 2>/dev/null; $BB chown $($BB stat -c %u:%g {d}) {s}; $BB chmod $($BB stat -c %a {d}) {s}; fi"
+                ));
+            }
+            // Milestone 495 (tentative number): `owner:` gives a folder that is still empty to
+            // the service's user, as a person's `chown` of a bind folder does before
+            // `docker compose up`
+            if let Some(ow) = &mt.owner {
+                if !mt.copy_up {
+                    l.push(format!("      $BB mkdir -p {s}"));
+                }
+                l.push(format!(
+                    "      [ -n \"$($BB ls -A {s})\" ] || $BB chown {ow} {s}"
                 ));
             }
             l.push(format!("      $BB mount --bind {s} {d} || exit 125"));
@@ -2629,6 +2737,7 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
             tmpfs: true,
             copy_up: false,
             size: Some(DEV_SHM_SIZE.into()),
+            owner: None,
         });
     }
     let svc = &o.svc;
@@ -4033,6 +4142,15 @@ pub fn stage_with(
             }
             let home = t.home_of(&o.user);
             o.nameless_uid = t.nameless_uid(&o.user);
+            // Milestone 495 (tentative number): `owner: user` in the numbers of the service's
+            // user, which the guest's busybox `chown` needs (the guest does not know the image's
+            // names)
+            let root_group = hydo_image::defaults(hydo_image::EPOCH, "x86_64").oci_uid_root_group;
+            for mt in o.mounts.iter_mut() {
+                if mt.owner.as_deref() == Some("user") {
+                    mt.owner = Some(t.owner_of(&o.user, root_group)?);
+                }
+            }
             let big = bytes_over(&t.abs(home.trim_start_matches('/')), HOME_COPY_MAX);
             resolve_home(&mut o.mounts, &home, big);
             for mt in o.mounts.iter_mut() {
@@ -4480,6 +4598,7 @@ mod tests {
             tmpfs: true,
             copy_up: true,
             size: None,
+            owner: None,
         };
         let dsts = |v: &[Mount]| v.iter().map(|m| m.dst.clone()).collect::<Vec<_>>();
         let mut v = vec![mk("/run"), mk("~"), mk("/var/lib/pg/data")];
@@ -4686,7 +4805,9 @@ mod tests {
             ),
             (
                 json!([{"src": "/a", "dst": "/x", "bogus": 1}]),
-                format!("{w}: unknown field(s) bogus (known: copy_up, dst, size, src, tmpfs)"),
+                format!(
+                    "{w}: unknown field(s) bogus (known: copy_up, dst, owner, size, src, tmpfs)"
+                ),
             ),
         ];
         for (v, want) in cases {
@@ -4934,6 +5055,114 @@ mod tests {
             // the readiness check as the service's user (Milestone 431) runs as the same
             assert!(ex.contains(&chpst), "epoch {epoch}, {want}:\n{ex}");
         }
+    }
+
+    /// Milestone 495 (tentative number): `owner: user` is the numbers of the service's user and
+    /// group from the image's files, and the launcher gives a folder that is still empty, after
+    /// `copy_up`, to that owner. A mount without `owner:` keeps its lines, and a wrong value or
+    /// a tmpfs with `owner:` is refused.
+    #[test]
+    fn owner_gives_an_empty_folder_to_the_service_user() {
+        let root = std::env::temp_dir().join(format!("oci-owner-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("etc")).unwrap();
+        fs::write(
+            root.join("etc/passwd"),
+            "root:x:0:0:root:/root:/bin/sh\nvikunja:x:1000:1001::/app:/bin/sh\n",
+        )
+        .unwrap();
+        fs::write(root.join("etc/group"), "root:x:0:\nstaff:x:50:\n").unwrap();
+        let t = Tree::new(root.clone()).unwrap();
+        for (user, root_group, want) in [
+            ("", true, "0:0"),
+            ("vikunja", true, "1000:1001"),
+            ("1000", true, "1000:1001"),
+            ("1234", true, "1234:0"),
+            ("1234", false, "1234:1234"),
+            ("vikunja:staff", true, "1000:50"),
+            ("1234:7", true, "1234:7"),
+        ] {
+            assert_eq!(t.owner_of(user, root_group).unwrap(), want, "{user}");
+        }
+        assert!(t.owner_of("nobody2", true).is_err());
+        assert!(t.owner_of("vikunja:nogroup", true).is_err());
+        let _ = fs::remove_dir_all(&root);
+        // the manifest's values
+        let ok = mounts_of(
+            Some(json!([
+                {"src": "/data/vol/bind-db", "dst": "/db", "owner": "user"},
+                {"src": "/data/vol/files", "dst": "/files", "owner": "1000:0", "copy_up": true},
+                {"src": "/data/vol/n1", "dst": "/data", "owner": "1000"}
+            ])),
+            "app",
+        )
+        .unwrap_or_else(|e| panic!("refused: {}", e.message()));
+        assert_eq!(ok[0].owner.as_deref(), Some("user"));
+        assert!(
+            ok[0].key_text().ends_with(" owner user"),
+            "{}",
+            ok[0].key_text()
+        );
+        for bad in [
+            json!([{"src": "/data/vol/x", "dst": "/x", "owner": "vikunja"}]),
+            json!([{"src": "/data/vol/x", "dst": "/x", "owner": "1:2:3"}]),
+            json!([{"tmpfs": true, "dst": "/x", "owner": "user"}]),
+        ] {
+            assert!(mounts_of(Some(bad.clone()), "app").is_err(), "{bad}");
+        }
+        // the launcher's lines: a chown of the folder while it is empty, after copy_up's fill
+        let mut mts = ok.clone();
+        mts[0].owner = Some("1000:0".into());
+        let body = mount_body_of("app", mts.iter().enumerate(), true).join("\n");
+        assert!(
+            body.contains("      $BB mkdir -p /data/vol/bind-db\n      [ -n \"$($BB ls -A /data/vol/bind-db)\" ] || $BB chown 1000:0 /data/vol/bind-db\n      $BB mount --bind /data/vol/bind-db $R/db || exit 125"),
+            "{body}"
+        );
+        let fill = body.find("$BB cp -a $R/files/. /data/vol/files/").unwrap();
+        let own = body
+            .find("[ -n \"$($BB ls -A /data/vol/files)\" ] || $BB chown 1000:0 /data/vol/files")
+            .unwrap();
+        assert!(fill < own, "{body}");
+        assert!(
+            body.contains("    [ -n \"$($BB ls -A /data/vol/n1)\" ] || $BB chown 1000 /data/vol/n1\n    $BB mkdir -p /data/vol/n1 && $BB mount --bind /data/vol/n1 $R/data"),
+            "{body}"
+        );
+        // without owner: no chown of a folder of the data disk
+        let o = postgres_like();
+        let (run, _) = scripts(&o, "/root", None, 8);
+        assert!(!run.contains("|| $BB chown"), "{run}");
+        // the lines run: an empty folder gets the owner, a filled one keeps its own
+        let tmp = std::env::temp_dir().join(format!("oci-owner-run-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("vol/full")).unwrap();
+        fs::write(tmp.join("vol/full/x"), "1").unwrap();
+        let ts = tmp.to_string_lossy().into_owned();
+        let two = mounts_of(
+            Some(json!([
+                {"src": "/data/vol/empty", "dst": "/e", "owner": "1000:0"},
+                {"src": "/data/vol/full", "dst": "/f", "owner": "1000:0"}
+            ])),
+            "app",
+        )
+        .unwrap();
+        let lines = mount_body_of("app", two.iter().enumerate(), true)
+            .join("\n")
+            .replace("/data/vol", &format!("{ts}/vol"));
+        let script = format!(
+            "BB=\nR={ts}/img\nhmnt() {{ false; }}\nmount() {{ :; }}\nchown() {{ echo \"$2 $1\" >> {ts}/chowned; }}\n{lines}\n"
+        );
+        let st = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&script)
+            .status()
+            .unwrap();
+        assert!(st.success(), "{script}");
+        assert_eq!(
+            fs::read_to_string(tmp.join("chowned")).unwrap(),
+            format!("{ts}/vol/empty 1000:0\n"),
+            "{script}"
+        );
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     /// Milestone 443 (tentative number): `pid_namespace: true` starts the program as process 1 of

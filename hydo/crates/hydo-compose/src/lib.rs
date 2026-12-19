@@ -1029,6 +1029,9 @@ struct Mount {
     dst: String,
     copy_up: bool,
     size: Option<String>,
+    /// `owner: user` (Milestone 495, tentative number): the folder on the data disk is given to
+    /// the service's user while it is empty
+    owner_user: bool,
 }
 
 impl Mount {
@@ -1098,6 +1101,9 @@ struct Svc {
     /// programs may open their own output again (`/proc/self/fd/2`): `setup:` makes the
     /// service's output file writable for it, as runc gives a container's output to its user.
     log_user: bool,
+    /// The user that is not root and owns the service's empty data folders (Milestone 495,
+    /// tentative number), for the comment
+    owner_name: Option<String>,
     /// `x-hydo-job` (M243): `init`, `provision` or `cron`.
     job_kind: Option<String>,
     /// Milestone 435: a one-shot container that no service waits for ([`start`]): why it is one
@@ -2647,6 +2653,7 @@ impl<'a> Importer<'a> {
             env_file: None,
             setup_pre: None,
             log_user: false,
+            owner_name: None,
             job_kind: None,
             once: None,
             build: local_build.clone(),
@@ -3196,7 +3203,23 @@ impl<'a> Importer<'a> {
                     m.copy_up = false;
                     svc.comments.push(format!("the volume {v} without copy_up: the one-shot job in its setup: fills it from the image first, as Docker fills a new volume once (Milestone 435)"));
                 }
+                // ... and gives it its owner (MongoDB's job makes it 1001)
+                if m.src.as_deref() == Some(src.as_str()) {
+                    m.owner_user = false;
+                }
             }
+        }
+        let own: Vec<String> = svc
+            .mounts
+            .iter()
+            .filter(|m| m.owner_user)
+            .map(|m| m.dst.clone())
+            .collect();
+        if let (Some(name), false) = (&svc.owner_name, own.is_empty()) {
+            svc.comments.push(format!(
+                "owner: user: its folders on the data disk ({}) belong to the user {name} while they are empty, as a person's chown of a bind folder gives before the first start; a folder that copy_up fills keeps the image folder's owner",
+                own.join(", ")
+            ));
         }
         // RAM, data disk
         let deploy = s.getn("deploy").clone();
@@ -3888,6 +3911,21 @@ impl<'a> Importer<'a> {
             svc.comments.push(format!(
                 "setup: its output file ($HYDO_LOG) writable for the user {name}, whose programs may open it again (/proc/self/fd/2), as runc gives a container's output to its user"
             ));
+            // Milestone 495 (tentative number): the service's folders on the data disk belong to
+            // its user while they are empty. Docker makes a missing bind folder as root, and an
+            // image folder that a volume lacks too, so a service that is not root cannot write
+            // there; the documentation then has a person `chown` the folder before the first
+            // start (Vikunja's `chown 1000` of its files and database folders)
+            for m in mts.iter_mut() {
+                if !m.tmpfs
+                    && m.src
+                        .as_deref()
+                        .is_some_and(|s| s.starts_with("/data/vol/"))
+                {
+                    m.owner_user = true;
+                }
+            }
+            svc.owner_name = Some(name.clone());
         }
         svc.mounts = mts;
         Ok(())
@@ -4478,6 +4516,9 @@ impl<'a> Importer<'a> {
                 d.push(("dst", Y::s(&m.dst)));
                 if m.copy_up {
                     d.push(("copy_up", Y::Bool(true)));
+                }
+                if m.owner_user {
+                    d.push(("owner", Y::s("user")));
                 }
                 if let Some(x) = &m.size {
                     d.push(("size", Y::s(x)));

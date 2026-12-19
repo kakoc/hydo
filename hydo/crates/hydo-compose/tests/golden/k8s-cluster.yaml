@@ -106,6 +106,7 @@ services:
   # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
   # the service runs as the user 1001: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
   # setup: its output file ($HYDO_LOG) writable for the user 1001, whose programs may open it again (/proc/self/fd/2), as runc gives a container's output to its user
+  # owner: user: its folders on the data disk (/var/lib/kv) belong to the user 1001 while they are empty, as a person's chown of a bind folder gives before the first start; a folder that copy_up fills keeps the image folder's owner
   - name: kv_0
     image: {x86_64: images/registry.example.com-kv-server-2.1-amd64.docker.tar, arm64: images/registry.example.com-kv-server-2.1-arm64-oci}
     image_ref: "registry.example.com/kv/server:2.1"
@@ -132,7 +133,7 @@ services:
       - {tmpfs: true, dst: /dev/shm, size: 64m}
       - {tmpfs: true, dst: /var/tmp, copy_up: true}
       - {tmpfs: true, dst: "~", copy_up: true}
-      - {src: /data/vol/data-kv-0, dst: /var/lib/kv}
+      - {src: /data/vol/data-kv-0, dst: /var/lib/kv, owner: user}
       - {src: /etc/hydo/compose/bind/0-kv-scripts-9ad8008c, dst: /scripts}
   # Kubernetes StatefulSet kv, pod kv-1 (replica 2 of 3), init container volume-permissions
   # from kv/templates/statefulset.yaml
@@ -170,6 +171,7 @@ services:
   # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
   # the service runs as the user 1001: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
   # setup: its output file ($HYDO_LOG) writable for the user 1001, whose programs may open it again (/proc/self/fd/2), as runc gives a container's output to its user
+  # owner: user: its folders on the data disk (/var/lib/kv) belong to the user 1001 while they are empty, as a person's chown of a bind folder gives before the first start; a folder that copy_up fills keeps the image folder's owner
   - name: kv_1
     image: {x86_64: images/registry.example.com-kv-server-2.1-amd64.docker.tar, arm64: images/registry.example.com-kv-server-2.1-arm64-oci}
     image_ref: "registry.example.com/kv/server:2.1"
@@ -196,7 +198,7 @@ services:
       - {tmpfs: true, dst: /dev/shm, size: 64m}
       - {tmpfs: true, dst: /var/tmp, copy_up: true}
       - {tmpfs: true, dst: "~", copy_up: true}
-      - {src: /data/vol/data-kv-1, dst: /var/lib/kv}
+      - {src: /data/vol/data-kv-1, dst: /var/lib/kv, owner: user}
       - {src: /etc/hydo/compose/bind/0-kv-scripts-9ad8008c, dst: /scripts}
   # Kubernetes StatefulSet kv, pod kv-2 (replica 3 of 3), init container volume-permissions
   # from kv/templates/statefulset.yaml
@@ -234,6 +236,7 @@ services:
   # restart: always: an agent image starts the service again when its process ends by itself while the test runs (MANIFEST.md "Restart policies"); hydo's kill faults keep their own restart points
   # the service runs as the user 1001: a writable tmpfs on its home (dst "~": the home that the image's /etc/passwd names), as Docker's writable container layer gives
   # setup: its output file ($HYDO_LOG) writable for the user 1001, whose programs may open it again (/proc/self/fd/2), as runc gives a container's output to its user
+  # owner: user: its folders on the data disk (/var/lib/kv) belong to the user 1001 while they are empty, as a person's chown of a bind folder gives before the first start; a folder that copy_up fills keeps the image folder's owner
   - name: kv_2
     image: {x86_64: images/registry.example.com-kv-server-2.1-amd64.docker.tar, arm64: images/registry.example.com-kv-server-2.1-arm64-oci}
     image_ref: "registry.example.com/kv/server:2.1"
@@ -260,7 +263,7 @@ services:
       - {tmpfs: true, dst: /dev/shm, size: 64m}
       - {tmpfs: true, dst: /var/tmp, copy_up: true}
       - {tmpfs: true, dst: "~", copy_up: true}
-      - {src: /data/vol/data-kv-2, dst: /var/lib/kv}
+      - {src: /data/vol/data-kv-2, dst: /var/lib/kv, owner: user}
       - {src: /etc/hydo/compose/bind/0-kv-scripts-9ad8008c, dst: /scripts}
   # Kubernetes Deployment api, container api
   # from kv/templates/api.yaml
