@@ -2184,6 +2184,17 @@
             "$ref": "#/$defs/FileSystemUse"
           },
           "default": []
+        },
+        "memory": {
+          "description": "The guest's memory at the stop (added in Milestone 487, tentative number): what\n`/proc/meminfo` names `MemTotal` and `MemAvailable`, in KiB. The guest's use is their\ndifference; `hydo run` and `hydo explore` size `guest.ram_mib` from it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuestMemoryUse"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -2301,6 +2312,26 @@
         "size_kib",
         "used_kib",
         "avail_kib"
+      ]
+    },
+    "GuestMemoryUse": {
+      "description": "The guest's memory at a stop, in KiB (added in Milestone 487, tentative number).",
+      "type": "object",
+      "properties": {
+        "total_kib": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "available_kib": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "total_kib",
+        "available_kib"
       ]
     },
     "Exploration": {

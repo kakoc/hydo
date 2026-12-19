@@ -13,6 +13,12 @@
 //!   of the use, at least 256 MiB, for the page cache and the workload;
 //! - the boot's, for a root in an initramfs: [`hydo_build::oci::ram_for_initramfs`] of the
 //!   archive's size unpacked and compressed.
+//!
+//! Milestone 487 (tentative number): every run's resource account reads `MemTotal` and
+//! `MemAvailable` from the guest's memory at each stop (`resources.json`, no replay), so `hydo
+//! run` and `hydo explore` say when `guest.ram_mib` is far above the need ([`far_above`]), and
+//! `hydo onboard --auto` gives a new manifest the suggestion before its first exploration. The
+//! services' peaks between the stops are not in the account; the room of a quarter covers them.
 
 /// What the guest used, in MiB, and the suggestion that follows from it.
 #[derive(Debug, PartialEq, Eq)]
@@ -115,6 +121,137 @@ pub fn line(f: &RamFit, ram: u64) -> Option<String> {
     })
 }
 
+/// The account of a run's resources (`resources.json`) whose guest used the most memory:
+/// (`MemTotal`, `MemAvailable`) in KiB. None when no account read the guest's memory.
+pub fn account_memory(resources: &serde_json::Value) -> Option<(u64, u64)> {
+    resources["accounts"]
+        .as_array()?
+        .iter()
+        .filter_map(|a| {
+            let m = &a["memory"];
+            Some((m["total_kib"].as_u64()?, m["available_kib"].as_u64()?))
+        })
+        .max_by_key(|(t, a)| t.saturating_sub(*a))
+}
+
+/// The suggestion for a guest of `ram` MiB from the accounts of its runs: the most memory one
+/// stop used, and the root's archive `root` at boot. None without a reading.
+pub fn from_accounts<'a>(
+    ram: u64,
+    accounts: impl IntoIterator<Item = &'a serde_json::Value>,
+    root: Option<(u64, u64)>,
+) -> Option<RamFit> {
+    let (t, a) = accounts
+        .into_iter()
+        .filter_map(account_memory)
+        .max_by_key(|(t, a)| t.saturating_sub(*a))?;
+    Some(fit(ram, t, a, 0, root))
+}
+
+/// Whether a guest of `ram` MiB is far above the suggestion `f`: the suggestion is at most two
+/// thirds of it and at least 512 MiB less. A guest that is only a little larger is left alone,
+/// because a new size changes every fingerprint of the image.
+pub fn far_above(ram: u64, f: &RamFit) -> bool {
+    f.ram + 512 <= ram && f.ram * 3 <= ram * 2
+}
+
+/// The line that `hydo run` prints after a run `run` whose guest is far above its need (without
+/// `--memory`); `mac`: on the Mac, whether its engine shares RAM bases (`HVM_RAM_SHARE`), to name
+/// the explorer's workers. None when it is not far above or the run read no memory.
+pub fn run_note(run: &hydo_results::Run, mac: Option<bool>) -> Option<String> {
+    let ram = run.engine.as_ref()?.ram_mib?;
+    let res = serde_json::to_value(run.resources.as_ref()?).ok()?;
+    let f = from_accounts(ram, [&res], None)?;
+    if !far_above(ram, &f) {
+        return None;
+    }
+    // the root's archive only when the run's need leaves the guest far above it
+    let root = run
+        .image
+        .as_ref()
+        .and_then(|i| initramfs_sizes(std::path::Path::new(&i.path)));
+    let f = from_accounts(ram, [&res], root)?;
+    if !far_above(ram, &f) {
+        return None;
+    }
+    Some(format!(
+        "{}{}",
+        line(&f, ram)?,
+        change_note(ram, f.ram, mac)
+    ))
+}
+
+/// What a new size gives and costs: the explorer's workers on this Mac, and the fingerprints.
+pub fn change_note(now: u64, then: u64, mac: Option<bool>) -> String {
+    let workers = if let Some(shared) = mac {
+        let (a, b) = mac_workers(now, then, shared);
+        if b > a {
+            format!(" ({b} workers at {then} MiB on this Mac now, {a} at {now} MiB)")
+        } else {
+            String::new()
+        }
+    } else {
+        String::new()
+    };
+    format!(
+        "{workers}. A new guest.ram_mib changes the image's fingerprints, so set it before you \
+         record any (hydo guide services)"
+    )
+}
+
+/// The Mac engine's workers that this machine fits at the guest sizes `now` and `then` MiB, by
+/// memory and hardware threads ([`hydo_engine::hvm::worker_memory`]); `shared` as the engine's
+/// `HVM_RAM_SHARE`.
+pub fn mac_workers(now: u64, then: u64, shared: bool) -> (usize, usize) {
+    (
+        hydo_engine::hvm::worker_memory(now, shared).machine_workers(),
+        hydo_engine::hvm::worker_memory(then, shared).machine_workers(),
+    )
+}
+
+/// The line that `hydo explore` prints at its end when its guest is far above what its runs used
+/// (the accounts in `<out>/consoles/*resources.json`); `mac` as for [`run_note`]. None when it is
+/// not far above, or no run read the guest's memory.
+pub fn explore_note(out: &std::path::Path, mac: Option<bool>) -> Option<String> {
+    let Ok(hydo_results::Results::Exploration { doc: Some(doc), .. }) = hydo_results::read_dir(out)
+    else {
+        return None;
+    };
+    let ram = doc.engine.ram_mib?;
+    let mut res = Vec::new();
+    for e in std::fs::read_dir(out.join("consoles")).ok()?.flatten() {
+        if e.file_name().to_string_lossy().ends_with("resources.json") {
+            if let Some(v) = std::fs::read(e.path())
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            {
+                res.push(v);
+            }
+        }
+    }
+    let f = from_accounts(ram, &res, None)?;
+    if !far_above(ram, &f) {
+        return None;
+    }
+    let root = initramfs_sizes(std::path::Path::new(&doc.image.path));
+    let f = from_accounts(ram, &res, root)?;
+    if !far_above(ram, &f) {
+        return None;
+    }
+    let l = line(&f, ram)?.replacen(
+        "hydo: memory: ",
+        &format!("hydo explore: memory ({} runs read): ", res.len()),
+        1,
+    );
+    Some(format!("{l}{}", change_note(ram, f.ram, mac)))
+}
+
+/// On the Mac, whether its engine shares RAM bases (`HVM_RAM_SHARE`); None elsewhere.
+pub fn mac_sharing(ctx: &crate::ctx::Ctx) -> Option<bool> {
+    (ctx.platform != crate::ctx::Platform::Linux)
+        .then(|| !hydo_config::hvm::Options::from_env(&ctx.config.env).no_ram_share)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +296,35 @@ mod tests {
         assert_eq!(f.ram, 1536);
         assert!(line(&f, 1024).unwrap().contains("or more (now 1024)"));
         assert_eq!(line(&f, 1536), None);
+    }
+
+    /// Milestone 487 (tentative number): the accounts' largest use decides, and only a guest
+    /// far above it is named.
+    #[test]
+    fn the_accounts_give_the_suggestion() {
+        let acc =
+            |t: u64, a: u64| serde_json::json!({"memory": {"total_kib": t, "available_kib": a}});
+        let r1 = serde_json::json!({"accounts": [acc(2_960 * 1024, 2_660 * 1024), {"at": "end"}]});
+        let r2 = serde_json::json!({"accounts": [acc(2_960 * 1024, 2_460 * 1024)]});
+        assert_eq!(account_memory(&r1), Some((2_960 * 1024, 2_660 * 1024)));
+        assert_eq!(
+            account_memory(&serde_json::json!({"accounts": [{"at": "end"}]})),
+            None
+        );
+        let f = from_accounts(3072, [&r1, &r2], None).unwrap();
+        // 500 MiB used, the kernel's 112, the room's 256
+        assert_eq!((f.used, f.kernel, f.room, f.ram), (500, 112, 256, 1024));
+        assert!(far_above(3072, &f));
+        assert!(!far_above(1280, &f));
+        assert!(far_above(1536, &f));
+        assert!(!far_above(1400, &f), "less than 512 MiB above");
+        let g = fit(4096, 3_960 * 1024, 2_460 * 1024, 0, None);
+        assert_eq!(g.ram, 2048);
+        assert!(
+            !far_above(2816, &g),
+            "512 MiB above but more than two thirds"
+        );
+        assert!(from_accounts(3072, [&serde_json::json!({})], None).is_none());
     }
 
     #[test]

@@ -4073,10 +4073,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       NMIs, for example NMI IPIs between vCPUs (open item 4), needs the same check again.
 
 281. What Milestone 485 (tentative number) left of a user's onboarding with 0.13.1 on the Mac.
-    - `hydo run --memory` suggests a `guest.ram_mib`, but the explorer and `hydo onboard --auto`
-      do not use it. The import still guesses the RAM, and the user changes the manifest by
-      hand. The kernel's part is measured at the run's RAM, so the suggestion errs a little
-      high for a smaller guest.
+    - Milestone 487 (tentative number): `hydo run` and `hydo explore` name a guest that used far
+      less than its size, and `hydo onboard --auto` lowers a new manifest's `guest.ram_mib`. The
+      import still guesses the RAM. A person changes an existing manifest by hand. The kernel's
+      part is measured at the run's RAM, so the suggestion errs a little high for a smaller
+      guest. The explorer still counts twice the guest's RAM per worker on macOS 27. A snapshot
+      now holds only the pages the guest wrote, so a measured count would allow more workers.
     - Docker Desktop does not share folders under `/private/tmp` with its VM: a bind mount of
       such a folder is empty in the container. The guide's recipe for a seeded database uses a
       bind mount of `$PWD/init`, which works in a project folder.

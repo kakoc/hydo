@@ -200,6 +200,14 @@ pub fn explore_with(ctx: &Ctx, argv: &[String], plain: bool) -> i32 {
     let i = args.iter().position(|a| a == "--out").unwrap_or(0);
     let out = args.get(i + 1).cloned().unwrap_or_default();
     let report = pjoin(&out, "report.md");
+    // Milestone 487 (tentative number): a guest far above what the runs used
+    if rc == 0 {
+        if let Some(l) =
+            crate::ramfit::explore_note(Path::new(&out), crate::ramfit::mac_sharing(ctx))
+        {
+            println!("{l}");
+        }
+    }
     // the scripted engine of the tests runs no image
     if rc == 0 && diagnose && ctx.config.pool.scripted_engine.is_none() {
         for (tag, why) in explore_replays(ctx, Path::new(&out)) {
@@ -365,6 +373,23 @@ fn first_run_done(dir: &Path, r: &hydo_explore::pool::Res) -> bool {
         let res: serde_json::Value = serde_json::from_slice(&res).ok()?;
         crate::autogen::fit_services_ram(&text, &res, *first).map(|(_, what)| (what, f))
     }) {
+        println!(
+            "hydo explore: the run without faults passed, but {what} ({} is not changed here): the exploration stops before its first schedule",
+            file.display()
+        );
+        return false;
+    }
+    // Milestone 487 (tentative number): at the first measure, a guest far above what it used
+    // goes down before the first schedule (hydo onboard --auto decides the same)
+    if let Some((what, file)) = c
+        .fit
+        .as_ref()
+        .filter(|(_, first)| *first)
+        .and_then(|(f, _)| {
+            let text = std::fs::read_to_string(f).ok()?;
+            crate::autogen::lower_ram_after(&text, dir).map(|(_, what)| (what, f))
+        })
+    {
         println!(
             "hydo explore: the run without faults passed, but {what} ({} is not changed here): the exploration stops before its first schedule",
             file.display()

@@ -46,7 +46,8 @@ pub const HELP: &str =
      (hydo/workload/helper_drive.conf), its commands and checks, and the messages check that
      reads every acknowledged write back. Then it fetches the images, builds the image, runs it
      once without faults, and explores 20 seeds of the process strategy without shrinks
-     (hydo guide workflow, \"The first hour of exploring\"). A step that needs a person stops
+     (hydo guide workflow, \"The first hour of exploring\"). A guest that used far less than its
+     guest.ram_mib in the run without faults gets a smaller one first. A step that needs a person stops
      with one line that names what to add. No skill is installed. Run it again to go on.
   --seeds A-B: the seeds of --auto's exploration (default 1-20); --workers N: its workers
   --no-explore: --auto stops after the clean run";

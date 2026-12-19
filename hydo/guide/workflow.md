@@ -74,7 +74,11 @@ exploration's first worker runs the run without faults before the seeds, so the 
 provisions once for both; its folder is `hydo-out/auto/clean`, as from `hydo run`. A boot that
 fails gives that folder too, so the guest does not boot again for the diagnosis. When the services
 of a passing run needed more memory than `guest.ram_mib` gives them, `--auto` raises it, builds,
-and runs again before any fault. It prints each step
+and runs again before any fault. When the guest of a passing run used far less than
+`guest.ram_mib`, `--auto` lowers it the same way, once, to the size that `hydo run --memory`
+suggests. It does so only in a folder that it imported itself, before any fingerprint is
+recorded, because a new size changes every fingerprint of the image. A smaller guest makes each
+run faster and lets the exploration run more workers. It prints each step
 with its time. A step that needs a person stops with one line that names what to add, for
 example a `resource` of the plan for an API that it cannot read. Run `hydo onboard --auto` again
 after the fix: it keeps the folder and goes on from the images. `--seeds` and `--workers` set
@@ -315,6 +319,12 @@ fails, the cause is the folder or a real bug. Read the `hydo: diagnosis:` lines,
 kernel's messages. Then look inside the run with `hydo inspect` (`hydo guide inspect`) before you
 change the image. The
 full build also checks the backend's limits (the arm64 build refuses `guest.cpu: v3`).
+
+When a passing run prints `hydo: memory: guest.ram_mib: N is enough`, the guest used far less
+than its `guest.ram_mib`. Set `guest.ram_mib: N`, build, and run the schedule without faults
+twice again, before the first exploration. A new size changes every fingerprint of the image, so
+do it before you save regressions or record values. A smaller guest makes each run faster and
+lets the exploration run more workers.
 
 The exit status of `hydo explore` tells a script what happened:
 

@@ -39682,3 +39682,171 @@ no findings in the changed documents.
 controller and the guest files did not change. `cpio_file` gives the same text for every path, and
 the runs of this section gave the same fingerprints and the same `result.json`. On hvx and KVM an image is
 read with `debugfs`, which this milestone did not change.
+
+## Milestone 487 (tentative number): guest RAM sized from the runs, and Mac snapshots that read only what they hold
+
+Milestone 485 measured on the Mac that one run of MySQL 8.4 took 36 s of host time at
+`guest.ram_mib: 1024` and 50 s to 54 s at 3,072, with the same work. The explorer also counts
+twice the guest's RAM and 256 MiB per worker on the Mac. So an oversized guest costs time in each
+run and workers in each exploration. This milestone finds where the host time goes, removes the
+part that grew with the guest's RAM, and makes the suggested size the default path. No recorded
+value moves, and the fingerprint epoch stays 8.
+
+**Where the host time went.** On macOS 27 the Mac engine shares no RAM bases (`HVM_RAM_SHARE` is
+off, Milestone 395). Guest RAM is then locked, and each snapshot keeps its RAM in an unlinked file
+that starts as one hole. A temporary timer around each part of the engine (removed again) gave,
+for the Redis example at two sizes, one `hydo run "disk=none | run"` each:
+
+| Part | 1,024 MiB | 3,072 MiB |
+|---|---|---|
+| each of the snapshots S0 and S1 | 0.13 s | 1.07 s, 1.39 s |
+| the fingerprint's RAM hash (twice per run) | 0.012 s | 0.033 s |
+| locking guest RAM (once per engine) | 0.05 s | 0.15 s |
+
+An exploration of 8 seeds with one worker (`hydo explore --seeds 1-8 --workers 1`, 22 restores
+of S1) gave per restore 0.28 s of page compares and 0.23 s of cache maintenance at 1,024 MiB, and
+about 1.0 s and 0.56 s at 3,072 MiB. The snapshot and the restore compared every 16 KiB page of
+the RAM with the snapshot's file. Each read of a hole of the file made the kernel give the file a
+page of zeros, as costly as a copy. The restore then made the instruction cache coherent over the
+whole RAM. The fingerprint's hash and the lock were small.
+
+**The fix.** `hydo_hvm::serve` keeps one flag per page of each snapshot's file: whether the engine
+ever wrote it. `snap_store` writes a page of RAM that is not zero or that the file holds, and
+leaves a zero page over a hole alone. `snap_load` copies the pages the file holds where they
+differ, and clears a page of RAM that is not zero where the file has a hole. It returns the pages
+it wrote, and the restore makes the instruction cache coherent only over them: every other page
+holds the bytes it held before. The RAM's bytes after a snapshot and a restore are the same as
+before, so no fingerprint moves. The test
+`snap_copy_tests::a_snapshot_copy_skips_its_holes_and_a_restore_names_what_it_wrote` checks the
+bytes and the pages written. With the timer, a snapshot took 0.035 s at 1,024 MiB and 0.1 s at
+3,072 MiB, and a restore at 1,024 MiB 0.034 s instead of 0.51 s.
+
+**Two more parts, from a profile.** `sample` of the engine during an exploration at 3,072 MiB,
+after the fix above, named the next parts that grow with guest RAM:
+
+- `hydo_hvm::dump::write`, the resource account's dump of guest RAM at the end of each run
+  (Milestone 406). It compared each 4 KiB page byte by byte and wrote each page that is not zero
+  with its own `pwrite`: 817 ms and 1,335 ms of the samples. Milestone 486 measured this dump at
+  10.5 s of a 16-service run at 5,888 MiB. The dump now compares pages word by word and writes
+  each run of pages that are not zero at once. The file's bytes are the same. The test
+  `dump::tests::runs_of_pages_read_back` reads every page back.
+- `hydo_hvx::ramtree::leaf`, the fingerprint's hash of each page: 1,310 ms. The engine now hashes
+  with `hash_bytes_zskip`, which gives a zero page the hash of a zero page without mixing its
+  words. The value is the same; the test `ramtree::tests` compares both ways (Milestone 470).
+
+The lead's input from Milestone 486 named the snapshots S0 and S1 (about 13 s at 5,888 MiB) and
+the dump (10.5 s) as the RAM-proportional host costs of its 16-service run. Both now cost what the
+guest wrote. A plain `hydo run` still takes S0 and S1, because a power cut or a reboot that the
+guest asks for restores S0. The commit `4a195248f` of Milestone 486 (an image's own files read in
+one pass per process) is cherry-picked into this branch, so the runs of this branch's `hydo` below
+have it.
+
+**Before and after.** Each row is one command under the Mac VM lock, with the 0.13.1 release's
+`hydo` and either the release's engine (before) or this branch's engine (after), `HYDO_HVM_ENGINE`.
+Other agents used the Mac at the same time. Host seconds:
+
+| run | before | after |
+|---|---|---|
+| Redis example, 1,024 MiB, `hydo run "disk=none dseed=1 \| run"` | 3.5, 3.3 | 2.9, 3.7 |
+| the same, 3,072 MiB | 9.1, 6.9 | 4.0, 3.6 |
+| the same, largest resident set at 3,072 MiB | 9.3 GB, 9.9 GB | 3.7 GB, 3.7 GB |
+| Redis, `hydo explore --seeds 1-8 --workers 1`, 1,024 MiB | 53.2, 38.8 | 13.9 |
+| the same, 3,072 MiB | 100.3, 89.5 | 30.3 |
+| MySQL 8.4 (Milestone 485's project), `hydo run`, 1,024 MiB | 41.6, 42.4 | 52.1, 33.6 |
+| the same, 3,072 MiB | 39.1, 40.6 | 43.6, 38.3 |
+| MySQL with this branch's `hydo` and engine, 1,024 MiB | | 13.4, 12.1 |
+| the same, 3,072 MiB | | 13.9, 14.3 |
+
+Each exploration ran 8 schedules, 1 replay of its failure and 6 shrink runs, 21 runs with a
+fingerprint. All 21 fingerprints are the same before and after, at both sizes. Each pair of
+single runs gave the same `fp=` and `wfp=` before and after: Redis `1e9ef4c4aff7b6d2` (1,024 MiB)
+and `4ad86461c2b7490d` (3,072 MiB), MySQL `fb214d5e5dc9c35d` and `9d2807aa015359a6`. The
+explorer's mean run fell from 1.2 s to 0.3 s at 1,024 MiB and from 2.5 s to 0.7 s at 3,072 MiB.
+
+A single run of MySQL did not grow with the guest's RAM on this day: 39 s to 42 s with the
+release's engine at both sizes, where Milestone 485 measured 36 s and 50 s to 54 s. Most of such a
+run was the release's `hydo` reading the image's own files, which Milestone 486 removed: with it
+the same run takes 12 s to 14 s. At 3,072 MiB it still takes about 1.5 s more than at 1,024 MiB.
+
+**The guest's memory in every run.** `hydo run --memory` read `MemTotal` and `MemAvailable` by
+a replay of the run. The resource account (Milestone 406) reads each stop's dump with the guest
+kernel's `System.map` and BTF, and sends nothing to the guest. It now also reads the guest's
+memory (`hydo_contracts::stacks::resources::MemUse`):
+
+- `MemTotal` is `_totalram_pages`;
+- `MemAvailable` is Linux 6.6's `si_mem_available`: the free pages (`vm_zone_stat`) less
+  `totalreserve_pages`, the file pages and the reclaimable slab (`vm_node_stat`), each less the
+  part below the zones' low watermarks (`contig_page_data`).
+
+The counters' indexes are enumerators, which `hydo_contracts::stacks::btf::Btf` now keeps by
+name. The CPUs' deltas not yet folded into the counters are left out, a few pages each. The
+results format gains the optional `memory` of a resource account (`results-v1.json`). On the
+Redis image at 3,072 MiB the account gave 55 MiB in use; the replay of `--memory` read 61 MiB
+from `/proc/meminfo` after its own commands ran.
+
+**The suggestion where it is needed.** `hydo_cli::ramfit` sizes a guest from the accounts' memory
+too, without a replay. A guest is far above its need when the suggestion is at most two thirds of
+its `guest.ram_mib` and at least 512 MiB less (`ramfit::far_above`). Then:
+
+- `hydo run` prints the suggestion after its resources, and on the Mac how many workers the
+  explorer fits at both sizes now.
+- The end of `hydo explore` prints it from all of its runs' accounts.
+- `hydo onboard --auto` lowers `guest.ram_mib` of a manifest it imported itself, once, after the
+  passing run without faults (`autogen::lower_ram`). `hydo explore --first-fit` stops before its
+  first schedule for the same reason, as for a raise (Milestone 456). The services keep the room
+  that Milestone 452's raise after the same run asks for. A lowered guest that then starves is
+  raised again (`ram_after_starved`). An existing manifest is never changed.
+
+The guide says to set the suggested size before the first exploration (`hydo guide workflow`,
+"Build and run"), and why (`hydo guide services`). The onboarding skill reads both.
+
+The Redis image at 3,072 MiB, with this branch's `hydo`:
+
+```
+hydo run --image hydo-out/explore-ob-redis3072-arm64.cpio.gz "disk=none | run"
+  hydo: memory: guest.ram_mib: 512 is enough (now 3072): the guest used 55 MiB at the run's end,
+  ... (9 workers at 512 MiB on this Mac now, 1 at 3072 MiB). A new guest.ram_mib changes the
+  image's fingerprints, so set it before you record any (hydo guide services)
+hydo explore --image hydo-out/explore-ob-redis3072-arm64.cpio.gz --seeds 1-8 --workers 1
+  hydo explore: memory (24 runs read): guest.ram_mib: 512 is enough (now 3072): ...
+  (10 workers at 512 MiB on this Mac now, 2 at 3072 MiB) ...
+```
+
+A Compose file of one `redis:7.2` service with `mem_limit: 3g`, whose import guessed 3,328 MiB,
+with `hydo onboard --auto --seeds 1-2 --workers 1`:
+
+```
+hydo explore: the run without faults passed, but the guest used about 179 MiB of its 3328 MiB in
+  the run without faults: guest.ram_mib 3328 -> 768 in hydo/hydo.yaml before any fingerprint is
+  recorded, ...: the exploration stops before its first schedule
+hydo: auto: step 3 of 5, the image: hydo build hydo/hydo.yaml
+hydo: auto: step 4 of 5 took 20 s
+hydo: auto: 0 of 2 schedules failed, 1 minutes from the start of --auto
+```
+
+The whole command took 76 s. Without `mem_limit` the import guessed 1,024 MiB, which the guest's
+179 MiB does not leave far above its need (768 MiB), and `--auto` kept it.
+
+**KVM, read from the code.** The KVM engine's snapshots and restores already cost what the guest
+wrote: it reads the pages a run wrote from Linux's page map (`hydo_kvm::mem::Mem::private_pages`),
+copies only them, and hashes the other pages by the base's page hashes. So its host time per run
+grows little with `guest.ram_mib`. Its worker count does: `hydo_engine::kvm` counts
+`(ram_mib + disk) * 3 + 256` MiB per worker. The notes of `hydo run` and `hydo explore` name the
+workers only on the Mac; the suggestion itself holds on every engine. No GitHub runner was used.
+
+**What moves.** Nothing recorded: the RAM's bytes after each snapshot and restore are the same,
+the dump's file has the same bytes, and the hash has the same value. The fingerprint epoch stays
+8, and no value waits for epoch 9.
+
+**Tests.** `cargo fmt --all --check`; `cargo clippy` of `hydo-hvm`, `hydo-hvx`,
+`hydo-contracts`, `hydo-results`, `hydo-control`, `hydo-engine` and `hydo` with `--all-targets
+-D warnings`; `cargo test -p hydo-hvm` (25 and 1 pass, among them
+`snap_copy_tests::a_snapshot_copy_skips_its_holes_and_a_restore_names_what_it_wrote` and
+`dump::tests::runs_of_pages_read_back`); `cargo test -p hydo-hvx --lib ramtree` (5 pass);
+`cargo test -p hydo-contracts` (28 pass, among them `btf::tests::enumerators_by_name` and the
+resource account's memory); `cargo test -p hydo-control` (92 lib and 140 `it` pass); `cargo test
+-p hydo-results` (15 pass; the schema was written again with `HYDO_BLESS=1` for `memory`);
+`cargo test -p hydo` (334 and 86 pass, among them `ramfit::tests::the_accounts_give_the_suggestion`
+and `autogen::tests::a_guest_far_above_its_use_goes_down`); `cargo test -p hydo-engine` and `-p
+hydo-config`; `cargo test -p hydo-agents --test it` (16 pass); `cargo test -p hydo --test it
+equivalence::cli_matches_golden` passes. `sh ci/vale.sh` finds nothing new in the changed files.

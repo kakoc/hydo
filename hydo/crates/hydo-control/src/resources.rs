@@ -465,6 +465,10 @@ impl Taker {
                 let (s, f) = account(&self.setup, &a);
                 acc.services = s;
                 acc.filesystems = f;
+                acc.memory = a.mem.map(|m| hydo_results::GuestMemoryUse {
+                    total_kib: m.total_kib,
+                    available_kib: m.available_kib,
+                });
                 for n in a.notes {
                     if !self.out.notes.contains(&n) {
                         self.out.notes.push(n);

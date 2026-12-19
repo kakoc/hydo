@@ -148,7 +148,7 @@ fn page_size() -> usize {
 }
 
 /// Whether `p` is all zero (a comparison with zeros, which the C library does a word at a time).
-fn is_zero(p: &[u8]) -> bool {
+pub(crate) fn is_zero(p: &[u8]) -> bool {
     static ZERO: [u8; 0x4000] = [0; 0x4000];
     p.chunks(ZERO.len()).all(|c| c == &ZERO[..c.len()])
 }

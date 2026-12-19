@@ -552,6 +552,18 @@ pub struct ResourceAccount {
     /// size_mib:}`).
     #[serde(default)]
     pub filesystems: Vec<FileSystemUse>,
+    /// The guest's memory at the stop (added in Milestone 487, tentative number): what
+    /// `/proc/meminfo` names `MemTotal` and `MemAvailable`, in KiB. The guest's use is their
+    /// difference; `hydo run` and `hydo explore` size `guest.ram_mib` from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<GuestMemoryUse>,
+}
+
+/// The guest's memory at a stop, in KiB (added in Milestone 487, tentative number).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GuestMemoryUse {
+    pub total_kib: u64,
+    pub available_kib: u64,
 }
 
 /// One service's processes at a stop (added in Milestone 406): those whose standard output is

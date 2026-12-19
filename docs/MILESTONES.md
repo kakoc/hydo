@@ -2017,3 +2017,9 @@ build machine, before 2026-10-13.
   `hydo/onboard/examples-mac/many-services` took 57.3 s and 40.8 s instead of 101.8 s and 105.8 s,
   with the same fingerprint. An exploration of three seeds gave its report after 581 s instead of
   703 s. Nothing recorded moved (open item 282).
+- Milestone 487 (tentative number): guest RAM sized from the runs. On macOS 27 the Mac engine's
+  snapshots and restores read only the pages they hold. The resource account's dump writes runs
+  of pages. An exploration of Redis at 3,072 MiB took 30 s instead of 89 s to 100 s, with the
+  same fingerprints. Every run's account reads the guest's memory. `hydo run` and `hydo explore`
+  name a guest that used far less than its size, and `hydo onboard --auto` lowers a new
+  manifest's size. No recorded value moves (open item 281).
