@@ -3984,9 +3984,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       release setup on GitHub's `main` (`0fcb4602`), and the branch `release-0.13.1` has no
       Milestone 454. After the merge is pushed, run `explore.yml` with the example
       `hydo/onboard/examples/rustls-entropy` and `prepare: sh build.sh x86_64`.
-    - Decide whether `hydo onboard --auto` and `hydo build --check` find AWS-LC's jitter source in
-      the services' programs at the build (the read of `inspect::entropy`) and set or name
-      `guest.clock_jitter`. The key changes every run's clock, so setting it by default for such
-      images would be a default of the fingerprint epoch 9.
-    - A program that runs from a workload command and aborts is not named: the workload's shell
-      reports the status, and only a service's or a command's own end is read.
+    - Milestone 489 (tentative number) finds the programs before the first run: `hydo build
+      --check` warns, and `hydo onboard --auto` and `hydo compose` set the key in a manifest that
+      they write. It also names a program that a workload command starts. The build looks up only the words of
+      a service's command. So it does not find a program that an entrypoint script starts by a
+      variable or a relative path.
