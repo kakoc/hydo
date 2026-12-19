@@ -2011,3 +2011,9 @@ build machine, before 2026-10-13.
   tenth of the VM exits. `hydo run --memory` suggests a `guest.ram_mib` that counts the root: on
   the Mac a run took 36 s at 1,024 MiB and 50 s to 54 s at 3,072. No recorded value moves (open
   item 281).
+- Milestone 486 (tentative number): where a many-service run's host time goes on the Mac. `hydo`
+  read each file of an arm64 image's `/etc/hydo` by decompressing the whole initramfs, about 46
+  times per run. Now it reads the image once per process. A run of the 16-service example
+  `hydo/onboard/examples-mac/many-services` took 57.3 s and 40.8 s instead of 101.8 s and 105.8 s,
+  with the same fingerprint. An exploration of three seeds gave its report after 581 s instead of
+  703 s. Nothing recorded moved (open item 282).

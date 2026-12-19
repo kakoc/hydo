@@ -512,6 +512,21 @@ them, 9 s of a 55 s run on the loaded bare-metal machine; it now starts 3. Runs 
 costs 3 ms, so a run gains about 0.17 s there. The guest's own work is most of the rest (open
 item 278). Details: `docs/HISTORY.md` Milestone 490.
 
+**An arm64 image's own files read once (M486, tentative number).** `hydo` reads the files under
+`/etc/hydo` and the client archive's `hydo/` folder out of an arm64 image in one pass per process,
+and answers later reads from that pass. Before, each read decompressed the whole initramfs. A
+`hydo run` of the 16-service example `hydo/onboard/examples-mac/many-services` (a 1.1 GB root)
+made about 46 such reads, 42 s of host time. Two runs took 57.3 s and 40.8 s instead of 101.8 s
+and 105.8 s, with the same fingerprint. An exploration of three seeds named its first problem
+after 72.7 s instead of 189.8 s, and its report came after 581 s instead of 703 s. Most of the
+rest of such a run's host time is in three parts (open item 282):
+
+- the guest's own work, where MySQL's first start is 84% of the boot's exits;
+- the snapshots S0 and S1, with guest RAM in files;
+- the resource account's dump of guest RAM.
+
+Details: `docs/HISTORY.md` Milestone 486.
+
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
 whole machine; on the Mac the observer also looks at the return address since M274, so

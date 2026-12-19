@@ -1,0 +1,123 @@
+# A generic many-service system: MySQL, a one-broker Kafka (KRaft), and 13 small services from
+# one Debian image that wait for both and then answer on port 8080.
+x-app: &app
+  image: debian:bookworm-slim
+  command: ["perl", "/app/app.pl"]
+  volumes:
+    - ./app:/app:ro
+  depends_on:
+    db:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD", "perl", "-MIO::Socket::INET", "-e", "exit(IO::Socket::INET->new('127.0.0.1:8080') ? 0 : 1)"]
+    interval: 5s
+
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: example
+      MYSQL_DATABASE: app
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pexample"]
+      interval: 5s
+  migrate:
+    image: mysql:8.4
+    command: ["mysql", "-h", "db", "-uroot", "-pexample", "app", "-e", "CREATE TABLE IF NOT EXISTS items (id INT PRIMARY KEY, v TEXT)"]
+    depends_on:
+      db:
+        condition: service_healthy
+  kafka:
+    image: apache/kafka-native:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9092"]
+      interval: 5s
+  svc01:
+    <<: *app
+    environment:
+      SVC_NAME: svc01
+      DEPS: "db:3306 kafka:9092"
+  svc02:
+    <<: *app
+    environment:
+      SVC_NAME: svc02
+      DEPS: "db:3306 kafka:9092"
+  svc03:
+    <<: *app
+    environment:
+      SVC_NAME: svc03
+      DEPS: "db:3306 kafka:9092"
+  svc04:
+    <<: *app
+    environment:
+      SVC_NAME: svc04
+      DEPS: "db:3306 kafka:9092"
+  svc05:
+    <<: *app
+    environment:
+      SVC_NAME: svc05
+      DEPS: "db:3306 kafka:9092"
+  svc06:
+    <<: *app
+    environment:
+      SVC_NAME: svc06
+      DEPS: "db:3306 kafka:9092"
+  svc07:
+    <<: *app
+    environment:
+      SVC_NAME: svc07
+      DEPS: "db:3306 kafka:9092"
+  svc08:
+    <<: *app
+    environment:
+      SVC_NAME: svc08
+      DEPS: "db:3306 kafka:9092"
+  svc09:
+    <<: *app
+    environment:
+      SVC_NAME: svc09
+      DEPS: "db:3306 kafka:9092"
+  svc10:
+    <<: *app
+    environment:
+      SVC_NAME: svc10
+      DEPS: "db:3306 kafka:9092"
+  svc11:
+    <<: *app
+    environment:
+      SVC_NAME: svc11
+      DEPS: "db:3306 kafka:9092"
+  svc12:
+    <<: *app
+    environment:
+      SVC_NAME: svc12
+      DEPS: "db:3306 kafka:9092"
+  svc13:
+    <<: *app
+    environment:
+      SVC_NAME: svc13
+      DEPS: "db:3306 kafka:9092"
+
+volumes:
+  db-data:
+  kafka-data:

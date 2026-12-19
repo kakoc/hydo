@@ -173,6 +173,172 @@ mod debugfs_tests {
 /// first entry of `path` counts, and a path the archives lack is looked for where a client
 /// archive keeps it ([`client_path`]).
 pub fn cpio_file(image: &Path, path: &str) -> Result<String, ImageError> {
+    if !indexed(path) {
+        return cpio_file_read(image, path);
+    }
+    let idx = cpio_index_once(image)?;
+    let alt = client_path(path).filter(|a| a != path);
+    match idx
+        .get(path)
+        .or_else(|| alt.as_deref().and_then(|a| idx.get(a)))
+    {
+        Some(Some(b)) => Ok(String::from_utf8_lossy(b).into_owned()),
+        // a file larger than the index keeps
+        Some(None) => cpio_file_read(image, path),
+        None => Err(ImageError::Missing(format!(
+            "no {path} in {}",
+            image.display()
+        ))),
+    }
+}
+
+/// Milestone 486 (tentative number): the paths whose files [`cpio_index`] keeps: hydo's own files
+/// in the root (`etc/hydo/`) and the client archive's (`hydo/`, [`client_path`]). Every file that
+/// hydo reads out of an arm64 image around a run is one of them.
+fn indexed(path: &str) -> bool {
+    path.starts_with("etc/hydo/") || path.starts_with("hydo/")
+}
+
+/// The files of an arm64 image under the [`indexed`] paths, each by its name in the archive: the
+/// first entry of each name, as [`cpio_file_read`] finds it. A body larger than [`INDEX_MAX`] is
+/// None: it is read again when it is asked for (the client archive keeps the project's whole
+/// `hydo/` folder, which may hold large programs that no caller reads as text).
+type CpioIndex = std::collections::HashMap<String, Option<Vec<u8>>>;
+
+/// The largest body that [`cpio_index`] keeps.
+const INDEX_MAX: usize = 4 << 20;
+
+/// Milestone 486 (tentative number): [`cpio_index`] of an image once in this process, as
+/// [`sha256_file_once`] hashes it once: the same file under any name, unless it was written since.
+/// Before, each [`embedded_file`] call decompressed the whole archive. A `hydo run` of a
+/// 16-service example on the Mac made about 45 such calls, 1.1 GB each, and spent 42 s of its
+/// 150 s in zlib.
+fn cpio_index_once(image: &Path) -> Result<std::sync::Arc<CpioIndex>, ImageError> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Slot = Arc<OnceLock<Result<Arc<CpioIndex>, String>>>;
+    static DONE: OnceLock<Mutex<HashMap<[i64; 7], Slot>>> = OnceLock::new();
+    let id = file_id(image)?;
+    let slot = DONE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(id)
+        .or_default()
+        .clone();
+    // the first caller reads the archive; the others wait in get_or_init for its index
+    slot.get_or_init(|| cpio_index(image).map(Arc::new).map_err(|e| e.to_string()))
+        .clone()
+        .map_err(|e| ImageError::Io(std::io::Error::other(e)))
+}
+
+/// A file's identity for the caches of this module: its device, inode, size, and modification
+/// and change times in nanoseconds.
+fn file_id(path: &Path) -> std::io::Result<[i64; 7]> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(path)?;
+    Ok([
+        m.dev() as i64,
+        m.ino() as i64,
+        m.size() as i64,
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    ])
+}
+
+/// One pass over a gzip'd newc cpio (or several, one after the other) that keeps the files of the
+/// [`indexed`] paths and drops the other bodies as they stream by. It walks the archive as
+/// [`cpio_file_read`] does, offset for offset.
+fn cpio_index(image: &Path) -> std::io::Result<CpioIndex> {
+    use std::io::BufRead;
+    let gz = MultiGzDecoder::new(std::fs::File::open(image)?);
+    let mut r = std::io::BufReader::with_capacity(1 << 20, gz);
+    let mut out = CpioIndex::new();
+    // the offset in the decompressed bytes, to which the entries are 4-byte aligned
+    let mut pos = 0usize;
+    let hex = |b: &[u8]| -> Option<usize> {
+        usize::from_str_radix(std::str::from_utf8(b).ok()?, 16).ok()
+    };
+    loop {
+        // the next archive starts after the trailer's padding
+        loop {
+            let buf = r.fill_buf()?;
+            if buf.is_empty() {
+                return Ok(out);
+            }
+            let zeros = buf.iter().take_while(|b| **b == 0).count();
+            let more = zeros < buf.len();
+            r.consume(zeros);
+            pos += zeros;
+            if more {
+                break;
+            }
+        }
+        let start = pos;
+        let mut head = [0u8; 110];
+        let got = read_full(&mut r, &mut head)?;
+        pos += got;
+        if got < 110 || &head[..6] != b"070701" {
+            return Ok(out);
+        }
+        let field = |k: usize| hex(&head[6 + 8 * k..14 + 8 * k]);
+        let (Some(fsz), Some(nsz)) = (field(6), field(11)) else {
+            return Ok(out);
+        };
+        if nsz == 0 {
+            return Ok(out);
+        }
+        let mut name = vec![0u8; nsz];
+        let got = read_full(&mut r, &mut name)?;
+        pos += got;
+        if got < nsz {
+            return Ok(out);
+        }
+        let name = String::from_utf8_lossy(&name[..nsz - 1]).into_owned();
+        let o = (start + 110 + nsz + 3) & !3;
+        pos += skip(&mut r, (o - pos) as u64)?;
+        if indexed(&name) && !out.contains_key(&name) && fsz > INDEX_MAX {
+            pos += skip(&mut r, fsz as u64)?;
+            out.insert(name, None);
+        } else if indexed(&name) && !out.contains_key(&name) {
+            let mut body = Vec::with_capacity(fsz.min(1 << 20));
+            (&mut r).take(fsz as u64).read_to_end(&mut body)?;
+            pos += body.len();
+            out.insert(name, Some(body));
+        } else {
+            pos += skip(&mut r, fsz as u64)?;
+        }
+        if pos < o + fsz {
+            return Ok(out); // the data ended inside the body
+        }
+        let next = (o + fsz + 3) & !3;
+        pos += skip(&mut r, (next - pos) as u64)?;
+    }
+}
+
+/// Reads until `buf` is full or the input ends; the bytes read.
+fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match r.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
+}
+
+/// Reads and drops `n` bytes (fewer at the input's end); the bytes dropped.
+fn skip(r: &mut impl Read, n: u64) -> std::io::Result<usize> {
+    Ok(std::io::copy(&mut r.take(n), &mut std::io::sink())? as usize)
+}
+
+/// [`cpio_file`] of a path outside the [`indexed`] ones: the whole archive decompressed for it.
+fn cpio_file_read(image: &Path, path: &str) -> Result<String, ImageError> {
     let mut data = Vec::new();
     MultiGzDecoder::new(std::fs::File::open(image)?).read_to_end(&mut data)?;
     let alt = client_path(path).filter(|a| a != path);
@@ -593,6 +759,66 @@ mod client_tests {
         // one archive: as before
         std::fs::write(&p, gz(&newc(&[("etc/hydo/compose.json", "{}\n")]))).unwrap();
         assert_eq!(cpio_file(&p, "etc/hydo/compose.json").unwrap(), "{}\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 486 (tentative number): the index of one pass answers as the whole archive read
+    /// for each path: the first of two entries of a name, bodies of every length up to its
+    /// padding, a body too large for the index, the client's archive, a path outside the index,
+    /// and an archive that ends inside a body.
+    #[test]
+    fn the_index_answers_as_the_whole_archive() {
+        use super::{cpio_file_read, INDEX_MAX};
+        let dir = std::env::temp_dir().join(format!("hydo-engine-index-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("y-arm64.cpio.gz");
+        let big = "x".repeat(INDEX_MAX + 3);
+        let mut f = gz(&newc(&[
+            ("etc/hydo/control", "agent 1\n"),
+            ("etc/hydo/a", "1"),
+            ("etc/hydo/b", "12"),
+            ("etc/hydo/c", "123"),
+            ("etc/hydo/d", "1234"),
+            ("etc/hydo/a", "the second a"),
+            ("etc/hydo/big", &big),
+            ("etc/passwd", "root:x:0:0::/:/bin/sh\n"),
+            ("hydo", ""),
+        ]));
+        f.extend(gz(&newc(&[
+            ("hydo/workload/w", "#!/bin/sh\n"),
+            ("hydo/.plan/compose.json", "{}\n"),
+            ("etc/hydo/a", "a in the client archive"),
+        ])));
+        let paths = [
+            "etc/hydo/control",
+            "etc/hydo/a",
+            "etc/hydo/b",
+            "etc/hydo/c",
+            "etc/hydo/d",
+            "etc/hydo/big",
+            "etc/hydo/compose.json",
+            "etc/hydo/none",
+            "etc/passwd",
+            "hydo/workload/w",
+            "hydo/none",
+        ];
+        let check = |p: &std::path::Path| {
+            for path in paths {
+                let whole = cpio_file_read(p, path).map_err(|e| e.to_string());
+                let idx = cpio_file(p, path).map_err(|e| e.to_string());
+                assert_eq!(idx, whole, "{path}");
+            }
+        };
+        std::fs::write(&p, &f).unwrap();
+        check(&p);
+        assert_eq!(cpio_file(&p, "etc/hydo/a").unwrap(), "1");
+        assert_eq!(cpio_file(&p, "etc/hydo/big").unwrap(), big);
+        // the same name written again is another file: it is read again
+        let raw = newc(&[("etc/hydo/control", "agent 2\n"), ("etc/hydo/e", "12345")]);
+        let cut = raw.windows(5).position(|w| w == b"12345").unwrap() + 2;
+        std::fs::write(&p, gz(&raw[..cut])).unwrap();
+        check(&p);
+        assert_eq!(cpio_file(&p, "etc/hydo/control").unwrap(), "agent 2\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
