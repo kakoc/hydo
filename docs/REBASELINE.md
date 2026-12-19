@@ -4517,11 +4517,12 @@ failures and 4 minimal schedules of before, and `hydo repro` reproduced 13 of 13
 11 failures and the same five minimal schedules, and reproduced 16 of 16. The Mac's messages
 tutorial gives `a17d3a35e0c82619` twice and the same minimal schedule.
 
-## 42. What the fingerprint epoch 9 moves on hvx (Milestone 470, 2026-12-18)
+## 42. What the fingerprint epoch 9 moves on hvx (Milestones 470 and 476, 2026-12-18)
 
-Milestone 470 (tentative number) keys two changes of the hvx engine on the fingerprint epoch 9.
-The epoch stays 8 in this milestone, so nothing moves now. This section says what a later
-release moves when it raises `hydo_image::EPOCH` to 9 (docs/OPEN-ITEMS.md open items 105 and 270).
+Milestone 470 (tentative number) keys two changes of the hvx engine on the fingerprint epoch 9,
+and Milestone 476 (tentative number) a third. The epoch stays 8 in both, so nothing moves now.
+This section says what a later release moves when it raises `hydo_image::EPOCH` to 9
+(docs/OPEN-ITEMS.md open items 105 and 270).
 
 **The defaults of the epoch 9** (`hydo_image::defaults`):
 
@@ -4532,17 +4533,23 @@ release moves when it raises `hydo_image::EPOCH` to 9 (docs/OPEN-ITEMS.md open i
 - `hvx_ram_tree`: the hvx fingerprints (`wfp`, `fp`) hash guest RAM by its tree of 4 KiB page
   hashes on several threads (`hydo_hvx::ramtree`), as the Mac and KVM engines do since the
   epoch 4. The fingerprint also covers the CMOS clock's index and bytes.
+- `hvx_exit_tick` (Milestone 476, tentative number): a tick of the hvx engine's branch clock
+  lands at the guest's next retired exit after its target branch, or 65,536 branches after the
+  target when no such exit comes (`HVX_VM_EXIT_TICK`). The guest sees its ticks at other
+  instructions, up to 65,536 branches later than before.
 
 **What moves.** Every hvx image built at the epoch 9 has new bytes, because its record says the
 epoch 9. Every hvx run of the list moves: its fingerprint and `wfp` by the tree hash, and its
-stops and `ctl=` by the shorter boot. A verdict can change where it depends on time, because the
-guest reaches its services about 2.1 s of guest time earlier. The Mac and KVM engines run as
+stops and `ctl=` by the shorter boot and by the ticks at other instructions. A verdict can
+change where it depends on time, because the guest reaches its services about 2.1 s of guest
+time earlier. The Mac and KVM engines run as
 before; their values move only because each image's record says the epoch 9.
 
-**What it needs.** The main module must be reloaded with a module that has the CMOS clock before
-an image of the epoch 9 runs on hvx. An older module stops such a run before its VM, with a
-message to load the module of this hydo. The images of the epoch 8 and before keep their values
-on the new module, as Milestone 470 proved on the side module `hvxrtc` (docs/HISTORY.md).
+**What it needs.** The main module must be reloaded with a module that has the CMOS clock and
+the ticks at exits before an image of the epoch 9 runs on hvx. An older module stops such a run
+before its VM, with a message to load the module of this hydo. The images of the epoch 8 and
+before keep their values on the new module, as Milestone 470 proved on the side module `hvxrtc`
+and Milestone 476 on the side module `hvxtl` (docs/HISTORY.md).
 
 ## 43. What the fingerprint epoch 9 moves on the Mac (Milestone 473, 2026-12-18)
 

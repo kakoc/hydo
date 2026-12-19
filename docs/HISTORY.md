@@ -37862,3 +37862,240 @@ pass on the merge with `main`.
 **What stays.** Open item 254 keeps the rest of the work on speed. When a release raises the epoch
 to 9, every Mac image gets new bytes and every Mac value moves (docs/REBASELINE.md section 43, open
 item 105).
+
+## Milestone 476 (tentative number): ticks at the guest's exits on hvx, keyed on the fingerprint epoch 9
+
+Status: done on 2026-12-19, on hvx on the bare-metal machine, on the branch `m476-hvx-tick-landing`
+(from `m470-epoch9-hvx-boot`, with `main` at `27e6017e` merged). The module change runs on the
+side module `hvxtl`; the main module was not reloaded. Nothing recorded moved: the change waits for the fingerprint epoch 9, and
+`hydo_image::EPOCH` stays 8.
+
+Milestone 467 measured that the module's single steps take 17 s of Chatwoot's boot of 83 s
+(open item 267). This milestone measured where these steps come from and removed most of them
+for an image of the epoch 9. Every time below is wall time on the bare-metal machine, with other
+sessions' work on it (load average 3 to 9).
+
+**1. Where the single steps come from.** The hvx engine's guest clock counts the guest's
+conditional branches (the PMU branch clock). Every 2^20 branches a tick moves the guest's virtual
+TSC by 2 ms. A tick must land at the same instruction in every run: at the first instruction
+boundary after its target branch. The counter of the processor's performance-monitoring unit
+(the PMU) stops the guest by an interrupt when it overflows. The guest runs a few more branches
+before the stop, the skid. So the module sets the counter to overflow 256 branches before the
+target (`HVX_PMU_MARGIN`). Then it steps the rest one instruction at a time with the Monitor Trap
+Flag. Each step is one VM entry and one VM exit.
+
+`HVX_EXPLORE_PHASES=1` now also prints the module's landing counters:
+
+- the overflow exits and their skid;
+- the landings, and the branches left at their first steps;
+- the steps in stretches without a branch, and the hops over such stretches;
+- the overshoots, and the ticks at retired exits.
+
+Chatwoot's boot of the epoch 9, with Milestone 470's copy of the image and the ticks landed as
+before:
+
+| | value |
+|---|---|
+| ticks | 18,030 |
+| single steps | 30.6 million, 1,701 per tick |
+| time in steps | 17.0 s, of which 12.0 s inside the VM entries and exits |
+| time of the free-running guest | 55.1 s |
+| run calls, and their time outside the guest | 119,084, about 0.5 s |
+| skid of the overflow exits | at most 40 branches |
+| branches left at a landing's first step | about 245 |
+
+So a landing starts about 245 branches before its target: the margin is 256 and the skid is
+about 11. In Linux that is about 1,700 instructions, and each step costs about 0.55 µs. The steps
+come from the margin and the skid. The instruction clock's granularity plays no part: a tick's
+target is a branch count, and the count of exits only decides when a run call returns. A run call
+costs about 4 µs beyond the guest's own time. Fewer, longer run calls would save less than 0.5 s
+of a Chatwoot boot of 73 s, so this milestone left them as they are.
+
+**2. Ticks at the guest's exits.** The module has a new flag, `HVX_VM_EXIT_TICK`, bit 13 of
+`struct hvx_config.flags`. With it, a tick whose target has passed lands at the guest's next
+retired exit. Such an exit moves the instruction clock: an I/O port, MMIO, CPUID, an MSR, RDTSC,
+or HLT. The branch count at such an exit is a pure function of the guest. So the tick lands at
+the same instruction in every run, without a single step. The start of a run call counts as such
+an exit, unless the call goes on after the module's own preemption, which userspace never sees.
+
+When no retired exit comes within 65,536 branches (`HVX_PMU_LATE`), the tick lands at the branch
+`target + 65,536` as before. The module steps to it from 128 branches before it instead of 256
+(`HVX_PMU_EXIT_MARGIN`). Where a tick lands does not depend on that margin, which only has to
+exceed the skid. `hv/hvx/FASTTURN.md` measured at most 107 branches in a crafted loop and 49 in
+Linux, and every boot of this milestone at most 40. The module's hops over a REP string already
+trust a skid below 128. The tick grid stays: the next target is the old target plus the period.
+No state is new, so snapshots carry nothing more. A VM with the in-kernel scheduler (several
+vCPUs) ignores the flag.
+
+**3. How an image gets it.** `hydo_image::EpochDefaults::hvx_exit_tick` is true from the epoch 9.
+hydo-engine gives the hvx engine `--tick-landing exit` (in process: `Start::exit_tick`) only for
+an image of the epoch 9 or later. The engine asks the module first (`HVX_GET_CAPS`). A module
+without the flag stops the run before its VM with `the image was built at the fingerprint epoch
+9, whose ticks land at the guest's exits, which this hvx.ko (<device>) does not do`. With the
+flag the engine also says when a tick overshot its landing: `<n> ticks of the branch clock
+overshot their landing; this run may not repeat`. No run of this milestone printed it.
+
+**4. Before and after.** The test images of the epoch 9 are Milestone 470's copies. Each example
+ran `hydo run "disk=none | run"` on `/dev/hvxtl` in alternate runs. One kind had exact ticks: the
+engine's words `--tick-landing exit` removed, which gives Milestone 470's values. The other kind
+had ticks at exits. The boot is the engine's `PHASES one boot` total, and the run its `workload`
+part. The rounds ran with the final module (srcversion `FB7339D02B0AE5A1F527ADA`) and programs,
+under a load average of 9 that fell to 3:
+
+| example | the boot's steps | their time | the boot | the run's steps | their time | the run |
+|---|---|---|---|---|---|---|
+| Redis, exact | 406,227; 406,482; 406,084 | 0.22 s | 1.08 s, 1.11 s, 1.12 s | 10,005 to 10,131 | 0.006 s | 0.04 s |
+| Redis, at exits | 176,506; 176,858; 183,167 | 0.10 s to 0.12 s | 0.95 s, 0.97 s, 1.47 s | 0 | 0 s | 0.03 s |
+| Vaultwarden, exact | 1,650,636; 1,643,948; 1,651,032 | 1.11 s, 1.01 s, 1.11 s | 4.35 s, 3.80 s, 4.16 s | 275,494 to 278,867 | 0.16 s to 0.19 s | 1.28 s to 1.49 s |
+| Vaultwarden, at exits | 1,238,133; 1,236,049; 1,236,208 | 0.87 s, 0.84 s, 0.84 s | 4.50 s, 3.98 s, 4.01 s | 29,909 to 31,366 | 0.02 s | 1.11 s to 1.39 s |
+| Chatwoot, exact | 30,665,887; 30,668,983 | 17.08 s, 17.18 s | 76.99 s, 76.57 s | 21,716,036; 21,719,880 | 12.06 s, 12.20 s | 76.07 s, 77.29 s |
+| Chatwoot, at exits | 12,586,700; 12,615,226 | 7.09 s, 7.28 s | 66.35 s, 67.12 s | 5,591,171; 5,590,918 | 3.14 s, 3.14 s | 67.12 s, 66.02 s |
+
+The whole `hydo run` of Chatwoot took 208.8 s and 179.3 s with exact ticks. It took 175.6 s and
+161.4 s with ticks at exits. Each of Vaultwarden's boots takes 4 s, and the machine's load moved
+it by more than the 0.25 s of steps saved. In a quieter series (load 5) with ticks at exits, its
+boot took 3.32 s, 3.17 s and 3.28 s with the margin of 256. With 128 it took 2.92 s, 3.03 s and
+2.97 s.
+
+- The boots gain least. A kernel boot computes for long stretches without a retired exit. Only 22
+  of the Redis boot's 229 ticks found one, and 3,191 of Chatwoot's 18,096. There the smaller
+  margin halves the steps of each landing.
+- The runs after the boot gain most. 5,528 of the 11,681 ticks of Chatwoot's run landed at an
+  exit, and 120 of Vaultwarden's 149.
+- The Vaultwarden boot's steps fell less. 43 % of them step a REP string instruction, one exit
+  per iteration, in the last 128 branches before a target. A hop is not safe there.
+
+**5. The margin and the latest landing.** Two series chose the two numbers. The margin of 256
+and of 128 ran alternately. Every example gave the same fingerprint, `wfp`, stop count and `ctl=`
+in every run, and the steps of a landing fell by half. Chatwoot's boot took 12.6 million steps
+instead of 25.2 million, and Redis's 177,000 instead of 343,000. The latest landing decides how
+many ticks find an exit, and how late a tick can come. With the margin of 128, Chatwoot gave:
+
+| latest landing | the boot's ticks at exits | the boot's steps | the run's ticks at exits | the run's steps |
+|---|---|---|---|---|
+| 16,384 branches | 1,157 of 18,070 | 14.3 million | 2,632 of 11,461 | 8.4 million |
+| 65,536 branches | 3,191 of 18,096 | 12.6 million | 5,528 of 11,681 | 5.6 million |
+| 262,144 branches | 6,942 of 17,871 | 9.3 million | 8,110 of 11,628 | 3.1 million |
+
+The milestone keeps 65,536 branches, 6 % of a tick's period. A tick then comes at most 0.13 ms
+of guest time late. 262,144 branches would save another 1.8 s of Chatwoot's boot and 1.4 s of
+its run. Its ticks would then come up to a quarter of a period late (open item 276).
+
+**6. Every value repeats.** Each run of an image of the epoch 9 with ticks at exits and the latest
+landing of 65,536 branches repeated its values. This holds for the module of the series and for
+the final module:
+
+- Redis `3f5de881c6ae0c80` (`wfp=6263d26803fa766b`, `ctl=e9db4a519530e919`, 9,419 stops) in 13
+  runs;
+- Vaultwarden `68d2f4c22a3a1626` (`wfp=3c91f2231c19d224`, `ctl=282f81f461f625a5`, 33,475 stops)
+  in 13 runs;
+- Chatwoot `d5265af1aed130b0` (`wfp=c495c230ac2593ec`, `ctl=7abc9f144dfa1d21`, 452,853 stops) in
+  8 runs.
+
+In one Vaultwarden run the module preempted itself at host-timed exits (the module parameter
+`chaos_preempt=50`). So its run calls went on after preemptions at random points, and the run
+gave the same values. `hydo explore` of Vaultwarden's copy ran twice, with the seeds 1 to 6, the
+strategy `process`, one worker, and no shrink. Its 7 runs gave the same schedules, fingerprints,
+`ctl=` values and verdicts both times. Its first two runs, which the worker took from the
+snapshot after provisioning, ran again with `hydo run` from a fresh boot. Each gave the pool's
+fingerprint, `wfp` and `ctl=` (`6d6015da53d872ba` and `4198f241f4819fee`). Each run with exact ticks gave Milestone 470's value
+of the epoch 9. Each image of the epoch 8 gave its recorded value: Redis `261998c039e68075`,
+Vaultwarden `8849edcefe1f3bc4`, and Chatwoot `cd6cbebc298beaf1`.
+
+**7. Today's images keep their values.** The side module `hvxtl` (`/dev/hvxtl`, srcversion
+`FB7339D02B0AE5A1F527ADA`) was built and loaded with `SIDE_DIR=hydo-m476/mod
+hv/hvx/m156/side.sh hvxtl hv/hvx/hvx.c load`, next to the main module. On it, with this
+branch's programs (`hydo` `9cb61eb6…`, `hydo-hvx` `e57fbdc2…`):
+
+- The module's full suite: `HVX_DEV=/dev/hvxtl hv/hvx/gc/side-suite.sh off tests smp boots repro`
+  printed `ALL PASS (37 checks)`. These are the 28 hand-written tests with their recorded values
+  (`hvx_exittick_test` among them), the 4 several-vCPU tests (the sweep `39971eed9c2f35fe`), the
+  3 boots (`7a5559028ffbf52c`, `36583d533d7c989b`, `6584c954c2839491`), and both pinned
+  reproducers of `~/hydo/build/m204` twice each. `hvx_hugeram_test 8192` gave
+  `b71aaf1096f96f02`.
+- The pinned reproducers through `~/bin/hvx-run` with `HVX_DEV=/dev/hvxtl`: `a76d7fe857fdb37c`
+  and `efbde7b57264be0f` on `~/hydo/build/m204` (epoch 2), and `db33d71069816103` and
+  `c421af1ccb714225` on `~/hydo/build/rel080` (epoch 7), their recorded values.
+- `hydo-bench rebaseline --check` of `hvx/release-redis`, `hvx/redis-oci` and `hvx/voting`. The
+  0.13.0 release's programs built the three images at the epoch 8 (`--build-only`), each with
+  its recorded bytes. This branch's programs then ran their 13 schedules with
+  `HVX_DEV=/dev/hvxtl` (`--no-build`, with the branch's programs in the work folder's prefix).
+  Every schedule gave its recorded fingerprint, `ctl=` value and verdict, and one schedule per
+  image ran both in the worker pool and from a fresh boot, with one result. A run of that
+  prefix's `hydo` with `HVX_DEV=/dev/hvx-nope` stopped at once, so the variable chose the
+  device.
+- The images of the epoch 8 in section 4 gave their values of before on `hvxtl`.
+
+After the merge of `main`, which brought Milestone 454's seeded clock reads (bit 11), the merged
+tree's module ran on `hvxtl` again (srcversion `021FBC3FD29CEB64655C46B`) with the merged
+programs (`hydo` `1f5d9a7a…`, `hydo-hvx` `db2407f6…`). The suite printed `ALL PASS (38 checks)`,
+with `hvx_tscjit_test` among them. `hvx_hugeram_test 8192`, the four pinned reproducers, and the
+rebaseline check gave the values of the list before. The images of the epoch 8 and the copies of
+the epoch 9 of Redis and Vaultwarden, and Chatwoot's copy, gave the values of sections 4 and 6.
+
+**8. The safety net.** The debug kernel's run and a syzkaller smoke run ran on GitHub's Intel
+runners, through the runner mode of Milestone 465 (`safety.sh runner`). The bare-metal machine
+built two bundles against Milestone 465's debug kernel:
+
+- `debug`: `main`'s `hvx.c` with this milestone's change, the module of the merged tree
+  (`hvx.ko` `a7d8a6ad0539a0ee`);
+- `debug-orig`: `main`'s `hvx.c` with its own header, the unchanged module (`faff214346a6513d`).
+  `build-debug.sh` takes that header with the new `HVX_ABI`. Milestone 470's baseline was
+  built with the new header, so its `HVX_GET_CAPS` named a flag that its code lacked.
+
+The syzkaller of the bundles describes the flags of the CMOS clock and of the ticks at exits, and
+Milestone 470's two ioctls, so the fuzzer sets and calls them.
+
+- The smoke runs (run 50403248150) took 20 minutes with 2 VMs each, both on a Xeon 6975P-C. The
+  change ran 36,367 programs (corpus 373, coverage 7,516), and the unchanged module 30,883
+  (corpus 332, coverage 8,949). Both found `suppressed report`, the fuzzing VM's own
+  out-of-memory kills, which Milestones 465 and 470 found too. The change's run also found `INFO:
+  rcu detected stall in corrupted` once. Its program made a VM with the in-kernel scheduler and
+  the branch clock, without the new flag. It gave the VM a snapshot whose branch count is far past
+  its next tick. The run call then landed every missed tick in one loop with interrupts off. That
+  loop is the same in `main`'s module, and the new flag is off on such a VM. Open item 276 has
+  it.
+- The debug runs (run 50402875039): each job ran both bundles in turn on one host, under the
+  debug kernel (KASAN, UBSAN, kmemleak) in QEMU. Three jobs got a Xeon 6975P-C, and five got AMD
+  hosts and stopped at once. On each of the three hosts both bundles gave the same table: 37
+  passed, 7 skipped, 1 failed, no splat line, and `KMEMLEAK objects=0`. The 7 skipped tests,
+  `hvx_exittick_test` among them, need an exact PMU, and that CPU's virtual PMU counted
+  199,999,999 of 200,000,000 branches. The failed test is `hvx_bigram_test`, which fails there
+  with the unchanged module too (Milestone 465). Each job's comparison printed `no test fails
+  that passes with the baseline`.
+
+**Tests.** The new tests:
+
+- `hv/hvx/hvx_exittick_test.c`, in the hand-written suite of `deploy-metal.sh` and of
+  `side-suite.sh`. Its guest runs 100,000 rounds of 1,000 branches and a CPUID. Then it runs 20
+  million branches without an exit.
+  - Without the flag, its 120 ticks land on their branches. Three runs give the same landing
+    points, instruction clock, and TSC.
+  - With the flag, 100 of the 120 ticks land at a CPUID and 20 at 65,536 branches after their
+    targets. The branches past the targets sum to 1,390,520, as the test's model of the rule
+    computes. The steps fall from about 52,400 to 3,520.
+  - A snapshot after 1,000 events ends with the same values when it is restored into the same
+    VM, and into a fresh one.
+  - On a module without the flag it checks the first part and prints `PASS (without the flag
+    only)`.
+- `hydo-hvx`: `tests/abi.rs` checks the new fields of `struct hvx_ftstat_vcpu` and the constants
+  `HVX_VM_EXIT_TICK` and `HVX_PMU_LATE` against the header.
+  `engine::tests::the_epoch_9_options_take_their_words_only` checks the words of
+  `--tick-landing`.
+- `hydo-image`: `epoch_defaults` checks that `hvx_exit_tick` is off at every epoch up to 8 and on
+  at the epoch 9.
+- `hydo-engine`: `epoch_nine_tests::the_hvx_engine_gets_the_cmos_clock_and_the_ram_tree_from_the_epoch_9`
+  checks that only an image of the epoch 9 or later passes `--tick-landing exit`, and only to hvx.
+
+**Checks.** These ran on the bare-metal machine, on the merged tree, with a target folder of its
+own. `cargo fmt --all -- --check` passed, and clippy with `-D warnings` passed. These tests
+passed:
+
+- hydo-image (10 and 12), hydo-hvx (32 and 6), hydo-engine and hydo-config;
+- hydo-control (56 and 140), `hydo --test it` (85) and hydo-agents (`--test it` 16);
+- hydo-explore (`--test it` 86, `--test fake_engine` 41) and hydo-release (`--test it` 21).
+
+Before the merge, the tests from hydo-image to hydo-control passed on the branch too. `sh
+ci/vale.sh` found nothing.
+
+**What the epoch 9 moves** is in docs/REBASELINE.md section 42.

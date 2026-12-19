@@ -426,6 +426,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `hydo/onboard/recorded.json` gets a new initramfs (the parallel gzip). Its bytes and every
       Mac run's fingerprint move then (docs/REBASELINE.md section 43). No hvx or KVM value moves
       for it.
+    - M476 (tentative number): nothing moves at the epoch 8. At the epoch 9 every hvx run of the
+      list moves again, because its ticks land at the guest's exits (docs/REBASELINE.md
+      section 42). The Mac and KVM engines do not change.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -3875,10 +3878,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       1.0 s of a Mac run of 3 s. The host waits take 0.03 s and 0.02 s of it.
     - Each stop is still a run call of the module: about 16 µs of host time for 16 events in the
       kernel's wait. Fewer, longer run calls would move the stops at which the host sees a
-      line, so they need the next fingerprint epoch.
+      line, so they need the next fingerprint epoch. Milestone 476 (tentative number) measured
+      a run call at about 4 µs of host time beyond the guest's own. That is about 0.5 s of
+      Chatwoot's boot of the epoch 9 (119,084 calls), and about 3 s of its run. The milestone
+      left the run calls as they are.
     - Chatwoot's boot is mostly the guest's own work: 73 s of its 78 s are run calls. Of these,
       17 s are the module's single steps that land a tick on its branch. A smaller landing
-      margin is a change of the module.
+      margin is a change of the module. Milestone 476 (tentative number) lands a tick at the
+      guest's next retired exit from the fingerprint epoch 9, and the rest with half the margin
+      (open items 270 and 276).
     - The hvx fingerprints (`wfp`, `fp`) hash guest RAM as one FNV-1a chain on one thread. That
       takes about 2 s each for Chatwoot's 3 GiB at every run's end. The Mac engine and KVM hash
       a tree of page hashes on several cores since the fingerprint epoch 4. hvx could do the
@@ -3931,3 +3939,35 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       A guest that sets the clock (an NTP daemon every 11 minutes) reads the virtual TSC's time.
     - Done at the merge of Milestones 465 and 470: `hv/hvx/safety/build-debug.sh` lists
       `hvx_cmos_test`.
+    - Milestone 476 (tentative number) keys a third change on the epoch 9, the ticks at the
+      guest's exits (`HVX_VM_EXIT_TICK`, the side module `hvxtl`). The reload of the main module
+      must take a module that has both flags. The main module refuses each run of an image of
+      the epoch 9 also for this flag.
+
+276. What Milestone 476 (tentative number) left of the single steps that land a tick on hvx.
+    - Most of a boot's ticks still land by single steps, because a kernel boot computes for long
+      stretches without a retired exit. The Redis example's boot found an exit for 22 of its 229
+      ticks, and Chatwoot's for 3,191 of its 18,096. Chatwoot's boot still spends about 7 s in
+      steps.
+    - In the Vaultwarden example's boot, 43 % of the steps step a REP string instruction. Each
+      iteration is one exit, in the last 128 branches before a target. A hop over such a stretch
+      needs more branches left than the largest skid, so the module steps them.
+    - The margin of 128 branches trusts the skid measured on the bare-metal machine's CPU. It
+      was at most 40 branches in this milestone's boots, 49 in Linux, and 107 in a crafted loop.
+      No other CPU model was measured. An overshoot makes the run one that may not repeat, and the
+      engine then prints `ticks of the branch clock overshot their landing`.
+    - A VM with several vCPUs and the in-kernel scheduler ignores the flag. Its turn ends land
+      exactly, as before.
+    - A run call costs about 4 µs of host time beyond the guest's own. Fewer, longer run calls
+      would save about 0.5 s of Chatwoot's boot and about 3 s of its run. They would also move
+      the stops at which the host sees a line, so they need a fingerprint epoch.
+    - A latest landing of 262,144 branches instead of 65,536 would land more ticks at exits.
+      Chatwoot's boot and run would spend 1.8 s and 1.4 s less in steps, and its ticks would
+      come up to a quarter of a tick's period late.
+    - The syzkaller smoke run of this milestone found a stall of the module that its change does
+      not reach. The fuzzer made a VM with the in-kernel scheduler and the branch clock. It gave
+      the VM a snapshot whose branch count is far past its next tick, which `HVX_SET_SNAPSHOT`
+      does not check. The run call then landed every missed tick in one loop with interrupts
+      off, and the kernel reported `rcu detected stall`. A VM without the scheduler returns to
+      userspace after 256 such ticks. The code is the same in `main`'s module. A fix needs a
+      bound on that loop, or a check of the snapshot.

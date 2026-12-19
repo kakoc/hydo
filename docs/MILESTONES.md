@@ -1935,3 +1935,9 @@ build machine, before 2026-10-13.
   with every recorded byte. From the fingerprint epoch 9 the initramfs is one gzip member made on
   every thread at level 6. A test build at the epoch 9 took 30 s for the same two builds. The
   epoch stays 8, so nothing recorded moved (open items 105 and 254).
+- Milestone 476 (tentative number): ticks at the guest's exits on hvx, keyed on the fingerprint
+  epoch 9. The module stepped about 1,700 instructions to land each tick of the branch clock on
+  its branch. With `HVX_VM_EXIT_TICK` (side module `hvxtl`) a tick lands at the guest's next
+  retired exit instead, or 65,536 branches after its target with half the steps. Chatwoot's boot
+  of the epoch 9 spent 7.1 s in steps instead of 17.1 s. The epoch stays 8, so nothing recorded
+  moved (open items 105, 267, 270 and 276).
