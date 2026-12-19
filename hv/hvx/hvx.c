@@ -868,6 +868,11 @@ struct hvx_vcpu {
 	u64 pmu_ticks, pmu_over, pmu_steps, pmu_land;	/* statistics */
 	u32 pmu_flat;			/* consecutive landing steps that retired no branch */
 	u64 pmu_hops;			/* statistics: branch-free stretches skipped (see HVX_PMU_HOP_STEPS) */
+	bool pmu_hop;			/* the last entry was a hop */
+	/* HVX_VM_EXIT_TICK (M476): this call goes on after the module's own preemption
+	 * (hvx_run_resched), so its start is no retired exit and lands no tick */
+	bool pmu_cont;
+	u64 late_hist[20];		/* DIAGNOSTIC (dmesg TICKSTAT): branches past the target, log2 */
 	u64 chaos_nmi_k;		/* exits counted for chaos_nmi */
 	u64 tj_applied, tj_hash, tj_last;	/* tick-jitter statistics (HVX_GET_TJITTER) */
 	u64 xt_applied, xt_hash, xt_first, xt_last;	/* inserted-tick statistics (HVX_GET_XTICK) */
@@ -982,6 +987,10 @@ struct hvx_vm {
 	struct page *pt_topa;		/* the ToPA table */
 	u64 pt_mask, pt_status;		/* RTIT_OUTPUT_MASK_PTRS / RTIT_STATUS between runs */
 	u64 pmu_period, pmu_tick_tsc;
+	/* HVX_VM_EXIT_TICK (M476): a tick lands at the next retired exit after its target, or
+	 * HVX_PMU_LATE branches after it. Off on a VM with the scheduler. */
+	bool exit_tick;
+	u64 tick_margin;		/* HVX_PMU_MARGIN, or HVX_PMU_EXIT_MARGIN with exit_tick */
 	/* turn control (HVX_SET_TURNCTL, hv/hvx/FASTTURN.md): the turn-end landing margin and
 	 * the seeded burst policy. Policy, not state: not in any snapshot. */
 	u64 turn_margin;
@@ -1724,6 +1733,14 @@ static inline u32 seg_ar(u16 ar)
 				 (1ULL << 20) | (1ULL << 22))	/* cond-branch, USR|OS|INT|EN */
 #define HVX_PMU_MASK		((1ULL << 48) - 1)
 #define HVX_PMU_MARGIN		256ULL		/* branches of slack for overflow skid */
+/*
+ * The landing margin of a VM with HVX_VM_EXIT_TICK (M476). Only the ticks that find no retired
+ * exit are landed by steps there, and half the margin halves their steps. Where a tick lands does
+ * not depend on the margin, as long as it exceeds the overflow skid: the largest skid measured
+ * is 107 branches in a crafted loop and 49 in Linux (FASTTURN.md), and at most 40 in M476's
+ * boots of real services. The hops below already trust a skid below 128 (HVX_PMU_HOP_MIN).
+ */
+#define HVX_PMU_EXIT_MARGIN	128ULL
 /*
  * Landing steps are per INSTRUCTION, and a REP string instruction takes one MTF exit per
  * iteration without retiring a single conditional branch -- a 64 MiB `rep stos` would be
@@ -5523,6 +5540,9 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 	unsigned int safety = 0;	/* all in-kernel iterations: pathological-storm cap */
 	unsigned int streak = 0;	/* consecutive non-retired exits: host-preempt bound */
 	u64 stepped = vcpu->carry_stepped;
+	/* HVX_VM_EXIT_TICK (M476): the loop top follows a retired exit (or starts a run call that
+	 * does not go on after a preemption), so a tick whose target has passed may land here */
+	bool tick_ok = !vcpu->pmu_cont;
 	long resume = 0;
 	int ret = 0;
 	/* In-kernel vCPU scheduler (HVX_VM_SMP_SCHED): this call runs one turn (or the
@@ -5692,9 +5712,29 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 			 * the margin: counted as an overshoot (must stay 0).
 			 */
 			while (vcpu->pmu_total >= vcpu->pmu_next) {
-				if (vcpu->pmu_total > vcpu->pmu_next || !vcpu->pmu_step)
-					vcpu->pmu_over++;
 				bool xtra = false;
+
+				if (vm->exit_tick) {
+					/*
+					 * M476: the target has passed. The tick lands at this loop
+					 * top when it follows a retired exit (tick_ok), else at the
+					 * first instruction boundary after the branch next + late,
+					 * landed exactly as a plain tick. Past that branch without
+					 * stepping is an overshoot (must stay 0).
+					 */
+					u64 hard = vcpu->pmu_next + HVX_PMU_LATE;
+					u64 late = vcpu->pmu_total - vcpu->pmu_next;
+
+					if (!tick_ok && vcpu->pmu_total < hard)
+						break;
+					if (tick_ok && vcpu->pmu_total <= hard)
+						fts->exit_ticks++;
+					else if (vcpu->pmu_total > hard || !vcpu->pmu_step)
+						vcpu->pmu_over++;
+					fts->late_sum += late;
+					vcpu->late_hist[late ? min_t(unsigned int, fls64(late), 19) : 0]++;
+				} else if (vcpu->pmu_total > vcpu->pmu_next || !vcpu->pmu_step)
+					vcpu->pmu_over++;
 
 				if (vm->xt_on)
 					xtra = hvx_xt_next(vm, vcpu);	/* grid (+ jitter) + inserted ticks */
@@ -5740,6 +5780,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				}
 			}
 		}
+
+		tick_ok = false;	/* M476: until the next retired exit */
 
 		/*
 		 * In-kernel scheduler: end the turn once the VM-wide branch count reaches
@@ -5873,8 +5915,11 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 		}
 
 		if (vcpu->pmu_live) {
-			u64 rem, n, tgt = vcpu->pmu_next, margin = HVX_PMU_MARGIN;
+			u64 rem, n, tgt = vcpu->pmu_next, margin = vm->tick_margin;
 			bool step, force = false;
+
+			if (vm->exit_tick)
+				tgt += HVX_PMU_LATE;	/* M476: the latest landing */
 
 			if (sched) {
 				/* land on whichever comes first: the next tick or the turn's
@@ -5887,7 +5932,7 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				}
 			}
 			rem = tgt - vcpu->pmu_total;
-			vcpu->fts_tgt_turn = force || tgt != vcpu->pmu_next;	/* DIAGNOSTIC */
+			vcpu->fts_tgt_turn = force || (!vm->exit_tick && tgt != vcpu->pmu_next);	/* DIAGNOSTIC */
 			step = force || rem <= margin;
 			n = step ? 0x40000000ULL : rem - margin;
 			if (n > 0x40000000ULL)
@@ -5898,6 +5943,11 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				vcpu->pmu_flat = 0;
 				vcpu->pmu_hops++;
 			}
+			if (step && !vcpu->pmu_step && !vcpu->pmu_hop) {	/* DIAGNOSTIC (M476) */
+				fts->landings++;
+				fts->land_rem += rem;
+			}
+			vcpu->pmu_hop = !step && n == 1 && !force;
 			vcpu->pmu_n = n;
 			vcpu->pmu_step = step;
 			/*
@@ -6051,6 +6101,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				 * never retires another branch cannot hold the host CPU. */
 				vcpu->pmu_steps++;
 				vcpu->pmu_flat++;
+				if (vcpu->pmu_flat > HVX_PMU_HOP_STEPS)
+					fts->flat_steps++;	/* DIAGNOSTIC (M476) */
 				if (++safety >= HVX_SAFETY_CAP && !sched) {
 					ex->reason = HVX_EXIT_THROTTLE;
 					ex->insn_len = 0;
@@ -6433,6 +6485,7 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				stepped++;
 				safety++;
 				streak = 0;
+				tick_ok = true;	/* M476: a retired exit (the next loop top, or the next call) */
 
 				if (sched) {
 					u32 is = (u32)vmread(GUEST_INTERRUPTIBILITY);
@@ -6586,11 +6639,13 @@ static int hvx_run_resched(struct hvx_vcpu *vc, struct hvx_exit *ex,
 
 	vc->carry_guard = 0;
 	vc->carry_stepped = 0;
+	vc->pmu_cont = false;
 	for (;;) {
 		memset(ex, 0, sizeof(*ex));
 		ret = hvx_run_vcpu(vc, ex, single_step, max_insns);
 		if (ret || ex->reason != HVX_EXIT_PREEMPT)
 			break;
+		vc->pmu_cont = true;	/* M476: the next call goes on at a host-timed point */
 		/* progress = a retired exit, a retired branch, or a REP counter moving */
 		if (vc->carry_guard != last_guard || vc->pmu_total != last_total ||
 		    vc->regs.rcx != last_rcx) {
@@ -6611,6 +6666,7 @@ static int hvx_run_resched(struct hvx_vcpu *vc, struct hvx_exit *ex,
 	}
 	vc->carry_guard = 0;
 	vc->carry_stepped = 0;
+	vc->pmu_cont = false;
 	return ret;
 }
 
@@ -7262,6 +7318,9 @@ static int hvx_create_vm(struct hvx_vm *vm, struct hvx_config *cfg)
 	vm->tsc_jitter = (cfg->flags & HVX_VM_TSC_JITTER) ? 1 : 0;	/* M454 */
 	vm->cmos_on = !!(cfg->flags & HVX_VM_CMOS_CLOCK);	/* M470 */
 	hvx_cmos_reset(vm);
+	/* M476: ticks at retired exits (not with the scheduler, whose turns land exactly) */
+	vm->exit_tick = (cfg->flags & HVX_VM_EXIT_TICK) && !((cfg->flags & HVX_VM_SMP_SCHED) && nv > 1);
+	vm->tick_margin = vm->exit_tick ? HVX_PMU_EXIT_MARGIN : HVX_PMU_MARGIN;
 	if (vm->cpu_v3)
 		vm->cpu_v2 = 1;		/* v3 includes v2 */
 	vm->pmu_clock = (cfg->flags & HVX_VM_PMU_CLOCK) ? 1 : 0;
@@ -7406,6 +7465,14 @@ static void hvx_dump_exit_stats(struct hvx_vm *vm)
 				f->skid_hist[0], f->skid_hist[1], f->skid_hist[2], f->skid_hist[3],
 				f->skid_hist[4], f->skid_hist[5], f->skid_hist[6], f->skid_hist[7],
 				f->skid_hist[8], f->skid_hist[9], f->rearms);
+		}
+		if (vc->vm->exit_tick && vc->pmu_ticks) {	/* M476 */
+			const u64 *h = vc->late_hist;
+
+			pr_info("hvx: TICKSTAT vcpu=%u ticks=%llu exit_ticks=%llu late_sum=%llu over=%llu late_log2=%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+				i, vc->pmu_ticks, vc->fts.exit_ticks, vc->fts.late_sum, vc->pmu_over,
+				h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], h[9],
+				h[10], h[11], h[12], h[13], h[14], h[15], h[16], h[17], h[18], h[19]);
 		}
 		for (b = 0; b < 64; b++) {
 			u64 c = vc->exit_hist[b];

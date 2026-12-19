@@ -218,9 +218,10 @@ dry-runs the packages on every pull request that changes one. The details are in
 the defaults that M424 to M443 kept waiting for it (below). M470 (tentative number) keys two
 defaults of the hvx engine on the epoch 9, which a later release turns on. They are the CMOS clock
 and the RAM's tree hash in the fingerprint (docs/REBASELINE.md section 42, "The engines" below).
-M474 (tentative number) keys the KVM engine's portable fingerprints on the epoch 9 too. The pass of 0.13.0 re-recorded
-every value of the list at epoch 8 on hvx, the Mac, and KVM (docs/REBASELINE.md sections 40 and
-41). Every image and every run moved. One verdict changed: etcd 3.5.5's power cut moved from step
+M474 (tentative number) keys the KVM engine's portable fingerprints on the epoch 9 too, and M476
+(tentative number) a third default of the hvx engine, the ticks at the guest's exits. The pass of
+0.13.0 re-recorded every value of the list at epoch 8 on hvx, the Mac, and KVM (docs/REBASELINE.md
+sections 40 and 41). Every image and every run moved. One verdict changed: etcd 3.5.5's power cut moved from step
 21 to step 20. An image built at epoch 7 boots the Mac and KVM guest
 kernels with `/proc/<pid>/io` (M376, below). The pass of 0.8.0 re-recorded the list at epoch 7 on
 hvx, the Mac and KVM (docs/REBASELINE.md section 35), the Mac's voting image last, on
@@ -374,6 +375,20 @@ this hydo's epoch yet, so every image runs as before. With a test image of the e
 module `hvxrtc`, the Vaultwarden example's boot took about 3.0 s instead of 5.4 s. A
 fingerprint of Chatwoot's 3 GiB guest took 0.23 s instead of 2.0 s. Only `hvxrtc` has the clock
 until the main module is reloaded (open item 270). Details: `docs/HISTORY.md` Milestone 470.
+
+**Ticks at the guest's exits, waiting for the epoch 9 (M476, tentative number).** The module
+single-steps the last instructions before each tick of the branch clock, so that the tick lands
+at its exact branch. In Linux that is about 1,700 steps per tick, 17 s of Chatwoot's boot of
+77 s. A
+module built from this branch has the flag `HVX_VM_EXIT_TICK`. A tick then lands at the guest's
+next retired exit after its target branch (I/O, MMIO, CPUID, an MSR, RDTSC or HLT), which needs
+no step. When no such exit comes within 65,536 branches, the tick lands at that branch, stepped
+from 128 branches before it instead of 256. The flag is keyed on the epoch 9
+(`hydo_image::EpochDefaults::hvx_exit_tick`, `--tick-landing exit`). The side module `hvxtl` ran
+a test image of the epoch 9. Chatwoot's boot spent 7.1 s in steps instead of 17.1 s, and its run
+3.1 s instead of 12.1 s. `HVX_EXPLORE_PHASES=1` prints the landing counters. Only
+`hvxtl` has the flag until the main module is reloaded (open item 270). Details:
+`docs/HISTORY.md` Milestone 476.
 
 **The Mac engine.** `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 through Hypervisor.framework,
 with two guest kernels: `Image-explore`, and `Image-explore-netns` for `network: bridge`. An image

@@ -103,7 +103,10 @@ models — is the `syz_ext_hvx_guest` extension above.
 `safety.sh runner` runs the debug VM and the fuzzer on GitHub's hosted runners (Milestone 465).
 It needs no build machine. The bare-metal machine builds the bundles first (`safety.sh build`, or
 `build-debug.sh` with `DEBUG_OUT` for each bundle). A bundle is one `hvx.c` built for the debug
-kernel, with its tests and its initramfs, in `~/$SAFETY_TREE/<bundle>`.
+kernel, with its tests and its initramfs, in `~/$SAFETY_TREE/<bundle>`. A baseline bundle of an
+older `hvx.c` takes its own header with `HVX_ABI` (Milestone 476, tentative number), as in
+`DEBUG_OUT=debug-orig HVX_C=<old hvx.c> HVX_ABI=<its hvx_abi.h> build-debug.sh`. Without it the
+module is built with this tree's header, and its `HVX_GET_CAPS` names flags that its code lacks.
 
 ```
 SAFETY_TREE=hydo-safety SAFETY_BUNDLES="debug debug-orig" SAFETY_REPS=6 \

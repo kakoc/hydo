@@ -117,7 +117,8 @@ fn structs_and_ioctls_match_the_header() {
         hvx_turnctl { margin, burst_seed, burst_len, burst_q, burst_permille, pad0, burst_window, burst_turns, clipped, pad }
         hvx_ftstat_vcpu { calls, total_cyc, fpu_cyc, vmxon_cyc, pmu_cyc, vmcs_cyc, load_cyc, save_cyc,
             pmuoff_cyc, vmxoff_cyc, step_entries, step_cyc, free_entries, free_cyc, ovf, skid_max, skid_sum,
-            skid_hist, steps_turn, steps_tick, rearms, resident, step_hw_cyc, pad }
+            skid_hist, steps_turn, steps_tick, rearms, resident, step_hw_cyc, flat_steps, landings,
+            land_rem, exit_ticks, late_sum }
         hvx_ftstat { n_vcpus, pad0, tsc_khz, sched_cyc, sched_turns, pad, v }
         hvx_pt_config { buf_mib, flags, pad, cr3, lo, hi }
         hvx_pt_status { bytes, buf_bytes, status, ctl, saved, pad }
@@ -230,6 +231,8 @@ fn structs_and_ioctls_match_the_header() {
         ("HVX_TSC_JITTER_KEY".into(), HVX_TSC_JITTER_KEY as usize),
         ("HVX_TSC_JITTER_MASK".into(), HVX_TSC_JITTER_MASK as usize),
         ("HVX_VM_KNOWN_FLAGS".into(), HVX_VM_KNOWN_FLAGS as usize),
+        ("HVX_VM_EXIT_TICK".into(), HVX_VM_EXIT_TICK as usize),
+        ("HVX_PMU_LATE".into(), HVX_PMU_LATE as usize),
         ("HVX_VM_CMOS_CLOCK".into(), HVX_VM_CMOS_CLOCK as usize),
         ("HVX_CMOS_SZ".into(), HVX_CMOS_SZ),
         ("HVX_CMOS_TSC_HZ".into(), HVX_CMOS_TSC_HZ as usize),

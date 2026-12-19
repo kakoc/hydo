@@ -1962,3 +1962,9 @@ build machine, before 2026-10-13.
   the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and
   KVM. The tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap
   names 0.13.1.
+- Milestone 476 (tentative number): ticks at the guest's exits on hvx, keyed on the fingerprint
+  epoch 9. The module stepped about 1,700 instructions to land each tick of the branch clock on
+  its branch. With `HVX_VM_EXIT_TICK` (side module `hvxtl`) a tick lands at the guest's next
+  retired exit instead, or 65,536 branches after its target with half the steps. Chatwoot's boot
+  of the epoch 9 spent 7.1 s in steps instead of 17.1 s. The epoch stays 8, so nothing recorded
+  moved (open items 105, 267, 270 and 276).

@@ -28,7 +28,7 @@ TESTS="hvx_test hvx_rdtsc_test hvx_step_test hvx_tscclock_test hvx_snapshot_test
 hvx_verify hvx_console_test hvx_bigmem_test hvx_scale_test hvx_cpuid_test hvx_sregs_test
 hvx_input_test hvx_smp_test hvx_virtio_iso_test hvx_virtio_pci_test hvx_fault_test hvx_net_test
 hvx_net_fault_test hvx_bug_f0_test hvx_fuzzresume_test hvx_pmu_test hvx_bigram_test hvx_avx_test
-hvx_cpucache_test hvx_sparse_test hvx_tscjit_test hvx_cmos_test
+hvx_cpucache_test hvx_sparse_test hvx_tscjit_test hvx_cmos_test hvx_exittick_test
 hvx_sched_pmu_test hvx_sched_race_test hvx_sipi_test hvx_sched_sweep_test hvx_sched_burst_test
 hvx_linux hvx_boot_verify hvx_disk_boot_verify"
 REPROS="hvx_repro_pageleak hvx_repro_pmu hvx_repro_txlen hvx_repro_unsync hvx_repro_pcishift hvx_repro_diskrace hvx_repro_repins hvx_repro_vqloop"
@@ -38,7 +38,9 @@ rm -rf "$D/root"; mkdir -p "$D/root"/{bin,hvx,guest,proc,sys,dev,tmp}
 
 # 1. the module, built against the debug kernel (KASAN/KCOV/UBSAN flags come from its kbuild)
 rm -rf "$D/mod"; mkdir -p "$D/mod"
-cp "${HVX_C:-$HVX/hvx.c}" "$D/mod/hvx.c"; cp "$HVX/hvx_abi.h" "$HVX/Makefile" "$D/mod/"
+# HVX_ABI: the module's own header, for a baseline hvx.c older than this tree's header (whose
+# HVX_GET_CAPS would otherwise name flags its code lacks); the tests keep this tree's header
+cp "${HVX_C:-$HVX/hvx.c}" "$D/mod/hvx.c"; cp "${HVX_ABI:-$HVX/hvx_abi.h}" "$D/mod/hvx_abi.h"; cp "$HVX/Makefile" "$D/mod/"
 echo "make -C '$K' M='$D/mod' modules" > "$D/mod/build.sh"
 safety_build "$D/mod/build.sh" "$D/mod/make.log" gnumake flex bison bc elfutils openssl perl
 grep -E 'warning:|error:' "$D/mod/make.log" | grep -v 'compiler differs' || true

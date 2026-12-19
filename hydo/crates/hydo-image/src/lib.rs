@@ -94,7 +94,9 @@ pub const VERSION: u64 = 1;
 /// CMOS clock ([`EpochDefaults::hvx_cmos_clock`]) and the tree hash of guest RAM
 /// ([`EpochDefaults::hvx_ram_tree`]), so that a later release turns them on by raising the epoch.
 /// Milestone 474 (tentative number) keys the KVM engine's portable fingerprints on it
-/// ([`EpochDefaults::kvm_portable_fp`]).
+/// ([`EpochDefaults::kvm_portable_fp`]). Milestone 476 (tentative number) keys a third hvx default
+/// on it, the landing of the hvx engine's ticks at the guest's exits
+/// ([`EpochDefaults::hvx_exit_tick`]).
 pub const EPOCH: u64 = 8;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
@@ -316,6 +318,13 @@ pub struct EpochDefaults {
     /// was opt-in (`HYDO_KVM_PORTABLE_FP=1`). Every KVM fingerprint moves, because the portable
     /// form hashes its own prefix: from epoch 9 (Milestone 474, tentative number).
     pub kvm_portable_fp: bool,
+    /// The hvx engine lands a tick of the PMU branch clock at the guest's next retired exit after
+    /// the tick's target branch, or 65,536 branches after it when no such exit comes
+    /// (`HVX_VM_EXIT_TICK`, Milestone 476, tentative number). Before, every tick landed at its
+    /// target branch, and the module single-stepped about 1,700 instructions to reach it: a fifth
+    /// of a busy guest's time on hvx. The guest sees its ticks at other instructions, so every
+    /// fingerprint of hvx moves, and the main module needs a reload: from epoch 9.
+    pub hvx_exit_tick: bool,
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -355,6 +364,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         hvx_cmos_clock: epoch >= 9,
         hvx_ram_tree: epoch >= 9,
         kvm_portable_fp: epoch >= 9,
+        hvx_exit_tick: epoch >= 9,
     }
 }
 
@@ -884,6 +894,8 @@ mod tests {
                 assert!(!d.hvx_cmos_clock && !d.hvx_ram_tree, "epoch {e} {arch}");
                 // Milestone 474 (tentative number): KVM's portable fingerprints too
                 assert!(!d.kvm_portable_fp, "epoch {e} {arch}");
+                // Milestone 476 (tentative number): the hvx engine's ticks at exits too
+                assert!(!d.hvx_exit_tick, "epoch {e} {arch}");
             }
         }
         // epoch 8 (Milestone 447, tentative number): every default that waited for it
@@ -912,15 +924,16 @@ mod tests {
             }
         );
         assert_eq!(defaults(EPOCH, "x86_64"), eight);
-        // epoch 9 (Milestones 470 and 474, tentative numbers; not this hydo's epoch yet): the hvx
-        // engine's CMOS clock and RAM tree, and the KVM engine's portable fingerprints; the rest
-        // as at epoch 8
+        // epoch 9 (Milestones 470, 474 and 476, tentative numbers; not this hydo's epoch yet):
+        // the hvx engine's CMOS clock, RAM tree and ticks at exits, and the KVM engine's portable
+        // fingerprints; the rest as at epoch 8
         assert_eq!(
             defaults(9, "x86_64"),
             EpochDefaults {
                 hvx_cmos_clock: true,
                 hvx_ram_tree: true,
                 kvm_portable_fp: true,
+                hvx_exit_tick: true,
                 ..eight
             }
         );
