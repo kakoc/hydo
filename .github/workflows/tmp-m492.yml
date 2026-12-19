@@ -97,7 +97,7 @@ jobs:
             m=$mf; [ $v = on ] && m=hydo-m492-on.yaml
             (cd "$md" && timeout 3600 hydo build "$m" --out /mnt/w/img-$v) > /mnt/w/out/build-$v.txt 2>&1 || { note "BUILD $v FAILED: $(tail -3 /mnt/w/out/build-$v.txt | tr '\n' ' ' | cut -c1-300)"; exit 0; }
           done
-          rm -rf /mnt/w/img-*/*-root
+          chmod -R u+w /mnt/w/img-*/*-root 2>/dev/null || true; rm -rf /mnt/w/img-*/*-root || true
           reg=$(ls "$md"/regressions/*.schedule 2>/dev/null | head -1)
           S=("disk=none | run")
           [ "$mf" = hydo.yaml ] && [ -n "$reg" ] && S+=("$(grep -v '^\s*#' "$reg" | grep -v '^\s*$' | head -1)")
