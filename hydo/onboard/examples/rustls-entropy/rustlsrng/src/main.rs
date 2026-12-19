@@ -4,6 +4,8 @@
 //! from CPU jitter at the first use, also outside FIPS mode, and aborts (status 134) when the
 //! jitter source's start-up tests fail. In a guest whose clock moves by the same step at each
 //! read they fail; with `guest.clock_jitter: true` they pass.
+//!
+//! `rustlsrng --serve FILE` does the same, writes the line to FILE, and runs on as a service.
 
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
@@ -27,10 +29,18 @@ fn main() {
     let sig = key
         .sign(&rng, b"eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJoeWRvIn0")
         .expect("a signature");
-    println!(
+    let line = format!(
         "rustlsrng: OK random={} public_key={}.. signature_bytes={}",
         hex(&buf),
         hex(&key.public_key().as_ref()[..8]),
         sig.as_ref().len()
     );
+    println!("{line}");
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() == 3 && args[1] == "--serve" {
+        std::fs::write(&args[2], format!("{line}\n")).expect("the ready file");
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    }
 }

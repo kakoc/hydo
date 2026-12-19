@@ -168,8 +168,8 @@ guest:
                                # guest RAM (default with browser:); see "The root on the disk"
   branch_tick: true            # optional (the KVM engine on Intel): interrupt code that runs
                                # without VM exits; see "Loops without VM exits"
-  clock_jitter: true           # optional (hvx and KVM): each read of the clock moves it by a
-                               # seeded amount; see "Programs that time their own work"
+  clock_jitter: true           # optional: each read of the clock moves it by a seeded
+                               # amount; see "Programs that time their own work"
   work_clock: true             # optional (the KVM engine on Intel): the clock also counts the
                                # guest's branches; see "Programs that time their own work"
   cgroup2: false               # optional: no cgroup2 mount on /sys/fs/cgroup at boot (default
@@ -1870,9 +1870,9 @@ hydo's engines move the guest's clock by fixed steps. hvx moves it at each read 
 CPU's time-stamp counter) and at each counted exit. The KVM engine moves it by 2.5 µs at each VM
 exit. Two kinds of programs fail under such a clock:
 
-- **Entropy sources that time short work.** Go's FIPS mode (`GODEBUG=fips140=on`) and AWS-LC's
-  (Rust's `aws-lc-rs` with its `fips` feature) time short pieces of work and test the
-  differences. Every difference is the same, so the test fails and the program stops at its
+- **Entropy sources that time short work.** Go's FIPS mode (`GODEBUG=fips140=on`) and AWS-LC
+  (Rust's `aws-lc-rs`; recent versions also without its `fips` feature) time short pieces of work
+  and test the differences. Every difference is the same, so the test fails and the program stops at its
   start.
 - **Programs that measure their own speed.** Syncthing hashes data between two reads of the
   clock for 150 ms of its own time at every start. On KVM the computing makes no exit, so the
@@ -1885,6 +1885,14 @@ KVM the clock itself. So a schedule gives the same amounts and the same fingerpr
 and a restored snapshot reads the same values. Go's and AWS-LC's FIPS modes start with it (the
 example `fips-entropy`). hvx needs a module of Milestone 454 or later (`HVX_VM_TSC_JITTER`); an
 older module stops the run before the boot and says so.
+
+On the Mac engine (Milestone 481, tentative number) every read of the guest's clock is a read of
+the counter `CNTPCT_EL0` that stops the guest: the guest kernel reads only that counter, and it
+answers user space's reads of `CNTVCT_EL0` with it. With the key each read first moves the
+counter by 0 to 63 ticks of its 24 MHz (up to 2.6 µs), a hash of a fixed key and the count of
+reads before it. The count is in the snapshot. Recent AWS-LC needs it also outside FIPS mode:
+rustls' default provider `aws-lc-rs` seeds AWS-LC's random generator from CPU jitter and stops
+with SIGABRT when the jitter source's tests fail (the example `rustls-entropy`).
 
 `guest.work_clock: true` (Milestone 454) makes the KVM engine's clock also move 2 ns for each
 conditional branch in user mode that the vCPU retired since its last exit. The engine counts them
