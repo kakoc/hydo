@@ -33,6 +33,7 @@ test = false
 
 [dependencies]
 hydo-config = { workspace = true }
+hydo-image = { workspace = true }
 hydo-manifest = { workspace = true }
 hydo-schedule = { workspace = true }
 serde_json = { workspace = true }

@@ -136,6 +136,78 @@ fn json(b: &[u8], what: &str) -> R<serde_json::Value> {
     serde_json::from_slice(b).map_err(|x| ComposeError(format!("{what}: {x}")))
 }
 
+/// Milestone 482 (tentative number): the digests by which a Docker names the image in the file
+/// `path`: the config digest of each image of its manifest.json (the image id of Docker's own
+/// store) and the digest of each manifest that its index.json lists (the image id of the
+/// containerd store, which `docker image inspect --platform` gives). Only those two small files
+/// are read; a plain tar archive is read by seeking past the layers.
+pub fn file_ids(path: &str) -> R<Vec<String>> {
+    let mut docs: Vec<(String, Vec<u8>)> = Vec::new();
+    let p = Path::new(path);
+    if p.is_dir() {
+        for n in ["manifest.json", "index.json"] {
+            if let Ok(b) = std::fs::read(p.join(n)) {
+                docs.push((n.to_string(), b));
+            }
+        }
+    } else {
+        let mut f = std::fs::File::open(p).map_err(|x| ComposeError::os(x, path))?;
+        let mut magic = [0u8; 2];
+        let gz = f.read_exact(&mut magic).is_ok() && magic == [0x1f, 0x8b];
+        if gz {
+            for (n, b, _) in tar_files(path)? {
+                if n == "manifest.json" || n == "index.json" {
+                    docs.push((n, b));
+                }
+            }
+        } else {
+            use std::io::Seek;
+            f.rewind().map_err(|x| ComposeError::os(x, path))?;
+            let mut a = tar::Archive::new(f);
+            let entries = a
+                .entries_with_seek()
+                .map_err(|x| ComposeError(format!("{path}: not a readable tar archive ({x})")))?;
+            for en in entries {
+                let mut en = en.map_err(|x| ComposeError(format!("{path}: {x}")))?;
+                let name = en
+                    .path()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let name = hydo_manifest::py::normpath(name.trim_start_matches('/'));
+                if (name == "manifest.json" || name == "index.json")
+                    && en.header().entry_type().is_file()
+                {
+                    let mut b = Vec::new();
+                    en.read_to_end(&mut b)
+                        .map_err(|x| ComposeError(format!("{path}: {x}")))?;
+                    docs.push((name, b));
+                }
+            }
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (n, b) in docs {
+        let v = json(&b, &format!("{path}: {n}"))?;
+        if n == "manifest.json" {
+            for en in v.as_array().into_iter().flatten() {
+                let c = en["Config"].as_str().unwrap_or("");
+                let hexd = hydo_manifest::py::basename(c).replace(".json", "");
+                if hexd.len() == 64 && hexd.chars().all(|c| c.is_ascii_hexdigit()) {
+                    out.push(format!("sha256:{hexd}"));
+                }
+            }
+        } else {
+            for d in v["manifests"].as_array().into_iter().flatten() {
+                if let Some(dg) = d["digest"].as_str() {
+                    out.push(dg.to_string());
+                }
+            }
+        }
+    }
+    out.dedup();
+    Ok(out)
+}
+
 /// {digest, variant, variants: [], config: {Entrypoint, Cmd, Env, WorkingDir, User, ExposedPorts,
 /// Healthcheck, Volumes}} of the image file `path` for `arch` (amd64 or arm64).
 pub fn config_from_file(path: &str, arch: &str) -> R<Y> {

@@ -94,7 +94,8 @@ pub const VERSION: u64 = 1;
 /// CMOS clock ([`EpochDefaults::hvx_cmos_clock`]) and the tree hash of guest RAM
 /// ([`EpochDefaults::hvx_ram_tree`]), so that a later release turns them on by raising the epoch.
 /// Milestone 474 (tentative number) keys the KVM engine's portable fingerprints on it
-/// ([`EpochDefaults::kvm_portable_fp`]).
+/// ([`EpochDefaults::kvm_portable_fp`]). Milestone 482 (tentative number) keys on it the guest's
+/// own host name in hydo's `/etc/hosts` ([`EpochDefaults::hosts_own_name`]).
 pub const EPOCH: u64 = 8;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
@@ -316,6 +317,52 @@ pub struct EpochDefaults {
     /// was opt-in (`HYDO_KVM_PORTABLE_FP=1`). Every KVM fingerprint moves, because the portable
     /// form hashes its own prefix: from epoch 9 (Milestone 474, tentative number).
     pub kvm_portable_fp: bool,
+    /// What an absent `guest.hosts_own_name` means: hydo-build writes the line
+    /// `127.0.1.1 <host name>` ([`OWN_NAME_ADDR`], [`guest_hostname`]) into the `/etc/hosts` it
+    /// makes, the guest's own and each image service's tree's, so a program that looks up the
+    /// guest's own host name finds it, as Docker writes each container's host name into the
+    /// container's `/etc/hosts`. Before, the name was missing, and Kafka's broker stopped at
+    /// its start with `java.net.UnknownHostException: hvm` when a listener named 0.0.0.0
+    /// (Milestone 482, tentative number). The files are in the image, so the default waits for
+    /// the next fingerprint epoch: from epoch 9. Before it, `guest.hosts_own_name: true` turns it
+    /// on. It decides the bytes of a new image only, and never changes an `/etc/hosts` that the
+    /// manifest writes itself (`root.text`).
+    pub hosts_own_name: bool,
+}
+
+/// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
+/// arm64 (the Mac engine's kernels set `CONFIG_DEFAULT_HOSTNAME`), and Linux's own default
+/// `(none)` on x86_64 (the hvx and KVM engines). Nothing in the guest changes it.
+pub fn guest_hostname(arch: &str) -> &'static str {
+    if arch == "arm64" {
+        "hvm"
+    } else {
+        "(none)"
+    }
+}
+
+/// The address that hydo's `/etc/hosts` gives the guest's own host name
+/// ([`EpochDefaults::hosts_own_name`]), as Debian gives a machine's name: a loopback address,
+/// which answers in the guest and in every service's network namespace.
+pub const OWN_NAME_ADDR: &str = "127.0.1.1";
+
+/// The `/etc/hosts` line that names the guest's host name on every engine (`127.0.1.1 hvm
+/// (none)`), as `hydo compose` writes it into the manifest's own `/etc/hosts` (Milestone 482,
+/// tentative number): an import does not know the engine it will run on.
+pub fn own_name_line_all() -> String {
+    format!(
+        "{OWN_NAME_ADDR} {} {}\n",
+        guest_hostname("arm64"),
+        guest_hostname("x86_64")
+    )
+}
+
+/// Whether the text of an `/etc/hosts` names `name` on a line that is not a comment.
+pub fn hosts_names(text: &str, name: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.split('#').next().unwrap_or("");
+        l.split_whitespace().skip(1).any(|w| w == name)
+    })
 }
 
 /// The `PATH` that `guest.path` gives the project's commands: busybox's own default.
@@ -355,6 +402,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         hvx_cmos_clock: epoch >= 9,
         hvx_ram_tree: epoch >= 9,
         kvm_portable_fp: epoch >= 9,
+        hosts_own_name: epoch >= 9,
     }
 }
 
@@ -884,6 +932,8 @@ mod tests {
                 assert!(!d.hvx_cmos_clock && !d.hvx_ram_tree, "epoch {e} {arch}");
                 // Milestone 474 (tentative number): KVM's portable fingerprints too
                 assert!(!d.kvm_portable_fp, "epoch {e} {arch}");
+                // Milestone 482 (tentative number): the own host name in /etc/hosts too
+                assert!(!d.hosts_own_name, "epoch {e} {arch}");
             }
         }
         // epoch 8 (Milestone 447, tentative number): every default that waited for it
@@ -921,9 +971,25 @@ mod tests {
                 hvx_cmos_clock: true,
                 hvx_ram_tree: true,
                 kvm_portable_fp: true,
+                hosts_own_name: true,
                 ..eight
             }
         );
+        assert!(defaults(9, "arm64").hosts_own_name);
+    }
+
+    /// Milestone 482 (tentative number): the guest's host name of each architecture, and the
+    /// line that names both.
+    #[test]
+    fn the_guests_own_host_name() {
+        assert_eq!(guest_hostname("arm64"), "hvm");
+        assert_eq!(guest_hostname("x86_64"), "(none)");
+        assert_eq!(own_name_line_all(), "127.0.1.1 hvm (none)\n");
+        let h = "127.0.0.1 localhost\n# hvm\n10.89.0.11 kafka\n";
+        assert!(!hosts_names(h, "hvm"));
+        assert!(hosts_names(h, "kafka") && !hosts_names(h, "10.89.0.11"));
+        let h = format!("{h}{}", own_name_line_all());
+        assert!(hosts_names(&h, "hvm") && hosts_names(&h, "(none)"));
     }
 
     /// Milestone 473 (tentative number): the parallel gzip of the arm64 initramfs waits for the

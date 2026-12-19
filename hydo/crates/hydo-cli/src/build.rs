@@ -146,6 +146,15 @@ pub fn cmd_build(ctx: &Ctx, argv: &[String]) -> i32 {
     if let Err(e) = fetch_emulators(ctx, &hb_argv[0], arch, &rest) {
         die(&e);
     }
+    // Milestone 482 (tentative number): an image file saved from the local Docker that the
+    // local Docker has built or pulled again since
+    for w in hydo_compose::localbuild::stale_warnings(&hb_argv[0], arch) {
+        if rest.iter().any(|f| f == "--check") {
+            println!("hydo: warning: {w}");
+        } else {
+            eprintln!("hydo: warning: {w}");
+        }
+    }
     hb_argv.extend(rest.iter().cloned());
     let bctx = hydo_build::Ctx {
         onboard: ctx.onboard(),

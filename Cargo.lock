@@ -589,6 +589,7 @@ version = "0.13.1"
 dependencies = [
  "flate2",
  "hydo-config",
+ "hydo-image",
  "hydo-manifest",
  "hydo-schedule",
  "libc",

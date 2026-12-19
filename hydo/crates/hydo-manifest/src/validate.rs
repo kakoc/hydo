@@ -174,6 +174,7 @@ pub(crate) const KNOWN_GUEST: &[&str] = &[
     "violation_logs",
     "resolv_conf",
     "ready_as_user",
+    "hosts_own_name",
     "description",
 ];
 pub const KNOWN_KNOB: &[&str] = &[
@@ -1148,6 +1149,11 @@ pub fn validate(m: &mut Value) -> R<()> {
         (
             "ready_as_user",
             "a readiness check runs hydo-oci of its own service as the service's user",
+        ),
+        // Milestone 482: the guest's own host name in hydo's /etc/hosts
+        (
+            "hosts_own_name",
+            "hydo's /etc/hosts names the guest's own host name",
         ),
     ] {
         if has(&guest, k)? {

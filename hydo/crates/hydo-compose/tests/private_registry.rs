@@ -794,7 +794,8 @@ fn push(base: &str) {
 /// into it, then `hydo-compose` and fetch-images.sh with a `credsStore` helper (as Docker Desktop
 /// and Colima set one up), and a wrong password. Then `--from-docker` with an image of the local
 /// Docker whose registry cannot be reached: the file is saved, pinned, saved again by
-/// fetch-images.sh, and a changed image is stopped at its pin.
+/// fetch-images.sh, and a changed image is stopped at its pin. A file that is there is compared
+/// with the local Docker's image under the name (Milestone 482, tentative number).
 #[test]
 fn with_docker_a_private_registry_and_from_docker() {
     let d = dir("docker");
@@ -974,4 +975,48 @@ fn with_docker_a_private_registry_and_from_docker() {
     let (rc, e) = fetch(&fd, &empty, &[(ACCEPT, "1")]);
     assert_eq!(rc, 0, "{e}");
     assert!(p.exists());
+    // Milestone 482 (tentative number): a file that is there is compared with the local Docker's
+    // image under the name; the same image keeps it without a save
+    let (rc, e) = fetch(&fd, &empty, &[]);
+    assert_eq!(rc, 0, "{e}");
+    assert!(e.contains(", as saved"), "{e}");
+    assert!(!e.contains("saving"), "{e}");
+    let manifest = fd.join("shop/hydo.yaml").display().to_string();
+    let host = hydo_compose::localbuild::host_arch();
+    assert!(
+        hydo_compose::localbuild::stale_warnings(&manifest, host).is_empty(),
+        "the same image"
+    );
+    // a local build under the pinned name after the save: the file stays, hydo build warns
+    // with the command, and fetch-images.sh says so and stops at the pin until it is accepted
+    let before = std::fs::read(&p).unwrap();
+    let ar3 = d.join("load3.tar");
+    docker_archive(&ar3, &tag, "#!/bin/sh\necho built again\n");
+    dk(&["load", "-q", "-i", &ar3.display().to_string()]).unwrap();
+    let w = hydo_compose::localbuild::stale_warnings(&manifest, host);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(
+        w[0].contains("is not the local Docker's") && w[0].contains("HYDO_ACCEPT_REBUILD=1 sh "),
+        "{w:?}"
+    );
+    let (rc, e) = fetch(&fd, &empty, &[]);
+    assert_eq!(rc, 1, "{e}");
+    assert!(e.contains("is not the local Docker's"), "{e}");
+    assert!(
+        e.contains("HYDO_ACCEPT_REBUILD=1 sh fetch-images.sh"),
+        "{e}"
+    );
+    assert_eq!(
+        std::fs::read(&p).unwrap(),
+        before,
+        "the file stays until it is accepted"
+    );
+    let (rc, e) = fetch(&fd, &empty, &[(ACCEPT, "1")]);
+    assert_eq!(rc, 0, "{e}");
+    assert_ne!(std::fs::read(&p).unwrap(), before, "{e}");
+    assert!(hydo_compose::localbuild::stale_warnings(&manifest, host).is_empty());
+    // without a Docker CLI a file that is there is used as it is
+    let (rc, e) = fetch(&fd, &empty, &[(DOCKER, "/nonexistent/docker")]);
+    assert_eq!(rc, 0, "{e}");
+    assert!(e.contains("no Docker CLI answers"), "{e}");
 }
