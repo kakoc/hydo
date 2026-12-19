@@ -39058,3 +39058,161 @@ acknowledged votes, and `votes.counted_soon` held 3.07 s after its anchor.
 stays outside the image, because hydo-build copies only the folder's `workload/` and `checks/`. No
 golden changed. A re-import on another day takes the import's new `guest.clock_start` when the
 person did not change it, as a fresh import did before.
+
+## Milestone 491 (tentative number): what the guest did when a phase ran out of hvx's time limit
+
+Status: done on 2026-12-19 on the branch `m491-hvx-exit-window` (from the local branch `merge4`,
+`c9b427fd`). The module change ran on the side module `hvxew` of the bare-metal machine; the
+main module was not reloaded. Nothing recorded moves, and the fingerprint epoch stays 8.
+
+**Why.** Milestone 484 (tentative number) made the Mac and KVM engines count the last exits of a
+phase that used up its exit budget. From that count they tell a busy guest from one that no
+timer interrupt reached (likely a hydo bug), and the controller names the services that were not
+ready yet. hvx has no exit budget. Its limit is the host time of a phase (`HVX_EXPLORE_WALL_SECS`,
+`--run-limit SECS`), and its VM loop runs in the kernel module, so the engine saw nothing of the
+guest's last exits. A phase out of time ended as `TIMEOUT <phase>` and kept only the stacks of
+Milestone 466.
+
+**Milestone 484's code.** The first commit takes Milestone 484's code from its branch
+(`ca32ca40c`) unchanged: `hydo-engine-proto`'s `budget` module, the controller's
+`budget_verdict` and `boot_result`, the explorer's shrink rule, `budget-at-end.json` and the
+diagnosis lines. Its guide section and its `docs/USE-CASES.md` rows came too. Its docs entries,
+goldens, Mac and KVM engine parts and example stay on that branch, because its docs and goldens
+conflict with `merge4`.
+
+**The module.** `hv/hvx/hvx.c` has a new flag `HVX_VM_EXIT_WINDOW`, bit 14 of `struct
+hvx_config.flags` (`HVX_VM_KNOWN_FLAGS` is now `(1u << 15) - 1`), and a new ioctl
+`HVX_GET_EXIT_WINDOW`, number 74. No branch in work used bit 14 or ioctl 74. With the flag:
+
+- The module keeps counters since the VM was made: the events, the ticks of the branch clock,
+  the interrupts injected and the LAPIC timer's among them, the HLT exits, the events at which the
+  timer's interrupt was due and not injected, and the events in user mode.
+- It keeps a ring of the last 65,536 events (`HVX_EXITWIN_N`), 24 bytes each: the guest's RIP,
+  its virtual TSC, the exit reason, the CPL, the timer-due bit, the vCPU, and the port, address or
+  MSR of the exit. An injected interrupt marks the last event, so the ring alone gives every count.
+- An event is an exit that the guest made (every exit but the branch clock's landing steps and
+  the host's own interrupts, NMIs and preemption-timer exits) or a tick of the branch clock.
+- The ioctl copies the counters, the module's histogram of exits by reason, and the ring's
+  entries from a given event on.
+
+The ring (1.5 MiB) is allocated when the VM is made, so the exit path allocates nothing, and it
+takes no lock beyond the VM's mutex that every ioctl holds. The record only reads guest state and
+is in no snapshot. A VM without the flag runs exactly the code it ran before, behind one
+`unlikely` test. The testing parameter `test_starve_timer=S` holds the LAPIC timer's interrupt
+back in a VM with the flag once its virtual TSC passes S seconds. It makes the starved timer that
+the summary calls stuck; 0, the default, leaves it off.
+
+The new test `hv/hvx/hvx_exitwin_test.c` runs one guest without and with the flag. The guest arms
+the TSC deadline with interrupts off, makes 100,000 CPUID and 100,000 RDTSC exits, loops 5,000,000
+branches without an exit, and halts. With the flag the final state is the same, and the counters
+are what the guest did: 200,003 events, no interrupt, the timer due at 166,668 of them and at the
+HLT, the last entry the HLT at its address. On a host with an exact PMU it runs the guest with the
+branch clock too, with 5 ticks. On a module without the flag it prints `PASS (without the flag
+only)`. It is in the lists of `deploy-metal.sh`, `gc/side-suite.sh` and the debug kernel's bundle,
+and syzkaller's description has the flag and the ioctl.
+
+**The engine.** `hydo-hvx` makes its VMs with the flag when the module has it
+(`HYDO_HVX_EXIT_WINDOW=0` turns it off). A phase reads the counters at its start and when its
+last tenth of host time starts. When the phase runs out of its time, the engine turns the
+difference into Milestone 484's summary (`hydo-hvx/src/exitwin.rs`). When that tenth had fewer
+than 65,536 events, because the host held the guest at its stops, the summary counts the ring's
+last entries of the phase instead. The engine writes the summary's two lines to its diagnostics
+before the stop where the host reads the guest. So the host writes `budget-at-end.json` with the
+kernel's names of the addresses, as on the Mac and KVM. The verdict gets the words of the class:
+
+- `TIMEOUT <phase> (the guest was busy)`;
+- `TIMEOUT <phase> (no timer interrupt reached the guest: likely a hydo bug)`.
+
+The controller adds what ran and the services not ready yet, with `(the engine's limit of host
+time for one phase of a run; ...)`. An eventually check that failed meanwhile is only named, as
+hvx's `TIMEOUT` always was. The advice speaks of `--run-limit SECS`, not of an exit budget, and a
+busy guest whose clock moved too little to judge is said to be so. The explorer keys a busy
+`TIMEOUT` as the plain `TIMEOUT <phase>`, so a shrink keeps a candidate whatever ran. It does not
+shrink a stuck one.
+
+**A change of Milestone 484's rule.** A run with the timer held back from guest second 5 ended in
+mysqld's `PAUSE` loop: 3,380,832 exits in the last tenth, the timer due at all of them, no timer
+interrupt, and the clock moved 12 ms. hvx's clock moves with the guest's branches, and the rule
+needs 100 ms of clock, so it said busy. The rule now also says stuck when the timer's interrupt
+was due at half of 1,000,000 exits or more and the guest took none (`STUCK_EXITS`), on every
+engine. Milestone 484's busy MySQL boot took 1,865 timer interrupts, so it stays busy.
+
+**Proof on the bare-metal machine.** The side module `hvxew` (`/dev/hvxew`, srcversion
+`8B3F594FA3AAFE9A86EDC14`) was built and loaded with `SIDE_DIR=hydo-m491/mod hv/hvx/m156/side.sh
+hvxew hv/hvx/hvx.c load`. The programs are this branch's `hydo` and `hydo-hvx`, built in
+`~/hydo-m491`. Every run below ran as the side suite runs it: `~/bin/hvx-run sudo env HOME=$HOME
+HVX_DEV=/dev/hvxew hydo run ...`.
+
+`sudo` resets the environment. A `hydo run` started as the user passes `HVX_DEV` to its wrapper,
+`sudo env` drops it, and the engine opens the main module `/dev/hvx`. The first round of this
+milestone ran so: the 8 runs gave the recorded values, and a forced time limit gave the plain
+`TIMEOUT boot`, because the main module lacks the flag. `~/bin/hvx-run sudo env HVX_DEV=/dev/hvxew
+env` prints no `HVX_DEV`. A script that runs `hydo` as the user with `HVX_DEV` set measures the
+main module, not the side module (open item 282).
+
+The pinned reproducers, `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`, each with the
+record off (`HYDO_HVX_EXIT_WINDOW=0`) and on, with the programs `335e5202…` and `30277374…`:
+
+| image | record off | record on |
+|---|---|---|
+| `m204/explore-ob-stack-old-disk.img` | `a76d7fe857fdb37c`, `ctl=84a3f0619a00b9e2` | the same |
+| `m204/explore-ob-stack-fix-disk.img` | `efbde7b57264be0f`, `ctl=087df49b7b36b10a` | the same |
+| `rel080/explore-ob-stack-old-disk.img` | `db33d71069816103`, `ctl=774dbc79de8ff21e` | the same |
+| `rel080/explore-ob-stack-fix-disk.img` | `c421af1ccb714225`, `ctl=c6f8396f04784be8` | the same |
+
+Every verdict was the recorded one, and no run wrote a summary.
+
+The two verdicts on `rel080/explore-ob-stack-fix-disk.img` (the stack example with MySQL), forced:
+
+| run | verdict | the summary |
+|---|---|---|
+| `--run-limit 2` | `TIMEOUT boot (the guest was busy)` | 183,440 exits in the early kernel, RDTSC and PAUSE, clock 0.093 s, no timer interrupt yet: too little to judge |
+| `--run-limit 5` | `TIMEOUT boot (the guest was busy) while the service `mysql` was not ready yet (...)` | the ring's last 65,536 exits, clock 0.418 s, 427 timer interrupts |
+| `--run-limit 8` | the same | 240,200 exits, clock 0.704 s, 761 timer interrupts, 83 % in user mode |
+| `test_starve_timer=1`, `--run-limit 30` | `TIMEOUT boot (no timer interrupt reached the guest: likely a hydo bug)` | 2,514,512 exits, 2,514,457 of them HLT, no timer interrupt, the timer due at 100 % |
+| `test_starve_timer=5`, `--run-limit 30` | `TIMEOUT boot (no timer interrupt reached the guest: likely a hydo bug) while the service `mysql` was not ready yet (...)` | 2,978,624 exits, all `PAUSE` in user mode at one address of `mysqld`, clock 0.012 s, no timer interrupt, the timer due at 100 % |
+
+The table's last two rows ran with the final programs (`hydo` `97dc45ed…`, `hydo-hvx`
+`b5bbdc23…`), after the change of Milestone 484's rule. The others ran with the programs before
+it (`hydo` `335e5202…`, `hydo-hvx` `30277374…`), whose results the change does not touch. The busy run of 5 s named its addresses: `native_sched_clock+0x6` (17,526 exits), three in
+`mysqld`, and `read_tsc+0x7`. The diagnosis of `hydo run` gave first `the exit budget (stop
+boot:197928): the guest took its timer interrupts, so it was busy, and the boot phase did not
+end in its host time. If the system needs longer, give more with --run-limit SECS ...`. The stuck
+run of guest second 1 named `pv_native_safe_halt+0xe` for 65,535 of the ring's exits: the idle
+loop, whose HLT the module steps over while the held-back interrupt stays pending.
+
+The module's suite, `SUITE_OUT=/var/tmp/m491 HVX_DEV=/dev/hvxew hv/hvx/gc/side-suite.sh off tests
+smp boots repro`, printed `ALL PASS (39 checks)` with the final programs. These are the 30
+hand-written tests (`hvx_exitwin_test` among them), the 4 several-vCPU tests (the sweep
+`39971eed9c2f35fe`), the 3 boots (`7a5559028ffbf52c`, `36583d533d7c989b`, `6584c954c2839491`),
+and both pinned reproducers of `~/hydo/build/m204` twice each, with the record on. Its repro part
+again with `SUITE_ENV=HYDO_HVX_EXIT_WINDOW=0` (a new variable of the suite for the engine's runs)
+printed `ALL PASS (2 checks)` with the same values. `hvx_hugeram_test 8192` gave
+`b71aaf1096f96f02`. `hvx_exitwin_test` passed three more times in a row, and on the older side
+module `hvxtl` it printed `PASS (without the flag only)`.
+
+**The safety net.** The bare-metal machine built two bundles against Milestone 465's debug kernel
+in `~/hydo-m491-safety` (a copy of Milestone 480's tree): `debug`, this branch's module (`hvx.ko`
+`86da1dbb584cc692`), and `debug-orig`, `merge4`'s `hvx.c` with its own header
+(`576d53e241980e39`). syzkaller's build checked 48 ioctl argument sizes with 0 mismatches. The
+runner mode of Milestone 465 started run 50471664199 on GitHub's runners (`SAFETY_TREE=hydo-m491-safety
+SAFETY_BUNDLES="debug debug-orig" SAFETY_REPS=6 RUNNER_MIN_OK=2 safety.sh runner both 20`). The
+smoke job of `debug` passed. When this milestone was handed back, the debug jobs that got an Intel
+host were still running, and the others had failed at once on AMD hosts (open item 282).
+
+**Tests.** On this Mac, all passed: `cargo fmt --all --check`; `cargo clippy` with `-D warnings` and
+`--all-targets` on `hydo-engine-proto`, `hydo-control`, `hydo-explore`, `hydo-config`, `hydo-hvx`
+and `hydo`; the tests of `hydo-engine-proto`, `hydo-control`, `hydo-explore`, `hydo-hvx` (its ABI
+test against the header among them) and `hydo-config` (its inventory, with
+`HYDO_HVX_EXIT_WINDOW`); `hydo-agents --test it`; `hydo --test it
+equivalence::cli_matches_golden`; `sh ci/vale.sh`. `hydo-hvx`'s engine builds only on Linux:
+`cargo clippy -p hydo-hvx --all-targets -- -D warnings` passed on the bare-metal machine. No
+golden changed.
+
+**What moves.** Nothing recorded. A module without the flag gives the plain `TIMEOUT <phase>`
+as before. With the module of this branch, a run that ends at hvx's time limit gets the class
+words and the controller's names in its verdict, and no recorded value is such a run. The class
+rule's new case changes the class of a Mac or KVM phase only when the guest took no timer
+interrupt in 1,000,000 exits with the interrupt due at half of them.
+
+**What stays open** is in open item 282.

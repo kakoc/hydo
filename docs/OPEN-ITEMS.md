@@ -4057,3 +4057,28 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       .env.example", but neither Compose file uses a variable.
     - PhotoPrism's root of 3,776 MiB leaves a data disk of 256 MiB in the 4,096 MiB that hvx
       maps. `--auto` made it so by itself, and photos would not fit.
+
+282. What Milestone 491 (tentative number) left of the record of the guest's last exits on hvx.
+    - The debug kernel's run of the change on GitHub's runners (run 50471664199) had not ended
+      when the milestone was handed back. Its results land in the safety stage of the run's
+      machine, and the module must not reach the main module before they show no new failure.
+    - Only the side module `hvxew` has `HVX_VM_EXIT_WINDOW`. The main module gets it at its next
+      reload, after the merge. Until then a phase that runs out of time on the main module ends
+      as the plain `TIMEOUT <phase>`.
+    - With the flag on, every exit the guest makes costs one or two more VMREADs (the guest's
+      CPL, and for an I/O or EPT exit its port or address). No run of this milestone measured
+      the cost against runs without the flag.
+    - The summary covers the phase's last tenth of host time, or the last 65,536 events when that
+      tenth had fewer. A guest that makes many exits per millisecond of its clock can give a
+      window of less than 100 ms of its clock. Below 1,000,000 exits the rule of Milestone 484
+      calls such a window busy.
+    - The stuck case on hvx ran only through the testing parameter `test_starve_timer` of the
+      side module, which holds the LAPIC timer's interrupt back. No real loop of the module or of
+      a device was seen.
+    - The record does not count the I/O ports by device, as the KVM engine's summary does. The
+      ring has each I/O exit's port, so the summary could split them.
+    - A `hydo run` that a user starts with `HVX_DEV` set runs its engine through `sudo env`,
+      which drops the variable, so the engine opens the main module `/dev/hvx`. hydo checks only
+      that the named device exists. The side suite runs `hydo` itself as root, which keeps it. A
+      script that proves a side module with a user's `hydo run` measures the main module. The
+      wrapper could pass `HVX_DEV=<device>` among the words after `sudo env`.
