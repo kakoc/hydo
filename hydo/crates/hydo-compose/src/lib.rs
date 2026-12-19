@@ -5121,9 +5121,13 @@ fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
     }
     if rep.comments_kept > 0 {
         s.lines.push(format!(
-            "kept your comments in {} places where the import's comments changed too \
+            "kept your comments in {} where the import's comments changed too \
              (the import's are in {})",
-            rep.comments_kept,
+            if rep.comments_kept == 1 {
+                "1 place".to_string()
+            } else {
+                format!("{} places", rep.comments_kept)
+            },
             hydo_manifest::py::basename(&record)
         ));
     }
@@ -5139,10 +5143,14 @@ fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
     }
     if !rep.conflicts.is_empty() {
         s.lines.push(format!(
-            "{} conflicts in {out}: each holds your version above its ======= line and the \
+            "{} in {out}: each holds your version above its ======= line and the \
              import's below. Keep one (or join them), delete the <<<<<<<, ======= and >>>>>>> \
              lines, then check with: hydo build {out} --check",
-            rep.conflicts.len()
+            if rep.conflicts.len() == 1 {
+                "1 conflict".to_string()
+            } else {
+                format!("{} conflicts", rep.conflicts.len())
+            }
         ));
         s.rc = 1;
         return Ok(s);

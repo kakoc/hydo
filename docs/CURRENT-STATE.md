@@ -1057,6 +1057,24 @@ real registry. Since M347 an image with only a linux/arm64 build is imported wit
 the Mac engine only, and fetch-images.sh stops on an x86_64 machine with that reason. `hydo compose
 --help` names `--from-docker`. Reference: `hydo guide workflow`.
 
+**A second import keeps the person's edits (M483, tentative number).** `hydo compose` and `hydo
+k8s` keep a copy of the manifest they wrote, `.<name>.generated` beside it
+(`hydo_compose::reimport`). An import over an existing manifest is a three-way merge of that copy,
+the manifest, and the new import:
+- A key that only the person changed, added or deleted keeps the person's version. A key that
+  only the import changed takes the import's.
+- A key that both changed is a conflict. The file holds both versions between `<<<<<<<` and
+  `>>>>>>>` lines, and the import exits with 1. hydo-build's YAML reader names such a line.
+- The items of a list match by `name:`, `id:` or `dst:`. A text value merges line by line, a flow
+  list as a set, and `guest.ram_mib` and `data.size_mib` take the larger value. When the import's
+  old and new values both hold `TODO`, the person's version stays.
+- A manifest without the copy is not overwritten. `--base FILE` names the earlier import's file,
+  and `--replace` keeps the old file as `<name>.before-import`. `hydo init`'s skeleton is
+  replaced as before.
+
+The import prints each kept edit, each applied change, and each conflict. Reference: the section
+"When the Compose file changes" of `hydo guide workflow`.
+
 **What Docker starts without being told (M435, tentative number).** Docker Compose starts every
 service at once, and hydo starts them one at a time. `hydo compose` now writes what a Compose file
 leaves to Docker:

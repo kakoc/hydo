@@ -3908,8 +3908,8 @@ new import with the file against that copy. A key that only the person changed k
 version, and a key that only the import changed takes the import's. A key that both changed is a
 conflict between `<<<<<<<` and `>>>>>>>` lines, and the import exits with 1. A file without the copy
 is not overwritten: `--base FILE` names the earlier import's file, and `--replace` writes the new
-import and keeps the old file as `hydo.yaml.before-import`. `hydo guide workflow`, "When the
-Compose file changes", gives the details.
+import and keeps the old file as `hydo.yaml.before-import`. The section "When the Compose file
+changes" of `hydo guide workflow` gives the details.
 
 | Compose | hydo.yaml |
 |---|---|

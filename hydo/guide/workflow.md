@@ -126,7 +126,7 @@ file's changes:
   `faults:`, a `guest:` key, `writable:`, a line of the `/etc/hosts` text. A key that only the
   Compose file changed takes the new value.
 - A key that both changed is a conflict. `hydo.yaml` then holds both versions between a
-  `<<<<<<<` line and a `>>>>>>>` line, yours above the `=======` line. Keep one, delete the three
+  `<<<<<<<` line and a `>>>>>>>` line. Yours comes before the `=======` line. Keep one, delete the three
   marker lines, and run `hydo build hydo/hydo.yaml --check`. The import exits with 1 until then.
 - For `guest.ram_mib` and `data.size_mib`, the import keeps the larger of the two values, without
   a conflict.
