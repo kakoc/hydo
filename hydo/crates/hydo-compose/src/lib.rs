@@ -26,6 +26,7 @@ pub mod openapi;
 pub mod ports;
 pub mod pyval;
 pub mod registry;
+pub mod reimport;
 pub mod shlex;
 pub mod start;
 pub mod yaml;
@@ -1118,6 +1119,12 @@ pub struct Opts {
     /// of a service, resolved and pinned as the service's own; the manifest gets `version:` and
     /// `versions:`, so that `U=<service>@<step>:<tag>` switches the service to it.
     pub upgrade_to: Vec<(String, String)>,
+    /// `--base FILE` (Milestone 483): the manifest that the earlier import wrote, for a manifest
+    /// that has no record of it (`.<name>.generated`, written since Milestone 483).
+    pub base: Option<String>,
+    /// `--replace` (Milestone 483): write the new import over the manifest, without a merge; the
+    /// earlier file is kept as `<name>.before-import`.
+    pub replace: bool,
     /// Set by `hydo k8s` (M243): the document comes from Kubernetes manifests, not from a
     /// Compose file, and its `x-hydo-*` keys carry what Compose cannot say.
     pub origin: Option<Origin>,
@@ -4799,6 +4806,7 @@ pub fn main_with_clock(
                 | "--network"
                 | "--docker"
                 | "--upgrade-to"
+                | "--base"
         ) {
             if i + 1 >= a.len() {
                 eprintln!("hydo-compose: {x} needs a value");
@@ -4813,6 +4821,7 @@ pub fn main_with_clock(
                 "--images-dir" => o.images_dir = Some(v),
                 "--lock" => o.lock = Some(v),
                 "--docker" => o.docker = Some(v),
+                "--base" => o.base = Some(v),
                 "--upgrade-to" => match v.split_once('=') {
                     Some((a, b)) if !a.is_empty() && !b.is_empty() => {
                         o.upgrade_to.push((a.to_string(), b.to_string()))
@@ -4839,6 +4848,9 @@ pub fn main_with_clock(
             i += 1;
         } else if x == "--from-docker" {
             o.from_docker = true;
+            i += 1;
+        } else if x == "--replace" {
+            o.replace = true;
             i += 1;
         } else if x.starts_with('-') {
             eprintln!("hydo-compose: unknown option {x}");
@@ -4897,12 +4909,28 @@ pub(crate) fn write_outputs(imp: &mut Importer, text: &str, out: &str, p: &str) 
     };
     let oabs = hydo_manifest::py::abspath(out);
     let odir = hydo_manifest::py::dirname(&oabs);
+    // Milestone 483: an earlier import's manifest keeps the person's edits
+    let settled = match settle(&imp.o, text, out, p) {
+        Ok(x) => x,
+        Err(rc) => return rc,
+    };
     if let Err(e) = std::fs::create_dir_all(&odir) {
         eprintln!("{p}: {}", ComposeError::os(e, &odir));
         return 1;
     }
-    if let Err(e) = std::fs::write(out, text) {
+    if let Some((from, to)) = &settled.backup {
+        if let Err(e) = std::fs::write(to, from) {
+            eprintln!("{p}: {}", ComposeError::os(e, to));
+            return 1;
+        }
+    }
+    if let Err(e) = std::fs::write(out, &settled.text) {
         eprintln!("{p}: {}", ComposeError::os(e, out));
+        return 1;
+    }
+    let record = record_path(out);
+    if let Err(e) = std::fs::write(&record, text) {
+        eprintln!("{p}: {}", ComposeError::os(e, &record));
         return 1;
     }
     let fs = join(&odir, "fetch-images.sh");
@@ -4939,7 +4967,13 @@ pub(crate) fn write_outputs(imp: &mut Importer, text: &str, out: &str, p: &str) 
             String::new()
         }
     );
-    if !NO_NEXT_LINE.load(std::sync::atomic::Ordering::Relaxed) {
+    for l in &settled.lines {
+        eprintln!("{p}: {l}");
+    }
+    if settled.rc != 0 {
+        return settled.rc;
+    }
+    if !settled.merged && !NO_NEXT_LINE.load(std::sync::atomic::Ordering::Relaxed) {
         eprintln!(
             "{p}: next: sh {fs}; then delete workload.run and the TODO invariant in {out} \
              (keep workload.steps and workload.timeout) and write the test as commands in \
@@ -4947,6 +4981,192 @@ pub(crate) fn write_outputs(imp: &mut Importer, text: &str, out: &str, p: &str) 
         );
     }
     0
+}
+
+/// The record of the last import, beside the manifest (Milestone 483): `.<name>.generated`, the
+/// manifest exactly as the import wrote it. The next import merges against it.
+pub fn record_path(out: &str) -> String {
+    let oabs = hydo_manifest::py::abspath(out);
+    join(
+        &hydo_manifest::py::dirname(&oabs),
+        &format!(".{}.generated", hydo_manifest::py::basename(&oabs)),
+    )
+}
+
+/// What [`write_outputs`] writes as the manifest, and what it says.
+struct Settled {
+    text: String,
+    /// The earlier file's text and where it is kept.
+    backup: Option<(String, String)>,
+    lines: Vec<String>,
+    /// The file was merged with an earlier import's (no "next:" line).
+    merged: bool,
+    rc: i32,
+}
+
+/// Whether a manifest is the skeleton of `hydo init` with no service yet: an import replaces it,
+/// as it did before Milestone 483.
+fn init_skeleton(text: &str) -> bool {
+    let first = text.lines().next().unwrap_or("");
+    if !(first.starts_with("# hydo plan for ") && first.contains("written by `hydo init`")) {
+        return false;
+    }
+    match hydo_manifest::yaml::parse_yaml(text, "hydo.yaml") {
+        Ok(m) => match m.get("services") {
+            None | Some(serde_json::Value::Null) => true,
+            Some(serde_json::Value::Array(a)) => a.is_empty(),
+            _ => false,
+        },
+        Err(_) => false,
+    }
+}
+
+/// Decide the manifest's new text (Milestone 483). No file yet: the import. A file: merged with
+/// the import, against the record of the import that wrote it (or `--base`). A file without a
+/// record is not overwritten, unless it is `hydo init`'s skeleton or `--replace` is given.
+fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
+    let mut s = Settled {
+        text: text.to_string(),
+        backup: None,
+        lines: Vec::new(),
+        merged: false,
+        rc: 0,
+    };
+    let cur = match std::fs::read_to_string(out) {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(s),
+        Err(e) => {
+            eprintln!("{p}: {}", ComposeError::os(e, out));
+            return Err(1);
+        }
+    };
+    let name = hydo_manifest::py::basename(out);
+    let keep_as = format!("{out}.before-import");
+    if o.replace {
+        if cur != text {
+            s.lines.push(format!(
+                "replaced {out} (--replace); the earlier file is kept as {keep_as}"
+            ));
+            s.backup = Some((cur, keep_as));
+        }
+        return Ok(s);
+    }
+    if reimport::has_conflict_markers(&cur) {
+        eprintln!(
+            "{p}: {out} still holds conflicts of the last import (lines that start with <<<<<<<): \
+             in each, keep your version or the import's, delete the <<<<<<<, ======= and >>>>>>> \
+             lines, and run the import again"
+        );
+        return Err(1);
+    }
+    let record = record_path(out);
+    let base = match &o.base {
+        Some(b) => match std::fs::read_to_string(b) {
+            Ok(x) => Some(x),
+            Err(e) => {
+                eprintln!("{p}: --base: {}", ComposeError::os(e, b));
+                return Err(1);
+            }
+        },
+        None => std::fs::read_to_string(&record).ok(),
+    };
+    if cur == text {
+        return Ok(s);
+    }
+    let Some(base) = base else {
+        if init_skeleton(&cur) {
+            s.lines.push(format!(
+                "replaced the skeleton that hydo init wrote; it is kept as {keep_as}"
+            ));
+            s.backup = Some((cur, keep_as));
+            return Ok(s);
+        }
+        eprintln!(
+            "{p}: {out} exists and was not written by this import: {} is missing, the copy of \
+             what the import wrote last (an import by hydo 0.13 or older, or a file written by \
+             hand), so hydo cannot tell your edits from the import's lines. Nothing is written.",
+            hydo_manifest::py::basename(&record)
+        );
+        eprintln!(
+            "{p}: to keep your edits, name the file that the earlier import wrote with --base \
+             FILE, for example from git: git show <commit>:<path of {name}> > /tmp/base.yaml; \
+             --replace writes the new import and keeps the earlier file as {keep_as}"
+        );
+        return Err(1);
+    };
+    s.merged = true;
+    let labels = reimport::Labels {
+        ours: format!("your {name}"),
+        theirs: format!("the new import ({p})"),
+    };
+    let (merged, rep) = reimport::merge(&base, &cur, text, &labels);
+    s.text = merged;
+    let list = |v: &[(String, String)]| {
+        v.iter()
+            .map(|(w, x)| format!("{w} {x}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    if rep.kept.is_empty() && rep.comments_kept == 0 && rep.conflicts.is_empty() {
+        s.lines.push(format!(
+            "{out}: no edits of yours since the last import; it is the new import"
+        ));
+    }
+    if !rep.kept.is_empty() {
+        s.lines.push(format!(
+            "kept your edits of {out} ({}): {}",
+            rep.kept.len(),
+            list(&rep.kept)
+        ));
+    }
+    if rep.comments_kept > 0 {
+        s.lines.push(format!(
+            "kept your comments in {} places where the import's comments changed too \
+             (the import's are in {})",
+            rep.comments_kept,
+            hydo_manifest::py::basename(&record)
+        ));
+    }
+    if !rep.applied.is_empty() {
+        s.lines.push(format!(
+            "took the import's changes ({}): {}",
+            rep.applied.len(),
+            list(&rep.applied)
+        ));
+    }
+    for (path, why) in &rep.conflicts {
+        s.lines.push(format!("CONFLICT {path}: {why}"));
+    }
+    if !rep.conflicts.is_empty() {
+        s.lines.push(format!(
+            "{} conflicts in {out}: each holds your version above its ======= line and the \
+             import's below. Keep one (or join them), delete the <<<<<<<, ======= and >>>>>>> \
+             lines, then check with: hydo build {out} --check",
+            rep.conflicts.len()
+        ));
+        s.rc = 1;
+        return Ok(s);
+    }
+    // the check of the data alone; a manifest whose test: section fills workload.run at load
+    // fails it before the merge too, and is only read
+    let check = |t: &str| {
+        hydo_manifest::yaml::parse_yaml(t, "hydo.yaml").and_then(|mut m| {
+            if hydo_manifest::yaml::parse_yaml(&cur, "hydo.yaml")
+                .and_then(|mut c| hydo_manifest::validate_data(&mut c))
+                .is_ok()
+            {
+                hydo_manifest::validate_data(&mut m)?;
+            }
+            Ok(())
+        })
+    };
+    if let Err(e) = check(&s.text) {
+        s.lines.push(format!(
+            "the merged {out} does not pass the check: {e}; fix it by hand, then: hydo build {out} --check"
+        ));
+        s.rc = 1;
+    }
+    Ok(s)
 }
 
 /// Set by `hydo onboard`, which prints one list of next steps itself (0.3.4's docs review: a

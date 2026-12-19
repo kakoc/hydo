@@ -17,6 +17,7 @@ mod placeholder;
 mod private_registry;
 mod pycheck;
 mod registry;
+mod reimport;
 mod start_and_clock;
 mod ulimits;
 mod upgrade_to;

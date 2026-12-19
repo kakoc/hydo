@@ -207,6 +207,9 @@ fn compose_equals_python() {
         std::fs::create_dir_all(&d).unwrap();
         let d = d.canonicalize().unwrap();
         prepare(case, &d);
+        // Milestone 483: an import no longer overwrites a manifest that it has no record of (the
+        // example's hand-edited hydo.yaml, which the Python replaced): the case starts without it
+        let _ = std::fs::remove_file(d.join("proj/hydo.yaml"));
         let mut before = BTreeMap::new();
         snap(&d, &d, &mut before);
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_hydo-compose"));
@@ -226,11 +229,37 @@ fn compose_equals_python() {
         let o = cmd.output().unwrap();
         let mut after = BTreeMap::new();
         snap(&d, &d, &mut after);
-        let files: BTreeMap<String, serde_json::Value> = after
+        let mut files: BTreeMap<String, serde_json::Value> = after
             .into_iter()
             .filter(|(k, v)| before.get(k) != Some(v))
             .map(|(k, (h, m))| (k, serde_json::json!([h, m])))
             .collect();
+        // Milestone 483: the record of the import (`.<name>.generated`, which the Python did not
+        // write) is the manifest as written
+        let records: Vec<String> = files
+            .keys()
+            .filter(|k| {
+                k.rsplit('/')
+                    .next()
+                    .is_some_and(|b| b.starts_with('.') && b.ends_with(".generated"))
+            })
+            .cloned()
+            .collect();
+        for r in records {
+            let rec = files.remove(&r).unwrap();
+            let (dir, b) = r.rsplit_once('/').unwrap_or(("", &r));
+            let m = b[1..b.len() - ".generated".len()].to_string();
+            let m = if dir.is_empty() {
+                m
+            } else {
+                format!("{dir}/{m}")
+            };
+            assert_eq!(
+                files.get(&m).map(|v| &v[0]),
+                Some(&rec[0]),
+                "{r} is not {m}"
+            );
+        }
         let norm = |b: &[u8]| String::from_utf8_lossy(b).replace(&d.display().to_string(), "<DIR>");
         let (out, err) = (norm(&o.stdout), norm(&o.stderr));
         let mut why = Vec::new();
