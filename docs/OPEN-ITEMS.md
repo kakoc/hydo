@@ -4057,7 +4057,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       inner `chpst` runs as that user and ends with `chpst: setgroups: Operation not permitted`.
       Umami's check failed 60 tries of 60 in its last minute. The diagnosis ran the check once
       more as root, where it passed, and did not say that the users differed.
-      Milestone 479 (tentative number) ran Umami on that fix: its run without faults passed
+      Umami ran on that fix in Milestone 479 (tentative number). Its run without faults passed
       after 104 s, without a hand edit.
     - The scan reads no Next.js route files. Umami's whole API is `export async function POST`
       in `src/app/api/**/route.ts`, the layout of Next.js's App Router.
@@ -4068,17 +4068,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `POST /api/pages/create` and `POST /api/pages/update`, and they need a workspace and a
       sign-in (`POST /api/auth/setup`). So `--auto` left Docmost out and tested PostgreSQL and
       Redis.
-      Closed by Milestone 479 (tentative number), but for the sign-in: the scan adds NestJS's
-      global prefix, and the trial write takes a route that makes an item, never one that
-      removes an item. Docmost's plan names `POST /api/attachments/upload-image`. Its first user
+      Closed by Milestone 479 (tentative number), but for the sign-in. The scan adds NestJS's
+      global prefix. The trial write takes a route that makes an item, never one that removes
+      an item. Docmost's plan names `POST /api/attachments/upload-image`. Its first user
       is made by a request, so its API stays a comment of the plan (open item 279).
     - PhotoPrism's Compose file names its administrator (`PHOTOPRISM_ADMIN_USER`,
       `PHOTOPRISM_ADMIN_PASSWORD`), and its OpenAPI description has `POST /api/v1/session`.
       `--auto` did not sign in, and its trial write got `401`. Its write was a `PUT` of an
       album with an id that the client chose, but only `POST /api/v1/albums` makes an album.
-      Closed by Milestone 479 (tentative number): the client signs in as the administrator that
-      the Compose file names, through the description's sign-in operation, and a `POST` that
-      makes items comes before a `PUT` of a client's id. PhotoPrism's run without faults passed
+      Closed by Milestone 479 (tentative number). The client signs in as the administrator that
+      the Compose file names, through the description's sign-in operation. A `POST` that makes
+      items comes before a `PUT` of a client's id. PhotoPrism's run without faults passed
       after 178 s.
     - Docmost's Compose file has the placeholder `APP_SECRET: 'REPLACE_WITH_LONG_SECRET'`,
       which Docmost refuses at its start. `--auto` kept it. The diagnosis named the reason well.
@@ -4090,7 +4090,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       folder belongs to the service's user, so the build's warning about folders that every
       user may write did not name it. `--auto` finds a write to the read-only root only in the
       logs, so it named nothing. The run kept only the last of nine starts' output: two lines.
-      Closed by Milestone 479 (tentative number), but for the kept output (open item 279): a
+      Closed by Milestone 479 (tentative number), but for the kept output (open item 279). A
       service that exits at its start while its logs name no cause gets `writable: overlay`
       once. Docmost's run without faults then passed after 216 s.
     - The import warned for Docmost and PhotoPrism that "the variables come from
