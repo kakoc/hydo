@@ -38519,11 +38519,11 @@ program, `rustlsrng`: rustls 0.23.49 with its default provider aws-lc-rs 1.20.0 
 0.48.0, without the `fips` feature). It draws 16 random bytes from the provider, makes an ECDSA
 P-256 key and signs one message. `build.sh` builds it as a static glibc program; on the Mac it
 builds in the container `rust:1.97.1-bookworm`. The program has 80 symbols with `jent_`, such as
-`aws_lc_0_48_0_jent_entropy_init_ex`. The service `signer` runs it at its start, and each of 2
+`aws_lc_0_48_0_jent_entropy_init_ex`. The service `signer` runs it at its start, and each of 4
 workload steps starts it once more. `hydo-nojitter.yaml` is the same project without the key.
 
-- hydo 0.13.1 on the Mac, the first manifest without a service: `rustls-entropy: step 0: status
-  134: Aborted` in both steps, `VIOLATION [rng.program_starts] acked=0 of 2`. The same program
+- hydo 0.13.1 on the Mac, a first manifest with 2 steps and no service: `rustls-entropy: step 0:
+  status 134: Aborted` in both steps, `VIOLATION [rng.program_starts] acked=0 of 2`. The same program
   printed its line natively in a Debian container.
 - The diagnosis of 0.13.1 said "No service exited and every readiness check passed".
 
@@ -38555,17 +38555,17 @@ snapshot reads the same values. The fingerprint hashes the counter itself.
 
 | engine | with the key | without the key |
 |---|---|---|
-| Mac (M2 Pro) | OK, `c9a22e55d91495fc` | ERROR service start (signer), `6464b25d502d5ada` |
-| hvx, side module `hvxcj` | OK, `26ff9675450fcafc` | ERROR service start (signer), `b46e6904fd4df998` |
-| hvx, main module (srcversion `50189A3BAE396F349F4F6A8`) | OK, `26ff9675450fcafc` | ERROR service start (signer), `b46e6904fd4df998` |
+| Mac (M2 Pro) | OK, `fdd5f4f7e02608ea` | ERROR service start (signer), `3eeb5d0f65e251e2` |
+| hvx, side module `hvxcj` | OK, `b679cb99066f3999` | ERROR service start (signer), `4dfd1c81b15accf8` |
+| hvx, main module (srcversion `50189A3BAE396F349F4F6A8`) | OK, `b679cb99066f3999` | ERROR service start (signer), `4dfd1c81b15accf8` |
 
 - With the key both runs printed the same lines, for example on the Mac `rustls-entropy: step 0:
   status 0: rustlsrng: OK random=9b9deecb2c2b81586e05996c3680fa8a public_key=0480a987343d64a2..
   signature_bytes=64`.
 - The main module that was loaded on 2026-12-19 06:29 has `HVX_VM_TSC_JITTER`: it ran the image
   with the key, and its fingerprints equal those of `hvxcj`.
-- The arm64 images were `9d0d022fcd3b34df…` and `3e1354ace1c80a2d…`, the x86_64 disks
-  `20d4364e2779aa2b…` and `561c466eace7ee61…`.
+- The arm64 images were `a4389f8148e0002f…` and `586f4b006ff53189…`, the x86_64 disks
+  `467b8516615df1b2…` and `1252e507dfdbd94d…`.
 - KVM did not run the example. The KVM engine did not change in this milestone; Milestone 454
   proved the key there with the FIPS programs. The workflow `explore.yml` failed twice before the
   example: GitHub's `main` (`0fcb4602`) stopped in the step that sets up the 0.13.0 release, and
