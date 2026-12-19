@@ -50,7 +50,7 @@ at release, and after release. The tables below take the chart's techniques in i
 | UI and UX tests | `browser:` runs a team's Playwright tests in the VM and watches every page. `browser.explore` walks through the pages without tests, and `browser.read_back` checks that the pages show what the server acknowledged. `browser.screens: compare` compares screenshots pixel for pixel. The look and feel needs people. | partly built | M253, M254, M258, M273, M284, M334, M390 (`web-shop`, `memos`, `vikunja`); open items 124, 131, 145, and 167 |
 | Penetration tests | Not hydo's job. They need an attacker's tools and goals. `hydo fuzz` of a decoder of untrusted input is the nearest capability (Qdrant's `decompress_sequence`, M275). | not hydo's job | |
 | Threat modeling | Not hydo's job. It is a design review that people do. | not hydo's job | |
-| Performance tests | `perf:` counts work per step, and `hydo run --memory` prints each service's peak memory. Time in the VM is virtual, so speed on real hardware is out of reach (`docs/LIMITS.md`). | partly built | M237, M239 |
+| Performance tests | `perf:` counts work per step, and `hydo run --memory` prints each service's peak memory. Since M485 it also suggests a `guest.ram_mib` that counts the root in RAM, because on the Mac a smaller guest runs faster. Time in the VM is virtual, so speed on real hardware is out of reach (`docs/LIMITS.md`). | partly built | M237, M239 |
 
 ### At deploy
 

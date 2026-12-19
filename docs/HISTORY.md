@@ -38580,8 +38580,7 @@ path that is none of the base image's volumes, made with `docker run ... --datad
 data folder from its arguments and skips the initialization when `<datadir>/mysql` exists
 (`docker-entrypoint.sh` lines 226 to 238 of `mysql:8.4`). The committed image keeps
 `--datadir=/var/lib/mysql-seed` as its command. Its seeded folder is 196 MiB, which the guide
-names because it is part of the root. The guest time that it saves in a hydo run was not measured:
-the Mac had less than 10 GB of free disk (open item 273).
+names because it is part of the root.
 
 **What an image service's process gets.** The user's agent piped `$HYDO_OUTCOMES` through
 standard input into an image service's program, because MANIFEST.md said that `hydo-oci` runs a
@@ -38612,14 +38611,64 @@ showed peaks of 849 MiB in all. What the code says:
   system with MySQL's image needs about 2,304 MiB for the root alone, so the user's 3,072 MiB may
   be the root's need rather than a guess. Dropping MySQL Shell lowers that need below 1,024 MiB.
 
-Whether one run's host time depends on `ram_mib` was not measured, and `hydo run --memory` does not
-suggest a value yet: the Mac had less than 10 GB of free disk for the builds that the measure
-needs. Open item 273 has the formula that a suggestion needs.
+The measurements below came after the lead freed disk.
+
+**The seeded MySQL, measured.** The project is the Compose file of one `mysql:8.4` service with
+20 tables and 1,000 rows of init SQL, imported with `hydo compose`, with `drop:` of MySQL Shell, a
+workload of 20 inserts through `hydo-oci db mysql` and an invariant that counts them. The seeded
+variant runs an image made by `docker create`, `docker cp` of the init SQL, `docker start`,
+`docker stop` and `docker commit`, with `{src: /data/vol/db, dst: /var/lib/mysql-seed, copy_up:
+true}`. A bind mount of a folder under `/private/tmp` reached Docker Desktop's VM empty, so the
+first seeded image had no tables and its run's invariant could not be evaluated. hydo 0.13.1, one
+VM at a time under the Mac VM lock, `guest.ram_mib: 2048`, `disk=none dseed=1 | run`:
+
+| | first start | seeded |
+|---|---|---|
+| `db` ready at stop (cadence 64 exits) | 35,978 | 3,656 |
+| snapshot S1 at stop | 35,993 | 3,674 |
+| the server's real start, guest clock | 00:00:07.99 | 00:00:00.70 |
+| host time of the whole run | 62.7 s | 51.4 s |
+| verdict | OK, 20 rows | OK, 20 rows |
+
+In the first start, `mysqld --initialize` took 2 s of guest time, the temporary server and the
+init SQL 5 s more. The seeded start reached the workload after a tenth of the VM exits.
+
+**Host time and guest RAM, measured.** The same first-start project with a data disk of 512 MiB,
+built at two sizes of guest RAM, run twice each with the timer inside the lock:
+
+| `guest.ram_mib` | host time | user | sys | stops |
+|---|---|---|---|---|
+| 1,024 | 35.8 s, 36.4 s | 28.8 s, 28.6 s | 6.9 s, 7.3 s | 37,076 |
+| 3,072 | 49.9 s, 54.3 s | 32.8 s, 32.9 s | 10.7 s, 12.3 s | 36,417 |
+
+Each run at 3,072 MiB took 14 s to 18 s more, with the same work. So `hydo run --memory` now
+suggests a size. The new module `hydo-cli/src/ramfit.rs` takes the larger of two needs, in steps
+of 256 MiB:
+
+- the run's: `MemTotal - MemAvailable` at the run's end (the memory replay now reads both), what
+  the services' peaks add, what the kernel keeps (`ram_mib - MemTotal`), and room of a quarter of
+  the use, at least 256 MiB;
+- the boot's, when the image is an initramfs: `hydo_build::oci::ram_for_initramfs` of the archive
+  unpacked and compressed, both read from the `.cpio.gz`.
+
+The real run, with this branch's hydo (`HYDO_RELEASE_DIR` naming the 0.13.1 release tree) on the
+3,072 MiB image:
+
+```
+hydo run .hydo/explore-ob-mysqlx3072-arm64.cpio.gz "disk=none dseed=1 | run" --memory
+  hydo: memory: db               peak 388 MiB, now 387 MiB (2 processes)
+  hydo: memory: guest.ram_mib: 1280 is enough (now 3072): the guest used 709 MiB at the run's
+  end, the services' peaks add 1 MiB, the kernel keeps 126 MiB, and 256 MiB is room for the page
+  cache and the workload; the root's archive needs 1024 MiB to unpack at boot ...
+```
+
+The image ran OK at 1,024 MiB above, so 1,280 MiB holds it.
 
 **Tests.** `cargo fmt --all --check`; `cargo clippy -p hydo-agents -p hydo-build -p hydo
 --all-targets -- -D warnings`; `cargo test -p hydo-agents` (lib 13, `it` 16, both pass); `cargo
 test -p hydo-build` (lib 68 and `it` 38 pass, 1 ignored, among them the new
 `root_fit::a_known_unused_part_of_an_image_is_named_with_its_drop_entry` and `unused::`); `cargo
-test -p hydo` (lib 330 and `it` 86 pass, among them the 17 `update::` tests). The CLI golden
+test -p hydo` (lib 332 and `it` 86 pass, among them the 17 `update::` tests and `ramfit::`).
+The CLI golden
 `cli.jsonl` was recorded again for `hydo guide manifest`, whose text changed (`equivalence::
 cli_matches_golden`). `sh ci/vale.sh` finds nothing.

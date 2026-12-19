@@ -3979,19 +3979,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       resource account's read of a dump) shows only as the engine's wait.
 
 273. What Milestone 485 (tentative number) left of a user's onboarding with 0.13.1 on the Mac.
-    - The guest time that a seeded MySQL 8.4 saves was not measured in a hydo run. The Mac had
-      less than 10 GB of free disk, so no image was built. Docker on an M2 Pro took about 30 s
-      for the first start's initialization. The project and the seeded image to measure with are
-      a Compose file of one `mysql:8.4` service with an init SQL file, and the same image after
-      `docker commit` with `--datadir=/var/lib/mysql-seed`.
-    - `hydo run --memory` does not suggest a `guest.ram_mib`. On the Mac the explorer gives each
-      worker twice the guest RAM plus 256 MiB while `HVM_RAM_SHARE` is off, the default on
-      macOS 27. So `guest.ram_mib: 3072` fits a third as many workers as 1,024 MiB. Whether one
-      run's host time depends on the RAM was not measured. The peaks that `--memory` sums leave
-      out the root, which lives in guest RAM on the Mac and needs about twice its size at boot.
-      A suggestion must take the larger of the root's need at boot and the services' peaks with
-      the root and the kernel. The user's 3,072 MiB beside 849 MiB of peaks may be the root's
-      need: MySQL's image alone is a tree of 787 MiB.
+    - `hydo run --memory` suggests a `guest.ram_mib`, but the explorer and `hydo onboard --auto`
+      do not use it. The import still guesses the RAM, and the user changes the manifest by
+      hand. The kernel's part is measured at the run's RAM, so the suggestion errs a little
+      high for a smaller guest.
+    - Docker Desktop does not share folders under `/private/tmp` with its VM: a bind mount of
+      such a folder is empty in the container. The guide's recipe for a seeded database uses a
+      bind mount of `$PWD/init`, which works in a project folder.
     - Variables of a composer command (`HYDO_CMD_ID`, `HYDO_SEED`, `HYDO_ROUND`) and
       `HYDO_FAULTS` do not reach a process that `hydo-oci` starts. Passing them changes the
       launcher's bytes, so it waits for a fingerprint epoch.

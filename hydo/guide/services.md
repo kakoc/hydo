@@ -46,8 +46,10 @@ rules that matter most:
 - A database whose first start is heavy: every run starts from the image, so every run
   initializes the database again. MySQL's entrypoint runs `mysqld --initialize` and then a
   temporary server for the SQL files of `/docker-entrypoint-initdb.d`. PostgreSQL's entrypoint
-  runs `initdb`. MySQL 8.4 took about 30 s for this in Docker on an M2 Pro, before the server
-  started for real, and each run's guest spends that time again. Build a derived image whose
+  runs `initdb`. Each run's guest spends that time again. MySQL 8.4 with a small init SQL file
+  was ready after 8 s of guest time on the Mac engine, and after 0.7 s with a seeded folder. The
+  seeded run made a tenth of the VM exits before the workload, and took 51 s instead of 63 s of
+  host time. Build a derived image whose
   data folder is initialized already. Put the folder under a path that is none of the base
   image's volumes. Docker drops what a build or a commit writes into a volume's folder.
   `docker image inspect -f '{{.Config.Volumes}}' mysql:8.4` lists them. For MySQL, run
@@ -131,7 +133,11 @@ Guest settings:
   the guest the sum of the peaks, plus room for the workload, the page cache, and the kernel.
   `--memory` replays the run once more to read the peaks, so the run's fingerprint does not
   change. A process that a fault killed took its peak with it, so read the peaks of a run
-  without faults.
+  without faults. Since hydo 0.14 `--memory` also suggests a `guest.ram_mib`. The suggestion
+  counts what the guest used at the run's end, the root in RAM included, the peaks, the kernel's
+  part, and room for the page cache. On the Mac it counts the root's unpacking at boot too.
+  Prefer it to a large guess. On the Mac engine a run of MySQL took 36 s of host time at 1,024
+  MiB and 50 s to 54 s at 3,072 MiB. `hydo explore` also runs more workers with a smaller guest.
 - On the Mac the image services' roots live in the guest's RAM too. The kernel unpacks the
   compressed root into a file system of half the RAM it has left. So a root of 467 MiB with an
   archive of 142 MiB needs 1,280 MiB. `hydo build --check` warns with the estimate in MiB when

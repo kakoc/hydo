@@ -1968,4 +1968,7 @@ build machine, before 2026-10-13.
   hydo/dist/registries.sh marketplace <version>` checks it after a release. `hydo build --check`
   names known large parts of an image that a server does not run, such as MySQL Shell (491 MiB of
   `mysql:8.4`'s 787 MiB), with the `drop:` entry. The guide says how to seed a heavy database
-  and what an image service's process gets from hydo. No recorded value moves (open item 273).
+  and what an image service's process gets from hydo. A seeded MySQL reached its workload after a
+  tenth of the VM exits. `hydo run --memory` suggests a `guest.ram_mib` that counts the root: on
+  the Mac a run took 36 s at 1,024 MiB and 50 s to 54 s at 3,072. No recorded value moves (open
+  item 273).

@@ -1815,7 +1815,11 @@ system with MySQL, Kafka, and Rust services. None moves a recorded value; the ep
   Shell, C headers, documentation). MySQL Shell is 491 MiB of the 787 MiB tree of `mysql:8.4`.
 - `hydo guide services` says how to seed a database whose first start is heavy: a derived
   image with the data folder initialized under a path that is not a volume, mounted with
-  `copy_up`.
+  `copy_up`. MySQL 8.4 reached its workload after a tenth of the VM exits, and the run took 51 s
+  instead of 63 s.
+- `hydo run --memory` suggests a `guest.ram_mib`: the guest's use at the run's end, the peaks,
+  the kernel's part, room, and on the Mac the root's unpacking at boot. A run of MySQL took 36 s
+  at 1,024 MiB and 50 s to 54 s at 3,072 MiB on the Mac engine.
 - `hydo guide manifest` lists what an image service's process gets from hydo: the run's
   `HYDO_*` variables, `/tmp/hydo` and `/data`, besides the image's environment.
 
