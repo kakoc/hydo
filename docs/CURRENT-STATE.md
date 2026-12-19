@@ -218,8 +218,9 @@ dry-runs the packages on every pull request that changes one. The details are in
 the defaults that M424 to M443 kept waiting for it (below). M470 (tentative number) keys two
 defaults of the hvx engine on the epoch 9, which a later release turns on. They are the CMOS clock
 and the RAM's tree hash in the fingerprint (docs/REBASELINE.md section 42, "The engines" below).
-M474 (tentative number) keys the KVM engine's portable fingerprints on the epoch 9 too, and M476
-(tentative number) a third default of the hvx engine, the ticks at the guest's exits. The pass of
+M474 (tentative number) keys the KVM engine's portable fingerprints on the epoch 9 too. M476
+(tentative number) keys a third default of the hvx engine on it, the ticks at the guest's exits.
+The pass of
 0.13.0 re-recorded every value of the list at epoch 8 on hvx, the Mac, and KVM (docs/REBASELINE.md
 sections 40 and 41). Every image and every run moved. One verdict changed: etcd 3.5.5's power cut moved from step
 21 to step 20. An image built at epoch 7 boots the Mac and KVM guest

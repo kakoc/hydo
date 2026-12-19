@@ -3940,7 +3940,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 270. What Milestone 470 (tentative number) left of the CMOS clock and the RAM's tree on hvx.
     - Closed by Milestone 478 (tentative number): the main module on the bare-metal machine has
       the clock since 2026-12-19 (srcversion `50189A3BAE396F349F4F6A8`). A host that loads the
-      module that 0.13.0 ships still refuses images of the epoch 9, so a release that raises the
+      module that 0.13.0 ships still refuses images of the epoch 9. So a release that raises the
       epoch to 9 must ship the module of `main`.
     - Raise `hydo_image::EPOCH` to 9 in a release, with the re-recording pass of every hvx value
       (open item 105, docs/REBASELINE.md section 42). Until then no hydo builds an image of the
@@ -4025,12 +4025,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     step 4 after 2 minutes 36 seconds, and again after 3 minutes 8 seconds with the secret that
     its README asks for. PhotoPrism stopped at step 4 after 4 minutes 55 seconds. Each example's
     RESULTS.md has the runs.
-    - Closed by Milestone 472 (tentative number), merged before this item: the import no
-      longer writes `chpst -u` into a readiness check, and `hydo build --check` warns of one
-      that an older import wrote (open item 272). What campaign R saw: a Compose healthcheck of
-      an image with a non-root user never passed at the fingerprint epoch 8. The import wrote it
-      as `hydo-oci <service> /.hydo/busybox chpst -u <user> ...`. Since epoch 8, `hydo-oci` itself runs a readiness
-      check as the service's user (Milestone 431, `hydo-build/src/oci.rs:2694-2703`). So the
+    - Closed by Milestone 472 (tentative number), merged before this item. The import no longer
+      writes `chpst -u` into a readiness check. `hydo build --check` warns of one that an older
+      import wrote (open item 272). What campaign R saw: a Compose healthcheck of an image with a
+      non-root user never passed at the fingerprint epoch 8. The import wrote it as `hydo-oci
+      <service> /.hydo/busybox chpst -u <user> ...`. Since epoch 8, `hydo-oci` itself runs a
+      readiness check as the service's user (Milestone 431, `hydo-build/src/oci.rs:2694-2703`). So the
       inner `chpst` runs as that user and ends with `chpst: setgroups: Operation not permitted`.
       Umami's check failed 60 tries of 60 in its last minute. The diagnosis ran the check once
       more as root, where it passed, and did not say that the users differed.
