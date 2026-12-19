@@ -7,6 +7,12 @@
 //!   `mm->rss_stat` (file, anonymous and shared memory pages, each a per-CPU counter summed over
 //!   the CPUs), its open files the bits of `files->fdt->open_fds`, and its standard output the
 //!   path of its file descriptor 1, which tells the hydo service whose log it writes.
+//! - The guest's memory (Milestone 487, tentative number) is what `/proc/meminfo` names
+//!   `MemTotal` and `MemAvailable`: `_totalram_pages`, and `si_mem_available`'s sum of the free
+//!   pages less the kernel's reserve, the file pages and the reclaimable slab, each less the
+//!   part below the zones' low watermarks, from the global counters `vm_zone_stat` and
+//!   `vm_node_stat`. Their indexes are enumerators of the kernel's BTF. The CPUs' deltas not
+//!   yet folded into the counters are left out, a few pages each.
 //! - A file system is a `super_block` of the kernel's list `super_blocks`. An ext4 file system's
 //!   use is what `statfs` gives (`df`): the blocks of its on-disk superblock less the overhead,
 //!   the free clusters of `s_freeclusters_counter` less the delayed ones, and the reserved
@@ -52,12 +58,21 @@ pub struct Fs {
     pub inodes_used: u64,
 }
 
+/// The guest's memory at the stop, in KiB: `MemTotal` and `MemAvailable` of `/proc/meminfo`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MemUse {
+    pub total_kib: u64,
+    pub available_kib: u64,
+}
+
 /// The resources of one stop.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Account {
     pub engine: String,
     pub procs: Vec<Proc>,
     pub fs: Vec<Fs>,
+    /// The guest's memory (None: the kernel's counters could not be read).
+    pub mem: Option<MemUse>,
     /// What could not be read, one sentence each.
     pub notes: Vec<String>,
 }
@@ -131,7 +146,57 @@ pub fn read(dump: &Path, kernel_map: &str, kernel_btf: Option<&[u8]>) -> Result<
     };
     out.procs = procs(&d, &kn, &cpus, &mut out.notes);
     out.fs = filesystems(&kn, &cpus, &mut out.notes);
+    out.mem = memory(&kn);
     Ok(out)
+}
+
+/// The guest's `MemTotal` and `MemAvailable` (the module documentation): `si_mem_available` of
+/// Linux 6.6 over the global counters, with 4 KiB pages.
+fn memory(kn: &Kernel) -> Option<MemUse> {
+    let (k, b, syms) = (&kn.k, &kn.btf, &kn.syms);
+    let total = k.u64(syms.get("_totalram_pages")?)?;
+    let counter = |table: &str, item: &str| -> Option<u64> {
+        let i = b.enumerator(item)?;
+        let v = k.u64(syms.get(table)? + i as u64 * 8)? as i64;
+        Some(v.max(0) as u64)
+    };
+    let free = counter("vm_zone_stat", "NR_FREE_PAGES")?;
+    let file =
+        counter("vm_node_stat", "NR_ACTIVE_FILE")? + counter("vm_node_stat", "NR_INACTIVE_FILE")?;
+    let slab = counter("vm_node_stat", "NR_SLAB_RECLAIMABLE_B")?
+        + counter("vm_node_stat", "NR_KERNEL_MISC_RECLAIMABLE").unwrap_or(0);
+    let reserve = syms
+        .get("totalreserve_pages")
+        .and_then(|a| k.u64(a))
+        .unwrap_or(0);
+    let low = low_watermarks(kn).unwrap_or(0);
+    let avail =
+        free.saturating_sub(reserve) + file - (file / 2).min(low) + slab - (slab / 2).min(low);
+    Some(MemUse {
+        total_kib: total * 4,
+        available_kib: avail * 4,
+    })
+}
+
+/// The sum of the zones' low watermarks with their boosts (`wmark_low` of `si_mem_available`), of
+/// the one memory node (`contig_page_data`, or `node_data[0]` of a kernel with NUMA).
+fn low_watermarks(kn: &Kernel) -> Option<u64> {
+    let (k, b, syms) = (&kn.k, &kn.btf, &kn.syms);
+    let node = match syms.get("contig_page_data") {
+        Some(a) => a,
+        None => k.u64(syms.get("node_data")?)?,
+    };
+    let zones = node + b.off("pglist_data", "node_zones")?;
+    let size = b.struct_size("zone")?;
+    let wm = b.off("zone", "_watermark")? + b.enumerator("WMARK_LOW")? as u64 * 8;
+    let boost = b.off("zone", "watermark_boost");
+    let n = b.enumerator("__MAX_NR_ZONES")? as u64;
+    let mut sum = 0;
+    for z in 0..n {
+        let at = zones + z * size;
+        sum += k.u64(at + wm)? + boost.and_then(|o| k.u64(at + o)).unwrap_or(0);
+    }
+    Some(sum)
 }
 
 /// Every process with its own memory (no kernel thread), in the task list's order.
@@ -380,85 +445,102 @@ mod tests {
     const KM: u64 = 0xffff_ffff_8000_0000;
 
     fn layouts() -> Vec<u8> {
-        btf::tests::structs(&[
-            (
-                "task_struct",
-                0x200,
-                &[
-                    ("tasks", 0x10, "long"),
-                    ("pid", 0x20, "long"),
-                    ("tgid", 0x24, "long"),
-                    ("comm", 0x30, "long"),
-                    ("__state", 0x40, "long"),
-                    ("flags", 0x44, "long"),
-                    ("stack", 0x48, "long"),
-                    ("mm", 0x50, "long"),
-                    ("signal", 0x58, "long"),
-                    ("thread_node", 0x60, "long"),
-                    ("files", 0x70, "long"),
-                    ("thread", 0x100, "thread_struct"),
-                ],
-            ),
-            ("thread_struct", 8, &[("sp", 0, "long")]),
-            ("signal_struct", 0x40, &[("thread_head", 0x10, "long")]),
-            (
-                "mm_struct",
-                0x80,
-                &[
-                    ("pgd", 0, "long"),
-                    ("exe_file", 8, "long"),
-                    ("rss_stat", 0x20, "mm_rss_stat"),
-                ],
-            ),
-            ("mm_rss_stat", 32, &[("count", 0, "long")]),
-            ("file", 0x40, &[("f_path", 0x10, "path")]),
-            ("path", 16, &[("dentry", 8, "long")]),
-            (
-                "dentry",
-                0x80,
-                &[("d_parent", 0x18, "long"), ("d_name", 0x20, "qstr")],
-            ),
-            ("qstr", 16, &[("name", 8, "long")]),
-            ("files_struct", 0x40, &[("fdt", 8, "long")]),
-            (
-                "fdtable",
-                0x20,
-                &[
-                    ("max_fds", 0, "long"),
-                    ("fd", 8, "long"),
-                    ("open_fds", 0x10, "long"),
-                ],
-            ),
-            (
-                "percpu_counter",
-                0x28,
-                &[("count", 8, "long"), ("counters", 0x20, "long")],
-            ),
-            (
-                "super_block",
-                0x100,
-                &[
-                    ("s_list", 0, "long"),
-                    ("s_type", 0x10, "long"),
-                    ("s_id", 0x20, "long"),
-                    ("s_fs_info", 0x40, "long"),
-                ],
-            ),
-            ("file_system_type", 0x40, &[("name", 0, "long")]),
-            (
-                "ext4_sb_info",
-                0x100,
-                &[
-                    ("s_es", 0, "long"),
-                    ("s_cluster_bits", 8, "long"),
-                    ("s_overhead", 0x10, "long"),
-                    ("s_freeclusters_counter", 0x20, "percpu_counter"),
-                    ("s_dirtyclusters_counter", 0x48, "percpu_counter"),
-                    ("s_freeinodes_counter", 0x70, "percpu_counter"),
-                    ("s_resv_clusters", 0x98, "long"),
-                ],
-            ),
-        ])
+        btf::tests::structs_and_enumerators(
+            &[
+                (
+                    "task_struct",
+                    0x200,
+                    &[
+                        ("tasks", 0x10, "long"),
+                        ("pid", 0x20, "long"),
+                        ("tgid", 0x24, "long"),
+                        ("comm", 0x30, "long"),
+                        ("__state", 0x40, "long"),
+                        ("flags", 0x44, "long"),
+                        ("stack", 0x48, "long"),
+                        ("mm", 0x50, "long"),
+                        ("signal", 0x58, "long"),
+                        ("thread_node", 0x60, "long"),
+                        ("files", 0x70, "long"),
+                        ("thread", 0x100, "thread_struct"),
+                    ],
+                ),
+                ("thread_struct", 8, &[("sp", 0, "long")]),
+                ("signal_struct", 0x40, &[("thread_head", 0x10, "long")]),
+                (
+                    "mm_struct",
+                    0x80,
+                    &[
+                        ("pgd", 0, "long"),
+                        ("exe_file", 8, "long"),
+                        ("rss_stat", 0x20, "mm_rss_stat"),
+                    ],
+                ),
+                ("mm_rss_stat", 32, &[("count", 0, "long")]),
+                ("file", 0x40, &[("f_path", 0x10, "path")]),
+                ("path", 16, &[("dentry", 8, "long")]),
+                (
+                    "dentry",
+                    0x80,
+                    &[("d_parent", 0x18, "long"), ("d_name", 0x20, "qstr")],
+                ),
+                ("qstr", 16, &[("name", 8, "long")]),
+                ("files_struct", 0x40, &[("fdt", 8, "long")]),
+                (
+                    "fdtable",
+                    0x20,
+                    &[
+                        ("max_fds", 0, "long"),
+                        ("fd", 8, "long"),
+                        ("open_fds", 0x10, "long"),
+                    ],
+                ),
+                (
+                    "percpu_counter",
+                    0x28,
+                    &[("count", 8, "long"), ("counters", 0x20, "long")],
+                ),
+                (
+                    "super_block",
+                    0x100,
+                    &[
+                        ("s_list", 0, "long"),
+                        ("s_type", 0x10, "long"),
+                        ("s_id", 0x20, "long"),
+                        ("s_fs_info", 0x40, "long"),
+                    ],
+                ),
+                ("file_system_type", 0x40, &[("name", 0, "long")]),
+                (
+                    "ext4_sb_info",
+                    0x100,
+                    &[
+                        ("s_es", 0, "long"),
+                        ("s_cluster_bits", 8, "long"),
+                        ("s_overhead", 0x10, "long"),
+                        ("s_freeclusters_counter", 0x20, "percpu_counter"),
+                        ("s_dirtyclusters_counter", 0x48, "percpu_counter"),
+                        ("s_freeinodes_counter", 0x70, "percpu_counter"),
+                        ("s_resv_clusters", 0x98, "long"),
+                    ],
+                ),
+                ("pglist_data", 0x400, &[("node_zones", 0x10, "long")]),
+                (
+                    "zone",
+                    0x80,
+                    &[("_watermark", 0, "long"), ("watermark_boost", 0x20, "long")],
+                ),
+            ],
+            &[
+                ("NR_FREE_PAGES", 1),
+                ("NR_INACTIVE_FILE", 2),
+                ("NR_ACTIVE_FILE", 3),
+                ("NR_SLAB_RECLAIMABLE_B", 5),
+                ("NR_KERNEL_MISC_RECLAIMABLE", 6),
+                ("WMARK_LOW", 1),
+                ("__MAX_NR_ZONES", 2),
+            ],
+        )
     }
 
     /// A dump of two vCPUs: one process of two threads with resident memory, three open files
@@ -535,6 +617,18 @@ mod tests {
         put(&mut m, es, 256 | (1000 << 32));
         put(&mut m, es + 8, 50);
         put(&mut m, es + 0x18, 2);
+        // memory: 1000 pages; free 300, reserve 20; file 100 + 60; slab 40 + 0; two zones whose
+        // low watermarks are 10 and 5 + a boost of 15
+        let (zs, ns, node) = (0x9000u64, 0x9100u64, 0x9400u64);
+        put(&mut m, 0x9300, 1000);
+        put(&mut m, 0x9308, 20);
+        put(&mut m, zs + 8, 300);
+        put(&mut m, ns + 2 * 8, 100);
+        put(&mut m, ns + 3 * 8, 60);
+        put(&mut m, ns + 5 * 8, 40);
+        put(&mut m, node + 0x10 + 8, 10);
+        put(&mut m, node + 0x10 + 0x80 + 8, 5);
+        put(&mut m, node + 0x10 + 0x80 + 0x20, 15);
         let dump = dir.join("res.dump");
         let hdr = format!(
             "HYDODUMP 1\n{{\"arch\":\"x86_64\",\"engine\":\"hvx\",\"vcpus\":[{{\"cs\":16}},{{\"cs\":16}}],\"ram\":[{{\"gpa\":0,\"len\":{},\"off\":4096}}]}}\n",
@@ -545,11 +639,18 @@ mod tests {
         f.extend_from_slice(&m);
         std::fs::write(&dump, f).unwrap();
         let map = format!(
-            "{:016x} D init_task\n{:016x} D init_top_pgt\n{:016x} D __per_cpu_offset\n{:016x} d super_blocks\n",
+            "{:016x} D init_task\n{:016x} D init_top_pgt\n{:016x} D __per_cpu_offset\n{:016x} d super_blocks\n\
+             {:016x} D _totalram_pages\n{:016x} D totalreserve_pages\n{:016x} D vm_zone_stat\n\
+             {:016x} D vm_node_stat\n{:016x} D contig_page_data\n",
             KM + it,
             KM + 0x6000,
             KM + 0x6800,
-            KM + head
+            KM + head,
+            KM + 0x9300,
+            KM + 0x9308,
+            KM + zs,
+            KM + ns,
+            KM + node
         );
         (dump, map)
     }
@@ -586,6 +687,14 @@ mod tests {
                 inodes: 256,
                 inodes_used: 56,
             }]
+        );
+        // free 300 - 20; file 160 - min(80, 30); slab 40 - min(20, 30)
+        assert_eq!(
+            a.mem,
+            Some(MemUse {
+                total_kib: 4000,
+                available_kib: (280 + 130 + 20) * 4,
+            })
         );
         let _ = std::fs::remove_dir_all(&d);
     }

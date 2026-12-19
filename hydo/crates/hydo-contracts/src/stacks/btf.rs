@@ -52,6 +52,10 @@ pub struct Btf {
     str_len: u32,
     /// The string section (with the base's first).
     strings: Vec<u8>,
+    /// Every enumerator's value by its name (`NR_FREE_PAGES`), of every enum (Milestone 487,
+    /// tentative number): the kernel's counters are indexed by enums whose values its
+    /// configuration decides.
+    enumerators: HashMap<String, i64>,
 }
 
 /// A member's place: its byte offset, its size in bytes (of the type, or of the bitfield's
@@ -117,6 +121,7 @@ impl Btf {
             }],
         };
         let mut strings = base.map(|x| x.strings.clone()).unwrap_or_default();
+        let mut enumerators = base.map(|x| x.enumerators.clone()).unwrap_or_default();
         strings.extend_from_slice(sb);
         let mut p = 0usize;
         while p + 12 <= tb.len() {
@@ -161,8 +166,28 @@ impl Btf {
                     }
                     p += vlen * 12;
                 }
-                KIND_ENUM | KIND_FUNC_PROTO => p += vlen * 8,
-                KIND_DATASEC | KIND_ENUM64 => p += vlen * 12,
+                KIND_ENUM => {
+                    for i in 0..vlen {
+                        let q = p + i * 8;
+                        let v = u32_at(tb, q + 4).ok_or_else(bad)?;
+                        // kind_flag: signed values
+                        let v = if kflag { v as i32 as i64 } else { v as i64 };
+                        enumerators.insert(name(u32_at(tb, q).ok_or_else(bad)?), v);
+                    }
+                    p += vlen * 8;
+                }
+                KIND_ENUM64 => {
+                    for i in 0..vlen {
+                        let q = p + i * 12;
+                        let lo = u32_at(tb, q + 4).ok_or_else(bad)? as u64;
+                        let hi = u32_at(tb, q + 8).ok_or_else(bad)? as u64;
+                        enumerators
+                            .insert(name(u32_at(tb, q).ok_or_else(bad)?), (hi << 32 | lo) as i64);
+                    }
+                    p += vlen * 12;
+                }
+                KIND_FUNC_PROTO => p += vlen * 8,
+                KIND_DATASEC => p += vlen * 12,
                 KIND_PTR | 7 | KIND_TYPEDEF | KIND_VOLATILE | KIND_CONST | KIND_RESTRICT | 12
                 | 16 | KIND_TYPE_TAG => {}
                 k => return Err(format!("BTF kind {k} unknown")),
@@ -180,6 +205,7 @@ impl Btf {
             by_name,
             str_len: first + slen as u32,
             strings,
+            enumerators,
         })
     }
 
@@ -284,6 +310,11 @@ impl Btf {
     pub fn off(&self, strukt: &str, path: &str) -> Option<u64> {
         self.member(strukt, path).map(|p| p.off)
     }
+
+    /// The value of the enumerator `name` (`NR_FREE_PAGES`).
+    pub fn enumerator(&self, name: &str) -> Option<i64> {
+        self.enumerators.get(name).copied()
+    }
 }
 
 #[cfg(test)]
@@ -374,6 +405,11 @@ pub mod tests {
     /// A BTF blob of the structures `list`: each (name, size, members), a member (name, byte
     /// offset, type), its type `long` (8 bytes) or a structure of the list.
     pub fn structs(list: &[Struct]) -> Vec<u8> {
+        structs_and_enumerators(list, &[])
+    }
+
+    /// [`structs`] and one enum of the enumerators `values` (name, value) after them.
+    pub fn structs_and_enumerators(list: &[Struct], values: &[(&str, i32)]) -> Vec<u8> {
         let mut strs = vec![0u8];
         let mut s = |x: &str| {
             let o = strs.len() as u32;
@@ -397,6 +433,7 @@ pub mod tests {
                     .collect()
             })
             .collect();
+        let vals: Vec<(u32, i32)> = values.iter().map(|(n, v)| (s(n), *v)).collect();
         let mut t: Vec<u8> = Vec::new();
         let mut w = |v: u32| t.extend_from_slice(&v.to_le_bytes());
         // 1: long
@@ -412,6 +449,16 @@ pub mod tests {
                 w(n);
                 w(id);
                 w(bits);
+            }
+        }
+        if !vals.is_empty() {
+            // a signed enum (kind_flag) of 4 bytes
+            w(0);
+            w((1 << 31) | (KIND_ENUM << 24) | vals.len() as u32);
+            w(4);
+            for &(n, v) in &vals {
+                w(n);
+                w(v as u32);
             }
         }
         let mut b = Vec::new();
@@ -452,6 +499,21 @@ pub mod tests {
         );
         assert_eq!(b.off("outer", "nope"), None);
         assert!(Btf::parse(b"xx").is_err());
+    }
+
+    /// Milestone 487 (tentative number): enumerators by name, after the structures.
+    #[test]
+    fn enumerators_by_name() {
+        let b = Btf::parse(&structs_and_enumerators(
+            &[("s", 8, &[("x", 0, "long")])],
+            &[("NR_FREE_PAGES", 0), ("NR_ACTIVE_FILE", 3), ("NEG", -1)],
+        ))
+        .unwrap();
+        assert_eq!(b.enumerator("NR_ACTIVE_FILE"), Some(3));
+        assert_eq!(b.enumerator("NR_FREE_PAGES"), Some(0));
+        assert_eq!(b.enumerator("NEG"), Some(-1));
+        assert_eq!(b.enumerator("NOPE"), None);
+        assert_eq!(b.off("s", "x"), Some(0));
     }
 
     #[test]
