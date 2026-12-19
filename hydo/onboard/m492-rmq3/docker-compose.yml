@@ -1,0 +1,31 @@
+# Three RabbitMQ nodes that form one cluster, as a Compose file usually writes it: each node's
+# host name gives its Erlang node name (rabbit@<hostname>, the default), the nodes share one
+# Erlang cookie, and classic peer discovery names the three nodes.
+services:
+  rabbit1:
+    image: rabbitmq:4.4.1
+    hostname: rabbit1
+    environment:
+      RABBITMQ_ERLANG_COOKIE: m492-shared-cookie
+      RABBITMQ_CONFIG_FILE: /etc/rabbitmq-x/rabbitmq.conf
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+sbwt none +sbwtdcpu none +sbwtdio none"
+    volumes:
+      - ./config:/etc/rabbitmq-x:ro
+  rabbit2:
+    image: rabbitmq:4.4.1
+    hostname: rabbit2
+    environment:
+      RABBITMQ_ERLANG_COOKIE: m492-shared-cookie
+      RABBITMQ_CONFIG_FILE: /etc/rabbitmq-x/rabbitmq.conf
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+sbwt none +sbwtdcpu none +sbwtdio none"
+    volumes:
+      - ./config:/etc/rabbitmq-x:ro
+  rabbit3:
+    image: rabbitmq:4.4.1
+    hostname: rabbit3
+    environment:
+      RABBITMQ_ERLANG_COOKIE: m492-shared-cookie
+      RABBITMQ_CONFIG_FILE: /etc/rabbitmq-x/rabbitmq.conf
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+sbwt none +sbwtdcpu none +sbwtdio none"
+    volumes:
+      - ./config:/etc/rabbitmq-x:ro

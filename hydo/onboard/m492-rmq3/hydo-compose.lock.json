@@ -1,0 +1,101 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "rabbitmq:4.4.1": {
+   "index_digest": "sha256:101603b0ffd8ab0ccd537394aeb96521c5f35bc1ac794114658c430cbcde3fc1",
+   "name": "rabbitmq",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "rabbitmq-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/opt/rabbitmq/sbin:/opt/erlang/bin:/opt/openssl/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "ERLANG_INSTALL_PATH_PREFIX=/opt/erlang",
+       "OPENSSL_INSTALL_PATH_PREFIX=/opt/openssl",
+       "RABBITMQ_DATA_DIR=/var/lib/rabbitmq",
+       "RABBITMQ_VERSION=4.4.1",
+       "RABBITMQ_PGP_KEY_ID=0x0A9AF2115F4687BD29803A206B73A36E6026DFCA",
+       "RABBITMQ_HOME=/opt/rabbitmq",
+       "HOME=/var/lib/rabbitmq",
+       "LANG=C.UTF-8",
+       "LANGUAGE=C.UTF-8",
+       "LC_ALL=C.UTF-8",
+       "RUNNING_UNDER_SYSTEMD=true"
+      ],
+      "ExposedPorts": {
+       "15691/tcp": {},
+       "15692/tcp": {},
+       "25672/tcp": {},
+       "4369/tcp": {},
+       "5671/tcp": {},
+       "5672/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/rabbitmq": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:dea195907f1fe3a932dc5e9101c149657c208a6a4175d5d1615b2e7fbbf80797",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "rabbitmq-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/opt/rabbitmq/sbin:/opt/erlang/bin:/opt/openssl/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "ERLANG_INSTALL_PATH_PREFIX=/opt/erlang",
+       "OPENSSL_INSTALL_PATH_PREFIX=/opt/openssl",
+       "RABBITMQ_DATA_DIR=/var/lib/rabbitmq",
+       "RABBITMQ_VERSION=4.4.1",
+       "RABBITMQ_PGP_KEY_ID=0x0A9AF2115F4687BD29803A206B73A36E6026DFCA",
+       "RABBITMQ_HOME=/opt/rabbitmq",
+       "HOME=/var/lib/rabbitmq",
+       "LANG=C.UTF-8",
+       "LANGUAGE=C.UTF-8",
+       "LC_ALL=C.UTF-8",
+       "RUNNING_UNDER_SYSTEMD=true"
+      ],
+      "ExposedPorts": {
+       "15691/tcp": {},
+       "15692/tcp": {},
+       "25672/tcp": {},
+       "4369/tcp": {},
+       "5671/tcp": {},
+       "5672/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/rabbitmq": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:25de040fece0500639e1b04e26355b514bbc378947c3537a8e691de531d48fda",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "rabbitmq:4.4.1",
+   "registry": "docker.io",
+   "repo": "library/rabbitmq",
+   "tag": "4.4.1"
+  }
+ }
+}

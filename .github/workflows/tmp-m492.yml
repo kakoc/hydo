@@ -1,0 +1,105 @@
+# TEMPORARY (Milestone 492's check, deleted with its branch): network: bridge examples on KVM,
+# each built as is and with guest.hosts_own_name and guest.service_hostnames, the same schedules
+# on both, verdicts compared.
+name: tmp-m492
+on:
+  push:
+    branches: [tmp-m492-*]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  example:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {ex: hydo/onboard/examples/compose-voting, man: hydo.yaml, prep: "true", sched: "disk=none dseed=1 | run;disk=none dseed=1 | run K=worker@5+5;disk=none dseed=1 | run N=vote-redis@5-12:loss,100%"}
+          - {ex: hydo/onboard/m492-rmq3, man: hydo.yaml, prep: "sh fetch-images.sh x86_64", sched: "disk=none | run;disk=none | run K=rabbit2@2+1"}
+          - {ex: hydo/onboard/examples/kafka, man: hydo/hydo.yaml, prep: "sh client/build.sh amd64 && sh client/build.sh arm64 && sh hydo/fetch-images.sh x86_64", sched: "disk=none | run;REG"}
+          - {ex: hydo/onboard/examples/yugabyte, man: hydo/hydo.yaml, prep: "sh hydo/fetch-images.sh x86_64", sched: "disk=none | run;REG"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      EX: ${{ matrix.ex }}
+      MAN: ${{ matrix.man }}
+      PREP: ${{ matrix.prep }}
+      SCHED: ${{ matrix.sched }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: /dev/kvm and room on the disk
+        run: |
+          if [ ! -w /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-hydo-kvm.rules > /dev/null
+            sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sudo udevadm settle --timeout=10 || true
+            for _ in 1 2 3 4 5 6 7 8 9 10; do [ -w /dev/kvm ] && break; sleep 1; done
+          fi
+          test -w /dev/kvm
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          sudo mkdir -p /mnt/w && sudo chown "$(id -u):$(id -g)" /mnt/w
+          { grep -m1 'vendor_id' /proc/cpuinfo; grep -m1 'model name' /proc/cpuinfo; uname -r; nproc; } | tee /mnt/w/host.txt
+      - name: Build hydo
+        run: |
+          rustup toolchain install
+          cargo build --release --locked -p hydo -p hydo-kvm -p hydo-build -p hydo-compose --bin hydo --bin hydo-kvm --bin hydo-build --bin hydo-fetch-image
+      - name: The 0.13.1 Linux release with this commit's programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r _ ver _ sha name <<< "$(awk '$1 == "archive" && $3 == "linux"' hydo/dist/releases.txt | tail -1)"
+          gh release download "v$ver" -R "$GITHUB_REPOSITORY" -p "$name" -D "$RUNNER_TEMP"
+          echo "$sha  $RUNNER_TEMP/$name" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$name" -C /mnt/w
+          REL=/mnt/w/hydo-linux-$ver
+          "$REL/bin/hydo" setup > /mnt/w/setup.txt 2>&1 || { tail -20 /mnt/w/setup.txt; exit 1; }
+          for b in hydo hydo-kvm hydo-build hydo-fetch-image; do cp -f target/release/$b "$REL/bin/"; done
+          echo "$REL/bin" >> "$GITHUB_PATH"
+      - name: Build as is and with the keys, run, compare
+        run: |
+          W=/mnt/w/ex; mkdir -p $W; cp -R "$EX" $W/x; cd $W/x
+          if [ -f build.sh ]; then timeout 1800 sh build.sh > /mnt/w/prep.txt 2>&1 || { tail -20 /mnt/w/prep.txt; exit 1; }; fi
+          timeout 3600 bash -c "$PREP" >> /mnt/w/prep.txt 2>&1 || { tail -20 /mnt/w/prep.txt; exit 1; }
+          md=$(dirname "$W/x/$MAN"); mf=$(basename "$MAN")
+          python3 - "$md/$mf" "$md/hydo-m492-on.yaml" <<'EOF'
+          import re,sys
+          lines=open(sys.argv[1]).read().split('\n')
+          for i,l in enumerate(lines):
+              if re.match(r'^guest:\s*(#.*)?$',l):
+                  ind='  '
+                  for n in lines[i+1:]:
+                      if n.strip() and not n.strip().startswith('#'):
+                          m=re.match(r'^(\s+)',n); ind=m.group(1) if m else ind; break
+                  lines[i+1:i+1]=[ind+'hosts_own_name: true',ind+'service_hostnames: true']; break
+          else:
+              lines+=['guest:','  hosts_own_name: true','  service_hostnames: true']
+          open(sys.argv[2],'w').write('\n'.join(lines))
+          EOF
+          for v in as on; do
+            m=$mf; [ $v = on ] && m=hydo-m492-on.yaml
+            (cd "$md" && timeout 3600 hydo build "$m" --out /mnt/w/img-$v) > /mnt/w/build-$v.txt 2>&1 || { tail -20 /mnt/w/build-$v.txt; exit 1; }
+            grep -o '"file": "[^"]*kvm[^"]*"' /mnt/w/img-$v/*.json | head -2 || true
+          done
+          reg=$(ls "$md"/regressions/*.schedule 2>/dev/null | head -1)
+          mkdir -p /mnt/w/out
+          IFS=';' read -ra S <<< "$SCHED"
+          for s in "${S[@]}"; do
+            if [ "$s" = REG ]; then [ -n "$reg" ] || continue; s=$(grep -v '^\s*#' "$reg" | grep -v '^\s*$' | head -1); fi
+            for v in as on; do
+              img=$(ls /mnt/w/img-$v/*-disk.img | head -1)
+              rd=/mnt/w/out/$v-$(echo "$s" | cksum | cut -d' ' -f1)
+              timeout 5400 hydo run --backend kvm --image "$img" "$s" --out "$rd" > "$rd.out" 2>&1 || true
+              r=$(grep '^RESULT' "$rd.out" | tail -1)
+              echo "$v | $s | $(echo "$r" | sed 's/.*verdict=//' | cut -c1-200) | $(echo "$r" | grep -o ' fp=[0-9a-f]*')" | tee -a /mnt/w/out/table.txt
+              grep -h "host name" "$rd"/*.log 2>/dev/null | head -1 | cut -c1-300 || true
+              find "$rd" -name '*.img' -delete
+            done
+          done
+          { echo '```'; cat /mnt/w/host.txt; cat /mnt/w/out/table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: tmp-m492-${{ strategy.job-index }}
+          path: /mnt/w/out/
+          retention-days: 3
