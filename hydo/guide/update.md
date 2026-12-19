@@ -80,10 +80,14 @@ The skill is updated in these places:
 - Claude Code's plugin `hydo@hydo` from hydo's marketplace, in each configuration folder that
   lists it. With the `claude` command on `PATH`, hydo runs `claude plugin marketplace update hydo`
   and `claude plugin update hydo@hydo --scope <scope>`, with `CLAUDE_CONFIG_DIR` set to that folder.
-  For a project install, the command runs in the project's folder.
+  For a project install, the command runs in the project's folder. Claude Code installs the
+  version that its copy of the marketplace lists, and the marketplace follows the main branch
+  of hydo's repository. That branch can lag behind a release for a while. So hydo reads the
+  installed version back. An install below the release counts as failed, with the version the
+  marketplace lists, and `hydo update` exits with status 1. Run `hydo update` again later.
 
-In a Claude Code configuration folder, hydo reads only the version of the hydo skill and the
-entries of the plugin `hydo@hydo`. It does not read or print other settings or plugins.
+In a Claude Code configuration folder, hydo reads only the version of the hydo skill, the
+entries of the plugin `hydo@hydo`, and the marketplace `hydo` with the version it lists. It does not read or print other settings or plugins.
 
 A copy made by a hydo older than the registry is found only in the folders that the preceding list names.
 Run `hydo skill update` once in such a project: it records the project's copies.

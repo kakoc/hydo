@@ -4071,3 +4071,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       giving the CPU back to the host scheduler. After this milestone only an NMI's blocking
       lasts longer than one instruction, and no NMI reaches a guest. A new path that delivers
       NMIs, for example NMI IPIs between vCPUs (open item 4), needs the same check again.
+
+281. What Milestone 485 (tentative number) left of a user's onboarding with 0.13.1 on the Mac.
+    - `hydo run --memory` suggests a `guest.ram_mib`, but the explorer and `hydo onboard --auto`
+      do not use it. The import still guesses the RAM, and the user changes the manifest by
+      hand. The kernel's part is measured at the run's RAM, so the suggestion errs a little
+      high for a smaller guest.
+    - Docker Desktop does not share folders under `/private/tmp` with its VM: a bind mount of
+      such a folder is empty in the container. The guide's recipe for a seeded database uses a
+      bind mount of `$PWD/init`, which works in a project folder.
+    - Variables of a composer command (`HYDO_CMD_ID`, `HYDO_SEED`, `HYDO_ROUND`) and
+      `HYDO_FAULTS` do not reach a process that `hydo-oci` starts. Passing them changes the
+      launcher's bytes, so it waits for a fingerprint epoch.
+    - The marketplace of Claude Code follows the repository's `main` branch. A release tag pushed
+      before `main` leaves Claude Code users one release behind until `main` is pushed. On
+      2026-12-19 the published `main` still listed 0.13.0.

@@ -2001,3 +2001,13 @@ build machine, before 2026-10-13.
   Milestone 476's syzkaller run. A loop top now lands at most 256 ticks. Snapshots with more than 8 RX
   frames and NMIs to reinject get `EINVAL`, and a virtio-blk kick moves at most 1 GiB.
   `hvx_bounds_test` checks each. Nothing recorded moved (open item 280).
+- Milestone 485 (tentative number): smaller gaps of a user's onboarding with 0.13.1 on the Mac.
+  `hydo update` reads the plugin's installed version back. Claude Code installs what its copy of
+  the marketplace lists, and the published `main` still listed 0.13.0. `sh
+  hydo/dist/registries.sh marketplace <version>` checks it after a release. `hydo build --check`
+  names known large parts of an image that a server does not run, such as MySQL Shell (491 MiB of
+  `mysql:8.4`'s 787 MiB), with the `drop:` entry. The guide says how to seed a heavy database
+  and what an image service's process gets from hydo. A seeded MySQL reached its workload after a
+  tenth of the VM exits. `hydo run --memory` suggests a `guest.ram_mib` that counts the root: on
+  the Mac a run took 36 s at 1,024 MiB and 50 s to 54 s at 3,072. No recorded value moves (open
+  item 281).

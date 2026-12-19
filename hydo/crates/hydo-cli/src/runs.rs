@@ -1239,9 +1239,10 @@ fn write_run_document(outdir: &Path, run: &hydo_results::Run) {
 /// replay, for sizing `guest.ram_mib`.
 fn print_memory(ctx: &Ctx, outdir: &Path) {
     match crate::inspect::diagnose::memory_peaks(ctx, outdir) {
-        Ok(v) => {
+        Ok(g) => {
+            let v = &g.peaks;
             let mib = |k: u64| k.div_ceil(1024);
-            for m in &v {
+            for m in v {
                 if m.processes == 0 {
                     println!(
                         "hydo: memory: {:<16} no process at the run's end",
@@ -1264,6 +1265,22 @@ fn print_memory(ctx: &Ctx, outdir: &Path) {
                  room for the workload, the page cache and the kernel (hydo guide services)",
                 mib(total)
             );
+            // Milestone 485: a guest.ram_mib from the guest's use, the peaks and the root
+            let rec: Option<serde_json::Value> = std::fs::read(outdir.join("result.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok());
+            let ram = rec.as_ref().and_then(|r| r["engine"]["ram_mib"].as_u64());
+            let image = rec
+                .as_ref()
+                .and_then(|r| r["image"]["path"].as_str().map(PathBuf::from));
+            if let (Some(ram), Some((t, a))) = (ram, g.meminfo) {
+                let more: u64 = v.iter().map(|m| m.peak_kib.saturating_sub(m.now_kib)).sum();
+                let root = image.as_deref().and_then(crate::ramfit::initramfs_sizes);
+                let f = crate::ramfit::fit(ram, t, a, more, root);
+                if let Some(l) = crate::ramfit::line(&f, ram) {
+                    println!("{l}");
+                }
+            }
         }
         Err(e) => println!("hydo: memory: not read: {e}"),
     }

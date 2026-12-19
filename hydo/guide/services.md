@@ -43,6 +43,28 @@ rules that matter most:
   a minute at a time while the service's output grows, up to that many seconds more. `hydo
   compose` writes 600 for each service with `depends_on`. Twenty's server needed 287 s of its
   160.
+- A database whose first start is heavy: every run starts from the image, so every run
+  initializes the database again. MySQL's entrypoint runs `mysqld --initialize` and then a
+  temporary server for the SQL files of `/docker-entrypoint-initdb.d`. PostgreSQL's entrypoint
+  runs `initdb`. Each run's guest spends that time again. MySQL 8.4 with a small init SQL file
+  was ready after 8 s of guest time on the Mac engine, and after 0.7 s with a seeded folder. The
+  seeded run made a tenth of the VM exits before the workload, and took 51 s instead of 63 s of
+  host time. Build a derived image whose
+  data folder is initialized already. Put the folder under a path that is none of the base
+  image's volumes. Docker drops what a build or a commit writes into a volume's folder.
+  `docker image inspect -f '{{.Config.Volumes}}' mysql:8.4` lists them. For MySQL, run
+  `docker run -d --name seed -e MYSQL_ROOT_PASSWORD=example -v "$PWD/init:/docker-entrypoint-initdb.d:ro" mysql:8.4 --datadir=/var/lib/mysql-seed`,
+  wait until its log says `ready for connections` twice, then run `docker stop -t 60 seed` and
+  `docker commit seed my/mysql-seeded:8.4`. The new image keeps `--datadir` as its command. For
+  PostgreSQL, set `PGDATA` to such a path. Then save the image (`docker save`, or `hydo compose
+  --from-docker`), and mount the folder on the data disk with `copy_up`:
+  `{src: /data/vol/db, dst: /var/lib/mysql-seed, copy_up: true}`. `copy_up` fills the empty
+  folder from the image at its first mount. In an image built at the fingerprint epoch 8 or
+  later it fills it only once for the data disk, so a kill or a power cut keeps the data. The entrypoint
+  finds a database there and skips the initialization. The seeded folder is part of the root,
+  196 MiB for MySQL 8.4 with a small schema, so on the Mac it takes guest RAM too. Keep a mount
+  on the image's own volume folder, such as `/var/lib/mysql`: `hydo build --check` warns about
+  a volume folder without one.
 - `restart:` (Compose's words) is in force from the service's start. A service that crashes
   while it starts is started again within its `ready_timeout`, as under Docker. For example, it
   crashed because a service it depends on was not ready yet.
@@ -111,14 +133,21 @@ Guest settings:
   the guest the sum of the peaks, plus room for the workload, the page cache, and the kernel.
   `--memory` replays the run once more to read the peaks, so the run's fingerprint does not
   change. A process that a fault killed took its peak with it, so read the peaks of a run
-  without faults.
+  without faults. Since hydo 0.14 `--memory` also suggests a `guest.ram_mib`. The suggestion
+  counts what the guest used at the run's end, the root in RAM included, the peaks, the kernel's
+  part, and room for the page cache. On the Mac it counts the root's unpacking at boot too.
+  Prefer it to a large guess. On the Mac engine a run of MySQL took 36 s of host time at 1,024
+  MiB and 50 s to 54 s at 3,072 MiB. `hydo explore` also runs more workers with a smaller guest.
 - On the Mac the image services' roots live in the guest's RAM too. The kernel unpacks the
   compressed root into a file system of half the RAM it has left. So a root of 467 MiB with an
   archive of 142 MiB needs 1,280 MiB. `hydo build --check` warns with the estimate in MiB when
   the root does not fit, and says which `guest.ram_mib` does. `hydo onboard --auto` then raises
   `guest.ram_mib` in the folder it imported by itself, to the larger of that value and the
   import's guess with the root on top. Services of one image share one root with `root.share_images: true`, which `hydo
-  compose` writes for them. Each service keeps its own `/tmp`. On hvx the whole disk takes at most 4,096 MiB:
+  compose` writes for them. `hydo build --check` also names known large parts of an image that
+  a server does not run, with their size and the `drop:` entry that leaves them out. MySQL
+  Shell is 491 MiB of the 787 MiB tree of `mysql:8.4`:
+  `drop: [/usr/lib/mysqlsh, /usr/bin/mysqlsh]`. Each service keeps its own `/tmp`. On hvx the whole disk takes at most 4,096 MiB:
   the 1 MiB partition table, the root, the data disk, and the services' own file systems. A
   module with sparse disks takes 32,768 MiB, and the build reads its limit from the module.
   `hydo build --check` refuses a larger x86_64 disk before anything is unpacked and names each

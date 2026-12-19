@@ -200,6 +200,68 @@ pub fn plugin_installs(config: &Path) -> Vec<PluginInstall> {
         .collect()
 }
 
+/// What Claude Code's copy of hydo's marketplace lists (Milestone 485).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Marketplace {
+    /// Where Claude Code takes the marketplace from, in words: `github example/hydo (its default
+    /// branch)`, a git URL with its ref, or a folder.
+    pub source: String,
+    /// The version that the marketplace's entry of the plugin `hydo` names.
+    pub version: Option<String>,
+}
+
+/// The marketplace `hydo` as Claude Code keeps it in `<config>/plugins`: its source from
+/// `known_marketplaces.json` (only the entry `hydo` is read) and the version of the plugin `hydo`
+/// in its copy's `.claude-plugin/marketplace.json` (the entry's `installLocation`, else
+/// `<config>/plugins/marketplaces/hydo`). None when the folder knows no such marketplace.
+/// `claude plugin update` installs the version this copy lists, so `hydo update` reads it after
+/// `claude plugin marketplace update` to say what the plugin will get.
+pub fn marketplace(config: &Path) -> Option<Marketplace> {
+    let plugins = config.join("plugins");
+    let known = std::fs::read(plugins.join("known_marketplaces.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .map(|v| v[MARKETPLACE].clone())
+        .filter(|e| e.is_object());
+    let src = known.as_ref().map(|e| &e["source"]);
+    let source = match src {
+        Some(s) => {
+            let at = |r: &serde_json::Value| match r.as_str() {
+                Some(r) => format!("its ref {r}"),
+                None => "its default branch".to_string(),
+            };
+            match (s["source"].as_str(), s["repo"].as_str(), s["url"].as_str()) {
+                (Some("github"), Some(r), _) => format!("github {r} ({})", at(&s["ref"])),
+                (_, _, Some(u)) => format!("{u} ({})", at(&s["ref"])),
+                _ => match s["path"].as_str() {
+                    Some(p) => format!("the folder {p}"),
+                    None => "an unknown source".to_string(),
+                },
+            }
+        }
+        None => "an unknown source".to_string(),
+    };
+    let dir = known
+        .as_ref()
+        .and_then(|e| e["installLocation"].as_str())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| plugins.join("marketplaces").join(MARKETPLACE));
+    let listed = std::fs::read(dir.join(".claude-plugin").join("marketplace.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    if known.is_none() && listed.is_none() {
+        return None;
+    }
+    let version = listed.and_then(|v| {
+        v["plugins"].as_array().and_then(|a| {
+            a.iter()
+                .find(|p| p["name"].as_str() == Some("hydo"))
+                .and_then(|p| p["version"].as_str().map(str::to_string))
+        })
+    });
+    Some(Marketplace { source, version })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +299,44 @@ mod tests {
             3,
             "~/.claude once"
         );
+        let _ = std::fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn the_marketplace_s_listed_version_and_source_are_read() {
+        let h = scratch("market");
+        assert_eq!(marketplace(&h), None);
+        let loc = h.join("elsewhere/hydo");
+        std::fs::create_dir_all(loc.join(".claude-plugin")).unwrap();
+        std::fs::create_dir_all(h.join("plugins")).unwrap();
+        std::fs::write(
+            h.join("plugins/known_marketplaces.json"),
+            format!(
+                r#"{{"corp":{{"source":{{"source":"github","repo":"corp/secret"}}}},
+                   "hydo":{{"source":{{"source":"github","repo":"example/hydo"}},
+                            "installLocation":"{}"}}}}"#,
+                loc.display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            loc.join(".claude-plugin/marketplace.json"),
+            r#"{"name":"hydo","plugins":[{"name":"other","version":"9.9.9"},
+               {"name":"hydo","source":"./plugin","version":"0.13.0"}]}"#,
+        )
+        .unwrap();
+        let m = marketplace(&h).unwrap();
+        assert_eq!(m.version.as_deref(), Some("0.13.0"));
+        assert_eq!(m.source, "github example/hydo (its default branch)");
+        // a git source pinned to a ref, kept in the default place
+        std::fs::write(
+            h.join("plugins/known_marketplaces.json"),
+            r#"{"hydo":{"source":{"source":"git","url":"https://example.org/h.git","ref":"v1"}}}"#,
+        )
+        .unwrap();
+        let m = marketplace(&h).unwrap();
+        assert_eq!(m.source, "https://example.org/h.git (its ref v1)");
+        assert_eq!(m.version, None, "no copy in plugins/marketplaces/hydo");
         let _ = std::fs::remove_dir_all(&h);
     }
 

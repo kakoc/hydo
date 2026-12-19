@@ -1054,7 +1054,12 @@ kinds of places:
 - every copy in the registry `~/.hydo/skill-copies.txt`, which `hydo skill install`, `hydo skill
   update` and `hydo onboard` write (not for a copy in the temporary directory);
 - the marketplace install `hydo@hydo` of each folder: `claude plugin marketplace update hydo`,
-  then `claude plugin update hydo@hydo --scope <scope>`, with `CLAUDE_CONFIG_DIR` set.
+  then `claude plugin update hydo@hydo --scope <scope>`, with `CLAUDE_CONFIG_DIR` set. Since
+  M485 the installed version is read back. Claude Code installs what its copy of the
+  marketplace lists, which follows the repository's `main` branch. An install still below the
+  release is a failure line with the listed version and its source, and the exit status is 1.
+  `sh hydo/dist/registries.sh marketplace <version>` checks the published `main` after a
+  release.
 
  Only the hydo
 plugin's entries and the skill's version are read in those folders. The plan names each part
@@ -1868,6 +1873,25 @@ that campaign O met (open item 246). The epoch stays 7:
 - `hydo onboard --auto` names `hydo-drive`'s stop once, as one line of words.
 
 The details are in `docs/HISTORY.md` Milestone 449; open item 250 has what is left.
+
+**A user's onboarding with 0.13.1 on the Mac (M485, tentative number).** Fixes from a 16-service
+system with MySQL, Kafka, and Rust services. None moves a recorded value; the epoch stays 8:
+- `hydo update` reads the plugin's installed version back and reports an install that the
+  marketplace left below the release (section "One command updates everything").
+- `hydo build --check` names known large parts of an image that a server does not run, with
+  their size and the `drop:` entry that leaves them out (`hydo_build::unused::PARTS`: MySQL
+  Shell, C headers, documentation). MySQL Shell is 491 MiB of the 787 MiB tree of `mysql:8.4`.
+- `hydo guide services` says how to seed a database whose first start is heavy: a derived
+  image with the data folder initialized under a path that is not a volume, mounted with
+  `copy_up`. MySQL 8.4 reached its workload after a tenth of the VM exits, and the run took 51 s
+  instead of 63 s.
+- `hydo run --memory` suggests a `guest.ram_mib`: the guest's use at the run's end, the peaks,
+  the kernel's part, room, and on the Mac the root's unpacking at boot. A run of MySQL took 36 s
+  at 1,024 MiB and 50 s to 54 s at 3,072 MiB on the Mac engine.
+- `hydo guide manifest` lists what an image service's process gets from hydo: the run's
+  `HYDO_*` variables, `/tmp/hydo` and `/data`, besides the image's environment.
+
+The details are in `docs/HISTORY.md` Milestone 485; open item 281 has what is left.
 
 ## Rules and audits
 

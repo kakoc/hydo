@@ -21,6 +21,12 @@
 #       from 0.5.0 on the skill's hydo-skill-<version>.tar.gz (Milestone 332), and SHA256SUMS
 #       uploaded, and SHA256SUMS names every tarball asset; waits up to WAIT_SECONDS
 #       (default 0) for it. Reads GH_TOKEN or GITHUB_TOKEN when set (a higher rate limit).
+#   registries.sh marketplace VERSION
+#       Fails unless the marketplace entry in .claude-plugin/marketplace.json on the default
+#       branch of the GitHub repository names VERSION. Claude Code's marketplace follows that
+#       branch, so `claude plugin update hydo@hydo` installs the version it names; a release
+#       whose version bump is not on that branch yet leaves Claude Code users one release
+#       behind (Milestone 485).
 #   registries.sh crate-published NAME VERSION
 #       Exit status 0 when crates.io's index lists NAME VERSION, 1 when not.
 #   registries.sh npm-published NAME VERSION
@@ -146,6 +152,18 @@ while True:
 EOF
 }
 
+marketplace() {
+  local want="$1" got
+  got=$(curl -fsS -A "$UA" "https://raw.githubusercontent.com/$REPO/HEAD/.claude-plugin/marketplace.json" \
+    | sed -n 's/^ *"version": "\(.*\)",$/\1/p' | head -1) || die "cannot read the marketplace file of $REPO"
+  if [ "$got" = "$want" ]; then
+    echo "ok   the marketplace on the default branch of $REPO lists $want"
+  else
+    echo "FAIL the marketplace on the default branch of $REPO lists ${got:-<none>}, not $want: push the commit that raises the version to main (docs/RELEASING.md, \"The onboarding skill\", step 4)"
+    return 1
+  fi
+}
+
 crate_published() {
   local name="$1" ver="$2" path
   case ${#name} in
@@ -240,6 +258,7 @@ case "$cmd" in
   crates) crates ;;
   versions) [ $# = 1 ] || die "usage: registries.sh versions VERSION"; versions "$1" ;;
   release) [ $# -ge 1 ] || die "usage: registries.sh release TAG [WAIT_SECONDS]"; release "$@" ;;
+  marketplace) [ $# = 1 ] || die "usage: registries.sh marketplace VERSION"; marketplace "$1" ;;
   crate-published) [ $# = 2 ] || die "usage: registries.sh crate-published NAME VERSION"; crate_published "$@" ;;
   npm-published) [ $# = 2 ] || die "usage: registries.sh npm-published NAME VERSION"; npm_published "$@" ;;
   crate-versions) crate_versions ;;

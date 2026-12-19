@@ -32,7 +32,12 @@
 //!    Claude Code configuration folder whose `plugins/installed_plugins.json` lists `hydo@hydo`,
 //!    with the `claude` command on PATH: `claude plugin marketplace update hydo`, then `claude
 //!    plugin update hydo@hydo --scope <scope>` (in the project's folder for a project or local
-//!    install), each with `CLAUDE_CONFIG_DIR` naming that folder.
+//!    install), each with `CLAUDE_CONFIG_DIR` naming that folder. Claude Code installs the
+//!    version that its copy of the marketplace lists, and that copy follows the repository's
+//!    `main` branch, which can lag behind the release. So the installed version is read back
+//!    from `installed_plugins.json`, and an install still below the release is reported as not
+//!    done, with the version the marketplace lists and its source, and the command fails
+//!    (Milestone 485).
 //! 4. The plan names every part with its version before and after, and the "Before you upgrade"
 //!    section of each newer release's notes. `--check` prints it and exits 0 (all current) or 3
 //!    (something is newer). Without `--yes` a terminal is asked once; elsewhere the plan is
@@ -405,7 +410,8 @@ fn print_plan(plan: &Plan, p: Platform, out: &mut dyn std::io::Write) {
                 )
             } else {
                 format!(
-                    "{v} -> {}: claude plugin update {PLUGIN_ID}",
+                    "{v} -> {}: claude plugin update {PLUGIN_ID} (Claude Code installs the \
+                     version that its copy of hydo's marketplace lists)",
                     sk.unwrap_or("?")
                 )
             };
@@ -1064,17 +1070,28 @@ fn update(
                 envs,
             ) {
                 Ok(()) => {
+                    // the version Claude Code installed, read back: it installs what its copy of
+                    // the marketplace lists, which can lag behind the release (Milestone 485)
                     let now = copies::plugin_installs(&c.dir)
                         .into_iter()
                         .find(|x| x.scope == i.scope && x.project == i.project)
                         .and_then(|x| x.version);
-                    done.push(format!(
+                    let line = format!(
                         "Claude Code {}: plugin {PLUGIN_ID} {} -> {} (scope {})",
                         c.dir.display(),
                         i.version.as_deref().unwrap_or("?"),
                         now.as_deref().unwrap_or("?"),
                         i.scope
-                    ));
+                    );
+                    match plan.skill.as_deref() {
+                        Some(s) if behind(now.as_deref(), Some(s)) => {
+                            if now != i.version {
+                                done.push(line);
+                            }
+                            failed.push(plugin_behind(&c.dir, i, now.as_deref(), s));
+                        }
+                        _ => done.push(line),
+                    }
                 }
                 Err(e) => failed.push(e),
             }
@@ -1117,6 +1134,28 @@ fn update(
         );
     }
     Ok(i32::from(!failed.is_empty()))
+}
+
+/// The line for a plugin install that `claude plugin update` left below the release `want`: what
+/// it has, what the marketplace lists and where Claude Code takes it from, and what to run.
+fn plugin_behind(dir: &Path, i: &PluginInstall, now: Option<&str>, want: &str) -> String {
+    let why = match copies::marketplace(dir) {
+        Some(m) => format!(
+            "Claude Code installs the version that its copy of hydo's marketplace lists, and \
+             that copy (from {}) lists {}",
+            m.source,
+            m.version.as_deref().unwrap_or("no version")
+        ),
+        None => "this folder knows no marketplace named hydo".to_string(),
+    };
+    format!(
+        "Claude Code {}: plugin {PLUGIN_ID} is {}, not {want} (scope {}): {why}. The marketplace \
+         lists a release once the repository's main branch has it; run `hydo update` again \
+         later. Until then the plugin's skill is the older one.",
+        dir.display(),
+        now.unwrap_or("?"),
+        i.scope
+    )
 }
 
 /// Whether stdin and stdout are a terminal.

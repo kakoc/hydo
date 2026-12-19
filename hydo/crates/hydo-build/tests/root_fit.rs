@@ -433,7 +433,102 @@ fn a_check_makes_no_folder_where_it_runs() {
     // a named build folder keeps the count for the build after the check
     let b = tmp.join("b");
     check(&empty, &["--build-dir", &b.display().to_string()]);
+    // the tree's count, and (Milestone 485) the known unused parts' counts in one file
     let kept = std::fs::read_dir(b.join("tree-bytes")).unwrap().count();
-    assert_eq!(kept, 1);
+    assert_eq!(kept, 2);
     assert!(std::fs::read_dir(&empty).unwrap().next().is_none());
+}
+
+/// Milestone 485: a known large part that a server does not run (MySQL Shell in the MySQL 8.4
+/// image, 491 MiB of its 787) is named with its size and the `drop:` entry that leaves it out;
+/// a manifest that runs the part's program, or drops it already, gets no warning.
+#[test]
+fn a_known_unused_part_of_an_image_is_named_with_its_drop_entry() {
+    let tmp = TmpDir::fresh(
+        std::env::temp_dir().join(format!("hydo-build-unused-{}", std::process::id())),
+    );
+    let tree = tmp.join("tree");
+    std::fs::create_dir_all(tree.join("usr/lib/mysqlsh/lib")).unwrap();
+    std::fs::create_dir_all(tree.join("usr/bin")).unwrap();
+    std::fs::create_dir_all(tree.join("usr/sbin")).unwrap();
+    std::fs::write(tree.join("usr/lib/mysqlsh/lib/big.so"), vec![1u8; 40 << 20]).unwrap();
+    std::fs::write(tree.join("usr/bin/mysqlsh"), vec![1u8; 2 << 20]).unwrap();
+    std::fs::write(tree.join("usr/sbin/mysqld"), vec![1u8; 8 << 20]).unwrap();
+    let st = Command::new("tar")
+        .env("COPYFILE_DISABLE", "1")
+        .arg("-C")
+        .arg(&tree)
+        .arg("-czf")
+        .arg(tmp.join("layer.tar.gz"))
+        .arg("usr")
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let a = tmp.join("a");
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::copy(tmp.join("layer.tar.gz"), a.join("layer.tar.gz")).unwrap();
+    let config = json!({
+        "architecture": "arm64", "os": "linux",
+        "config": {"Cmd": ["/usr/sbin/mysqld"]},
+        "rootfs": {"type": "layers", "diff_ids": ["sha256:0001"]}
+    });
+    std::fs::write(a.join("config.json"), config.to_string()).unwrap();
+    let man = json!([{"Config": "config.json", "RepoTags": ["db:1"], "Layers": ["layer.tar.gz"]}]);
+    std::fs::write(a.join("manifest.json"), man.to_string()).unwrap();
+    let st = Command::new("tar")
+        .arg("-C")
+        .arg(&a)
+        .arg("-cf")
+        .arg(tmp.join("db-arm64.docker.tar"))
+        .args(["manifest.json", "config.json", "layer.tar.gz"])
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let warn = |svc: Value| -> Vec<String> {
+        let mut m = json!({"name": "u", "services": [svc]});
+        let mpath = tmp.join("u.json");
+        std::fs::write(&mpath, m.to_string()).unwrap();
+        let (mut o, mut e) = (Vec::new(), Vec::new());
+        let mut io = hydo_build::Io {
+            out: &mut o,
+            err: &mut e,
+        };
+        let svcs =
+            hydo_build::oci::prepare(&mut m, &mpath.to_string_lossy(), "arm64", &mut io).unwrap();
+        hydo_build::unused::warnings(&svcs, &m)
+    };
+    let db = |extra: Value| {
+        let mut s = json!({"name": "db", "image": {"arm64": "db-arm64.docker.tar"},
+                           "image_ref": "db:1", "ready": "true"});
+        for (k, v) in extra.as_object().unwrap() {
+            s[k] = v.clone();
+        }
+        s
+    };
+    let w = warn(db(json!({})));
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(
+        w[0].starts_with(
+            "services: db: the image carries MySQL Shell, an interactive client that the MySQL \
+             server and the image's entrypoint do not run: \
+             /usr/lib/mysqlsh and /usr/bin/mysqlsh, 42 MiB of its 50 MiB tree."
+        ),
+        "{w:?}"
+    );
+    assert!(
+        w[0].contains("`drop: [/usr/lib/mysqlsh, /usr/bin/mysqlsh]` on the service"),
+        "{w:?}"
+    );
+    // a readiness check that runs mysqlsh needs it
+    assert!(warn(db(
+        json!({"ready": "hydo-oci db mysqlsh --sql -e 'select 1'"})
+    ))
+    .is_empty());
+    // dropped already: nothing to name
+    assert!(warn(db(
+        json!({"drop": ["/usr/lib/mysqlsh", "/usr/bin/mysqlsh"]})
+    ))
+    .is_empty());
+    // under the least size: dropping the library leaves 2 MiB, which is not named
+    assert!(warn(db(json!({"drop": ["/usr/lib/mysqlsh"]}))).is_empty());
 }
