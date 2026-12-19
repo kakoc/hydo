@@ -38497,3 +38497,126 @@ resolved so:
   merge with `HYDO_BLESS=1`.
 - Open item 272 no longer says that `hydo build --check` does not warn of an old readiness check
   with `chpst -u`. It names the examples `lago` and `directus`, which still have such checks.
+
+## Milestone 481 (tentative number): seeded counter reads on the Mac engine, and AWS-LC's jitter source named in the diagnosis
+
+Status: done on 2026-12-19 on the branch `m481-mac-counter-jitter` (from `main` at `b8a57e51`).
+The Mac engine ran on this Mac, hvx on the bare-metal machine. The fingerprint epoch stays 8, and
+no recorded value moves.
+
+**Why.** A user onboarded a 16-service system with MySQL, Kafka and Rust services on the Mac
+engine with hydo 0.13.1. A Rust service that signs a JSON Web Token through rustls' default crypto
+provider exited with signal 6 (status 134) at its first use of randomness, and printed nothing.
+The user's stack, read with `hydo inspect stacks` and `addr2line`, ended in
+`tree_jitter_initialize_once` (AWS-LC's `bcm.c`), `jent_entropy_init_ex` and
+`jent_measure_jitter`. Recent AWS-LC seeds its random generator from CPU jitter at the first use,
+also outside FIPS mode. Its jitter source (jitterentropy) times short work with the clock and
+aborts when the differences repeat. Milestone 454 gave `guest.clock_jitter` to hvx and KVM only,
+and `hydo guide hazards` said "The Mac engine has no answer".
+
+**1. The cause, reproduced.** The new example `hydo/onboard/examples/rustls-entropy` has one
+program, `rustlsrng`: rustls 0.23.49 with its default provider aws-lc-rs 1.20.0 (aws-lc-sys
+0.48.0, without the `fips` feature). It draws 16 random bytes from the provider, makes an ECDSA
+P-256 key and signs one message. `build.sh` builds it as a static glibc program; on the Mac it
+builds in the container `rust:1.97.1-bookworm`. The program has 80 symbols with `jent_`, such as
+`aws_lc_0_48_0_jent_entropy_init_ex`. The service `signer` runs it at its start, and each of 2
+workload steps starts it once more. `hydo-nojitter.yaml` is the same project without the key.
+
+- hydo 0.13.1 on the Mac, the first manifest without a service: `rustls-entropy: step 0: status
+  134: Aborted` in both steps, `VIOLATION [rng.program_starts] acked=0 of 2`. The same program
+  printed its line natively in a Debian container.
+- The diagnosis of 0.13.1 said "No service exited and every readiness check passed".
+
+**2. Why the Mac engine can add an amount to every read.** Milestone 454 said that the Mac
+guest "reads its counter without an exit". That is not so. Since Milestone 48 the Mac guest kernel
+has `CONFIG_ARM_ARCH_TIMER_FORCE_CNTPCT` (`hv/hvm/linux/force-cntpct.patch`):
+
+- The kernel reads only the physical counter `CNTPCT_EL0`, and Hypervisor.framework traps that
+  read to the engine (`handle_sysreg`, counted in `n_cntpct`).
+- User space's `mrs cntvct_el0`, which jitterentropy uses on arm64, traps into the guest kernel
+  (`CNTKCTL_EL1.EL0VCTEN` stays clear). The kernel answers it with `CNTPCT_EL0`.
+- The vDSO's counter path is off, so `clock_gettime` is a system call that reads the same
+  counter.
+
+Every read of the guest's clock reaches the engine, so the engine adds the amount there. With the
+key the read first moves the counter (`vtime`) by `splitmix64("jitterts" ^ k) & 63` ticks of its
+24 MHz, at most 2.6 µs, with k the number of reads before it (`n_cntpct`). A read without the key
+moves the counter by nothing, as before. The count is in the machine's snapshot, so a restored
+snapshot reads the same values. The fingerprint hashes the counter itself.
+
+- `hydo_hvm::machine::clock_jitter_ticks`, called from `Vmm::handle_sysreg`.
+- `hydo-engine` sets `HYDO_CLOCK_JITTER=1` for the engine program, and in the in-process engine,
+  for an image with `/etc/hydo/clock-jitter`. `hydo_config::hvm::Options::clock_jitter` reads it.
+  arm64 images had the file already, because `hydo-build` writes it for both architectures.
+- The amount is below one exit's step of 64 ticks, so a program that reads the clock often sees
+  its clock run at most twice as fast.
+
+**3. The program on all three engines.** Each schedule `disk=none | run` ran twice:
+
+| engine | with the key | without the key |
+|---|---|---|
+| Mac (M2 Pro) | OK, `c9a22e55d91495fc` | ERROR service start (signer), `6464b25d502d5ada` |
+| hvx, side module `hvxcj` | OK, `26ff9675450fcafc` | ERROR service start (signer), `b46e6904fd4df998` |
+| hvx, main module (srcversion `50189A3BAE396F349F4F6A8`) | OK, `26ff9675450fcafc` | ERROR service start (signer), `b46e6904fd4df998` |
+
+- With the key both runs printed the same lines, for example on the Mac `rustls-entropy: step 0:
+  status 0: rustlsrng: OK random=9b9deecb2c2b81586e05996c3680fa8a public_key=0480a987343d64a2..
+  signature_bytes=64`.
+- The main module that was loaded on 2026-12-19 06:29 has `HVX_VM_TSC_JITTER`: it ran the image
+  with the key, and its fingerprints equal those of `hvxcj`.
+- The arm64 images were `9d0d022fcd3b34df…` and `3e1354ace1c80a2d…`, the x86_64 disks
+  `20d4364e2779aa2b…` and `561c466eace7ee61…`.
+- KVM did not run the example. The KVM engine did not change in this milestone; Milestone 454
+  proved the key there with the FIPS programs. The workflow `explore.yml` failed twice before the
+  example: GitHub's `main` (`0fcb4602`) stopped in the step that sets up the 0.13.0 release, and
+  the branch `release-0.13.1` has no Milestone 454. Open item 273 has it.
+
+**4. The diagnosis names the cause.** A process that ends by SIGABRT has no message to match
+when AWS-LC aborts. A stack at the exit is not available: the host sees a process's end at the
+first stop after it, when the process is gone, so no replay reaches a stop inside the abort. The
+diagnosis reads the program's file instead (`hydo_cli::inspect::entropy`):
+
+- It applies to a process end with signal 6, or status 134 without a signal (a shell whose child
+  aborted), whose kept log and output name no cause (`panicked at`, an assertion, `fatal`, or
+  AWS-LC's FIPS message, which the known hazards of Milestone 428 name).
+- The programs are the words of the process's command, and for an image service its image's
+  command in its own root (`/etc/hydo/oci/<service>/image.json`, `/oci/<service>`). They are read
+  in the image's root tree beside the image, the tree that `hydo inspect stacks` reads too.
+- A program with `jent_entropy_init` in it gets the line "AWS-LC's jitter entropy failed in the
+  deterministic guest" and the key to set. A stripped program with AWS-LC's source paths
+  (`aws-lc-sys-`, `aws-lc-rs-`, `/aws-lc/crypto/`) gets a weaker line. An image that has the key
+  already gets a line that says to look for another cause.
+- The line goes first among the likely causes and into the summary, in place of the line
+  "aborted itself (SIGABRT ...)". It costs one read of each named program, and only for a run with
+  an aborted process.
+
+On the Mac without the key `hydo run` printed: `hydo: diagnosis: signer exited while it started,
+before its readiness check passed (killed by SIGABRT, status 134); signer aborted (SIGABRT) and
+its program /bin/rustlsrng carries AWS-LC's CPU jitter entropy source (jitterentropy's jent_
+functions): AWS-LC's jitter entropy failed in the deterministic guest. ... set guest.clock_jitter:
+true in hydo.yaml`. hvx printed the same line, and `hydo inspect diagnose` gives it too.
+
+**5. The documents.** `hydo guide hazards` has the topic "Programs that gather entropy from the
+clock" in place of "Programs in FIPS mode". It names recent AWS-LC outside FIPS mode, the silent
+abort, the diagnosis, and the key on all three engines. MANIFEST.md's "Programs that time their own
+work" and `docs/design/guest-clock.md` describe the Mac engine's reads.
+
+**Should `hydo onboard --auto` set the key?** Not in this milestone. A program with AWS-LC's
+jitter source can be found by the same read of its file, at the build. But the key changes every
+run's clock, and the diagnosis names the key at the first failed run. Open item 273 has the
+choice.
+
+**Recorded values.** Nothing moves at the epoch 8, and nothing waits for the epoch 9.
+
+- Without the key the engine reads no new value: the Mac release example `redis` built to its
+  recorded bytes `02fde293897aefe2…` and gave `0633615e87f11cb1` and `25a83acd0bcb9292`, its
+  recorded values.
+- The hvx and KVM engines did not change.
+
+**Tests.** `machine::tests::clock_jitter_reads_are_bounded_varied_and_pass_the_entropy_tests`
+(hydo-hvm: 64 distinct amounts, fewer than 1 in 10 differences stuck, Go's tests on the low
+bytes), and four tests of `inspect::entropy` (hydo-cli). These ran: `cargo test` of hydo-hvm,
+hydo-engine, hydo-config, hydo-manifest and hydo-build, the inspect tests of the `hydo` program,
+`cargo test -p hydo-agents --test it`, and `equivalence::cli_matches_golden`, whose two answers
+of `hydo guide manifest` were written again for the new text of MANIFEST.md. The configuration
+inventory names `hydo-hvm` as a reader of `HYDO_CLOCK_JITTER`.

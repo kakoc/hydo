@@ -1887,10 +1887,10 @@ example `fips-entropy`). hvx needs a module of Milestone 454 or later (`HVX_VM_T
 older module stops the run before the boot and says so.
 
 On the Mac engine (Milestone 481, tentative number) every read of the guest's clock is a read of
-the counter `CNTPCT_EL0` that stops the guest: the guest kernel reads only that counter, and it
+the counter `CNTPCT_EL0`, which stops the guest. The guest kernel reads only that counter, and it
 answers user space's reads of `CNTVCT_EL0` with it. With the key each read first moves the
-counter by 0 to 63 ticks of its 24 MHz (up to 2.6 µs), a hash of a fixed key and the count of
-reads before it. The count is in the snapshot. Recent AWS-LC needs it also outside FIPS mode:
+counter by 0 to 63 ticks of its 24 MHz (up to 2.6 µs). The amount is a hash of a fixed key and the
+count of reads before it. The count is in the snapshot. Recent AWS-LC needs it also outside FIPS mode:
 rustls' default provider `aws-lc-rs` seeds AWS-LC's random generator from CPU jitter and stops
 with SIGABRT when the jitter source's tests fail (the example `rustls-entropy`).
 

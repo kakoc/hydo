@@ -504,8 +504,19 @@ flag until the main module is loaded with it (open item 255). `guest.work_clock:
 KVM engine's clock by 2 ns for each user-mode conditional branch since the vCPU's last exit. The
 branch tick's counter counts them, so the key needs the same Intel hosts. Syncthing's LinuxServer
 image then starts in 5 to 8 s of host time on a Xeon 6975P-C, where it ended as a SPIN after
-about 745 s. Other hosts refuse the image before the boot. hvx ignores the key, and arm64 images
-ignore both. The design is in `docs/design/guest-clock.md` and `docs/design/exit-free-loops.md`.
+about 745 s. Other hosts refuse the image before the boot. hvx ignores the key, and the Mac
+engine ignores it too. The design is in `docs/design/guest-clock.md` and
+`docs/design/exit-free-loops.md`.
+
+**Seeded counter reads on the Mac engine (M481, tentative number).** With `guest.clock_jitter:
+true` each read of the Mac guest's counter `CNTPCT_EL0` first moves it by 0 to 63 ticks of 24 MHz,
+a hash of the count of reads before it. Recent AWS-LC needs the key also outside FIPS mode: a Rust
+program on rustls' default provider `aws-lc-rs` (aws-lc-sys 0.48) aborts with status 134 and
+prints nothing without it. The example `rustls-entropy` then starts on all three engines, each
+schedule with one fingerprint. A service that ends by SIGABRT with a log that names no cause gets
+its program read in the image's root tree. When the program has AWS-LC's `jent_` functions, the
+diagnosis names the cause and the key.
+Recorded Mac values do not move (open item 273).
 
 **The guest's clock on hvx (M319 and M323, tentative numbers).** Without a word on its command
 line, hvx's guest kernel keeps time with `refined-jiffies`, which counts a tick as 999,848 ns.

@@ -102,7 +102,12 @@ hydo takes the second (`HVX_VM_TSC_JITTER`, `guest.clock_jitter`). The amount of
 count of reads before it. That count is in the snapshot, so a restored snapshot reads the same
 values, and the module keeps no new state. A read then costs 2 µs and 320 ns of guest time on
 average. The KVM engine adds 0 to 1,023 ns at each read of its clock port, with the clock itself
-in place of k.
+in place of k. The Mac engine (Milestone 481, tentative number) adds
+`splitmix64(KEY ^ k) & 63` ticks of its 24 MHz counter (up to 2.6 µs) at each read of
+`CNTPCT_EL0`. There k is the count of the guest's counter reads before it, which the snapshot
+keeps.
+Its guest kernel reads only that counter, which stops the guest, and it answers user space's
+`CNTVCT_EL0` with it, so every read of the clock reaches the engine.
 
 `hvx_tscjit_test` checks 1,024 reads against this model. 643 of 1,023 differences are distinct,
 none is stuck, and the low bytes pass both of Go's start-up tests.
