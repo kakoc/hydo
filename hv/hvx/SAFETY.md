@@ -151,6 +151,14 @@ A splat before `hvx.ko` loads is printed but not counted. Milestone 465 saw a KA
 `handle_edge_irq` in 2 boots of the debug kernel. Both came during `cpu_detect`, before the
 module loaded.
 
+The debug VM's limit on a runner is 6,600 s (`VM_TIMEOUT` in `runner.yml`). On the 6975P-C,
+`merge4`'s module used 6,398 s of it in Milestone 491 (tentative number). The 5 tests of the PMU
+clock take 900 s each there, and the 3 Linux boots about 435 s each. A test that adds minutes passes
+the limit, and the tests after it never run. Every exit of a guest there is slow: the guest runs
+three levels deep, so a test with many exits needs a short mode for this VM. `hvx_exitwin_test
+quick` (Milestone 491) runs each kind once. The full test took 618 s there, and the quick one
+54 s. With it, Milestone 491's module used 6,300 to 6,319 s on that CPU.
+
 The AMD runners (EPYC 7763, 9V45, 9V74) have no VT-x. Many jobs get one, so a debug job of
 several bundles needs `SAFETY_REPS` of 6 or more to reach two Intel hosts.
 

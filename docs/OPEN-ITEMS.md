@@ -4059,15 +4059,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       maps. `--auto` made it so by itself, and photos would not fit.
 
 282. What Milestone 491 (tentative number) left of the record of the guest's last exits on hvx.
-    - The debug kernel's run of the change on GitHub's runners (run 50471664199) had not ended
-      when the milestone was handed back. Its results land in the safety stage of the run's
-      machine, and the module must not reach the main module before they show no new failure.
     - Only the side module `hvxew` has `HVX_VM_EXIT_WINDOW`. The main module gets it at its next
       reload, after the merge. Until then a phase that runs out of time on the main module ends
       as the plain `TIMEOUT <phase>`.
     - With the flag on, every exit the guest makes costs one or two more VMREADs (the guest's
-      CPL, and for an I/O or EPT exit its port or address). No run of this milestone measured
-      the cost against runs without the flag.
+      CPL, and for an I/O or EPT exit its port or address). `hvx_exitwin_test` measured no
+      difference. A run of 80,002 exits took 0.03 s on the bare-metal machine with the flag and
+      without. In the debug VM on a runner it took 27.01 s without and 27.15 s with. No Linux
+      run measured the cost.
+    - The debug VM on a runner's Xeon 6975P-C has 6,600 s, and the new module used up to 6,319 s.
+      Most of it is the 5 tests of the PMU clock, which time out at 900 s each there. The next
+      test that adds 5 minutes passes the limit.
     - The summary covers the phase's last tenth of host time, or the last 65,536 events when that
       tenth had fewer. A guest that makes many exits per millisecond of its clock can give a
       window of less than 100 ms of its clock. Below 1,000,000 exits the rule of Milestone 484

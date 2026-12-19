@@ -39103,10 +39103,11 @@ back in a VM with the flag once its virtual TSC passes S seconds. It makes the s
 the summary calls stuck; 0, the default, leaves it off.
 
 The new test `hv/hvx/hvx_exitwin_test.c` runs one guest without and with the flag. The guest arms
-the TSC deadline with interrupts off, makes 100,000 CPUID and 100,000 RDTSC exits, loops 5,000,000
+the TSC deadline with interrupts off, makes 40,000 CPUID and 40,000 RDTSC exits, loops 5,000,000
 branches without an exit, and halts. With the flag the final state is the same, and the counters
-are what the guest did: 200,003 events, no interrupt, the timer due at 166,668 of them and at the
-HLT, the last entry the HLT at its address. On a host with an exact PMU it runs the guest with the
+are what the guest did: 80,003 events, no interrupt, the timer due from the deadline on and at the
+HLT, the last entry the HLT at its address. The first version had 100,000 rounds (200,003 events,
+the timer due at 166,668); the safety net below made it shorter. On a host with an exact PMU it runs the guest with the
 branch clock too, with 5 ticks. On a module without the flag it prints `PASS (without the flag
 only)`. It is in the lists of `deploy-metal.sh`, `gc/side-suite.sh` and the debug kernel's bundle,
 and syzkaller's description has the flag and the ioctl.
@@ -39194,11 +39195,41 @@ module `hvxtl` it printed `PASS (without the flag only)`.
 **The safety net.** The bare-metal machine built two bundles against Milestone 465's debug kernel
 in `~/hydo-m491-safety` (a copy of Milestone 480's tree): `debug`, this branch's module (`hvx.ko`
 `86da1dbb584cc692`), and `debug-orig`, `merge4`'s `hvx.c` with its own header
-(`576d53e241980e39`). syzkaller's build checked 48 ioctl argument sizes with 0 mismatches. The
-runner mode of Milestone 465 started run 50471664199 on GitHub's runners (`SAFETY_TREE=hydo-m491-safety
-SAFETY_BUNDLES="debug debug-orig" SAFETY_REPS=6 RUNNER_MIN_OK=2 safety.sh runner both 20`). The
-smoke job of `debug` passed. When this milestone was handed back, the debug jobs that got an Intel
-host were still running, and the others had failed at once on AMD hosts (open item 282).
+(`576d53e241980e39`). syzkaller's build checked 48 ioctl argument sizes with 0 mismatches. They
+ran on GitHub's runners through the runner mode of Milestone 465 (`SAFETY_TREE=hydo-m491-safety
+SAFETY_BUNDLES="debug debug-orig" SAFETY_REPS=6 RUNNER_MIN_OK=2 safety.sh runner ...`).
+
+The first run (50471664199, `both 20`) got two Xeon 6975P-C hosts for its debug jobs; the other
+jobs stopped at once on AMD hosts. The smoke job of `debug` ran 19,379 programs in 20 minutes
+(corpus 304, coverage 9,291) and found only `suppressed report`, the fuzzing VM's own
+out-of-memory kills that Milestones 465, 470 and 476 found too. In both debug jobs the new
+module's VM reached its limit of 6,600 s during `hvx_disk_boot_verify`, so 9 tests never ran.
+There was no splat. The cause was time: `hvx_exitwin_test` took 618 s with the new module and
+137 s with `merge4`'s, which lacks the flag and so runs only part A. `merge4`'s module needed 6,398 s
+of the 6,600 s for its 46 tests. The 5 tests of the PMU clock time out at 900 s each with both
+modules, and `hvx_bigram_test` fails with both (Milestone 465). On the runner the guest runs three
+levels deep, and each of its exits takes about 0.34 ms. The full test runs the guest six times
+with 200,003 events each, and the module without the flag runs it only twice.
+
+So `hvx_exitwin_test` got 40,000 rounds instead of 100,000 (80,003 events still wrap the ring),
+and the mode `quick`, which `debug-init.sh` uses. It runs A and B once each and leaves out the
+part with the PMU clock, which the bare-metal suite runs. `hv/hvx/SAFETY.md` describes the time
+budget of the debug VM.
+
+The second run (50492548291, `debug`, the same modules) got six Intel hosts. Every job ran all
+46 tests of both bundles, with 0 splat lines and `KMEMLEAK objects=0` for each bundle. Each
+printed `compare debug with debug-orig on this host: no test fails that passes with the
+baseline`:
+
+| hosts | each bundle | the debug VM's time, new module / `merge4`'s |
+|---|---|---|
+| 5 jobs on a Xeon 6975P-C | 38 passed, 7 skipped (the PMU clock is not exact), `hvx_bigram_test` failed | 6,300 to 6,319 s / 6,272 to 6,290 s of 6,600 s |
+| 1 job on a Xeon Platinum 8370C | 24 passed, 19 skipped, the 3 Linux boots failed by their timeout | 2,773 s / 2,767 s |
+
+Each failure came with both modules, from the host (Milestone 465). On the 6975P-C,
+`hvx_exitwin_test quick` took 54 s with the new module and 27 s with `merge4`'s. Its runs A and
+B took 27.01 s and 27.15 s for 80,002 exits each: the record's VMREADs cost nothing measurable
+there either. On the bare-metal machine each run takes 0.03 s, with the flag and without.
 
 **Tests.** On this Mac, all passed: `cargo fmt --all --check`; `cargo clippy` with `-D warnings` and
 `--all-targets` on `hydo-engine-proto`, `hydo-control`, `hydo-explore`, `hydo-config`, `hydo-hvx`
