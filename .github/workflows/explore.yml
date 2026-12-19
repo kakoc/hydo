@@ -176,7 +176,9 @@ jobs:
           # the guest kernels this commit pins, against the release's
           for f in "$REL"/guest/bzImage-kvm*; do
             b=$(basename "$f")
-            want=$(grep -A3 "file: \"$b\"" hydo/crates/hydo-kvm/src/kernel.rs | sed -n 's/.*sha256: "\([0-9a-f]*\)".*/\1/p' | head -1)
+            # a file this commit does not pin (a kernel's System.map or BTF, since 0.13.0) is
+            # not checked: grep finds nothing, which pipefail would turn into the step's failure
+            want=$({ grep -A3 "file: \"$b\"" hydo/crates/hydo-kvm/src/kernel.rs || true; } | sed -n 's/.*sha256: "\([0-9a-f]*\)".*/\1/p' | head -1)
             got=$(sha256sum "$f" | cut -d' ' -f1)
             if [ -n "$want" ] && [ "$want" != "$got" ]; then
               echo "::error::$b: the release has $got, this commit pins $want"; exit 1

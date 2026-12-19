@@ -39058,3 +39058,167 @@ acknowledged votes, and `votes.counted_soon` held 3.07 s after its anchor.
 stays outside the image, because hydo-build copies only the folder's `workload/` and `checks/`. No
 golden changed. A re-import on another day takes the import's new `guest.clock_start` when the
 person did not change it, as a fresh import did before.
+
+## Milestone 490 (tentative number): where a many-service run's host time goes on hvx and KVM, and an x86_64 image's own files read with two `debugfs` starts
+
+Status: done on 2026-12-19, on the bare-metal machine and on GitHub's KVM runners, on the branch
+`m490-x86-run-speed` (from `main` at `3177c308`). Nothing recorded moved.
+
+Milestone 486 measured a run of a 16-service system on the Mac. There, `hydo` decompressed the
+whole initramfs for each small file it read out of an arm64 image. An x86_64 image is a disk
+image, and `hydo` read each of its files with a `debugfs` of its own. This milestone measured that
+path on hvx and on KVM, and removed its largest cost.
+
+**The example.** `hydo/onboard/examples/many-services` is the x86_64 counterpart of
+`hydo/onboard/examples-mac/many-services`. It has the same Compose file and the same 16 services:
+
+- `db`: MySQL 8.4;
+- `migrate`: a one-shot job of the MySQL image that creates a table;
+- `kafka`: one Apache Kafka broker in KRaft mode;
+- `svc01` to `svc13`: 13 Perl services of one `debian:bookworm-slim` image.
+
+The guest's host name on x86_64 is `(none)`, and Kafka looks the host name up. Without a line for
+it in `/etc/hosts`, the first run stopped with `ERROR service start (kafka)` and
+`java.net.UnknownHostException: (none)`. The manifest's `/etc/hosts` now names both `hvm` (the
+Mac's host name) and `(none)`. The measured image was built on the bare-metal machine with the
+0.13.1 release's guest files. Its disk is 2,349,858,816 bytes (`53d9f43a…`, fingerprint epoch 8);
+the root file system is 1.5 GB. The header comment of the committed manifest changed after the
+build.
+
+**1. Where the time went on hvx.** Each run below is `~/bin/hvx-run hydo run --backend hvx <image>
+"disk=none | run"`. Each output line was stamped with the seconds since the command started. A
+wrapper of `debugfs` first on `PATH` logged each start and its seconds in the counted runs. Other
+agents built and ran VMs on the machine at the same time, so its load changed between runs.
+
+One counted run of `main`'s `hydo` (55.0 s) started `debugfs` 67 times, all from the `hydo`
+process, 9.05 s in all:
+
+| file | starts |
+|---|---|
+| `/etc/hydo/image.json` | 29 |
+| `/etc/hydo/manifest.sh` | 8 |
+| `/etc/hydo/params`, `/etc/hydo/hydo.yaml`, `/etc/hydo/compose.json` | 6 each |
+| `/etc/hydo/client`, `/bin/busybox` | 4 each |
+| `/etc/hydo/control`, `/etc/hydo/disks`, `/etc/hydo/exact-tick`, `/etc/hydo/clock-jitter` | 1 each |
+
+They ran one after the other: 37 before the guest started (6.1 s of the first 6.2 s), and 30
+after the `RESULT` line (3.6 s). One start took 8 ms to 390 ms. Alone, 20 starts of `debugfs -R
+"cat /etc/hydo/image.json"` on the same image took 0.089 s. The time is in `fsync`: `strace`
+showed that `debugfs` calls `fsync` on the whole image when it opens it (e2fsprogs's `unix_io`),
+22 ms on the idle image. When other programs write to the machine's disks, the call waits for
+them.
+
+`HVX_EXPLORE_PHASES=1` (through a copy of the release's `hvx-run` that passes it to the engine)
+gave the engine's part of a run after the change (29.1 s):
+
+| part | seconds |
+|---|---|
+| `hydo` before the guest starts | 0.11 |
+| the boot to S1: the guest's own work (`run_ioctl`) | 17.9 |
+| the boot: the snapshots S0 and S1 | 1.5 |
+| the boot: the VM's setup | 1.0 |
+| the run: the workload's 26 steps | 2.0 |
+| the run: the invariant | 2.7 |
+| the run: the two fingerprints of guest RAM (`wfp`, `ffp`) | 2.3 |
+| `hydo` after the `RESULT` line | 0.02 |
+
+**2. An x86_64 image's own files read once.** The new module `hydo_engine::ext4_files` reads
+an image's files for `hydo_engine::image::debugfs_cat_at`. It keeps each answer for the process,
+keyed by the image file's identity as `sha256_file_once` keys a hash (Milestone 456):
+
+- The first read of a file in `/etc/hydo`, or in the client partition's `.plan` (Milestone
+  409), lists the directory with `debugfs -R "ls -p /etc/hydo"`. One more `debugfs -f -` prints
+  every regular file of the directory up to 4 MiB, one `cat` after another. The output is split
+  by the sizes of the listing. Each part must start with the command line that `debugfs` echoes
+  (`debugfs: cat /etc/hydo/<name>`), and the parts must fill the output exactly. Otherwise each
+  file is read alone.
+- A name the listing lacks is missing at once. A name a directory that ignores case could find
+  under another spelling (ext4's `casefold`) is read alone.
+- Any other path is read alone as before. So is an entry that the batch does not read: a link,
+  a directory, a file larger than 4 MiB, or a name with a space or a quote. Each answer up to 4 MiB
+  is kept.
+
+Every answer is the bytes that `debugfs`'s `cat` prints, so each text is the same as before. A
+run of the example now starts `debugfs` 3 times: the listing, the batch, and `/bin/busybox`.
+
+The test `the_reader_answers_as_one_debugfs_per_file` runs on a host with e2fsprogs. It makes a
+disk with a root file system at 1 MiB and a client file system after it. The root's `/etc/hydo`
+holds these files:
+
+- an empty file, a blank file and a binary file;
+- a name with a space, two links and a directory;
+- a file larger than 4 MiB;
+- 300 small files, more than one batch reads.
+
+For 23 root paths and 4 client paths, the test compares the answers with `debugfs_cat_read`, the
+old way, twice. It checks that the directory costs two starts, and that a disk written again is
+read again. With `HYDO_TEST_IMAGE`, it also compares every file of a built image's `/etc/hydo`.
+It passed on the bare-metal machine for these images:
+
+- the example's image;
+- two Kafka images and the voting app's image of other milestones;
+- the pinned reproducer's image of epoch 2;
+- 9 shell-init images, which have no `/etc/hydo`.
+
+**3. Before and after on hvx.** The runs alternated between `main`'s `hydo` and this branch's,
+with the same image, the 0.13.1 release's guest files and the main module:
+
+| run | total | before the guest | after `RESULT` | `debugfs` starts |
+|---|---|---|---|---|
+| before, run 1 | 39.9 s | 6.28 s | 1.35 s | (not counted) |
+| before, run 2 | 32.9 s | 1.01 s | 0.19 s | (not counted) |
+| after, run 1 | 33.3 s | 1.24 s | 0.02 s | (not counted) |
+| after, run 2 | 29.6 s | 0.09 s | 0.02 s | (not counted) |
+| before, counted | 55.0 s | 5.73 s | 3.71 s | 67, 9.05 s |
+| after, counted 1 | 30.3 s | 0.03 s | 0.22 s | 3, 0.23 s |
+| after, counted 2 | 32.1 s | 0.28 s | 0.03 s | 3, 0.12 s |
+
+Every run gave `fp=02cfdd213f3c6976` (`wfp=234406417fb16e0c`, `ctl=421930109d5c692a`, `OK`). The
+`result.json` files of a run before and a run after differ only in the engine's `secs`. In the
+first run after the change, 1.24 s passed before the guest started. The three `debugfs` starts
+took at most 0.23 s in the counted runs, so the rest was the machine's load.
+
+**4. KVM on GitHub's runners.** `explore.yml` ran from two temporary branches on GitHub's `main`
+(`tmp-m490-before` with the example, `tmp-m490-after` with the example and this change). A
+temporary step of the shard job ran the example twice with `hydo run --backend kvm` and the
+logging `debugfs` wrapper, before the exploration of seeds 1 and 2:
+
+| runner | run | total | `debugfs` starts | seconds in `debugfs` |
+|---|---|---|---|---|
+| before, AMD EPYC 9V74 | 1 | 59.8 s | 56 | 3.17 |
+| before, AMD EPYC 9V74 | 2 | 55.3 s | 56 | 0.17 |
+| after, Intel Xeon 6975P-C | 1 | 60.9 s | 3 | 3.47 |
+| after, Intel Xeon 6975P-C | 2 | 57.5 s | 3 | 0.007 |
+
+On a runner one `debugfs` start takes 3 ms, because nothing else writes to its disk. The first
+start of each runner took 3.0 s and 3.5 s: it reads the image's metadata from the disk for the
+first time. So on KVM runners the change saves about 0.17 s of a run. Both runs of each runner
+gave the same fingerprint and `OK`: `2f6dee885be8bf01` on the AMD runner and `3b54bb5120d7c51b` on
+the Intel one. A third run of the branch with the change also got an Intel Xeon 6975P-C. Its runs
+took 62.6 s and 57.8 s with 3 `debugfs` starts each, and gave `3b54bb5120d7c51b` again. KVM
+fingerprints differ between CPU vendors, so the fingerprints before and after the change were not
+compared on KVM.
+
+**5. The exploration workflow.** On 2026-12-19 another milestone ran `explore.yml` over the
+releases 0.13.0 and 0.13.1. Both runs failed in their build job with exit code 1 and no message.
+This milestone's first two runs failed the same way. The release has the KVM kernels' `System.map` and BTF
+files beside them, which the kernel pin check's `bzImage-kvm*` takes. `grep` finds no pin for
+them, and `pipefail` with `set -e` ended the step. A file without a pin is now skipped. The runs
+of section 4 used this fix.
+
+**Tests.** `cargo test -p hydo-engine` passed on the Mac (25, 3 and 1 tests; the comparison test
+says it is skipped there) and on the bare-metal machine (26, 3 and 1). `cargo fmt --all --check`
+and `cargo clippy -p hydo-engine --all-targets -- -D warnings` passed. `cargo test -p hydo-agents
+--test it` passed (16 tests). Vale has no findings in the changed documents.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 8. The engines, the host
+controller and the guest files did not change. Every text read from an image is the same, and the
+runs of section 3 gave the same fingerprint and the same `result.json` but the engine's seconds.
+
+**What did not change, and why** (open item 278):
+
+- The two fingerprints of guest RAM in each run (2.3 s for 5,888 MiB on hvx) and the snapshots
+  S0 and S1 (1.5 s). The fingerprint epoch 9 hashes RAM by its tree (Milestone 470), and
+  Milestone 487 measures the snapshots.
+- The first `debugfs` start on a runner, 3 s, reads the image's metadata from the disk.
+- No run of an image with a client partition was measured; the test covers its `.plan`.

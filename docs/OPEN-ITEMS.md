@@ -4057,3 +4057,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       .env.example", but neither Compose file uses a variable.
     - PhotoPrism's root of 3,776 MiB leaves a data disk of 256 MiB in the 4,096 MiB that hvx
       maps. `--auto` made it so by itself, and photos would not fit.
+
+278. What Milestone 490 (tentative number) left of the host time of a many-service run on hvx and
+    KVM. A run of `hydo/onboard/examples/many-services` took 29 s to 33 s on hvx after it. The
+    guest's own work took 22.6 s of that time. Milestone 490 in `docs/HISTORY.md` has the runs.
+
+    - Each run hashes guest RAM twice for its fingerprints: 2.3 s for 5,888 MiB on hvx. From the
+      fingerprint epoch 9, RAM is hashed by its tree (Milestone 470).
+    - The snapshots S0 and S1 took 1.5 s on hvx, and the VM's setup took 1.0 s.
+    - On a KVM runner, the first `debugfs` start of a process took 3.0 s and 3.5 s. It reads the
+      image's file system metadata from the disk for the first time.
+    - No run of an image with a client partition was measured. The test
+      `the_reader_answers_as_one_debugfs_per_file` covers the client partition's `.plan`.

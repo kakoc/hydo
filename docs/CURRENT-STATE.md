@@ -493,6 +493,16 @@ for the tick piles up. On the Mac its records of a shell loop's unmapped memory 
 until the kernel's reclaim ran 10 s without an exit. Such a SPIN after a crawl now comes with
 the watcher's own SPIN line, which names the crawl.
 
+**An x86_64 image's own files read with two `debugfs` starts (M490, tentative number).**
+`hydo` reads the files of an x86_64 image's `/etc/hydo`, and of its client partition's `.plan`,
+with one listing and one batch of `cat` commands per process. Other files are read once per
+process. Before, each read started a `debugfs`, and each start calls `fsync` on the whole image. A
+`hydo run` of the 16-service example `hydo/onboard/examples/many-services` on hvx started 67 of
+them, 9 s of a 55 s run on the loaded bare-metal machine; it now starts 3. Runs took 29.6 s to
+33.3 s instead of 32.9 s to 55.0 s, with the same fingerprint. On GitHub's KVM runners a start
+costs 3 ms, so a run gains about 0.17 s there. The guest's own work is most of the rest (open
+item 278). Details: `docs/HISTORY.md` Milestone 490.
+
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
 whole machine; on the Mac the observer also looks at the return address since M274, so
