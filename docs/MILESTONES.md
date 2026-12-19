@@ -1988,3 +1988,10 @@ build machine, before 2026-10-13.
   both versions in the file. A file without the copy is not overwritten (`--base`, `--replace`).
   On Docker's voting app a re-import kept 10 edits, applied a new volume and an environment value,
   and the merged file built and ran `OK` on hvx. Nothing recorded moved.
+- Milestone 490 (tentative number): where a many-service run's host time goes on hvx and KVM.
+  `hydo` started a `debugfs` for each file it read out of an x86_64 image, 67 times in a run of
+  the 16-service example `hydo/onboard/examples/many-services`. Each start calls `fsync` on the
+  whole image, 9 s in all on the loaded bare-metal machine. Now `hydo` reads `/etc/hydo` with two
+  `debugfs` starts per process. Runs took 29.6 s to 33.3 s instead of 32.9 s to 55.0 s, with the
+  same fingerprint. `explore.yml` runs again: a release file without a kernel pin failed its
+  build job since 0.13.0. Nothing recorded moved (open item 278).
