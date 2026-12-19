@@ -2404,6 +2404,12 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
         };
         let upper = verb.to_ascii_uppercase();
         let body = json_body(spec, post).unwrap_or(Value::Object(Map::new()));
+        // Milestone 493 (tentative number): a body without the item's value `{v}` gives an item
+        // that the read cannot know (Vikunja's `PUT /filters` with an empty schema, which it
+        // refused); another collection comes first
+        if !body.to_string().contains("{v}") {
+            continue;
+        }
         // Milestone 479 (tentative number): the answer's field that the read's parameter names
         // (PhotoPrism's `{uid}` is the album's `UID`; its `ID` is a number that the read does
         // not take), else the answer's id
@@ -6856,6 +6862,8 @@ mod tests {
                   "securityDefinitions":{"JWTKeyAuth":{"type":"apiKey","in":"header","name":"Authorization"}},
                   "paths":{
                     "/{username}/avatar":{"get":{"parameters":[{"in":"path","name":"username"}]}},
+                    "/filters":{"put":{"security":[{"JWTKeyAuth":[]}],"parameters":[{"in":"body","name":"f","schema":{"type":"object"}}]}},
+                    "/filters/{id}":{"get":{"security":[{"JWTKeyAuth":[]}]}},
                     "/labels":{"put":{"security":[{"JWTKeyAuth":[]}],"parameters":[{"in":"body","name":"label","schema":{"$ref":"#/definitions/Label"}}],
                                       "responses":{"201":{"schema":{"$ref":"#/definitions/Label"}}}}},
                     "/labels/{id}":{"get":{"security":[{"JWTKeyAuth":[]}]},
