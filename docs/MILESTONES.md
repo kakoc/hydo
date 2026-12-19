@@ -1962,3 +1962,10 @@ build machine, before 2026-10-13.
   the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and
   KVM. The tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap
   names 0.13.1.
+- Milestone 485 (tentative number): smaller gaps of a user's onboarding with 0.13.1 on the Mac.
+  `hydo update` reads the plugin's installed version back. Claude Code installs what its copy of
+  the marketplace lists, and the published `main` still listed 0.13.0. `sh
+  hydo/dist/registries.sh marketplace <version>` checks it after a release. `hydo build --check`
+  names known large parts of an image that a server does not run, such as MySQL Shell (491 MiB of
+  `mysql:8.4`'s 787 MiB), with the `drop:` entry. The guide says how to seed a heavy database
+  and what an image service's process gets from hydo. No recorded value moves (open item 273).

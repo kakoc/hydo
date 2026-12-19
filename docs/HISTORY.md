@@ -38497,3 +38497,129 @@ resolved so:
   merge with `HYDO_BLESS=1`.
 - Open item 272 no longer says that `hydo build --check` does not warn of an old readiness check
   with `chpst -u`. It names the examples `lago` and `directus`, which still have such checks.
+
+## Milestone 485 (tentative number): smaller gaps of a user's onboarding with 0.13.1 on the Mac
+
+A user onboarded a 16-service system with MySQL 8.4, a one-broker Kafka and 13 Rust services on
+Debian bookworm, on an Apple Silicon Mac with the Mac engine and hydo 0.13.1. This milestone takes
+five of the smaller gaps they wrote down. No recorded value moves, and the fingerprint epoch stays
+8.
+
+**`hydo update` and Claude Code's plugin.** `hydo update --yes` announced `plugin hydo@hydo 0.12.0
+-> 0.13.1`, and both of the user's plugin installs ended at 0.13.0. The cause is where Claude Code
+takes the plugin from. Its marketplace `hydo` is a clone of the GitHub repository's default
+branch, and `claude plugin update` installs the version that the clone's
+`.claude-plugin/marketplace.json` names. The tag `v0.13.1` was published from the release branch,
+and the published `main` still had 0.13.0's version fields. On this Mac the user's
+`installed_plugins.json` names the commit `0fcb4602` of the published `main`. `hydo update` ran
+both `claude` commands correctly, and Claude Code installed what the marketplace listed.
+
+The changes:
+
+- `hydo_agents::copies::marketplace` reads a configuration folder's `known_marketplaces.json` (only
+  its entry `hydo`) and the version that the clone lists.
+- After `claude plugin update`, `hydo update` reads the installed version back, as before, and
+  now compares it with the release. An install still below the release is a `FAILED:` line. The
+  line names the installed version, the version the marketplace lists, and the marketplace's
+  source, and says to run `hydo update` again later. The command then exits with status 1. The
+  plan's line says that Claude Code installs what its marketplace lists.
+- `sh hydo/dist/registries.sh marketplace <version>` fails unless the marketplace file on the
+  default branch lists the version. `docs/RELEASING.md` asks for it after a release.
+- `hydo guide update` says the same.
+
+The test `update::a_marketplace_that_lags_behind_the_release_is_reported_truthfully` runs the
+whole command with a fake `claude` whose marketplace refresh brings a version one release behind.
+The real check ran with the real `claude` 2.1.353 in a temporary `HOME` and
+`CLAUDE_CONFIG_DIR`, so the user's own plugins were not touched:
+
+```
+claude plugin marketplace add kakoc/hydo; claude plugin install hydo@hydo --scope user
+# installed 0.13.0 at the commit 0fcb4602; its version then set to 0.12.0 in installed_plugins.json
+hydo update --yes      # the checkout's release build, exit status 1
+  FAILED: Claude Code <tmp>/home/.claude: plugin hydo@hydo is 0.12.0, not 0.13.1 (scope user):
+  Claude Code installs the version that its copy of hydo's marketplace lists, and that copy (from
+  github kakoc/hydo (its default branch)) lists 0.13.0. ...
+sh hydo/dist/registries.sh marketplace 0.13.1   # exit status 1
+  FAIL the marketplace on the default branch of kakoc/hydo lists 0.13.0, not 0.13.1: ...
+```
+
+**Known large parts of an image.** The official `mysql:8.4` image (arm64) is a tree of 787 MiB.
+`/usr/lib/mysqlsh` and `/usr/bin/mysqlsh`, MySQL Shell, are 491 MiB of it. Neither `mysqld` nor
+the image's `docker-entrypoint.sh` runs it: the script names `mysqlsh` only in a comment and uses
+the `mysql` client. On the Mac the root lives in guest RAM, and the kernel needs about twice the
+root's size at boot to unpack it. The new module `hydo_build::unused` keeps a small list of such
+parts (`PARTS`): MySQL Shell, C headers (`/usr/include`), and documentation (`/usr/share/doc`,
+`man`, `info`). Each part names the programs that use it. `hydo build --check` and the build name
+each part of at least 32 MiB in an image service's tree, with its size, the tree's size and the
+whole `drop:` list that leaves it out. A manifest that names one of the part's programs gets no
+warning. `drop:` (Milestone 434) is the existing way to leave paths out, so no derived image is
+needed. `Image::parts_bytes` counts the parts from the layers' members in one reading, and keeps
+the counts in one file of the build folder's `tree-bytes/`.
+
+On the user's case, with a Compose file of one `mysql:8.4` service and the image fetched by `hydo
+compose` and `fetch-images.sh` (1.5 s for the check):
+
+```
+hydo build hydo/hydo.yaml --check
+  warning: services: db: the image carries MySQL Shell, an interactive client that the MySQL server
+  and the image's entrypoint do not run: /usr/lib/mysqlsh and /usr/bin/mysqlsh, 491 MiB of its 787
+  MiB tree. ... Leave it out with `drop: [/usr/lib/mysqlsh, /usr/bin/mysqlsh]` on the service ...
+  warning: the image services' roots need about 788 MiB unpacked ... guest.ram_mib: 2304 or more
+```
+
+With the `drop:` line the check names nothing, and the root fits the import's `guest.ram_mib:
+1024`. Without it the root needs 2,304 MiB.
+
+**A database whose first start is heavy.** Every run starts from the image, so every run of an
+official MySQL image runs `mysqld --initialize`, a temporary server for the init SQL, and the
+real start. In Docker on this Mac, with 20 tables and 1,000 rows of init SQL, the initialization
+of the data files took 12 s and the server was ready for the init SQL 19 s after the start. `hydo
+guide services` now says how to seed it: a derived image whose data folder is initialized under a
+path that is none of the base image's volumes, made with `docker run ... --datadir=<path>`,
+`docker stop` and `docker commit`, and mounted with `copy_up`. The image's entrypoint reads the
+data folder from its arguments and skips the initialization when `<datadir>/mysql` exists
+(`docker-entrypoint.sh` lines 226 to 238 of `mysql:8.4`). The committed image keeps
+`--datadir=/var/lib/mysql-seed` as its command. Its seeded folder is 196 MiB, which the guide
+names because it is part of the root. The guest time that it saves in a hydo run was not measured:
+the Mac had less than 10 GB of free disk (open item 273).
+
+**What an image service's process gets.** The user's agent piped `$HYDO_OUTCOMES` through
+standard input into an image service's program, because MANIFEST.md said that `hydo-oci` runs a
+command "with its env", which read as the image's environment only. MANIFEST.md, section "Images
+(OCI)", now lists what hydo gives the service's program and every `hydo-oci` command, from
+`hydo_build::oci`:
+
+- the image's `Env`, then the service's `env_file:` and `env:`, and a `PATH` when none sets one;
+- `HOME` of the image's user, unless the image or the service sets it;
+- the run's variables, passed through from the caller (`PASS_ENV`): `HYDO_ACKED`,
+  `HYDO_OUTCOMES`, `HYDO_FAILED`, `HYDO_STEPS`, `HYDO_LOG`, `HYDO_SVC`, `HYDO_FROM`, `HYDO_TO` and
+  `HYDO_VALUE`;
+- `HYDO_BUGGIFY_FILE` from the fingerprint epoch 5;
+- the guest's `/tmp/hydo` at its `/tmp/hydo`, and `/data`.
+
+A composer command's `HYDO_CMD_ID`, `HYDO_SEED` and `HYDO_ROUND`, and `HYDO_FAULTS`, do not pass.
+The text shows how to pass one with hydo's busybox in the image root.
+
+**Guest RAM on the Mac.** The user's system had `guest.ram_mib: 3072`, and `hydo run --memory`
+showed peaks of 849 MiB in all. What the code says:
+
+- The explorer's pool on the Mac takes `min(hardware threads, available MiB / per worker)`. A
+  worker counts `2 × ram_mib + 256` MiB while `HVM_RAM_SHARE` is off, the default on macOS 27, or
+  `ram_mib / 2 + 256` with half the RAM shared. At 3,072 MiB a worker counts 6,400 MiB, at 1,024
+  MiB 2,304 MiB: about a third as many workers on the same machine.
+- How many workers boot at once also depends on the RAM.
+- The peaks that `--memory` adds up leave out the root, which on the Mac lives in guest RAM. A
+  system with MySQL's image needs about 2,304 MiB for the root alone, so the user's 3,072 MiB may
+  be the root's need rather than a guess. Dropping MySQL Shell lowers that need below 1,024 MiB.
+
+Whether one run's host time depends on `ram_mib` was not measured, and `hydo run --memory` does not
+suggest a value yet: the Mac had less than 10 GB of free disk for the builds that the measure
+needs. Open item 273 has the formula that a suggestion needs.
+
+**Tests.** `cargo fmt --all --check`; `cargo clippy -p hydo-agents -p hydo-build -p hydo
+--all-targets -- -D warnings`; `cargo test -p hydo-agents` (lib 13, `it` 16, both pass); `cargo
+test -p hydo-build` (lib 68 and `it` 38 pass, 1 ignored, among them the new
+`root_fit::a_known_unused_part_of_an_image_is_named_with_its_drop_entry` and `unused::`); `cargo
+test -p hydo` (lib 330 and `it` 86 pass, among them the 17 `update::` tests). The CLI golden
+`cli.jsonl` was recorded again for `hydo guide manifest`, whose text changed (`equivalence::
+cli_matches_golden`). `sh ci/vale.sh` finds nothing.
