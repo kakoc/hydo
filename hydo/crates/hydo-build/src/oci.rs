@@ -359,13 +359,28 @@ fn tree_cache_get(key: &str) -> Option<u64> {
 }
 
 fn tree_cache_put(key: &str, n: u64) {
+    tree_cache_put_all(key, &[n]);
+}
+
+/// Every number of a kept file ([`Image::parts_bytes`] keeps several in one).
+fn tree_cache_get_all(key: &str) -> Option<Vec<u64>> {
+    let d = TREE_CACHE.get()?;
+    fs::read_to_string(d.join(key))
+        .ok()?
+        .split_whitespace()
+        .map(|w| w.parse().ok())
+        .collect()
+}
+
+fn tree_cache_put_all(key: &str, v: &[u64]) {
     let Some(d) = TREE_CACHE.get() else { return };
     if fs::create_dir_all(d).is_err() {
         return;
     }
+    let text: Vec<String> = v.iter().map(u64::to_string).collect();
     // written whole, then renamed: a reader never sees a part
     let tmp = d.join(format!("{key}.{}", std::process::id()));
-    if fs::write(&tmp, format!("{n}\n")).is_ok() {
+    if fs::write(&tmp, format!("{}\n", text.join(" "))).is_ok() {
         let _ = fs::rename(&tmp, d.join(key));
     }
 }
@@ -741,6 +756,44 @@ impl Image {
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         v.truncate(n);
         Ok(v)
+    }
+
+    /// Milestone 485: the bytes, in whole blocks of 4 KiB, that each of `parts` (absolute paths)
+    /// and everything under it take in the tree without the paths `drop`, and the whole tree's
+    /// bytes ([`Image::tree_bytes_without`]). One reading of the layers gives both, and the
+    /// counts are kept in one file beside that function's, by the same layers, `drop:` and
+    /// parts.
+    pub fn parts_bytes(&self, drop: &[String], parts: &[&str]) -> R<(Vec<u64>, u64)> {
+        // one kept file for every part: the parts' counts and the tree's, in this order
+        let mut d = drop.to_vec();
+        d.push("parts".into());
+        d.extend(parts.iter().map(|p| p.to_string()));
+        let key = tree_cache_key(&self.diff_ids, &d);
+        if let Some(v) = key.as_deref().and_then(tree_cache_get_all) {
+            if v.len() == parts.len() + 1 {
+                return Ok((v[..parts.len()].to_vec(), v[parts.len()]));
+            }
+        }
+        let tree = self.tree_blocks(drop)?;
+        let total = (tree.values().sum::<u64>() + 1) * 4096;
+        let mut out = Vec::new();
+        for p in parts {
+            let rel = p.trim_matches('/');
+            let pre = format!("{rel}/");
+            let blocks: u64 = tree.get(rel).copied().unwrap_or(0)
+                + tree
+                    .range(pre.clone()..)
+                    .take_while(|(k, _)| k.starts_with(&pre))
+                    .map(|(_, b)| *b)
+                    .sum::<u64>();
+            out.push(blocks * 4096);
+        }
+        if let Some(k) = key.as_deref() {
+            let mut all = out.clone();
+            all.push(total);
+            tree_cache_put_all(k, &all);
+        }
+        Ok((out, total))
     }
 
     /// The tree's paths (relative, without a leading `/`) and their blocks of 4 KiB, without the
