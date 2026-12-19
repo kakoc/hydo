@@ -50,10 +50,10 @@ root:
   files:                 # bind-mount sources, copied into the read-only root
     - {src: k8s-import/configmap/kv-scripts-9ad8008c, dst: /etc/hydo/compose/bind/0-kv-scripts-9ad8008c}
   text:
-    /etc/hosts: |   # Kubernetes Service and pod names -> each service's addr:
+    /etc/hosts: |   # the guest's host name (hvm: the Mac, (none): hvx, KVM); Kubernetes Service and pod names -> each service's addr:
       127.0.0.1 localhost
       ::1 localhost ip6-localhost ip6-loopback
-      127.0.0.1 (none)
+      127.0.1.1 hvm (none)
       10.89.0.11 kv-0-init-volume-permissions
       10.89.0.12 kv-0 kv-headless kv-headless.default kv-headless.default.svc kv-headless.default.svc.cluster.local kv-0.kv-headless kv-0.kv-headless.default kv-0.kv-headless.default.svc kv-0.kv-headless.default.svc.cluster.local
       10.89.0.13 kv-1-init-volume-permissions

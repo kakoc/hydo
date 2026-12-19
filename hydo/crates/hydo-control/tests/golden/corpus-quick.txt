@@ -55,6 +55,8 @@ input	hydo/onboard/examples/redis/hydo-proxy.yaml	7a3da7d13479918d735f09797cabca
 input	hydo/onboard/examples/redis/hydo.yaml	c34c172a137dd89e266d8e4e73288f9d9dc73dadf952d5b9c4a03f3547d5e443
 input	hydo/onboard/examples/restate-oci/hydo.yaml	e538bbdc96d793f567287dd0dd8c2d26c35ba669a2d7631653fa6c6afd9e6509
 input	hydo/onboard/examples/rust-kv/hydo.yaml	417a6848bf266242b33f2191e4eb173ad8e3187d53c444c03dcc7c7b68615bea
+input	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	68d402fbfe8609f2fcc8088673ada65f583ef08f56f3802bc49ae8f7981bdb74
+input	hydo/onboard/examples/rustls-entropy/hydo.yaml	7df0e1fa426a038760fdf8549bf921939a6f583d53f625977f97dc8ee5d474e4
 input	hydo/onboard/examples/service-clocks/hydo-kvm.yaml	f436a9141925bb08e402188f8ae04aab6e3fbef86e459f30f2fa9129d3edd51d
 input	hydo/onboard/examples/service-clocks/hydo.yaml	c69afc21d3128e7d67de9de2fbe3e421c9040a825cbb4cd12f0d0ad2f1ff40da
 input	hydo/onboard/examples/shop/hydo.yaml	eaacf3830712aae4e796373238760925ec2a4eb282f51c21002d3da8a58d31f8
@@ -104,6 +106,7 @@ input	hydo/onboard/examples/lago/hydo/hydo.yaml	4dce0c43fecf7799a6378343cced0b5a
 input	hydo/onboard/examples/libsql-replica/hydo/hydo.yaml	e9675d508c22631f89dfe6fe2c719a96e98ffade48092f1738748187814357fd
 input	hydo/onboard/examples/linkding/hydo/hydo.yaml	01b8ccc31d332faa835454cc0f443caf1d7b4a1f9c04ce370e49dca97d5b4c20
 input	hydo/onboard/examples/listmonk/hydo/hydo.yaml	89ce0ff293df7e9341ab99ce00c5a228c3fc92828bb7063a76ad7d4670083589
+input	hydo/onboard/examples/many-services/hydo/hydo.yaml	5908674fa3fb5d72fe62bb879d20d3ddf7b00d2d9a963ef40018502aad28d62e
 input	hydo/onboard/examples/mastodon/hydo/hydo.yaml	9000fc591d383bb6463e540a4761e27e7a414919a54dfdb754bbe79d482ed0d4
 input	hydo/onboard/examples/mattermost/hydo/hydo.yaml	84cde502ba40d9a9ca04e46122901983760b16fa1f9ea8157246bb9cf89ed985
 input	hydo/onboard/examples/mealie/hydo/hydo.yaml	cd9344dc18e2ec24ab1583809cf8c832052f3c4df60014f95575ac8fabc187e8
@@ -2606,6 +2609,46 @@ chunk	hydo/onboard/examples/rust-kv/hydo.yaml	62	500	da89ffa152eb013f8125e1d06a9
 chunk	hydo/onboard/examples/rust-kv/hydo.yaml	63	500	97785961ba6337569e00d1251ba389c99d99371ae445fe3cacf88a9642dfedf0
 chunk	hydo/onboard/examples/rust-kv/hydo.yaml	64	500	2ac26dc7c807b763ccea633d55a6d5f8aa465eec3a4c03931dd2d55b1fd329f1
 chunk	hydo/onboard/examples/rust-kv/hydo.yaml	65	315	2ef5e094be719239d6a8eaecf57dd0b6c2c1d94397bd6501da6146df5668798f
+manifest	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	core
+boot	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml#0	error	fb0dc60ddc950d4a
+boot	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml#1	snapshot	bf1cfcb2c33161ae
+counts	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	identity=113 recovery:error=2 recovery:ok=36 recovery:violation=3 refused=1 run:cut=41 run:error=7 run:ok=65 run:violation=10 token:C=42 token:K=65 token:P=78 token:Q=1 token:T=71 token:X=4 token:Z=1 written=10
+boot-transcript	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	bf1cfcb2c33161ae
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	0	500	57972b84b179a01268b0ff70b77cee5dee860ab7d3211289a8ff510f1c2f326d
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	1	500	ea61991871faf7dfcc3317245b8705f21b7652343dbdd63bf0df9aa447bd88f5
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	2	500	255dde500a8d01f115b5b30c6b3910a4dbe90de5126886f0b9011d6e7bcd8ae3
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	3	500	04e78f2ee54535aeb54ccb9c4fa9cdb5b4b22cdb89fe6aac82a30173ddcce6dd
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	4	500	0e8b76f32b2f7f7a567c3123c013b141dc66b5d8500c79f318695727c8b68db2
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	5	500	eb029e15cc18c03083c27c2daff198a6eeb6ae3cdb84bc96c0e3d7cf5333ece5
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	6	500	664ae31299c0d4782e9dc06faa72eb26bd75841aa46348b893e8cb4fdf37349e
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	7	500	cda3e9e898c889e7ac18147a8e8e205984f9f0c0599f20da8837f068b7f890d9
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	8	500	4dd67f6bc93f88a5a5eb98f48c398c49b7c41c361fc0495774c34819b08054d7
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	9	500	2ad471cc932d8ba6eb850a59f6e56d5101eb9b9f0d52a8e77fa8fada1f7a8e78
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	10	500	24db03161cfcf03d6a11078377821f2d8391a0c3fb1e064b949014467409ca50
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	11	500	213bf2a117151926cbfa652a6e8cea68d76fdbbc65d07031c91a96b808e524c3
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	12	500	bda9e3ce529b65ec2ffe6f71d20d7d44e73cfe9168a8dea6f0d50ab5b353d54f
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	13	500	93bcd93b4a2ff6e748a3cb60cc6c0be5885d625a3363f3fe4d2ffcce87867569
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	14	500	4f61e1d065224291a0a0a3bc8601d29efbd91d5f3fcc1b72e03757c9f6c7bd57
+chunk	hydo/onboard/examples/rustls-entropy/hydo-nojitter.yaml	15	224	993692ba805f6fd6bc5cfd9d6b86d1dad25da1ae6e58b84412a42ef175892814
+manifest	hydo/onboard/examples/rustls-entropy/hydo.yaml	core
+boot	hydo/onboard/examples/rustls-entropy/hydo.yaml	hydo/onboard/examples/rustls-entropy/hydo.yaml#0	snapshot	bf1cfcb2c33161ae
+counts	hydo/onboard/examples/rustls-entropy/hydo.yaml	identity=107 recovery:error=2 recovery:ok=29 recovery:violation=11 refused=1 run:cut=42 run:error=13 run:ok=51 run:violation=11 token:C=43 token:K=60 token:P=75 token:Q=1 token:T=66 token:X=4 token:Z=1 written=10
+boot-transcript	hydo/onboard/examples/rustls-entropy/hydo.yaml	bf1cfcb2c33161ae
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	0	500	d03d3faff4e45c1a92ea330636b6a58b2e088d062dbe0805f9004f07352411d6
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	1	500	390ddc944851a2d0f972e5ee199e4acb6f334514271177b28eaca5fb1b2ff4e8
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	2	500	b49b47e941576598c5fdfe563f9506236d15e52ba54ceaa71755f54a09c5d186
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	3	500	d2fb4ce8c04e468746002370f54e5c1fb521dd977f8f68efda3961b574c96d8c
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	4	500	15fc3c0e5ca6aedd6149ccd87e07d4211e68744104e807a805e6c7d0e5fd867d
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	5	500	341d9ff69fdd115ffd5e7059310c595d032033b1650a8702af2455b3c81afca9
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	6	500	66e6be6efb366a6d811ebe90c22aeeed86c6a7e760df254a109277b2689cdcb9
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	7	500	a4c950e156bd56757f2440765f5d738405420956100950bbcfa2c100d68f824a
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	8	500	f179c888ff5f5350503ed5b3e2d17b4102efdd2be62cab5e349c473d3b1dda15
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	9	500	1b5ecb59d27ce16f657ceed40e1322d5bb1c6ced1ddaad8612f91a15873fe24b
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	10	500	36e6587e0eed35e74e68b30d586ebb4eda82e6a7299a80c13c5bb74160c11bb6
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	11	500	7d89d713ba8fc67899b6c8a2eaaee004c5f0c3a8058a66b67463a0322dc5f698
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	12	500	afa6a55791adb5c52a57f306298fd381ffb8c8e168f60fd4dbda70842fcb792f
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	13	500	95db7481150feee08e33a6cf2b1100309d49d813d4d8b01926f1bec5ae5f02dd
+chunk	hydo/onboard/examples/rustls-entropy/hydo.yaml	14	301	2d9eb4498bcbc602d89e492afb0840295feb3fa6b015b4ab1df46583affd9082
 manifest	hydo/onboard/examples/service-clocks/hydo-kvm.yaml	core
 boot	hydo/onboard/examples/service-clocks/hydo-kvm.yaml	hydo/onboard/examples/service-clocks/hydo-kvm.yaml#0	snapshot	2534779956869d6d
 counts	hydo/onboard/examples/service-clocks/hydo-kvm.yaml	identity=33 recovery:ok=4 refused=1 run:cut=4 run:error=4 run:ok=28 run:violation=8 token:C=4 token:K=3 token:P=4 token:Q=1 token:T=32 token:X=4 token:Z=1 written=11
@@ -6741,6 +6784,172 @@ manifest	hydo/onboard/examples/lago/hydo/hydo.yaml	not core: restart policies: n
 manifest	hydo/onboard/examples/libsql-replica/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/linkding/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/listmonk/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
+manifest	hydo/onboard/examples/many-services/hydo/hydo.yaml	core
+boot	hydo/onboard/examples/many-services/hydo/hydo.yaml	hydo/onboard/examples/many-services/hydo/hydo.yaml#0	error	a183b7779aff4500
+boot	hydo/onboard/examples/many-services/hydo/hydo.yaml	hydo/onboard/examples/many-services/hydo/hydo.yaml#1	snapshot	e428505c54213af2
+counts	hydo/onboard/examples/many-services/hydo/hydo.yaml	identity=280 recovery:ok=40 recovery:violation=32 refused=1 run:cut=72 run:error=30 run:ok=170 run:violation=19 token:C=77 token:K=152 token:N=102 token:O=28 token:P=144 token:Q=1 token:T=127 token:X=4 token:Z=1 written=11
+boot-transcript	hydo/onboard/examples/many-services/hydo/hydo.yaml	e428505c54213af2
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	0	500	1db18d2da596d5092593200e3e3cefc9a94c514e2a3b2fe3499b0eefc8df542b
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	1	500	ffc55df7f29fa4522de2721d0d396dd9c96fa7732d5781231fdd1d16bf244224
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	2	500	492d422b0dea1167e7a3823356bb319b69be033a8ba9f7b64cce4d71547cd575
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	3	500	c67c0a8028ccfec65571bdbd659f0f214f298863cb68f5a9f9dc0a863450226d
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	4	500	ca072c47a6c223058e19b50a26d21cc8c73f90921f34ca7f9a8cb09455a985e7
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	5	500	6c83bfde29c2fcbc1b3cf517ed90e40bc740f104146cdef792370d7fe39b3e61
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	6	500	e0b320d9b410a2f940a57451aefa5e89b9a60075e2df9e91648dafea8dcf48a4
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	7	500	4db8429acdec8813c7180f8914eea5175c93a643f9d4313bbb239235698efac5
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	8	500	1f5ba5e193c2ebcd6fcf65c96854e91ccaa0d086b6bcbfa78b58dc613b7e5941
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	9	500	d63bdd451fe9f927465a5dc58ef8ef32d4dd23a8bf6bd7cb9dc5379542ece52f
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	10	500	144f07fb0daf7a9e1d99aba6d07f114b61f304f516873247fe348a1be02c7e65
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	11	500	f3589b50799d1d51481132c7cc7665c598a3e6ad493024ca9c9831a27b401e32
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	12	500	89831d91851990879b92205462895122adb3455c63118a002b1a7f5bad55ed88
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	13	500	752db0ff11c5e1ab43fcb6e3e209d22d72a9dbe80ca990a856690d10ee807d96
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	14	500	b10f1e5f8252ce154119062934801e3ef6e2dca18ce29aed9c7e619af3d99837
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	15	500	1556b06da50dfac1fe289f9d9155b891e38736613ee2575d25157c574f617af6
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	16	500	3a0fbcd13ae6e9d91ffc1a059150752eb6433a0b1e775a5eec494e24d3220a4f
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	17	500	6fa7964a9506c7fe9fd3ff863237e7111d9d74ab891a2000c44b4bc7d286f936
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	18	500	a8d690392d2d67e97704ab23719cd3978a3f8a1b5b6e36ca8b6b21474efe3971
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	19	500	595e6f3e992cc787bfea5fff72f7eba7a922ac3b725420238d4d692795f17ddb
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	20	500	6eead17ef2c49af3a55bf83a40e86d7d52ff09f00ba9caed3e7b5620ed5af776
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	21	500	b73d4e37d240734e5d3165da332e1ea42a39b5d34b5297affd86f07ace5493ed
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	22	500	5f95e254314f8777611933fbd233bcf2f6995f2d7f12e2b0a0e2231f26474852
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	23	500	21770da132afc98c37021db88ee1af3213d5ffd0d000eecc98b1c5dea8cfaa2e
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	24	500	07ee2608823e34cd1e92d034fe45b6d928d3866f70e15471e16f6f9fa2895734
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	25	500	2156c8bbc6ca41a19a67dc7fea4bfd8805300f9dc34889d5d9bb2e42e6bbd2e3
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	26	500	426dd3b47833bdbbc7db80738f4f5f91298810692f41ec4311136e7dad5e7975
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	27	500	225e6f1a739152a29a9125b18747e5ea7aad8f3ce47551f65e32b98736a4754c
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	28	500	1c886eaf54db287701f639a7532407fd3514c1a906561771e3329d6964e528f9
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	29	500	2055c0c29972d48d22588c6566c7dc871cbf40f6169b832b1eb2ccdaf04caed1
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	30	500	8c58054c237e9256a7257af6b4b8882a32c5770939d052afd89450a10d6df095
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	31	500	c68f029ec8ab23c6b9f36c4d2df4048a3abf75b9d65f50f57e976d945840feb9
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	32	500	e506a75b27abf1f7eab67b6adb6e55955febdf3a88e998473c5a74495e8183ce
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	33	500	7e6d61320f3f75ef1204ccb6d3ccd878194f4e56d7f15674bcfba95acfd4c3ed
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	34	500	630e9f85944953d43aeff62e85a543b7951e4f64e1be83dd221d04f49a5a78b0
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	35	500	e0edeeb0e1c0ee671ea8fbfebbaf5c5375bb835397c4645620dda3b464fa7e80
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	36	500	bd1c21ca7279aefb0251c51d7f875e4d2d9fddb532aad45624353f1e54818283
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	37	500	714ef9062f36437149a8128998345284cd7ebe0e21a59e34e8ff8f62d2c577d8
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	38	500	798c1567a4a864e95abff1260835f924254eb9cb61f718f7bdb3f04e60b16e58
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	39	500	8e1d1c1c8a80d1d8245de9df401e538f2e5ff2cd21797593e5a2240c096a020f
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	40	500	8f9c79694a87127ea87ac14d6b962eb36daa24d07b9e2cd6101c64f5fc4ccf00
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	41	500	b9fbbdeadf32c9a255383e0eaacd63be46b784b6bd7e559dd367cdfe96d325ed
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	42	500	0add3b8007ff2791acf364b593b2f8f708936801e6b9ee54f3398d26dfb30a3d
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	43	500	075d1d9c957580b9b40dbfde1bce63d90f434573622338e5093a37908f30371f
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	44	500	f604382043bad875fdef8a404ff3d0691e8fd6b40de83ce469281ca15815dc82
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	45	500	bc5df3f26592583db83cc6b0b6573a9c902c172ff229b64618adc439d5c2ff27
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	46	500	38c632a82c92a053a3f7d9eb9d5b1d0a2d3ef5458e426ddbfe9f67aa38d5d07c
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	47	500	c2e0c19f0359205a7f7d4894deb5bc5c671ebba65c6eb644dd3fa8f513afa6a2
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	48	500	12a8de3099b29f6fdca3ade1b6f97f6f6fcee9c9edfbf047210dfda9d072a925
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	49	500	8db75cd4cd03fdbb46dbc3febfb0e9510ff43546fe55b77c2536fe894b2e2b30
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	50	500	d74174a2704889f4308f194705002b01417e60308d8d418bbf2d59129b9dcb3e
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	51	500	b97aef10c0208ad6542a99b7ce8db7da0df6e188edc5a93eda7e10c70f263c2c
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	52	500	0329d59fcb06970579b3cc62d5593d6df348e115334d715a4a078eb77089799d
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	53	500	c58d684da68b4c949e76e6c46c15fe9ef3c0c7cfeaac26af3fc340568178b59c
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	54	500	938fea999b054ad034a0d67138e49e7292f5c966c3e604f0b7788e24b42ccdce
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	55	500	3749a7cbe6f1ded581f05ab2f3fd35114e3563099f60972ad2bd45a529059ec9
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	56	500	b137a0aeb46ecc7d29d503eff7b7591bd7334b611002b09f94addc5c7ff9a589
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	57	500	9872fecd18ba3c90c9231f9a2578b0e92d103361d586cc80b45f982ef65ee6cc
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	58	500	c0e5d32655a71fbce4db1bea1e34095f1f014cbc90c3cf9951fa24df363add41
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	59	500	70e6cf06dce2a6ee6fe7eddd3e11c11a9217b9a933ea1468386d220beb65af3c
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	60	500	2522c2c0478a1f62e10dfb31471e9e46a3292abf56c0b15f04af96b28f359ecf
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	61	500	b29ecacea0a840dfce25e8ed3fb31fca90ad762a656ea81d1a0b55708568975c
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	62	500	0cb379fcb55bfd6ec30814e8dfe12fb9b71668ad98e37acad242220ea8050856
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	63	500	e54f178bb577ee69c4d18fabc158a162877377f074e3ee7cf8418895ecd76fc3
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	64	500	dd52ac42d40cb0a6c1b2aece4dd29c6f43c1e4ea47505923331b43516dba3ae2
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	65	500	0507c2575f9cd1b88e7cdec9d61717f2cf45d7ea700b5c7b8091d4d7a45c27b7
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	66	500	aeaeda18d0308fe1bc5a7c1f2f69c32fc929917542c8078d9ceec53a13f47205
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	67	500	47d737a57e6c3727899d17fa48228d6a39abab8b47f9505016e84b91af4a9644
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	68	500	400b44af4e158cd0ed3899cf1f1a9d8a590fb2f7fd01fde8ced64d8df63f8614
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	69	500	05c9b5b188df481da2cf50e206e26e48c212d5ee0d6a1559e0ce586862cb2dbb
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	70	500	8303d0a033046cf97cab373c52a49d57572aefcf67e33c64b5a76a25af987700
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	71	500	3ae1fc8dc2d118a824cb6bb4c1f5b0f061adfb8b61aae87867896c274de4b98b
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	72	500	cd0375dafbbb581f24104224331ea35a2fe489f5dbeab6038eadd750ee446666
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	73	500	f370a684bcf06c6d84144d6baa0350e32a8939c09f643b6b1a8a272fa6a894c6
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	74	500	ce13991ac64e47aa484d42176ff69f3f42da39e7e5bd2e71e6b0a535ec85fb4a
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	75	500	0604d73e957d2ae766d636911d1ef7e022f0a0a92585d64403b7c346e6e929b3
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	76	500	c6d93cc7cd97eff9230e5943e1b3d5d0d60836a68abda259b7919759ad7c18bd
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	77	500	bbcb848bee55442e28bb5fa4523d8341182de292dea9af5350275df3ee0906b5
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	78	500	a536e6f64e9c643f65da9c1d68e291a9a7e8a6fcdf51a4d104cd57c8a8c0ac79
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	79	500	ee380153494025a6a0e248572e793bad6cf93c4e8db41b2c4fa5e8ccd40ce075
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	80	500	82296983df06e618281182a4665ff5672f18d0e75a4ca89c9d58b3c8387cd3be
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	81	500	9fa501f18e49ccac0c4dc1938ea1f18f211dd0f0de0b4f4941281730e739f5f5
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	82	500	2f4f6ecb9fb611e20fb4f9a43574a3e4e2bd9ff5151b6654a0c9f655cbcf9fab
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	83	500	631b4320421467f52442588a1ffba65cd66e8c6f449e038629b790eca703877f
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	84	500	a2f35abf788ada3271def23d184d451e31562c7b2d842e05c92a367eaaf35f00
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	85	500	1a66bcde7de5f1e782f3a3f2c366a610a095dc973ddea4222495d70f8f702cbe
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	86	500	bfbd9d3aa13d8ead07d1bdd2d43210a35c86f53055ea277ad75ee6b400c22dfb
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	87	500	4a65611d658cdf94a0968f9668b0a0ba0f8cb2ca5778b639a4e26855ae734a3a
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	88	500	542b01b3661c23baafe10d99395aed83cf6071ac55eb3a152481309b9b7c1f13
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	89	500	062faa907a5560e44e4dc3fd5ec67a3cf01b573b83a3edd43921dd3f5b410994
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	90	500	52bc4098c7874434dbe1fb5e484c1baaa99a0f5aca938a66826e96e6b6e6dae5
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	91	500	07ca492db8639d54dd12ba7f18b309df70e81b41a5036be45aa1790308742660
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	92	500	6717b48938852795f7edb4935132e6689b883fdde7202f783941d4769ef80d77
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	93	500	52af7548a61ed928d12c568f8197bbbfa9a438421f7d892b5fed6dd3b09278ba
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	94	500	c70c14cc2401553a967e18ef124cfe435498f0b24c0954614a065a75d7b729fb
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	95	500	b01083787b68faf2cabe919881e77187fc7cf56596bde4b0400520f48d1fea06
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	96	500	0096f1f3ac4ef88e070f41b7e7b80e55b80c8e320d6467d90683b68ce553604e
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	97	500	e8c33df2b2b6d6b66c39ed65c3678072a4d248be74258511fac88ba4bdd4c434
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	98	500	59cf7375ae6808c635ab8ecf2c1bd41200f3e354d14d71db8f34b23dc8c84237
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	99	500	9c7ebea3320f6b83d1ea9d522e2f98ce34735fa68972ca3b37111900e125ec25
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	100	500	ab33783ddd227d9bd4cea0d456bca71c4bdb8b54f0b7388b06dbe258830d51d2
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	101	500	802b4b17dd2aef25afc984e14410eb6e6097bad6fe54680baf9e56fdb04f2044
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	102	500	7f3d5611765f6e5fdd9a30f2977a10c2b3c07b2a5ba7247000e39a61d87ec691
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	103	500	229c4ca2be1b82af560eea7bf710802b0c4e6e37d438be5abd866838c439da79
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	104	500	ce9838e78d8047fc406b1cf7da397b807927e9af04742b9de2b9036fc0350046
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	105	500	0caebc3f77022e4f86465296a4b4c3909a82cb803682fd825be45cb7974308c7
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	106	500	1a12cd79438eb7d42538e3dcdd3c7582fe75d3d09bea7ccf0ff82de434889c89
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	107	500	38e77132eb73dc15db6385518840ee6336930c554589263e0fdb6ce844359a89
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	108	500	d995a5f05fb0a4b95937721bfa7f18b83b5ee84293359fd22b181165664ec5e1
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	109	500	60fade9f66f2022c5b44de11f1251e572eb32ca8aa5626aaae80968aa544ad3c
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	110	500	292b22d6b44c5657979c32a8f403604bdea85e045a7460a53c3b7bf14fd257bf
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	111	500	a2fc956d0ed9f817153ccc187f06f104bc7483428508e56279e5e5a2d1a85609
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	112	500	a30b89f0156add43c23dddc3db23d992fe20fe1ec456f2d418f4b1f1099a148b
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	113	500	aeb2ba144db1d0aadf1c84d856c26efb3f52a4f3d2b05733f7d5216eda958483
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	114	500	bf052419bcefb1cfdd282089d47a0da445093e4c6727f0bb7145af94730f2dea
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	115	500	7fab8a4c27ebcbdb04561f2c977ff9f9f47f84f24a057e53e34ba815a65121bf
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	116	500	e3bbace5b4f228bd29eaf55b870414dae1e345c22d545460ef2c150e82eacd0f
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	117	500	220d5ff36ca7f387659c93a244197a396fe1ce4b1daa52c62307cbd0b9d95f15
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	118	500	0cf933904806fffa7c61eecb14bd08ad0830c456473631d78a891097a42837cc
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	119	500	7d67acce4bab3bc48de4626bddf39ba4072178ffb321ed111441db79952f8984
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	120	500	293c8b94ede7e122c008cf8e0338530e2f3ae62e875fea3bfab0f3e6e3cb85bf
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	121	500	1755ead0539b250db0627a072bd1f5321fa032e68676f05110f22c6dbd239cc5
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	122	500	16c012ea5e6f0da8b5fc668110ad8b0528d99efb197d300bb0036629931769cb
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	123	500	679cab2ccf02aaed3fbc7b9a2708715f5fa123c5ff5b0e75ae730f5a6b419951
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	124	500	19215b0c37ff514d1f3d6f24e258a67e32b3b6e0bf7b28c348d364c6fc545388
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	125	500	e8c0a661ce1e5a08f197bef26389cd5960bf2c890f8e52ac0b34eacdff26f87b
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	126	500	babea0d8b52010e781d5c730e68a9fb2fbbb1169ccc4b3fd8460adf14883a41b
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	127	500	f70a2a7a155509ce96618fd92a4fe908b6b3c1f2d87d73710a1d742ec7da6bba
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	128	500	b6c38fed764839d8e798ecf98951d6ad6f8663eab2cf1e152cb3ef75651b4bf6
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	129	500	f0a67fe49b294d22eb29924dedb9ccc4713691d6d096c5d2c376400a1dc92d86
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	130	500	9f60e825c0980202bbf5d888455f713725d2a92a8739795e1547ecc0f17883e3
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	131	500	6b85b914767ada855f9021dd9eff9ff294a00b4db62adb3a7f65cfc87b330591
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	132	500	a2435894bc4613891ea33d167e74d8c5a1acf90475a0a763c84b84577ebfa2af
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	133	500	c8f5b27c87aa05516e966314d39c8d3c7c847605c5a61d157a14f76210e7c600
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	134	500	9d1d8a77df2b3d0026636635b400e6b6b36407e499a3452dee03c34b6dbf466e
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	135	500	056408b954dc00201fe02a66809057e0046aaf6e6a91c02f4a81955e1aaa928c
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	136	500	427f2ff720596cf47f87d83e88130492fa6014a07ed68322be3e3f011f21fa66
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	137	500	8686ddb1321bd5b9967e30d4e9a2dbc31be8c2782fcbf379a3c9d59807623f07
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	138	500	da4209c41d42f3b03df7c49dc573ea94ed629b2130ae38fcbd4e086178b93cee
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	139	500	5f2f876a5bb6359ba2286752a46a23485460b28a5eace5c2624b9ce51fe6337e
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	140	500	9b8bdf2894031d1369f8720c3456c2a55723a65ca5aa8188af2273e11f44556e
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	141	500	6a27d1c3bb5a49ecc45e6838e9560ddb11d1e45315bae9aa05f718987c496b60
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	142	500	d11473f3f234e295af83c10bba50a05b11f1c6f05eeb43b8976f16538ec2a393
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	143	500	a88663a9d61f4c9f964729f90014d9dcb53f870e8ac72e36b6bc72429217333a
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	144	500	1dd77b4d6ce596c4abaae7d3c145f3bdbc7c69ac1d72450d7a6d2b378cb9031e
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	145	500	7e43c2156039b3041aac9bac4f29d0313b42e937198b09d2c112903526d23938
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	146	500	abda81b692763d9084aec3308ce46287bfbfc96adcd3565ee3646f051116358a
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	147	500	c1d01fbfcd1f30d149043740517295985f07c1703fb00a781c87302bd9b41eb6
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	148	500	e7e67872b0c92557ae46fb8ac1932a8b8a594d52152f902b6b0a42d9b260b85c
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	149	500	1bf801b7833762f7bd6b743be24666acce58914aa206d08ea18469a3e833c2b6
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	150	500	8f16e8c6b6cc7b47cd447e99ff79c0eae712275e687f4da8c817472e2e64c065
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	151	500	1dd149fa928d8f0c3f5af11a0302e24bbb4fe0146c45a7bc0c9f9460c525dcf3
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	152	500	25579aac432204f61546d6626d25db27184f2a7e553ba06827c8d4be59bc5321
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	153	500	c195554e939cafaee1eafa6306bab370f7b5442923baac29ba3971020897af7a
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	154	500	bfabfc9995ccc1f17c65cc732b1ef8340dbb2e123992541a84ac1fd17437eff0
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	155	500	ae1e286747e1130f4fbf46e9ef2ce50c2165af07c395b20291ab363dadfa9fc5
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	156	500	6729c9b4ea56afe965ff4c2a4a03e58e0b06e8f7357f729d0908e4c4f5e71fdd
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	157	500	3e005f91c1a8f844403e24111a110354ae1295c8de07bbc3bf50cc85f117f0ba
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	158	500	9af82866cf12fdc41dbebf69bd857fdfa6ce2e6de2c8e2de4a59ce14e45dcaf3
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	159	500	c9308437fd04cd9ce7d5f1b8eff1fd2630e85ec1a5d7e3d3978de4ea93113754
+chunk	hydo/onboard/examples/many-services/hydo/hydo.yaml	160	149	6f8ddeb0d8472db33331398ac2b6ff5b0fad6c418db18c1c6dc4fccd6daa5e05
 manifest	hydo/onboard/examples/mastodon/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/mattermost/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/mealie/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
@@ -18330,4 +18539,4 @@ counts	hydo/onboard/examples-mac/times-loop/hydo.yaml	identity=1 recovery:ok=2 r
 boot-transcript	hydo/onboard/examples-mac/times-loop/hydo.yaml	00e79b69025ffe99
 chunk	hydo/onboard/examples-mac/times-loop/hydo.yaml	0	500	a94022944ebd29e0640d63cfb0ab1398c1bbae742b70415107b199a701fc5998
 chunk	hydo/onboard/examples-mac/times-loop/hydo.yaml	1	106	0f119edae24efd8b54dc5bf47fcde9049df12957aaf937db93f974456bdada52
-refused	other=92
+refused	other=95
