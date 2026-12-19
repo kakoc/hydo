@@ -16,6 +16,7 @@
 //! runs Python.
 
 mod autogen;
+mod bodyscan;
 mod build;
 mod cache;
 mod ci;

@@ -1,0 +1,844 @@
+//! Milestone 493 (tentative number): the fields of a route's JSON body, read from the code that
+//! validates it, and a body that fills them in. Two common forms are read:
+//!
+//! - a NestJS handler's `@Body() dto: SomeDto` class, with its class-validator decorators
+//!   (`@IsEmail()`, `@IsUUID()`, `@IsOptional()`, `@MinLength(8)`, `@Matches(...)`), its base
+//!   class (`extends Base`, `PartialType(Base)`, `OmitType(Base, [...])`, `PickType(...)`);
+//! - a zod object that a handler parses (`z.object({ name: z.string(), ... })`), in the route's
+//!   file or in a file that it imports: Next.js's route files and other TypeScript servers.
+//!
+//! An OpenAPI request schema gives the same fields ([`from_schema`]). The values are test values
+//! only: the item's `{v}` in an item's body, and `hydo-drive`'s own name, address and password
+//! in a first user's or a sign-in's body.
+
+use regex::Regex;
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+
+/// What a field holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    Str,
+    Email,
+    Uuid,
+    Url,
+    Num,
+    Bool,
+    /// An enumeration with its literal values (empty when the code names them by constants).
+    Enum(Vec<String>),
+    /// An object, an array or a type that the reader does not know.
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    pub name: String,
+    pub kind: Kind,
+    pub required: bool,
+    pub min_len: usize,
+}
+
+/// The name of the user that `hydo onboard --auto` makes as an app's first user, its address and
+/// its password: test values, never a person's.
+pub const FIRST_USER: &str = "hydo-drive";
+pub const FIRST_EMAIL: &str = "hydo-drive@example.com";
+pub const FIRST_PASSWORD: &str = "Hydo-drive-pass-1";
+
+fn read(p: &Path) -> Option<String> {
+    let m = std::fs::metadata(p).ok()?;
+    if !m.is_file() || m.len() > 2_000_000 {
+        return None;
+    }
+    std::fs::read_to_string(p).ok()
+}
+
+/// The text between the brace or bracket at `open` and its match.
+fn balanced(t: &str, open: usize) -> Option<&str> {
+    let b = t.as_bytes();
+    let (o, c) = match b.get(open)? {
+        b'{' => (b'{', b'}'),
+        b'(' => (b'(', b')'),
+        b'[' => (b'[', b']'),
+        _ => return None,
+    };
+    let mut depth = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut i = open;
+    while i < b.len() {
+        let x = b[i];
+        if let Some(q) = quote {
+            if x == b'\\' {
+                i += 2;
+                continue;
+            }
+            if x == q {
+                quote = None;
+            }
+        } else if x == b'\'' || x == b'"' || x == b'`' {
+            quote = Some(x);
+        } else if x == b'/' && b.get(i + 1) == Some(&b'/') {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        } else if x == o {
+            depth += 1;
+        } else if x == c {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&t[open + 1..i]);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The entries of an object literal or an argument list at its top level, split at commas.
+fn top_level(t: &str) -> Vec<&str> {
+    let b = t.as_bytes();
+    let mut out = Vec::new();
+    let (mut depth, mut start, mut i) = (0i32, 0usize, 0usize);
+    let mut quote: Option<u8> = None;
+    while i < b.len() {
+        let x = b[i];
+        if let Some(q) = quote {
+            if x == b'\\' {
+                i += 2;
+                continue;
+            }
+            if x == q {
+                quote = None;
+            }
+        } else if x == b'\'' || x == b'"' || x == b'`' {
+            quote = Some(x);
+        } else if x == b'/' && b.get(i + 1) == Some(&b'/') {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        } else if b"({[".contains(&x) {
+            depth += 1;
+        } else if b")}]".contains(&x) {
+            depth -= 1;
+        } else if x == b',' && depth == 0 {
+            out.push(&t[start..i]);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    out.push(&t[start..]);
+    out.into_iter()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// The file that `import { name } from '<spec>'` of `file` names (a relative path, or `@/x` and
+/// `~/x` for `src/x`), with its text.
+fn imported(top: &Path, file: &Path, text: &str, name: &str) -> Option<(PathBuf, String)> {
+    let re = Regex::new(r#"import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]"#).ok()?;
+    let spec = re.captures_iter(text).find_map(|c| {
+        let names = c.get(1)?.as_str();
+        names
+            .split(',')
+            .map(|n| n.trim().rsplit(" as ").next().unwrap_or("").trim())
+            .any(|n| n == name)
+            .then(|| c.get(2).map(|m| m.as_str().to_string()))
+            .flatten()
+    })?;
+    let dir = file.parent().unwrap_or(top);
+    let bases: Vec<PathBuf> = if spec.starts_with('.') {
+        vec![dir.join(&spec)]
+    } else if let Some(r) = spec.strip_prefix("@/").or_else(|| spec.strip_prefix("~/")) {
+        vec![top.join("src").join(r), top.join(r)]
+    } else {
+        return None;
+    };
+    for b in bases {
+        for ext in ["", ".ts", ".tsx", ".js", "/index.ts", "/index.js"] {
+            let p = PathBuf::from(format!("{}{ext}", b.display()));
+            if let Some(t) = read(&p) {
+                return Some((p, t));
+            }
+        }
+    }
+    None
+}
+
+/// A TypeScript file of the repository that defines `pat` (a class or a constant), for a name
+/// that no relative import names (a path alias of the project's own).
+fn defined_somewhere(top: &Path, pat: &Regex) -> Option<(PathBuf, String)> {
+    let mut stack = vec![(top.to_path_buf(), 0usize)];
+    let mut seen = 0;
+    while let Some((d, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        let mut ents: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        ents.sort();
+        for p in ents {
+            let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if p.is_dir() {
+                if depth < 10
+                    && !n.starts_with('.')
+                    && !matches!(n, "node_modules" | "dist" | "build" | "target" | "vendor")
+                {
+                    stack.push((p, depth + 1));
+                }
+            } else if n.ends_with(".ts") && !n.ends_with(".d.ts") && !n.contains(".spec.") {
+                seen += 1;
+                if seen > 20_000 {
+                    return None;
+                }
+                if let Some(t) = read(&p) {
+                    if pat.is_match(&t) {
+                        return Some((p, t));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------- NestJS's classes
+
+/// The fields of a NestJS handler's body: the route's decorator at `line` (1-based) of `file`,
+/// the method's `@Body() x: Dto` parameter, and the class `Dto`.
+pub fn nest_body(top: &Path, file: &str, line: usize) -> Option<Vec<Field>> {
+    let path = top.join(file);
+    let text = read(&path)?;
+    let lines: Vec<&str> = text.lines().collect();
+    let re = Regex::new(r"@Body\(\s*\)\s*(?:\w+)\s*:\s*([A-Z]\w*)").ok()?;
+    for (k, l) in lines
+        .iter()
+        .enumerate()
+        .skip(line.saturating_sub(1))
+        .take(30)
+    {
+        // another route's decorator ends this handler's parameters
+        if k >= line && is_route_decorator(l) {
+            break;
+        }
+        if let Some(c) = re.captures(l) {
+            let ty = c.get(1)?.as_str();
+            return class_fields(top, &path, &text, ty, 0);
+        }
+    }
+    None
+}
+
+fn is_route_decorator(l: &str) -> bool {
+    let t = l.trim_start();
+    ["@Post(", "@Get(", "@Put(", "@Patch(", "@Delete("]
+        .iter()
+        .any(|d| t.starts_with(d))
+}
+
+fn class_fields(
+    top: &Path,
+    file: &Path,
+    text: &str,
+    name: &str,
+    depth: usize,
+) -> Option<Vec<Field>> {
+    if depth > 4 {
+        return None;
+    }
+    let pat = Regex::new(&format!(r"\bclass\s+{}\b", regex::escape(name))).ok()?;
+    let (file, text) = if pat.is_match(text) {
+        (file.to_path_buf(), text.to_string())
+    } else {
+        imported(top, file, text, name).or_else(|| defined_somewhere(top, &pat))?
+    };
+    let m = pat.find(&text)?;
+    let open = m.end() + text[m.end()..].find('{')?;
+    let head = &text[m.end()..open];
+    let body = balanced(&text, open)?;
+    let mut fields: Vec<Field> = Vec::new();
+    // the base class's fields first; the class's own fields replace them
+    if let Some(ext) = head.split("extends").nth(1) {
+        let ext = ext.split("implements").next().unwrap_or("").trim();
+        let call =
+            Regex::new(r"^(PartialType|OmitType|PickType|IntersectionType)\s*\(\s*(\w+)").ok()?;
+        let quoted = |s: &str| -> Vec<String> {
+            Regex::new(r#"['"](\w+)['"]"#)
+                .map(|q| q.captures_iter(s).map(|c| c[1].to_string()).collect())
+                .unwrap_or_default()
+        };
+        if let Some(c) = call.captures(ext) {
+            let base = class_fields(top, &file, &text, &c[2], depth + 1).unwrap_or_default();
+            let list = quoted(ext);
+            for mut f in base {
+                match &c[1] {
+                    "PartialType" => f.required = false,
+                    "OmitType" if list.contains(&f.name) => continue,
+                    "PickType" if !list.contains(&f.name) => continue,
+                    _ => {}
+                }
+                fields.push(f);
+            }
+        } else if let Some(b) = ext.split(|c: char| !c.is_alphanumeric() && c != '_').next() {
+            if !b.is_empty() {
+                fields.extend(class_fields(top, &file, &text, b, depth + 1).unwrap_or_default());
+            }
+        }
+    }
+    let prop = Regex::new(r"^\s*(?:public\s+|readonly\s+)*([A-Za-z_]\w*)\s*([?!])?\s*:\s*([^;=]+)")
+        .ok()?;
+    let mut decorators = String::new();
+    let mut open_parens = 0i32;
+    for l in body.lines() {
+        let t = l.trim();
+        if t.starts_with("//") || t.starts_with('*') || t.starts_with("/*") {
+            continue;
+        }
+        if t.starts_with('@') || open_parens > 0 {
+            decorators.push_str(t);
+            decorators.push(' ');
+            open_parens += t.matches('(').count() as i32 - t.matches(')').count() as i32;
+            continue;
+        }
+        let Some(c) = prop.captures(l) else {
+            if !t.is_empty() {
+                decorators.clear();
+            }
+            continue;
+        };
+        let (name, mark, ty) = (&c[1], c.get(2).map(|m| m.as_str()), c[3].trim());
+        let d = std::mem::take(&mut decorators);
+        let has = |x: &str| d.contains(&format!("@{x}("));
+        let kind = if has("IsEmail") {
+            Kind::Email
+        } else if has("IsUUID") {
+            Kind::Uuid
+        } else if has("IsUrl") || has("IsURL") {
+            Kind::Url
+        } else if has("IsInt") || has("IsNumber") || has("IsPositive") || ty == "number" {
+            Kind::Num
+        } else if has("IsBoolean") || ty == "boolean" {
+            Kind::Bool
+        } else if has("IsIn") || has("IsEnum") {
+            let lits = d
+                .split("@IsIn(")
+                .nth(1)
+                .and_then(|r| r.find('[').and_then(|k| balanced(r, k)))
+                .map(|inner| {
+                    top_level(inner)
+                        .iter()
+                        .filter_map(|v| {
+                            let v = v.trim();
+                            (v.len() >= 2 && (v.starts_with('\'') || v.starts_with('"')))
+                                .then(|| v[1..v.len() - 1].to_string())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Kind::Enum(lits)
+        } else if ty == "string" || ty.starts_with("string |") || ty.ends_with("| string") {
+            Kind::Str
+        } else {
+            Kind::Other
+        };
+        let min_len = d
+            .split("@MinLength(")
+            .nth(1)
+            .and_then(|r| r.split(')').next())
+            .and_then(|n| n.trim().parse().ok())
+            .unwrap_or(0);
+        let required = mark != Some("?") && !has("IsOptional") && !has("ValidateIf");
+        fields.retain(|f| f.name != name);
+        fields.push(Field {
+            name: name.to_string(),
+            kind,
+            required,
+            min_len,
+        });
+    }
+    Some(fields)
+}
+
+// ---------------------------------------------------------------- zod objects
+
+/// The fields of the zod object that the handler at `line` (1-based) of `file` parses: one
+/// that the handler writes in place, or one that it names (`parseRequest(request, schema)`,
+/// `schema.parse(...)`, `schema.safeParse(...)`), defined in the file or in a file that it
+/// imports.
+pub fn zod_body(top: &Path, file: &str, line: usize) -> Option<Vec<Field>> {
+    let path = top.join(file);
+    let text = read(&path)?;
+    let start: usize = text
+        .lines()
+        .take(line.saturating_sub(1))
+        .map(|l| l.len() + 1)
+        .sum();
+    let start = start.min(text.len());
+    // the handler: up to the next export at the start of a line
+    let from = (start + 1).min(text.len());
+    let end = text[from..]
+        .find("\nexport ")
+        .map(|k| from + k)
+        .unwrap_or(text.len());
+    let handler = &text[start..end];
+    if let Some(fields) = zod_object_at(handler) {
+        return Some(fields);
+    }
+    let named = Regex::new(
+        r"(?:parseRequest\s*\(\s*\w+\s*,\s*|validate\w*\s*\(\s*(?:\w+\s*,\s*)?)([A-Za-z_]\w*)|([A-Za-z_]\w*)\s*\.\s*(?:safeParse|parse|parseAsync|safeParseAsync)\s*\(",
+    )
+    .ok()?;
+    let name = named.captures_iter(handler).find_map(|c| {
+        let n = c.get(1).or(c.get(2))?.as_str();
+        (!matches!(
+            n,
+            "z" | "JSON" | "request" | "req" | "body" | "Number" | "URL"
+        ))
+        .then(|| n.to_string())
+    })?;
+    let def = Regex::new(&format!(
+        r"\b(?:const|let)\s+{}\b[^=]*=",
+        regex::escape(&name)
+    ))
+    .ok()?;
+    let (_, t) = if def.is_match(&text) {
+        (path.clone(), text.clone())
+    } else {
+        imported(top, &path, &text, &name).or_else(|| defined_somewhere(top, &def))?
+    };
+    let m = def.find(&t)?;
+    zod_object_at(&t[m.end()..])
+}
+
+/// The first `z.object({...})` (or `z\n.object(`) of a text, as fields; `None` without one.
+fn zod_object_at(t: &str) -> Option<Vec<Field>> {
+    let re = Regex::new(r"\bz\s*\.\s*(?:strictObject|looseObject|object)\s*\(\s*\{").ok()?;
+    let m = re.find(t)?;
+    let inner = balanced(t, m.end() - 1)?;
+    let mut out = Vec::new();
+    for e in top_level(inner) {
+        // comments before an entry are no part of it
+        let e: String = e
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let e = e.trim();
+        if e.starts_with("...") {
+            continue;
+        }
+        let Some((k, v)) = e.split_once(':') else {
+            continue;
+        };
+        let k = k.trim().trim_matches(['\'', '"']);
+        if k.is_empty() || !k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+            continue;
+        }
+        let v: String = v.split_whitespace().collect();
+        let kind = if v.starts_with("z.email(") || v.contains(".email(") {
+            Kind::Email
+        } else if v.starts_with("z.uuid(") || v.contains(".uuid(") || v.starts_with("z.guid(") {
+            Kind::Uuid
+        } else if v.starts_with("z.url(") || v.contains(".url(") {
+            Kind::Url
+        } else if v.starts_with("z.string(") {
+            Kind::Str
+        } else if v.starts_with("z.number(")
+            || v.starts_with("z.int(")
+            || v.starts_with("z.coerce.number(")
+        {
+            Kind::Num
+        } else if v.starts_with("z.boolean(") || v.starts_with("z.coerce.boolean(") {
+            Kind::Bool
+        } else if let Some(r) = v.strip_prefix("z.enum(") {
+            let lits = r
+                .find('[')
+                .and_then(|k| balanced(r, k))
+                .map(|inner| {
+                    top_level(inner)
+                        .iter()
+                        .filter_map(|x| {
+                            (x.len() >= 2 && (x.starts_with('\'') || x.starts_with('"')))
+                                .then(|| x[1..x.len() - 1].to_string())
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            // `z.enum([...]).or(...)` and constants: no literal to send
+            Kind::Enum(lits)
+        } else if let Some(r) = v.strip_prefix("z.literal(") {
+            let x = r.split(')').next().unwrap_or("");
+            if x.len() >= 2 && (x.starts_with('\'') || x.starts_with('"')) {
+                Kind::Enum(vec![x[1..x.len() - 1].to_string()])
+            } else {
+                Kind::Other
+            }
+        } else {
+            Kind::Other
+        };
+        let required = !(v.contains(".optional()")
+            || v.contains(".nullish()")
+            || v.contains(".default(")
+            || v.starts_with("z.optional("));
+        let min_len = v
+            .split(".min(")
+            .nth(1)
+            .and_then(|r| r.split([')', ',']).next())
+            .and_then(|n| n.parse().ok())
+            .filter(|_| matches!(kind, Kind::Str))
+            .unwrap_or(0);
+        out.push(Field {
+            name: k.to_string(),
+            kind,
+            required,
+            min_len,
+        });
+    }
+    Some(out)
+}
+
+// ---------------------------------------------------------------- an OpenAPI schema
+
+/// The fields of an OpenAPI request schema (already resolved: `resolve` follows a `$ref`).
+pub fn from_schema(schema: &Value, resolve: &dyn Fn(&Value) -> Value) -> Vec<Field> {
+    let s = resolve(schema);
+    let req: Vec<&str> = s
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let Some(props) = s.get("properties").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    props
+        .iter()
+        .map(|(k, v)| {
+            let v = resolve(v);
+            let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+            let fmt = v.get("format").and_then(Value::as_str).unwrap_or("");
+            let kind = if let Some(e) = v.get("enum").and_then(Value::as_array) {
+                Kind::Enum(
+                    e.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect(),
+                )
+            } else {
+                match (ty, fmt) {
+                    ("string", "email") => Kind::Email,
+                    ("string", "uuid") => Kind::Uuid,
+                    ("string", "uri" | "url") => Kind::Url,
+                    ("string", _) => Kind::Str,
+                    ("integer" | "number", _) => Kind::Num,
+                    ("boolean", _) => Kind::Bool,
+                    _ => Kind::Other,
+                }
+            };
+            Field {
+                name: k.clone(),
+                kind,
+                required: req.contains(&k.as_str()),
+                min_len: v.get("minLength").and_then(Value::as_u64).unwrap_or(0) as usize,
+            }
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------- the bodies
+
+fn lower(n: &str) -> String {
+    n.to_ascii_lowercase().replace(['_', '-'], "")
+}
+
+/// A field that names another item by its id (`spaceId`, `team_id`): the client has no such id.
+fn is_reference(n: &str) -> bool {
+    let l = lower(n);
+    l != "id"
+        && (l.ends_with("id") && (n.ends_with("Id") || n.ends_with("_id") || n.ends_with("ID")))
+}
+
+pub fn is_password(n: &str) -> bool {
+    let l = lower(n);
+    l.contains("password") || matches!(l.as_str(), "pass" | "passwd" | "pwd")
+}
+
+pub fn is_email(f: &Field) -> bool {
+    f.kind == Kind::Email || lower(&f.name).contains("email")
+}
+
+/// A field that names a user: its login name.
+pub fn is_user_name(n: &str) -> bool {
+    matches!(
+        lower(n).as_str(),
+        "username" | "user" | "login" | "loginid" | "identifier" | "account" | "usernameoremail"
+    )
+}
+
+const TEXT_NAMES: &[&str] = &[
+    "name",
+    "title",
+    "description",
+    "label",
+    "text",
+    "content",
+    "value",
+    "body",
+    "message",
+];
+
+fn padded(v: &str, min: usize) -> String {
+    let mut s = v.to_string();
+    while s.len() < min {
+        s.push('x');
+    }
+    s
+}
+
+/// An item's body: every required field and the optional text fields (`name`, `title`), with
+/// the item's value `{v}` in its text fields, an address or a domain made of it where the name
+/// or the check asks for one. `None` when a required field takes another item's id, an
+/// enumeration without a literal, an object, or when no field holds `{v}` (the read looks for
+/// it).
+pub fn item_body(fields: &[Field]) -> Option<String> {
+    let mut o = Map::new();
+    let mut has_v = false;
+    for f in fields {
+        let l = lower(&f.name);
+        let texty = TEXT_NAMES.contains(&l.as_str());
+        if !f.required && !(texty && f.kind == Kind::Str) {
+            continue;
+        }
+        let v = match &f.kind {
+            _ if is_password(&f.name) => Value::from(FIRST_PASSWORD),
+            Kind::Email => Value::from("{v}@example.com"),
+            Kind::Str if l.contains("email") => Value::from("{v}@example.com"),
+            Kind::Uuid => return None,
+            Kind::Str if is_reference(&f.name) => return None,
+            Kind::Url => Value::from("https://{v}.example.com"),
+            Kind::Str
+                if matches!(
+                    l.as_str(),
+                    "url" | "uri" | "link" | "website" | "homepage" | "href"
+                ) =>
+            {
+                Value::from("https://{v}.example.com")
+            }
+            Kind::Str
+                if l.ends_with("domain") || matches!(l.as_str(), "hostname" | "host" | "fqdn") =>
+            {
+                Value::from("{v}.example.com")
+            }
+            Kind::Str => {
+                has_v = true;
+                Value::from(padded("{v}", f.min_len))
+            }
+            Kind::Num => Value::from(1),
+            Kind::Bool => Value::from(false),
+            Kind::Enum(v) if !v.is_empty() => Value::from(v[0].clone()),
+            Kind::Enum(_) | Kind::Other => return None,
+        };
+        has_v |= v.as_str().is_some_and(|s| s.contains("{v}"));
+        o.insert(f.name.clone(), v);
+    }
+    has_v.then(|| Value::Object(o).to_string())
+}
+
+/// A first user's or a sign-in's body: the required fields and the fields of the account, with
+/// `user`, `email` and `pw` where they belong, and `hydo` in another required text. `None` when
+/// a required field takes another item's id or a value that the reader does not know, or when
+/// the body has no password field.
+pub fn account_body(fields: &[Field], user: &str, email: Option<&str>, pw: &str) -> Option<String> {
+    let mut o = Map::new();
+    let mut has_pw = false;
+    // a sign-in by one field of the user: its name, else its address
+    let names_user = fields.iter().any(|f| is_user_name(&f.name));
+    for f in fields {
+        let l = lower(&f.name);
+        let account = is_password(&f.name)
+            || is_email(f)
+            || is_user_name(&f.name)
+            || matches!(l.as_str(), "name" | "fullname" | "displayname");
+        if !f.required && !account {
+            continue;
+        }
+        let v = if is_password(&f.name) {
+            has_pw = true;
+            Value::from(pw)
+        } else if is_email(f) {
+            // a sign-in that takes only an address gets the user's name when that is one
+            match (email, names_user) {
+                (Some(e), _) => Value::from(e),
+                (None, false) if user.contains('@') => Value::from(user),
+                (None, false) => Value::from(user),
+                (None, true) if f.required => Value::from(format!("{user}@example.com")),
+                (None, true) => continue,
+            }
+        } else if is_user_name(&f.name) || matches!(l.as_str(), "name" | "fullname" | "displayname")
+        {
+            Value::from(user)
+        } else {
+            match &f.kind {
+                Kind::Uuid => return None,
+                Kind::Str if is_reference(&f.name) => return None,
+                Kind::Str | Kind::Url => Value::from("hydo"),
+                Kind::Email => Value::from(FIRST_EMAIL),
+                Kind::Num => Value::from(1),
+                Kind::Bool => Value::from(true),
+                Kind::Enum(v) if !v.is_empty() => Value::from(v[0].clone()),
+                Kind::Enum(_) | Kind::Other => return None,
+            }
+        };
+        o.insert(f.name.clone(), v);
+    }
+    has_pw.then(|| Value::Object(o).to_string())
+}
+
+/// The fields of a route's body, read from its code: NestJS's `@Body()` class, else a zod object
+/// that its handler parses.
+pub fn route_fields(top: &Path, r: &crate::writescan::Route) -> Option<Vec<Field>> {
+    let f = match r.source.as_str() {
+        "NestJS" => nest_body(top, &r.file, r.line),
+        _ => None,
+    };
+    f.or_else(|| {
+        let (file, line) = r.handler_at.clone().unwrap_or((r.file.clone(), r.line));
+        let ts = [".ts", ".tsx", ".js", ".mjs"]
+            .iter()
+            .any(|e| file.ends_with(e));
+        ts.then(|| zod_body(top, &file, line)).flatten()
+    })
+    .filter(|f| !f.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(files: &[(&str, &str)]) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "hydo-bodyscan-{}-{}",
+            std::process::id(),
+            files.len()
+        ));
+        let _ = std::fs::remove_dir_all(&d);
+        for (p, t) in files {
+            let p = d.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        }
+        d
+    }
+
+    #[test]
+    fn a_nest_dto_with_its_base_class() {
+        let d = tree(&[
+            (
+                "src/auth/auth.controller.ts",
+                "import { CreateAdminUserDto } from './dto/create-admin-user.dto';\n@Controller('auth')\nexport class AuthController {\n  @HttpCode(HttpStatus.OK)\n  @Post('setup')\n  async setup(\n    @Res({ passthrough: true }) res: FastifyReply,\n    @Body() dto: CreateAdminUserDto,\n  ) {}\n}\n",
+            ),
+            (
+                "src/auth/dto/create-admin-user.dto.ts",
+                "import { CreateUserDto } from './create-user.dto';\nexport class CreateAdminUserDto extends CreateUserDto {\n  @IsNotEmpty()\n  @MinLength(1)\n  name: string;\n\n  @IsOptional()\n  @IsString()\n  workspaceName: string;\n}\n",
+            ),
+            (
+                "src/auth/dto/create-user.dto.ts",
+                "export class CreateUserDto {\n  @IsOptional()\n  name: string;\n\n  @IsNotEmpty()\n  @IsEmail()\n  email: string;\n\n  @IsNotEmpty()\n  @MinLength(8)\n  @Matches(/^[a-z]+$/, {\n    message: 'x',\n  })\n  password: string;\n}\n",
+            ),
+        ]);
+        let f = nest_body(&d, "src/auth/auth.controller.ts", 5).unwrap();
+        let names: Vec<(&str, bool)> = f.iter().map(|f| (f.name.as_str(), f.required)).collect();
+        assert_eq!(
+            names,
+            vec![
+                ("email", true),
+                ("password", true),
+                ("name", true),
+                ("workspaceName", false)
+            ]
+        );
+        assert_eq!(f[0].kind, Kind::Email);
+        assert_eq!(f[1].min_len, 8);
+        assert_eq!(
+            account_body(&f, FIRST_USER, Some(FIRST_EMAIL), FIRST_PASSWORD).unwrap(),
+            r#"{"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1","name":"hydo-drive"}"#
+        );
+        // an item's body: a reference to another item cannot be filled in
+        let space = vec![
+            Field {
+                name: "name".into(),
+                kind: Kind::Str,
+                required: true,
+                min_len: 2,
+            },
+            Field {
+                name: "slug".into(),
+                kind: Kind::Str,
+                required: true,
+                min_len: 2,
+            },
+            Field {
+                name: "description".into(),
+                kind: Kind::Str,
+                required: false,
+                min_len: 0,
+            },
+        ];
+        assert_eq!(
+            item_body(&space).unwrap(),
+            r#"{"name":"{v}","slug":"{v}","description":"{v}"}"#
+        );
+        let page = vec![
+            Field {
+                name: "title".into(),
+                kind: Kind::Str,
+                required: false,
+                min_len: 0,
+            },
+            Field {
+                name: "spaceId".into(),
+                kind: Kind::Uuid,
+                required: true,
+                min_len: 0,
+            },
+        ];
+        assert_eq!(item_body(&page), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_zod_object_that_a_route_parses() {
+        let d = tree(&[
+            (
+                "src/app/api/websites/route.ts",
+                "import { z } from 'zod';\nimport { createWebsiteRequestSchema } from './request-schema';\n\nexport async function GET(request: Request) {\n  const { query } = await parseRequest(request, listSchema);\n}\n\nexport async function POST(request: Request) {\n  const { auth, body, error } = await parseRequest(request, createWebsiteRequestSchema);\n}\n",
+            ),
+            (
+                "src/app/api/websites/request-schema.ts",
+                "import { z } from 'zod';\nexport const createWebsiteRequestSchema = z\n  .object({\n    name: z.string().trim().min(1).max(100),\n    domain: z.string().trim().regex(DOMAIN_REGEX).max(500),\n    shareId: z.string().max(50).nullable().optional(),\n    teamId: z.uuid().nullable().optional(),\n  })\n  .meta({ id: 'CreateWebsiteRequest' });\n",
+            ),
+            (
+                "src/app/api/auth/login/route.ts",
+                "export async function POST(request: Request) {\n  const schema = z.object({\n    username: z.string(),\n    password: z.string(),\n  });\n  const { body } = await parseRequest(request, schema, { skipAuth: true });\n}\n",
+            ),
+            (
+                "src/app/api/boards/route.ts",
+                "export async function POST(request: Request) {\n  const schema = z.object({\n    type: z.enum([BOARD_TYPES.mixed]).or(z.literal('open')),\n    name: z.string().max(100),\n  });\n}\n",
+            ),
+        ]);
+        let f = zod_body(&d, "src/app/api/websites/route.ts", 8).unwrap();
+        assert_eq!(
+            item_body(&f).unwrap(),
+            r#"{"name":"{v}","domain":"{v}.example.com"}"#
+        );
+        let login = zod_body(&d, "src/app/api/auth/login/route.ts", 1).unwrap();
+        assert_eq!(
+            account_body(&login, "admin", None, "pw").unwrap(),
+            r#"{"username":"admin","password":"pw"}"#
+        );
+        // an enumeration of constants has no literal to send
+        let boards = zod_body(&d, "src/app/api/boards/route.ts", 1).unwrap();
+        assert_eq!(boards[0].kind, Kind::Enum(vec![]));
+        assert_eq!(item_body(&boards), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

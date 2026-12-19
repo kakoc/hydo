@@ -67,7 +67,10 @@ NATS with JetStream, MinIO, and Kafka. So are the web apps Directus, Paperless-n
 and Mattermost, with their sign-in. The project's own API comes from its OpenAPI description (Swagger 2.0 too), or from
 the routes that `hydo rules scan --kind writes` lists. A route that makes an item comes before
 one that deletes. When the Compose file names an administrator (`PHOTOPRISM_ADMIN_USER` and
-`PHOTOPRISM_ADMIN_PASSWORD`), the client signs in as that user. `--auto` also writes the commands that call the client, the
+`PHOTOPRISM_ADMIN_PASSWORD`), the client signs in as that user. Without one, it makes the app's first
+user through a setup or sign-up request that the description or the code names. Else it signs in
+as the default account that the README documents. It tries them in order and keeps the first that
+works, with test values only. `--auto` also writes the commands that call the client, the
 checks, and a messages check whose read-back judges every acknowledged write (`acked_outcome`).
 Where the API has them, the plan also reads the collection's list. It changes one field of a
 parent while children are written, and compares the parent's count with its children. It follows

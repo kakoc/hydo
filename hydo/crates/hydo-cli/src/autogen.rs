@@ -1848,6 +1848,497 @@ fn signin_lines(
     )
 }
 
+/// Milestone 493 (tentative number): the last words of a request that makes an app's first
+/// user: a setup wizard's, an installation's or a sign-up's.
+const SETUP_WORDS: &[&str] = &[
+    "setup",
+    "set-up",
+    "register",
+    "signup",
+    "sign-up",
+    "sign_up",
+    "install",
+    "init",
+    "initialize",
+    "initialise",
+    "onboard",
+    "onboarding",
+    "bootstrap",
+    "first-user",
+    "create-admin",
+];
+
+/// Words of a path whose setup or sign-up is not the app's first user: another service's
+/// sign-in, a second factor, a password's reset, a webhook.
+const NOT_FIRST_USER: &[&str] = &[
+    "oauth",
+    "oidc",
+    "saml",
+    "sso",
+    "2fa",
+    "mfa",
+    "otp",
+    "totp",
+    "webauthn",
+    "passkey",
+    "password",
+    "token",
+    "webhook",
+    "webhooks",
+    "integration",
+    "integrations",
+    "plugin",
+    "plugins",
+    "device",
+    "devices",
+];
+
+fn first_user_path(path: &str) -> bool {
+    let low = path.to_ascii_lowercase();
+    let parts: Vec<&str> = low
+        .trim_end_matches('/')
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .collect();
+    let Some(last) = parts.last() else {
+        return false;
+    };
+    !low.contains('{')
+        && SETUP_WORDS.contains(last)
+        && !parts.iter().any(|p| {
+            p.split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|w| NOT_FIRST_USER.contains(&w))
+        })
+}
+
+/// One way to an account that the plan signs in as (Milestone 493, tentative number): the
+/// user, its address, its password, and the request that makes it, if one does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Account {
+    pub user: String,
+    pub email: Option<String>,
+    pub pw: String,
+    /// `(path, body)` of a `POST` that makes the first user.
+    pub first: Option<(String, String)>,
+    pub why: String,
+}
+
+/// The JSON request schema of an operation.
+fn request_schema<'a>(spec: &'a Value, op: &'a Value) -> Option<&'a Value> {
+    let rb = resolve(spec, op.get("requestBody")?);
+    rb.get("content")?
+        .as_object()?
+        .iter()
+        .find(|(k, _)| k.contains("json"))
+        .and_then(|(_, m)| m.get("schema"))
+}
+
+/// The fields of an operation's JSON body.
+fn op_fields(spec: &Value, op: &Value) -> Vec<crate::bodyscan::Field> {
+    let Some(sch) = request_schema(spec, op) else {
+        return Vec::new();
+    };
+    let res = |v: &Value| resolve(spec, v).clone();
+    crate::bodyscan::from_schema(sch, &res)
+}
+
+/// The first user that an OpenAPI description's setup or sign-up operation makes: a `POST`
+/// whose last part says so (or whose tag is `setup`, `install` or `onboarding`), with a JSON body
+/// that takes a password.
+fn setup_op(spec: &Value) -> Option<Account> {
+    let paths = spec.get("paths")?.as_object()?;
+    let mut names: Vec<&String> = paths.keys().collect();
+    names.sort();
+    names.into_iter().find_map(|p| {
+        let op = paths[p].get("post")?;
+        let tagged = op.get("tags").and_then(Value::as_array).is_some_and(|t| {
+            t.iter().filter_map(Value::as_str).any(|t| {
+                matches!(
+                    t.to_ascii_lowercase().as_str(),
+                    "setup" | "install" | "installation" | "onboarding"
+                )
+            })
+        });
+        if !(first_user_path(p) || (tagged && !p.contains('{'))) {
+            return None;
+        }
+        let fields = op_fields(spec, op);
+        let body = crate::bodyscan::account_body(
+            &fields,
+            crate::bodyscan::FIRST_USER,
+            Some(crate::bodyscan::FIRST_EMAIL),
+            crate::bodyscan::FIRST_PASSWORD,
+        )?;
+        let path = format!("{}{p}", spec_base(spec));
+        Some(Account {
+            user: crate::bodyscan::FIRST_USER.into(),
+            email: Some(crate::bodyscan::FIRST_EMAIL.into()),
+            pw: crate::bodyscan::FIRST_PASSWORD.into(),
+            first: Some((path.clone(), body)),
+            why: format!("the first user that the description's POST {path} makes"),
+        })
+    })
+}
+
+/// The first user that a setup or sign-up route of the scan makes, with the body that its code
+/// validates, else a guessed one.
+fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
+    let r = w
+        .routes
+        .iter()
+        .find(|r| r.method == "POST" && r.path.starts_with('/') && first_user_path(&r.path))?;
+    let (u, e, pw) = (
+        crate::bodyscan::FIRST_USER,
+        crate::bodyscan::FIRST_EMAIL,
+        crate::bodyscan::FIRST_PASSWORD,
+    );
+    let (body, from) = match crate::bodyscan::route_fields(top, r)
+        .and_then(|f| crate::bodyscan::account_body(&f, u, Some(e), pw))
+    {
+        Some(b) => (b, "its body from the code"),
+        None => (
+            serde_json::json!({"name": u, "username": u, "email": e, "password": pw}).to_string(),
+            "a guessed body",
+        ),
+    };
+    Some(Account {
+        user: u.into(),
+        email: Some(e.into()),
+        pw: pw.into(),
+        first: Some((r.path.clone(), body)),
+        why: format!(
+            "the first user that the route POST {} makes ({}:{}, {from})",
+            r.path, r.file, r.line
+        ),
+    })
+}
+
+/// Words that are no user's name or password in a sentence of a guide.
+const NOT_A_VALUE: &[&str] = &[
+    "the",
+    "a",
+    "an",
+    "is",
+    "and",
+    "or",
+    "of",
+    "to",
+    "for",
+    "with",
+    "set",
+    "from",
+    "that",
+    "this",
+    "you",
+    "your",
+    "be",
+    "default",
+    "here",
+    "below",
+    "above",
+    "same",
+    "new",
+    "name",
+    "user",
+    "users",
+    "account",
+    "accounts",
+    "field",
+    "fields",
+    "login",
+    "password",
+    "passwords",
+    "email",
+    "e-mail",
+    "are",
+    "will",
+    "must",
+    "should",
+    "can",
+    "as",
+    "in",
+    "on",
+    "it",
+    "by",
+    "then",
+    "first",
+    "admin's",
+    "which",
+    "when",
+    "if",
+    "variable",
+    "env",
+    "environment",
+    "value",
+    "values",
+    "credentials",
+    "required",
+    "optional",
+    "provided",
+    "given",
+    "chosen",
+];
+
+/// A user and a password that the repository's guide documents as the app's default: a line
+/// of `README*`, `INSTALL*`, `SETUP*` or a Markdown file under `docs/` that speaks of a default,
+/// an initial or a first account, or of signing in, and names both. Placeholders (`<user>`,
+/// `your-password`, `${VAR}`) do not count.
+pub fn documented_default(top: &Path) -> Option<(String, String, String)> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(top) {
+        let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        v.sort();
+        for p in v {
+            let n = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if (n.starts_with("readme") || n.starts_with("install") || n.starts_with("setup"))
+                && (n.ends_with(".md")
+                    || n.ends_with(".mdx")
+                    || n.ends_with(".rst")
+                    || !n.contains('.'))
+            {
+                files.push(p);
+            }
+        }
+    }
+    let mut stack = vec![(top.join("docs"), 0usize)];
+    while let Some((d, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        v.sort();
+        for p in v {
+            if p.is_dir() && depth < 3 {
+                stack.push((p, depth + 1));
+            } else if p
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| matches!(x, "md" | "mdx"))
+                && files.len() < 400
+            {
+                files.push(p);
+            }
+        }
+    }
+    let context = regex::Regex::new(
+        r"(?i)\b(default|initial|first|log ?in|sign ?in|credentials?|account|administrator|admin)\b",
+    )
+    .ok()?;
+    let user_re = regex::Regex::new(
+        r"(?i)\b(?:user ?name|user|login|e-?mail)\s*(?:is|of|:|=|-)?\s*([A-Za-z0-9_.@+-]{2,64})",
+    )
+    .ok()?;
+    let pw_re = regex::Regex::new(r"(?i)\bpassword\s*(?:is|of|:|=|-)?\s*([^\s,;)]{3,64})").ok()?;
+    let value = |v: &str| -> Option<String> {
+        let v = v.trim_end_matches(['.', ':', '!', '?']).trim_matches('_');
+        let low = v.to_ascii_lowercase();
+        let placeholder = v.contains(['<', '>', '$', '{', '}', '[', ']', '/', '\\'])
+            || [
+                "your",
+                "xxx",
+                "***",
+                "example",
+                "changeme",
+                "change-me",
+                "secret",
+                "placeholder",
+            ]
+            .iter()
+            .any(|w| low.contains(w) && !matches!(low.as_str(), "changeme"))
+            || NOT_A_VALUE.contains(&low.as_str());
+        (!placeholder && v.len() >= 2).then(|| v.to_string())
+    };
+    for f in files {
+        let Ok(meta) = std::fs::metadata(&f) else {
+            continue;
+        };
+        if meta.len() > 512_000 {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&f) else {
+            continue;
+        };
+        let lines: Vec<String> = text
+            .lines()
+            .map(|l| l.replace(['*', '`', '"', '\''], " ").replace("  ", " "))
+            .collect();
+        for (k, l) in lines.iter().enumerate() {
+            if !context.is_match(l) {
+                continue;
+            }
+            let near = format!("{l} {}", lines.get(k + 1).map(String::as_str).unwrap_or(""));
+            let u = user_re
+                .captures_iter(l)
+                .find_map(|c| value(c.get(1)?.as_str()));
+            let p = pw_re
+                .captures_iter(&near)
+                .find_map(|c| value(c.get(1)?.as_str()));
+            if let (Some(u), Some(p)) = (u, p) {
+                let at = format!("{}:{}", f.strip_prefix(top).unwrap_or(&f).display(), k + 1);
+                return Some((u, p, at));
+            }
+        }
+    }
+    None
+}
+
+/// Milestone 493 (tentative number): the accounts that the plan may sign in as when the Compose
+/// file names none, in this order: the first user that the description's setup or sign-up
+/// operation makes, the one that a setup or sign-up route of the scan makes, and the default
+/// account that the repository's guide documents.
+pub fn accounts(top: &Path, spec: Option<&Value>, w: &crate::writescan::Writes) -> Vec<Account> {
+    let mut out = Vec::new();
+    if let Some(a) = spec.and_then(setup_op) {
+        out.push(a);
+    }
+    if out.is_empty() {
+        if let Some(a) = setup_route(top, w) {
+            out.push(a);
+        }
+    }
+    if let Some((u, pw, at)) = documented_default(top) {
+        out.push(Account {
+            email: u.contains('@').then(|| u.clone()),
+            user: u,
+            pw,
+            first: None,
+            why: format!("the default account that {at} documents"),
+        });
+    }
+    out
+}
+
+/// The sign-in request of an account: the description's sign-in operation, else a sign-in
+/// route of the scan with the body that its code validates (else a guessed body). Its line,
+/// whether a description or the code gave its body, and how.
+fn account_login(
+    top: &Path,
+    spec: Option<&Value>,
+    w: &crate::writescan::Writes,
+    a: &Account,
+) -> Option<(String, bool, String)> {
+    if let Some(spec) = spec {
+        let user = match &a.email {
+            Some(e) if login_takes_only_email(spec) => e.as_str(),
+            _ => a.user.as_str(),
+        };
+        if let Some((path, body, _)) = login_op(spec, user, &a.pw) {
+            return Some((
+                format!("  login POST {path} {body}"),
+                true,
+                format!("the description's POST {path}"),
+            ));
+        }
+    }
+    let r = w.routes.iter().find(|r| {
+        let last = r
+            .path
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        r.method == "POST"
+            && !r.path.contains('{')
+            && r.path.starts_with('/')
+            && matches!(
+                last.as_str(),
+                "login"
+                    | "signin"
+                    | "sign-in"
+                    | "sign_in"
+                    | "session"
+                    | "sessions"
+                    | "authenticate"
+            )
+            && !r
+                .path
+                .to_ascii_lowercase()
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|x| ["oauth", "oidc", "saml", "sso", "2fa", "mfa", "otp"].contains(&x))
+    })?;
+    let coded = crate::bodyscan::route_fields(top, r)
+        .and_then(|f| crate::bodyscan::account_body(&f, &a.user, a.email.as_deref(), &a.pw));
+    let (body, sure, from) = match coded {
+        Some(b) => (b, true, "its body from the code"),
+        None => {
+            let mut m = Map::new();
+            m.insert("username".into(), a.user.clone().into());
+            if let Some(e) = &a.email {
+                m.insert("email".into(), e.clone().into());
+            }
+            m.insert("password".into(), a.pw.clone().into());
+            (Value::Object(m).to_string(), false, "a guessed body")
+        }
+    };
+    Some((
+        format!("  login POST {} {body}", r.path),
+        sure,
+        format!(
+            "the sign-in route POST {} ({}:{}, {from})",
+            r.path, r.file, r.line
+        ),
+    ))
+}
+
+/// Whether the description's sign-in takes an address and no user name.
+fn login_takes_only_email(spec: &Value) -> bool {
+    let Some(paths) = spec.get("paths").and_then(Value::as_object) else {
+        return false;
+    };
+    paths.iter().any(|(p, ops)| {
+        let last = p.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        let Some(op) = ops.get("post") else {
+            return false;
+        };
+        matches!(
+            last,
+            "login" | "signin" | "sign-in" | "session" | "sessions" | "authenticate"
+        ) && {
+            let f = op_fields(spec, op);
+            f.iter().any(crate::bodyscan::is_email)
+                && !f.iter().any(|f| crate::bodyscan::is_user_name(&f.name))
+        }
+    })
+}
+
+/// Milestone 493 (tentative number): the plan's sign-in when the Compose file names no account:
+/// one `login` line per account, each after the `firstuser` request that makes it, and `token
+/// auto`. `hydo-drive init` signs in with the first that works. The lines, how, and whether the
+/// sign-in's body comes from a description or the code (else it is a guess).
+pub fn first_user_signin(
+    top: &Path,
+    spec: Option<&Value>,
+    w: &crate::writescan::Writes,
+) -> Option<(Vec<String>, String, bool)> {
+    let mut lines = vec![
+        "  # the first user (hydo onboard --auto): hydo-drive init signs in with the first login that works"
+            .to_string(),
+    ];
+    let mut how = Vec::new();
+    let mut sure = false;
+    for a in accounts(top, spec, w) {
+        let Some((login, coded, via)) = account_login(top, spec, w, &a) else {
+            continue;
+        };
+        if let Some((path, body)) = &a.first {
+            lines.push(format!("  firstuser POST {path} {body}"));
+        }
+        lines.push(login);
+        how.push(format!("{}, through {via}", a.why));
+        sure |= coded;
+    }
+    if how.is_empty() {
+        return None;
+    }
+    lines.push("  token auto".into());
+    Some((lines, how.join("; else "), sure))
+}
+
 /// One HTTP resource read from an OpenAPI description: the lines under `resource ... http`.
 pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
     let paths = spec.get("paths")?.as_object()?;
@@ -2249,6 +2740,13 @@ fn from_routes(top: &Path, w: &crate::writescan::Writes) -> Option<(Vec<String>,
             .any(|w| ACCOUNT_WORDS.contains(&w.to_ascii_lowercase().as_str()))
     };
     let data = |r: &crate::writescan::Route| !said(r, REMOVE_WORDS) && !account(r);
+    // Milestone 493 (tentative number): a create whose item the API reads back, with a body
+    // that its code validates
+    let collections: Vec<&crate::writescan::Route> =
+        cands.iter().filter(|r| data(r)).copied().collect();
+    if let Some(found) = collection_route(top, w, &collections) {
+        return Some(found);
+    }
     let r = cands
         .iter()
         .find(|r| said(r, CREATE_WORDS) && data(r))
@@ -2290,6 +2788,127 @@ fn from_routes(top: &Path, w: &crate::writescan::Writes) -> Option<(Vec<String>,
             r.path, r.file, r.line
         ),
     ))
+}
+
+/// Last words of a `POST` that reads one item by the id in its body (an API whose reads are
+/// POSTs: `POST /api/spaces/info {"spaceId": ...}`).
+const READ_ONE_WORDS: &[&str] = &[
+    "info", "get", "read", "show", "view", "detail", "details", "find", "fetch", "one", "byid",
+    "by-id",
+];
+
+/// Milestone 493 (tentative number): the trial write of a collection whose item the API reads
+/// back: a `POST <path>` beside a route of `<path>/{x}` (for a Next.js route file, one that
+/// exports `GET`), or a `POST <col>/create` beside a `POST <col>/info` that reads one item by
+/// the id in its body. The body comes from the code that validates it (a NestJS class, a zod
+/// object); a route whose required fields name another item's id is left out. A route whose
+/// words say that it makes an item comes first, then the scan's order.
+fn collection_route(
+    top: &Path,
+    w: &crate::writescan::Writes,
+    cands: &[&crate::writescan::Route],
+) -> Option<(Vec<String>, String)> {
+    let mut best: Option<(u8, Vec<String>, String)> = None;
+    for r in cands {
+        let path = r.path.trim_end_matches('/');
+        let last = path.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+        let creates = CREATE_WORDS.contains(&last.as_str())
+            || crate::writescan::route_words(r)
+                .iter()
+                .any(|x| CREATE_WORDS.contains(&x.as_str()));
+        let rank = if creates { 0 } else { 1 };
+        if best.as_ref().is_some_and(|b| b.0 <= rank) {
+            continue;
+        }
+        // REST: an item route `<path>/{x}`
+        let item = w.routes.iter().find(|x| {
+            x.path
+                .strip_prefix(path)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(|rest| {
+                    rest.starts_with('{') && rest.ends_with('}') && !rest.contains('/')
+                })
+                && (x.source != "Next.js"
+                    || std::fs::read_to_string(top.join(&x.file)).is_ok_and(|t| {
+                        t.contains("export async function GET")
+                            || t.contains("export function GET")
+                            || t.contains("export const GET")
+                    }))
+        });
+        // RPC: `<col>/create` and a read of one item `<col>/info`
+        let rpc = path
+            .rsplit_once('/')
+            .filter(|(_, l)| CREATE_WORDS.contains(&l.to_ascii_lowercase().as_str()))
+            .and_then(|(col, _)| {
+                w.reads.iter().find(|x| {
+                    x.method == "POST"
+                        && x.path.rsplit_once('/').is_some_and(|(c, l)| {
+                            c == col && READ_ONE_WORDS.contains(&l.to_ascii_lowercase().as_str())
+                        })
+                })
+            });
+        if item.is_none() && rpc.is_none() {
+            continue;
+        }
+        let Some(fields) = crate::bodyscan::route_fields(top, r) else {
+            continue;
+        };
+        let Some(body) = crate::bodyscan::item_body(&fields) else {
+            continue;
+        };
+        let mut lines = vec![
+            format!("  write POST {path} {body}"),
+            "  sid json id".into(),
+        ];
+        let why = match (item, rpc) {
+            (Some(i), _) => {
+                lines.push(format!("  read {path}/{{sid}}"));
+                format!(
+                    "the write route POST {path} ({}:{}) with its body from the code, read back at {}",
+                    r.file, r.line, i.path
+                )
+            }
+            (None, Some(q)) => {
+                // the read's body: its first required field that holds a text, else the
+                // usual names of an item's id
+                let col = path.rsplit_once('/').map(|x| x.0).unwrap_or(path);
+                let field = crate::bodyscan::route_fields(top, q).and_then(|f| {
+                    f.into_iter()
+                        .find(|f| {
+                            f.required
+                                && matches!(
+                                    f.kind,
+                                    crate::bodyscan::Kind::Str | crate::bodyscan::Kind::Uuid
+                                )
+                        })
+                        .map(|f| f.name)
+                });
+                let body = match field {
+                    Some(f) => serde_json::json!({ f: "{sid}" }).to_string(),
+                    None => {
+                        let one = col
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or("item")
+                            .trim_end_matches('s')
+                            .to_string();
+                        serde_json::json!({"id": "{sid}", format!("{one}Id"): "{sid}"}).to_string()
+                    }
+                };
+                lines.push(format!("  read POST {} {body}", q.path));
+                format!(
+                    "the write route POST {path} ({}:{}) with its body from the code, read back by POST {}",
+                    r.file, r.line, q.path
+                )
+            }
+            (None, None) => continue,
+        };
+        best = Some((rank, lines, why));
+        if rank == 0 {
+            break;
+        }
+    }
+    best.map(|(_, l, w)| (l, w))
 }
 
 /// Infrastructure images that an application talks to, not the application itself: no API of
@@ -2624,6 +3243,23 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                     ),
                     secured && !sure,
                 ))
+            }
+            // Milestone 493 (tentative number): no account in the Compose file: the first user
+            // that a setup or sign-up request makes, or the guide's default account
+            (Some((mut lines, why, true)), None, None) => {
+                let w = writes
+                    .take()
+                    .unwrap_or_else(|| crate::writescan::scan_writes(top));
+                let found = match first_user_signin(top, spec_of.as_ref(), &w) {
+                    Some((sign, how, sure)) => {
+                        for (i, l) in sign.into_iter().enumerate() {
+                            lines.insert(i, l);
+                        }
+                        Some((lines, format!("{why}, signed in as {how}"), !sure))
+                    }
+                    None => Some((lines, why, true)),
+                };
+                found
             }
             (f, _, _) => f,
         };
@@ -6006,6 +6642,204 @@ mod tests {
             l[0].starts_with("  write POST /pages/create "),
             "{l:?} {why}"
         );
+    }
+
+    fn tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("hydo-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for (p, t) in files {
+            let p = d.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        }
+        d
+    }
+
+    /// Milestone 493 (tentative number): a NestJS app whose first user its setup route makes,
+    /// and whose reads are POSTs: the plan makes the user, signs in with the body of the sign-in's
+    /// class, and writes a collection's item with the body of its class, read back by a POST.
+    #[test]
+    fn a_first_user_that_a_setup_route_makes() {
+        let d = tree(
+            "first-user-nest",
+            &[
+                (
+                    "src/main.ts",
+                    "import { NestFactory } from '@nestjs/core';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  app.setGlobalPrefix('api');\n}\n",
+                ),
+                (
+                    "src/auth/auth.controller.ts",
+                    "import { Controller, Post, Body } from '@nestjs/common';\nimport { LoginDto } from './dto/login.dto';\nimport { CreateAdminUserDto } from './dto/create-admin-user.dto';\n@Controller('auth')\nexport class AuthController {\n  @Post('login')\n  async login(\n    @Res({ passthrough: true }) res: FastifyReply,\n    @Body() loginInput: LoginDto,\n  ) {}\n\n  @Post('setup')\n  async setupWorkspace(\n    @Body() dto: CreateAdminUserDto,\n  ) {}\n}\n",
+                ),
+                (
+                    "src/auth/dto/login.dto.ts",
+                    "export class LoginDto {\n  @IsNotEmpty()\n  @IsEmail()\n  email: string;\n\n  @IsNotEmpty()\n  @IsString()\n  password: string;\n}\n",
+                ),
+                (
+                    "src/auth/dto/create-admin-user.dto.ts",
+                    "export class CreateAdminUserDto {\n  @IsNotEmpty()\n  name: string;\n  @IsEmail()\n  email: string;\n  @MinLength(8)\n  password: string;\n  @IsOptional()\n  workspaceName?: string;\n}\n",
+                ),
+                (
+                    "src/space/space.controller.ts",
+                    "import { Controller, Post, Body } from '@nestjs/common';\nimport { CreateSpaceDto } from './dto/create-space.dto';\nimport { SpaceIdDto } from './dto/space-id.dto';\nimport { CreatePageDto } from './dto/create-page.dto';\n@Controller('spaces')\nexport class SpaceController {\n  @Post('delete')\n  deleteSpace(@Body() dto: SpaceIdDto) {}\n  @Post('info')\n  getSpaceInfo(\n    @Body() spaceIdDto: SpaceIdDto,\n    @AuthUser() user: User,\n  ) {}\n  @Post('create')\n  createSpace(\n    @Body() createSpaceDto: CreateSpaceDto,\n    @AuthUser() user: User,\n  ) {}\n  @Post('pages/create')\n  createPage(@Body() dto: CreatePageDto) {}\n}\n",
+                ),
+                (
+                    "src/space/dto/create-space.dto.ts",
+                    "export class CreateSpaceDto {\n  @MinLength(2)\n  @IsString()\n  name: string;\n\n  @IsOptional()\n  @IsString()\n  description?: string;\n\n  @Matches(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, {\n    message: 'slug',\n  })\n  slug: string;\n}\n",
+                ),
+                (
+                    "src/space/dto/space-id.dto.ts",
+                    "export class SpaceIdDto {\n  @IsString()\n  @IsNotEmpty()\n  spaceId: string;\n}\n",
+                ),
+                (
+                    "src/space/dto/create-page.dto.ts",
+                    "export class CreatePageDto {\n  @IsOptional()\n  title?: string;\n  @IsUUID()\n  spaceId: string;\n}\n",
+                ),
+            ],
+        );
+        let w = crate::writescan::scan_writes(&d);
+        let (lines, how, sure) = first_user_signin(&d, None, &w).unwrap();
+        assert!(sure, "{how}");
+        assert_eq!(
+            lines[1..],
+            [
+                r#"  firstuser POST /api/auth/setup {"name":"hydo-drive","email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
+                r#"  login POST /api/auth/login {"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
+                "  token auto",
+            ],
+            "{how}"
+        );
+        assert!(
+            how.contains("the first user that the route POST /api/auth/setup makes"),
+            "{how}"
+        );
+        // the page's create names its space by id: the space's create is the trial write
+        let (l, why) = from_routes(&d, &w).unwrap();
+        assert_eq!(
+            l,
+            [
+                r#"  write POST /api/spaces/create {"name":"{v}","description":"{v}","slug":"{v}"}"#,
+                "  sid json id",
+                r#"  read POST /api/spaces/info {"spaceId":"{sid}"}"#,
+            ],
+            "{why}"
+        );
+        // the whole plan: the app's write is a resource, not a comment
+        let m = "services:\n  - name: app\n    image: example/app:1\n    addr: 10.89.0.11\n    port: 3000\n    env:\n      APP_SECRET: x\n";
+        let g = generate(m, &d).unwrap();
+        assert!(
+            g.plan.contains("resource r0 http 10.89.0.11:3000"),
+            "{}",
+            g.plan
+        );
+        assert!(
+            g.plan.contains("\n  firstuser POST /api/auth/setup "),
+            "{}",
+            g.plan
+        );
+        hydo_drive_parses(&g.plan);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 493 (tentative number): a Next.js app whose default account its README
+    /// documents; the sign-in's and the create's bodies come from their zod objects, and a
+    /// create whose enumeration names constants is left out.
+    #[test]
+    fn a_default_account_that_the_guide_documents() {
+        let d = tree(
+            "first-user-next",
+            &[
+                (
+                    "README.md",
+                    "# App\n\nThe build step will create tables in your database. It will also create a login user with username **admin** and password **umami**. You will be required to change this password.\n",
+                ),
+                (
+                    "src/app/api/auth/login/route.ts",
+                    "import { loginRequestSchema } from './schema';\nexport async function POST(request: Request) {\n  const { body, error } = await parseRequest(request, loginRequestSchema, { skipAuth: true });\n}\n",
+                ),
+                (
+                    "src/app/api/auth/login/schema.ts",
+                    "import { z } from 'zod';\nexport const loginRequestSchema = z\n  .object({\n    username: z.string().meta({ description: 'The user name.' }),\n    password: z.string(),\n  });\n",
+                ),
+                (
+                    "src/app/api/batch/route.ts",
+                    "export async function POST(request: Request) {\n  const schema = z.object({ events: z.array(z.any()) });\n}\n",
+                ),
+                (
+                    "src/app/api/boards/route.ts",
+                    "export async function POST(request: Request) {\n  const schema = z.object({\n    type: z.enum([BOARD_TYPES.mixed]).or(z.literal('open')),\n    name: z.string().max(100),\n  });\n}\n",
+                ),
+                (
+                    "src/app/api/boards/[boardId]/route.ts",
+                    "export async function GET(request: Request) {}\nexport async function DELETE(request: Request) {}\n",
+                ),
+                (
+                    "src/app/api/websites/route.ts",
+                    "import { createWebsiteRequestSchema } from './request-schema';\nexport async function GET(request: Request) {}\n\nexport async function POST(request: Request) {\n  const { auth, body, error } = await parseRequest(request, createWebsiteRequestSchema);\n}\n",
+                ),
+                (
+                    "src/app/api/websites/request-schema.ts",
+                    "export const createWebsiteRequestSchema = z\n  .object({\n    name: z.string().trim().min(1).max(100),\n    domain: z.string().trim().regex(DOMAIN_REGEX).max(500),\n    teamId: z.uuid().nullable().optional(),\n  });\n",
+                ),
+                (
+                    "src/app/api/websites/[websiteId]/route.ts",
+                    "export async function GET(request: Request) {}\nexport async function POST(request: Request) {}\nexport async function DELETE(request: Request) {}\n",
+                ),
+            ],
+        );
+        assert_eq!(
+            documented_default(&d),
+            Some(("admin".into(), "umami".into(), "README.md:3".into()))
+        );
+        let w = crate::writescan::scan_writes(&d);
+        let (lines, how, sure) = first_user_signin(&d, None, &w).unwrap();
+        assert!(sure, "{how}");
+        assert_eq!(
+            lines[1..],
+            [
+                r#"  login POST /api/auth/login {"username":"admin","password":"umami"}"#,
+                "  token auto",
+            ]
+        );
+        let (l, why) = from_routes(&d, &w).unwrap();
+        assert_eq!(
+            l,
+            [
+                r#"  write POST /api/websites {"name":"{v}","domain":"{v}.example.com"}"#,
+                "  sid json id",
+                "  read /api/websites/{sid}",
+            ],
+            "{why}"
+        );
+        // a guide's placeholder is no account
+        let p = tree(
+            "first-user-placeholder",
+            &[(
+                "README.md",
+                "Log in with the username `<your-user>` and the password `your-password`.\nThe default user is set by ADMIN_USER.\n",
+            )],
+        );
+        assert_eq!(documented_default(&p), None);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&p);
+    }
+
+    /// A plan that the generator writes is one that hydo-drive's parser takes: the lines that it
+    /// knows (`firstuser`, `token auto`, `read POST`) in the right places.
+    fn hydo_drive_parses(plan: &str) {
+        let r = plan
+            .lines()
+            .skip_while(|l| !l.starts_with("resource "))
+            .collect::<Vec<_>>();
+        assert!(r.iter().any(|l| l.starts_with("  login ")), "{plan}");
+        let logins = r.iter().filter(|l| l.starts_with("  login ")).count();
+        let first = r
+            .iter()
+            .position(|l| l.starts_with("  firstuser "))
+            .unwrap_or(0);
+        let login = r.iter().position(|l| l.starts_with("  login ")).unwrap();
+        assert!(first < login && logins >= 1, "{plan}");
+        assert!(r.iter().any(|l| *l == "  token auto"), "{plan}");
     }
 
     /// Milestone 479 (tentative number): a secret that a service's log names at its refused
