@@ -38497,3 +38497,163 @@ resolved so:
   merge with `HYDO_BLESS=1`.
 - Open item 272 no longer says that `hydo build --check` does not warn of an old readiness check
   with `chpst -u`. It names the examples `lago` and `directus`, which still have such checks.
+
+## Milestone 486 (tentative number): where a many-service run's host time goes on the Mac, and an image's own files read once
+
+Status: done on 2026-12-19, on this Mac, on the branch `m486-many-service-speed` (from `main` at
+`07f02ea8`). Nothing recorded moved.
+
+A user onboarded a 16-service system with MySQL, Kafka and Rust services on the Mac engine, with
+the release 0.13.1 of hydo installed. One `hydo run` took about 2 minutes of host time, and an exploration ran 5 schedules
+in 20 minutes. This milestone measured where the host time of such a run goes, and removed the
+largest part that applies to every image.
+
+**The example.** `hydo/onboard/examples-mac/many-services` is a generic system of the same shape.
+It was imported from its Compose file with `hydo compose`: 16 services, `network: bridge`, and
+every service an image service. Its services:
+
+- `db`: MySQL 8.4, with a Compose healthcheck (`mysqladmin ping`);
+- `migrate`: a one-shot job of the MySQL image that creates a table;
+- `kafka`: one Apache Kafka broker in KRaft mode (`apache/kafka-native:3.9.1`);
+- `svc01` to `svc13`: 13 services of one `debian:bookworm-slim` image. Each one is a Perl
+  program that waits until MySQL and Kafka answer and then answers on port 8080. Each one depends
+  on `db` and `kafka` being healthy and on `migrate` being done.
+
+The workload inserts one row into MySQL and asks one of the 13 services in each of its 26 steps.
+The invariant reads every acknowledged row back. After the import, the manifest was changed by
+hand in four places:
+
+- the workload and the invariant;
+- a data disk of 768 MiB;
+- two writable mounts of Kafka's configuration;
+- the guest's host name in `/etc/hosts`, which Kafka looks up.
+
+ The
+import guessed 5,888 MiB of guest RAM. The measured image was built from the committed manifest
+without its first eight comment lines, which the commit added. The
+image's initramfs is 290,990,733 bytes, about 1.1 GB unpacked. Every run below is
+`hydo run "disk=none | run"`, one at a time under the Mac's VM lock, with the 0.13.1 Mac engine
+(`hydo-hvm`) and `HVM_RAM_SHARE` unset. Other agents built and ran tests on the Mac at the same
+time, so each time varies by several seconds. Each run's output lines were stamped with the host
+seconds since the command started (inside the lock).
+
+**1. Where the time went.** A run printed four lines whose times divide it into parts. The two
+runs of `main`'s `hydo` (before):
+
+| part | run 1 | run 2 |
+|---|---|---|
+| from the start to the line that names the guest kernel | 6.8 s | 6.8 s |
+| to the line `an agent image: the host controller drives the run` | 21.9 s | 22.0 s |
+| the boot and the run, to the `RESULT` line | 37.6 s | 37.4 s |
+| from the `RESULT` line to the run's folder | 35.6 s | 39.7 s |
+| the run | 101.8 s | 105.8 s |
+
+`sample` of the `hydo` process (one sample each millisecond, a build of `main` with its symbols)
+gave the host's side of a third run. The `hydo` process spent 42.3 s in
+`hydo_engine::image::cpio_file`. That function returns one file of an arm64 image, such as
+`/etc/hydo/control` or the image record. For each call it decompressed the whole initramfs, about
+1.1 GB, into memory, which took about 0.9 s. A run made about 46 such calls:
+
+| caller | seconds |
+|---|---|
+| `hydo_control::agent::plan_of_image` (the plan, before the run and for `result.json`; each reads several files) | 28.3 |
+| `hydo_control::agent::image_guest` (the guest's settings, in two places) | 5.8 |
+| `hydo_engine::image::image_record` from `cmd_run`, `spec_from_args`, `engine_args` and `image_of` | 3.6 |
+| `branch_tick`, `guest_disks`, `guest_clock`, `control` and `boot_files` | 4.6 |
+
+The process's other large parts were the waits for the engine (45.5 s) and the resource
+account's dump of guest RAM at the run's end (10.5 s). The snapshots S0 and S1 took 7.7 s. `sample` of the
+engine gave 13.4 s in `hv_vcpu_run`, the guest's own work. It gave 13.4 s more in the snapshots'
+work with guest RAM in files: `pwrite` 5.7 s, `memcmp` 4.4 s, `memmove` 1.8 s and
+`hv_vm_protect` 1.5 s.
+
+**2. Where the guest's exits went.** The Mac engine's clock counts VM exits. The boot's
+transcript (`control.boot.jsonl`) gives the exit count at each step. The boot to S1 made 2,614,208
+exits, and the run after it 81,216:
+
+| part of the boot | exits |
+|---|---|
+| the kernel, the initramfs, the service network, to S0 | 113,920 |
+| `db`: MySQL's first start, ready after 8 polls | 2,186,432 |
+| `migrate` | 2,432 |
+| `kafka`, ready after 1 poll | 36,032 |
+| `svc01` to `svc13`, one after the other (each ready after 0 or 1 polls) | 271,744 |
+| the workload's 26 steps | 77,248 |
+| the invariant | 3,968 |
+
+MySQL's first start, which creates its data directory, is 84% of the boot's exits. The 13
+services start one after the other, because each waits until the service before it is ready
+(`start_after: ready`, the default). Nine of them were ready only at the second poll, one second
+of guest time later. An idle guest's time passes in one exit on the Mac (the idle jump), so these
+seconds cost few exits. Their whole stretch is 10% of the boot's exits.
+
+**3. An image's own files read once.** `hydo_engine::image::cpio_file` now reads an arm64 image
+in one pass per process. The pass streams the archive through zlib and keeps the bodies of the
+files under `etc/hydo/` and `hydo/` (the client archive, Milestone 409) up to 4 MiB each. It drops
+the other bodies without keeping them. Later calls answer from this index. The index of an image
+is kept as `sha256_file_once` keeps a hash (Milestone 456): for the same file under any name, until
+the file is written again. A path outside these folders, or a larger body, is read as before. The
+answers are the same: the first entry of a name counts, and a path that the root lacks is looked
+for where the client archive keeps it. The test `the_index_answers_as_the_whole_archive` compares
+both ways for each path of these archives:
+
+- two archives with a duplicate name, bodies of every padding, and a body larger than the limit;
+- the client's archive after the root's;
+- an archive that ends inside a body.
+
+
+The same example, alternated with `main`'s `hydo` (run 1, after 1, run 2, after 2):
+
+| part | after 1 | after 2 |
+|---|---|---|
+| from the start to the line that names the guest kernel | 1.2 s | 1.1 s |
+| to the line `an agent image: ...` | 1.2 s | 1.1 s |
+| the boot and the run, to the `RESULT` line | 52.6 s | 34.8 s |
+| from the `RESULT` line to the run's folder | 2.4 s | 3.8 s |
+| the run | 57.3 s | 40.8 s |
+
+All four runs gave the fingerprint `3da96f3d86fca921` (`wfp=c14766a94f02b662`,
+`ctl=fdde5dc8f4544a9c`, OK). Their `result.json` files differ only in the engine's seconds. The
+middle part of the first run after the change took 15 s more than the others; the Mac's load
+changed during it.
+
+**4. An exploration.** `hydo explore --seeds 1-3 --workers 1` of the same image ran once with
+`main`'s `hydo` and once with this milestone's, one after the other. Seed 1 failed in both with
+`ERROR svc04 restart failed` (after `K=svc04@22+2` under `disk=ioerr:1`, the restarted service
+was not ready after 120 s). Both explorations ran it again and shrank it, 11 runs in all, with the
+same fingerprints (`41f32989511973fc`, `534982888ec06e02`) and the same report but its times.
+
+| moment, in seconds after the command started | before | after |
+|---|---|---|
+| the line `pool: 1 worker` (the image read, before any VM) | 74.2 | 3.5 |
+| the line `a new problem in seed 1` | 189.8 | 72.7 |
+| the explorer's statistics line | 574.8 | 509.6 |
+| the report | 703.1 | 581.2 |
+
+The explorer's own statistics gave a mean first run of 33.9 s before and 24.8 s after. A
+worker's boot took 36.5 s before and 24.1 s after. The shrinks took 218.7 s and 271.5 s of VM time; the Mac's
+load changed between the two explorations.
+
+
+**What did not change, and why** (open item 281):
+
+- The snapshots S0 and S1 with guest RAM in files: about 13 s of the engine's work in a `hydo
+  run` of a 5,888 MiB guest. A run without a power cut uses neither.
+- The resource account's dump of the whole guest RAM at the run's end: 10.5 s.
+- MySQL's first start in every boot: 84% of the boot's exits. A seeded data directory in the image
+  removes it.
+- The serial start of services that depend only on services before them: 10% of the boot's exits
+  here, and none of the host's large parts. Compose starts them together. The import could give
+  them `start_after: started`, which changes the manifests that the import writes.
+
+**Tests.** `cargo test -p hydo-engine` (22, 3 and 1 tests) passed, with the new test.
+`cargo fmt --all --check` and `cargo clippy -p hydo-engine --all-targets -- -D warnings` passed.
+`cargo test -p hydo-agents --test it` passed (16 tests). The example keeps no
+`hydo-compose.lock.json`: MySQL's version text `8.4.13.1-1.el9` in it reads as an IPv4 address to
+the public-content test, and `fetch-images.sh` pins every image by its digest without it. Vale has
+no findings in the changed documents.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 8. The engines, the host
+controller and the guest files did not change. `cpio_file` gives the same text for every path, and
+the runs of this section gave the same fingerprints and the same `result.json`. On hvx and KVM an image is
+read with `debugfs`, which this milestone did not change.

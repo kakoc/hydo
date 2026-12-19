@@ -472,6 +472,21 @@ for the tick piles up. On the Mac its records of a shell loop's unmapped memory 
 until the kernel's reclaim ran 10 s without an exit. Such a SPIN after a crawl now comes with
 the watcher's own SPIN line, which names the crawl.
 
+**An arm64 image's own files read once (M486, tentative number).** `hydo` reads the files under
+`/etc/hydo` and the client archive's `hydo/` folder out of an arm64 image in one pass per process,
+and answers later reads from that pass. Before, each read decompressed the whole initramfs. A
+`hydo run` of the 16-service example `hydo/onboard/examples-mac/many-services` (a 1.1 GB root)
+made about 46 such reads, 42 s of host time. Two runs took 57.3 s and 40.8 s instead of 101.8 s
+and 105.8 s, with the same fingerprint. An exploration of three seeds named its first problem
+after 72.7 s instead of 189.8 s, and its report came after 581 s instead of 703 s. Most of the
+rest of such a run's host time is in three parts (open item 281):
+
+- the guest's own work, where MySQL's first start is 84% of the boot's exits;
+- the snapshots S0 and S1, with guest RAM in files;
+- the resource account's dump of guest RAM.
+
+Details: `docs/HISTORY.md` Milestone 486.
+
 **Loops without VM exits (M274).** The Mac and KVM engines deliver interrupts at exits, so a
 loop without exits gets no timer interrupt. The spin observers resolve loops that repeat the
 whole machine; on the Mac the observer also looks at the return address since M274, so

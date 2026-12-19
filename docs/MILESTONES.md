@@ -1962,3 +1962,9 @@ build machine, before 2026-10-13.
   the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and
   KVM. The tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap
   names 0.13.1.
+- Milestone 486 (tentative number): where a many-service run's host time goes on the Mac. `hydo`
+  read each file of an arm64 image's `/etc/hydo` by decompressing the whole initramfs, about 46
+  times per run. Now it reads the image once per process. A run of the 16-service example
+  `hydo/onboard/examples-mac/many-services` took 57.3 s and 40.8 s instead of 101.8 s and 105.8 s,
+  with the same fingerprint. An exploration of three seeds gave its report after 581 s instead of
+  703 s. Nothing recorded moved (open item 281).

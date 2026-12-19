@@ -3977,3 +3977,29 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       checks.
     - `HYDO_KVM_PHASES` counts only the engine. The host's side of a stop (the controller, the
       resource account's read of a dump) shows only as the engine's wait.
+
+281. What Milestone 486 (tentative number) measured of a many-service run on the Mac and did not
+    change. Each number comes from a run without faults of the example
+    `hydo/onboard/examples-mac/many-services`. It has 16 image services and a guest of 5,888 MiB.
+    After the milestone's change, such a run takes 41 s to 57 s of host time.
+    - The engine spent about 13 s of a run on the snapshots S0 and S1. It keeps their guest RAM
+      in files, because `HVM_RAM_SHARE` is off by default on macOS 27 and later. The calls that
+      took the time were `pwrite` (5.7 s), `memcmp` (4.4 s), `memmove` (1.8 s) and
+      `hv_vm_protect` (1.5 s). A run without a power cut and without `hydo inspect` uses neither
+      snapshot. The host asks for them at the controlled boot's steps. So leaving them out needs
+      a proof that every fingerprint stays.
+    - The resource account dumps the whole guest RAM at the run's end (Milestone 406). It reads
+      the services' processes from the dump. The dump took 10.5 s. The engine could instead answer reads of the
+      pages that the account needs.
+    - MySQL's first start is 2,186,432 of the boot's 2,614,208 exits (84%). The guest does this
+      work in every boot. An image whose data directory is already made (a seeded image) skips
+      it.
+    - Services that depend only on services before them still start one after the other. Each of
+      the 13 small services waited until the one before it was ready. Their starts took 271,744
+      exits, 10% of the boot's. Nine of them were ready only at the second poll, one second of
+      guest time later. The Mac engine passes an idle second in one exit, so this costs little
+      host time here. Compose starts such services together. The import could write
+      `start_after: started` for them, which changes the manifests that it writes and so their
+      fingerprints.
+    - On hvx and KVM, each read of a file of an x86_64 image starts `debugfs`. The milestone did
+      not measure how much of a run that costs.
