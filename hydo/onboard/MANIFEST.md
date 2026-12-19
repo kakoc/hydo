@@ -470,8 +470,25 @@ What the build does:
   is read-only, so the service fails at its first write there. It names a PostgreSQL service whose
   `storage:` has fewer MiB than `max_wal_size` (from the command, else PostgreSQL's 1 GiB).
 - **Running commands inside the image:** `hydo-oci <service> <command> [args]` runs a command
-  in the service's root with its env and working directory, as root. Use it in `ready:`, the
-  workload, knobs and invariants (`hydo-oci cache redis-cli GET k`). A static busybox is put at
+  in the service's root with its working directory, as root. Use it in `ready:`, the
+  workload, knobs and invariants (`hydo-oci cache redis-cli GET k`).
+- **What a process inside the image gets from hydo.** The service's program and every
+  `hydo-oci` command start with an empty environment, then get these variables:
+  - The image's own `Env`, then the service's `env_file:` and `env:`, and a `PATH` when none of
+    them sets one.
+  - `HOME`, from the image's user, unless the image or the service sets it.
+  - The run's variables, passed from the command that calls `hydo-oci`: `HYDO_ACKED`,
+    `HYDO_OUTCOMES`, `HYDO_FAILED`, `HYDO_STEPS`, `HYDO_LOG`, `HYDO_SVC`, `HYDO_FROM`, `HYDO_TO`
+    and `HYDO_VALUE`.
+  - `HYDO_BUGGIFY_FILE`, in an image built at the fingerprint epoch 5 or later.
+
+  The guest's `/tmp/hydo`, where those files are, is the same folder at `/tmp/hydo` inside the
+  image, and `/data` is bound too. So a program inside the image reads and appends to
+  `$HYDO_OUTCOMES` and `$HYDO_ACKED` itself: `hydo-oci app /app/check` is enough, and the
+  file needs no pipe through standard input. Other variables of a command, such as
+  `HYDO_CMD_ID`, `HYDO_SEED` or `HYDO_FAULTS`, do not reach the image. Pass them on the command
+  line with hydo's busybox, which every image root has:
+  `hydo-oci app /.hydo/busybox env HYDO_CMD_ID="$HYDO_CMD_ID" /app/op`. A static busybox is put at
   `/.hydo/busybox` in each image root for `env -i`, `cd` and the user switch, so images without
   a shell (distroless) work. The program is `/bin/hydo-oci`. A shell command finds it by name.
   `guest.path: true` gives every command that hydo starts
