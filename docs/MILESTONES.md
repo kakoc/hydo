@@ -1962,3 +1962,9 @@ build machine, before 2026-10-13.
   the same bytes, and the Mac one is signed and notarized. They were verified on hvx, the Mac and
   KVM. The tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap
   names 0.13.1.
+- Milestone 482 (tentative number): the guest's host name (`hvm` on the Mac, `(none)` on hvx and
+  KVM) resolves. `hydo compose` writes `127.0.1.1 hvm (none)` into the manifest's `/etc/hosts`,
+  `guest.hosts_own_name` adds the line to hydo's own `/etc/hosts` (the default from epoch 9),
+  `hydo build --check` warns of a manifest's file without it, and the diagnosis names a failed
+  lookup. fetch-images.sh saves an image of `--from-docker` again when the local Docker's image
+  under its name changed, and `hydo build` warns of the old file.

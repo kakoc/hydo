@@ -1818,7 +1818,7 @@ The epoch stays 8:
   under the name, saves it again when it changed, and stops at the pin until
   `HYDO_ACCEPT_REBUILD=1`. `hydo build` warns about such a file with the command that saves it.
 
-The details are in `docs/HISTORY.md` Milestone 482.
+The details are in `docs/HISTORY.md` Milestone 482; open item 273 has what is left.
 
 ## Rules and audits
 
