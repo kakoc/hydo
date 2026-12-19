@@ -105,8 +105,21 @@ pub fn debugfs_cat(image: &Path, path: &str) -> Result<String, ImageError> {
     debugfs_cat_at(image, path, ROOT_OFFSET)
 }
 
-/// [`debugfs_cat`] of the file system at byte `offset` of the image.
+/// [`debugfs_cat`] of the file system at byte `offset` of the image. Milestone 490 (tentative
+/// number): each file is read once per process, and hydo's own directories with two `debugfs`
+/// starts in all ([`crate::ext4_files`]); the text is the same as [`debugfs_cat_read`]'s.
 pub fn debugfs_cat_at(image: &Path, path: &str, offset: u64) -> Result<String, ImageError> {
+    match crate::ext4_files::cat(image, path, offset).map_err(debugfs_start_error)? {
+        Some(text) => Ok(text),
+        None => Err(ImageError::Missing(format!(
+            "no /{path} in {}",
+            image.display()
+        ))),
+    }
+}
+
+/// [`debugfs_cat_at`] with a `debugfs` of its own for the one file, as before Milestone 490.
+pub fn debugfs_cat_read(image: &Path, path: &str, offset: u64) -> Result<String, ImageError> {
     let out = Command::new("debugfs")
         .arg("-R")
         .arg(format!("cat /{path}"))
