@@ -1777,6 +1777,7 @@ pub fn opts_from(o: &HvmOptions, hvmx: bool) -> VmOpts {
             .as_deref()
             .map(cstr::atof)
             .unwrap_or(hydo_engine_proto::crawl::DEFAULT_SECS),
+        clock_jitter: o.clock_jitter,
     }
 }
 

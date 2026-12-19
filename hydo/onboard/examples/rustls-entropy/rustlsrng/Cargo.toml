@@ -1,0 +1,19 @@
+[package]
+name = "rustlsrng"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Draws random bytes and signs with an ECDSA key through rustls' default crypto provider (aws-lc-rs)"
+license = "Apache-2.0"
+
+# its own workspace: not a member of the repository's (Cargo.toml's exclude)
+[workspace]
+
+[dependencies]
+# rustls' default features: the aws-lc-rs provider, without its fips feature
+rustls = "0.23"
+aws-lc-rs = "1"
+
+[profile.release]
+debug = false
+strip = false   # keep the symbols: hydo's diagnosis looks for AWS-LC's jitter functions (jent_)

@@ -92,6 +92,11 @@ impl Hvm {
         if let Some(d) = crate::image::guest_disks(&spec.image) {
             c.env(hydo_config::registry::HYDO_GUEST_DISKS, d);
         }
+        // Milestone 481 (tentative number): seeded reads of the guest's counter
+        // (guest.clock_jitter)
+        if crate::image::clock_jitter(&spec.image) {
+            c.env(hydo_config::registry::HYDO_CLOCK_JITTER, "1");
+        }
         c
     }
 

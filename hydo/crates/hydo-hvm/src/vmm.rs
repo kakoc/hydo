@@ -208,6 +208,9 @@ pub struct VmOpts {
     pub irq_starved_ticks: u64,
     /// `HVM_CRAWL_SECS` ([`hydo_engine_proto::crawl`], Milestone 469, tentative number; 0: off)
     pub crawl_secs: f64,
+    /// `HYDO_CLOCK_JITTER` (`guest.clock_jitter`, Milestone 481, tentative number): each read of
+    /// the counter first moves it by [`crate::machine::clock_jitter_ticks`].
+    pub clock_jitter: bool,
 }
 
 /// One VM held by this process (Hypervisor.framework allows one VM per process).
@@ -257,6 +260,8 @@ pub struct Vmm {
     /// the host time at which the current exit-free stretch started: the last real exit, a
     /// resolved loop, or the run loop's entry
     stretch_t0: std::time::Instant,
+    /// [`VmOpts::clock_jitter`]
+    clock_jitter: bool,
 }
 
 /// The guest RAM view the devices use.
@@ -352,6 +357,7 @@ impl Vmm {
                 o.crawl_secs,
             ),
             stretch_t0: std::time::Instant::now(),
+            clock_jitter: o.clock_jitter,
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -1021,6 +1027,17 @@ impl Vmm {
         let rdir = s & 1 != 0;
         if op0 == 3 && op1 == 3 && crn == 14 {
             if crm == 0 && op2 == 1 && rdir {
+                // Milestone 481 (tentative number): with guest.clock_jitter the read first moves
+                // the counter by a seeded amount, a function of the reads before it, which the
+                // snapshot keeps (n_cntpct). Every read of the guest's clock comes here: the
+                // guest kernel reads only CNTPCT_EL0 and traps user space's CNTVCT_EL0
+                // (CONFIG_ARM_ARCH_TIMER_FORCE_CNTPCT, the vDSO's counter off).
+                if self.clock_jitter {
+                    self.m.vtime = self
+                        .m
+                        .vtime
+                        .wrapping_add(crate::machine::clock_jitter_ticks(self.m.n_cntpct));
+                }
                 self.m.n_cntpct += 1;
                 self.xset(rt, self.m.vtime);
                 self.skip();
