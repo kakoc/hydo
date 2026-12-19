@@ -427,11 +427,24 @@ fn first_user(r: &Resource, deadline: Instant) -> Result<usize, (bool, String)> 
     let mut why = Vec::new();
     for (k, q) in r.logins.iter().enumerate() {
         for (_, s) in r.firstuser.iter().filter(|(a, _)| *a == k) {
+            // Milestone 496 (tentative number): a read whose kept values are there already is
+            // left out (several reads of one setup token are alternatives)
+            if !s.keep.is_empty() {
+                let have = ops::vars();
+                if s.keep.iter().all(|(n, _)| have.contains_key(n)) {
+                    continue;
+                }
+            }
             let path = tpl(&s.path, "setup", "");
             let body = tpl(&s.body, "setup", "");
             loop {
                 match net::http(&r.addr, &s.method, &path, &s.headers(&r.headers), &body) {
-                    Net::Answer(a) if a.status / 100 == 2 => break,
+                    Net::Answer(a) if a.status / 100 == 2 => {
+                        if let Err(e) = ops::keep(r, s, &a.text()) {
+                            why.push(format!("firstuser {} {path}: {e}", s.method));
+                        }
+                        break;
+                    }
                     Net::Answer(a) if a.status / 100 == 4 => {
                         why.push(format!(
                             "firstuser {} {path} answered {}: {}",

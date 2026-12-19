@@ -38,6 +38,11 @@
 //!                                 lines are alternatives, each with the `firstuser` lines
 //!                                 before it: `init` takes the first whose sign-in works, and
 //!                                 a later sign-in tries that one first
+//!   firstuser GET /api/session/properties   (Milestone 496, tentative number) a `keep` after
+//!   keep setup_token setup-token  a `firstuser` line keeps a field of its answer for the
+//!                                 lines after it (`{setup_token}` in the next `firstuser`
+//!                                 body); a `firstuser` line whose kept names all have values
+//!                                 is left out, so several reads of one value are alternatives
 //!   token auto                    (Milestone 493) the answer's token in a usual field
 //!                                 (`token`, `access_token`, `accessToken`, `jwt`, at the top
 //!                                 or under `data`) as `Authorization: Bearer`, else the
@@ -301,6 +306,8 @@ impl Plan {
             settle_s: 60,
             resources: Vec::new(),
         };
+        // whether a `keep` line belongs to the last `firstuser` line (else the last `setup`)
+        let mut keep_firstuser = false;
         for (i, raw) in text.lines().enumerate() {
             let n = i + 1;
             let indented = raw.starts_with(' ') || raw.starts_with('\t');
@@ -336,6 +343,7 @@ impl Plan {
                             .map_err(|_| format!("line {n}: settle takes seconds, not `{rest}`"))?
                     }
                     "resource" => {
+                        keep_firstuser = false;
                         let f: Vec<&str> = rest.split_whitespace().collect();
                         if f.len() != 3 {
                             return Err(format!(
@@ -412,6 +420,7 @@ impl Plan {
                     let mut q = req(rest, n)?;
                     q.signed = r.login.is_some();
                     r.setup.push(q);
+                    keep_firstuser = false;
                 }
                 "login" => {
                     let q = req(rest, n)?;
@@ -423,6 +432,7 @@ impl Plan {
                 "firstuser" => {
                     let q = req(rest, n)?;
                     r.firstuser.push((r.logins.len(), q));
+                    keep_firstuser = true;
                 }
                 "token" => {
                     let as_header = rest
@@ -522,9 +532,20 @@ impl Plan {
                             "line {n}: a kept name is letters and digits, and not id, v, sid, ref or jid"
                         ));
                     }
-                    match r.setup.last_mut() {
+                    // Milestone 496 (tentative number): after a `firstuser` line too (the
+                    // setup token that the first user's request takes)
+                    let to = if keep_firstuser {
+                        r.firstuser.last_mut().map(|(_, q)| q)
+                    } else {
+                        r.setup.last_mut()
+                    };
+                    match to {
                         Some(q) => q.keep.push((name.into(), path.into())),
-                        None => return Err(format!("line {n}: `keep` follows a `setup` line")),
+                        None => {
+                            return Err(format!(
+                                "line {n}: `keep` follows a `setup` or a `firstuser` line"
+                            ))
+                        }
                     }
                 }
                 "list" => {

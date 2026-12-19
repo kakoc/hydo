@@ -829,6 +829,15 @@ impl Image {
 
     /// The members of the layer `name`, decompressed.
     fn layer_members(&self, name: &str) -> R<Vec<Member>> {
+        let mut f = tarball::Forward::new(std::io::BufReader::with_capacity(
+            1 << 20,
+            self.layer_reader(name)?,
+        ));
+        tarball::members(&mut f)
+    }
+
+    /// The layer `name`'s tar stream, decompressed (gzip, zstd or none).
+    fn layer_reader(&self, name: &str) -> R<Box<dyn Read + '_>> {
         let mut raw = self.src.open(&self.path, name)?;
         let mut head = Vec::new();
         (&mut raw)
@@ -836,15 +845,133 @@ impl Image {
             .read_to_end(&mut head)
             .map_err(|e| e.to_string())?;
         let cat = std::io::Cursor::new(head.clone()).chain(raw);
-        let r: Box<dyn Read> = if head.len() >= 2 && head[..2] == [0x1f, 0x8b] {
+        Ok(if head.len() >= 2 && head[..2] == [0x1f, 0x8b] {
             Box::new(flate2::read::MultiGzDecoder::new(cat))
         } else if head == ZSTD_MAGIC {
             Box::new(Zstd::new(std::io::BufReader::with_capacity(1 << 20, cat)))
         } else {
             Box::new(cat)
+        })
+    }
+
+    /// Milestone 496 (tentative number): regular files of the image's final tree, read from the
+    /// layers without unpacking them (whiteouts applied, symbolic links followed inside the
+    /// image, a hard link read as its target): each of `paths` (absolute) as (its path in the
+    /// tree, its bytes), or None when the tree lacks it or it is no regular file of at most
+    /// `max` bytes. Every layer's members are read once.
+    pub fn read_files(&self, paths: &[String], max: u64) -> R<Vec<Option<(String, Vec<u8>)>>> {
+        use std::collections::BTreeMap;
+        let rel = |n: &str| -> String {
+            n.split('/')
+                .filter(|c| !c.is_empty() && *c != ".")
+                .collect::<Vec<_>>()
+                .join("/")
         };
-        let mut f = tarball::Forward::new(std::io::BufReader::with_capacity(1 << 20, r));
-        tarball::members(&mut f)
+        let mut view: BTreeMap<String, (usize, Member)> = BTreeMap::new();
+        let under = |view: &mut BTreeMap<String, (usize, Member)>, p: &str, me: bool| {
+            let pre = format!("{p}/");
+            let gone: Vec<String> = view
+                .range(pre.clone()..)
+                .take_while(|(k, _)| k.starts_with(&pre))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for k in gone {
+                view.remove(&k);
+            }
+            if me {
+                view.remove(p);
+            }
+        };
+        for (li, (name, _)) in self.layers.iter().enumerate() {
+            let mems = self.layer_members(name)?;
+            for mi in &mems {
+                let n = rel(&mi.name);
+                let (dir, base) = match n.rsplit_once('/') {
+                    Some((d, b)) => (d.to_string(), b.to_string()),
+                    None => (String::new(), n.clone()),
+                };
+                if base == ".wh..wh..opq" {
+                    under(&mut view, &dir, false);
+                } else if let Some(t) = base.strip_prefix(".wh.") {
+                    let p = if dir.is_empty() {
+                        t.to_string()
+                    } else {
+                        format!("{dir}/{t}")
+                    };
+                    under(&mut view, &p, true);
+                }
+            }
+            for mi in mems {
+                let n = rel(&mi.name);
+                if n.is_empty() || n.rsplit('/').next().unwrap_or("").starts_with(".wh.") {
+                    continue;
+                }
+                if !mi.isdir() {
+                    under(&mut view, &n, false);
+                }
+                view.insert(n, (li, mi));
+            }
+        }
+        // a path with its symbolic links followed, part by part
+        let resolve = |p: &str| -> Option<String> {
+            let mut todo: std::collections::VecDeque<String> =
+                p.split('/').map(str::to_string).collect();
+            let mut done: Vec<String> = Vec::new();
+            let mut hops = 0;
+            while let Some(c) = todo.pop_front() {
+                if c.is_empty() || c == "." {
+                    continue;
+                }
+                if c == ".." {
+                    done.pop();
+                    continue;
+                }
+                done.push(c);
+                let cur = done.join("/");
+                let (_, m) = view.get(&cur)?;
+                if m.issym() {
+                    hops += 1;
+                    if hops > 16 {
+                        return None;
+                    }
+                    done.pop();
+                    if m.linkname.starts_with('/') {
+                        done.clear();
+                    }
+                    for (i, t) in m.linkname.split('/').enumerate() {
+                        todo.insert(i, t.to_string());
+                    }
+                }
+            }
+            Some(done.join("/"))
+        };
+        let mut out = Vec::new();
+        for p in paths {
+            let got = resolve(p).and_then(|r| {
+                let (li, m) = view.get(&r)?;
+                let (li, m) = if m.islnk() {
+                    let t = view.get(&rel(&m.linkname))?;
+                    (t.0, t.1.clone())
+                } else {
+                    (*li, m.clone())
+                };
+                (m.isreg() && m.size <= max).then_some((r, li, m))
+            });
+            let Some((r, li, m)) = got else {
+                out.push(None);
+                continue;
+            };
+            let mut f = tarball::Forward::new(self.layer_reader(&self.layers[li].0)?);
+            f.seek(SeekFrom::Start(m.offset_data))
+                .map_err(|e| e.to_string())?;
+            let mut b = Vec::new();
+            (&mut f)
+                .take(m.size)
+                .read_to_end(&mut b)
+                .map_err(|e| e.to_string())?;
+            out.push(Some((format!("/{r}"), b)));
+        }
+        Ok(out)
     }
 
     fn config_section(&self) -> Value {

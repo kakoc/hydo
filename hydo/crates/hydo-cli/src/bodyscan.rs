@@ -26,7 +26,10 @@ pub enum Kind {
     Bool,
     /// An enumeration with its literal values (empty when the code names them by constants).
     Enum(Vec<String>),
-    /// An object, an array or a type that the reader does not know.
+    /// Milestone 496 (tentative number): an object with its own fields, read from an OpenAPI
+    /// schema (Metabase's setup body nests the user and the site's settings).
+    Object(Vec<Field>),
+    /// An array or a type that the reader does not know.
     Other,
 }
 
@@ -496,6 +499,11 @@ fn zod_object_at(t: &str) -> Option<Vec<Field>> {
 
 /// The fields of an OpenAPI request schema (already resolved: `resolve` follows a `$ref`).
 pub fn from_schema(schema: &Value, resolve: &dyn Fn(&Value) -> Value) -> Vec<Field> {
+    schema_fields(schema, resolve, 0)
+}
+
+/// The fields of an object schema, nested objects to the depth 3.
+fn schema_fields(schema: &Value, resolve: &dyn Fn(&Value) -> Value, depth: usize) -> Vec<Field> {
     let s = resolve(schema);
     let req: Vec<&str> = s
         .get("required")
@@ -508,7 +516,7 @@ pub fn from_schema(schema: &Value, resolve: &dyn Fn(&Value) -> Value) -> Vec<Fie
     props
         .iter()
         .map(|(k, v)| {
-            let v = resolve(v);
+            let v = one_type(&resolve(v), resolve);
             let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
             let fmt = v.get("format").and_then(Value::as_str).unwrap_or("");
             let kind = if let Some(e) = v.get("enum").and_then(Value::as_array) {
@@ -526,6 +534,9 @@ pub fn from_schema(schema: &Value, resolve: &dyn Fn(&Value) -> Value) -> Vec<Fie
                     ("string", _) => Kind::Str,
                     ("integer" | "number", _) => Kind::Num,
                     ("boolean", _) => Kind::Bool,
+                    ("object" | "", _) if depth < 3 && v.get("properties").is_some() => {
+                        Kind::Object(schema_fields(&v, resolve, depth + 1))
+                    }
                     _ => Kind::Other,
                 }
             };
@@ -537,6 +548,33 @@ pub fn from_schema(schema: &Value, resolve: &dyn Fn(&Value) -> Value) -> Vec<Fie
             }
         })
         .collect()
+}
+
+/// Milestone 496 (tentative number): one alternative of an `anyOf` or a `oneOf` that is not
+/// `null` (OpenAPI 3.1 writes an optional text as `anyOf: [{type: string}, {type: null}]`), and
+/// a `type` list's first type that is not `null`; the schema itself otherwise.
+fn one_type(v: &Value, resolve: &dyn Fn(&Value) -> Value) -> Value {
+    if v.get("type").is_none() {
+        for k in ["anyOf", "oneOf"] {
+            if let Some(alt) = v.get(k).and_then(Value::as_array) {
+                if let Some(x) = alt
+                    .iter()
+                    .map(resolve)
+                    .find(|x| x.get("type").and_then(Value::as_str) != Some("null"))
+                {
+                    return x;
+                }
+            }
+        }
+    }
+    if let Some(t) = v.get("type").and_then(Value::as_array) {
+        if let Some(first) = t.iter().filter_map(Value::as_str).find(|t| *t != "null") {
+            let mut x = v.clone();
+            x["type"] = Value::from(first);
+            return x;
+        }
+    }
+    v.clone()
 }
 
 // ---------------------------------------------------------------- the bodies
@@ -595,12 +633,32 @@ fn padded(v: &str, min: usize) -> String {
 /// enumeration without a literal, an object, or when no field holds `{v}` (the read looks for
 /// it).
 pub fn item_body(fields: &[Field]) -> Option<String> {
+    item_body_with(fields, &[])
+}
+
+/// Milestone 496 (tentative number): the required fields that name another item by its id
+/// (Docmost's page names its space: `spaceId`), a text or a UUID, at the top of the body.
+pub fn references(fields: &[Field]) -> Vec<String> {
+    fields
+        .iter()
+        .filter(|f| f.required && matches!(f.kind, Kind::Str | Kind::Uuid) && is_reference(&f.name))
+        .map(|f| f.name.clone())
+        .collect()
+}
+
+/// [`item_body`], with the reference fields of `refs` (field, the plan's kept name) given that
+/// name's value (`{space}`), which a `setup` line of the plan keeps from the item it makes.
+pub fn item_body_with(fields: &[Field], refs: &[(String, String)]) -> Option<String> {
     let mut o = Map::new();
     let mut has_v = false;
     for f in fields {
         let l = lower(&f.name);
         let texty = TEXT_NAMES.contains(&l.as_str());
         if !(f.required || texty && f.kind == Kind::Str) {
+            continue;
+        }
+        if let Some((_, var)) = refs.iter().find(|(n, _)| *n == f.name) {
+            o.insert(f.name.clone(), Value::from(format!("{{{var}}}")));
             continue;
         }
         let v = match &f.kind {
@@ -630,6 +688,7 @@ pub fn item_body(fields: &[Field]) -> Option<String> {
             Kind::Num => Value::from(1),
             Kind::Bool => Value::from(false),
             Kind::Enum(v) if !v.is_empty() => Value::from(v[0].clone()),
+            Kind::Object(inner) => fixed_object(inner)?,
             Kind::Enum(_) | Kind::Other => return None,
         };
         has_v |= v.as_str().is_some_and(|s| s.contains("{v}"));
@@ -638,17 +697,93 @@ pub fn item_body(fields: &[Field]) -> Option<String> {
     has_v.then(|| Value::Object(o).to_string())
 }
 
+/// A nested object's required fields with fixed test values: `hydo` in a text, the plan's
+/// address in an address, nested objects in turn. `None` for a field whose value the reader
+/// does not know (another item's id, a UUID, an enumeration of constants, an array).
+fn fixed_object(fields: &[Field]) -> Option<Value> {
+    let mut o = Map::new();
+    for f in fields.iter().filter(|f| f.required) {
+        let v = match &f.kind {
+            _ if is_password(&f.name) => Value::from(FIRST_PASSWORD),
+            Kind::Uuid => return None,
+            Kind::Str if is_reference(&f.name) => return None,
+            Kind::Email => Value::from(FIRST_EMAIL),
+            Kind::Str if lower(&f.name).contains("email") => Value::from(FIRST_EMAIL),
+            Kind::Str | Kind::Url => Value::from(padded("hydo", f.min_len)),
+            Kind::Num => Value::from(1),
+            Kind::Bool => Value::from(false),
+            Kind::Enum(v) if !v.is_empty() => Value::from(v[0].clone()),
+            Kind::Object(inner) => fixed_object(inner)?,
+            Kind::Enum(_) | Kind::Other => return None,
+        };
+        o.insert(f.name.clone(), v);
+    }
+    Some(Value::Object(o))
+}
+
+/// Whether a body names its user by a user name, nested objects included (Metabase's setup has
+/// only an address: its user signs in with that address).
+pub fn names_a_user(fields: &[Field]) -> bool {
+    fields.iter().any(|f| match &f.kind {
+        Kind::Object(inner) => names_a_user(inner),
+        _ => is_user_name(&f.name),
+    })
+}
+
+/// Whether a body takes an address, nested objects included.
+pub fn takes_an_email(fields: &[Field]) -> bool {
+    fields.iter().any(|f| match &f.kind {
+        Kind::Object(inner) => takes_an_email(inner),
+        _ => is_email(f),
+    })
+}
+
+/// Milestone 496 (tentative number): the required text of a first user's body that holds a
+/// token which another request gives (Metabase's setup takes `token`, the `setup-token` of
+/// `GET /api/session/properties`), at the top of the body.
+pub fn token_field(fields: &[Field]) -> Option<String> {
+    fields
+        .iter()
+        .find(|f| {
+            f.required
+                && f.kind == Kind::Str
+                && !is_password(&f.name)
+                && lower(&f.name).contains("token")
+        })
+        .map(|f| f.name.clone())
+}
+
 /// A first user's or a sign-in's body: the required fields and the fields of the account, with
 /// `user`, `email` and `pw` where they belong, and `hydo` in another required text. `None` when
 /// a required field takes another item's id or a value that the reader does not know, or when
-/// the body has no password field.
+/// the body has no password field. Milestone 496 (tentative number): a nested object (the
+/// setup's `user`) gets the same, and its password counts.
 pub fn account_body(fields: &[Field], user: &str, email: Option<&str>, pw: &str) -> Option<String> {
+    // a sign-in by one field of the user: its name, else its address
+    let names_user = names_a_user(fields);
+    let (o, has_pw) = account_object(fields, user, email, pw, names_user)?;
+    has_pw.then(|| Value::Object(o).to_string())
+}
+
+fn account_object(
+    fields: &[Field],
+    user: &str,
+    email: Option<&str>,
+    pw: &str,
+    names_user: bool,
+) -> Option<(Map<String, Value>, bool)> {
     let mut o = Map::new();
     let mut has_pw = false;
-    // a sign-in by one field of the user: its name, else its address
-    let names_user = fields.iter().any(|f| is_user_name(&f.name));
     for f in fields {
         let l = lower(&f.name);
+        if let Kind::Object(inner) = &f.kind {
+            let (x, p) = account_object(inner, user, email, pw, names_user)?;
+            if f.required || p {
+                has_pw |= p;
+                o.insert(f.name.clone(), Value::Object(x));
+            }
+            continue;
+        }
         let account = is_password(&f.name)
             || is_email(f)
             || is_user_name(&f.name)
@@ -680,12 +815,12 @@ pub fn account_body(fields: &[Field], user: &str, email: Option<&str>, pw: &str)
                 Kind::Num => Value::from(1),
                 Kind::Bool => Value::from(true),
                 Kind::Enum(v) if !v.is_empty() => Value::from(v[0].clone()),
-                Kind::Enum(_) | Kind::Other => return None,
+                Kind::Object(_) | Kind::Enum(_) | Kind::Other => return None,
             }
         };
         o.insert(f.name.clone(), v);
     }
-    has_pw.then(|| Value::Object(o).to_string())
+    Some((o, has_pw))
 }
 
 /// The fields of a route's body, read from its code: NestJS's `@Body()` class, else a zod object
