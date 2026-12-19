@@ -1230,6 +1230,14 @@ fn client_sets(spec: &Value, k: &str, p: &Value) -> bool {
     if server_time(&n) {
         return false;
     }
+    // Milestone 496 (tentative number): an optional field that names another item by its id
+    // (Vikunja's project's `parent_project_id`: the item 1 may not be there), an optional flag
+    // (`is_archived: true` would archive the new item; the server's default stays), and an
+    // optional list
+    let reference = n != "id" && (k.ends_with("_id") || k.ends_with("Id") || k.ends_with("ID"));
+    if reference || matches!(ty.as_deref(), Some("boolean" | "array")) {
+        return false;
+    }
     let desc = p
         .get("description")
         .and_then(Value::as_str)
@@ -2233,12 +2241,7 @@ const PUBLIC_SETTINGS: &[&str] = &[
     "configuration",
     "bootstrap",
     "site",
-    "instance",
     "environment",
-    "env",
-    "status",
-    "info",
-    "public",
 ];
 
 /// Milestone 496 (tentative number): where a setup body's token comes from (Metabase's
@@ -2327,7 +2330,7 @@ fn token_source(
         ]
         .iter()
         .any(|w| text.contains(w));
-        let settings = PUBLIC_SETTINGS.contains(&last) && last != "public";
+        let settings = PUBLIC_SETTINGS.contains(&last);
         let rank = if let Some(k) = named {
             cands.push((0, p.clone(), k));
             continue;
@@ -2543,6 +2546,8 @@ const NOT_A_VALUE: &[&str] = &[
     "provided",
     "given",
     "chosen",
+    "address",
+    "stored",
 ];
 
 /// A user and a password that the repository's guide documents as the app's default: a line
@@ -2852,6 +2857,10 @@ const NOT_MAIN: &[&str] = &[
     "tenant",
     "preference",
     "subscription",
+    "service",
+    "connection",
+    "provider",
+    "credential",
 ];
 
 /// A collection's word in the singular, lowercase, without separators: `/api/pages` → `page`,
@@ -2984,7 +2993,9 @@ fn ops_under(paths: &Map<String, Value>, col: &str) -> usize {
         .sum()
 }
 
-/// One HTTP resource read from an OpenAPI description: the lines under `resource ... http`.
+/// One HTTP resource read from an OpenAPI description: the lines under `resource ... http`,
+/// without the README's hints (the tests' descriptions).
+#[cfg(test)]
 pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
     from_openapi_for(spec, &MainHints::default())
 }
@@ -7452,14 +7463,14 @@ mod tests {
             body_for(&s, &s["x"], 0).to_string(),
             r#"{"title":"{v}","project":{"id":1},"due":"2026-01-01T00:00:00Z","code":"abc"}"#
         );
-        // without a list of required fields: the fields that a client sets
+        // without a list of required fields: the fields that a client sets. Milestone 496
+        // (tentative number): an optional flag, list or another item's id stays the server's
         let mut y = s["x"].clone();
         y.as_object_mut().unwrap().remove("required");
         y["properties"]["id"] = serde_json::json!({"type": "integer"});
-        assert_eq!(
-            body_for(&s, &y, 0).to_string(),
-            r#"{"title":"{v}","done":true}"#
-        );
+        y["properties"]["parent_project_id"] = serde_json::json!({"type": "integer"});
+        y["properties"]["views"] = serde_json::json!({"type": "array"});
+        assert_eq!(body_for(&s, &y, 0).to_string(), r#"{"title":"{v}"}"#);
         for (k, t) in [
             ("created", true),
             ("updated_at", true),

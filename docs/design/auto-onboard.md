@@ -94,6 +94,12 @@ acknowledges with the answer of `SAVE`.
   `hydo-drive init` keeps the first that works. The bodies come from the code that validates them,
   a NestJS class or a zod object. The trial write prefers a collection whose item the API reads
   back, also by a `POST` with the id in its body.
+- Milestone 496 (tentative number) made the first user's request work when it needs a value
+  from another request (open item 293). Metabase's setup takes a token of its public settings,
+  which the plan reads first and keeps. The trial write takes the collection that looks most
+  like the app's main item, by its routes and the README, and makes an item that it names first
+  (Docmost's page names its space). A service that switches from root to another user in its
+  entrypoint gets its empty data folders given to that user.
 - `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
   without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
   step prints its time, and a step that needs a person stops with one line.

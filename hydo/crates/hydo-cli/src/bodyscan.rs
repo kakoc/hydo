@@ -337,7 +337,15 @@ fn class_fields(
                 .map(|inner| top_level(inner).iter().filter_map(|v| literal(v)).collect())
                 .unwrap_or_default();
             Kind::Enum(lits)
-        } else if ty == "string" || ty.starts_with("string |") || ty.ends_with("| string") {
+        } else if ty == "string"
+            || ty.contains("string")
+                && ty
+                    .split('|')
+                    .map(str::trim)
+                    .all(|t| matches!(t, "string" | "null" | "undefined"))
+        {
+            // Milestone 496 (tentative number): a union with another type (`string | object`,
+            // Docmost's page content in the format that another field names) is no plain text
             Kind::Str
         } else {
             Kind::Other

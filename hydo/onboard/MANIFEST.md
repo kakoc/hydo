@@ -3999,6 +3999,14 @@ files and database folders. A folder that `copy_up` fills keeps the owner of the
 and a folder with files keeps its owner. A mount without `owner:` is the same as before, so an
 image built before does not change.
 
+A service that starts as root and switches to another user in its entrypoint script gets
+`owner:` from `hydo onboard --auto` (Milestone 496, tentative number). The switch is a line that
+runs `gosu`, `su-exec`, `setpriv --reuid`, `chpst -u`, `runuser -u` or `s6-setuidgid`.
+`hydo build --check` reads the script and the image's `/etc/passwd` from the image's layers.
+It names the user and its numbers, and `--auto` writes `owner: "<uid>:<gid>"` on each of the
+service's data-disk folders. Many such images give their own folders to the user, but not a
+folder that the Compose file puts elsewhere.
+
 `dst: /tmp` takes the place of the service's own `/tmp` folder (Milestone 431): a tmpfs (Compose's
 `tmpfs: /tmp`) or a volume under `/data`. The guest's `/tmp/hydo` and `/tmp` are bound on it as
 on the folder, so `$HYDO_ACKED` and the other run files stay where they were. Without such a mount
@@ -4194,7 +4202,8 @@ command that writes it, and `{v}` its value, `hydo-<id>`. The plan writer of `hy
    documented promise is the snapshot. A service started with `--replicaof` or `--slaveof` is a
    replica of the resource it names. Meilisearch is written through its documents API.
 2. The repository's OpenAPI description (`openapi.*` or `swagger.*`, or a JSON or YAML file whose
-   top level has the `openapi` or `swagger` key; version 2.0, 3.0 or 3.1), for the first
+   top level has the `openapi` or `swagger` key, also after `components` and `info`; version
+   2.0, 3.0 or 3.1), for the first
    service with a port that is no known store. A `POST` of a collection with a `GET` of
    `<collection>/{x}` takes the id from the answer's field that `{x}` names, else its `id` (or
    `ID`, `UID`, `uuid`). Only a description without such a `POST` gets a `PUT` of
@@ -4238,8 +4247,53 @@ comes from the code or the description is no guess, so the app's write is a reso
 
 The trial write of the scan prefers a collection whose item the API reads back. That is a `POST
 <path>` beside a route of `<path>/{x}`, or a `POST <col>/create` beside a `POST <col>/info` that
-reads one item by the id in its body. The body comes from the route's code. A route whose required
-fields name another item's id (`spaceId`) is left out.
+reads one item by the id in its body. The body comes from the route's code.
+
+Milestone 496 (tentative number): of these collections, and of a description's, the plan takes
+the one that looks most like the item that the app is about. Each collection gets a score:
+
+- the number of routes under its path;
+- 15 more when the README's first 80 lines name it, and 5 more when the README's title does;
+- 3 more for a collection at the top of the API (`/api/pages`, not `/api/pages/labels`);
+- up to 4 more for the fields of its create's body;
+- 15 less for a collection of accounts, settings, parts of another item, or files (users,
+  groups, labels, comments, uploads).
+
+A required field that names another item's id (`spaceId`) gets that item from a `setup` line,
+which makes one item through the create route of its collection, and `keep`, which keeps its id:
+
+```text
+  setup POST /api/spaces/create {"name":"{v}","description":"{v}","slug":"{v}"}
+  keep space id
+  write POST /api/pages/create {"title":"{v}","spaceId":"{space}"}
+  sid json id
+  read POST /api/pages/info {"pageId":"{sid}"}
+```
+
+A setup body may take a token that another request gives. Metabase's `POST /api/setup` takes
+`token`, the `setup-token` of `GET /api/session/properties`. When the description's setup body
+requires a text named like `token`, the plan reads it first with up to three `GET`s of the
+description, each a `firstuser` line with a `keep`:
+
+1. a `GET` whose answer's schema names the field;
+2. a `GET` under the setup's own path;
+3. a `GET` whose description says that it answers without a sign-in, with a last word such as
+   `properties`, `settings` or `config`, then any `GET` with such a last word.
+
+The field's name in the answer is the description's, else the spelling of `<setup><token>` that
+the repository's code uses most, such as `setup-token`. `init` skips a `firstuser` line whose kept
+names have values already, so the reads are alternatives. A body that names its user by an
+address and by no user name signs in with the address:
+
+```text
+  firstuser GET /api/session/properties
+  keep setup_token setup-token
+  firstuser GET /api/setting
+  keep setup_token setup-token
+  firstuser POST /api/setup {"prefs":{"site_name":"hydo"},"token":"{setup_token}","user":{"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}}
+  login POST /api/session {"username":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}
+  token auto
+```
 
 ```text
 resource r1 http 10.89.0.12:3000
