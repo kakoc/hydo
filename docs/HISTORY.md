@@ -39674,9 +39674,9 @@ load changed between the two explorations.
 **Tests.** `cargo test -p hydo-engine` (22, 3 and 1 tests) passed, with the new test.
 `cargo fmt --all --check` and `cargo clippy -p hydo-engine --all-targets -- -D warnings` passed.
 `cargo test -p hydo-agents --test it` passed (16 tests). The example keeps no
-`hydo-compose.lock.json`: MySQL's version text `8.4.13.1-1.el9` in it reads as an IPv4 address to
-the public-content test, and `fetch-images.sh` pins every image by its digest without it. Vale has
-no findings in the changed documents.
+`hydo-compose.lock.json`: MySQL's version text in it has four numbers joined by dots and reads as
+an IPv4 address to the public-content test, and `fetch-images.sh` pins every image by its digest
+without it. Vale has no findings in the changed documents.
 
 **Recorded values.** Nothing moves, and the fingerprint epoch stays 8. The engines, the host
 controller and the guest files did not change. `cpio_file` gives the same text for every path, and
