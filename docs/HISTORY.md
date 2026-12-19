@@ -39019,7 +39019,26 @@ nothing new. `--auto` then writes `owner: "<uid>:<gid>"` on each such folder. Ma
 give their own folders to the user before the switch, but not a folder that the Compose file puts
 elsewhere.
 
-**The proof.** TODO
+**The proof.** The column before is the last run of each app in Milestones 493 and 495, with the
+builds before this one. The column after is this branch's second build (`4a65f2483`). The times
+are from the start of `--auto` to the end of the run without faults, on a machine that other
+sessions shared. The explorations ran fewer seeds than 20 to save the machine's time.
+
+| app | before | after (this branch) |
+|---|---|---|
+| Metabase 0.66.1 | passed after 691 s (Milestone 493's build 2) with no write of its own: the plan drove only PostgreSQL through `hydo-sql` | METABASE_ROW |
+| Docmost 0.98.1 | passed after 402 s (Milestone 493's build 2), writing groups | passed after 457 s, with the same retry with `writable: overlay`. The plan makes the first user, a space, and pages in it: 6 of the 10 acknowledged writes were pages (with the trial write), all read back. 0 of 5 schedules failed |
+| Umami 3.5.1 | passed after 114 s (Milestone 495), writing links | passed after 108 s, writing websites: 10 acknowledged websites were read back. 0 of 10 failed |
+| Vikunja 2.8.0, its example Compose file | passed after 23 s (Milestone 495), writing labels | passed, writing projects: 18 acknowledged projects were read back. The whole `--auto` with 10 seeds took 95 s. 3 of 10 schedules failed |
+| Redis 7.4 with `--dir /var/lib/cache` on a bind folder, a Compose file of one service | stopped after 52 s: `Can't open or create append-only dir appendonlydir: Permission denied`. The retry with `writable: overlay` stopped the same way | passed after 25 s, with `owner: "999:999"` on its two data folders. 33 acknowledged writes were read back. 0 of 10 failed |
+
+The images of PostgreSQL and Redis in these Compose files switch users too. `--auto` gave
+Umami's PostgreSQL (Alpine, `su-exec`) the owner `70:70`, Docmost's PostgreSQL `999:999`, and
+Docmost's Redis 8 (`setpriv`) `999:999`. Their entrypoints give their own folders to the user as
+well, so their runs passed as before. Vikunja's three failures are Milestone 495's finding: a
+project that Vikunja acknowledged is gone after a power cut, in its SQLite database. Umami's
+and Docmost's explorations found new kinds of error lines only, such as PostgreSQL's `the
+database system is starting up` after a restart.
 
 **Nothing recorded moved.** TODO
 

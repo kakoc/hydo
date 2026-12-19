@@ -2,7 +2,8 @@
 //! another request gives (a setup token in the public settings). `keep` after a `firstuser`
 //! line keeps the answer's field for the next `firstuser` body; several reads of one value are
 //! alternatives, and the first that gives it ends them. A `setup` line makes the item that
-//! the writes name (a page names its space), and `keep` gives its id to the write.
+//! the writes name (a page names its space), and `keep` gives its id to the write. The item's
+//! id is the answer's own `id`, not its creator's before it.
 
 use hydo_drive::plan::Plan;
 use std::collections::HashMap;
@@ -129,10 +130,11 @@ fn app(log: Arc<Mutex<Vec<String>>>) -> String {
                     }
                     let id = format!("p{}", pages.len() + 1);
                     pages.insert(id.clone(), (field(&body, "title"), sp));
+                    // the page's creator comes before its own id, at the top of the answer
                     answer(
                         &mut s,
                         "200 OK",
-                        &format!("{{\"data\":{{\"id\":\"{id}\"}}}}"),
+                        &format!("{{\"creator\":{{\"id\":\"u1\"}},\"id\":\"{id}\"}}"),
                         "",
                     );
                 }

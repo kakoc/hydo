@@ -604,7 +604,10 @@ fn http_write(r: &Resource, item: &str) -> Outcome {
         Net::Unknown(e) => Outcome::Unknown(e),
         Net::Answer(a) if a.status / 100 == 2 => match &r.sid {
             Sid::Client => Outcome::Ack(item.into()),
-            Sid::Json(f) => match net::json_path(&a.text(), f) {
+            // Milestone 496 (tentative number): the answer's own field at its path first, then
+            // the first field of that name: Metabase's new dashboard names its creator
+            // (`"creator":{"id":1}`) before its own `id`
+            Sid::Json(f) => match ops::field(&a.text(), f) {
                 Some(s) => Outcome::Ack(s),
                 None => Outcome::Unknown(format!(
                     "{} {path} answered {} without the field {f}",

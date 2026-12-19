@@ -71,7 +71,7 @@ fn set_var(name: &str, value: &str) {
 }
 
 /// A field of a JSON answer: a parsed path (`data.0.id`), else the first field of that name.
-fn field(text: &str, path: &str) -> Option<String> {
+pub fn field(text: &str, path: &str) -> Option<String> {
     json::parse(text)
         .and_then(|v| v.at(path).and_then(Value::word).map(str::to_string))
         .or_else(|| net::json_path(text, path))
