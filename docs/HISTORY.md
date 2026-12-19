@@ -38560,7 +38560,20 @@ that it answers at the end. The image's entrypoint writes under `/opt/kafka`, so
 The release's `hydo` and this branch's built the quickstart's Redis example to the same disk,
 `09bf06a4…`, the recorded one.
 
-MAC_PROOF
+**Proof on the Mac engine** (a copy of the signed 0.13.1 Mac release with this branch's `hydo`
+and `hydo-fetch-image`, `HVM_RAM_SHARE` unset, one VM at a time). The same three manifests:
+
+- `old`: `hydo build --check` warned "root.text's /etc/hosts does not name the guest's host name
+  hvm". `disk=none | run` gave `ERROR service start (kafka)` with `fp=7f23026fbc6359ab` twice, and
+  the diagnosis said "kafka: it looks up its own host name `hvm` (the guest's), which the guest's
+  /etc/hosts does not name, and stops".
+- `new`: `disk=none | run` gave `OK` with `fp=03686ddcd2ef19e0` twice, and `disk=none | run
+  K=kafka@5+2` gave `OK` with `fp=cb117301f92b63b7` twice.
+- `own`: the guest's `/etc/hosts` and the service's tree's ended with `127.0.1.1 hvm`. `disk=none
+  | run` gave `OK` with `fp=b295630e1b678b7c` twice.
+
+The release's `hydo` and this branch's built the quickstart's Redis example to the same initramfs,
+`02fde293…`, the recorded one.
 
 **Images of the local Docker that a build replaced.** `hydo compose --from-docker` saves an image
 that hydo cannot fetch from its registry from the local Docker, and pins its digest
@@ -38606,7 +38619,11 @@ The test `private_registry::with_docker_a_private_registry_and_from_docker` does
 with Docker's `registry:2` and images loaded from archives, and checks that a missing Docker CLI
 keeps the file.
 
-**Checks.** CHECKS_LINE
+**Checks.** `cargo fmt --all --check`; `cargo clippy -p hydo-image -p hydo-manifest -p hydo-build
+-p hydo-compose -p hydo --all-targets -- -D warnings`; the tests of `hydo-image` (23),
+`hydo-manifest` (104), `hydo-build` (67 and 36), `hydo-compose` (48 and 45, the Docker test run
+with Docker), `hydo` (330 and 85, with `equivalence::cli_matches_golden`), `hydo-config` (8) and
+`hydo-agents --test it` (16) passed; `sh ci/vale.sh` found nothing.
 
 **What moves.** No recorded value moves at the epoch 8: the import's text is in no recorded image,
 the rest is the host's, and `hosts_own_name` is off. At the epoch 9, every image without a
