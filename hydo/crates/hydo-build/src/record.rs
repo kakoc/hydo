@@ -9,7 +9,9 @@ use std::path::Path;
 /// The kernel variant the manifest `m` asks for (`guest.kernel`, Milestone 256), if any. An
 /// image service with `writable: overlay` (Milestone 434) needs overlayfs, and one with
 /// `pid_namespace: true` (Milestone 443, tentative number) PID namespaces, which only the Mac and
-/// KVM kernels for containers have, so such a manifest boots them without `guest.kernel`. `oci`
+/// KVM kernels for containers have, so such a manifest boots them without `guest.kernel`. So does
+/// each service's own host name (`guest.service_hostnames`, Milestone 488, tentative number),
+/// which needs UTS namespaces. `oci`
 /// are the image services as [`crate::oci::prepare`] read them: it takes their keys out of `m`.
 /// The kernel of this hydo's fingerprint epoch for `arch` ([`kernel_variant_at`]).
 pub fn kernel_variant(m: &serde_json::Value, oci: &[OciService], arch: &str) -> Option<String> {
@@ -27,8 +29,11 @@ pub fn kernel_variant_at(
     arch: &str,
     epoch: u64,
 ) -> Option<String> {
+    // Milestone 488 (tentative number): each service's own host name needs UTS namespaces,
+    // which the Mac's and KVM's kernels for containers have (hvx's kernel has them too)
     let services = hydo_image::defaults(epoch, arch).kernel_of_services
-        && oci.iter().any(|o| o.overlay || o.pid_namespace);
+        && (oci.iter().any(|o| o.overlay || o.pid_namespace)
+            || crate::shell::service_hostnames_on(m));
     hydo_manifest::Guest::from_value(m).kernel.or_else(|| {
         (uses_overlay(m) || services).then(|| hydo_image::kernels::CONTAINERS.to_string())
     })
@@ -183,6 +188,12 @@ mod tests {
             assert_eq!(kernel_variant(&m, &[], arch), None);
             let overlay = json!({"services": [{"name": "web", "writable": "overlay"}]});
             assert_eq!(kernel_variant(&overlay, &[], arch), c);
+            // Milestone 488 (tentative number): each service's own host name (UTS namespaces)
+            let own = json!({"network": "bridge", "guest": {"service_hostnames": true},
+                             "services": [{"name": "web"}]});
+            assert_eq!(kernel_variant(&own, &[], arch), c);
+            let loopback = json!({"guest": {"service_hostnames": true}, "services": []});
+            assert_eq!(kernel_variant(&loopback, &[], arch), None);
             let named = json!({"guest": {"kernel": "default"}, "services": []});
             assert_eq!(
                 kernel_variant(&named, &[svc(true, false)], arch).as_deref(),

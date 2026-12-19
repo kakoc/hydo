@@ -143,19 +143,19 @@ pub fn build(
     args: &[String],
     out: &str,
 ) -> Result<(String, Y), String> {
-    let plat = format!("linux/{}", plat_key(arch));
-    eprintln!(
-        "{who}: building {tag} for {plat}: {docker} build --platform {plat} -t {} {}",
-        shlex::quote(tag),
-        quoted(args)
-    );
-    run(
-        Command::new(docker)
-            .current_dir(dir)
-            .args(["build", "--platform", &plat, "-t", tag])
-            .args(args),
-        &format!("{docker} build"),
-    )?;
+    build_only(who, docker, dir, arch, tag, args)?;
+    save_built(docker, dir, arch, tag, out)
+}
+
+/// `<docker> save` of the image a build just tagged `tag` into `<out>.part`, in `dir`, with its
+/// platform entry, as [`build`] gives them.
+pub fn save_built(
+    docker: &str,
+    dir: &str,
+    arch: &str,
+    tag: &str,
+    out: &str,
+) -> Result<(String, Y), String> {
     let abs = Path::new(dir).join(out);
     if let Some(p) = abs.parent() {
         std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -176,6 +176,30 @@ pub fn build(
             Err(e.0)
         }
     }
+}
+
+/// `<docker> build --platform linux/<arch> -t <tag> <args>` in `dir`, without a save.
+pub fn build_only(
+    who: &str,
+    docker: &str,
+    dir: &str,
+    arch: &str,
+    tag: &str,
+    args: &[String],
+) -> Result<(), String> {
+    let plat = format!("linux/{}", plat_key(arch));
+    eprintln!(
+        "{who}: building {tag} for {plat}: {docker} build --platform {plat} -t {} {}",
+        shlex::quote(tag),
+        quoted(args)
+    );
+    run(
+        Command::new(docker)
+            .current_dir(dir)
+            .args(["build", "--platform", &plat, "-t", tag])
+            .args(args),
+        &format!("{docker} build"),
+    )
 }
 
 /// Move the part file into place (replacing what is there).
@@ -415,8 +439,12 @@ pub fn docker_main(a: &[String]) -> i32 {
 /// Milestone 482 (tentative number): the warnings of `hydo build` about the image files that
 /// fetch-images.sh saved from the local Docker (`from_docker: true` in `hydo-compose.lock.json`
 /// beside the manifest at `manifest`) for `arch`, whose image the local Docker no longer holds
-/// under that name: built or pulled again after the save. Each names the command that saves it
-/// again. Nothing when the manifest has no such image or no Docker CLI answers.
+/// under that name: built or pulled again after the save. Milestone 488 (tentative number): and
+/// about the files of Compose `build:` services (`local_build: true`) whose build may give
+/// another image now: the local Docker's image under the tag is another one (a `docker compose
+/// build` after the file was built), or a file of the build context is newer than the image
+/// file ([`newer_in_context`]). Each names the command that saves or builds it again. Nothing
+/// when the manifest has no such image.
 pub fn stale_warnings(manifest: &str, arch: &str) -> Vec<String> {
     let mdir = Path::new(manifest)
         .parent()
@@ -429,18 +457,22 @@ pub fn stale_warnings(manifest: &str, arch: &str) -> Vec<String> {
         return Vec::new();
     };
     // the short names (`name:tag`, a service's image_ref) of the images saved from the Docker
-    let saved: Vec<(String, String)> = lock["images"]
+    // or built locally, with their lock keys and whether they were built
+    let saved: Vec<(String, String, bool)> = lock["images"]
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(_, e)| e["from_docker"] == serde_json::Value::Bool(true))
-        .map(|(rf, e)| {
+        .filter_map(|(rf, e)| {
+            let built = e["local_build"] == serde_json::Value::Bool(true);
+            if !built && e["from_docker"] != serde_json::Value::Bool(true) {
+                return None;
+            }
             let name = e["name"].as_str().unwrap_or("").to_string();
             let short = match e["tag"].as_str() {
                 Some(t) if !t.is_empty() => format!("{name}:{t}"),
                 _ => name,
             };
-            (short, rf.clone())
+            Some((short, rf.clone(), built))
         })
         .collect();
     if saved.is_empty() {
@@ -452,12 +484,13 @@ pub fn stale_warnings(manifest: &str, arch: &str) -> Vec<String> {
     let Ok(m) = hydo_manifest::yaml::parse_yaml(&text, manifest) else {
         return Vec::new();
     };
-    let mut files: Vec<(String, String)> = Vec::new();
+    // (the file, the lock key, the tag, built locally)
+    let mut files: Vec<(String, String, String, bool)> = Vec::new();
     for sv in m["services"].as_array().into_iter().flatten() {
         let Some(short) = sv["image_ref"].as_str() else {
             continue;
         };
-        let Some((_, rf)) = saved.iter().find(|(s, _)| s == short) else {
+        let Some((_, rf, built)) = saved.iter().find(|(s, rf, _)| s == short || rf == short) else {
             continue;
         };
         let path = match &sv["image"] {
@@ -467,62 +500,229 @@ pub fn stale_warnings(manifest: &str, arch: &str) -> Vec<String> {
                 None => continue,
             },
         };
-        if !files.iter().any(|(p, _)| *p == path) {
-            files.push((path, rf.clone()));
+        if !files.iter().any(|(p, ..)| *p == path) {
+            files.push((path, rf.clone(), short.to_string(), *built));
         }
     }
     if files.is_empty() {
         return Vec::new();
     }
     // `docker`, else `podman` (HYDO_DOCKER is fetch-images.sh's variable, not hydo's)
-    let Docker::Found(d) = find_docker(None) else {
-        return Vec::new();
+    let docker = match find_docker(None) {
+        Docker::Found(d) => Some(d),
+        _ => None,
     };
     let script = mdir.join("fetch-images.sh");
     let script_text = std::fs::read_to_string(&script).unwrap_or_default();
     let mut out = Vec::new();
-    for (path, rf) in files {
+    for (path, rf, tag, built) in files {
         let full = mdir.join(&path);
         if !full.exists() {
             continue;
         }
-        let Fresh::Other(id) = freshness(&d, arch, &full.display().to_string(), &rf) else {
-            continue;
-        };
+        let fresh = docker
+            .as_deref()
+            .map(|d| freshness(d, arch, &full.display().to_string(), &tag));
+        // the line of fetch-images.sh that saves or builds this file
+        let verb = if built { "build" } else { "docker" };
+        let line = script_text
+            .lines()
+            .find(|l| l.contains(&format!("\"$F\" {verb} ")) && l.contains(&shlex::quote(&path)));
         // a fetch-images.sh of hydo 0.13 and before skips a file that is there
-        let old = script_text.lines().any(|l| {
-            l.contains("\"$F\" docker ")
-                && l.contains(&shlex::quote(&path))
-                && (l.contains("|| [ -f ") || l.contains("|| [ -e "))
-        });
-        let cmd = if script_text.is_empty() || old {
-            format!(
-                "cd {} && hydo-fetch-image docker --accept 1 {arch} {} hydo-compose.lock.json {}{}",
-                shlex::quote(&mdir.display().to_string()),
-                shlex::quote(&path),
-                shlex::quote(&rf),
-                if old {
-                    " (this fetch-images.sh, of an older hydo compose, skips a file that is \
-                     there; hydo compose writes one that compares it)"
-                } else {
-                    ""
-                }
-            )
-        } else {
-            format!(
-                "HYDO_ACCEPT_REBUILD=1 sh {}",
-                shlex::quote(&script.display().to_string())
-            )
+        let old = line.is_some_and(|l| l.contains("|| [ -f ") || l.contains("|| [ -e "));
+        let again = |cmd_args: String| -> String {
+            if script_text.is_empty() || old {
+                format!(
+                    "cd {} && {cmd_args}{}",
+                    shlex::quote(&mdir.display().to_string()),
+                    if old {
+                        " (this fetch-images.sh, of an older hydo compose, skips a file that is \
+                         there; hydo compose writes one that compares it)"
+                    } else {
+                        ""
+                    }
+                )
+            } else {
+                format!(
+                    "HYDO_ACCEPT_REBUILD=1 sh {}",
+                    shlex::quote(&script.display().to_string())
+                )
+            }
         };
-        out.push(format!(
-            "{} is not the local Docker's {rf} for linux/{} any more: the local Docker's image is \
-             {id}, built or pulled again after fetch-images.sh saved the file, and this build \
-             uses the old image. To save the new one and re-pin it: {cmd}",
-            full.display(),
-            plat_key(arch)
+        let pk = plat_key(arch);
+        if !built {
+            let Some(Fresh::Other(id)) = fresh else {
+                continue;
+            };
+            let cmd = again(format!(
+                "hydo-fetch-image docker --accept 1 {arch} {} hydo-compose.lock.json {}",
+                shlex::quote(&path),
+                shlex::quote(&rf)
+            ));
+            out.push(format!(
+                "{} is not the local Docker's {rf} for linux/{pk} any more: the local Docker's \
+                 image is {id}, built or pulled again after fetch-images.sh saved the file, and \
+                 this build uses the old image. To save the new one and re-pin it: {cmd}",
+                full.display()
+            ));
+            continue;
+        }
+        // a Compose `build:` service: the command of its line, with --accept 1
+        let args = line
+            .and_then(|l| l.split_once(" -- "))
+            .map(|(_, a)| {
+                a.trim_end()
+                    .trim_end_matches("|| LOCAL=1")
+                    .trim_end()
+                    .to_string()
+            })
+            .unwrap_or_default();
+        let cmd = again(format!(
+            "hydo-fetch-image build --accept 1 {arch} {} {} hydo-compose.lock.json {} -- {args}",
+            shlex::quote(&path),
+            shlex::quote(&tag),
+            shlex::quote(&rf)
         ));
+        let why = match fresh {
+            Some(Fresh::Other(id)) => Some(format!(
+                "the local Docker's image under {tag} for linux/{pk} is {id}, built again after \
+                 fetch-images.sh built the file"
+            )),
+            _ => {
+                let context = shlex::split(&args)
+                    .ok()
+                    .and_then(|a| a.last().cloned())
+                    .filter(|c| !c.contains("://") && !c.starts_with("git@"));
+                context.and_then(|c| {
+                    newer_in_context(&mdir.join(&c), &full, mdir).map(|f| {
+                        format!(
+                            "{} of its build context {c} changed after fetch-images.sh built the \
+                             file",
+                            f.display()
+                        )
+                    })
+                })
+            }
+        };
+        if let Some(why) = why {
+            out.push(format!(
+                "{} may not be the build of {tag} for linux/{pk} any more: {why}, and this build \
+                 uses the old image. To build it again (Docker's cache keeps an unchanged image) \
+                 and re-pin it: {cmd}",
+                full.display()
+            ));
+        }
     }
     out
+}
+
+/// The most entries [`newer_in_context`] looks at: a larger build context is not compared.
+const CONTEXT_ENTRIES: usize = 100_000;
+
+/// Milestone 488 (tentative number): a file of the build context `ctx` that changed after the
+/// image file `image` was made (its modification time is later), or None. It leaves out `.git`,
+/// the paths that the context's `.dockerignore` names (its plain patterns, `*`, `?` and `**`;
+/// a `!` line is not followed), and hydo's own files in the manifest's folder `mdir` (the
+/// images, `hydo-out`, and the files whose names start with `hydo` or `fetch-images`). A
+/// context of more than [`CONTEXT_ENTRIES`] entries gives None.
+pub fn newer_in_context(ctx: &Path, image: &Path, mdir: &Path) -> Option<std::path::PathBuf> {
+    let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let made = if image.is_dir() {
+        [image.to_path_buf(), image.join("index.json")]
+            .iter()
+            .filter_map(|p| mtime(p))
+            .max()?
+    } else {
+        mtime(image)?
+    };
+    let ctx = ctx.canonicalize().ok()?;
+    let mdir = mdir.canonicalize().ok()?;
+    let ignore: Vec<String> = std::fs::read_to_string(ctx.join(".dockerignore"))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| {
+            l.trim()
+                .trim_start_matches("./")
+                .trim_end_matches('/')
+                .to_string()
+        })
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('!'))
+        .collect();
+    let ours = |p: &Path| -> bool {
+        p.strip_prefix(&mdir).ok().is_some_and(|r| {
+            let first = r
+                .components()
+                .next()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .unwrap_or_default();
+            r.components().count() > 0
+                && (first == "images"
+                    || first == "hydo-out"
+                    || first.starts_with("hydo")
+                    || first.starts_with("fetch-images"))
+        })
+    };
+    let mut stack = vec![ctx.clone()];
+    let mut seen = 0usize;
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        let mut names: Vec<_> = rd.filter_map(Result::ok).map(|e| e.path()).collect();
+        names.sort();
+        for p in names {
+            seen += 1;
+            if seen > CONTEXT_ENTRIES {
+                return None;
+            }
+            let rel = p
+                .strip_prefix(&ctx)
+                .map(|r| r.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if rel == ".git" || ours(&p) || ignore.iter().any(|g| ignored(g, &rel)) {
+                continue;
+            }
+            let Ok(md) = std::fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if md.is_dir() {
+                stack.push(p);
+            } else if md.modified().is_ok_and(|t| t > made) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Whether the `.dockerignore` pattern `g` names the context's relative path `rel` or a folder
+/// above it.
+fn ignored(g: &str, rel: &str) -> bool {
+    let parts: Vec<&str> = rel.split('/').collect();
+    (1..=parts.len()).any(|n| glob(g, &parts[..n].join("/")))
+}
+
+/// A `.dockerignore` pattern: `*` and `?` within one path element, `**` across elements.
+fn glob(g: &str, s: &str) -> bool {
+    fn go(g: &[u8], s: &[u8]) -> bool {
+        match g.first() {
+            None => s.is_empty(),
+            Some(b'*') if g.get(1) == Some(&b'*') => {
+                let rest = if g.get(2) == Some(&b'/') {
+                    &g[3..]
+                } else {
+                    &g[2..]
+                };
+                (0..=s.len()).any(|i| go(rest, &s[i..]))
+            }
+            Some(b'*') => (0..=s.len())
+                .take_while(|&i| i == 0 || s[i - 1] != b'/')
+                .any(|i| go(&g[1..], &s[i..])),
+            Some(b'?') => !s.is_empty() && s[0] != b'/' && go(&g[1..], &s[1..]),
+            Some(c) => s.first() == Some(c) && go(&g[1..], &s[1..]),
+        }
+    }
+    go(g.as_bytes(), s.as_bytes())
 }
 
 const BUILD_USAGE: &str =
@@ -533,7 +733,10 @@ against its pin (fetch-images.sh calls it).
                      -- <docker build arguments>
 
 It runs `<cli> build --platform linux/<arch> -t <tag> <arguments>` and `<cli> save`, reads the
-digest of the saved image, and compares it with the lock file's pin for <ref>. The same digest,
+digest of the saved image, and compares it with the lock file's pin for <ref>. When <out> is
+there, it builds first and compares the build's image (`<cli> image inspect`) with the file: the
+same image (Docker's cache gives it for unchanged sources), a build that cannot be compared, or
+no Docker CLI keeps the file and exits 0; another image is saved and compared with the pin. The same digest,
 or no pin yet (then it is recorded), puts the file at <out>. Another digest keeps the new file at
 <out>.rebuilt and exits 1, unless --accept 1 (fetch-images.sh: HYDO_ACCEPT_REBUILD=1) takes it
 and re-pins. Exit status 3: no Docker CLI could build.
@@ -572,8 +775,17 @@ pub fn build_main(a: &[String]) -> i32 {
     }
     let (arch, out, tag, lock, rf) = (&pos[0], &pos[1], &pos[2], &pos[3], &pos[4]);
     let p = "fetch-images.sh";
+    let there = Path::new(out).exists();
     let d = match find_docker(docker.as_deref()) {
         Docker::Found(d) => d,
+        // Milestone 488 (tentative number): a file that is there is used without a Docker
+        _ if there => {
+            eprintln!(
+                "{p}: {out} is there; no Docker CLI answers, so it is not built again to see \
+                 whether its sources changed"
+            );
+            return 0;
+        }
         other => {
             eprintln!(
                 "{p}: {out} is built locally (build:), but {}. Or make the file yourself: {}",
@@ -583,7 +795,43 @@ pub fn build_main(a: &[String]) -> i32 {
             return 3;
         }
     };
-    let (part, info) = match build(p, &d, ".", arch, tag, &args, out) {
+    // Milestone 488 (tentative number): a file that is there is built again, and Docker's build
+    // cache gives the same image when the build context, the Dockerfile and the base image are
+    // the same. Before, the script skipped a file that was there, and a change of the service's
+    // sources left the old image in the file, which `hydo build` used without a word.
+    let mut built = false;
+    if there {
+        let pk = plat_key(arch);
+        if let Err(e) = build_only(p, &d, ".", arch, tag, &args) {
+            eprintln!("{p}: {out} is there and kept; building {tag} again failed: {e}");
+            return 0;
+        }
+        match freshness(&d, arch, out, tag) {
+            Fresh::Same(id) => {
+                eprintln!("{p}: {out}: the build of {tag} for linux/{pk} gives {id}, as built");
+                return 0;
+            }
+            Fresh::Unknown(why) => {
+                eprintln!(
+                    "{p}: {out} is there and kept; it is not compared with the new build of \
+                     {tag}: {why}"
+                );
+                return 0;
+            }
+            Fresh::Other(id) => eprintln!(
+                "{p}: {out} is not the build of {tag} for linux/{pk} any more: the build gives \
+                 {id}, because its sources, its Dockerfile or its base image changed after the \
+                 file was built. Saving it again"
+            ),
+        }
+        built = true;
+    }
+    let made = if built {
+        save_built(&d, ".", arch, tag, out)
+    } else {
+        build(p, &d, ".", arch, tag, &args, out)
+    };
+    let (part, info) = match made {
         Ok(x) => x,
         Err(e) => {
             eprintln!("{p}: {tag} for {arch}: {e}");

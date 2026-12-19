@@ -609,6 +609,11 @@ pub fn work_for(req: &Req, plan: &Plan) -> Result<Work, Problem> {
                 Some(s) => work::shell_in_root(prelude, s, argv, sh.as_deref()),
                 None => work::shell(prelude, argv, sh.as_deref()),
             };
+            // Milestone 488 (tentative number): with the service's own host name
+            let script = match service.as_deref().and_then(|s| plan.uts_file(s)) {
+                Some(f) => format!("{bb} nsenter -u{f} {bb} sh -c {}", work::quote(&script)),
+                None => script,
+            };
             ex(script, ns, *timeout_ms, *max_bytes)
         }
         Req::Read {

@@ -157,6 +157,8 @@ guest:
                                #   (default true from fingerprint epoch 8); see "Readiness checks as the service's user"
   hosts_own_name: true         # optional: hydo's /etc/hosts names the guest's own host name
                                #   (default true from fingerprint epoch 9); see "The guest's own host name"
+  service_hostnames: true      # optional (network: bridge): each service has its own host name
+                               #   (default true from fingerprint epoch 9); see "Each service's own host name"
   reboot: true                 # optional: a guest program may ask for a reboot (console line HYDO-REBOOT); see "Reboots"
   disks:                       # optional (the Mac and KVM engines): disks beside the main one; see "Added disks"
     - {name: emmc, size_mib: 64, cache: volatile}
@@ -243,6 +245,8 @@ services:                      # may be empty ([] or left out): a project that i
     # name: required, [a-z][a-z0-9_]* -- it is also the name fault tokens use (K=db@...)
     aliases: [my-db]                      # optional: more names of the service in the default
                                           #   /etc/hosts, such as its Compose name; see "Service names"
+    hostname: my-db                       # optional (network: bridge): the service's own host name
+                                          #   (default: its name); see "Each service's own host name"
     cmd: /bin/mydb --data /data/db        # required. runs in the foreground; its output
                                           #   goes to $HYDO_LOG (/tmp/hydo/<name>.log)
     setup: '[ -d /data/db/x ] || /bin/mydb --init'   # run before EVERY start (incl. restarts
@@ -2384,13 +2388,54 @@ that writes its own `/etc/hosts` (`root.text`) lists the names there, and `hydo 
 refuses `aliases:` beside it. A refused `name: plane-db` names the hydo name and the alias to
 write. `hydo compose` maps such names by itself and says so in its notes.
 
+#### Each service's own host name (`guest.service_hostnames`, `services[].hostname`)
+
+Docker gives each container a host name of its own (`uname -n`), which resolves to the
+container's address. Some cluster members send their peers their own host name, and the peers
+then connect to it:
+
+- a Kafka broker with a listener without an address (`PLAINTEXT://:9092`) and no advertised
+  listener;
+- an Erlang node such as RabbitMQ's, whose name is `rabbit@<host name>`;
+- Cassandra, Elasticsearch, ZooKeeper and Consul members, and Java RMI.
+
+With `guest.service_hostnames: true`, every service runs in a UTS namespace of its own. Its host
+name is its `hostname:`, else its name, and the default `/etc/hosts` names it on the service's
+line, at the service's address:
+
+```yaml
+network: bridge
+guest:
+  service_hostnames: true
+services:
+  - name: kafka_1
+    aliases: [kafka-1]
+    hostname: kafka-1      # uname -n in this service; the default /etc/hosts: 10.89.0.11 kafka_1 kafka-1
+    addr: 10.89.0.11
+```
+
+The service's `setup:`, `cmd:` and `ready:`, `hydo-oci <svc> ...` and `hydo inspect exec
+--service` see the service's host name. The workload, the invariants and the other commands in the
+guest's own namespace keep the guest's host name. `hydo compose` writes `hostname:` when Compose's
+`hostname:` or the Compose service name is not the hydo name, and its `/etc/hosts` names them at
+the service's address. `hydo build --check` warns when a manifest's own `/etc/hosts` does not name
+a service's host name at its address.
+
+Without the key, every service has the guest's one host name: `hvm` on the Mac engine, `(none)`
+on hvx and KVM ("The guest's own host name"). Every broker of a Kafka cluster then advertises the
+same name, which resolves to a loopback address, and a client or a follower that connects to it
+reaches its own namespace. The key is on by default for an image built at the fingerprint epoch 9
+or later, because the services' commands run in another way. `guest.service_hostnames: false`
+turns it off. With `network: loopback` every service shares the guest's network and its host
+name, and the key and `hostname:` are refused.
+
 The network is set up at the start of every boot, before the first snapshot, so every boot has it,
 including the recovery boot after a power cut. What runs where:
 
 | | where |
 |---|---|
 | a service's `setup:`, `cmd:` and `ready:` | in its namespace (a `ready:` that asks `localhost` asks the service itself, like a Compose healthcheck) |
-| `hydo-oci <svc> ...` | in that service's namespace, like `docker exec` |
+| `hydo-oci <svc> ...` | in that service's namespace (and its UTS namespace with `guest.service_hostnames`), like `docker exec` |
 | `workload:`, `provision:`, invariants, knobs, `hydo-world` | in the guest's own namespace, on `10.89.0.1` |
 
 Faults by name are unchanged: kills, pauses and the process-tree reach act on processes (one PID
