@@ -3984,10 +3984,21 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       line would move their image bytes and fingerprints, so it waits for a batch re-baseline.
     - The host name resolves to the loopback address 127.0.1.1, not to the service's own
       address as in Docker. A program that sends its peers the address of its own host name
-      sends them an address that answers only inside its own namespace. The guest has one host
-      name for every service, so `/etc/hosts` cannot give each service its own address.
+      sends them an address that answers only inside its own namespace. Milestone 488
+      (tentative number) gives each service of a `network: bridge` system its own host name at
+      its own address (`guest.service_hostnames`, the default from the fingerprint epoch 9).
+      A `network: loopback` system keeps one host name. `hydo k8s` gives each init container of
+      a pod a host name of its own, not the pod's. No run on KVM and no Erlang cluster
+      (RabbitMQ) proved it yet.
     - At the fingerprint epoch 9, `guest.hosts_own_name` puts one more line into the `/etc/hosts`
       of every image without a `root.text` one, and into every image service's tree. Every
       such image's bytes and fingerprints move with the epoch.
     - An image of a Compose `build:` service (`local_build: true`) is built again only when its
       file is missing. A change of its sources still leaves the old file, without a warning.
+      Milestone 488 (tentative number) closes it. fetch-images.sh builds the file again and
+      keeps it when Docker's cache gives the same image. `hydo build` warns of a changed build
+      context or local image. Its context walk follows `.dockerignore` only in part (no `!`
+      lines).
+    - At the fingerprint epoch 9, `guest.service_hostnames` is on for every `network: bridge`
+      image: its services run in UTS namespaces of their own, and its arm64 and KVM images boot
+      the kernels for containers. Their bytes and fingerprints move with the epoch.
