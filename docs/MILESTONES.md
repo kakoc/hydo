@@ -1973,3 +1973,8 @@ build machine, before 2026-10-13.
   default from epoch 9, with `hostname:`, which `hydo compose` writes. Three Kafka brokers that advertise their
   host names form a cluster that clients reach on hvx and the Mac. fetch-images.sh builds a Compose
   `build:` image again when its file is there, and `hydo build` warns of changed sources.
+- Milestone 492 (tentative number): on hvx and on KVM, every `network: bridge` example built as
+  it is and with the epoch-9 host name defaults. A service without `hostname:` now takes the name of
+  its address in the manifest's own `/etc/hosts`, so an import from before Milestone 488 resolves
+  its own host name. Three RabbitMQ nodes named `rabbit@<host name>` form a cluster only with the
+  keys. The Mac engine was not checked but for the Redis bridge.
