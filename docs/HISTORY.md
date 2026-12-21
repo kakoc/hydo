@@ -41237,3 +41237,161 @@ text (`HYDO_BLESS=1`). New tests: `oci::tests::owner_gives_an_empty_folder_to_th
 descriptions. The milestone adds no test file.
 
 What stays open is in open item 288.
+
+## Milestone 496 (tentative number): a setup token from another request, the app's main item, and owners after a user switch
+
+Status: done on 2026-12-19, on hvx on the bare-metal machine, on the branch
+`m496-auto-setup-chain` (from Milestone 495's branch `m495-auto-owned-dirs` at `822400ff3`, which
+holds Milestones 479 and 493). The number may change at the merge. Every `--auto` ran with
+`--workers 1` in a fresh copy of the app's release tag, through `~/bin/hvx-run`. No VM ran on the
+Mac. Nothing recorded moved.
+
+Open item 288 named three gaps of `--auto`'s first run. Metabase's first user needs a token that
+another request gives, so its plan had no write of its own. Docmost's plan wrote groups, not
+pages, the item that the app is about. A service that starts as root and switches to another
+user got no `owner:` on its data folders. Each fix below is general. No code path names an app.
+
+**1. A setup body's token from another request.** Metabase's `POST /api/setup` requires `token`,
+the `setup-token` that `GET /api/session/properties` gives to a client without a session. When a
+description's setup body requires a text named like `token`, the plan reads it first. Up to three
+`GET`s of the description without a parameter are alternatives, in this order:
+
+- a `GET` whose answer's schema names the field;
+- a `GET` under the setup's own path;
+- a `GET` whose description says that it answers without a sign-in (`public`, `no user is logged
+  in`), with a last word such as `properties`, `settings` or `config`;
+- any `GET` with such a last word.
+
+The field's name in the answer is the description's, else the spelling of `<setup><token>` that
+the repository's code uses most. Metabase's Clojure code and front end say `setup-token`.
+`hydo-drive` takes a new form of `keep`: after a `firstuser` line, it keeps a field of the answer
+for the next `firstuser` body. `init` skips a `firstuser` line whose kept names have values. A
+body that names its user by an address and by no user name signs in with the address. The
+setup's nested objects (`user`, `prefs`) get their required fields, and OpenAPI 3.1's
+`anyOf: [{type: string}, {type: null}]` is a text. Metabase's plan:
+
+```text
+  firstuser GET /api/session/properties
+  keep setup_token setup-token
+  firstuser GET /api/embed-mcp/bootstrap
+  keep setup_token setup-token
+  firstuser GET /api/setting
+  keep setup_token setup-token
+  firstuser POST /api/setup {"prefs":{"site_name":"hydo"},"token":"{setup_token}","user":{"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}}
+  login POST /api/session {"username":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}
+  login POST /api/session {"username":"settings","password":"link"}
+  token auto
+  write POST /api/dashboard {"name":"{v}"}
+  sid json id
+  read /api/dashboard/{sid}
+```
+
+Metabase's description `docs/api.json` was not found before. Its writer sorts the keys, so the
+key `openapi` comes after `components` and `info`, past the first 2 KiB that the search read. A
+JSON file whose first key is one of OpenAPI's is now searched whole for the key.
+
+The second `login` line is a wrong default account that Milestone 493's reader of the guide took
+from a line of Metabase's documentation about settings. `init` tries it only when the first user's
+sign-in fails, so it did no harm (open item 288).
+
+**2. The app's main item.** The trial write took the first collection whose body the plan could
+fill and whose item the API reads back. It now takes the one with the highest score:
+
+- the number of routes or operations under the collection's path;
+- 15 more when the README's first 80 lines name it, and 5 more when its title does;
+- 3 more for a collection at the top of the API;
+- up to 4 more for the fields of its create's body;
+- 15 less for a collection of accounts, settings, parts of another item, connected services or
+  files (users, groups, labels, comments, uploads).
+
+A required field that names another item's id (`spaceId`) gets that item from a `setup` line,
+which makes one through the create route of its collection, and `keep`, which gives its id to
+the write. Docmost's pages have 31 routes and its groups 8, so its plan writes pages:
+
+```text
+  setup POST /api/spaces/create {"name":"{v}","description":"{v}","slug":"{v}"}
+  keep space id
+  write POST /api/pages/create {"title":"{v}","spaceId":"{space}"}
+  sid json id
+  read POST /api/pages/info {"pageId":"{sid}"}
+```
+
+A NestJS field of a union with another type (Docmost's `content?: string | object`) is no plain
+text, and an OpenAPI create body leaves out an optional field that names another item, an
+optional flag and an optional list. Vikunja's project body had taken `parent_project_id: 1` and
+`is_archived: true` in the branch's first build. The plans of the apps of open items 279 and 288
+moved as follows (step 1 only, without a VM):
+
+| app | before | after |
+|---|---|---|
+| Metabase 0.66.1 | no write of its own (hydo-sql drives PostgreSQL) | dashboards, after the setup token |
+| Docmost 0.98.1 | groups | pages, in a space that a setup line makes |
+| Umami 3.5.1 | links | websites |
+| Vikunja 2.8.0 | labels | projects |
+| Gotify 3.2.0 | users | users (the same plan) |
+| PhotoPrism 261029 | albums | albums, without the optional flags `Favorite` and `Private` |
+
+**3. Owners after a user switch.** `hydo build --check` names each service that starts as root,
+has a data-disk folder without `owner:`, and whose entrypoint script switches to another user. The
+switch is a line that runs `gosu`, `su-exec`, `setpriv --reuid`, `chpst -u`, `runuser -u` or
+`s6-setuidgid`, with a variable filled from the environment or the script's own default. The check
+reads the script, `/etc/passwd` and `/etc/group` from the image's layers without unpacking them
+(`Image::read_files`), and gives the user's numbers. Only `--check` reads them, so a build prints
+nothing new. `--auto` then writes `owner: "<uid>:<gid>"` on each such folder. Many official images
+give their own folders to the user before the switch, but not a folder that the Compose file puts
+elsewhere.
+
+**The proof.** The column before is the last run of each app in Milestones 493 and 495, with the
+builds before this one. The column after is this branch's second build (`4a65f2483`), and for Metabase and the second
+Vikunja run its third: the second build's programs with the `hydo-drive` of `ac759ccc1`. The times
+are from the start of `--auto` to the end of the run without faults, on a machine that other
+sessions shared. The explorations ran fewer seeds than 20 to save the machine's time.
+
+| app | before | after (this branch) |
+|---|---|---|
+| Metabase 0.66.1 | passed after 691 s (Milestone 493's build 2) with no write of its own: the plan drove only PostgreSQL through `hydo-sql` | passed after 489 s, with the same two retries (`writable: overlay`, then 2,048 MiB). The plan reads the setup token, makes the first user, signs in with its address, and writes dashboards: 9 acknowledged dashboards were read back. 0 of 5 schedules failed |
+| Docmost 0.98.1 | passed after 402 s (Milestone 493's build 2), writing groups | passed after 457 s, with the same retry with `writable: overlay`. The plan makes the first user, a space, and pages in it: 6 of the 10 acknowledged writes were pages (with the trial write), all read back. 0 of 5 schedules failed |
+| Umami 3.5.1 | passed after 114 s (Milestone 495), writing links | passed after 108 s, writing websites: 10 acknowledged websites were read back. 0 of 10 failed |
+| Vikunja 2.8.0, its example Compose file | passed after 23 s (Milestone 495), writing labels | passed after 21 s (third build), writing projects: 18 acknowledged projects were read back. 3 of 10 schedules failed, the same with the second build |
+| Redis 7.4 with `--dir /var/lib/cache` on a bind folder, a Compose file of one service | stopped after 52 s: `Can't open or create append-only dir appendonlydir: Permission denied`. The retry with `writable: overlay` stopped the same way | passed after 25 s, with `owner: "999:999"` on its two data folders. 33 acknowledged writes were read back. 0 of 10 failed |
+
+The images of PostgreSQL and Redis in these Compose files switch users too. `--auto` gave
+Umami's PostgreSQL (Alpine, `su-exec`) the owner `70:70`, Docmost's PostgreSQL `999:999`, and
+Docmost's Redis 8 (`setpriv`) `999:999`. Their entrypoints give their own folders to the user as
+well, so their runs passed as before. Vikunja's three failures are Milestone 495's finding: a
+project that Vikunja acknowledged is gone after a power cut, in its SQLite database. Umami's
+and Docmost's explorations found new kinds of error lines only, such as PostgreSQL's `the
+database system is starting up` after a restart.
+
+**A write's id.** Metabase's first run with the second build signed in and wrote a dashboard,
+and then stopped at the trial read: `GET /api/dashboard/1 answered 200 without hydo-r0-trial`.
+The answer of `POST /api/dashboard` names its creator, `"creator":{"id":1,...}`, before its own
+`id`, and `sid json id` took the first field named `id` in the text. `hydo-drive` now takes the
+answer's own field at the path first, and the first field of that name only when the path is not
+there. A Docmost answer wraps the item in `data`, so its id is still the first `id` in the text.
+
+**Nothing recorded moved.** No engine, guest kernel, agent or default of a run changed, so the
+fingerprint epoch stays 8, and no value would move at the epoch 9. `hydo-drive`'s bytes changed
+(`63a44a1f…` for x86_64, `001b6b82…` for arm64, built on the bare-metal machine and on this Mac with
+the same bytes; docs/BUILD-PINS.md). No recorded example's commands call `hydo-drive`. The import
+is unchanged, so its goldens stay. The new warning of `hydo build --check` reads the image's
+layers only under `--check`, and a mount without `owner:` gives the launcher of before. The pinned
+reproducers ran with the second build's `hydo` through `~/bin/hvx-run` and gave their values. The
+epoch-2 images gave `a76d7fe857fdb37c` and `efbde7b57264be0f`, and the epoch-7 images
+`db33d71069816103` and `c421af1ccb714225`.
+
+**Tests.** On the bare-metal machine, the format check passed, and so did clippy with `-D
+warnings` on hydo's crate, hydo-build and hydo-drive. These tests passed: hydo's `--bin hydo` (346)
+and `it` (85), hydo-build's unit tests (70), hydo-agents's `it` (16), hydo-config (2 and 6), and
+hydo-drive's tests (8, 1, 3, 1 and 7). hydo-build's `it` failed the three `root_fit` tests that fail
+the same way on `main` on that machine (Milestone 479). The CLI goldens `cli.jsonl` and
+`agents.jsonl` were recorded again for MANIFEST.md's new text (`HYDO_BLESS=1`). The new test file is
+hydo-drive's `tests/setup_chain.rs`: a setup token from the second of three reads, a page in a space
+that a setup line makes, and the page's own id after its creator's. New unit tests:
+`autogen::tests::the_apps_main_item_scores_highest` (the route lists of Docmost, Metabase and
+Umami, with their READMEs' heads), `a_page_in_a_space_that_a_setup_line_makes`,
+`a_setup_token_from_the_public_properties` (a description with its keys sorted), and
+`a_service_that_switches_users_owns_its_data_folders`, and hydo-build's `userswitch::tests` (the
+switches of PostgreSQL's, Redis's and apps' entrypoints, and the user's numbers).
+
+What stays open is in open item 288.

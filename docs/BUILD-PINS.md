@@ -632,14 +632,19 @@ the release:
 | aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine); the Mac's build is to do | 775,408 | `2678b4500cab905f3c3fd3ebe8dd080521ba29795782d90e7cd2d87a430fb15e` |
 
 Milestone 493 (tentative number) added the `firstuser` line, several `login` lines as
-alternatives, `token auto` and the read by `POST` with a body, which changed both programs again.
-`guest-programs.sha256` of both releases pins the new values. The bare-metal machine and this Mac
-each built both (`build.sh all`), with the same bytes on both:
+alternatives, `token auto` and the read by `POST` with a body. Milestone 496 (tentative number)
+added the `keep` line after a `firstuser` line, which keeps a field of its answer for the next
+`firstuser` body (a setup token), and leaves out a `firstuser` line whose kept names have values.
+A write's id from `sid json <path>` is the answer's own field at that path first, then the first
+field of that name. Each changed both programs again. Milestone 493's own build (`ebeaa5ea…` for
+x86_64, `2cc357b3…` for aarch64) was never released. `guest-programs.sha256` of both releases pins
+the values below. The bare-metal machine and this Mac each built both (`build.sh all`), with the
+same bytes on both:
 
 | target | built on | size | sha256 |
 |---|---|---|---|
-| x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 943,888 | `ebeaa5eaf370463306e344bda78a267a9a8d56a49e9218ad9a9a54ab35e0b1e8` |
-| aarch64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 790,392 | `2cc357b317bc899b6498912171c5591c0c7ce18ec3bacb6803149dac40d63d38` |
+| x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 945,392 | `63a44a1f72468b93912eb9dff6e601054b742ea8143c69938e9e3a882a31154d` |
+| aarch64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 791,744 | `001b6b8249d80df6b32dca6334d85b4e644b7cba39f256afe101b9f97497df2e` |
 
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 

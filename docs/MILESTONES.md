@@ -2084,3 +2084,8 @@ build machine, before 2026-10-13.
   OpenAPI description leave out the fields that the server sets. Vikunja 2.8.0's example Compose
   file passed its run without faults after 23 s with no hand edit, writing labels through its
   own API. Umami and Gotify still pass. Nothing recorded moved (open item 288)
+- Milestone 496 (tentative number): `--auto`'s first user reads a setup token from another
+  request (`keep` after a `firstuser` line). The trial write takes the app's main item and makes
+  the item that it names. A service that switches from root to another user in its entrypoint
+  gets `owner:` on its data folders. Metabase passed after 489 s writing dashboards, and
+  Docmost after 457 s writing pages. Nothing recorded moved (open item 288)

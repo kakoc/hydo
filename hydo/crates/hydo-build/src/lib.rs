@@ -45,6 +45,7 @@ pub mod stage;
 pub mod tarball;
 pub mod tls;
 pub mod unused;
+pub mod userswitch;
 pub mod x86;
 
 use hydo_manifest::py;
@@ -591,7 +592,11 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
         for line in hydo_manifest::check_summary(&a.path, &p.loaded) {
             outln(io, &line);
         }
-        for w in fit.iter().chain(&owners) {
+        // Milestone 496 (tentative number): a service that starts as root and switches to
+        // another user in its entrypoint, with data folders that start owned by root; read from
+        // the image's layers, so only here, not at every build
+        let switch = userswitch::warnings(&p.oci);
+        for w in fit.iter().chain(&owners).chain(&switch) {
             outln(io, &format!("hydo-build: warning: {w}"));
         }
         return 0;

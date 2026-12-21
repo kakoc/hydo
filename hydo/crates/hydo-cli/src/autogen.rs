@@ -1000,11 +1000,46 @@ fn openapi_head(p: &Path) -> bool {
     if let Some(rest) = trimmed.strip_prefix('{') {
         // a key of the outer object, before any nested one
         let outer = rest.split('{').next().unwrap_or("");
-        return outer.contains("\"openapi\"") || outer.contains("\"swagger\"");
+        if outer.contains("\"openapi\"") || outer.contains("\"swagger\"") {
+            return true;
+        }
+        // Milestone 496 (tentative number): a description whose writer sorted its keys has
+        // `openapi` last (Metabase's `docs/api.json` starts with `components`): when the first
+        // key is one of OpenAPI's, the key may come anywhere
+        let first = outer.trim().trim_start_matches('"');
+        let openapi_key = [
+            "components",
+            "paths",
+            "info",
+            "servers",
+            "tags",
+            "security",
+            "externalDocs",
+            "webhooks",
+            "jsonSchemaDialect",
+        ]
+        .iter()
+        .any(|k| first.starts_with(&format!("{k}\"")));
+        return openapi_key && openapi_key_anywhere(p);
     }
     t.lines()
         .take(40)
         .any(|l| l.starts_with("openapi:") || l.starts_with("swagger:"))
+}
+
+/// Whether a JSON file names the key `openapi` or `swagger` with a version (`"openapi" :
+/// "3.1.0"`) after a comma or a brace, anywhere: the outer object's key, whose place a writer that
+/// sorts the keys puts after `components` and `info`. Files over 64 MiB are not read.
+fn openapi_key_anywhere(p: &Path) -> bool {
+    if std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX) > 64 << 20 {
+        return false;
+    }
+    let Ok(t) = std::fs::read_to_string(p) else {
+        return false;
+    };
+    let re =
+        regex::Regex::new(r#"[,{]\s*"(openapi|swagger)"\s*:\s*"[23]\."#).expect("a fixed pattern");
+    re.is_match(&t)
 }
 
 fn resolve<'a>(spec: &'a Value, v: &'a Value) -> &'a Value {
@@ -1193,6 +1228,14 @@ fn client_sets(spec: &Value, k: &str, p: &Value) -> bool {
         return false;
     }
     if server_time(&n) {
+        return false;
+    }
+    // Milestone 496 (tentative number): an optional field that names another item by its id
+    // (Vikunja's project's `parent_project_id`: the item 1 may not be there), an optional flag
+    // (`is_archived: true` would archive the new item; the server's default stays), and an
+    // optional list
+    let reference = n != "id" && (k.ends_with("_id") || k.ends_with("Id") || k.ends_with("ID"));
+    if reference || matches!(ty.as_deref(), Some("boolean" | "array")) {
         return false;
     }
     let desc = p
@@ -2100,6 +2143,9 @@ pub struct Account {
     pub user: String,
     pub email: Option<String>,
     pub pw: String,
+    /// Milestone 496 (tentative number): the plan's lines before the `firstuser` request
+    /// that makes the user: the reads of a value that its body takes (a setup token).
+    pub before: Vec<String>,
     /// `(path, body)` of a `POST` that makes the first user.
     pub first: Option<(String, String)>,
     pub why: String,
@@ -2126,8 +2172,10 @@ fn op_fields(spec: &Value, op: &Value) -> Vec<crate::bodyscan::Field> {
 
 /// The first user that an OpenAPI description's setup or sign-up operation makes: a `POST`
 /// whose last part says so (or whose tag is `setup`, `install` or `onboarding`), with a JSON body
-/// that takes a password.
-fn setup_op(spec: &Value) -> Option<Account> {
+/// that takes a password. Milestone 496 (tentative number): a body that takes a token which
+/// another request gives gets the requests that read it first ([`token_source`]), and an
+/// account whose body has an address and no user name signs in with the address.
+fn setup_op(top: &Path, spec: &Value) -> Option<Account> {
     let paths = spec.get("paths")?.as_object()?;
     let mut names: Vec<&String> = paths.keys().collect();
     names.sort();
@@ -2145,21 +2193,259 @@ fn setup_op(spec: &Value) -> Option<Account> {
             return None;
         }
         let fields = op_fields(spec, op);
-        let body = crate::bodyscan::account_body(
+        let mut body = crate::bodyscan::account_body(
             &fields,
             crate::bodyscan::FIRST_USER,
             Some(crate::bodyscan::FIRST_EMAIL),
             crate::bodyscan::FIRST_PASSWORD,
         )?;
-        let path = format!("{}{p}", spec_base(spec));
+        let base = spec_base(spec);
+        let path = format!("{base}{p}");
+        let mut before = Vec::new();
+        let mut why = format!("the first user that the description's POST {path} makes");
+        if let Some(field) = crate::bodyscan::token_field(&fields) {
+            if let Some((lines, var, how)) = token_source(top, spec, p, &field) {
+                if let Ok(Value::Object(mut o)) = serde_json::from_str::<Value>(&body) {
+                    o.insert(field.clone(), Value::from(format!("{{{var}}}")));
+                    body = Value::Object(o).to_string();
+                }
+                before = lines;
+                why.push_str(&format!(", with the {field} {how}"));
+            }
+        }
+        let user = if !crate::bodyscan::names_a_user(&fields)
+            && crate::bodyscan::takes_an_email(&fields)
+        {
+            crate::bodyscan::FIRST_EMAIL
+        } else {
+            crate::bodyscan::FIRST_USER
+        };
         Some(Account {
-            user: crate::bodyscan::FIRST_USER.into(),
+            user: user.into(),
             email: Some(crate::bodyscan::FIRST_EMAIL.into()),
             pw: crate::bodyscan::FIRST_PASSWORD.into(),
+            before,
             first: Some((path.clone(), body)),
-            why: format!("the first user that the description's POST {path} makes"),
+            why,
         })
     })
+}
+
+/// Last words of a `GET` that may give an app's public settings to a client without a session.
+const PUBLIC_SETTINGS: &[&str] = &[
+    "properties",
+    "property",
+    "settings",
+    "setting",
+    "config",
+    "configuration",
+    "bootstrap",
+    "site",
+    "environment",
+];
+
+/// Milestone 496 (tentative number): where a setup body's token comes from (Metabase's
+/// `POST /api/setup` takes `token`, the `setup-token` of `GET /api/session/properties`): up to
+/// three `GET`s of the description without a parameter, each a `firstuser` line with a `keep`
+/// of the token's field, in this order:
+///
+/// - a `GET` whose answer's schema names the field;
+/// - a `GET` under the setup's own path;
+/// - a `GET` whose description says that it answers without a sign-in (`public`, `no user is
+///   logged in`, `unauthenticated`), and whose last word names settings (`properties`,
+///   `settings`, `config`);
+/// - a `GET` whose last word names settings.
+///
+/// The field's name in the answer is the one that the description names, else the spelling of
+/// `<setup word><token field>` that the repository's code uses most (`setup-token`), else the
+/// body's field. `hydo-drive init` sends each `GET` in turn until the field is kept. Returns
+/// the lines, the kept name, and how.
+fn token_source(
+    top: &Path,
+    spec: &Value,
+    setup: &str,
+    field: &str,
+) -> Option<(Vec<String>, String, String)> {
+    let paths = spec.get("paths")?.as_object()?;
+    let word = setup
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let repo = repo_spelling(top, &word, field);
+    let keys: Vec<String> = repo
+        .iter()
+        .cloned()
+        .chain(std::iter::once(field.to_string()))
+        .collect();
+    let mut cands: Vec<(u8, String, String)> = Vec::new();
+    for (p, ops) in paths {
+        let Some(op) = ops.get("get") else {
+            continue;
+        };
+        if p.contains('{')
+            || op
+                .get("parameters")
+                .and_then(Value::as_array)
+                .is_some_and(|a| {
+                    a.iter().any(|x| {
+                        resolve(spec, x)
+                            .get("required")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                    })
+                })
+        {
+            continue;
+        }
+        let flat = |k: &str| -> String {
+            k.chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect::<String>()
+                .to_ascii_lowercase()
+        };
+        let named = answer_schema(spec, op).and_then(|sch| {
+            props_of(spec, sch)
+                .into_iter()
+                .map(|(k, _)| k.clone())
+                .find(|k| keys.iter().any(|x| flat(x) == flat(k)))
+        });
+        let low = p.to_ascii_lowercase();
+        let last = low.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        let text = format!(
+            "{} {}",
+            op.get("summary").and_then(Value::as_str).unwrap_or(""),
+            op.get("description").and_then(Value::as_str).unwrap_or("")
+        )
+        .to_ascii_lowercase();
+        let public = [
+            "public",
+            "no user is logged in",
+            "not logged in",
+            "unauthenticated",
+            "anonymous",
+            "without a session",
+            "without authentication",
+        ]
+        .iter()
+        .any(|w| text.contains(w));
+        let settings = PUBLIC_SETTINGS.contains(&last);
+        let rank = if let Some(k) = named {
+            cands.push((0, p.clone(), k));
+            continue;
+        } else if !word.is_empty() && low.split('/').any(|part| part == word) {
+            1
+        } else if public && settings {
+            2
+        } else if settings {
+            3
+        } else {
+            continue;
+        };
+        cands.push((rank, p.clone(), keys[0].clone()));
+    }
+    cands.sort();
+    if cands.is_empty() {
+        return None;
+    }
+    let key = cands[0].2.clone();
+    let var: String = key
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if var.is_empty() || matches!(var.as_str(), "id" | "v" | "sid" | "ref" | "jid") {
+        return None;
+    }
+    let base = spec_base(spec);
+    let mut lines = Vec::new();
+    let mut gets = Vec::new();
+    for (rank, p, k) in cands.iter().take(3) {
+        lines.push(format!("  firstuser GET {base}{p}"));
+        lines.push(format!(
+            "  keep {var} {}",
+            if *rank == 0 { k } else { &key }
+        ));
+        gets.push(format!("GET {base}{p}"));
+    }
+    let from = match (&repo, cands[0].0) {
+        (_, 0) => "that the description names".to_string(),
+        (Some(r), _) => format!("named {r} in the repository's code"),
+        (None, _) => "of the same name".to_string(),
+    };
+    Some((
+        lines,
+        var,
+        format!("{from}, read from {}", gets.join(", else ")),
+    ))
+}
+
+/// The spelling of `<word><field>` (`setup-token`, `setup_token`, `setupToken`) that the
+/// repository's code uses most, files whose path names `word` read first; None when no file of
+/// the first 3,000 source files names it.
+fn repo_spelling(top: &Path, word: &str, field: &str) -> Option<String> {
+    if word.is_empty() || field.is_empty() {
+        return None;
+    }
+    let mut all = Vec::new();
+    files_under(top, 7, &mut all);
+    let code = |p: &PathBuf| {
+        p.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+            matches!(
+                x,
+                "clj"
+                    | "cljs"
+                    | "cljc"
+                    | "ts"
+                    | "tsx"
+                    | "js"
+                    | "jsx"
+                    | "mjs"
+                    | "py"
+                    | "go"
+                    | "rb"
+                    | "java"
+                    | "kt"
+                    | "rs"
+                    | "php"
+                    | "ex"
+                    | "exs"
+                    | "cs"
+                    | "scala"
+            )
+        })
+    };
+    let mut files: Vec<PathBuf> = all.into_iter().filter(code).collect();
+    files.sort_by_key(|p| {
+        !p.strip_prefix(top)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .contains(word)
+    });
+    let re = regex::Regex::new(&format!(
+        r"(?i)\b{}[-_]?{}\b",
+        regex::escape(word),
+        regex::escape(field)
+    ))
+    .ok()?;
+    let mut count: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for f in files.iter().take(3000) {
+        if std::fs::metadata(f).map(|m| m.len()).unwrap_or(u64::MAX) > 256_000 {
+            continue;
+        }
+        let Ok(t) = std::fs::read_to_string(f) else {
+            continue;
+        };
+        for m in re.find_iter(&t) {
+            *count.entry(m.as_str().to_string()).or_default() += 1;
+        }
+    }
+    count
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+        .map(|(k, _)| k)
 }
 
 /// The first user that a setup or sign-up route of the scan makes, with the body that its code
@@ -2187,6 +2473,7 @@ fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
         user: u.into(),
         email: Some(e.into()),
         pw: pw.into(),
+        before: Vec::new(),
         first: Some((r.path.clone(), body)),
         why: format!(
             "the first user that the route POST {} makes ({}:{}, {from})",
@@ -2259,6 +2546,8 @@ const NOT_A_VALUE: &[&str] = &[
     "provided",
     "given",
     "chosen",
+    "address",
+    "stored",
 ];
 
 /// A user and a password that the repository's guide documents as the app's default: a line
@@ -2374,7 +2663,7 @@ pub fn documented_default(top: &Path) -> Option<(String, String, String)> {
 /// account that the repository's guide documents.
 pub fn accounts(top: &Path, spec: Option<&Value>, w: &crate::writescan::Writes) -> Vec<Account> {
     let mut out = Vec::new();
-    if let Some(a) = spec.and_then(setup_op) {
+    if let Some(a) = spec.and_then(|s| setup_op(top, s)) {
         out.push(a);
     }
     if out.is_empty() {
@@ -2387,6 +2676,7 @@ pub fn accounts(top: &Path, spec: Option<&Value>, w: &crate::writescan::Writes) 
             email: u.contains('@').then(|| u.clone()),
             user: u,
             pw,
+            before: Vec::new(),
             first: None,
             why: format!("the default account that {at} documents"),
         });
@@ -2507,6 +2797,7 @@ pub fn first_user_signin(
         let Some((login, coded, via)) = account_login(top, spec, w, &a) else {
             continue;
         };
+        lines.extend(a.before.iter().cloned());
         if let Some((path, body)) = &a.first {
             lines.push(format!("  firstuser POST {path} {body}"));
         }
@@ -2521,8 +2812,196 @@ pub fn first_user_signin(
     Some((lines, how.join("; else "), sure))
 }
 
-/// One HTTP resource read from an OpenAPI description: the lines under `resource ... http`.
+/// Milestone 496 (tentative number): what the repository says about the item that the app is
+/// about, for [`main_score`]: the words of the README's head (its first 80 lines, without
+/// links' addresses and pictures) and of its title, the app's name.
+#[derive(Debug, Clone, Default)]
+pub struct MainHints {
+    readme: Vec<String>,
+    title: Vec<String>,
+}
+
+/// Collections that hold an account's or an administrator's things, a part of another item,
+/// or files, rather than the item that the app is about.
+const NOT_MAIN: &[&str] = &[
+    "user",
+    "group",
+    "member",
+    "role",
+    "permission",
+    "invite",
+    "invitation",
+    "token",
+    "key",
+    "apikey",
+    "webhook",
+    "notification",
+    "setting",
+    "session",
+    "integration",
+    "plugin",
+    "label",
+    "tag",
+    "favorite",
+    "attachment",
+    "file",
+    "upload",
+    "comment",
+    "share",
+    "audit",
+    "log",
+    "auth",
+    "account",
+    "admin",
+    "workspace",
+    "tenant",
+    "preference",
+    "subscription",
+    "service",
+    "connection",
+    "provider",
+    "credential",
+];
+
+/// A collection's word in the singular, lowercase, without separators: `/api/pages` → `page`,
+/// `native-query-snippet` → `nativequerysnippet`.
+fn singular(word: &str) -> String {
+    let w: String = word
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    if let Some(x) = w.strip_suffix("ies") {
+        if !x.is_empty() {
+            return format!("{x}y");
+        }
+    }
+    for suf in ["sses", "shes", "ches", "xes"] {
+        if w.ends_with(suf) {
+            return w[..w.len() - 2].to_string();
+        }
+    }
+    match w.strip_suffix('s') {
+        Some(x) if !w.ends_with("ss") && x.len() > 1 => x.to_string(),
+        _ => w,
+    }
+}
+
+impl MainHints {
+    /// The README's head and title, or nothing without a README.
+    pub fn of(top: &Path) -> MainHints {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(top)
+            .map(|rd| rd.flatten().map(|e| e.path()).collect())
+            .unwrap_or_default();
+        v.sort();
+        let Some(text) = v
+            .iter()
+            .find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.to_ascii_lowercase().starts_with("readme"))
+            })
+            .and_then(|p| std::fs::read_to_string(p).ok())
+        else {
+            return MainHints::default();
+        };
+        let link = regex::Regex::new(r"!?\[([^\]]*)\]\([^)]*\)").expect("a fixed pattern");
+        let tag = regex::Regex::new(r"<[^>]*>").expect("a fixed pattern");
+        let words = |l: &str| -> Vec<String> {
+            let l = tag.replace_all(&link.replace_all(l, "$1"), " ").to_string();
+            l.split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|w| w.len() > 1)
+                .map(singular)
+                .collect()
+        };
+        let lines: Vec<&str> = text.lines().take(80).collect();
+        let title = lines
+            .iter()
+            .find(|l| {
+                let t = l.trim_start();
+                (t.starts_with("# ") || t.starts_with("<h1")) && !words(t).is_empty()
+            })
+            .map(|l| words(l))
+            .unwrap_or_default();
+        MainHints {
+            readme: lines.iter().flat_map(|l| words(l)).collect(),
+            title,
+        }
+    }
+}
+
+/// Milestone 496 (tentative number): how much a collection looks like the item that the app is
+/// about, for the trial write: the routes under it (an app's main item has the most), the
+/// README's head that names it (+15), a collection named like the app (+5), a collection at
+/// the top of the API (+3), and its create's fields (up to +4). An account's, an
+/// administrator's, a part's or a file's collection (users, groups, labels, comments, uploads)
+/// loses 15. `col` is the collection's path, `routes` the operations under it.
+pub fn main_score(h: &MainHints, col: &str, routes: usize, fields: usize) -> i64 {
+    let parts: Vec<&str> = col
+        .split('/')
+        .filter(|p| !p.is_empty() && !p.starts_with('{') && !p.starts_with(':'))
+        .filter(|p| {
+            let l = p.to_ascii_lowercase();
+            !(l == "api"
+                || l == "rest"
+                || l.len() <= 3
+                    && l.starts_with('v')
+                    && l.len() > 1
+                    && l[1..].bytes().all(|b| b.is_ascii_digit()))
+        })
+        .collect();
+    let Some(last) = parts.last() else {
+        return routes as i64;
+    };
+    let word = singular(last);
+    let mut s = routes as i64 + (fields.min(8) / 2) as i64;
+    if h.readme.contains(&word) {
+        s += 15;
+    }
+    if h.title.contains(&word) {
+        s += 5;
+    }
+    if parts.len() == 1 {
+        s += 3;
+    }
+    if NOT_MAIN.contains(&word.as_str()) {
+        s -= 15;
+    }
+    s
+}
+
+/// The operations of a description under a collection's path (the path itself and every path
+/// below it).
+fn ops_under(paths: &Map<String, Value>, col: &str) -> usize {
+    paths
+        .iter()
+        .filter(|(p, _)| *p == col || p.starts_with(&format!("{col}/")))
+        .map(|(_, o)| {
+            o.as_object()
+                .map(|m| {
+                    m.keys()
+                        .filter(|k| {
+                            matches!(
+                                k.as_str(),
+                                "get" | "post" | "put" | "patch" | "delete" | "head"
+                            )
+                        })
+                        .count()
+                })
+                .unwrap_or(0)
+        })
+        .sum()
+}
+
+/// One HTTP resource read from an OpenAPI description: the lines under `resource ... http`,
+/// without the README's hints (the tests' descriptions).
+#[cfg(test)]
 pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
+    from_openapi_for(spec, &MainHints::default())
+}
+
+/// [`from_openapi`], with the collection that the app is about first ([`main_score`]).
+pub fn from_openapi_for(spec: &Value, hints: &MainHints) -> Option<(Vec<String>, String)> {
     let paths = spec.get("paths")?.as_object()?;
     let base = spec
         .get("servers")
@@ -2560,7 +3039,11 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
     // number): before a PUT of an id that the client chooses, which is most often an update of
     // an item that the system made (PhotoPrism's `PUT /api/v1/faces/{id}` of faces that its
     // detector makes). Milestone 493 (tentative number): then a PUT of the collection, an API
-    // whose PUT makes an item and whose POST updates one (Vikunja's `PUT /labels`)
+    // whose PUT makes an item and whose POST updates one (Vikunja's `PUT /labels`). Milestone
+    // 496 (tentative number): of these, the collection that looks most like the item that the
+    // app is about ([`main_score`]; Metabase's dashboards, not the first in the alphabet); a POST
+    // before a PUT of the same score, then the alphabet
+    let mut best: Option<(i64, Vec<String>, String)> = None;
     for (verb, p) in ["post", "put"]
         .iter()
         .flat_map(|v| names.iter().map(move |p| (*v, p)))
@@ -2602,10 +3085,18 @@ pub fn from_openapi(spec: &Value) -> Option<(Vec<String>, String)> {
             format!("  read {base}{col}/{{sid}}"),
         ];
         lines.extend(openapi_ops(spec, &base, paths, &col));
-        return Some((
-            lines,
-            format!("the OpenAPI description's {upper} {col} and GET {p}"),
-        ));
+        let fields = body.as_object().map(|o| o.len()).unwrap_or(0);
+        let score = main_score(hints, &col, ops_under(paths, &col), fields);
+        if best.as_ref().is_none_or(|b| score > b.0) {
+            best = Some((
+                score,
+                lines,
+                format!("the OpenAPI description's {upper} {col} and GET {p}"),
+            ));
+        }
+    }
+    if let Some((_, lines, why)) = best {
+        return Some((lines, why));
     }
     // 2. PUT <col>/{x} with GET: the client names the item (a key-value API)
     for p in &names {
@@ -2998,114 +3489,211 @@ const READ_ONE_WORDS: &[&str] = &[
 /// back: a `POST <path>` beside a route of `<path>/{x}` (for a Next.js route file, one that
 /// exports `GET`), or a `POST <col>/create` beside a `POST <col>/info` that reads one item by
 /// the id in its body. The body comes from the code that validates it (a NestJS class, a zod
-/// object); a route whose required fields name another item's id is left out. A route whose
-/// words say that it makes an item comes first, then the scan's order.
+/// object). Milestone 496 (tentative number): of these, the collection that looks most like
+/// the item that the app is about ([`main_score`]: Docmost's pages, not its groups), a route
+/// whose words say that it makes an item first among equals, then the scan's order. A required
+/// field that names another item's id (`spaceId`) takes the id of an item that a `setup` line
+/// makes first, through that item's own create route, and `keep`.
 fn collection_route(
     top: &Path,
     w: &crate::writescan::Writes,
     cands: &[&crate::writescan::Route],
 ) -> Option<(Vec<String>, String)> {
-    let mut best: Option<(u8, Vec<String>, String)> = None;
+    let hints = MainHints::of(top);
+    let mut best: Option<(i64, u8, Vec<String>, String)> = None;
     for r in cands {
-        let path = r.path.trim_end_matches('/');
+        let Some(found) = readable_create(top, w, r) else {
+            continue;
+        };
+        let (path, item_read, fields) = found;
+        let col = collection_of(path);
         let last = path.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
         let creates = CREATE_WORDS.contains(&last.as_str())
             || crate::writescan::route_words(r)
                 .iter()
                 .any(|x| CREATE_WORDS.contains(&x.as_str()));
         let rank = if creates { 0 } else { 1 };
-        if best.as_ref().is_some_and(|b| b.0 <= rank) {
+        let routes = w
+            .routes
+            .iter()
+            .chain(w.reads.iter())
+            .filter(|x| x.path == col || x.path.starts_with(&format!("{col}/")))
+            .count();
+        let score = main_score(&hints, col, routes, fields.len());
+        if best
+            .as_ref()
+            .is_some_and(|b| b.0 > score || (b.0 == score && b.1 <= rank))
+        {
             continue;
         }
-        // REST: an item route `<path>/{x}`
-        let item = w.routes.iter().find(|x| {
-            x.path
-                .strip_prefix(path)
-                .and_then(|rest| rest.strip_prefix('/'))
-                .is_some_and(|rest| {
-                    rest.starts_with('{') && rest.ends_with('}') && !rest.contains('/')
-                })
-                && (x.source != "Next.js"
-                    || std::fs::read_to_string(top.join(&x.file)).is_ok_and(|t| {
-                        t.contains("export async function GET")
-                            || t.contains("export function GET")
-                            || t.contains("export const GET")
-                    }))
-        });
-        // RPC: `<col>/create` and a read of one item `<col>/info`
-        let rpc = path
-            .rsplit_once('/')
-            .filter(|(_, l)| CREATE_WORDS.contains(&l.to_ascii_lowercase().as_str()))
-            .and_then(|(col, _)| {
-                w.reads.iter().find(|x| {
-                    x.method == "POST"
-                        && x.path.rsplit_once('/').is_some_and(|(c, l)| {
-                            c == col && READ_ONE_WORDS.contains(&l.to_ascii_lowercase().as_str())
-                        })
-                })
-            });
-        if item.is_none() && rpc.is_none() {
-            continue;
+        // the body, with the items that its references name made first
+        let mut setup: Vec<String> = Vec::new();
+        let mut refs: Vec<(String, String)> = Vec::new();
+        let mut made: Vec<String> = Vec::new();
+        for f in crate::bodyscan::references(&fields) {
+            let Some((lines, var, parent)) = parent_setup(top, cands, r, &f) else {
+                refs.clear();
+                break;
+            };
+            setup.extend(lines);
+            made.push(parent);
+            refs.push((f, var));
         }
-        let Some(fields) = crate::bodyscan::route_fields(top, r) else {
+        let Some(body) = crate::bodyscan::item_body_with(&fields, &refs) else {
             continue;
         };
-        let Some(body) = crate::bodyscan::item_body(&fields) else {
-            continue;
-        };
-        let mut lines = vec![
-            format!("  write POST {path} {body}"),
-            "  sid json id".into(),
-        ];
-        let why = match (item, rpc) {
-            (Some(i), _) => {
+        let mut lines = setup;
+        lines.push(format!("  write POST {path} {body}"));
+        lines.push("  sid json id".into());
+        let mut why = match item_read {
+            ItemRead::Rest(i) => {
                 lines.push(format!("  read {path}/{{sid}}"));
                 format!(
-                    "the write route POST {path} ({}:{}) with its body from the code, read back at {}",
-                    r.file, r.line, i.path
+                    "the write route POST {path} ({}:{}) with its body from the code, read back at {i}",
+                    r.file, r.line
                 )
             }
-            (None, Some(q)) => {
-                // the read's body: its first required field that holds a text, else the
-                // usual names of an item's id
-                let col = path.rsplit_once('/').map(|x| x.0).unwrap_or(path);
-                let field = crate::bodyscan::route_fields(top, q).and_then(|f| {
-                    f.into_iter()
-                        .find(|f| {
-                            f.required
-                                && matches!(
-                                    f.kind,
-                                    crate::bodyscan::Kind::Str | crate::bodyscan::Kind::Uuid
-                                )
-                        })
-                        .map(|f| f.name)
-                });
-                let body = match field {
-                    Some(f) => serde_json::json!({ f: "{sid}" }).to_string(),
-                    None => {
-                        let one = col
-                            .rsplit('/')
-                            .next()
-                            .unwrap_or("item")
-                            .trim_end_matches('s')
-                            .to_string();
-                        serde_json::json!({"id": "{sid}", format!("{one}Id"): "{sid}"}).to_string()
-                    }
-                };
-                lines.push(format!("  read POST {} {body}", q.path));
+            ItemRead::Rpc(q, rbody) => {
+                lines.push(format!("  read POST {q} {rbody}"));
                 format!(
-                    "the write route POST {path} ({}:{}) with its body from the code, read back by POST {}",
-                    r.file, r.line, q.path
+                    "the write route POST {path} ({}:{}) with its body from the code, read back by POST {q}",
+                    r.file, r.line
                 )
             }
-            (None, None) => continue,
         };
-        best = Some((rank, lines, why));
-        if rank == 0 {
-            break;
+        if !made.is_empty() {
+            why.push_str(&format!(
+                ", in {} that a setup line makes",
+                made.join(" and ")
+            ));
         }
+        best = Some((score, rank, lines, why));
     }
-    best.map(|(_, l, w)| (l, w))
+    best.map(|(_, _, l, w)| (l, w))
+}
+
+/// How the API reads one item back: at `<path>/{x}`, or by a `POST` with the id in its body.
+enum ItemRead {
+    Rest(String),
+    Rpc(String, String),
+}
+
+/// The collection's path of a create route: `/api/pages/create` → `/api/pages`, `/api/links` →
+/// itself.
+fn collection_of(path: &str) -> &str {
+    match path.rsplit_once('/') {
+        Some((col, l)) if CREATE_WORDS.contains(&l.to_ascii_lowercase().as_str()) => col,
+        _ => path,
+    }
+}
+
+/// A create route whose item the API reads back, with the fields of its body from the code:
+/// (its path, the read, the fields). None without such a read or without fields.
+fn readable_create<'a>(
+    top: &Path,
+    w: &crate::writescan::Writes,
+    r: &'a crate::writescan::Route,
+) -> Option<(&'a str, ItemRead, Vec<crate::bodyscan::Field>)> {
+    let path = r.path.trim_end_matches('/');
+    // REST: an item route `<path>/{x}`
+    let item = w.routes.iter().find(|x| {
+        x.path
+            .strip_prefix(path)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|rest| rest.starts_with('{') && rest.ends_with('}') && !rest.contains('/'))
+            && (x.source != "Next.js"
+                || std::fs::read_to_string(top.join(&x.file)).is_ok_and(|t| {
+                    t.contains("export async function GET")
+                        || t.contains("export function GET")
+                        || t.contains("export const GET")
+                }))
+    });
+    // RPC: `<col>/create` and a read of one item `<col>/info`
+    let rpc = path
+        .rsplit_once('/')
+        .filter(|(_, l)| CREATE_WORDS.contains(&l.to_ascii_lowercase().as_str()))
+        .and_then(|(col, _)| {
+            w.reads.iter().find(|x| {
+                x.method == "POST"
+                    && x.path.rsplit_once('/').is_some_and(|(c, l)| {
+                        c == col && READ_ONE_WORDS.contains(&l.to_ascii_lowercase().as_str())
+                    })
+            })
+        });
+    let read = match (item, rpc) {
+        (Some(i), _) => ItemRead::Rest(i.path.clone()),
+        (None, Some(q)) => {
+            // the read's body: its first required field that holds a text, else the usual
+            // names of an item's id
+            let col = collection_of(path);
+            let field = crate::bodyscan::route_fields(top, q).and_then(|f| {
+                f.into_iter()
+                    .find(|f| {
+                        f.required
+                            && matches!(
+                                f.kind,
+                                crate::bodyscan::Kind::Str | crate::bodyscan::Kind::Uuid
+                            )
+                    })
+                    .map(|f| f.name)
+            });
+            let body = match field {
+                Some(f) => serde_json::json!({ f: "{sid}" }).to_string(),
+                None => {
+                    let one = col
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or("item")
+                        .trim_end_matches('s')
+                        .to_string();
+                    serde_json::json!({"id": "{sid}", format!("{one}Id"): "{sid}"}).to_string()
+                }
+            };
+            ItemRead::Rpc(q.path.clone(), body)
+        }
+        (None, None) => return None,
+    };
+    let fields = crate::bodyscan::route_fields(top, r)?;
+    Some((path, read, fields))
+}
+
+/// Milestone 496 (tentative number): the item that a reference field (`spaceId`) names, made by
+/// a `setup` line before the writes: the create route of its collection (`POST /api/spaces/create`
+/// for `spaceId`), with a body from its code that names no other item, and `keep <name> id`.
+/// Returns the lines, the kept name, and the collection's path. None when no such route is
+/// there.
+fn parent_setup(
+    top: &Path,
+    cands: &[&crate::writescan::Route],
+    child: &crate::writescan::Route,
+    field: &str,
+) -> Option<(Vec<String>, String, String)> {
+    let low = field.to_ascii_lowercase().replace(['_', '-'], "");
+    let word = singular(low.strip_suffix("id").filter(|x| !x.is_empty())?);
+    let parent = cands.iter().find(|p| {
+        p.path != child.path
+            && collection_of(p.path.trim_end_matches('/'))
+                .rsplit('/')
+                .next()
+                .is_some_and(|l| singular(l) == word)
+    })?;
+    let fields = crate::bodyscan::route_fields(top, parent)?;
+    if !crate::bodyscan::references(&fields).is_empty() {
+        return None;
+    }
+    let body = crate::bodyscan::item_body(&fields)?;
+    let var: String = word.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if var.is_empty() || matches!(var.as_str(), "id" | "v" | "sid" | "ref" | "jid") {
+        return None;
+    }
+    Some((
+        vec![
+            format!("  setup POST {} {body}", parent.path.trim_end_matches('/')),
+            format!("  keep {var} id"),
+        ],
+        var,
+        collection_of(parent.path.trim_end_matches('/')).to_string(),
+    ))
 }
 
 /// Infrastructure images that an application talks to, not the application itself: no API of
@@ -3390,12 +3978,13 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     if let Some(s) = app.filter(|_| strapi.is_none()) {
         // (lines, why, whether a credential that the plan lacks or a guess may refuse it)
         let mut spec_of: Option<Value> = None;
+        let hints = MainHints::of(top);
         let found = openapi_files(top).into_iter().find_map(|p| {
             let t = std::fs::read_to_string(&p).ok()?;
             // Milestone 479 (tentative number): a Swagger 2.0 description too (PhotoPrism's,
             // Gotify's), in OpenAPI 3's shape
             let spec = as_openapi3(hydo_compose::openapi::load_spec(&t).ok()?);
-            let (l, w) = from_openapi(&spec)?;
+            let (l, w) = from_openapi_for(&spec, &hints)?;
             let secured = openapi_secured(&spec, &l);
             spec_of = Some(spec);
             Some((
@@ -4728,6 +5317,91 @@ pub fn add_owned_mounts(text: &str, check: &str) -> Option<(String, Vec<String>)
     (!said.is_empty()).then_some((out, said))
 }
 
+/// Milestone 496 (tentative number): the services that `hydo build --check` says start as root
+/// and switch to another user in their entrypoint (`services: <svc>: starts as root, and its
+/// entrypoint ... switches to the user <user> (<uid>:<gid>) ...`): each of the service's mounts
+/// of a folder on the data disk without `owner:` gets `owner: "<uid>:<gid>"`, so that the folder
+/// belongs to that user while it is empty. Returns the new text and one line per service; None
+/// when there is nothing to add.
+pub fn owner_from_switch(text: &str, check: &str) -> Option<(String, Vec<String>)> {
+    let mut out = text.to_string();
+    let mut said = Vec::new();
+    for l in check.lines() {
+        if !l.contains(hydo_build::userswitch::MARK) {
+            continue;
+        }
+        let Some(rest) = l.split("services: ").nth(1) else {
+            continue;
+        };
+        let Some((svc, why)) = rest.split_once(": ") else {
+            continue;
+        };
+        let Some(user) = why
+            .split(hydo_build::userswitch::MARK)
+            .nth(1)
+            .and_then(|x| x.split_whitespace().next())
+        else {
+            continue;
+        };
+        let Some(nums) = why
+            .split("`owner: \"")
+            .nth(1)
+            .and_then(|x| x.split('"').next())
+            .filter(|n| {
+                n.split(':').count() == 2
+                    && n.split(':')
+                        .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            })
+        else {
+            continue;
+        };
+        let head = format!("\n  - name: {svc}\n");
+        let Some(start) = out.find(&head).map(|i| i + head.len()) else {
+            continue;
+        };
+        let end = out[start..]
+            .find("\n  - ")
+            .map(|i| start + i + 1)
+            .unwrap_or(out.len());
+        let mut block = String::new();
+        let mut n = 0;
+        for line in out[start..end].split_inclusive('\n') {
+            let t = line.trim_start();
+            let flow = t.starts_with("- {") && t.contains("src: /data/vol/");
+            match line.find('}') {
+                Some(k) if flow && !t.contains("owner:") && !t.contains("tmpfs: true") => {
+                    block.push_str(&line[..k]);
+                    block.push_str(&format!(", owner: \"{nums}\""));
+                    let tail = &line[k..];
+                    let (close, nl) = match tail.strip_suffix('\n') {
+                        Some(x) => (x, "\n"),
+                        None => (tail, ""),
+                    };
+                    block.push_str(close);
+                    if !close.contains('#') {
+                        block.push_str(&format!(
+                            "   # hydo onboard --auto: its entrypoint switches to the user {user}"
+                        ));
+                    }
+                    block.push_str(nl);
+                    n += 1;
+                }
+                _ => block.push_str(line),
+            }
+        }
+        if n == 0 {
+            continue;
+        }
+        out = format!("{}{block}{}", &out[..start], &out[end..]);
+        said.push(format!(
+            "{svc}: its entrypoint switches from root to the user {user}, so {} on the data disk {} to {nums} while empty (owner: in hydo/hydo.yaml)",
+            if n == 1 { "its folder".to_string() } else { format!("its {n} folders") },
+            if n == 1 { "belongs" } else { "belong" }
+        ));
+    }
+    (!said.is_empty()).then_some((out, said))
+}
+
 /// Milestone 445 (tentative number): `writable: overlay` for the service `svc` of a manifest's
 /// text, with the comment `why`, in place of its tmpfs on the user's home (`dst: "~"`), which
 /// would hide the overlay's changes there. None when the service is not there or is writable
@@ -5324,6 +5998,18 @@ pub fn run_auto(
             {
                 if std::fs::write(&y, t).is_ok() {
                     println!("hydo: auto: {what}");
+                }
+            }
+            // Milestone 496 (tentative number): a service whose entrypoint switches from root to
+            // another user gets its empty data folders given to that user
+            if let Some((t, lines)) = std::fs::read_to_string(&y)
+                .ok()
+                .and_then(|text| owner_from_switch(&text, &said))
+            {
+                if std::fs::write(&y, t).is_ok() {
+                    for l in lines {
+                        println!("hydo: auto: {l}");
+                    }
                 }
             }
         }
@@ -7022,14 +7708,14 @@ mod tests {
             body_for(&s, &s["x"], 0).to_string(),
             r#"{"title":"{v}","project":{"id":1},"due":"2026-01-01T00:00:00Z","code":"abc"}"#
         );
-        // without a list of required fields: the fields that a client sets
+        // without a list of required fields: the fields that a client sets. Milestone 496
+        // (tentative number): an optional flag, list or another item's id stays the server's
         let mut y = s["x"].clone();
         y.as_object_mut().unwrap().remove("required");
         y["properties"]["id"] = serde_json::json!({"type": "integer"});
-        assert_eq!(
-            body_for(&s, &y, 0).to_string(),
-            r#"{"title":"{v}","done":true}"#
-        );
+        y["properties"]["parent_project_id"] = serde_json::json!({"type": "integer"});
+        y["properties"]["views"] = serde_json::json!({"type": "array"});
+        assert_eq!(body_for(&s, &y, 0).to_string(), r#"{"title":"{v}"}"#);
         for (k, t) in [
             ("created", true),
             ("updated_at", true),
@@ -7532,5 +8218,300 @@ mod tests {
             "web"
         ));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 496 (tentative number): the collection that the app is about scores highest,
+    /// with the route lists of real apps (`hydo rules scan --kind writes --all`, writes and the
+    /// POST reads left out) and their READMEs' heads.
+    #[test]
+    fn the_apps_main_item_scores_highest() {
+        let count = |list: &str, col: &str| {
+            list.split_whitespace()
+                .filter(|p| *p == col || p.starts_with(&format!("{col}/")))
+                .count()
+        };
+        // Docmost 0.98.1: a wiki; its README's features name spaces, groups, comments and page
+        // history
+        let docmost = "/api/attachments/delete /api/attachments/remove-icon /api/attachments/rename-diagram /api/attachments/upload-image /api/comments/create /api/comments/delete /api/comments/update /api/favorites/add /api/favorites/remove /api/files/upload /api/groups/create /api/groups/delete /api/groups/members/add /api/groups/members/remove /api/groups/members /api/groups/update /api/integrations/uninstall /api/notifications/mark-all-read /api/notifications/mark-read /api/pages/create /api/pages/delete /api/pages/import /api/pages/import-zip /api/pages/labels/add /api/pages/labels/remove /api/pages/labels /api/pages/move /api/pages/move-to-space /api/pages/update /api/public-spaces/publish /api/shares/create /api/shares/delete /api/shares/update /api/spaces/archive /api/spaces/create /api/spaces/delete /api/spaces/members/add /api/spaces/members/change-role /api/spaces/members/remove /api/spaces/members /api/spaces/update /api/users/update /api/workspace/invites/accept /api/workspace/invites/create /api/workspace/invites/link /api/workspace/invites/revoke /api/workspace/invites /api/workspace/invites/resend /api/workspace/members/activate /api/workspace/members/change-role /api/workspace/members/deactivate /api/workspace/members/delete /api/workspace/members /api/workspace/update /api/attachments/diagram-draft /api/attachments/diagram-history /api/attachments/discard-diagram-draft /api/comments /api/comments/resolve /api/favorites /api/favorites/ids /api/file-tasks /api/groups /api/integrations/connections /api/integrations/installed /api/integrations/unfurl /api/labels /api/labels/pages /api/notifications /api/pages/attachments /api/pages/backlinks /api/pages/created-by-user /api/pages/duplicate /api/pages/history /api/pages/recent /api/pages/sidebar-pages /api/pages/transclusion/references /api/pages/transclusion/unsync-reference /api/pages/trash /api/pages/unwatch /api/public-spaces /api/public-spaces/for-space /api/public-spaces/tree /api/shares /api/shares/for-page /api/shares/tree /api/spaces/trash /api/spaces/unarchive /api/spaces/unwatch /api/spaces/watched-ids /api/users/me /api/users/recent-pages /api/users/spaces /api/pages/restore /api/spaces/restore /api/comments/info /api/file-tasks/info /api/files/info /api/groups/info /api/labels/query-pages /api/pages/backlinks-count /api/pages/breadcrumbs /api/pages/history/info /api/pages/info /api/pages/recently-updated /api/pages/transclusion/lookup /api/pages/watch /api/pages/watch-status /api/shares/info /api/spaces /api/spaces/info /api/spaces/watch /api/spaces/watch-status /api/users/info /api/pages/export /api/spaces/export";
+        let d = tree(
+            "main-docmost",
+            &[(
+                "README.md",
+                "<div align=\"center\">\n    <h1><b>Docmost</b></h1>\n    <p>\n        Open-source collaborative wiki and documentation software.\n        <a href=\"https://docmost.com\"><strong>Website</strong></a>\n    </p>\n</div>\n\n## Features\n\n- Real-time collaboration\n- Spaces\n- Permissions management\n- Groups\n- Comments\n- Page history\n- File attachments\n",
+            )],
+        );
+        let h = MainHints::of(&d);
+        let score = |col: &str, fields: usize| main_score(&h, col, count(docmost, col), fields);
+        let pages = score("/api/pages", 2);
+        for (other, f) in [
+            ("/api/spaces", 3),
+            ("/api/groups", 2),
+            ("/api/comments", 2),
+            ("/api/shares", 1),
+        ] {
+            assert!(
+                pages > score(other, f),
+                "pages {pages}, {other} {}",
+                score(other, f)
+            );
+        }
+        // Metabase 0.66.1's description: the operations under each collection, and its README,
+        // which names dashboards and questions
+        let d2 = tree(
+            "main-metabase",
+            &[(
+                "README.md",
+                "# Metabase\n\n[Metabase](https://www.metabase.com) is the easy, open-source way for everyone in your company to ask questions and learn from data.\n\n![Metabase Product Screenshot](./docs/images/x.png)\n\n## Key Features\n\n- Build handsome, interactive [dashboards](https://www.metabase.com/docs/latest/dashboards/introduction) with filters.\n- Use [documents](https://www.metabase.com/docs/x) for long-form data analysis.\n",
+            )],
+        );
+        let h = MainHints::of(&d2);
+        let dash = main_score(&h, "/api/dashboard", 26, 1);
+        for (other, ops, f) in [
+            ("/api/card", 20, 4),
+            ("/api/database", 24, 3),
+            ("/api/collection", 18, 1),
+            ("/api/user", 12, 1),
+            ("/api/document", 10, 2),
+            ("/api/ee/tenant", 6, 2),
+        ] {
+            assert!(
+                dash > main_score(&h, other, ops, f),
+                "dashboard {dash}, {other} {}",
+                main_score(&h, other, ops, f)
+            );
+        }
+        // Umami 3.5.1's Next.js routes: websites hold most of them
+        let umami = "/api/boards /api/boards/{boardId} /api/boards/{boardId} /api/boards/{boardId}/clone /api/boards/{boardId}/shares /api/links /api/links/{linkId} /api/links/{linkId} /api/links/{linkId}/shares /api/pixels /api/pixels/{pixelId} /api/pixels/{pixelId} /api/pixels/{pixelId}/shares /api/teams /api/teams/{teamId} /api/teams/{teamId} /api/teams/join /api/teams/{teamId}/users /api/users /api/users/{userId} /api/users/{userId} /api/websites /api/websites/{websiteId} /api/websites/{websiteId} /api/websites/{websiteId}/annotations /api/websites/{websiteId}/annotations/{annotationId} /api/websites/{websiteId}/annotations/{annotationId} /api/websites/{websiteId}/errors/{issueId} /api/websites/{websiteId}/funnels /api/websites/{websiteId}/funnels/{funnelId} /api/websites/{websiteId}/funnels/{funnelId} /api/websites/{websiteId}/goals /api/websites/{websiteId}/goals/{goalId} /api/websites/{websiteId}/goals/{goalId} /api/websites/{websiteId}/replays/saved/{replayId} /api/websites/{websiteId}/reset /api/websites/{websiteId}/segments /api/websites/{websiteId}/segments/{segmentId} /api/websites/{websiteId}/segments/{segmentId} /api/websites/{websiteId}/shares /api/websites/{websiteId}/transfer";
+        let h = MainHints::default();
+        let web = main_score(&h, "/api/websites", count(umami, "/api/websites"), 2);
+        for other in ["/api/links", "/api/boards", "/api/pixels", "/api/teams"] {
+            assert!(
+                web > main_score(&h, other, count(umami, other), 2),
+                "{other}"
+            );
+        }
+        // the words: a plural, an API's version prefix, and a collection under another
+        assert_eq!(singular("categories"), "category");
+        assert_eq!(singular("boxes"), "box");
+        assert_eq!(singular("native-query-snippets"), "nativequerysnippet");
+        assert_eq!(singular("status"), "statu");
+        assert_eq!(main_score(&h, "/api/v1/albums", 0, 0), 3);
+        assert_eq!(main_score(&h, "/api/v1/albums/photos", 0, 0), 0);
+        assert_eq!(main_score(&h, "/api/v1/labels", 0, 0), 3 - 15);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d2);
+    }
+
+    /// Milestone 496 (tentative number): a NestJS wiki whose page names its space by id: the
+    /// page is the main item, so a setup line makes a space first and the write names it.
+    #[test]
+    fn a_page_in_a_space_that_a_setup_line_makes() {
+        let d = tree(
+            "main-pages",
+            &[
+                (
+                    "README.md",
+                    "# Wiki\n\nA collaborative wiki.\n\n## Features\n\n- Spaces\n- Groups\n- Page history\n",
+                ),
+                (
+                    "src/main.ts",
+                    "import { NestFactory } from '@nestjs/core';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  app.setGlobalPrefix('api');\n}\n",
+                ),
+                (
+                    "src/page/page.controller.ts",
+                    "import { Controller, Post, Body } from '@nestjs/common';\nimport { CreatePageDto } from './dto/create-page.dto';\nimport { PageIdDto } from './dto/page.dto';\n@Controller('pages')\nexport class PageController {\n  @Post('create')\n  async create(\n    @Body() createPageDto: CreatePageDto,\n  ) {}\n  @Post('info')\n  async info(@Body() dto: PageIdDto) {}\n  @Post('update')\n  async update(@Body() dto: PageIdDto) {}\n  @Post('move')\n  async move(@Body() dto: PageIdDto) {}\n  @Post('history')\n  async history(@Body() dto: PageIdDto) {}\n  @Post('delete')\n  async remove(@Body() dto: PageIdDto) {}\n}\n",
+                ),
+                (
+                    "src/page/dto/create-page.dto.ts",
+                    "export class CreatePageDto {\n  @IsOptional()\n  @IsString()\n  title?: string;\n  @IsOptional()\n  @IsString()\n  parentPageId?: string;\n  @IsUUID()\n  spaceId: string;\n}\n",
+                ),
+                (
+                    "src/page/dto/page.dto.ts",
+                    "export class PageIdDto {\n  @IsString()\n  @IsNotEmpty()\n  pageId: string;\n}\n",
+                ),
+                (
+                    "src/space/space.controller.ts",
+                    "import { Controller, Post, Body } from '@nestjs/common';\nimport { CreateSpaceDto } from './dto/create-space.dto';\nimport { SpaceIdDto } from './dto/space-id.dto';\n@Controller('spaces')\nexport class SpaceController {\n  @Post('create')\n  createSpace(@Body() createSpaceDto: CreateSpaceDto) {}\n  @Post('info')\n  info(@Body() dto: SpaceIdDto) {}\n}\n",
+                ),
+                (
+                    "src/space/dto/create-space.dto.ts",
+                    "export class CreateSpaceDto {\n  @MinLength(2)\n  @IsString()\n  name: string;\n  @Matches(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/)\n  slug: string;\n}\n",
+                ),
+                (
+                    "src/space/dto/space-id.dto.ts",
+                    "export class SpaceIdDto {\n  @IsUUID()\n  spaceId: string;\n}\n",
+                ),
+                (
+                    "src/group/group.controller.ts",
+                    "import { Controller, Post, Body } from '@nestjs/common';\nimport { CreateGroupDto } from './dto/create-group.dto';\nimport { GroupIdDto } from './dto/group-id.dto';\n@Controller('groups')\nexport class GroupController {\n  @Post('create')\n  create(@Body() dto: CreateGroupDto) {}\n  @Post('info')\n  info(@Body() dto: GroupIdDto) {}\n}\n",
+                ),
+                (
+                    "src/group/dto/create-group.dto.ts",
+                    "export class CreateGroupDto {\n  @MinLength(2)\n  @IsString()\n  name: string;\n  @IsOptional()\n  @IsString()\n  description?: string;\n}\n",
+                ),
+                (
+                    "src/group/dto/group-id.dto.ts",
+                    "export class GroupIdDto {\n  @IsUUID()\n  groupId: string;\n}\n",
+                ),
+            ],
+        );
+        let w = crate::writescan::scan_writes(&d);
+        let (l, why) = from_routes(&d, &w).unwrap();
+        assert_eq!(
+            l,
+            [
+                r#"  setup POST /api/spaces/create {"name":"{v}","slug":"{v}"}"#,
+                "  keep space id",
+                r#"  write POST /api/pages/create {"title":"{v}","spaceId":"{space}"}"#,
+                "  sid json id",
+                r#"  read POST /api/pages/info {"pageId":"{sid}"}"#,
+            ],
+            "{why}"
+        );
+        assert!(
+            why.contains("in /api/spaces that a setup line makes"),
+            "{why}"
+        );
+        // without the space's create, the page cannot be written: the groups are
+        let _ = std::fs::remove_file(d.join("src/space/space.controller.ts"));
+        let w = crate::writescan::scan_writes(&d);
+        let (l, _) = from_routes(&d, &w).unwrap();
+        assert_eq!(
+            l[0],
+            r#"  write POST /api/groups/create {"name":"{v}","description":"{v}"}"#
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 496 (tentative number): an OpenAPI 3.1 description whose writer sorted its keys
+    /// (`openapi` after `components` and `info`), whose setup takes a token of the public
+    /// properties and a nested user with an address and no user name, and whose collections
+    /// rank by the README: the plan reads the token, makes the first user, signs in with the
+    /// address, and writes dashboards.
+    #[test]
+    fn a_setup_token_from_the_public_properties() {
+        let spec = r##"{
+  "components" : {
+    "schemas" : { }
+  },
+  "info" : { "title" : "app", "version" : "1" },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/api/card" : { "post" : { "requestBody" : { "content" : { "application/json" : { "schema" : { "type" : "object", "properties" : { "name" : { "type" : "string" }, "display" : { "type" : "string" } }, "required" : [ "name", "display" ] } } } } } },
+    "/api/card/{id}" : { "get" : { }, "put" : { }, "delete" : { } },
+    "/api/dashboard" : { "post" : { "requestBody" : { "content" : { "application/json" : { "schema" : { "type" : "object", "properties" : { "name" : { "type" : "string", "minLength" : 1 }, "description" : { "anyOf" : [ { "type" : "string" }, { "type" : "null" } ] } }, "required" : [ "name" ] } } } } } },
+    "/api/dashboard/{id}" : { "get" : { }, "put" : { }, "delete" : { } },
+    "/api/dashboard/{id}/cards" : { "put" : { } },
+    "/api/dashboard/{id}/copy" : { "post" : { } },
+    "/api/user" : { "post" : { "requestBody" : { "content" : { "application/json" : { "schema" : { "type" : "object", "properties" : { "email" : { "type" : "string" } }, "required" : [ "email" ] } } } } } },
+    "/api/user/{id}" : { "get" : { } },
+    "/api/session" : { "post" : { "requestBody" : { "content" : { "application/json" : { "schema" : { "type" : "object", "properties" : { "username" : { "type" : "string" }, "password" : { "type" : "string" } }, "required" : [ "username", "password" ] } } } } } },
+    "/api/session/properties" : { "get" : { "description" : "Get all properties and their values. These are the Settings that are readable by the current user, or are public if no user is logged in." } },
+    "/api/setting" : { "get" : { "description" : "Get all Settings and their values. You must be a superuser." } },
+    "/api/health" : { "get" : { } },
+    "/api/setup" : { "post" : { "requestBody" : { "content" : { "application/json" : { "schema" : {
+      "type" : "object",
+      "properties" : {
+        "prefs" : { "type" : "object", "properties" : { "site_locale" : { "anyOf" : [ { "type" : "string" }, { "type" : "null" } ] }, "site_name" : { "type" : "string", "minLength" : 1 } }, "required" : [ "site_name" ] },
+        "token" : { "type" : "string", "minLength" : 1 },
+        "user" : { "type" : "object", "properties" : { "email" : { "type" : "string" }, "first_name" : { "anyOf" : [ { "type" : "string" }, { "type" : "null" } ] }, "password" : { "type" : "string" } }, "required" : [ "email", "password" ] }
+      },
+      "required" : [ "token", "user", "prefs" ] } } } } } }
+  },
+  "security" : [ { "ApiKeyAuth" : [ ] } ],
+  "servers" : [ { "url" : "http://localhost:3000" } ]
+}"##;
+        let d = tree(
+            "setup-token",
+            &[
+                ("docs/api.json", spec),
+                (
+                    "README.md",
+                    "# App\n\nAsk questions and learn from data.\n\n- Build interactive [dashboards](https://example.com/d) with filters.\n",
+                ),
+                (
+                    "src/app/setup/settings.clj",
+                    "(defsetting setup-token\n  \"A token used to create the first user.\"\n  :visibility :public)\n",
+                ),
+                (
+                    "frontend/src/setup.ts",
+                    "const token = settings.get(\"setup-token\");\n",
+                ),
+            ],
+        );
+        assert_eq!(openapi_files(&d), [d.join("docs/api.json")]);
+        let m = "services:\n  - name: app\n    image: example/app:1\n    addr: 10.89.0.11\n    port: 3000\n    env:\n      MB_DB_TYPE: postgres\n";
+        let g = generate(m, &d).unwrap();
+        let want = [
+            "  firstuser GET /api/session/properties",
+            "  keep setup_token setup-token",
+            "  firstuser GET /api/setting",
+            r#"  firstuser POST /api/setup {"prefs":{"site_name":"hydo"},"token":"{setup_token}","user":{"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}}"#,
+            r#"  login POST /api/session {"username":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
+            "  token auto",
+            r#"  write POST /api/dashboard {"name":"{v}"}"#,
+            "  read /api/dashboard/{sid}",
+        ];
+        for w in want {
+            assert!(g.plan.contains(&format!("\n{w}\n")), "{w}\n{}", g.plan);
+        }
+        // the properties come first: their description says that they answer without a sign-in
+        let at = |x: &str| g.plan.find(x).unwrap();
+        assert!(at("GET /api/session/properties") < at("GET /api/setting"));
+        assert!(at("GET /api/setting") < at("firstuser POST /api/setup"));
+        assert!(
+            g.said.iter().any(|l| l.contains(
+                "with the token named setup-token in the repository's code, read from GET /api/session/properties, else GET /api/setting"
+            )),
+            "{:?}",
+            g.said
+        );
+        hydo_drive_parses(&g.plan);
+        // a description whose answer names the field needs no guess
+        let named = spec.replace(
+            r#""/api/setting" : { "get" : { "description" : "Get all Settings and their values. You must be a superuser." } },"#,
+            r#""/api/setup/status" : { "get" : { "responses" : { "200" : { "content" : { "application/json" : { "schema" : { "type" : "object", "properties" : { "setup_token" : { "type" : "string" } } } } } } } } },"#,
+        );
+        let spec: Value = serde_json::from_str(&named).unwrap();
+        let (lines, _, how) = token_source(&d, &spec, "/api/setup", "token").unwrap();
+        assert_eq!(
+            lines[..2],
+            [
+                "  firstuser GET /api/setup/status",
+                "  keep setup_token setup_token"
+            ]
+        );
+        assert!(how.starts_with("that the description names"), "{how}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 496 (tentative number): `hydo build --check` names a service whose entrypoint
+    /// switches from root to another user, and its data folders get that user's numbers.
+    #[test]
+    fn a_service_that_switches_users_owns_its_data_folders() {
+        let y = "format: 1\nname: x\nservices:\n  - name: app\n    image_ref: \"a\"\n    mounts:\n      - {src: /data/vol/x, dst: /x}\n  - name: db\n    image_ref: \"postgres:16\"\n    mounts:\n      - {src: /etc/hosts, dst: /etc/hosts}\n      - {tmpfs: true, dst: /run, copy_up: true}\n      - {src: /data/vol/bind-pg_data, dst: /var/lib/postgresql/data}\n      - {src: /data/vol/anon-db-x, dst: /x, copy_up: true}\n      - {src: /data/vol/y, dst: /y, owner: user}\n";
+        let check = "hydo-build: hydo/hydo.yaml OK (2 services, 0 invariants, 20 workload steps)\nhydo-build: warning: services: db: starts as root, and its entrypoint /usr/local/bin/docker-entrypoint.sh switches to the user postgres (999:999) with gosu (line 351): its folders on the data disk (/var/lib/postgresql/data, /x) start empty and owned by root, which that user cannot write unless the script gives them to it. Give them to the user, as a person's chown of a bind folder does before the first start: `owner: \"999:999\"` on each of these mounts\n";
+        let (t, said) = owner_from_switch(y, check).unwrap();
+        assert_eq!(
+            t,
+            y.replace(
+                "      - {src: /data/vol/bind-pg_data, dst: /var/lib/postgresql/data}\n      - {src: /data/vol/anon-db-x, dst: /x, copy_up: true}\n",
+                "      - {src: /data/vol/bind-pg_data, dst: /var/lib/postgresql/data, owner: \"999:999\"}   # hydo onboard --auto: its entrypoint switches to the user postgres\n      - {src: /data/vol/anon-db-x, dst: /x, copy_up: true, owner: \"999:999\"}   # hydo onboard --auto: its entrypoint switches to the user postgres\n"
+            )
+        );
+        assert_eq!(
+            said,
+            ["db: its entrypoint switches from root to the user postgres, so its 2 folders on the data disk belong to 999:999 while empty (owner: in hydo/hydo.yaml)"]
+        );
+        let v =
+            hydo_manifest::yaml::parse_yaml(&t, "hydo.yaml").unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(
+            v["services"][1]["mounts"][2]["owner"],
+            serde_json::json!("999:999")
+        );
+        // the app's mount stays, and a second pass adds nothing
+        assert!(t.contains("      - {src: /data/vol/x, dst: /x}\n"));
+        assert!(owner_from_switch(&t, check).is_none());
+        assert!(owner_from_switch(y, "hydo-build: hydo/hydo.yaml OK\n").is_none());
     }
 }
