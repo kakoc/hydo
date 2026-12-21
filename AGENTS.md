@@ -181,7 +181,7 @@ These rules are in force. Do not break them.
 - Keep existing fingerprints stable. A new module feature must be opt-in and inert when off, so
   that every recorded baseline stays the same. Check this with `deploy-metal.sh` and the pinned
   reproducers before and after the change.
-- The fingerprint epoch rule. `hydo_image::EPOCH` (now 8, since M447; 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155) names the
+- The fingerprint epoch rule. `hydo_image::EPOCH` (now 9, since M497; 8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155) names the
   generation of fingerprints. Raise it by one in the same commit as any change that moves a
   recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
   or the guest kernels, or of a default that an image's run depends on. Add a section of
@@ -343,8 +343,8 @@ the next free number there. The milestone index is `docs/MILESTONES.md`.
 - `docs/MILESTONES.md`: the milestone index, with one line for each milestone and release.
 - `docs/USE-CASES.md`: every use case with its status, by testing stage and by who asks, and the
   ideas not built yet.
-- `docs/REBASELINE.md`: the recorded fingerprints by section. Sections 13, 19, 24, 26, 29, 30
-  and 34 name the epochs 1 to 7.
+- `docs/REBASELINE.md`: the recorded fingerprints by section. Sections 13, 19, 24, 26, 29, 30,
+  34, 40 and 45 name the epochs 1 to 9.
 - `docs/BUILD-PINS.md`: the pinned toolchain and guest programs.
 - `docs/CI.md`: what CI runs, where, and how long it takes.
 - `docs/RELEASING.md` and `docs/PUBLISHING.md`: the release and publishing steps.

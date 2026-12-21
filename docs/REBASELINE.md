@@ -4619,3 +4619,67 @@ it twice with its recorded bytes.
 
 **KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
 workflow `tmp-rel0131-kvm` checks it with the final Linux tarball.
+
+## 45. The fingerprint epoch 9, and its re-recording pass (M497, 2026-12-21)
+
+Milestones 470 to 488 made defaults that change an image's bytes or its runs. Each waited for the
+next fingerprint epoch (sections 42 and 43, docs/OPEN-ITEMS.md open items 105, 270 and 285).
+Milestone 497 (tentative number) raises `hydo_image::EPOCH` to 9 and turns them on together, and
+this section records the pass that re-records the list at the epoch 9 before the 0.14.0 release.
+
+**The fingerprint epoch is 9.** An image built at epoch 9 or later has these defaults
+(`hydo_image::defaults`):
+
+- Its record `/etc/hydo/image.json` says epoch 9.
+- `hvx_cmos_clock`: the hvx engine makes the guest's VM with the CMOS clock, and the guest kernel
+  no longer waits a second of guest time for it, twice per boot (Milestone 470).
+- `hvx_ram_tree`: the hvx fingerprints hash guest RAM by its tree of 4 KiB page hashes, as the
+  Mac and KVM engines do since the epoch 4 (Milestone 470).
+- `hvx_exit_tick`: a tick of the hvx engine's branch clock lands at the guest's next retired exit
+  after its target branch (Milestone 476).
+- `kvm_portable_fp`: the KVM engine's fingerprints are one value on AMD and Intel hosts
+  (Milestone 474). `HYDO_KVM_PORTABLE_FP=0` keeps the host's form.
+- `cpio_parallel_gzip`: hydo-build compresses an arm64 image's initramfs on every thread
+  (Milestone 473). An x86_64 image has no initramfs.
+- `hosts_own_name`: the `/etc/hosts` that hydo writes, the guest's own and each image service's,
+  has the line `127.0.1.1 <host name>` (Milestone 482). The host name is `hvm` on the Mac and
+  `(none)` on hvx and KVM.
+- `service_hostnames`: each service of a `network: bridge` system runs in a UTS namespace of its
+  own, with its own host name at its own address (Milestones 488 and 492). Such an image boots
+  the kernels for containers on the Mac and KVM.
+
+An image built at epoch 8 or before keeps the defaults of its own epoch, so it runs as it did. The
+guest kernels do not change.
+
+**The examples' own `/etc/hosts`.** 120 example manifests write their own `/etc/hosts`
+(`root.text`), which hydo never changes, and `hydo build --check` warned that it lacks the
+guest's host name. Each now has the line `127.0.1.1 hvm (none)` after its localhost lines, where
+`hydo compose` writes it since Milestone 482. Among the list's images these are `hvx/voting`,
+`hvx/voting-generated`, `hvx/voting-loopback` and `hvm/voting`. Four manifests keep their own
+form: appsmith, greptimedb and metabase name `(none)` and run on x86_64 only, and the Mac's
+many-services example names `hvm`.
+
+**What moves.** Every image of the list built at epoch 9 has new bytes, because its record says
+epoch 9: hvx 43 images, hvm 21 and kvm 6. So every run of the list moves on all three engines: hvx
+141 runs, hvm 76 and kvm 19.
+
+- hvx: each fingerprint and `wfp` by the RAM's tree hash, and the stops and `ctl=` by the boot
+  without the clock's two waits and by the ticks at the guest's exits. The guest reaches its
+  services about 2.1 s of guest time earlier, so a verdict can change where it depends on time.
+- The Mac: each image's initramfs has new bytes, and each run's fingerprint moves with them in
+  guest RAM. The stops and `ctl=` move where the guest's own `/etc/hosts` or the services' host
+  names change what the guest runs.
+- KVM: each fingerprint has the portable form. The stops and `ctl=` move only where the files of
+  the image change what the guest runs.
+- On every engine the line `127.0.1.1` is in the `/etc/hosts` of every image without its own file,
+  and of every image service's tree. The images with `network: bridge` run their services in UTS
+  namespaces of their own: `hvx/redis-bridge`, `hvx/voting`, `hvx/voting-generated`,
+  `hvm/redis-bridge` and `hvm/voting`.
+
+**What it needs.** An image of the epoch 9 runs on hvx only on a module with the CMOS clock and
+the ticks at exits. The main module on the bare-metal machine has both since its reload on
+2026-12-21 (srcversion `51C0F04A0EDB55BDFBAFA72`). A release that raises the epoch to 9 ships
+the module of `main` (open item 270).
+
+**The pinned reproducers** keep their images and values: the images in `~/hydo/build/m204`
+(epoch 2) and `~/hydo/build/rel080` (epoch 7) boot with the defaults of their own epochs.

@@ -89,17 +89,17 @@ pub const VERSION: u64 = 1;
 /// ([`EpochDefaults::oci_uid_root_group`]), and the kernels for containers of an x86_64 image whose
 /// image services need them ([`EpochDefaults::kernel_of_services`]). With it (Milestone 459,
 /// tentative number) the Mac engine delivers a timer interrupt that a guest's masked exits starve
-/// after one tick period, not one second ([`EpochDefaults::prompt_timer_irq`]). Epoch 9 is not
-/// this hydo's yet: Milestone 470 (tentative number) keys two defaults of the hvx engine on it, the
-/// CMOS clock ([`EpochDefaults::hvx_cmos_clock`]) and the tree hash of guest RAM
-/// ([`EpochDefaults::hvx_ram_tree`]), so that a later release turns them on by raising the epoch.
-/// Milestone 474 (tentative number) keys the KVM engine's portable fingerprints on it
-/// ([`EpochDefaults::kvm_portable_fp`]). Milestone 476 (tentative number) keys a third hvx default
-/// on it, the landing of the hvx engine's ticks at the guest's exits
-/// ([`EpochDefaults::hvx_exit_tick`]). Milestone 482 (tentative number) keys on it the guest's
-/// own host name in hydo's `/etc/hosts` ([`EpochDefaults::hosts_own_name`]), and Milestone 488
-/// (tentative number) each service's own host name ([`EpochDefaults::service_hostnames`]).
-pub const EPOCH: u64 = 8;
+/// after one tick period, not one second ([`EpochDefaults::prompt_timer_irq`]). Epoch 9 (Milestone
+/// 497, tentative number) turns on the defaults that Milestones 470 to 488 kept waiting for it:
+/// the hvx engine's CMOS clock ([`EpochDefaults::hvx_cmos_clock`]), its tree hash of guest RAM
+/// ([`EpochDefaults::hvx_ram_tree`]) and the landing of its ticks at the guest's exits
+/// ([`EpochDefaults::hvx_exit_tick`]), the KVM engine's portable fingerprints
+/// ([`EpochDefaults::kvm_portable_fp`]), the arm64 initramfs compressed on every thread
+/// ([`EpochDefaults::cpio_parallel_gzip`]), the guest's own host name in hydo's `/etc/hosts`
+/// ([`EpochDefaults::hosts_own_name`]), and each service's own host name on a `network: bridge`
+/// system ([`EpochDefaults::service_hostnames`]). An image of the epoch 9 needs an hvx module
+/// with the CMOS clock and the ticks at exits.
+pub const EPOCH: u64 = 9;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
 pub const EPOCH_BEFORE_RECORDS: u64 = 1;
@@ -786,7 +786,9 @@ mod tests {
     fn canonical_sorts_and_reads_back() {
         let r = kernels::record_for("x86_64", false);
         let t = canonical(&r);
-        assert!(t.starts_with("{\"arch\":\"x86_64\",\"epoch\":8,\"initrd\":{"));
+        assert!(t.starts_with(&format!(
+            "{{\"arch\":\"x86_64\",\"epoch\":{EPOCH},\"initrd\":{{"
+        )));
         assert!(t.ends_with("}\n") && !t.contains(": "));
         assert_eq!(parse_record(&t).unwrap(), r);
         let mut v: Value = serde_json::from_str(&t).unwrap();
@@ -990,12 +992,11 @@ mod tests {
                 ..eight
             }
         );
-        assert_eq!(defaults(EPOCH, "x86_64"), eight);
-        // epoch 9 (Milestones 470, 474 and 476, tentative numbers; not this hydo's epoch yet):
-        // the hvx engine's CMOS clock, RAM tree and ticks at exits, and the KVM engine's portable
-        // fingerprints; the rest as at epoch 8
+        // epoch 9 (Milestone 497, tentative number; the defaults of Milestones 470, 474, 476, 482
+        // and 488): the hvx engine's CMOS clock, RAM tree and ticks at exits, the KVM engine's
+        // portable fingerprints, and the host names; the rest as at epoch 8
         assert_eq!(
-            defaults(9, "x86_64"),
+            defaults(EPOCH, "x86_64"),
             EpochDefaults {
                 hvx_cmos_clock: true,
                 hvx_ram_tree: true,
@@ -1031,7 +1032,7 @@ mod tests {
         for e in 1..=8 {
             assert!(!defaults(e, "arm64").cpio_parallel_gzip, "epoch {e}");
         }
-        assert!(!defaults(EPOCH, "arm64").cpio_parallel_gzip);
+        assert!(defaults(EPOCH, "arm64").cpio_parallel_gzip);
         assert!(defaults(9, "arm64").cpio_parallel_gzip);
         assert!(!defaults(9, "x86_64").cpio_parallel_gzip);
     }

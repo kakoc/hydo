@@ -213,14 +213,13 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 ## Fingerprints and epochs
 
-**Fingerprints.** The fingerprint epoch is 8 (M447, tentative number; 7 from M376, 6 from M353,
-5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155). An image built at epoch 8 has
-the defaults that M424 to M443 kept waiting for it (below). M470 (tentative number) keys two
-defaults of the hvx engine on the epoch 9, which a later release turns on. They are the CMOS clock
-and the RAM's tree hash in the fingerprint (docs/REBASELINE.md section 42, "The engines" below).
-M474 (tentative number) keys the KVM engine's portable fingerprints on the epoch 9 too. M476
-(tentative number) keys a third default of the hvx engine on it, the ticks at the guest's exits.
-The pass of
+**Fingerprints.** The fingerprint epoch is 9 (M497, tentative number; 8 from M447, 7 from M376,
+6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155). An image built at
+epoch 9 has the defaults that M470 to M488 kept waiting for it (docs/REBASELINE.md section 45):
+the hvx engine's CMOS clock, RAM tree hash and ticks at the guest's exits, the KVM engine's
+portable fingerprints, the Mac's initramfs compressed on every thread, the guest's own host name
+in `/etc/hosts`, and each bridge service's own host name. An image built at epoch 8 has the
+defaults that M424 to M443 kept waiting for it (below). The pass of
 0.13.0 re-recorded every value of the list at epoch 8 on hvx, the Mac, and KVM (docs/REBASELINE.md
 sections 40 and 41). Every image and every run moved. One verdict changed: etcd 3.5.5's power cut moved from step
 21 to step 20. An image built at epoch 7 boots the Mac and KVM guest
@@ -403,8 +402,8 @@ module built from `main` has the CMOS clock (`HVX_VM_CMOS_CLOCK`): the ports `0x
 guest kernel then reads the clock at once instead of waiting a second of guest time for it,
 twice per boot. The hvx fingerprints of an image of the fingerprint epoch 9 also hash guest RAM by
 the tree of page hashes of the Mac and KVM engines (`hydo_hvx::ramtree`). Both are keyed on the
-epoch 9 (`hydo_image::EpochDefaults::hvx_cmos_clock` and `hvx_ram_tree`). The epoch 9 is not
-this hydo's epoch yet, so every image runs as before. With a test image of the epoch 9 on the side
+epoch 9 (`hydo_image::EpochDefaults::hvx_cmos_clock` and `hvx_ram_tree`), which is this hydo's
+epoch since M497 (tentative number); an image of the epoch 8 or before runs as before. With a test image of the epoch 9 on the side
 module `hvxrtc`, the Vaultwarden example's boot took about 3.0 s instead of 5.4 s. A
 fingerprint of Chatwoot's 3 GiB guest took 0.23 s instead of 2.0 s. The main module on the
 bare-metal machine has the clock since M478 (open item 270). Details: `docs/HISTORY.md`
@@ -786,7 +785,7 @@ four threads. The images keep their bytes: two builds of the voting example took
 (`hydo_image::EpochDefaults::cpio_parallel_gzip`) the initramfs is one gzip member made from
 pieces of 1 MiB at level 6 on every thread, 0.5% larger. The arm64 guest kernels read only gzip.
 A test build at the epoch 9 built the voting example twice in 30 s and repeated its runs. The
-epoch stays 8, so no image changes yet. The details are in `docs/HISTORY.md` Milestone 473.
+epoch is 9 since M497 (tentative number), so every arm64 image built since has the parallel gzip. The details are in `docs/HISTORY.md` Milestone 473.
 
 **The Mac's empty file systems without a helper VM (M475, tentative number).** `hydo build` on the
 Mac writes the empty data file system and each volume itself (`hydo_build::emptyfs`), with the

@@ -4222,9 +4222,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 285. What Milestone 482 (tentative number) left of the guest's host name and of images saved from
     the local Docker.
-    - 117 of the 120 example manifests in `hydo/onboard/examples` that write their own
-      `/etc/hosts` do not name the guest's host name, so `hydo build --check` warns for them. The
-      line would move their image bytes and fingerprints, so it waits for a batch re-baseline.
+    - Closed by Milestone 497 (tentative number): the 120 example manifests whose own
+      `/etc/hosts` did not name the guest's host name have the line `127.0.1.1 hvm (none)`. Their
+      images moved with the fingerprint epoch 9 (docs/REBASELINE.md section 45).
     - The host name resolves to the loopback address 127.0.1.1, not to the service's own
       address as in Docker. A program that sends its peers the address of its own host name
       sends them an address that answers only inside its own namespace. Milestone 488

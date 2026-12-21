@@ -614,8 +614,8 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         assert!(plain.len() > 3 * PIECE, "{}", plain.len());
         assert_eq!(gz, gzip_python(&plain, false).unwrap());
-        assert_eq!(Gzip::of_epoch(hydo_image::EPOCH), Gzip::Python);
         assert_eq!(Gzip::of_epoch(8), Gzip::Python);
+        assert_eq!(Gzip::of_epoch(hydo_image::EPOCH), Gzip::Parallel);
     }
 
     /// Milestone 473 (tentative number): the parallel gzip of the fingerprint epoch 9 is one gzip
