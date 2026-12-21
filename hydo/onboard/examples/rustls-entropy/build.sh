@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Build the example's program rustlsrng.bin (Milestone 481, tentative number):
 #   hydo/onboard/examples/rustls-entropy/build.sh [arm64|x86_64]
 # A static Linux program (glibc with +crt-static) on rustls 0.23 with its default crypto
@@ -7,7 +7,7 @@
 # is this machine's (arm64 on a Mac). On Linux it builds with this machine's cargo (Rust 1.85
 # or later and a C compiler; aws-lc-sys builds without cmake). On a Mac it builds in the
 # container rust:1.97.1-bookworm (Docker), for linux/arm64 or linux/amd64.
-set -euo pipefail
+set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ARCH="${1:-}"
 if [ -z "$ARCH" ]; then
