@@ -101,6 +101,9 @@ if has repro; then
       d=$O/repro-${img%%:*}-$r; sudo rm -rf "$d"
       memwait 10240; quiet
       out=$(timeout 3600 $R sudo env HOME="$HOME" HVX_DEV="$DEV" "${FEAT[@]}" $P/bin/hydo run $B/m204/${img%%:*} "$S" --out "$d" 2>&1); rc=$?
+      # Milestone 494: the run's record names the device its engine opened; a run on another
+      # device than $DEV does not count
+      dv=$(sh "$H/run-device.sh" "$d" "$DEV" 2>&1) || rc=1; echo "    $dv"
       [ $rc = 0 ] && grep -qa "^RESULT .* fp=${img##*:}" <<< "$out" && n=$((n+1)); all="$all$out"
     done
     check "repro ${img%%:*} x2 ($n of 2)" "$([ "$n" = 2 ] && echo 0 || echo 1)" "$all" ${img##*:}

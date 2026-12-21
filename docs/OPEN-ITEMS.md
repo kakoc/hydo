@@ -4243,3 +4243,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - At the fingerprint epoch 9, `guest.service_hostnames` is on for every `network: bridge`
       image: its services run in UTS namespaces of their own, and its arm64 and KVM images boot
       the kernels for containers. Their bytes and fingerprints move with the epoch.
+
+286. What Milestone 494 (tentative number) left of the record of a run's hvx device.
+    - The explorer records the configured device, not the device that each worker's engine
+      opened. Its engines print the device's line, but the explorer does not compare it with
+      `HVX_DEV`, as `hydo run` does.
+    - `hydo run` takes the device only from `HVX_DEV`. A `--device` option would put the choice
+      on the command line, where a script's reader sees it.
+    - Milestone 476's `hydo-bench rebaseline --check` with `HVX_DEV=/dev/hvxtl` and the
+      rel080 pinned reproducers of Milestones 476 and 480 ran on the main module. This
+      milestone ran the four pinned reproducers on `main`'s `hvx.c` as a side module. Milestone
+      480's `hvx.c` is not merged, and its own values on a side module wait for a run after the
+      merge with `hv/hvx/gc/side-suite.sh`, which now checks the device.
+    - The scripts that are not committed (each milestone's `tools/` folder on the bare-metal
+      machine) check nothing. A script that runs `hydo` of a release before this milestone as a
+      user still reaches the main module through `~/bin/hvx-run`.

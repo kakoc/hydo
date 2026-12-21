@@ -20,7 +20,8 @@ if [ "$what" = unload ]; then
 fi
 
 if [ "$what" = build ] || [ "$what" = all ]; then
-  on_bare_metal 'mkdir -p ~/hydo-safety/hvxsafe ~/hydo-safety/hvx/race ~/hydo-safety/hvx/explore'
+  on_bare_metal 'mkdir -p ~/hydo-safety/hvxsafe ~/hydo-safety/hvx/race ~/hydo-safety/hvx/explore ~/hydo-safety/bin'
+  rsync -az "$HVX/run-device.sh" "$BOX:hydo-safety/bin/"
   rsync -az "$HVX/hvx.c" "$HVX/hvx_abi.h" "$BOX:hydo-safety/hvxsafe/"
   rsync -az "$HVX/hvx_abi.h" "$HVX/hvx_boot.h" "$HVX/hvx_sched_util.h" "$HVX"/hvx_*_test.c "$HVX"/hvx_test.c \
     "$HVX"/hvx_verify.c "$HVX"/hvx_*_verify.c "$BOX:hydo-safety/hvx/"
@@ -88,6 +89,8 @@ S='disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24'
 for img in explore-ob-stack-old-disk.img:1dc3677fb94053cf explore-ob-stack-fix-disk.img:ba0aa0612502a1df; do
   sudo rm -rf /var/tmp/m97-side/${img%%:*}	# written by the sudo run
   out=$(cd $T && run timeout 1800 env HOME="$HOME" $P/bin/hydo run $B/m155/${img%%:*} "$S" --out /var/tmp/m97-side/${img%%:*}); rc=$?
+  # Milestone 494: the run's record must name the side module's device
+  dv=$(sh $T/run-device.sh /var/tmp/m97-side/${img%%:*} $DEV 2>&1) || rc=1; echo "    $dv"
   echo "$out" > /var/tmp/m97-side/${img%%:*}.out; check "repro ${img%%:*} (rc=$rc)" "$rc" "$out" ${img##*:}
 done
 lock=$(sudo dmesg | grep -aiE 'soft lockup|rcu.*stall|BUG:|Oops' | tail -3)

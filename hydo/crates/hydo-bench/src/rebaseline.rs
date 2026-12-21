@@ -386,13 +386,27 @@ fn engine_id(o: &Opts) -> String {
             parts.push(format!("{p}={}", sha_file(&f)));
         }
     }
-    if let Ok(v) = std::fs::read_to_string("/sys/module/hvx/srcversion") {
-        parts.push(format!("hvx.ko={}", v.trim()));
+    if let Some(v) = module_srcversion(o) {
+        parts.push(format!("hvx.ko={v}"));
     }
     for (k, v) in &o.extra_env {
         parts.push(format!("{k}={v}"));
     }
     parts.join(" ")
+}
+
+/// The srcversion of the hvx module the runs use (Milestone 494, tentative number): the one
+/// behind `HVX_DEV` of the extra words, else of the configuration, else `/dev/hvx`. Before, the
+/// main module's, also for runs on a side module.
+fn module_srcversion(o: &Opts) -> Option<String> {
+    let dev = o
+        .extra_env
+        .iter()
+        .find(|(k, _)| k == hydo_config::registry::HVX_DEV)
+        .map(|(_, v)| v.clone())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| o.config.engine.dev().to_string());
+    hydo_engine::hvx::Device::of_path(&dev).srcversion
 }
 
 fn mem_available_mib() -> Option<u64> {
@@ -672,8 +686,8 @@ fn run_identity(o: &Opts) -> String {
             parts.push(format!("{p}={}", sha_file(&f)));
         }
     }
-    if let Ok(v) = std::fs::read_to_string("/sys/module/hvx/srcversion") {
-        parts.push(format!("hvx.ko={}", v.trim()));
+    if let Some(v) = module_srcversion(o) {
+        parts.push(format!("hvx.ko={v}"));
     }
     for (k, v) in &o.extra_env {
         parts.push(format!("{k}={v}"));

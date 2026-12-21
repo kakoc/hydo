@@ -450,6 +450,8 @@ pub struct Core {
     vs_t0: [u64; HVX_SCHED_MAX_VCPUS],
     con: Box<hvx_console>,
     pmu_noted: bool,
+    /// Milestone 494: the device's line was printed.
+    device_noted: bool,
     /// Milestone 420: the first line since the last RESULT that says the host had no memory
     oom: Option<String>,
     reaper: Option<std::sync::mpsc::SyncSender<Vm>>,
@@ -694,6 +696,12 @@ impl Core {
                     continue;
                 }
                 self.pmu_noted = true;
+            }
+            if l.starts_with(crate::device::NOTE_PREFIX) {
+                if self.device_noted {
+                    continue;
+                }
+                self.device_noted = true;
             }
             diag!(self, "{l}");
         }
@@ -3431,10 +3439,16 @@ fn create_vm(
     let mut vm = match Vm::open(&o.dev) {
         Ok(v) => v,
         Err(e) => {
-            say!("open /dev/hvx: {e}");
+            say!("open {}: {e}", o.dev);
             return None;
         }
     };
+    // Milestone 494 (tentative number): the device this VM's descriptor is, and its module, for
+    // the run's record (printed once per engine, see print_msgs)
+    say!(
+        "{}",
+        crate::device::identify(std::path::Path::new("/sys"), &o.dev, vm.rdev()).note()
+    );
     let vcpus = o.vcpus;
     let mut cfg = hvx_config {
         mem_size: e.mem_size,
@@ -4489,6 +4503,7 @@ pub fn run(
         vs_t0: [0; HVX_SCHED_MAX_VCPUS],
         con: hvx_console::zeroed_box(),
         pmu_noted: false,
+        device_noted: false,
         oom: None,
         reaper,
         reaper_join,

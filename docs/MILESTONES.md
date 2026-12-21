@@ -2061,3 +2061,9 @@ build machine, before 2026-10-13.
   default from epoch 9, with `hostname:`, which `hydo compose` writes. Three Kafka brokers that advertise their
   host names form a cluster that clients reach on hvx and the Mac. fetch-images.sh builds a Compose
   `build:` image again when its file is there, and `hydo build` warns of changed sources.
+- Milestone 494 (tentative number): a run on hvx records the device its engine opened and the
+  module behind it (`engine.device`, `engine.module_srcversion`). The engine program gets
+  `HVX_DEV` after `sudo env`, and `hydo run` stops when the engine opened another device. The
+  pinned reproducers of Milestones 476 and 480 ran on the main module, not on their side
+  modules. The four gave their recorded fingerprints on the side module `hvxdp`, built from
+  `main`'s `hvx.c`. Nothing recorded moved.

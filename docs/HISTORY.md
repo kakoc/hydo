@@ -40685,3 +40685,130 @@ move with the epoch. The text goldens of the import (`hydo-compose`'s `golden.js
 `k8s-cluster.yaml`), the validators' answers (`hydo-manifest` and `hydo-build`: the unknown-key
 messages name `service_hostnames` and `hostname`), the CLI golden of `hydo guide manifest` and the
 schema were recorded again. Open item 285 has what is left.
+
+## Milestone 494 (tentative number): a run on hvx records the device and the module it used
+
+**The problem.** A module change is proven on a side module, a copy of the module with its own
+device such as `/dev/hvxsb`, loaded next to the main module `/dev/hvx`. `HVX_DEV` chooses the
+device. Milestone 491 found that `sudo` resets the environment (`env_reset` in the bare-metal
+machine's sudo policy). A `hydo run` started as a user cannot open a device that belongs to root,
+so it starts the engine program as `<hvx-run> sudo env [words] hydo-hvx ...`. Before this
+milestone the words held no `HVX_DEV`. The bare-metal machine's `~/bin/hvx-run` is a plain
+`flock -s`, so the engine program read no `HVX_DEV` and opened `/dev/hvx`. hydo checked only that
+the named device exists. `result.json` named the main module's srcversion in every case, because
+`hydo run` read `/sys/module/hvx/srcversion`. A release's `libexec/hvx-run` passes `HVX_DEV`
+through `sudo` itself, so releases were not affected.
+
+**1. The engine names its device.** `hydo-hvx` prints one line the first time it opens the device:
+
+```text
+hydo-hvx: the device /dev/hvxdp (module hvxdp, srcversion 021FBC3FD29CEB64655C46B)
+```
+
+The new module `hydo_hvx::device` reads the device number of the open descriptor (`fstat`).
+`/sys/dev/char/<major>:<minor>` links to the misc device's name. Every builder of hvx modules
+names the module as its device (`obj-m := NAME.o` with `-DHVX_DEVNAME=NAME`), so the srcversion
+is `/sys/module/<name>/srcversion`. Without the link the name is the path's last part.
+
+**2. The record.** `hydo run` reads the line back from the engine's output. It writes
+`engine.device` (a new field of `result.json`, an additive change of `hydo/schema/results-v1.json`)
+and `engine.module_srcversion` of that module. A run of an engine older than this milestone
+names no device, and `hydo run` records the main module as before. Two more things happen when
+the line is there:
+
+- `hydo run` prints `hydo: the engine ran on /dev/hvxdp (module hvxdp, srcversion …), not on the
+  main module /dev/hvx` before the RESULT line of a run on a side module.
+- When the engine opened another device than `HVX_DEV` names, `hydo run` stops with status 1
+  before it prints or records the result.
+
+The explorer records the configured device and its module in `exploration.json`. Its result
+cache keys a side module's results on the device and the module, so a side module never takes
+the main module's cached results. `hydo-bench rebaseline` keys its cache on the module of the
+configured device. For `/dev/hvx` both keys are the keys of before.
+
+**3. The device reaches the engine.** `hydo_engine::hvx::Hvx` puts `HVX_DEV=<device>` among the
+words after `sudo env` when the configuration names a device, from the process, the wrapper's
+environment or the extra words. Without a configured device the command line is the one of
+before. This covers `hydo run`, the explorer and `hydo-bench`, which all start the engine program
+through this type.
+
+**4. The scripts.** The new `hv/hvx/run-device.sh RUNDIR DEVICE` reads `engine.device` of a run
+and exits with 1 when it is another device. These scripts check each run of the pinned
+reproducers with it:
+
+- `hv/hvx/gc/side-suite.sh`: the side module's device. A run on another device does not count.
+- `hv/hvx/safety/side-check.sh`: `/dev/hvxsafe`.
+- `hv/hvx/deploy-metal.sh`: the main module `/dev/hvx`.
+
+Every other committed script that runs a VM on a side module already passes `HVX_DEV` through
+`sudo env`, or runs `hydo` itself as root: `gc/xp.sh`, `gc/port-runs.sh`, `gc/hang.sh`,
+`race/side-metal.sh`, the scripts of `fastturn/` and `m156/series.sh`. None of them runs `hydo`
+as a user with `HVX_DEV` in its environment.
+
+**5. The earlier claims.** Milestones 476 and 480 ran their pinned reproducers with uncommitted
+scripts, `tools/pinned.sh` in their trees on the bare-metal machine. Both ran `hydo run` as the
+user, with `HVX_DEV=/dev/hvxtl` and `/dev/hvxsb` in the environment and `~/bin/hvx-run` as the
+wrapper. `HVX_DEV=/dev/hvxdp ~/bin/hvx-run sudo env` prints no `HVX_DEV` line. The runs below
+repeat that pattern with each milestone's own `hydo` and this branch's engine program, which names
+its device:
+
+| `hydo` | `HVX_DEV` | fingerprint | the engine's line |
+|---|---|---|---|
+| Milestone 480's (`fca5c274…`, the copy in its `pin-prefix`) | `/dev/hvxdp` | `a76d7fe857fdb37c` | `the device /dev/hvx (module hvx, srcversion 50189A3BAE396F349F4F6A8)` |
+| Milestone 476's (`1f5d9a7a…`, its merged programs) | `/dev/hvxdp` | `a76d7fe857fdb37c` | the same |
+
+Both runs used `m204/explore-ob-stack-old-disk.img`. The old `hydo` wrote the main module's
+srcversion into `result.json`, as it did for the side modules.
+
+So the four values of section 7 of Milestone 476 and the four values of Milestone 480's proof that
+came from `tools/pinned.sh` measured the main module. Both milestones also ran
+`hv/hvx/gc/side-suite.sh ... repro`, which runs `hydo` as root with `HVX_DEV`, so the two
+reproducers of `~/hydo/build/m204` (twice each) ran on the side modules there. Milestone 476's
+`hydo-bench rebaseline --check` with `HVX_DEV=/dev/hvxtl` ran as the user through the same
+`Hvx` type, so it measured the main module too. Milestone 476's runs of section 4 ran on
+`hvxtl`, because their wrapper programs set `HVX_DEV` after `sudo`.
+
+**6. The proof on a side module.** `main`'s `hv/hvx/hvx.c` (sha256 `e8ea3c6c2285a782`; it has
+Milestone 476 and not Milestone 480, which is not merged) was built as the side module `hvxdp`
+(`/dev/hvxdp`, srcversion `021FBC3FD29CEB64655C46B`). The main module was srcversion
+`50189A3BAE396F349F4F6A8` and was not touched. The programs are this branch's `hydo`
+(`c04eb9b2…`) and `hydo-hvx` (`f8d738a6…`). Every run went through `~/bin/hvx-run`, one VM at a
+time, with `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`:
+
+| run | image | fingerprint | `engine.device`, `engine.module_srcversion` |
+|---|---|---|---|
+| root, `sudo env HVX_DEV=/dev/hvxdp hydo run` | `m204/explore-ob-stack-old-disk.img` | `a76d7fe857fdb37c` | `/dev/hvxdp`, `021FBC3FD29CEB64655C46B` |
+| root | `m204/explore-ob-stack-fix-disk.img` | `efbde7b57264be0f` | the same |
+| root | `rel080/explore-ob-stack-old-disk.img` | `db33d71069816103` | the same |
+| root | `rel080/explore-ob-stack-fix-disk.img` | `c421af1ccb714225` | the same |
+| the user, `HVX_DEV=/dev/hvxdp hydo run` | `m204/explore-ob-stack-old-disk.img` | `a76d7fe857fdb37c` | the same |
+
+Each value is the recorded one. The device check passed for each run. The run as the user
+follows the pattern of the old scripts, and it now reaches the side module. As root the engine
+ran inside `hydo`. As the user it ran as a program under `sudo`. Both printed the device line.
+
+A run with a wrapper program that forced `HVX_DEV=/dev/hvx` after `sudo`, while `HVX_DEV` named
+`/dev/hvxdp`, ended with status 1 and wrote no `result.json`. Its last line said that the
+engine opened the main module's device, not `/dev/hvxdp`. It also named the run's folder and
+said that the run is not recorded.
+
+The side module was unloaded at the end.
+
+**Tests.** New unit tests: `hydo_hvx::device` reads its line back, decodes a device number, and follows a
+sysfs tree to the module and its srcversion. `hydo_engine::hvx`'s
+`the_device_passes_through_sudo` checks the words after `sudo env` with a device from the
+wrapper's environment, from the configuration and from the extra words, and the command line of
+before without one. On the bare-metal machine `cargo test --release` of `hydo-hvx`,
+`hydo-engine`, `hydo-results`, `hydo-explore`, `hydo-bench`, `hydo-config`, `hydo-agents` and
+`hydo` passed. Two tests need a git checkout and passed after `git init` of the copied tree:
+`identity::local_outputs_are_no_inputs` and `skillupdate::tests::each_agent_gets_its_folder`.
+`cargo clippy --all-targets -D warnings` of those crates gave no warning, and the public-content
+test passed on the Mac.
+
+**What moves.** Nothing recorded. The engine's new line is in `engine.log` only, and no golden
+holds an hvx engine's output. The command line of the engine program is the one of before when
+no device is configured. The explorer's cache key and the rebaseline's cache key for `/dev/hvx`
+are the keys of before.
+An exploration on `/dev/hvx` records no `engine.device`, so the explorer's recorded documents of
+the fake engine's tests stay as they were. Open item 286 lists what stays open. It also answers
+the last part of open item 287: the side modules' runs through `sudo env`.

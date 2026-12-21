@@ -290,6 +290,7 @@ Ideas that would answer more:
 | Is it a bug of the system or of the setup? | Each failure class has a label and advice (`hydo_explore::advice`). Since M328 a failure without a power cut has a class named for its fault families (`process`, `network+clock`). A script under Docker in the example's `native/` folder confirms the cause outside hydo. | built; M228, M328; `redpanda/native`, `saleor/native` |
 | Which versions have it? | `hydo versions` bisects over versions, assuming one change point. | built; `formance-ledger` (M221) |
 | Is the fix complete? | The same schedule on the fixed build, and the saved regression in CI. | built; `blnk`, `qdrant-flaky-10200` |
+| Which hvx module did a run use? | The engine prints the device it opened and its module's srcversion, and `hydo run` writes both into `result.json` (`engine.device`, `engine.module_srcversion`). A run whose engine opened another device than `HVX_DEV` names stops before it is recorded. | built; the four pinned reproducers on the side module `hvxdp` (M494, tentative number) |
 
 Ideas that would answer more:
 

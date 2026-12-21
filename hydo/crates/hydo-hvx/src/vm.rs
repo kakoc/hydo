@@ -60,6 +60,14 @@ impl Vm {
         })
     }
 
+    /// The device number of the opened device (Milestone 494: which module this VM is on).
+    pub fn rdev(&self) -> Option<u64> {
+        std::fs::File::from(self.fd.try_clone().ok()?)
+            .metadata()
+            .ok()
+            .map(|m| std::os::unix::fs::MetadataExt::rdev(&m))
+    }
+
     /// A raw ioctl with a pointer argument.
     ///
     /// # Safety
