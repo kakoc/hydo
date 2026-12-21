@@ -385,7 +385,7 @@ twice from a fresh boot on the bare-metal machine:
 
 These four runs replace the epoch-4 ones in `hydo/onboard/recorded.json`.
 
-## The fingerprint epoch 6 (the 0.6.0 re-recording pass): the current values
+## The fingerprint epoch 6 (the 0.6.0 re-recording pass)
 
 At the fingerprint epoch 6 every command that the host starts gets a `PATH`, and the timing moved
 again: `q=18813` fails now. On the images built at epoch 6 (buggy `a5fc4269f668390d…`, fixed
@@ -403,6 +403,26 @@ machine:
 
 These four runs replace the epoch-5 ones in `hydo/onboard/recorded.json`. The fixed test also
 passes at `q=18407` (`8890c7adb2e3db64`).
+
+## The fingerprint epoch 9 (Milestone 497): the current values
+
+At the fingerprint epoch 9 hvx gives the guest the CMOS clock and lands its ticks at the guest's
+exits (docs/REBASELINE.md section 45), and the timing moved again: `q=18407` fails now. On the
+images built at epoch 9 (buggy `296e91ff144bd075…`, fixed `f7fc48842659b30c…`) the default turn
+sweep (`hydo explore --vcpus 2 --sweep turns --workers 1`, 12 runs) failed at every length from 64 to 2,097,152
+branches and found no boundary. A dense sweep of 2,000 to 40,000 (`--turn-range 2000-40000
+--turn-points 41 --turn-resolution 50`) found eight boundaries, each reproduced. The widest
+passing band is 6,693 to 18,232 branches. A dense sweep of 40,000 to 400,000 failed at all 41
+lengths. Each schedule below ran twice from a fresh boot on the bare-metal machine:
+
+| image | schedule | vCPUs | verdict | fingerprint (both runs) |
+|---|---|---|---|---|
+| buggy | `disk=none q=18274 \| run` | 2 | VIOLATION, line 72, `3 vs 2` | `ce8fe2bc9913ef00` |
+| buggy | `disk=none q=18232 \| run` | 2 | OK, `pass=2 of 2` | `baf3114f1d4138b3` |
+| fixed | `disk=none q=18274 \| run` | 2 | OK | `bb4fb7bcad914ae2` |
+| buggy | `disk=none \| run` | 1 | VIOLATION | `1870914425b5fe01` |
+
+These four runs replace the schedules that the epochs 6 to 8 kept in `hydo/onboard/recorded.json`.
 
 ## Files
 

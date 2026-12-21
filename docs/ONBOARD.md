@@ -221,7 +221,7 @@ hydo run "disk=none | run"
 hydo run "disk=none | run"
 ```
 
-On the Mac engine both runs printed `fp=a17d3a35e0c82619` and the verdict `OK`. `hydo report
+On the Mac engine both runs printed `fp=e33a51c6c6fe9484` and the verdict `OK`. `hydo report
 --details` with the run directory shows each claim and how many cases it judged:
 
 ```text

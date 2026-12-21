@@ -4619,3 +4619,148 @@ it twice with its recorded bytes.
 
 **KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The one-off
 workflow `tmp-rel0131-kvm` checks it with the final Linux tarball.
+
+## 45. The fingerprint epoch 9, and its re-recording pass (M497, 2026-12-21)
+
+Milestones 470 to 488 made defaults that change an image's bytes or its runs. Each waited for the
+next fingerprint epoch (sections 42 and 43, docs/OPEN-ITEMS.md open items 105, 270 and 285).
+Milestone 497 (tentative number) raises `hydo_image::EPOCH` to 9 and turns them on together, and
+this section records the pass that re-records the list at the epoch 9 before the 0.14.0 release.
+
+**The fingerprint epoch is 9.** An image built at epoch 9 or later has these defaults
+(`hydo_image::defaults`):
+
+- Its record `/etc/hydo/image.json` says epoch 9.
+- `hvx_cmos_clock`: the hvx engine makes the guest's VM with the CMOS clock, and the guest kernel
+  no longer waits a second of guest time for it, twice per boot (Milestone 470).
+- `hvx_ram_tree`: the hvx fingerprints hash guest RAM by its tree of 4 KiB page hashes, as the
+  Mac and KVM engines do since the epoch 4 (Milestone 470).
+- `hvx_exit_tick`: a tick of the hvx engine's branch clock lands at the guest's next retired exit
+  after its target branch (Milestone 476).
+- `kvm_portable_fp`: the KVM engine's fingerprints are one value on AMD and Intel hosts
+  (Milestone 474). `HYDO_KVM_PORTABLE_FP=0` keeps the host's form.
+- `cpio_parallel_gzip`: hydo-build compresses an arm64 image's initramfs on every thread
+  (Milestone 473). An x86_64 image has no initramfs.
+- `hosts_own_name`: the `/etc/hosts` that hydo writes, the guest's own and each image service's,
+  has the line `127.0.1.1 <host name>` (Milestone 482). The host name is `hvm` on the Mac and
+  `(none)` on hvx and KVM.
+- `service_hostnames`: each service of a `network: bridge` system runs in a UTS namespace of its
+  own, with its own host name at its own address (Milestones 488 and 492). Such an image boots
+  the kernels for containers on the Mac and KVM.
+
+An image built at epoch 8 or before keeps the defaults of its own epoch, so it runs as it did. The
+guest kernels do not change.
+
+**The examples' own `/etc/hosts`.** 120 example manifests write their own `/etc/hosts`
+(`root.text`), which hydo never changes, and `hydo build --check` warned that it lacks the
+guest's host name. Each now has the line `127.0.1.1 hvm (none)` after its localhost lines, where
+`hydo compose` writes it since Milestone 482. Among the list's images these are `hvx/voting`,
+`hvx/voting-generated`, `hvx/voting-loopback` and `hvm/voting`. Four manifests keep their own
+form: appsmith, greptimedb and metabase name `(none)` and run on x86_64 only, and the Mac's
+many-services example names `hvm`.
+
+**What moves.** Every image of the list built at epoch 9 has new bytes, because its record says
+epoch 9: hvx 43 images, hvm 21 and kvm 6. So every run of the list moves on all three engines: hvx
+141 runs, hvm 76 and kvm 19.
+
+- hvx: each fingerprint and `wfp` by the RAM's tree hash, and the stops and `ctl=` by the boot
+  without the clock's two waits and by the ticks at the guest's exits. The guest reaches its
+  services about 2.1 s of guest time earlier, so a verdict can change where it depends on time.
+- The Mac: each image's initramfs has new bytes, and each run's fingerprint moves with them in
+  guest RAM. The stops and `ctl=` move where the guest's own `/etc/hosts` or the services' host
+  names change what the guest runs.
+- KVM: each fingerprint has the portable form. The stops and `ctl=` move only where the files of
+  the image change what the guest runs.
+- On every engine the line `127.0.1.1` is in the `/etc/hosts` of every image without its own file,
+  and of every image service's tree. The images with `network: bridge` run their services in UTS
+  namespaces of their own: `hvx/redis-bridge`, `hvx/voting`, `hvx/voting-generated`,
+  `hvm/redis-bridge` and `hvm/voting`.
+
+**What it needs.** An image of the epoch 9 runs on hvx only on a module with the CMOS clock and
+the ticks at exits. The main module on the bare-metal machine has both since its reload on
+2026-12-21 (srcversion `51C0F04A0EDB55BDFBAFA72`). A release that raises the epoch to 9 ships
+the module of `main` (open item 270).
+
+**The pinned reproducers** keep their images and values: the images in `~/hydo/build/m204`
+(epoch 2) and `~/hydo/build/rel080` (epoch 7) boot with the defaults of their own epochs.
+
+**The pass.** It ran `hydo-bench rebaseline --write --thorough --accept-verdicts` on the branch
+of Milestone 497 (commit `83883b53f`, on `main` after Milestone 496). The programs were the
+branch's own (`hydo`, the engine, `hydo-build` and `hydo-fetch-image`, built from the tree). The
+guest files were the published 0.13.1 release's, as `--release`. The release examples
+(`release/examples/*`) are 0.13.1's, whose sources have not changed since. A preview of the same
+pass on the branch before Milestones 491 to 496 gave the same values for every run that both
+passes ran.
+
+**hvx** (the bare-metal machine, the module `51C0F04A0EDB55BDFBAFA72`, three VMs at a time, in six
+parts whose builds were deleted after their runs, 3,441 s). All 43 images were built twice with
+the same bytes and have new bytes. All 141 runs moved, their fingerprints and their `ctl=` values
+both, and each gave one result twice from fresh boots. The Redis quickstart's runs make 9,419
+stops instead of 183,358, because a tick lands at the guest's next exit and needs no steps. One
+verdict changed, one recorded schedule moved, and 15 verdict lines differ only in their
+numbers and keep their class and property:
+
+- `hvx/stack-errors-fix` `disk=ioerr:5 dseed=1 | run` ends `ERROR restart after the faults
+  (redis)` instead of `(mysql)`: Redis's read of its AOF manifest at its restart now meets the
+  disk error (`can't open the AOF manifest file ... I/O error`). The guest's I/O comes in another
+  order with the shorter boot. Accepted: the same class, as at the epochs 4 and 6.
+- `hvx/nats-flaky-buggy` `disk=none q=18407 | run` with 2 vCPUs failed the test (`3 vs 2`)
+  instead of passing it: the turn length's boundary moved, as at the epochs 2, 4, 5 and 6. The
+  default turn sweep of the epoch-9 image failed at all 12 lengths from 64 to 2,097,152. A dense
+  sweep of 2,000 to 40,000 found the passing band 6,693 to 18,232 and the boundary between
+  `q=18232` (OK) and `q=18274` (VIOLATION). The buggy image's pair and the fixed image's run moved
+  to that boundary (hydo/onboard/examples/nats-flaky-8363/RESULTS.md).
+- The numbers of the verdict lines: the uptime of `hvx/redis-netem` and `hvx/release-redis-netem`
+  about 1 s less (3.06 s to 2.02 s, 5.55 s to 4.56 s), and their retransmissions (14 and 11 to 10
+  and 8); the times of `hvx/redis-hist` and `hvx/etcd-hc-3.5.5`; the pending writes of
+  `hvx/redis-live` (1 instead of 4); the key of `hvx/redis-composed-hist` (`k:16` instead of
+  `k:12`); Qdrant's segment after its load (length 35 and op 400 instead of 34 and 465); the
+  records of `hvx/shop-buggy` (22 and 26 instead of 23 and 26); the revisions of `hvx/etcd-3.5.5`
+  `C=20` (67 66 67 instead of 67 67 66); the category that Miniflux lost (`c12` instead of `c15`);
+  and `hvx/voting` `C=12` (60.05 s after the heal instead of 60.90 s).
+
+The release Redis image is `fe2aa1ae5ab5c1ec…`, the KVM engine's too. It gives `e3937494e1a3165c`
+without faults, `24cb6663a84b5802` at `C=12 R=everysec` (`k:1` lost) and `63fd0eea5f93197e` at
+`C=12`; the netem image `947d88526904215c…` gives `97ce59f3ed0c09dd`.
+
+**The Mac** (this Mac, one VM at a time under the Mac VM lock, `HVM_RAM_SHARE` unset, in four
+parts, 500 s). All 21 images were built twice with the same bytes and have new bytes. All 76 runs
+moved, and each gave one result twice from fresh boots. No verdict changed. The `ctl=` values
+moved for 16 runs only: `hvm/redis-bridge` (9) and `hvm/voting` (4), whose services run in UTS
+namespaces of their own, and `hvm/redis-oci` (3), whose image service's `/etc/hosts` has the
+guest's host name. The other runs moved by the initramfs's bytes. One verdict line differs in its
+number: `hvm/voting` `C=12` waited 60.67 s after the heal instead of 60.66 s. The release Redis
+image is `2b98c2771e3602d7…`. It gives `82233d670b839842` without faults, `36128498fc8e9f2a` at
+`C=12 R=everysec` (`k:0` lost) and `f44cba1aa5c2c958` at `C=12`.
+
+**KVM** (GitHub's runners, the one-off workflow `tmp-epoch9-kvm`, run 50829766787). Six jobs ran
+`--write --thorough --accept-verdicts` of the KVM list with the branch's programs over the 0.13.1
+release's guest files: on three AMD EPYC 7763, two 9V45 and one Intel Xeon 6975P-C. Each built all
+6 images twice with the same bytes and ran all 19 schedules twice from fresh boots with the same
+values. Every image and every run moved, and no verdict changed. All six wrote the same list, so
+the AMD and the Intel host gave the same values: the portable form of section 42. The quickstart
+section of each job gave the same values: `c11a8f65e19f8a71` without faults, `69340308380d36c1` at
+`C=11 R=everysec` (`k:1` lost) and `e5c8e2e0e2a18107` at `C=12`. The power cuts with
+`R=everysec` before the steps 2 to 4, 8 to 14 and 16 to 18 lose `k:1`, the others pass. Its
+exploration of the seeds 1 to 20 found 11 failures and the five minimal schedules of the page, and
+`hydo repro` reproduced 16 of 16. `kvm-check.sh` passed 15 checks and `smp-check.sh` 13. Two jobs
+ran the Qdrant example's `pause-check.sh`: the pause at 243 ms still fails twice with one
+fingerprint, and the fixed test and a pause of the whole workload pass (5 of 5 checks). The
+script found no image of a `--set` build before the branch's fix, which looks under
+`hydo-out/params-*/` too.
+
+With the three engines done the list's `epoch` is 9, and every value of the list is an epoch-9
+value.
+
+**The pinned reproducers** keep their images and values. With the branch's `hydo`, the images of
+the epoch 2 (`~/hydo/build/m204`) gave `a76d7fe857fdb37c` (VIOLATION, order 11) and
+`efbde7b57264be0f` (OK), and those of the epoch 7 (`rel080`) `db33d71069816103` and
+`c421af1ccb714225`.
+
+**The pages.** The quickstarts, docs/ONBOARD.md and the tests' list of values cited elsewhere
+(`hydo/crates/hydo-cli/tests/docs.rs`) cite the values of this pass. On hvx the Redis quickstart's
+two `RESULT` lines are `e3937494e1a3165c` (`wfp=e79d4de1a921a100`) and `24cb6663a84b5802`
+(`wfp=349406636372080d`). Its exploration of the seeds 1 to 20 found 9 failures and the 4 minimal
+schedules of before, and `hydo repro` reproduced 13 of 13. The Mac's exploration found 11
+failures and the same 4 minimal schedules, and reproduced 15 of 15. The Mac's messages tutorial
+gives `e33a51c6c6fe9484` twice and the same minimal schedule.

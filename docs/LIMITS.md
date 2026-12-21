@@ -5,8 +5,8 @@ These are the limits of hydo 0.13.1. The [README](../README.md) shows what it do
 - A run gives the same fingerprint again when four things are the same:
   - the engine;
   - the image;
-  - the CPU model (for the KVM engine on AMD, the EPYC models measured share their
-    fingerprints);
+  - the CPU model (the KVM engine gives the same fingerprints on Intel and AMD CPUs for an image
+    built at the fingerprint epoch 9 or later);
   - the fingerprint epoch, a number that hydo raises when a new version changes fingerprints.
     `hydo repro` says when the epoch differs.
 - Across machines, the recorded examples gave the same verdicts. The Redis example gave the same

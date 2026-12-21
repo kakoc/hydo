@@ -181,8 +181,9 @@ These rules are in force. Do not break them.
 - Keep existing fingerprints stable. A new module feature must be opt-in and inert when off, so
   that every recorded baseline stays the same. Check this with `deploy-metal.sh` and the pinned
   reproducers before and after the change.
-- The fingerprint epoch rule. `hydo_image::EPOCH` (now 8, since M447; 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155) names the
-  generation of fingerprints. Raise it by one in the same commit as any change that moves a
+- The fingerprint epoch rule. `hydo_image::EPOCH` names the generation of fingerprints. It is 9
+  since M497 (8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from
+  M204, 1 from M155). Raise it by one in the same commit as any change that moves a
   recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
   or the guest kernels, or of a default that an image's run depends on. Add a section of
   `docs/REBASELINE.md` that names the new epoch. Runs of one epoch compare fingerprints. Runs of
@@ -268,8 +269,8 @@ A release with features raises the middle number, and the last number is for sma
 release: `docs/RELEASING.md` and `docs/PUBLISHING.md`. A tag `v<major>.<minor>.<patch>` starts
 `.github/workflows/release.yml`, which publishes the registries with trusted publishing (M186).
 
-**Fingerprints.** The fingerprint epoch is 8 (M447). The 0.13.0 pass re-recorded every value of
-`hydo/onboard/recorded.json` at epoch 8 on hvx, the Mac and KVM (docs/REBASELINE.md section 41).
+**Fingerprints.** The fingerprint epoch is 9 (M497). Its pass re-recorded every value of
+`hydo/onboard/recorded.json` at epoch 9 on hvx, the Mac and KVM (docs/REBASELINE.md section 45).
 `hydo-bench rebaseline` checks or re-records them. The pinned reproducers are
 `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` under `hydo run`, on the bare-metal
 machine:
@@ -279,7 +280,7 @@ machine:
 - `~/hydo/build/rel080` (epoch 7): `db33d71069816103` and `c421af1ccb714225` on hvx, and
   `8460a6161dd8cd55` and `4c26ed448d1ad58d` on KVM (AMD).
 
-The quickstart's Redis example gives at epoch 8 `261998c039e68075` (OK) and `4194e81dfbd21d78`
+The quickstart's Redis example gives at epoch 9 `e3937494e1a3165c` (OK) and `24cb6663a84b5802`
 (`C=12 R=everysec`, `k:1` lost) on hvx. The values of the older epochs and images are in the
 section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
 
@@ -292,8 +293,8 @@ section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
   clock counts VM exits. On macOS 27 and later its shared guest RAM is off unless
   `HVM_RAM_SHARE` is set (M395).
 - KVM: `hydo/crates/hydo-kvm` runs the x86_64 images on stock Linux KVM without the module or
-  root, with 1 to 8 vCPUs. Its fingerprints differ between CPU vendors; the recorded KVM values
-  are those of AMD hosts.
+  root, with 1 to 8 vCPUs. Since the epoch 9 its fingerprints are portable, and AMD and Intel
+  hosts give the recorded KVM values alike (M474, M497).
 
 The other areas, each a section of `docs/CURRENT-STATE.md`:
 
@@ -343,8 +344,8 @@ the next free number there. The milestone index is `docs/MILESTONES.md`.
 - `docs/MILESTONES.md`: the milestone index, with one line for each milestone and release.
 - `docs/USE-CASES.md`: every use case with its status, by testing stage and by who asks, and the
   ideas not built yet.
-- `docs/REBASELINE.md`: the recorded fingerprints by section. Sections 13, 19, 24, 26, 29, 30
-  and 34 name the epochs 1 to 7.
+- `docs/REBASELINE.md`: the recorded fingerprints by section. Sections 13, 19, 24, 26, 29, 30,
+  34, 40 and 45 name the epochs 1 to 9.
 - `docs/BUILD-PINS.md`: the pinned toolchain and guest programs.
 - `docs/CI.md`: what CI runs, where, and how long it takes.
 - `docs/RELEASING.md` and `docs/PUBLISHING.md`: the release and publishing steps.

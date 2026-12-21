@@ -459,8 +459,8 @@ mod tests {
             assert!(portable_at(&on, e), "epoch {e}");
         }
         assert!(
-            !portable_at(&none, hydo_image::EPOCH),
-            "not this hydo's epoch yet"
+            portable_at(&none, hydo_image::EPOCH),
+            "this hydo's epoch since Milestone 497"
         );
         for e in [9, 10] {
             assert!(portable_at(&none, e), "epoch {e}");

@@ -216,14 +216,16 @@ fn hyphenated_names_and_aliases() {
 
 /// Milestone 488 (tentative number): each service's own host name. `hostname:` and
 /// `guest.service_hostnames` need network: bridge; the host name follows the service's name and
-/// aliases on its line of the default /etc/hosts, only when the key is on, so an image without it
-/// keeps its bytes.
+/// aliases on its line of the default /etc/hosts, only when the key is on (the default from the
+/// fingerprint epoch 9), so an image with the key false or of an older epoch keeps its bytes.
 #[test]
 fn service_hostnames() {
     let mut m = base();
     m["services"][0]["aliases"] = json!(["db-1"]);
     m["services"][0]["hostname"] = json!("db-1");
     m["services"][1]["hostname"] = json!("api.internal");
+    // off: the key false (from the fingerprint epoch 9 the default is on, Milestone 497)
+    m["guest"] = json!({"service_hostnames": false});
     let off = default_hosts(&ok(m.clone()));
     assert!(
         off.contains("10.89.0.11 db db-1\n10.89.0.12 api\n"),

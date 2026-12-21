@@ -43,6 +43,7 @@ root:
     /etc/hosts: |   # Compose service names -> each service's addr:; the CDNs' names -> the cdn service
       127.0.0.1 localhost
       ::1 localhost ip6-localhost ip6-loopback
+      127.0.1.1 hvm (none)
       10.89.0.11 vote
       10.89.0.12 result
       10.89.0.13 worker

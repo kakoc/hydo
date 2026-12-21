@@ -1100,7 +1100,9 @@ fn preemption_records_name_every_point_and_move_nothing() {
 /// one-vCPU path fails here on any machine. Each line is a run's `fp`, `wfp`, extras (`stops=`,
 /// `typed=`, `inh=`, `ctl=`, the tick-jitter and preemption-point counts) and verdict. An image
 /// built at the fingerprint epoch 3 keeps these values; from epoch 4 RAM's tree hash
-/// (Milestone 294) gives [`PINNED_ONE_VCPU_EPOCH_4`], with the same extras and verdicts.
+/// (Milestone 294) gives [`PINNED_ONE_VCPU_EPOCH_4`], with the same extras and verdicts, to the
+/// epoch 8. From epoch 9 the portable form (Milestone 474) gives [`PINNED_ONE_VCPU_EPOCH_9`] on
+/// every host, with the same extras and verdicts again.
 #[test]
 fn one_vcpu_fingerprints_are_pinned() {
     // (name, guest, schedule, the host says CONT at the guest's exit stop: the engine's verdict)
@@ -1129,7 +1131,8 @@ fn one_vcpu_fingerprints_are_pinned() {
     ];
     for (epoch, pinned) in [
         (Some(3), &PINNED_ONE_VCPU),
-        (None, &PINNED_ONE_VCPU_EPOCH_4),
+        (Some(8), &PINNED_ONE_VCPU_EPOCH_4),
+        (None, &PINNED_ONE_VCPU_EPOCH_9),
     ] {
         let mut got = Vec::new();
         for (name, p, s, cont) in &cases {
@@ -1163,6 +1166,15 @@ const PINNED_ONE_VCPU_EPOCH_4: [&str; 6] = [
     "cadence fp=42b53f2736033a72 wfp=dbe7e22d43054106 stops=5 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
     "spin fp=c2a470f9378cd24e wfp=d29289b4daf5c2ff stops=19 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
     "counter fp=d7c3f6cb40302dbc wfp=83f01dcf0892092d stops=14 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK counted",
+];
+
+const PINNED_ONE_VCPU_EPOCH_9: [&str; 6] = [
+    "idle fp=319505e53638197f wfp=c0c6b9dae147008f stops=22 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "jitter fp=43beca5eb97d9f0a wfp=fa93a75c1580f362 tjk=0-12 tjn=11 stops=92 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "preempt fp=c1664304c0fd3aa0 wfp=3eaff29d2c9935c2 pctf=0 pctw=354 stops=92 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "cadence fp=319505e53638197f wfp=c0c6b9dae147008f stops=5 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "spin fp=d34c81e6e255af50 wfp=3ed2a5fcffdb4bce stops=19 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "counter fp=59476e5291a65132 wfp=3289a87d25123f8c stops=14 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK counted",
 ];
 
 // ---------------- several vCPUs (docs/design/kvm-vcpus.md) ----------------
@@ -1785,15 +1797,20 @@ fn the_disk_is_in_the_fingerprint_by_its_tree_from_epoch_4() {
     let disk: Vec<u8> = (0..(3 << 20) + 2048).map(|i| (i * 7 % 251) as u8).collect();
     let mut flipped = disk.clone();
     flipped[(2 << 20) + 4096 * 5 + 17] ^= 0x10;
-    let now = run_with_disk(None, &disk);
+    // epoch 8: the last epoch of the host's form (from epoch 9 the portable form, Milestone 474,
+    // hashes another prefix)
+    let now = run_with_disk(Some(8), &disk);
     assert_eq!(now.verdict, "HYDO-ORACLE: OK ticks");
     let four = run_with_disk(Some(4), &disk);
     assert_eq!(
         (&four.fp, &four.wfp),
         (&now.fp, &now.wfp),
-        "epoch 4 is this hydo's"
+        "epochs 4 and 8 hash the disk alike"
     );
-    let again = run_with_disk(None, &disk);
+    let nine = run_with_disk(None, &disk);
+    assert_eq!(nine.verdict, now.verdict);
+    assert_ne!(nine.fp, now.fp, "epoch 9's portable form");
+    let again = run_with_disk(Some(8), &disk);
     assert_eq!((&again.fp, &again.wfp), (&now.fp, &now.wfp), "two runs");
     let three = run_with_disk(Some(3), &disk);
     assert_eq!(three.verdict, now.verdict);
@@ -1807,7 +1824,7 @@ fn the_disk_is_in_the_fingerprint_by_its_tree_from_epoch_4() {
         three.fp,
         now.fp
     );
-    let f4 = run_with_disk(None, &flipped);
+    let f4 = run_with_disk(Some(8), &flipped);
     let f3 = run_with_disk(Some(3), &flipped);
     assert_ne!(f4.fp, now.fp, "a changed byte at epoch 4");
     assert_ne!(

@@ -1,6 +1,6 @@
 # The M122 feature controllers' transcripts on the identity corpus of the manifests that use them
 # (hydo/crates/hydo-control/tests/features.rs). Re-record: HYDO_BLESS=1 cargo test -p hydo-control --test features
-input	hydo/onboard/examples/compose-voting/hydo-loopback.yaml	a4ba83796fb727145d516a32229c1896e3fffcbfcfb0ee40b6f447ea4e093ab4
+input	hydo/onboard/examples/compose-voting/hydo-loopback.yaml	00353211c0b7317c73cf67ccb6d3d48cf4200eb8aafc9eff9137ab6819041365
 input	hydo/onboard/examples/node-kv/hydo.yaml	bf84c318fec3878f26ffe5c40cec1bf03c4cdaea7c44820de651b9fc843a5fbb
 input	hydo/onboard/examples/python-kv/hydo-mac.yaml	19ae1d6b5ec2705e9583e9d81d211586ef923b4efbef4ebafff6e4d4a7293d88
 input	hydo/onboard/examples/redis-bridge/hydo.yaml	30da2c5ff1a49e0399e076cbda5bb3d62df316dcdc337a81077b3b24fc4003f6
