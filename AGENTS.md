@@ -69,16 +69,21 @@ main checkout's file. It stops with a message that names the file when the file 
   userspace sources and the Rust workspace to `~/$HVX_METAL_TREE` (default `hydo`), builds there,
   runs the module tests and the two pinned reproducers through `hvx-run`, and compares each result
   with its baseline. It runs `hvx_hugeram_test 8192` (RAM hash `b71aaf1096f96f02`, M192) and
-  `hvx_cpucache_test` (M203). Its last run printed `ALL PASS (38 checks)` (M478).
+  `hvx_cpucache_test` (M203). Its last run printed `ALL PASS (40 checks)` (the reload of 2026-12-21).
   - It syncs `hvx.c` and `hvx_abi.h` only with `load`, which also rebuilds and reloads the main
     module. `load` refuses when `~/bin/hvx-reload` does not build in `~/$HVX_METAL_TREE/hv/hvx`.
   - `flagships` also runs every real-service verify.
-- The main module loaded now is M478's, from `main` at `0fcb4602`. It adds three opt-in features
-  to M203's module. They are M451's sparse disks (`HVX_DISK_SPARSE`), M454's seeded clock reads
-  (`HVX_VM_TSC_JITTER`), and M470's CMOS clock (`HVX_VM_CMOS_CLOCK`). Its srcversion is
-  `50189A3BAE396F349F4F6A8`. It was reloaded on 2026-12-19 with `deploy-metal.sh load`, which
-  printed `ALL PASS (38 checks)`. The earlier modules are in `docs/HISTORY.md` (Milestones 140,
-  156, 187, 204 and 478).
+- The main module loaded now is from `main` at `f7cd48be5`. Its srcversion is
+  `51C0F04A0EDB55BDFBAFA72`. It was reloaded on 2026-12-21 with `deploy-metal.sh load`, which
+  printed `ALL PASS (40 checks)`. It adds these opt-in features to M203's module:
+  - M451's sparse disks (`HVX_DISK_SPARSE`) and M454's seeded clock reads (`HVX_VM_TSC_JITTER`).
+  - M470's CMOS clock (`HVX_VM_CMOS_CLOCK`) and M476's ticks at the guest's exits
+    (`HVX_VM_EXIT_TICK`), so images of the fingerprint epoch 9 run on it.
+  - M480's bounds on the loops with interrupts off.
+
+  It does not have M491's exit window (`HVX_VM_EXIT_WINDOW`), which needs the next reload. The
+  module before it, M478's (`50189A3BAE396F349F4F6A8`), and the earlier modules are in
+  `docs/HISTORY.md` (Milestones 140, 156, 187, 204 and 478).
 - Rust: run `. ~/hydo-rust/env.sh` first (rustup with Rust 1.90.0 and the musl target). Build the
   run engine in a tree with `cargo build --release -p hydo-hvx`.
 - Nix (since M140): run `. ~/hydo-nixb-work/nixenv.sh` to put Nix 2.18.9 and the pinned nixpkgs

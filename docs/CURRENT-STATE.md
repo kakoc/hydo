@@ -339,8 +339,10 @@ crate `hydo-hvx`, which runs inside `hydo` when the process can open `/dev/hvx`.
 take host memory at their first write. The engine asks for one for a disk larger than 4 GiB, and
 `hydo build` allows such a disk when the module of `HVX_DEV` says so. A module without the
 feature, such as the one that 0.13.0 ships, maps a disk of at most 4 GiB. The main module on the
-bare-metal machine has it since M478 (tentative number), srcversion `50189A3BAE396F349F4F6A8`,
-loaded on 2026-12-19 (open item 252). Details:
+bare-metal machine has it since M478 (tentative number), loaded on 2026-12-19 (open item 252).
+The main module loaded now is from `main` at `f7cd48be5`, srcversion `51C0F04A0EDB55BDFBAFA72`,
+loaded on 2026-12-21 with `deploy-metal.sh load` (`ALL PASS (40 checks)`). It also has M476's
+ticks at the guest's exits and M480's bounds, and not M491's exit window. Details:
 `docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179, 451 and 478; the module's safety
 net is `hv/hvx/SAFETY.md`.
 
@@ -391,8 +393,8 @@ sequence makes the run loop hold a host CPU for long. A snapshot can put the bra
 past the next tick of the PMU branch clock. With the in-kernel scheduler, a run call then lands
 at most 256 ticks at one loop top, as a VM without the scheduler did before. `HVX_SET_SNAPSHOT`
 refuses an RX FIFO of more than 8 frames, `HVX_SET_SCHED` refuses an NMI to reinject, and a
-virtio-blk kick moves at most 1 GiB (`HVX_VQ_KICK_BYTES`). `hvx_bounds_test` checks each. Only
-the side module `hvxsb` has the bounds until the main module is reloaded (open item 280).
+virtio-blk kick moves at most 1 GiB (`HVX_VQ_KICK_BYTES`). `hvx_bounds_test` checks each. The main
+module has the bounds since its reload on 2026-12-21 (srcversion `51C0F04A0EDB55BDFBAFA72`).
 Details: `docs/HISTORY.md` Milestone 480.
 
 **The CMOS clock and the RAM's tree hash, waiting for the epoch 9 (M470, tentative number).** A
@@ -419,8 +421,8 @@ from 128 branches before it instead of 256. The flag is keyed on the epoch 9
 (`hydo_image::EpochDefaults::hvx_exit_tick`, `--tick-landing exit`). The side module `hvxtl` ran
 a test image of the epoch 9. Chatwoot's boot spent 7.1 s in steps instead of 17.1 s, and its run
 3.1 s instead of 12.1 s. `HVX_EXPLORE_PHASES=1` prints the landing counters. The main module
-that M478 loaded predates the flag, so only `hvxtl` has it until the main module is reloaded
-again (open item 270). Details:
+has the flag since its reload on 2026-12-21 (srcversion `51C0F04A0EDB55BDFBAFA72`), so images of
+the epoch 9 run on it (open item 270). Details:
 `docs/HISTORY.md` Milestone 476.
 
 **The guest's last exits when a phase runs out of time (M491, tentative number).** A module built

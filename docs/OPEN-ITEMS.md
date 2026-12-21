@@ -3987,10 +3987,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Done at the merge of Milestones 465 and 470: `hv/hvx/safety/build-debug.sh` lists
       `hvx_cmos_test`.
     - Milestone 476 (tentative number) keys a third change on the epoch 9, the ticks at the
-      guest's exits (`HVX_VM_EXIT_TICK`, the side module `hvxtl`). The main module that
-      Milestone 478 loaded has the clock but not this flag, so it still refuses each run of an
-      image of the epoch 9. The user must reload the main module once more, with the module of
-      `main` that has both flags, before a release raises the epoch to 9.
+      guest's exits (`HVX_VM_EXIT_TICK`). Closed by the reload of 2026-12-21: the main module
+      (srcversion `51C0F04A0EDB55BDFBAFA72`, `main` at `f7cd48be5`) has both flags, so images of
+      the epoch 9 run on hvx. `deploy-metal.sh load` printed `ALL PASS (40 checks)`.
 
 272. What Milestone 472 (tentative number) left of the speed of `hydo onboard --auto` on KVM.
     - The import's guess of guest RAM is too small for Twenty: 1,280 MiB for services that use
@@ -4023,6 +4022,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       resource account's read of a dump) shows only as the engine's wait.
 
 276. What Milestone 476 (tentative number) left of the single steps that land a tick on hvx.
+    - The main module has `HVX_VM_EXIT_TICK` since its reload on 2026-12-21 (srcversion
+      `51C0F04A0EDB55BDFBAFA72`). Before, only the side module `hvxtl` had it.
     - Most of a boot's ticks still land by single steps, because a kernel boot computes for long
       stretches without a retired exit. The Redis example's boot found an exit for 22 of its 229
       ticks, and Chatwoot's for 3,191 of its 18,096. Chatwoot's boot still spends about 7 s in
@@ -4142,9 +4143,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `guest.service_hostnames`.
 
 280. What Milestone 480 (tentative number) left of the bounds on hvx's loops with interrupts off.
-    - The main module still has the old loops. It holds a host CPU with interrupts off on a
-      snapshot whose branch count is far past its next tick, with the in-kernel scheduler. Only
-      the side module `hvxsb` has the bounds until the main module is reloaded from `main`.
+    - Closed by the reload of 2026-12-21: the main module (srcversion
+      `51C0F04A0EDB55BDFBAFA72`, `main` at `f7cd48be5`) has the bounds. The module before it held
+      a host CPU with interrupts off on a snapshot whose branch count was far past its next tick,
+      with the in-kernel scheduler.
     - A guest that never leaves a state with interrupt blocking still keeps the run loop from
       giving the CPU back to the host scheduler. After this milestone only an NMI's blocking
       lasts longer than one instruction, and no NMI reaches a guest. A new path that delivers
