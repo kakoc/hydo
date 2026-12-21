@@ -4279,8 +4279,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       a device was seen.
     - The record does not count the I/O ports by device, as the KVM engine's summary does. The
       ring has each I/O exit's port, so the summary could split them.
-    - Closed by Milestone 494 (tentative number), merged before this item: a `hydo run` that a
-      user starts with `HVX_DEV` set ran its engine through `sudo env`, which dropped the
+    - Closed by Milestone 494 (tentative number), merged before this item. A `hydo run` that a
+      user starts with `HVX_DEV` set ran its engine through `sudo env`. That dropped the
       variable, so the engine opened the main module `/dev/hvx`. The engine now gets
       `HVX_DEV=<device>` among the words after `sudo env`, names the device it opened, and `hydo
       run` stops when that is another device (open item 286).
