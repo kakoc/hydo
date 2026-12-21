@@ -41395,3 +41395,218 @@ Umami, with their READMEs' heads), `a_page_in_a_space_that_a_setup_line_makes`,
 switches of PostgreSQL's, Redis's and apps' entrypoints, and the user's numbers).
 
 What stays open is in open item 288.
+
+## Milestone 492 (tentative number): the epoch-9 host name defaults on every `network: bridge` example
+
+At the fingerprint epoch 9, two keys become defaults. `guest.hosts_own_name` (Milestone 482) puts
+the guest's own host name into hydo's `/etc/hosts`. `guest.service_hostnames` (Milestone 488) runs
+each service of a `network: bridge` system in a UTS namespace of its own, with its own host name,
+and on the Mac engine and KVM it boots the kernels for containers. This milestone checks that the
+two defaults break nothing that works at the epoch 8. Each `network: bridge` example was built
+twice, as it is and with both keys set to `true`, and both images ran the same schedules. The
+check found one fault in Milestone 488's rule for the host name and fixed it. The fingerprint
+epoch stays 8.
+
+**The fault: a host name that does not resolve.** Without `hostname:`, Milestone 488 gave a
+service its hydo name as its host name. A Compose import before Milestone 488 wrote no
+`hostname:`, and its `/etc/hosts` (`root.text`) names each service by its Compose name. The
+service `yb_master_1` of the YugabyteDB example is `10.89.0.11 yb-master-1` there, so its host
+name `yb_master_1` resolved nowhere. Eight examples have such services: baserow, hatchet, lago,
+plane, pulsar, river, temporal and yugabyte. A program that looks up its own host name stops, as
+Kafka's broker does.
+
+**The change.** `hydo_manifest::service_hostname` gives a service without `hostname:` the name
+of its address in the manifest's own `/etc/hosts`: the service's name when that line has it,
+else the line's first name. Without such a line, the host name is the service's name, as
+before, and `hydo build --check` warns of it (directus's one-shot service `seed`). The
+controller's plan, hydo's default `/etc/hosts` and `hydo build --check`'s warning use the one
+function. MANIFEST.md ("Each service's own host name") says so.
+
+**Proof of the change on hvx.** The three Kafka brokers of Milestone 488's proof, imported as
+an import before Milestone 488 writes them: the services `kafka_1` to `kafka_3`, no `hostname:`,
+and `/etc/hosts` lines for `kafka-1` to `kafka-3` only, with `guest.service_hostnames: true`. One
+image, run by Milestone 488's `hydo` and by this branch's:
+
+- Milestone 488's rule gave the host names `kafka_1`, `kafka_2` and `kafka_3`. `disk=none | run`
+  gave `ERROR service start (kafka_1)` with `fp=08023e77fdf5e816` twice. The broker's log says
+  `java.net.UnknownHostException: kafka_1: kafka_1: Try again`.
+- This branch's rule gave `kafka-1`, `kafka-2` and `kafka-3`. `disk=none | run` gave `OK
+  invariants=2 held (... replicas 3 isr 3)` with `fp=71f5860c13571ed1` twice.
+
+The examples plane and yugabyte with the keys gave the same verdict with both rules: plane
+`VIOLATION [unique]`, yugabyte `OK`. Their programs do not look up their own host names: plane's
+RabbitMQ sets `RABBITMQ_NODENAME`, and YugabyteDB's servers get `--rpc_bind_addresses`. Their
+host names changed from `plane_mq` to `plane-mq` and from `yb_master_1` to `yb-master-1`.
+
+**How the examples ran.** Every manifest of `hydo/onboard` with `network: bridge` was listed: 127
+manifests in 84 folders. The check built the main manifest of each folder, and for the voting app
+also its generated one. The other manifests of a folder (`hydo-video.yaml`, `skew/hydo.yaml` and
+the like) run the same services. Each pair of images ran the base schedule `disk=none | run` and
+the first saved regression of the folder (`hydo/regressions/`), or the recorded schedules of
+`hydo/onboard/recorded.json` for the Redis bridge and the voting app.
+
+- hvx: the bare-metal machine, a copy of the 0.13.1 Linux release with this branch's `hydo`,
+  `hydo-build` and `hydo-fetch-image`, one VM at a time through `~/bin/hvx-run`. The images as
+  they are gave the recorded fingerprints of `hvx/redis-bridge` (6 of 6), `hvx/voting` (4 of 4)
+  and `hvx/voting-generated` (2 of 2).
+- KVM: GitHub's runners, from a temporary branch of `origin/main` with Milestones 482, 488 and
+  this one and a temporary workflow, one runner for each example. The branch was deleted after
+  the runs. With the keys, the KVM images boot the kernels for containers.
+
+In the table, each cell has one verdict for each schedule: the base run first, then the fault
+schedule. The verdict is its kind and, for a violation, the invariant. "As is" is the image at
+the epoch 8, "keys" the image with both keys. "not run" means the engine did not run the folder.
+
+| Example | hvx as is | hvx keys | KVM as is | KVM keys |
+|---|---|---|---|---|
+| compose-voting | OK; OK; VIOLATION [votes.counted_soon]; OK | OK; OK; VIOLATION [votes.counted_soon]; OK | OK | OK |
+| three RabbitMQ nodes (this milestone's Compose file) | VIOLATION [rabbit.cluster_formed] | OK | VIOLATION [rabbit.cluster_formed] | OK |
+| redis-bridge | OK; OK; OK; OK; OK; OK | OK; OK; OK; OK; OK; OK | not run | not run |
+| compose-voting (hydo.generated.yaml) | ERROR; ERROR | ERROR; ERROR | not run | not run |
+| rabbitmq | OK; OK | OK; OK | ERROR boot; ERROR boot | ERROR boot; ERROR boot |
+| metabase | VIOLATION [shares] | VIOLATION [shares] | VIOLATION [shares] | VIOLATION [shares] |
+| appsmith | VIOLATION [names] | VIOLATION [names] | VIOLATION [names] | VIOLATION [names] |
+| greptimedb | OK; OK | OK; OK | OK; OK | OK; OK |
+| weaviate | OK; VIOLATION [serves] | OK; VIOLATION [serves] | OK; OK | OK; VIOLATION [serves] |
+| yugabyte | OK | OK | OK | OK |
+| redpanda | OK; OK | OK; OK | OK; OK | OK; OK |
+| kafka | OK; OK | OK; OK | OK; OK | OK; OK |
+| cockroachdb | OK; VIOLATION [serves] | OK; VIOLATION [serves] | OK; VIOLATION [serves] | OK; VIOLATION [serves] |
+| tikv | OK; VIOLATION [writable] | OK; VIOLATION [writable] | OK; VIOLATION [writable] | OK; VIOLATION [writable] |
+| rqlite | OK; OK | OK; OK | OK; OK | OK; OK |
+| consul | OK; VIOLATION (no recovery) | OK; VIOLATION (no recovery) | OK; VIOLATION (no recovery) | OK; VIOLATION (no recovery) |
+| clickhouse | OK | OK | ERROR service start | OK |
+| pulsar | OK | OK | ERROR boot | ERROR boot |
+| rocketmq | OK; OK | OK; OK | ERROR boot; ERROR boot | ERROR boot; ERROR boot |
+| nats-jetstream | OK | OK | OK | OK |
+| typesense | OK; VIOLATION [bdelete] | OK; VIOLATION [bdelete] | OK; VIOLATION [bdelete] | OK; VIOLATION [bdelete] |
+| valkey | OK; OK | OK; OK | OK; OK | OK; OK |
+| dragonfly | OK; VIOLATION [durable] | OK; VIOLATION [durable] | OK; OK | OK; OK |
+| garnet | OK; VIOLATION [converge] | OK; VIOLATION [converge] | OK; VIOLATION [converge] | OK; VIOLATION [converge] |
+| kvrocks | OK; VIOLATION (no recovery) | OK; VIOLATION (no recovery) | OK; VIOLATION (no recovery) | OK; VIOLATION (no recovery) |
+| garage | OK; OK | OK; OK | OK; VIOLATION [uploads] | OK; OK |
+| seaweedfs | OK; OK | OK; OK | OK; OK | OK; OK |
+| victoriametrics | OK; VIOLATION [compose.commands] | OK; VIOLATION [compose.commands] | OK; VIOLATION [query] | OK; VIOLATION [query] |
+| prometheus | VIOLATION [compose.commands]; VIOLATION [compose.commands] | VIOLATION [compose.commands]; VIOLATION [compose.commands] | VIOLATION [compose.commands]; VIOLATION [compose.commands] | VIOLATION [compose.commands]; VIOLATION [compose.commands] |
+| nsq | OK; OK | OK; OK | OK; OK | OK; OK |
+| libsql-replica | ERROR provision failed | ERROR provision failed | OK | OK |
+| mastodon | VIOLATION [favourite_counts]; VIOLATION [favourite_counts] | VIOLATION [favourite_counts]; VIOLATION [favourite_counts] | VIOLATION [favourite_counts]; VIOLATION [favourite_counts] | VIOLATION [favourite_counts]; VIOLATION [favourite_counts] |
+| plane | VIOLATION [unique]; VIOLATION (no recovery) | VIOLATION [unique]; VIOLATION (no recovery) | ERROR boot; ERROR boot | ERROR boot; ERROR boot |
+| chatwoot | OK; VIOLATION [reopen] | OK; VIOLATION [reopen] | OK; OK | OK; OK |
+| hatchet | VIOLATION [cancelled]; VIOLATION [rerun] | VIOLATION [cancelled]; OK | OK; OK | OK; OK |
+| lago | ERROR service start; ERROR service start | ERROR service start; ERROR service start | ERROR service start; ERROR service start | ERROR service start; ERROR service start |
+| saleor | VIOLATION [single_use_code_spent_by_an_order]; OK | VIOLATION [single_use_code_spent_by_an_order]; OK | OK | OK |
+| windmill | OK | OK | OK | OK |
+| n8n | OK; VIOLATION [settled] | OK; VIOLATION [settled] | OK; VIOLATION [settled] | OK; VIOLATION [settled] |
+| rocketchat | VIOLATION [counters]; VIOLATION [counters] | VIOLATION [counters]; VIOLATION [counters] | ERROR boot; ERROR boot | ERROR boot; ERROR boot |
+| mattermost | OK; VIOLATION [channel_counts] | OK; VIOLATION [channel_counts] | OK; VIOLATION [channel_counts] | OK; VIOLATION [channel_counts] |
+| nextcloud | OK; OK | OK; OK | not run | not run |
+| authentik | OK | OK | OK | OK |
+| paperless | OK; OK | OK; OK | OK; OK | OK; OK |
+| outline | VIOLATION [revisions]; VIOLATION [revisions] | VIOLATION [revisions]; VIOLATION [revisions] | VIOLATION [revisions]; VIOLATION [revisions] | VIOLATION [revisions]; VIOLATION [revisions] |
+| twenty | OK; OK | OK; OK | OK; OK | OK; OK |
+| formance-ledger | OK; OK | OK; OK | OK; OK | OK; OK |
+| blnk | OK; VIOLATION [bulk_atomic] | OK; VIOLATION [bulk_atomic] | OK; VIOLATION [bulk_atomic] | OK; VIOLATION [bulk_atomic] |
+| river | OK; OK | OK; OK | OK; VIOLATION [periodic] | OK; VIOLATION [periodic] |
+| postgres-sql | OK | OK | OK | OK |
+| directus | OK; VIOLATION [directus.studio_shows_stored] | OK; VIOLATION [directus.studio_shows_stored] | OK; OK | OK; OK |
+| ghost | OK | OK | OK | OK |
+| gitea | OK; VIOLATION [gitea.repository_readable] | OK; VIOLATION [gitea.repository_readable] | OK; OK | OK; OK |
+| memos | OK | OK | OK | OK |
+| vikunja | OK | OK | OK | OK |
+| baserow | VIOLATION [links] | VIOLATION [links] | ERROR service start | ERROR service start |
+| nocodb | OK; OK | OK; OK | OK; OK | OK; OK |
+| plausible | OK; VIOLATION [counted] | OK; VIOLATION [counted] | OK; VIOLATION [counted] | OK; VIOLATION [counted] |
+| grafana | VIOLATION [bumps] | VIOLATION [bumps] | OK | OK |
+| listmonk | OK | OK | OK | OK |
+| actual | OK; VIOLATION [merkle] | OK; VIOLATION [merkle] | OK; OK | OK; OK |
+| karakeep | VIOLATION [search] | VIOLATION [search] | VIOLATION [search] | VIOLATION [search] |
+| trilium | OK; OK | OK; OK | OK; OK | OK; OK |
+| firefly-iii | OK; OK | OK; OK | OK; OK | OK; OK |
+| freshrss | ERROR provision failed; ERROR provision failed | ERROR provision failed; ERROR provision failed | ERROR boot; ERROR provision failed | ERROR provision failed; ERROR provision failed |
+| uptime-kuma | OK; OK | OK; OK | OK; OK | OK; OK |
+| ntfy | OK | OK | OK | OK |
+| gotify | OK | OK | OK | OK |
+| linkding | VIOLATION [tags] | VIOLATION [tags] | VIOLATION [unique] | VIOLATION [unique] |
+| mealie | VIOLATION [quantities] | VIOLATION [quantities] | OK | OK |
+| navidrome | OK; VIOLATION [plays] | OK; VIOLATION [plays] | OK; VIOLATION [plays] | OK; VIOLATION [plays] |
+| vaultwarden | OK; OK | OK; OK | OK; OK | OK; OK |
+| wikijs | OK; OK | OK; OK | OK; OK | OK; OK |
+| zulip | OK; VIOLATION [serves] | OK; VIOLATION [serves] | ERROR workload; VIOLATION [serves] | OK; VIOLATION [search] |
+| scylladb | OK | OK | ERROR boot | ERROR boot |
+| tigerbeetle | OK | OK | OK | OK |
+| immich | not run | not run | OK | OK |
+
+Every verdict on hvx was the same with and without the keys but for the RabbitMQ cluster and
+one fault schedule. The differences, with their causes:
+
+- The three RabbitMQ nodes: the cluster forms only with the keys, on hvx and KVM (below).
+- hatchet on hvx, the regression `K=hatchet_engine_1@6+3`: `VIOLATION [rerun]` as is, `OK` with
+  the keys. The regression file expects another finding, "an acknowledged run never runs", so the
+  image as is already misses the window it records. The workers have the names `hq-<name>`, not
+  their host names, and no log names a host name. On KVM both images gave `OK`. The cause is the
+  timing of a narrow window.
+- garage on KVM, its regression: `VIOLATION [uploads]` as is, `OK` with the keys. On hvx both gave
+  `OK`. The same cause.
+- weaviate on KVM, its regression: `OK` as is, `VIOLATION [serves]` with the keys. On hvx both gave
+  `VIOLATION [serves]`. The same cause.
+- zulip on KVM: the base run as is ended `ERROR workload: SPIN`, with Erlang's `erts_aux_1` running
+  without VM exits, and with the keys `OK`. Its regression gave `VIOLATION [serves]` (the
+  recorded finding: the rate limiter refuses users after a clock step back) as is and `VIOLATION
+  [search]` (a message not indexed within 180 s) with the keys. On hvx both images gave `OK` and
+  `VIOLATION [serves]`.
+- clickhouse on KVM: `ERROR service start (ch1)` as is, `OK` with the keys. ClickHouse stops with
+  "The `seccomp` server setting is set to `trap`, but the `seccomp` system call cannot install a
+  filter (errno: 38)" on KVM's default kernel. With the keys, the image boots the kernel for
+  containers, which has seccomp filters. A change for the better.
+- freshrss, baserow and wikijs on KVM: one run as is ended `ERROR boot: SPIN`, and the image with
+  the keys gave the error of its other run. Neither image starts these services on KVM.
+
+Ten examples (actual, freshrss, garage, karakeep, kvrocks, linkding, mealie, nextcloud, nsq and
+wikijs) set `params: arch: arm64` for their client, which hvx and KVM cannot run (`Exec format
+error` in the readiness check). They were built again with `--set arch=amd64`, and the table has
+those runs. lago and baserow ran on hvx with their readiness checks of `main` (commit 821a0016f,
+without `chpst -u`). Where both images give the same `ERROR`, the services do not start as they
+are on that engine, and the check says nothing about them past the start: lago on hvx and KVM, and
+libsql-replica and freshrss on hvx (`ERROR provision failed`).
+
+Not run on any engine: ballista, restate, payload, strapi, medusa, temporal, web-shop and
+compose-voting-browser, whose builds need what neither machine had ready (open item 289). immich
+ran on KVM only: ghcr.io refused the bare-metal machine's fetches with HTTP 429 twice. nextcloud
+ran on hvx only: its disk of 5,569 MiB did not fit on the runner.
+
+**The Erlang cluster.** A generic Compose file of three `rabbitmq:4.4.1` nodes with `hostname:
+rabbit1` to `rabbit3`, one shared Erlang cookie (`RABBITMQ_ERLANG_COOKIE`) and classic peer
+discovery of `rabbit@rabbit1`, `rabbit@rabbit2` and `rabbit@rabbit3` was imported with `hydo
+compose`. No node sets `RABBITMQ_NODENAME`, so each node is `rabbit@<host name>`. The invariant
+`rabbit.cluster_formed` asks `rabbitmqctl -n rabbit@rabbit1` for the running nodes.
+
+- Without the keys, on hvx, every node named itself `rabbit@(none)` (its data folder is
+  `mnesia/rabbit@(none)`). Each node logged "Classic peer discovery backend: list of nodes does
+  not contain the local node" and ran alone. `disk=none | run` gave `VIOLATION
+  [rabbit.cluster_formed] not one cluster after 120 s` with `fp=327d8f67ae9998ca`.
+- With the keys, the setup notes say `rabbit1 host name rabbit1` and so on, and `disk=none | run`
+  gave `OK invariants=1 held (rabbit.cluster_formed: running:
+  [rabbit@rabbit1,rabbit@rabbit2,rabbit@rabbit3])` with `fp=c8949c93f2a1778c`.
+- On KVM (an Intel runner), with Erlang's busy waits off (`+sbwt none +sbwtdcpu none +sbwtdio
+  none`, added for the Mac engine), the same two verdicts.
+
+**The Mac engine.** The Mac's disk filled up during the check, so its part stopped. The
+Redis bridge (`hvm/redis-bridge`) ran its 9 recorded schedules: the images as they are gave the 9
+recorded fingerprints, and with the keys the image booted `Image-explore-containers-io`, set the
+host names `primary` and `replica`, and gave the same 9 verdicts. Not checked on the Mac: the
+voting app (`hvm/voting`, `hydo-mac.yaml`) and every onboarded example. The RabbitMQ cluster
+never started on the Mac: with and without the keys, and with `+sbwt none +sbwtdcpu none +sbwtdio
+none`, the run ended as `ERROR boot: SPIN`, with Erlang's `erts_aux_1` thread running without VM
+exits. This is no fault of the keys.
+
+**Checks.** `cargo fmt --all --check`; `cargo clippy -p hydo-manifest -p hydo-build -p
+hydo-control --all-targets -- -D warnings`; the tests of `hydo-manifest` (77 and 28), `hydo-build`
+(68 and 37), `hydo-control` (55 and 140), `hydo-image` (13 and 10) and `hydo-agents --test it`
+(16), and `equivalence::cli_matches_golden` after its golden of `hydo guide manifest` was
+recorded again; `sh ci/vale.sh` found nothing.
+
+**What moves.** No recorded value moves at the epoch 8: the keys are off. At the epoch 9 the
+change gives the services of the eight examples above the Compose name as their host name, which
+their `/etc/hosts` names. The schema's description of `guest.service_hostnames` and the CLI golden
+of `hydo guide manifest` were recorded again.

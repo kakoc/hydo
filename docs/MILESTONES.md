@@ -2089,3 +2089,8 @@ build machine, before 2026-10-13.
   the item that it names. A service that switches from root to another user in its entrypoint
   gets `owner:` on its data folders. Metabase passed after 489 s writing dashboards, and
   Docmost after 457 s writing pages. Nothing recorded moved (open item 288)
+- Milestone 492 (tentative number): on hvx and on KVM, every `network: bridge` example built as
+  it is and with the epoch-9 host name defaults. A service without `hostname:` now takes the name of
+  its address in the manifest's own `/etc/hosts`, so an import from before Milestone 488 resolves
+  its own host name. Three RabbitMQ nodes named `rabbit@<host name>` form a cluster only with the
+  keys. The Mac engine was not checked but for the Redis bridge.

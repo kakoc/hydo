@@ -146,12 +146,10 @@ pub fn service_hostnames_on(m: &Value) -> bool {
             .unwrap_or(hydo_image::defaults(hydo_image::EPOCH, "x86_64").service_hostnames)
 }
 
-/// The host name of a service with [`service_hostnames_on`]: its `hostname:`, else its name.
-pub fn service_hostname(sv: &Value) -> String {
-    sv.get("hostname")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .unwrap_or_else(|| s(&sv["name"]))
+/// The host name of a service with [`service_hostnames_on`] ([`hydo_manifest::service_hostname`]):
+/// its `hostname:`, else the name at its address in the manifest's own /etc/hosts, else its name.
+pub fn service_hostname(m: &Value, sv: &Value) -> String {
+    hydo_manifest::service_hostname(m, sv)
 }
 
 /// [`default_hosts`] and, when it is on, the guest's own host name ([`own_name_line`]): the
@@ -182,7 +180,7 @@ pub fn default_hosts(m: &Value) -> String {
         let own = service_hostnames_on(m);
         for sv in arr(m, "services") {
             let mut al = aliases(sv);
-            let hn = service_hostname(sv);
+            let hn = service_hostname(m, sv);
             if own && hn != s(&sv["name"]) && !al.split_whitespace().any(|a| a == hn) {
                 al.push_str(&format!(" {hn}"));
             }

@@ -2072,7 +2072,9 @@ The details are in `docs/HISTORY.md` Milestone 482; open item 285 has what is le
 The epoch stays 8:
 - With `network: bridge` and `guest.service_hostnames: true`, each service runs in a UTS namespace
   of its own. Its host name is its `hostname:`, else its name, at its own address in `/etc/hosts`,
-  as Docker gives each container one. Before, every service had the guest's one host name, and
+  as Docker gives each container one. Without `hostname:`, a manifest's own `/etc/hosts` gives
+  the name: the service's name when the line of its address has it, else the line's first name
+  (M492). Before, every service had the guest's one host name, and
   each broker of a three-broker Kafka cluster advertised the same name at a loopback address. It
   is the default from the fingerprint epoch 9 (`service_hostnames`). `network: loopback` keeps
   one host name.

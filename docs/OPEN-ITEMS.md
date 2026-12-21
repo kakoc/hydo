@@ -4227,8 +4227,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       (tentative number) gives each service of a `network: bridge` system its own host name at
       its own address (`guest.service_hostnames`, the default from the fingerprint epoch 9).
       A `network: loopback` system keeps one host name. `hydo k8s` gives each init container of
-      a pod a host name of its own, not the pod's. No run on KVM and no Erlang cluster
-      (RabbitMQ) proved it yet.
+      a pod a host name of its own, not the pod's. Milestone 492 (tentative number) proved it
+      with a three-node RabbitMQ cluster on hvx and KVM, and ran every `network: bridge` example
+      with the keys (item 289).
     - At the fingerprint epoch 9, `guest.hosts_own_name` puts one more line into the `/etc/hosts`
       of every image without a `root.text` one, and into every image service's tree. Every
       such image's bytes and fingerprints move with the epoch.
@@ -4314,3 +4315,25 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A default account of the guide is read from any line that names a user and a password next
       to a word such as `login`. Metabase's documentation gives two wrong ones, which the plan
       keeps as later alternatives after the first user.
+
+289. What Milestone 492 (tentative number) left of the check of the epoch-9 host name defaults.
+    - The Mac engine was not checked but for the Redis bridge (`hvm/redis-bridge`, 9 of 9
+      verdicts the same). The Mac's disk filled up. The voting app (`hvm/voting`,
+      `compose-voting/hydo-mac.yaml`) and every onboarded example wait for a Mac run with the keys,
+      which boots the kernels for containers there.
+    - Eight folders with `network: bridge` were run on no engine: their builds need what neither
+      the bare-metal machine nor a GitHub runner had ready. ballista and restate need Rust's musl
+      target, payload pnpm, strapi Node 22, web-shop npm, and compose-voting-browser a browser.
+      medusa and temporal need Docker, which the bare-metal machine lacks. On a runner, temporal's
+      client build did not resolve the Go SDK, and medusa's saved image did not match its
+      `image_ref`.
+      temporal's image looks up its own host name (`getent hosts $(hostname)`), and its manifest
+      sets the address by hand.
+    - Erlang does not run on the Mac engine: three RabbitMQ nodes ended `ERROR boot: SPIN`, with
+      `erts_aux_1` running without VM exits, with and without the keys and with `+sbwt none
+      +sbwtdcpu none +sbwtdio none`. On KVM the RabbitMQ example, plane, pulsar, rocketmq,
+      rocketchat and scylladb end `ERROR boot` with and without the keys, and zulip's first run as
+      it is ended as a SPIN in Erlang.
+    - Ten examples set `params: arch: arm64` for their client, so a build for hvx or KVM needs
+      `--set arch=amd64`; without it the readiness check stops with `Exec format error`. The
+      default is the Mac's, and nothing says so but the comment.
