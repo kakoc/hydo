@@ -1,7 +1,7 @@
 # The size in bytes of what `hydo guide <topic>` prints, per topic of `hydo guide --list`
 # (tests/guide_topics.rs). Written by HYDO_BLESS=1 cargo test -p hydo-agents --test it guide_topics::
 capabilities 9246
-checks 17240
+checks 17899
 ci 23965
 composer 9743
 error-logs 4032
@@ -13,13 +13,13 @@ hazards 15770
 hydo_assert.sh 3539
 inspect 25993
 invariant-patterns 5240
-manifest 352927
+manifest 360204
 messages 22064
 minimum-path 4254
 numbered-steps 2031
 outside-services 14264
 rules 14931
-schema 160478
+schema 160996
 sdks 5438
 services 14773
 skill 16233
@@ -27,5 +27,5 @@ strategies 116743
 update 8997
 values 8665
 web-apps 41427
-workflow 64422
+workflow 64685
 workloads 7295
