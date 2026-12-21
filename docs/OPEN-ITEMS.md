@@ -354,10 +354,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     `skill-v1.0.0` to `skill-v2.4.0` wait for deletion after 0.5.0 is published.
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
-    milestone and the values it moves; the pass removes the lines. The 0.13.0 pass
-    (docs/REBASELINE.md section 41) recorded every value of `recorded.json` at the fingerprint
-    epoch 8. Those values include the ones of Milestones 447 and 459. The lines below stay open
-    for the values of the examples' RESULTS.md files:
+    milestone and the values it moves; the pass removes the lines. The pass of Milestone
+    497 (docs/REBASELINE.md section 45) recorded every value of `recorded.json` at the fingerprint
+    epoch 9. Those values include the ones of Milestones 470, 473, 474, 476, 482, and 488. The
+    lines below stay open for the values of the examples' RESULTS.md files:
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -416,25 +416,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
-    - M470 (tentative number): nothing moves at the epoch 8. When a release raises the
-      fingerprint epoch to 9, every hvx value of `hydo/onboard/recorded.json` moves. Each image
-      gets a record of the epoch 9, and each boot reads the CMOS clock instead of waiting for it.
-      Each fingerprint hashes RAM by its tree (docs/REBASELINE.md section 42). The values of the
-      Mac engine move only by the images' records.
-    - M473 (tentative number): nothing moves at the epoch 8; eight recorded Mac images kept their
-      bytes. When a release raises the fingerprint epoch to 9, every Mac image of
-      `hydo/onboard/recorded.json` gets a new initramfs (the parallel gzip). Its bytes and every
-      Mac run's fingerprint move then (docs/REBASELINE.md section 43). No hvx or KVM value moves
-      for it.
-    - M474 (tentative number): nothing moves at the epoch 8. When a release raises the
-      fingerprint epoch to 9, every KVM value of `hydo/onboard/recorded.json` moves, because the
-      portable form becomes the default (docs/REBASELINE.md section 42). The control transcripts,
-      stops and verdicts stay. The milestone's epoch-9 copies of the list's images gave these
-      portable values on AMD and Intel runners: the pass records them again from the images
-      that the release builds.
-    - M476 (tentative number): nothing moves at the epoch 8. At the epoch 9 every hvx run of the
-      list moves again, because its ticks land at the guest's exits (docs/REBASELINE.md
-      section 42). The Mac and KVM engines do not change.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -3972,9 +3953,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the clock since 2026-12-19 (srcversion `50189A3BAE396F349F4F6A8`). A host that loads the
       module that 0.13.0 ships still refuses images of the epoch 9. So a release that raises the
       epoch to 9 must ship the module of `main`.
-    - Raise `hydo_image::EPOCH` to 9 in a release, with the re-recording pass of every hvx value
-      (open item 105, docs/REBASELINE.md section 42). Until then no hydo builds an image of the
-      epoch 9; the milestone's proof used copies of images of the epoch 8 whose record says 9.
+    - Closed by Milestone 497 (tentative number): `hydo_image::EPOCH` is 9, and its pass
+      re-recorded every hvx value (docs/REBASELINE.md section 45). The release that ships it must
+      ship the module of `main`.
     - Closed by Milestone 474 (tentative number): the KVM engine needs no CMOS clock. Its guest
       kernel takes the wall clock from the engine's port `0x5e4` and has no RTC driver, so it
       never reads the ports `0x70` and `0x71`. Boots traced on AMD and Intel runners touched no
@@ -4234,18 +4215,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       a pod a host name of its own, not the pod's. Milestone 492 (tentative number) proved it
       with a three-node RabbitMQ cluster on hvx and KVM, and ran every `network: bridge` example
       with the keys (item 289).
-    - At the fingerprint epoch 9, `guest.hosts_own_name` puts one more line into the `/etc/hosts`
-      of every image without a `root.text` one, and into every image service's tree. Every
-      such image's bytes and fingerprints move with the epoch.
+    - Done by Milestone 497 (tentative number): at the fingerprint epoch 9, `guest.hosts_own_name`
+      puts one more line into the `/etc/hosts` of every image without a `root.text` one, and into
+      every image service's tree. The pass re-recorded the moved values (docs/REBASELINE.md
+      section 45).
     - An image of a Compose `build:` service (`local_build: true`) is built again only when its
       file is missing. A change of its sources still leaves the old file, without a warning.
       Milestone 488 (tentative number) closes it. fetch-images.sh builds the file again and
       keeps it when Docker's cache gives the same image. `hydo build` warns of a changed build
       context or local image. Its context walk follows `.dockerignore` only in part (no `!`
       lines).
-    - At the fingerprint epoch 9, `guest.service_hostnames` is on for every `network: bridge`
-      image: its services run in UTS namespaces of their own, and its arm64 and KVM images boot
-      the kernels for containers. Their bytes and fingerprints move with the epoch.
+    - Done by Milestone 497 (tentative number): at the fingerprint epoch 9,
+      `guest.service_hostnames` is on for every `network: bridge` image. Its services run in UTS
+      namespaces of their own, and its arm64 and KVM images boot the kernels for containers. The
+      pass re-recorded the moved values (docs/REBASELINE.md section 45).
 
 286. What Milestone 494 (tentative number) left of the record of a run's hvx device.
     - The explorer records the configured device, not the device that each worker's engine

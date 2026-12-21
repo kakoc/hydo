@@ -2094,3 +2094,8 @@ build machine, before 2026-10-13.
   its address in the manifest's own `/etc/hosts`, so an import from before Milestone 488 resolves
   its own host name. Three RabbitMQ nodes named `rabbit@<host name>` form a cluster only with the
   keys. The Mac engine was not checked but for the Redis bridge.
+- Milestone 497 (tentative number): the fingerprint epoch 9. Its defaults are on: hvx's CMOS
+  clock, RAM tree hash and ticks at exits, KVM's portable fingerprints, the Mac's parallel gzip,
+  and the host names. 120 examples name the guest's host name. The pass re-recorded every value
+  on hvx (43 images, 141 runs), the Mac (21, 76) and KVM (6, 19). One hvx verdict changed, as at
+  earlier epochs, and the NATS turn lengths moved. KVM gives one list on AMD and Intel

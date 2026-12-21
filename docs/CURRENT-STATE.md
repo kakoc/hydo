@@ -213,13 +213,21 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 ## Fingerprints and epochs
 
-**Fingerprints.** The fingerprint epoch is 9 (M497, tentative number; 8 from M447, 7 from M376,
-6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, 1 from M155). An image built at
-epoch 9 has the defaults that M470 to M488 kept waiting for it (docs/REBASELINE.md section 45):
-the hvx engine's CMOS clock, RAM tree hash and ticks at the guest's exits, the KVM engine's
-portable fingerprints, the Mac's initramfs compressed on every thread, the guest's own host name
-in `/etc/hosts`, and each bridge service's own host name. An image built at epoch 8 has the
-defaults that M424 to M443 kept waiting for it (below). The pass of
+**Fingerprints.** The fingerprint epoch is 9 (M497, tentative number). It was 8 from M447, 7
+from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1 from M155. An
+image built at epoch 9 has the defaults that M470 to M488 kept waiting for it (docs/REBASELINE.md
+section 45):
+
+- the hvx engine's CMOS clock, RAM tree hash and ticks at the guest's exits;
+- the KVM engine's portable fingerprints;
+- the Mac's initramfs, compressed on every thread;
+- the guest's own host name in `/etc/hosts`, and each bridge service's own host name.
+
+The pass of M497 re-recorded every value of the list at epoch 9 on hvx, the Mac, and KVM. Every
+image and every run moved. One verdict changed: the disk errors of `hvx/stack-errors-fix` now
+stop Redis's restart, not MySQL's. The NATS example's turn lengths moved to the new boundary.
+
+An image built at epoch 8 has the defaults that M424 to M443 kept waiting for it (below). The pass of
 0.13.0 re-recorded every value of the list at epoch 8 on hvx, the Mac, and KVM (docs/REBASELINE.md
 sections 40 and 41). Every image and every run moved. One verdict changed: etcd 3.5.5's power cut moved from step
 21 to step 20. An image built at epoch 7 boots the Mac and KVM guest
@@ -505,9 +513,10 @@ number) this holds on 1, 2 and 4 vCPUs and at x86-64-v3. `hydo run` and `hydo ex
 of the other vendor is compared by its verdict. The explorer's result cache keys a portable run
 by its form instead of the CPU, and `hydo explore --merge` treats portable parts from both vendors
 as one machine. For an image of the epoch 8 or before the host's form stays the default, so every
-recorded value stays (open items 258 and 261). For an image of the epoch 9, which no release
-builds yet, the portable form is the default since M474 (tentative number), and
-`HYDO_KVM_PORTABLE_FP=0` keeps the host's form. The view also reads saved RFLAGS in a general
+recorded value stays (open items 258 and 261). For an image of the epoch 9 the portable form is
+the default since M474 (tentative number), and `HYDO_KVM_PORTABLE_FP=0` keeps the host's form.
+Since M497 (tentative number) the epoch is 9, and its pass gave the same KVM list on AMD and Intel
+runners (docs/REBASELINE.md section 45). The view also reads saved RFLAGS in a general
 register alike since M474. On GitHub's runners the 19 recorded KVM schedules and two more gave one
 portable fingerprint each on AMD EPYC and Intel Xeon CPUs, with epoch-9 copies of the images. The KVM guest
 kernel never reads the CMOS clock, so the epoch 9 does not change its boot (open item 270). Details:

@@ -41610,3 +41610,84 @@ recorded again; `sh ci/vale.sh` found nothing.
 change gives the services of the eight examples above the Compose name as their host name, which
 their `/etc/hosts` names. The schema's description of `guest.service_hostnames` and the CLI golden
 of `hydo guide manifest` were recorded again.
+
+## Milestone 497 (tentative number): the fingerprint epoch 9 and its re-recording pass
+
+Milestones 470 to 488 made defaults that change an image's bytes or its runs, and each waited for
+the next fingerprint epoch. This milestone raises `hydo_image::EPOCH` to 9, turns them on together
+before the 0.14.0 release, and re-records every value of `hydo/onboard/recorded.json` on hvx, the
+Mac, and KVM. docs/REBASELINE.md section 45 has the defaults, every moved value, and the decisions.
+
+**The change.**
+
+- `hydo_image::EPOCH` is 9. An image built at epoch 9 has the hvx engine's CMOS clock, RAM tree
+  hash and ticks at the guest's exits, the KVM engine's portable fingerprints, the arm64
+  initramfs compressed on every thread, the guest's own host name in `/etc/hosts`, and each
+  bridge service's own host name. An image of the epoch 8 or before keeps its own defaults.
+- 120 example manifests whose own `/etc/hosts` lacked the guest's host name have the line
+  `127.0.1.1 hvm (none)` after their localhost lines, where `hydo compose` writes it. Gotify's
+  `--auto` folder, imported before Milestone 482, named `(none)` at `127.0.0.1` and has the same
+  line now. Each edited manifest parses to its old content except that one line. `hydo build
+  --check` no longer warns for them. Appsmith, GreptimeDB and Metabase name `(none)` and run on
+  x86_64 only. The Mac's many-services example names `hvm`. Those four stay as they are.
+- The tests that pinned the epoch 8 pin the epoch 9. The KVM engine's pinned values of its
+  scripted guests keep the epoch 8 by name, and new pinned values hold the epoch 9's portable
+  form. The service host-name test of `hydo-build` names the key false for its case without
+  host names.
+- The Qdrant example's `pause-check.sh` found no image of a `--set` build, which `hydo build`
+  writes under `hydo-out/params-<name>-<value>/`. Its check of the fixed test failed on KVM
+  runners for that reason, and it looks there too now.
+
+**The pass.** Each engine ran `hydo-bench rebaseline --write --thorough --accept-verdicts` with
+the branch's programs over the published 0.13.1 release's guest files. A preview of the whole
+pass on the branch before Milestones 491 to 496 found the two verdict changes below a few hours
+early. The real pass, after the merge of those milestones, gave the preview's values for every run
+that both ran.
+
+| engine | images (all new bytes, each built twice the same) | runs (all moved, each twice the same) | where | time |
+|---|---|---|---|---|
+| hvx | 43 | 141 | the bare-metal machine, module `51C0F04A0EDB55BDFBAFA72`, three VMs at a time | 3,441 s |
+| the Mac | 21 | 76 | this Mac, one VM at a time | 500 s |
+| KVM | 6 | 19 | six runners: five AMD EPYC (7763, 9V45) and one Intel Xeon 6975P-C | about 15 min each |
+
+- hvx: one verdict changed. `hvx/stack-errors-fix` `disk=ioerr:5 dseed=1 | run` ends `ERROR
+  restart after the faults (redis)` instead of `(mysql)`: Redis's read of its AOF manifest at its
+  restart now meets the disk error. It is accepted as at the epochs 4 and 6, the same class. The
+  buggy NATS test with 2 vCPUs failed at `q=18407`, where it passed at the epochs 6 to 8. A dense
+  turn sweep found the new boundary between `q=18232` (OK, `baf3114f1d4138b3`) and `q=18274`
+  (VIOLATION, `ce8fe2bc9913ef00`), and the example's three runs of turn lengths moved there
+  (its RESULTS.md, section "The fingerprint epoch 9"). 15 verdict lines differ only in their
+  numbers, among them uptimes about 1 s shorter.
+- The Mac: no verdict changed. The `ctl=` values moved only where the guest runs other commands:
+  `hvm/redis-bridge` and `hvm/voting` (each service's own host name) and `hvm/redis-oci` (the
+  image service's `/etc/hosts`).
+- KVM: no verdict changed, and all six runners wrote the same list. The Intel runner gave the AMD
+  runners' values, so the recorded KVM values hold on both vendors now. The quickstart gave one set
+  of values on all six. `kvm-check.sh` passed 15 checks and `smp-check.sh` 13, and the Qdrant
+  example's `pause-check.sh` passed 5 of 5 on two runners.
+
+**Speed.** The Redis quickstart's clean run on hvx makes 9,419 stops instead of 183,358, and takes
+0.7 s instead of 1.1 s. A tick lands at the guest's next exit and needs no single steps, and the
+boot no longer waits for the clock.
+
+**The pinned reproducers** keep their images and values. With the branch's `hydo` the epoch-2
+images gave `a76d7fe857fdb37c` and `efbde7b57264be0f`, and the epoch-7 images
+`db33d71069816103` and `c421af1ccb714225`.
+
+**The pages.** Both quickstarts, docs/ONBOARD.md, docs/LIMITS.md, hydo/PRODUCT.md and AGENTS.md
+cite the epoch-9 values. The KVM text says that Intel and AMD give the same fingerprints. On hvx
+the Redis quickstart gives `e3937494e1a3165c` and `24cb6663a84b5802` (`C=12 R=everysec`, `k:1`
+lost), and its exploration found 9 failures, the 4 minimal schedules of before, and 13 of 13
+reproduced. The Mac's exploration found 11 failures and the same 4 minimal schedules, and the KVM
+exploration 11 failures and the same 5. On KVM the cut before step 12 with `R=everysec` loses
+`k:1` now too. The page keeps the recorded cut before step 11.
+
+**Checks.** The workspace's test lists of the merge check passed on the bare-metal machine, and
+the goldens were re-recorded with `HYDO_BLESS=1`: the fake engine's results say epoch 9, the
+build and manifest answers name the 120 edited manifests, and the image services' trees have the
+host name line in `/etc/hosts`. `sh ci/vale.sh` has no findings.
+
+**What it needs.** A release that ships the epoch 9 must ship the kernel module of `main`. A host
+with the module of 0.13.x refuses an image of the epoch 9 on hvx (open item 270). The 0.14.0
+release's version moves the images that carry hydo's version again (`--changed-only`, as in
+section 44 of docs/REBASELINE.md).
