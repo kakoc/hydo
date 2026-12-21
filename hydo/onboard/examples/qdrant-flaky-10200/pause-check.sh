@@ -81,12 +81,13 @@ copy() { # <dir> <debug: 0|1>
 build() { # <dir> [hydo build args]
   d=$1; shift
   (cd "$d" && umask 022 && $TO ${TO:+$T} "$H" build hydo.yaml "$@" >> "$LOG" 2>&1) || { bad "build $d"; return 1; }
+  # a build with --set writes into hydo-out/params-<name>-<value>/
   if [ "$ARCH" = arm64 ]; then
-    set -- "$d"/hydo-out/explore-ob-*-arm64.cpio.gz
+    set -- "$d"/hydo-out/explore-ob-*-arm64.cpio.gz "$d"/hydo-out/params-*/explore-ob-*-arm64.cpio.gz
   else
-    set -- "$d"/hydo-out/explore-ob-*-disk.img
+    set -- "$d"/hydo-out/explore-ob-*-disk.img "$d"/hydo-out/params-*/explore-ob-*-disk.img
   fi
-  img=$1
+  for img in "$@"; do [ -e "$img" ] && break; done
   say "image $d: $(basename "$img") $( (sha256sum "$img" 2>/dev/null || shasum -a 256 "$img") | cut -c1-16)..."
   echo "$img" > "$d/image"
 }
