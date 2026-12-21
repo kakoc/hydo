@@ -4286,14 +4286,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 288. What Milestone 493 (tentative number) left of `--auto`'s first user. The number may change
     at the merge.
-    - A bound folder that belongs to root stops a service that runs as another user. Vikunja runs
-      as the user 1000, and its documentation has a person run `chown 1000` of `./files` and
-      `./db`. The log names the cause (`permission denied`, `dir owner uid=0`), but `--auto`
-      gives the service `writable: overlay`, which does not help. The folder could get the
-      service's user in the service's `setup`.
-    - A description's create body fills read-only time fields and nested objects with text, and
-      Vikunja refused it (`400 Invalid model provided`). Item 279 has the same gap for optional
-      fields.
+    - Done in Milestone 495 (tentative number): a data-disk folder of a service that is not
+      root belongs to that service's user while it is empty (`owner: user`, which the import
+      writes). A create body leaves out the fields that the server sets. Vikunja's first run
+      passes with no hand edit.
+    - The owner is given only to an empty folder. A bind of a folder that exists is copied into
+      the read-only root, as before, and a service that writes there still needs a volume.
+    - A service that starts as root and gives its work to another user (an entrypoint with
+      `su-exec` or `gosu`) gets no `owner:`, because the import sees root. Such images most often
+      change the owner themselves.
+    - Vikunja's acknowledged label was gone after a pause, a clock step back and a power cut, in
+      5 of 20 schedules. Vikunja keeps its labels in SQLite. Not investigated.
     - A default account counts only when one line of a README or of a page under `docs/` names
       the user and the password, next to a word such as `default`, `login` or `account`. A table
       of variables or a screenshot of the sign-in page is not read.

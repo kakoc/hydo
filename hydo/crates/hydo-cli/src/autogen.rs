@@ -1028,6 +1028,15 @@ fn resolve<'a>(spec: &'a Value, v: &'a Value) -> &'a Value {
 
 /// A JSON body for a schema: string fields hold `{v}` (an id-like field `{id}`), numbers 1,
 /// booleans true, enumerations their first value, examples as given.
+///
+/// Milestone 495 (tentative number): an object takes its required fields, and of the others
+/// only those that a client sets. The server sets a `readOnly` field, the item's own numeric
+/// `id`, a time named like `created` or `updated_at`, and a field whose description says that it
+/// cannot be changed. An optional nested object, an optional text with a format (a time, a
+/// UUID), and an optional text too short for the item's value are left out as well. A nested
+/// object takes only its required fields. Vikunja refused its label with all of its fields
+/// filled (`400 Invalid model provided`): the times `created` and `updated` held text, and
+/// `hex_color` allows 7 characters.
 fn body_for(spec: &Value, schema: &Value, depth: usize) -> Value {
     let s = resolve(spec, schema);
     if let Some(e) = s.get("example") {
@@ -1056,15 +1065,7 @@ fn body_for(spec: &Value, schema: &Value, depth: usize) -> Value {
             }
         }
     }
-    let ty = s.get("type").and_then(|t| match t {
-        Value::String(x) => Some(x.clone()),
-        Value::Array(a) => a
-            .iter()
-            .filter_map(Value::as_str)
-            .find(|x| *x != "null")
-            .map(str::to_string),
-        _ => None,
-    });
+    let ty = schema_type(s);
     match ty.as_deref().unwrap_or(if s.get("properties").is_some() {
         "object"
     } else {
@@ -1087,25 +1088,46 @@ fn body_for(spec: &Value, schema: &Value, depth: usize) -> Value {
                 .unwrap_or_default();
             let mut m = Map::new();
             for (k, p) in &props {
-                let ro = resolve(spec, p)
-                    .get("readOnly")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                if ro || (!req.is_empty() && !req.contains(k)) {
+                let rp = resolve(spec, p);
+                let required = req.contains(k);
+                let ro = rp.get("readOnly").and_then(Value::as_bool).unwrap_or(false)
+                    || all_of(spec, rp)
+                        .iter()
+                        .any(|x| x.get("readOnly").and_then(Value::as_bool) == Some(true));
+                if ro || (!required && (!req.is_empty() || depth > 0)) {
                     continue;
                 }
-                let v = if resolve(spec, p).get("type").and_then(Value::as_str) == Some("string")
-                    && resolve(spec, p).get("enum").is_none()
-                    && resolve(spec, p)
-                        .get("format")
-                        .and_then(Value::as_str)
-                        .is_none()
+                if !required && !client_sets(spec, k, rp) {
+                    continue;
+                }
+                let v = if schema_type(rp).as_deref() == Some("string")
+                    && rp.get("enum").is_none()
+                    && rp.get("format").and_then(Value::as_str).is_none()
                 {
-                    Value::String(if k == "id" || k.ends_with("_id") {
-                        "{id}".into()
-                    } else {
-                        "{v}".into()
-                    })
+                    let short = rp
+                        .get("maxLength")
+                        .and_then(Value::as_u64)
+                        .filter(|n| *n < VALUE_ROOM);
+                    match short {
+                        // a required text too short for the item's value: its example, else
+                        // as many `x` as it needs
+                        Some(_) if rp.get("example").is_some_and(Value::is_string) => {
+                            rp["example"].clone()
+                        }
+                        Some(n) => Value::String(
+                            "x".repeat(
+                                rp.get("minLength")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(1)
+                                    .clamp(1, n.max(1)) as usize,
+                            ),
+                        ),
+                        None => Value::String(if k == "id" || k.ends_with("_id") {
+                            "{id}".into()
+                        } else {
+                            "{v}".into()
+                        }),
+                    }
                 } else {
                     body_for(spec, p, depth + 1)
                 };
@@ -1117,8 +1139,158 @@ fn body_for(spec: &Value, schema: &Value, depth: usize) -> Value {
         "array" => Value::Array(Vec::new()),
         "integer" | "number" => Value::from(1),
         "boolean" => Value::Bool(true),
-        _ => Value::String("{v}".into()),
+        _ => match s.get("format").and_then(Value::as_str) {
+            Some("date-time") => Value::String("2026-01-01T00:00:00Z".into()),
+            Some("date") => Value::String("2026-01-01".into()),
+            Some("time") => Value::String("00:00:00".into()),
+            Some("email") => Value::String("{id}@example.com".into()),
+            Some("uri" | "url") => Value::String("https://{id}.example.com".into()),
+            Some("uuid") => Value::String("00000000-0000-4000-8000-000000000001".into()),
+            _ => Value::String("{v}".into()),
+        },
     }
+}
+
+/// The room that a text needs for the item's value `{v}` (`hydo-r12-3456`, 14 characters): a
+/// text whose `maxLength` is less is too short for it.
+const VALUE_ROOM: u64 = 16;
+
+/// A schema's type: `type`, or the first type but `null` of a list of types.
+fn schema_type(s: &Value) -> Option<String> {
+    s.get("type").and_then(|t| match t {
+        Value::String(x) => Some(x.clone()),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|x| *x != "null")
+            .map(str::to_string),
+        _ => None,
+    })
+}
+
+/// The parts of a schema's `allOf`, resolved (Swagger's way to give a `$ref` a description).
+fn all_of<'a>(spec: &'a Value, s: &'a Value) -> Vec<&'a Value> {
+    s.get("allOf")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().map(|x| resolve(spec, x)).collect())
+        .unwrap_or_default()
+}
+
+/// Milestone 495 (tentative number): whether a client sets an optional field `k` of a create's
+/// body. The server sets the item's own numeric id, a time named like `created`, `updated_at`
+/// or `lastModified`, and a field whose description says that it cannot be changed or is
+/// read-only. An optional nested object (another item, such as the user who made it), a text
+/// with a format (a time, a UUID, an address) and a text too short for the item's value are
+/// left out too.
+fn client_sets(spec: &Value, k: &str, p: &Value) -> bool {
+    let n: String = k
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let ty = schema_type(p);
+    if n == "id" && matches!(ty.as_deref(), Some("integer" | "number")) {
+        return false;
+    }
+    if server_time(&n) {
+        return false;
+    }
+    let desc = p
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if [
+        "cannot change",
+        "can't change",
+        "cannot be changed",
+        "can not be changed",
+        "read-only",
+        "read only",
+        "set by the server",
+        "generated by the server",
+        "server-generated",
+        "set automatically",
+        "automatically set",
+    ]
+    .iter()
+    .any(|w| desc.contains(w))
+    {
+        return false;
+    }
+    let object = ty.as_deref() == Some("object")
+        || p.get("properties").is_some()
+        || all_of(spec, p)
+            .iter()
+            .any(|x| schema_type(x).as_deref() == Some("object") || x.get("properties").is_some());
+    if object {
+        return false;
+    }
+    if ty.as_deref() == Some("string") && p.get("enum").is_none() {
+        if p.get("format").and_then(Value::as_str).is_some() {
+            return false;
+        }
+        if p.get("maxLength")
+            .and_then(Value::as_u64)
+            .is_some_and(|m| m < VALUE_ROOM)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// A field's name (lower case, letters and digits only) that names a time the server sets: the
+/// moment an item was made, changed or removed.
+fn server_time(n: &str) -> bool {
+    if matches!(
+        n,
+        "datecreated"
+            | "dateupdated"
+            | "datemodified"
+            | "datedeleted"
+            | "lastmodified"
+            | "lastupdated"
+            | "lastchanged"
+    ) {
+        return true;
+    }
+    for w in [
+        "created",
+        "updated",
+        "modified",
+        "deleted",
+        "inserted",
+        "creation",
+        "changed",
+        "lastmodified",
+        "lastupdated",
+        "create",
+        "update",
+    ] {
+        if let Some(rest) = n.strip_prefix(w) {
+            let bare = matches!(
+                w,
+                "created"
+                    | "updated"
+                    | "modified"
+                    | "deleted"
+                    | "inserted"
+                    | "changed"
+                    | "lastmodified"
+                    | "lastupdated"
+            );
+            if (rest.is_empty() && bare)
+                || matches!(
+                    rest,
+                    "at" | "on" | "time" | "date" | "timestamp" | "ts" | "utc"
+                )
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn json_body(spec: &Value, op: &Value) -> Option<Value> {
@@ -6780,6 +6952,106 @@ mod tests {
         assert_eq!(from_openapi(&spec).unwrap().0[0], "  write PUT /kv/{id} {}");
     }
 
+    /// Milestone 495 (tentative number): a create's body from real descriptions. Vikunja 2.8.0's
+    /// Swagger 2.0 label (no `required`, no `readOnly`) keeps the fields that a client sets: the
+    /// times that it cannot change, the user who made it (a nested object), its numeric id and
+    /// the 7 characters of `hex_color` are left out. Gotify 3.2.0's application keeps its
+    /// required fields but the `readOnly` ones. A required nested object takes only its
+    /// required fields, and a required time a time.
+    #[test]
+    fn create_bodies_leave_out_what_the_server_sets() {
+        let vikunja: Value = serde_json::from_str(r##"{"swagger":"2.0","basePath":"/api/v1",
+          "paths":{"/labels":{"put":{"parameters":[{"description":"The label object","name":"label","in":"body","required":true,"schema":{"$ref":"#/definitions/models.Label"}}],
+                     "responses":{"201":{"description":"The created label object.","schema":{"$ref":"#/definitions/models.Label"}}}}},
+                   "/labels/{id}":{"get":{"parameters":[{"type":"integer","description":"Label ID","name":"id","in":"path","required":true}]}}},
+          "definitions":{
+            "models.Label":{"type":"object","properties":{
+              "created":{"description":"A timestamp when this label was created. You cannot change this value.","type":"string"},
+              "created_by":{"description":"The user who created this label","allOf":[{"$ref":"#/definitions/user.User"}]},
+              "description":{"description":"The label description.","type":"string"},
+              "hex_color":{"description":"The color this label has in hex format.","type":"string","maxLength":7},
+              "id":{"description":"The unique, numeric id of this label.","type":"integer"},
+              "title":{"description":"The title of the label. You'll see this one on tasks associated with it.","type":"string","maxLength":250,"minLength":1},
+              "updated":{"description":"A timestamp when this label was last updated. You cannot change this value.","type":"string"}}},
+            "user.User":{"type":"object","properties":{
+              "created":{"description":"A timestamp when this task was created. You cannot change this value.","type":"string"},
+              "email":{"description":"The user's email address.","type":"string","maxLength":250},
+              "id":{"description":"The unique, numeric id of this user.","type":"integer"},
+              "name":{"description":"The full name of the user.","type":"string"},
+              "username":{"description":"The username of the user. Is always unique.","type":"string","maxLength":250,"minLength":1}}}}}"##).unwrap();
+        let spec = as_openapi3(vikunja);
+        let (l, _) = from_openapi(&spec).unwrap();
+        assert_eq!(
+            l[0],
+            r#"  write PUT /api/v1/labels {"description":"{v}","title":"{v}"}"#
+        );
+        // Gotify 3.2.0's application: required, with readOnly fields
+        let gotify: Value = serde_json::from_str(r##"{"type":"object","required":["id","name","description","internal","image","createdAt","sortKey"],"properties":{
+            "createdAt":{"description":"The date the application was created.","type":"string","format":"date-time","readOnly":true,"example":"2019-01-01T00:00:00Z"},
+            "defaultPriority":{"type":"integer","format":"int64","example":4},
+            "description":{"type":"string","example":"Backup server for the interwebs"},
+            "id":{"type":"integer","format":"int64","readOnly":true,"example":5},
+            "image":{"type":"string","readOnly":true,"example":"image/image.jpeg"},
+            "internal":{"type":"boolean","readOnly":true,"example":false},
+            "lastUsed":{"type":"string","format":"date-time","readOnly":true},
+            "name":{"type":"string","example":"Backup Server"},
+            "sortKey":{"type":"string","example":"a1"},
+            "token":{"type":"string","readOnly":true}}}"##).unwrap();
+        assert_eq!(
+            body_for(&Value::Null, &gotify, 0).to_string(),
+            r#"{"description":"{v}","name":"{v}","sortKey":"{v}"}"#
+        );
+        // a required nested object takes its required fields; a required time is a time; an
+        // optional time, a UUID and another item stay out; a short required text its example
+        let s: Value = serde_json::from_str(r##"{"components":{"schemas":{
+            "Ref":{"type":"object","required":["id"],"properties":{"id":{"type":"integer"},"name":{"type":"string"}}}}},
+          "x":{"type":"object","properties":{
+            "title":{"type":"string"},
+            "project":{"$ref":"#/components/schemas/Ref"},
+            "owner":{"$ref":"#/components/schemas/Ref"},
+            "due":{"type":"string","format":"date-time"},
+            "start":{"type":"string","format":"date-time"},
+            "uid":{"type":"string","format":"uuid"},
+            "createdAt":{"type":"string"},
+            "lastModified":{"type":"string"},
+            "code":{"type":"string","maxLength":3,"example":"abc"},
+            "note":{"type":"string","description":"Set by the server."},
+            "done":{"type":"boolean"}},
+            "required":["title","project","due","code"]}}"##).unwrap();
+        assert_eq!(
+            body_for(&s, &s["x"], 0).to_string(),
+            r#"{"title":"{v}","project":{"id":1},"due":"2026-01-01T00:00:00Z","code":"abc"}"#
+        );
+        // without a list of required fields: the fields that a client sets
+        let mut y = s["x"].clone();
+        y.as_object_mut().unwrap().remove("required");
+        y["properties"]["id"] = serde_json::json!({"type": "integer"});
+        assert_eq!(
+            body_for(&s, &y, 0).to_string(),
+            r#"{"title":"{v}","done":true}"#
+        );
+        for (k, t) in [
+            ("created", true),
+            ("updated_at", true),
+            ("createdAt", true),
+            ("creation_date", true),
+            ("last_modified", true),
+            ("date_created", true),
+            ("update_time", true),
+            ("title", false),
+            ("creator", false),
+            ("updates", false),
+            ("create", false),
+        ] {
+            let n: String = k
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>()
+                .to_ascii_lowercase();
+            assert_eq!(server_time(&n), t, "{k}");
+        }
+    }
+
     #[test]
     fn nothing_to_drive() {
         let t = "format: 1\nname: x\nservices:\n  - name: cache\n    image_ref: memcached:1.6\n    port: 5432\n";
@@ -7129,7 +7401,7 @@ mod tests {
             r#"  firstuser POST /api/v1/register {"username":"hydo-drive","email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
             r#"  login POST /api/v1/login {"username":"hydo-drive","password":"Hydo-drive-pass-1"}"#,
             "  token auto",
-            r#"  write PUT /api/v1/labels {"id":1,"title":"{v}"}"#,
+            r#"  write PUT /api/v1/labels {"title":"{v}"}"#,
             "  sid json id",
             "  read /api/v1/labels/{sid}",
         ];

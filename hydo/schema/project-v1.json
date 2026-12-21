@@ -1585,6 +1585,17 @@
             "null"
           ]
         },
+        "owner": {
+          "description": "`user` (the service's user and group) or `<uid>[:<gid>]`: an empty src folder gets this\nowner at the mount, after copy_up (a bind folder of a service that is not root).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "size": {
           "description": "tmpfs size, e.g. 64m.",
           "anyOf": [

@@ -1357,6 +1357,10 @@ pub struct Mount {
     /// Copy the image's files into src on first use (a volume).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_up: Option<bool>,
+    /// `user` (the service's user and group) or `<uid>[:<gid>]`: an empty src folder gets this
+    /// owner at the mount, after copy_up (a bind folder of a service that is not root).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Text>,
     /// tmpfs size, e.g. 64m.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<Text>,

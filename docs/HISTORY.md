@@ -41131,3 +41131,109 @@ class, and zod objects in place and imported. New `autogen::tests` cover a setup
 a README's default account with Next.js routes, and a description that registers its first user.
 
 What stays open is open item 288.
+
+## Milestone 495 (tentative number): a service's own data folders, and create bodies without the server's fields
+
+Status: done on 2026-12-19, on hvx on the bare-metal machine, on the branch `m495-auto-owned-dirs`
+(from Milestone 493's branch `m493-auto-first-user` at `0e7bb8b33`). The number may change at the
+merge. Every `--auto` ran with `--workers 1` in a fresh copy of the app's release tag, through
+`~/bin/hvx-run`. No VM ran on the Mac. Nothing recorded moved.
+
+Milestone 493 left Vikunja 2.8.0 stopped at its first run, for two general causes (open item
+288). Its example Compose file binds `./files` and `./db`. Docker makes a bind folder that does
+not exist as root, and Vikunja runs as the user 1000, so it cannot write there. Its documentation
+has a person run `chown 1000` of both folders before the first start. With that line added by
+hand, the trial write `PUT /api/v1/labels` was refused with `400 Invalid model provided`. The
+body from the Swagger description filled every field of the label: the times `created` and
+`updated` with text, the user who made it as a nested object, its numeric id, and `hex_color`,
+which allows 7 characters.
+
+**1. A service's own data folders belong to its user.** A mount of `services[].mounts` takes a
+new key, `owner:`. Its value is `user`, the user and group that the service runs as, or numbers
+(`<uid>` or `<uid>:<gid>`). The launcher gives the `src:` folder to that owner while the folder is
+empty, after `copy_up`:
+
+- `hydo-build` reads `user` in numbers from the image's `/etc/passwd` and `/etc/group`, because
+  the guest's busybox does not know the image's names. A user id that the image does not name
+  gets the group 0 from the fingerprint epoch 8, as the service does (Milestone 447). Vikunja's
+  1000 is such an id, so its folders become `1000:0`.
+- A folder that `copy_up` fills keeps the owner of the image's folder, as a Docker volume does. A
+  folder with files keeps its owner.
+- The import (`hydo compose`) writes `owner: user` on each data-disk folder of a service whose
+  user, its Compose `user:` or its image's `USER`, is not root. That covers a bind folder that
+  does not exist, a named or anonymous volume, and the image's `VOLUME`. A volume that a one-shot
+  job in the service's `setup:` shares stays the job's (Milestone 435: MongoDB's job makes it
+  1001). The service's comment names the folders.
+
+A mount without `owner:` gives the same launcher as before, and its text in the build's key is
+the same. So an image built before does not change, and the guest's base setup is the same: the
+change needs no epoch. `--auto` needs no retry for this cause, because the import writes the key
+before the first run. Its earlier fallback, `writable: overlay`, stays for exits without a named
+cause.
+
+**2. Create bodies without the server's fields.** The body that the plan builds from an OpenAPI
+description takes the required fields of an object, and of the others only those that a client
+sets. These fields are left out:
+
+- a field with `readOnly: true`, also inside the `allOf` that Swagger uses to describe a `$ref`;
+- the item's own numeric `id`, when it is not required;
+- a time named like the moment that the item was made, changed or removed (`created`,
+  `updated_at`, `createdAt`, `creation_date`, `last_modified`, `date_created`), when it is not
+  required;
+- a field whose description says that it cannot be changed, is read-only, or is set by the
+  server, when it is not required;
+- an optional nested object (another item, such as the user who made it);
+- an optional text with a format (a time, a UUID, an address), or with a `maxLength` under 16,
+  which the item's value `{v}` does not fit.
+
+A required nested object takes only its own required fields. A required time gets
+`2026-01-01T00:00:00Z`, a date `2026-01-01`, a UUID a fixed one, an address `{id}@example.com`,
+and a required short text its example or as many `x` as its `minLength` asks. Vikunja's label
+body is now `{"description":"{v}","title":"{v}"}`.
+
+**The proof.** The column before is Milestone 493's last build (build 3, `17c3df5b6`), the base
+of this branch. The times are from the start of `--auto` to the end of the run without faults,
+on a machine that other sessions shared.
+
+| app | before (Milestone 493's build) | after (this branch) |
+|---|---|---|
+| Vikunja 2.8.0, its example Compose file | stopped after 61 s: `mkdir /app/vikunja/files/.tmp: permission denied`, `dir owner uid=0`. The retry with `writable: overlay` stopped the same way. Milestone 493's run with the documentation's `chown` added by hand stopped at the label's `400` | passed after 23 s with no hand edit. The plan registers `hydo-drive`, signs in, and writes labels (`PUT /api/v1/labels`); 18 acknowledged labels were all read back. 5 of 20 schedules failed |
+| Umami 3.5.1 | passed after 106 s (Milestone 493's build 2) | passed after 114 s, the same plan: it signs in as the README's `admin` and writes links. 10 acknowledged links were read back. 0 of 20 failed |
+| Gotify 3.2.0 | passed after 52 s (Milestone 493's build 2), 6 of 20 failed | passed after 95 s, the same plan and body (`POST /user`); 18 acknowledged users were read back. 6 of 20 failed |
+
+Umami's and Gotify's imports have no `owner:`, because their services run as root, and their
+plans are the same as before. Gotify's run without faults took 35 s, against 40 s before. Its
+image's build took 43 s, against 10 s before, while the machine's load was 6 to 7, so its whole
+time grew.
+
+Vikunja's five failures are one finding, which was not investigated. After a pause, a clock step
+back of 30 days and a power cut, a label that Vikunja acknowledged is gone
+(`hydo run "disk=cut dseed=0 | run C=20 P=vikunja@6+1 T=18:-2592000 W=3cc7df19,p1,q1,r300"`).
+Vikunja keeps its labels in SQLite.
+
+**The import's goldens.** The import's golden cases ran with the base import and this branch's
+(`HYDO_COMPOSE_KEEP`). 56 of the 185 cases changed, and only in two ways: a data-disk mount of a
+service that is not root gained `owner: user` (377 mounts), and that service gained the comment
+that names its folders (152 comments). `golden.json` and `golden/k8s-cluster.yaml` were recorded
+again with `HYDO_BLESS=1`, and the project schema `hydo/schema/project-v1.json` gained `owner`.
+
+**Nothing recorded moved.** Every example's recorded image is built from its committed
+`hydo.yaml`, which has no `owner:`, and a mount without the key gives the launcher of before. No
+engine, guest kernel, agent, `hydo-drive` byte or default of a run changed, so the fingerprint
+epoch stays 8, and no value would move at the epoch 9.The pinned reproducers ran with this branch's
+`hydo` through `~/bin/hvx-run` and gave their values. The epoch-2 images gave `a76d7fe857fdb37c`
+and `efbde7b57264be0f`, and the epoch-7 images `db33d71069816103` and `c421af1ccb714225`.
+
+**Tests.** On the bare-metal machine, the format check passed, and so did clippy with `-D
+warnings` on hydo's crate, hydo-build, hydo-compose and hydo-manifest. These tests passed:
+hydo's `--bin hydo` (342) and `it` (85), hydo-compose (49 and 47), hydo-manifest (76 and 28),
+hydo-agents's `it` (16), and hydo-config (2 and 6). hydo-build's unit tests passed (68). Its `it`
+failed the three `root_fit` tests that fail the same way on `main` on that machine (Milestone
+479). The CLI goldens `cli.jsonl` and `agents.jsonl` were recorded again for MANIFEST.md's new
+text (`HYDO_BLESS=1`). New tests: `oci::tests::owner_gives_an_empty_folder_to_the_service_user`
+(the numbers of the owner, the refused values, and the launcher's lines run by `sh`),
+`docker_start::a_service_that_is_not_root_owns_its_data_folders`, and
+`autogen::tests::create_bodies_leave_out_what_the_server_sets` on Vikunja's and Gotify's
+descriptions. The milestone adds no test file.
+
+What stays open is in open item 288.

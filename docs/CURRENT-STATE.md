@@ -1514,6 +1514,20 @@ and writing links. Docmost 0.98.1 passed after 402 s, with its first user made t
 `POST /api/auth/setup`, writing groups. PhotoPrism, Gotify, and Metabase still pass. The details are in `docs/HISTORY.md` Milestone 493; open item 288 has what
 stays open.
 
+**A service's own data folders, and create bodies without the server's fields (M495, tentative
+number).** A mount takes `owner: user` (or `<uid>[:<gid>]`): the launcher gives its `src:` folder
+to the service's user while the folder is empty, after `copy_up`. The build reads the user's
+numbers from the image's `/etc/passwd` and `/etc/group`. The import writes the key on each
+data-disk folder of a service that is not root. Docker makes a missing bind folder as root, and
+an app's documentation has a person `chown` it. A mount without the key is the same as
+before. The body that the plan builds from an OpenAPI description leaves out what the server
+sets. That is a `readOnly` field, the item's numeric id, a time named like `created` or
+`updated_at`, and a field whose description says that it cannot be changed. Optional nested
+objects and optional texts with a format or too short for the item's value stay out too. A required nested object takes its required fields.
+With `--workers 1` on hvx, Vikunja 2.8.0 passed its run without faults after 23 s with no hand
+edit (before: stopped after 61 s), writing labels through its own API. Umami 3.5.1 (114 s) and Gotify 3.2.0 (95 s) still pass with the same plans. The details
+are in `docs/HISTORY.md` Milestone 495; open item 288 has what stays open.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
