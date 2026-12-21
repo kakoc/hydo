@@ -110,6 +110,10 @@ pub struct Options {
     /// `HYDO_WORK_RECORD`, set and not `0` (Milestone 237): a record of the work counters at
     /// every stop (`<tag>.work.jsonl`).
     pub work_record: bool,
+    /// `HYDO_HVX_EXIT_WINDOW`, not `0` (Milestone 491, tentative number): the module records the
+    /// guest's last exits (HVX_VM_EXIT_WINDOW) when it has the flag, for the account of a phase
+    /// that ran out of its time.
+    pub exit_window: bool,
 }
 
 /// C's `atof` on the number prefix (as `hydo_hvx::cstr::atof`).
@@ -182,6 +186,7 @@ impl Options {
             check_reset: e.set_not_0(HYDO_HVX_CHECK_RESET),
             sparse: e.set_not_0(HYDO_HVX_SPARSE),
             work_record: e.set_not_0(HYDO_WORK_RECORD),
+            exit_window: e.not_0(HYDO_HVX_EXIT_WINDOW),
         }
     }
 }

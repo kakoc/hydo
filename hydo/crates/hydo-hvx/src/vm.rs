@@ -24,6 +24,9 @@ pub struct Vm {
     /// Milestone 470 (tentative number): the VM has the CMOS clock (HVX_VM_CMOS_CLOCK by a
     /// module that has it).
     pub cmos: bool,
+    /// Milestone 491 (tentative number): the VM records the guest's last exits
+    /// (HVX_VM_EXIT_WINDOW by a module that has it; [`Vm::exit_window`]).
+    pub ew: bool,
 }
 
 // SAFETY: the mappings belong to this value only; the module serialises ioctls per VM.
@@ -57,6 +60,7 @@ impl Vm {
             dl: false,
             sparse: false,
             cmos: false,
+            ew: false,
         })
     }
 
@@ -323,6 +327,31 @@ impl Vm {
         let mut c = hvx_cmos::zeroed();
         self.io(HVX_GET_CMOS, &mut c)?;
         Ok(c)
+    }
+
+    /// HVX_GET_EXIT_WINDOW (Milestone 491, tentative number): the counters of the exit window,
+    /// and with `ents` the ring's entries from the event `since` on (the newest `ents.capacity()`
+    /// at most, oldest first) into `ents`.
+    pub fn exit_window(
+        &self,
+        since: u64,
+        ents: Option<&mut Vec<hvx_exitwin_ent>>,
+    ) -> io::Result<hvx_exitwin> {
+        let mut w = hvx_exitwin::zeroed();
+        w.since = since;
+        match ents {
+            Some(v) => {
+                v.clear();
+                let cap = v.capacity().min(HVX_EXITWIN_N);
+                w.ents = v.as_mut_ptr() as u64;
+                w.n = cap as u32;
+                self.io(HVX_GET_EXIT_WINDOW, &mut w)?;
+                // SAFETY: the module wrote w.n <= cap plain-integer entries
+                unsafe { v.set_len((w.n as usize).min(cap)) };
+            }
+            None => self.io(HVX_GET_EXIT_WINDOW, &mut w)?,
+        }
+        Ok(w)
     }
 
     /// HVX_SET_CMOS (Milestone 470, tentative number).

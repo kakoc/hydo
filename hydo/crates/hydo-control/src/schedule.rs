@@ -324,18 +324,27 @@ struct Doing {
 /// named no service. A phase in which no timer interrupt reached the guest
 /// ([`hydo_engine::budget::STUCK_WORDS`], likely a hydo bug) keeps its error: an eventually
 /// check that failed meanwhile is not the system's violation.
+///
+/// Milestone 491 (tentative number): the hvx engine's `TIMEOUT <phase>` with the words of its
+/// class ([`hydo_engine::budget::BUSY_WORDS`], [`hydo_engine::budget::STUCK_WORDS`]), which its
+/// module's record of the guest's last exits gives, names the same: what ran and the services
+/// not ready yet. Its limit is host time, and an eventually check that failed meanwhile is only
+/// named, as hvx's `TIMEOUT` always was.
 fn budget_verdict(
     verdict: &str,
     doing: &BTreeMap<String, Doing>,
     starting: &BTreeSet<String>,
 ) -> Option<String> {
-    if !verdict.contains("exit budget exhausted") {
+    let host_time = verdict.starts_with("TIMEOUT ")
+        && (verdict.contains(hydo_engine::budget::BUSY_WORDS)
+            || verdict.contains(hydo_engine::budget::STUCK_WORDS));
+    if !verdict.contains("exit budget exhausted") && !host_time {
         return None;
     }
     let stuck = verdict.contains(hydo_engine::budget::STUCK_WORDS);
     let failing = doing
         .values()
-        .filter(|_| !stuck)
+        .filter(|_| !stuck && !host_time)
         .find(|d| d.live.is_some() && d.tries >= KEPT_FAILING && d.last.is_some());
     if let Some(d) = failing {
         let (id, after, within) = d.live.clone().unwrap_or_default();
@@ -371,14 +380,15 @@ fn budget_verdict(
         ),
     };
     Some(format!(
-        "{verdict}{}{} (the engine's limit of VM exits for one phase of a run; hydo guide \
-         checks, \"The exit budget\")",
+        "{verdict}{}{} (the engine's limit of {} for one phase of a run; hydo guide checks, \
+         \"The exit budget\")",
         ran.unwrap_or_default(),
         if ran_and(&what, &svcs) {
             not_ready.replacen(" while", " and", 1)
         } else {
             not_ready
-        }
+        },
+        if host_time { "host time" } else { "VM exits" }
     ))
 }
 
@@ -4642,6 +4652,43 @@ mod tests {
         let w = budget_verdict(&stuck, &d, &none).unwrap();
         assert!(
             w.starts_with(&stuck) && w.contains("`queries.settle` (37 tries had failed)"),
+            "{w}"
+        );
+    }
+
+    /// Milestone 491 (tentative number): hvx's `TIMEOUT <phase>` with the words of its class
+    /// names what ran and the services not ready yet; an eventually check that failed meanwhile
+    /// is only named; a plain `TIMEOUT` (a module without the record) stays as it is.
+    #[test]
+    fn a_timeout_with_its_class_names_the_services_not_ready() {
+        let mut st = BTreeSet::new();
+        st.insert("db".to_string());
+        let mut d = BTreeMap::new();
+        assert_eq!(budget_verdict("TIMEOUT boot", &d, &st), None);
+        assert_eq!(
+            budget_verdict("TIMEOUT boot (the guest was busy)", &d, &st).unwrap(),
+            "TIMEOUT boot (the guest was busy) while the service `db` was not ready yet (the \
+             engine's limit of host time for one phase of a run; hydo guide checks, \"The exit \
+             budget\")"
+        );
+        d.insert(
+            "live:0003".to_string(),
+            Doing {
+                what: "the eventually check `settle`".into(),
+                live: Some(("settle".into(), "heal".into(), 480)),
+                tries: 37,
+                last: Some((1, "not yet".into(), 37012)),
+            },
+        );
+        let v = format!("TIMEOUT check {}", hydo_engine::budget::STUCK_WORDS);
+        let w = budget_verdict(&v, &d, &BTreeSet::new()).unwrap();
+        assert!(
+            w.starts_with(&v) && w.contains("`settle` (37 tries had failed) ran"),
+            "{w}"
+        );
+        let w = budget_verdict("TIMEOUT check (the guest was busy)", &d, &BTreeSet::new()).unwrap();
+        assert!(
+            w.starts_with("TIMEOUT check (the guest was busy) while"),
             "{w}"
         );
     }

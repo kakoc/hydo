@@ -4258,3 +4258,30 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The scripts that are not committed (each milestone's `tools/` folder on the bare-metal
       machine) check nothing. A script that runs `hydo` of a release before this milestone as a
       user still reaches the main module through `~/bin/hvx-run`.
+
+287. What Milestone 491 (tentative number) left of the record of the guest's last exits on hvx.
+    - Only the side module `hvxew` has `HVX_VM_EXIT_WINDOW`. The main module gets it at its next
+      reload, after the merge. Until then a phase that runs out of time on the main module ends
+      as the plain `TIMEOUT <phase>`.
+    - With the flag on, every exit the guest makes costs one or two more VMREADs (the guest's
+      CPL, and for an I/O or EPT exit its port or address). `hvx_exitwin_test` measured no
+      difference. A run of 80,002 exits took 0.03 s on the bare-metal machine with the flag and
+      without. In the debug VM on a runner it took 27.01 s without and 27.15 s with. No Linux
+      run measured the cost.
+    - The debug VM on a runner's Xeon 6975P-C has 6,600 s, and the new module used up to 6,319 s.
+      Most of it is the 5 tests of the PMU clock, which time out at 900 s each there. The next
+      test that adds 5 minutes passes the limit.
+    - The summary covers the phase's last tenth of host time, or the last 65,536 events when that
+      tenth had fewer. A guest that makes many exits per millisecond of its clock can give a
+      window of less than 100 ms of its clock. Below 1,000,000 exits the rule of Milestone 484
+      calls such a window busy.
+    - The stuck case on hvx ran only through the testing parameter `test_starve_timer` of the
+      side module, which holds the LAPIC timer's interrupt back. No real loop of the module or of
+      a device was seen.
+    - The record does not count the I/O ports by device, as the KVM engine's summary does. The
+      ring has each I/O exit's port, so the summary could split them.
+    - Closed by Milestone 494 (tentative number), merged before this item: a `hydo run` that a
+      user starts with `HVX_DEV` set ran its engine through `sudo env`, which dropped the
+      variable, so the engine opened the main module `/dev/hvx`. The engine now gets
+      `HVX_DEV=<device>` among the words after `sudo env`, names the device it opened, and `hydo
+      run` stops when that is another device (open item 286).

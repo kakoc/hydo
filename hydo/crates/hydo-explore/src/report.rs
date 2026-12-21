@@ -154,10 +154,18 @@ pub fn blank_ids(v: &str) -> String {
 }
 
 /// The grouping key of a failure: the signature up to " order=" for violations.
+///
+/// Milestone 491 (tentative number): hvx's `TIMEOUT <phase>` of a busy guest is its key up to
+/// [`hydo_engine::budget::BUSY_WORDS`]: what ran and the services not ready yet, which the
+/// controller adds after them, differ between the shrinker's candidates of one endless phase, and
+/// a module without the record of the guest's last exits gives the plain `TIMEOUT <phase>`.
 pub fn sig_key(v: &str) -> String {
     let s = signature(v);
     if verdict_kind(v) == "violation" {
         s.split(" order=").next().unwrap_or("").to_string()
+    } else if s.starts_with("TIMEOUT ") {
+        let busy = format!(" {}", hydo_engine::budget::BUSY_WORDS);
+        s.split(busy.as_str()).next().unwrap_or("").to_string()
     } else {
         s
     }
@@ -252,6 +260,27 @@ pub fn cell(v: &Value) -> String {
 #[cfg(test)]
 mod budget_tests {
     use super::shrinks;
+
+    /// Milestone 491 (tentative number): hvx's `TIMEOUT` of a busy guest is one failure with
+    /// the plain `TIMEOUT` whatever ran; a stuck one is another and is not shrunk.
+    #[test]
+    fn a_busy_timeout_is_the_plain_timeout() {
+        use super::{same_outcome, sig_key};
+        let busy = "TIMEOUT workload (the guest was busy) while the workload's steps 0 to 29 ran \
+                    and the service `db` was not ready yet (the engine's limit of host time for \
+                    one phase of a run; hydo guide checks, \"The exit budget\")";
+        assert_eq!(sig_key(busy), "TIMEOUT workload");
+        assert!(same_outcome("TIMEOUT workload", busy));
+        assert!(same_outcome(
+            busy,
+            "TIMEOUT workload (the guest was busy) while the check `x` ran"
+        ));
+        assert!(shrinks(busy, "kill", false));
+        let stuck = format!("TIMEOUT workload {}", hydo_engine::budget::STUCK_WORDS);
+        assert!(!same_outcome(busy, &stuck));
+        assert!(!shrinks(&stuck, "kill", false));
+        assert_eq!(sig_key("TIMEOUT check"), "TIMEOUT check");
+    }
 
     /// Milestone 484 (tentative number): a used-up exit budget is shrunk as the system's
     /// endless phase, unless no timer interrupt reached the guest (likely hydo's own loop).

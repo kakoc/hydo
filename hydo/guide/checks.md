@@ -80,9 +80,11 @@ which of two cases the run is in:
   needs more exits than the budget, or a program loops.
 - `(no timer interrupt reached the guest: likely a hydo bug)`: the guest's clock moved 100 ms
   or more, and the guest took fewer than one timer interrupt per 100 ms of it. Also, the timer's
-  interrupt was due at half of the exits or more, or the guest never waited idle. A guest
-  kernel gets its tick every 4 ms while it runs a task, so this is a loop of the engine or of a
-  device. A larger budget does not help. The explorer does not shrink such a run.
+  interrupt was due at half of the exits or more, or the guest never waited idle. A window of
+  1,000,000 exits or more without a timer interrupt is this case too. The interrupt must then
+  be due at half of the exits, however little the clock moved. A guest kernel gets its tick every
+  4 ms while it runs a task, so this is a loop of the engine or of a device. A larger budget
+  does not help. The explorer does not shrink such a run.
 
 The verdict also names the services whose readiness check had not passed yet:
 
@@ -120,7 +122,17 @@ budget gives the same fingerprint as before for every phase that ended inside th
 
 hvx has no exit budget. Its limit is the host time of a phase, `HVX_EXPLORE_WALL_SECS` (900 s by
 default) or `--run-limit SECS`, and a phase out of it ends as `TIMEOUT <phase>`. That run also
-keeps its stacks where the engine ended it.
+keeps its stacks where the engine ended it. The hvx module records the guest's last exits too.
+The summary covers the last tenth of the phase's host time, and the verdict carries the same
+words and names the services that were not ready:
+
+```text
+TIMEOUT boot (the guest was busy) while the service `db` was not ready yet
+```
+
+For a busy guest, give more host time with `--run-limit SECS` only when the system needs it. A
+module without the record gives the plain `TIMEOUT <phase>`, and `HYDO_HVX_EXIT_WINDOW=0` turns
+the record off.
 
 ### MySQL and `times()` on hydo 0.12.0
 

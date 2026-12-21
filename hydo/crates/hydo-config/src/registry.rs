@@ -189,6 +189,11 @@ variables! {
     HYDO_HVX_PREPARE: HvxEngine, Developer, "flag: not `0`", "on", "hydo-hvx";
     /// `0`: tear old VMs down in line (default: on a helper thread).
     HYDO_HVX_REAPER: HvxEngine, Developer, "flag: not `0`", "on", "hydo-hvx";
+    /// `0` turns off the record of the guest's last exits (`HVX_VM_EXIT_WINDOW`, Milestone 491,
+    /// tentative number), from which a phase that ran out of its time gets its account: whether
+    /// the guest was busy or no timer interrupt reached it. On when the module has it. It only
+    /// records: no fingerprint moves.
+    HYDO_HVX_EXIT_WINDOW: HvxEngine, User, "flag: not `0`", "on", "hydo-hvx";
     /// A run's wall-clock budget in seconds (C `atof`; not positive: the default).
     HVX_EXPLORE_WALL_SECS: HvxEngine, Developer, "number (C atof)", "900", "hydo-hvx";
     /// Not `0`: park idle vCPUs (several vCPUs).

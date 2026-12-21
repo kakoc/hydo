@@ -423,6 +423,22 @@ that M478 loaded predates the flag, so only `hvxtl` has it until the main module
 again (open item 270). Details:
 `docs/HISTORY.md` Milestone 476.
 
+**The guest's last exits when a phase runs out of time (M491, tentative number).** A module built
+from this branch has the flag `HVX_VM_EXIT_WINDOW` (bit 14) and the ioctl `HVX_GET_EXIT_WINDOW`
+(number 74). With the flag the module counts the guest's events and keeps a ring of the last
+65,536. Each entry has the exit reason, the address, the mode, and whether the timer's interrupt
+was due. An event is an exit that the guest made, or a tick of the branch clock. The ring is
+allocated when the VM is made, and the exit path takes no lock. The record only reads the guest,
+so no fingerprint moves: the four pinned reproducers gave their values with the record off and
+on. `hydo-hvx` turns the flag on when the module has it (`HYDO_HVX_EXIT_WINDOW=0` turns it off).
+When a phase runs out of its host time, the engine summarizes the phase's last tenth of host
+time. The summary is the one of the Mac and KVM engines for a used-up exit budget (Milestone
+484). The verdict becomes
+`TIMEOUT <phase> (the guest was busy)` or `TIMEOUT <phase> (no timer interrupt reached the guest:
+likely a hydo bug)`, and the controller adds the services not ready yet. Only the side module
+`hvxew` has the flag until the main module is reloaded (open item 287). Details:
+`docs/HISTORY.md` Milestone 491.
+
 **The Mac engine.** `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 through Hypervisor.framework,
 with two guest kernels: `Image-explore`, and `Image-explore-netns` for `network: bridge`. An image
 built at the fingerprint epoch 3 or later boots their builds with cgroups, `Image-explore-cg` and

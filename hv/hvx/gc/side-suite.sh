@@ -26,6 +26,9 @@ case $MODE in
   on) FEAT=(HYDO_HVX_REUSE=1 HYDO_HVX_CHECK_RESET=1 HYDO_HVX_HOSTCALL=1); PARTS=${*:-repro lockstep agent};;
   *) echo "usage: side-suite.sh off|on [part ...]" >&2; exit 2;;
 esac
+# SUITE_ENV (Milestone 491, tentative number): more VAR=value words for the engine's runs, as
+# SUITE_ENV=HYDO_HVX_EXIT_WINDOW=0
+[ -n "${SUITE_ENV:-}" ] && FEAT+=($SUITE_ENV)
 DEV=${HVX_DEV:-/dev/hvxgc}
 H=$(cd "$(dirname "$0")/.." && pwd)	# hv/hvx
 T=$(cd "$H/../.." && pwd)		# the tree
@@ -49,7 +52,7 @@ TESTS="hvx_test hvx_rdtsc_test hvx_step_test hvx_tscclock_test hvx_snapshot_test
 hvx_verify hvx_console_test hvx_bigmem_test hvx_scale_test hvx_cpuid_test hvx_sregs_test
 hvx_input_test hvx_smp_test hvx_virtio_iso_test hvx_virtio_pci_test hvx_fault_test hvx_net_test
 hvx_net_fault_test hvx_bug_f0_test hvx_fuzzresume_test hvx_pmu_test hvx_bigram_test hvx_avx_test
-hvx_cpucache_test hvx_sparse_test hvx_tscjit_test hvx_cmos_test hvx_exittick_test hvx_bounds_test"
+hvx_cpucache_test hvx_sparse_test hvx_tscjit_test hvx_cmos_test hvx_exittick_test hvx_bounds_test hvx_exitwin_test"
 SMPTESTS="hvx_sched_pmu_test hvx_sched_race_test hvx_sipi_test hvx_sched_sweep_test"
 declare -A EXP=(
   [hvx_virtio_iso_test]="7e586473f6e494d7" [hvx_virtio_pci_test]="3f95ef833747f3ec"

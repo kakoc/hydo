@@ -51,6 +51,15 @@ pub const HVM: Engine = Engine {
     setting: "HVM_RUN_EXITS",
 };
 
+/// Milestone 491 (tentative number): the hvx engine's words. Its limit of a phase is host time
+/// (`HVX_EXPLORE_WALL_SECS`, `--run-limit SECS`), not a count of exits, and its module records
+/// the guest's last exits (`HVX_VM_EXIT_WINDOW`): the summary of a phase that ran out of its time
+/// is that of its last tenth of host time.
+pub const HVX: Engine = Engine {
+    name: "hydo-hvx",
+    setting: "HVX_EXPLORE_WALL_SECS",
+};
+
 /// The default exit budget of a phase on both engines.
 pub const DEFAULT_BUDGET: u64 = 50_000_000;
 
@@ -66,6 +75,12 @@ pub const DATA_WORDS: &str = "exit budget data: ";
 /// [`Class::Stuck`]: the guest's clock moved at least this far (100 ms, 25 ticks of a 4 ms tick)
 /// and the guest took fewer than one timer interrupt per this much of it.
 pub const STUCK_CLOCK_NS: u64 = 100_000_000;
+
+/// Milestone 491 (tentative number): [`Class::Stuck`] also when the timer's interrupt was due at
+/// half of at least this many exits and the guest took none, however little its clock moved. On
+/// hvx the guest's clock moves with its branches, and a program that waits in a `PAUSE` loop with
+/// the timer's interrupt held back moved it 12 ms in 3,380,832 exits.
+pub const STUCK_EXITS: u64 = 1_000_000;
 
 /// How many addresses and kinds a summary keeps.
 const TOP: usize = 5;
@@ -271,6 +286,12 @@ pub fn kind_words(kind: &str) -> &str {
         "msr" => "model-specific registers",
         "hlt" => "idle waits (HLT)",
         "window" => "interrupt windows",
+        // Milestone 491 (tentative number): the hvx engine's kinds
+        "tick" => "ticks of the branch clock",
+        "cpuid" => "CPUID",
+        "rdtsc" => "reads of the TSC (RDTSC)",
+        "pause" => "spin-wait pauses (PAUSE)",
+        "cr" => "control registers",
         other => other,
     }
 }
@@ -300,7 +321,9 @@ impl Summary {
         // fewer than one timer interrupt per STUCK_CLOCK_NS of the clock (a 4 ms tick gives 25)
         let few = self.timer_taken.saturating_mul(STUCK_CLOCK_NS) < self.clock_ns;
         let starved = self.timer_due * 2 >= self.exits;
-        if self.clock_ns >= STUCK_CLOCK_NS && few && (starved || self.idle == 0) {
+        // Milestone 491 (tentative number): starved over many exits, whatever the clock did
+        let long = self.exits >= STUCK_EXITS && starved && self.timer_taken == 0;
+        if long || (self.clock_ns >= STUCK_CLOCK_NS && few && (starved || self.idle == 0)) {
             Class::Stuck
         } else {
             Class::Busy
@@ -456,6 +479,9 @@ impl Summary {
 
     /// What the class means and what to do, for engine `e`.
     pub fn advice(&self, e: Engine) -> String {
+        if e == HVX {
+            return self.host_time_advice();
+        }
         match self.class() {
             Class::Stuck => format!(
                 "no timer interrupt reached the guest, so the guest made no progress: an engine's \
@@ -479,8 +505,52 @@ impl Summary {
         }
     }
 
+    /// Milestone 491 (tentative number): [`Summary::advice`] for the hvx engine, whose limit of
+    /// a phase is host time.
+    fn host_time_advice(&self) -> String {
+        match self.class() {
+            Class::Stuck => format!(
+                "no timer interrupt reached the guest, so the guest made no progress: the \
+                 module's or a device's loop, likely a hydo bug. More host time does not help. \
+                 Please report it with `hydo version`, the run directory's result.json, \
+                 engine.log and stacks-at-end.json, and the schedule ({} names the module's \
+                 time limit)",
+                HVX.setting
+            ),
+            Class::Busy => format!(
+                "{}, and the {} phase did not end in its host time. If the system needs longer, \
+                 give more with --run-limit SECS ({}); if it does not, the guest's programs \
+                 loop: the addresses of its last exits say where",
+                if self.timer_taken == 0 {
+                    // Milestone 491: a clock that moved too little to judge (an early boot)
+                    format!(
+                        "the guest's clock moved {:.3} s in its last exits, too little to tell a \
+                         starved timer from work",
+                        self.clock_ns as f64 / 1e9
+                    )
+                } else {
+                    "the guest took its timer interrupts, so it was busy".to_string()
+                },
+                self.phase,
+                HVX.setting
+            ),
+        }
+    }
+
     /// The engine's human line: `<engine>: exit budget: ...`.
     pub fn line(&self, e: Engine) -> String {
+        if e == HVX {
+            return format!(
+                "{}: {LINE_WORDS}the {} phase ran out of its host time after {} exits: {}; {}. \
+                 {}",
+                e.name,
+                self.phase,
+                thousands(self.budget),
+                self.measured(),
+                self.sources(),
+                self.advice(e)
+            );
+        }
         format!(
             "{}: {LINE_WORDS}the {} phase used up its {} exits: {}; {}. {}",
             e.name,
@@ -607,6 +677,52 @@ mod tests {
             Summary::find(&format!("x\n{}\ny\n", s.data_line(KVM))),
             Some(s)
         );
+    }
+
+    /// Milestone 491 (tentative number): the hvx engine's line and advice speak of host time.
+    #[test]
+    fn the_hvx_line_speaks_of_host_time() {
+        let mut w = window(1_000_000);
+        for x in 900_001..=1_001_000 {
+            w.exit(x, x * 2667, "tick", 0xffffffff81000000, true, true);
+        }
+        let s = w.summary("workload", 1_001_000 * 2667);
+        assert_eq!(s.class(), Class::Stuck);
+        let l = s.line(HVX);
+        assert!(l.starts_with("hydo-hvx: exit budget: the workload phase ran out of its host time after 1,000,000 exits: "), "{l}");
+        assert!(
+            l.contains("likely a hydo bug") && l.contains("More host time does not help"),
+            "{l}"
+        );
+        assert!(l.contains("ticks of the branch clock 100,000"), "{l}");
+        assert!(
+            !l.contains("HVX_EXPLORE_WALL_SECS=") && !l.contains("HVM_RUN_EXITS"),
+            "{l}"
+        );
+        let mut b = s.clone();
+        b.timer_taken = 1000;
+        assert_eq!(b.class(), Class::Busy);
+        // a PAUSE loop with the timer's interrupt held back: little clock, many starved exits
+        let mut p = Summary {
+            phase: "boot".into(),
+            exits: 3_380_832,
+            clock_ns: 12_000_000,
+            timer_due: 3_380_832,
+            ..Summary::default()
+        };
+        assert_eq!(p.class(), Class::Stuck);
+        p.timer_taken = 1;
+        assert_eq!(p.class(), Class::Busy);
+        p.timer_taken = 0;
+        p.exits = STUCK_EXITS - 1;
+        p.timer_due = p.exits;
+        assert_eq!(p.class(), Class::Busy);
+        assert!(
+            b.advice(HVX).contains("--run-limit SECS"),
+            "{}",
+            b.advice(HVX)
+        );
+        assert_eq!(Summary::find(&s.data_line(HVX)), Some(s));
     }
 
     #[test]

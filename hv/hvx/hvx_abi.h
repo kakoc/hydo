@@ -246,8 +246,20 @@ struct hvx_config {
  */
 #define HVX_VM_EXIT_TICK	(1u << 13)
 #define HVX_PMU_LATE		(1ULL << 16)	/* HVX_VM_EXIT_TICK: the latest landing, in branches */
+/*
+ * HVX_VM_EXIT_WINDOW (milestone 491, tentative number): the module records what the guest did,
+ * for the host's account of a phase that ran out of its time (HVX_GET_EXIT_WINDOW). It keeps a
+ * ring of the last HVX_EXITWIN_N events of the VM and counters since the VM was made. An event
+ * is a VM exit that the guest made (every exit but the PMU clock's landing steps and the host's
+ * own interrupts, NMIs and preemption-timer exits) or a tick of the PMU branch clock. The ring
+ * (HVX_EXITWIN_N * 24 bytes) is allocated at HVX_CREATE_VM, so the exit path allocates nothing
+ * and takes no lock (the vCPUs run one at a time, under the VM's mutex). It only records: no
+ * guest state, snapshot or fingerprint changes, and a VM without the flag runs exactly as
+ * before. An older module ignores the flag; HVX_GET_CAPS tells.
+ */
+#define HVX_VM_EXIT_WINDOW	(1u << 14)
 /* every HVX_VM_* flag this module knows (HVX_GET_CAPS) */
-#define HVX_VM_KNOWN_FLAGS	((1u << 14) - 1)
+#define HVX_VM_KNOWN_FLAGS	((1u << 15) - 1)
 /* the CMOS clock's ports, size and time base (HVX_VM_CMOS_CLOCK) */
 #define HVX_CMOS_INDEX_PORT	0x70
 #define HVX_CMOS_DATA_PORT	0x71
@@ -1432,5 +1444,52 @@ struct hvx_cmos {
 };
 #define HVX_GET_CMOS	_IOR(HVX_IOC_MAGIC, 72, struct hvx_cmos)
 #define HVX_SET_CMOS	_IOW(HVX_IOC_MAGIC, 73, struct hvx_cmos)
+
+/*
+ * HVX_GET_EXIT_WINDOW (milestone 491, tentative number): the record of a VM made with
+ * HVX_VM_EXIT_WINDOW (EINVAL without it). The counters count since the VM was made, over all its
+ * vCPUs, and HVX_RESET_VM does not clear them: a host takes the difference of two reads. The
+ * module copies the ring's entries with an index of `since` or more (the event numbered i is
+ * entry i), oldest first, at most `n` and at most HVX_EXITWIN_N of them, the newest ones, to
+ * `ents`, and sets `n` to how many it copied. `ents` 0 or `n` 0 reads only the counters.
+ */
+#define HVX_EXITWIN_N		65536	/* the ring's entries */
+#define HVX_EXITWIN_TICK	0xffffu	/* hvx_exitwin_ent.info's reason of a PMU clock tick */
+/* hvx_exitwin_ent.info: bits 0..15 the basic exit reason (or HVX_EXITWIN_TICK), 16..17 the
+ * guest's CPL, bit 18 the timer's interrupt was due and not injected, bit 19 an interrupt was
+ * injected after this event and before the next, bit 20 one of them was the LAPIC timer's,
+ * bits 24..31 the vCPU. So the ring alone gives every count of its events. */
+#define HVX_EXITWIN_REASON(i)	((i) & 0xffffu)
+#define HVX_EXITWIN_CPL(i)	(((i) >> 16) & 3u)
+#define HVX_EXITWIN_DUE		(1u << 18)
+#define HVX_EXITWIN_IRQ		(1u << 19)
+#define HVX_EXITWIN_TIMER	(1u << 20)
+#define HVX_EXITWIN_VCPU(i)	((i) >> 24)
+struct hvx_exitwin_ent {
+	__u64 rip;		/* the guest's RIP at the exit (the instruction that made it) */
+	__u64 tsc;		/* the vCPU's virtual TSC at the exit */
+	__u32 info;		/* see above */
+	__u32 aux;		/* an I/O exit's port, an EPT exit's GPA (low 32 bits), an MSR exit's
+				 * index; 0 otherwise */
+};
+struct hvx_exitwin {
+	__u64 ents;		/* [in] userspace pointer to n struct hvx_exitwin_ent, or 0 */
+	__u64 since;		/* [in] the first event to copy */
+	__u32 n;		/* [in] the capacity of ents; [out] the entries copied */
+	__u32 cap;		/* [out] HVX_EXITWIN_N */
+	__u64 events;		/* [out] the events recorded: the index of the next one */
+	__u64 ticks;		/* [out] the PMU clock's ticks among them */
+	__u64 irqs;		/* [out] interrupts injected into the guest */
+	__u64 timer_irqs;	/* [out] of them, the LAPIC timer's vector */
+	__u64 hlt;		/* [out] HLT exits */
+	__u64 timer_due;	/* [out] events at which the timer's interrupt was due and not
+				 * injected: posted, or its deadline passed */
+	__u64 user;		/* [out] events in CPL 3 */
+	__u64 tsc;		/* [out] the virtual TSC of the vCPU of the last event */
+	__u64 hist[64];		/* [out] every VM exit by basic reason (0..63), all vCPUs: the
+				 * module's own histogram, landing steps and host interrupts too */
+	__u64 reserved[4];	/* [out] 0 */
+};
+#define HVX_GET_EXIT_WINDOW _IOWR(HVX_IOC_MAGIC, 74, struct hvx_exitwin)
 
 #endif /* _HVX_ABI_H */

@@ -2067,3 +2067,8 @@ build machine, before 2026-10-13.
   pinned reproducers of Milestones 476 and 480 ran on the main module, not on their side
   modules. The four gave their recorded fingerprints on the side module `hvxdp`, built from
   `main`'s `hvx.c`. Nothing recorded moved.
+- Milestone 491 (tentative number): a phase that runs out of hvx's time limit says what the guest
+  did in its last exits. The Mac and KVM engines do so since Milestone 484. The module records
+  them behind the opt-in flag `HVX_VM_EXIT_WINDOW` (bit 14, `HVX_GET_EXIT_WINDOW`). The record
+  changes no fingerprint. The verdict `TIMEOUT <phase>` gets the words of a busy guest or of a guest that
+  no timer interrupt reached, and names the services not ready yet (open item 287).
