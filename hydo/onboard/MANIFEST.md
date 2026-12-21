@@ -4319,6 +4319,43 @@ server's account does not count. The plan's sign-in is, in this order:
 - a guess: a sign-in route of the scan, else basic authentication. A guessed sign-in leaves
   the write a comment of the plan beside other resources, as before.
 
+Milestone 493 (tentative number): an app whose Compose file names no account gets the first user
+that the repository says how to reach, with test values only (`hydo-drive`,
+`hydo-drive@example.com`, `Hydo-drive-pass-1`). These are the sources, in this order:
+
+1. The description's setup or sign-up operation: a `POST` whose last part is `setup`,
+   `register`, `signup`, `install`, `init` or `onboard`, or whose tag is `setup`, `install` or
+   `onboarding`, with a body that takes a password.
+2. Such a route of the scan. A route of another service's sign-in, a second factor, or a
+   password reset does not count.
+3. The default account that a README or a page under `docs/` names, such as Umami's "a login
+   user with username `admin` and password `umami`". A placeholder such as `<user>` or `your-password` does
+   not count.
+
+Each account gets a `login` line, after a `firstuser` line for the request that makes it. `init`
+signs in with the first that works, and `token auto` takes the session from the answer. The
+body of each request comes from the code that validates it: a NestJS handler's `@Body()` class
+with its class-validator decorators, or the zod object that a handler parses. A sign-in whose body
+comes from the code or the description is no guess, so the app's write is a resource of the plan.
+
+The trial write of the scan prefers a collection whose item the API reads back. That is a `POST
+<path>` beside a route of `<path>/{x}`, or a `POST <col>/create` beside a `POST <col>/info` that
+reads one item by the id in its body. The body comes from the route's code. A route whose required
+fields name another item's id (`spaceId`) is left out.
+
+```text
+resource r1 http 10.89.0.12:3000
+  service docmost
+  firstuser POST /api/auth/setup {"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1","name":"hydo-drive"}
+  login POST /api/auth/login {"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}
+  login POST /api/auth/login {"username":"admin","password":"admin"}   # another account
+  token auto                        # a token field (`token`, `access_token`, under `data` too),
+                                    # else the cookies that the answer sets
+  write POST /api/spaces/create {"name":"{v}","slug":"{v}"}
+  sid json id
+  read POST /api/spaces/info {"spaceId":"{sid}"}   # a read by POST, with a body
+```
+
 The commands and checks:
 
 | file | what it does |

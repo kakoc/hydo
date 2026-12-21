@@ -4115,11 +4115,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 279. What Milestone 479 (tentative number) left of `hydo onboard --auto`'s run without faults on
     apps that it has never seen. The number may change at the merge. Open item 277 (campaign R)
     has the gaps that the milestone took up.
-    - A first start that makes its first user through a request, or a default administrator
-      that only the documentation names, gets no sign-in. Docmost makes its workspace and
-      administrator through `POST /api/auth/setup`, and Umami's default administrator is in its
-      documentation. Both apps' own APIs stay comments of the plan, and their runs drive only
-      PostgreSQL and Redis.
+    - Done in Milestone 493 (tentative number): a first user that a setup or sign-up request
+      makes, or a default account that the README documents, gets a sign-in. Docmost's and
+      Umami's own APIs are resources of the plan. Item 288 has what that milestone left.
     - `writable: overlay` after an exit without a named cause is a guess. A service that exits for
       another cause that its log does not name costs one more build and run. Docmost's cause is
       known from its source only: its logger drops the error of its write of `index.html`.
@@ -4285,3 +4283,25 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       variable, so the engine opened the main module `/dev/hvx`. The engine now gets
       `HVX_DEV=<device>` among the words after `sudo env`, names the device it opened, and `hydo
       run` stops when that is another device (open item 286).
+
+288. What Milestone 493 (tentative number) left of `--auto`'s first user. The number may change
+    at the merge.
+    - A bound folder that belongs to root stops a service that runs as another user. Vikunja runs
+      as the user 1000, and its documentation has a person run `chown 1000` of `./files` and
+      `./db`. The log names the cause (`permission denied`, `dir owner uid=0`), but `--auto`
+      gives the service `writable: overlay`, which does not help. The folder could get the
+      service's user in the service's `setup`.
+    - A description's create body fills read-only time fields and nested objects with text, and
+      Vikunja refused it (`400 Invalid model provided`). Item 279 has the same gap for optional
+      fields.
+    - A default account counts only when one line of a README or of a page under `docs/` names
+      the user and the password, next to a word such as `default`, `login` or `account`. A table
+      of variables or a screenshot of the sign-in page is not read.
+    - The body reader knows NestJS classes and zod objects. Express's `req.body` fields, Python's
+      Pydantic models and Go's structs are not read, so such a route's body stays a guess.
+    - A `firstuser` request with a token from another request (Metabase's setup takes the
+      `setup-token` of `GET /api/session/properties`) is not made. The scan does not read
+      Clojure routes.
+    - The trial write takes the first collection whose body the reader fills. It does not prefer
+      the item that the app is about. Docmost's plan writes groups, not pages, because a page
+      names its space by id.

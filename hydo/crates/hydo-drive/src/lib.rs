@@ -269,62 +269,211 @@ fn state_dir() -> std::path::PathBuf {
     )
 }
 
-/// Signs in with the plan's `login` request: the session's headers.
-pub fn login(r: &Resource) -> Result<Vec<(String, String)>, String> {
-    let Some(q) = &r.login else {
-        return Err("no login".into());
-    };
-    if r.tokens.is_empty() {
-        return Err("no login".into());
-    }
+/// The usual names of a session's token in a sign-in's answer, for `token auto`.
+const TOKEN_FIELDS: &[&str] = &[
+    "access_token",
+    "accessToken",
+    "token",
+    "jwt",
+    "id_token",
+    "auth_token",
+    "authToken",
+    "session_token",
+    "sessionToken",
+];
+
+/// Signs in with one `login` request: the session's headers, or whether the server answered
+/// (a refusal) and why not.
+fn login_with(r: &Resource, q: &plan::Req) -> Result<Vec<(String, String)>, (bool, String)> {
+    let cookies_only = r
+        .tokens
+        .iter()
+        .all(|t| matches!(t, Token::Cookie(_) | Token::Auto));
     let a = match net::http(&r.addr, &q.method, &q.path, &q.headers(&r.headers), &q.body) {
         Net::Answer(a) if a.status / 100 == 2 => a,
         // Milestone 445 (tentative number): a sign-in form that answers with a redirect and
         // its session cookie (Listmonk's `POST /admin/login`: 302 to the next page); the
         // redirect is not followed
-        Net::Answer(a)
-            if a.status / 100 == 3 && r.tokens.iter().all(|t| matches!(t, Token::Cookie(_))) =>
-        {
-            a
-        }
+        Net::Answer(a) if a.status / 100 == 3 && cookies_only => a,
         Net::Answer(a) => {
-            return Err(format!(
-                "login {} {} answered {}: {}",
-                q.method,
-                q.path,
-                a.status,
-                a.text().chars().take(160).collect::<String>()
+            return Err((
+                a.status / 100 != 5,
+                format!(
+                    "login {} {} answered {}: {}",
+                    q.method,
+                    q.path,
+                    a.status,
+                    a.text().chars().take(160).collect::<String>()
+                ),
             ))
         }
-        Net::Fail(e) | Net::Unknown(e) => return Err(format!("login: {e}")),
+        Net::Fail(e) | Net::Unknown(e) => return Err((false, format!("login: {e}"))),
     };
     let bearer = |t: String| ("Authorization".to_string(), format!("Bearer {t}"));
+    let cookie = |c: Option<&str>| -> Option<(String, String)> {
+        let all: Vec<&str> = a
+            .all("set-cookie")
+            .iter()
+            .filter_map(|v| v.split(';').next().map(str::trim))
+            .filter(|f| {
+                f.split_once('=')
+                    .is_some_and(|(k, v)| !v.is_empty() && c.is_none_or(|c| k == c))
+            })
+            .collect();
+        (!all.is_empty()).then(|| ("Cookie".to_string(), all.join("; ")))
+    };
     let mut out = Vec::new();
+    let refused = |e: String| (true, e);
     for tok in &r.tokens {
         out.push(match tok {
             Token::Json(p) => net::json_path(&a.text(), p)
                 .map(bearer)
-                .ok_or(format!("login answered without the field {p}"))?,
+                .ok_or_else(|| refused(format!("login answered without the field {p}")))?,
             Token::JsonAs(p, h) => net::json_path(&a.text(), p)
                 .map(|t| (h.clone(), t))
-                .ok_or(format!("login answered without the field {p}"))?,
+                .ok_or_else(|| refused(format!("login answered without the field {p}")))?,
             Token::Header(h) => a
                 .header(h)
                 .map(|t| bearer(t.trim().to_string()))
-                .ok_or(format!("login answered without the header {h}"))?,
-            Token::Cookie(c) => a
-                .all("set-cookie")
-                .iter()
-                .find_map(|v| {
-                    let first = v.split(';').next()?.trim();
-                    first
-                        .strip_prefix(&format!("{c}="))
-                        .map(|_| ("Cookie".to_string(), first.to_string()))
-                })
-                .ok_or(format!("login answered without the cookie {c}"))?,
+                .ok_or_else(|| refused(format!("login answered without the header {h}")))?,
+            Token::Cookie(c) => cookie(Some(c))
+                .ok_or_else(|| refused(format!("login answered without the cookie {c}")))?,
+            // Milestone 493 (tentative number): a token in a usual field (at the top or under
+            // `data`), else every cookie that the answer sets
+            Token::Auto => {
+                let text = a.text();
+                let json = TOKEN_FIELDS
+                    .iter()
+                    .flat_map(|f| [f.to_string(), format!("data.{f}")])
+                    .find_map(|p| {
+                        net::json_path(&text, &p).filter(|t| t.len() >= 8 && !t.contains(' '))
+                    });
+                match json {
+                    Some(t) => bearer(t),
+                    None => cookie(None).ok_or_else(|| {
+                        refused(format!(
+                            "login answered {} without a token field or a cookie",
+                            a.status
+                        ))
+                    })?,
+                }
+            }
         });
     }
     Ok(out)
+}
+
+/// The `login` line that signed in last (`<resource>.signin` in the state folder).
+fn chosen_login(r: &Resource) -> Option<usize> {
+    std::fs::read_to_string(state_dir().join(format!("{}.signin", r.id)))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|k| *k < r.logins.len())
+}
+
+fn keep_login(r: &Resource, k: usize) {
+    let _ = std::fs::create_dir_all(state_dir());
+    let _ = std::fs::write(
+        state_dir().join(format!("{}.signin", r.id)),
+        format!("{k}\n"),
+    );
+}
+
+/// Signs in with the plan's `login` request: the session's headers. Several `login` lines are
+/// alternatives (Milestone 493, tentative number): the one that signed in last first, then the
+/// others in order.
+pub fn login(r: &Resource) -> Result<Vec<(String, String)>, String> {
+    if r.logins.is_empty() || r.tokens.is_empty() {
+        return Err("no login".into());
+    }
+    let first = chosen_login(r);
+    let order = first
+        .into_iter()
+        .chain((0..r.logins.len()).filter(|k| Some(*k) != first));
+    let mut why = Vec::new();
+    for k in order {
+        match login_with(r, &r.logins[k]) {
+            Ok(h) => {
+                if r.logins.len() > 1 && first != Some(k) {
+                    keep_login(r, k);
+                }
+                return Ok(h);
+            }
+            Err((_, e)) => why.push(e),
+        }
+    }
+    Err(why.join("; "))
+}
+
+/// Keeps a session's headers in the state folder.
+fn keep_session(r: &Resource, got: &[(String, String)]) {
+    let path = state_dir().join(format!("{}.session", r.id));
+    let _ = std::fs::create_dir_all(state_dir());
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let text: String = got.iter().map(|(k, v)| format!("{k}\t{v}\n")).collect();
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+/// Milestone 493 (tentative number): the app's first user. For each `login` line in order, its
+/// `firstuser` requests (without a session; a refusal is noted, and the sign-in is tried all
+/// the same, because the user may be there already), then the sign-in. The first sign-in that
+/// works is the session; a server that does not answer yet is waited for until `deadline`.
+/// Returns the index of that `login` line, or why none worked.
+fn first_user(r: &Resource, deadline: Instant) -> Result<usize, (bool, String)> {
+    let mut why = Vec::new();
+    for (k, q) in r.logins.iter().enumerate() {
+        for (_, s) in r.firstuser.iter().filter(|(a, _)| *a == k) {
+            let path = tpl(&s.path, "setup", "");
+            let body = tpl(&s.body, "setup", "");
+            loop {
+                match net::http(&r.addr, &s.method, &path, &s.headers(&r.headers), &body) {
+                    Net::Answer(a) if a.status / 100 == 2 => break,
+                    Net::Answer(a) if a.status / 100 == 4 => {
+                        why.push(format!(
+                            "firstuser {} {path} answered {}: {}",
+                            s.method,
+                            a.status,
+                            a.text().chars().take(120).collect::<String>()
+                        ));
+                        break;
+                    }
+                    other => {
+                        if Instant::now() >= deadline {
+                            return Err((
+                                false,
+                                format!("firstuser {} {path}: {other:?}", s.method),
+                            ));
+                        }
+                        std::thread::sleep(Duration::from_millis(1000));
+                    }
+                }
+            }
+        }
+        loop {
+            match login_with(r, q) {
+                Ok(h) => {
+                    keep_session(r, &h);
+                    keep_login(r, k);
+                    return Ok(k);
+                }
+                Err((true, e)) => {
+                    why.push(e);
+                    break;
+                }
+                Err((false, e)) => {
+                    if Instant::now() >= deadline {
+                        return Err((false, e));
+                    }
+                    std::thread::sleep(Duration::from_millis(1000));
+                }
+            }
+        }
+    }
+    Err((true, why.join("; ")))
 }
 
 /// The headers of a request: the plan's, and the session when the plan signs in (kept in the
@@ -349,12 +498,7 @@ fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
         }
     }
     let got = login(r)?;
-    let _ = std::fs::create_dir_all(state_dir());
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    let text: String = got.iter().map(|(k, v)| format!("{k}\t{v}\n")).collect();
-    if std::fs::write(&tmp, text).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
-    }
+    keep_session(r, &got);
     h.extend(got);
     Ok(h)
 }
@@ -582,14 +726,17 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
     let n = r.reads.len();
     for (k, st) in r.reads.iter().enumerate() {
         let path = tpl(&st.path, item, sid).replace("{ref}", &taken);
+        // Milestone 493 (tentative number): a read by another method, with its body
+        let body = tpl(&st.body, item, sid).replace("{ref}", &taken);
+        let m = st.method.as_str();
         let h = match session(r, false) {
             Ok(h) => h,
             Err(e) => return Found::NoAnswer(e),
         };
-        let mut a = net::http(addr, "GET", &path, &h, "");
+        let mut a = net::http(addr, m, &path, &h, &body);
         if matches!(&a, Net::Answer(x) if x.status == 401) && r.login.is_some() {
             match session(r, true) {
-                Ok(h) => a = net::http(addr, "GET", &path, &h, ""),
+                Ok(h) => a = net::http(addr, m, &path, &h, &body),
                 Err(e) => return Found::NoAnswer(e),
             }
         }
@@ -601,7 +748,7 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
                             Some(v) => taken = v,
                             None => {
                                 return Found::No(format!(
-                                    "GET {path} answered {} without {f}",
+                                    "{m} {path} answered {} without {f}",
                                     a.status
                                 ))
                             }
@@ -615,7 +762,7 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
                         Found::Yes
                     } else {
                         Found::No(format!(
-                            "GET {path}: other bytes ({} of {} bytes)",
+                            "{m} {path}: other bytes ({} of {} bytes)",
                             a.body.len(),
                             want.len()
                         ))
@@ -625,13 +772,13 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
                 return if a.text().contains(&want) {
                     Found::Yes
                 } else {
-                    Found::No(format!("GET {path} answered {} without {want}", a.status))
+                    Found::No(format!("{m} {path} answered {} without {want}", a.status))
                 };
             }
             Net::Answer(a) if a.status == 404 || a.status == 410 => {
-                return Found::No(format!("GET {path}: {}", a.status))
+                return Found::No(format!("{m} {path}: {}", a.status))
             }
-            Net::Answer(a) => return Found::NoAnswer(format!("GET {path}: {}", a.status)),
+            Net::Answer(a) => return Found::NoAnswer(format!("{m} {path}: {}", a.status)),
             Net::Fail(e) | Net::Unknown(e) => return Found::NoAnswer(e),
         }
     }
@@ -1082,6 +1229,31 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
             say(&line);
             let _ = writeln!(out, "hydo-drive: {line}");
             return 3;
+        }
+        if !r.firstuser.is_empty() || r.logins.len() > 1 {
+            match first_user(r, deadline) {
+                Ok(k) => {
+                    let q = &r.logins[k];
+                    let _ = writeln!(
+                        out,
+                        "hydo-drive: {} signs in with login line {} of {} ({} {})",
+                        r.id,
+                        k + 1,
+                        r.logins.len(),
+                        q.method,
+                        q.path
+                    );
+                }
+                Err((answered, e)) => {
+                    let line = format!(
+                        "plan: resource {} ({}): no sign-in worked: {e}; fix the `firstuser` or `login` lines of hydo/workload/helper_drive.conf",
+                        r.id, r.addr
+                    );
+                    say(&line);
+                    let _ = writeln!(out, "hydo-drive: {line}");
+                    return if answered { 3 } else { 2 };
+                }
+            }
         }
         for s in &r.setup {
             loop {

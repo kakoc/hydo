@@ -32,6 +32,18 @@
 //!                                 counts, Milestone 445); kept in $HYDO_DRIVE_STATE (/tmp/hydo-drive),
 //!                                 signed in again after a 401
 //!   setup POST /collections {...} a setup line after `login` carries the session
+//!   firstuser POST /api/setup {...}   (Milestone 493, tentative number) a request that makes
+//!                                 the app's first user, sent once by `init` without a session
+//!                                 before the `login` line that follows it. Several `login`
+//!                                 lines are alternatives, each with the `firstuser` lines
+//!                                 before it: `init` takes the first whose sign-in works, and
+//!                                 a later sign-in tries that one first
+//!   token auto                    (Milestone 493) the answer's token in a usual field
+//!                                 (`token`, `access_token`, `accessToken`, `jwt`, at the top
+//!                                 or under `data`) as `Authorization: Bearer`, else the
+//!                                 cookies that the answer sets
+//!   read POST /api/items/info {"itemId":"{sid}"}   (Milestone 493) a read by another method,
+//!                                 with a body: an API whose reads are POSTs
 //!                                 `token json <path> as <Header>` (Milestone 434) sends the
 //!                                 field as it is in that header; several such lines send
 //!                                 several headers (Rocket.Chat: data.userId as X-User-Id and
@@ -194,6 +206,9 @@ pub enum Token {
     /// named header. Several such lines send several headers (Rocket.Chat's `X-User-Id` and
     /// `X-Auth-Token` from the answer of `POST /api/v1/login`).
     JsonAs(String, String),
+    /// `token auto` (Milestone 493, tentative number): a token in a usual field of the answer,
+    /// else the cookies that it sets.
+    Auto,
 }
 
 /// One read of the read chain: its path, and the field of its answer that the next read's
@@ -202,6 +217,10 @@ pub enum Token {
 pub struct ReadStep {
     pub path: String,
     pub take: Option<String>,
+    /// `GET`, or the method of `read <METHOD> /<path> <body>` (Milestone 493, tentative
+    /// number), with its body.
+    pub method: String,
+    pub body: String,
 }
 
 #[derive(Debug, Clone)]
@@ -220,6 +239,11 @@ pub struct Resource {
     pub expect: String,
     pub guess: bool,
     pub login: Option<Req>,
+    /// Every `login` line, in order: alternatives (Milestone 493, tentative number). `login`
+    /// is the first.
+    pub logins: Vec<Req>,
+    /// `firstuser` lines, each with the index of the `login` line that follows it.
+    pub firstuser: Vec<(usize, Req)>,
     /// The session's `token` lines: one, or several `token json <path> as <Header>`.
     pub tokens: Vec<Token>,
     /// NATS's stream or Kafka's topic, with its replicas.
@@ -288,6 +312,8 @@ impl Plan {
                         && !raw.trim_start().starts_with("header ")
                         && !raw.trim_start().starts_with("patch ")
                         && !raw.trim_start().starts_with("job ")
+                        && !raw.trim_start().starts_with("firstuser ")
+                        && !raw.trim_start().starts_with("read ")
                         && !raw.trim_start().starts_with("documented ") =>
                 {
                     &raw[..k]
@@ -346,6 +372,8 @@ impl Plan {
                             expect: "{v}".into(),
                             guess: false,
                             login: None,
+                            logins: Vec::new(),
+                            firstuser: Vec::new(),
                             tokens: Vec::new(),
                             stream: None,
                             bucket: None,
@@ -385,7 +413,17 @@ impl Plan {
                     q.signed = r.login.is_some();
                     r.setup.push(q);
                 }
-                "login" => r.login = Some(req(rest, n)?),
+                "login" => {
+                    let q = req(rest, n)?;
+                    if r.login.is_none() {
+                        r.login = Some(q.clone());
+                    }
+                    r.logins.push(q);
+                }
+                "firstuser" => {
+                    let q = req(rest, n)?;
+                    r.firstuser.push((r.logins.len(), q));
+                }
                 "token" => {
                     let as_header = rest
                         .strip_prefix("json ")
@@ -404,9 +442,10 @@ impl Plan {
                         Some(("json", f)) => Token::Json(f.trim().into()),
                         Some(("header", f)) => Token::Header(f.trim().into()),
                         Some(("cookie", f)) => Token::Cookie(f.trim().into()),
+                        _ if rest == "auto" => Token::Auto,
                         _ => {
                             return Err(format!(
-                        "line {n}: token json <path> [as <Header>] | header <Name> | cookie <name>, not `{rest}`"
+                        "line {n}: token json <path> [as <Header>] | header <Name> | cookie <name> | auto, not `{rest}`"
                     ))
                         }
                     })
@@ -444,10 +483,27 @@ impl Plan {
                         }
                     }
                 }
-                "read" => r.reads.push(ReadStep {
-                    path: rest.into(),
-                    take: None,
-                }),
+                "read" => {
+                    // `read /path` is a GET; `read POST /path {body}` (Milestone 493,
+                    // tentative number) another method with a body
+                    let (method, path, body) = match rest.split_once(' ') {
+                        Some((m, more))
+                            if !m.is_empty()
+                                && m.bytes().all(|c| c.is_ascii_uppercase())
+                                && more.trim_start().starts_with('/') =>
+                        {
+                            let q = req(rest, n)?;
+                            (q.method, q.path, q.body)
+                        }
+                        _ => ("GET".to_string(), rest.to_string(), String::new()),
+                    };
+                    r.reads.push(ReadStep {
+                        path,
+                        take: None,
+                        method,
+                        body,
+                    })
+                }
                 "ref" => match r.reads.last_mut() {
                     Some(st) => st.take = Some(rest.into()),
                     None => return Err(format!("line {n}: `ref` follows a `read` line")),
@@ -575,6 +631,12 @@ impl Plan {
                 return Err(format!(
                     "resource {}: `login` and `token` come together",
                     r.id
+                ));
+            }
+            if let Some((_, q)) = r.firstuser.iter().find(|(k, _)| *k >= r.logins.len()) {
+                return Err(format!(
+                    "resource {}: `firstuser {} {}` needs a `login` line after it",
+                    r.id, q.method, q.path
                 ));
             }
             if r.tokens.len() > 1 && r.tokens.iter().any(|t| !matches!(t, Token::JsonAs(..))) {

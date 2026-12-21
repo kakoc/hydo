@@ -87,6 +87,13 @@ acknowledges with the answer of `SAVE`.
   that the log refuses, and more RAM after an out-of-memory error. The plan signs in as the
   Compose file's administrator and reads Swagger 2.0, and the scan reads Next.js and NestJS's
   global prefix.
+- Milestone 493 (tentative number) made the app's own API a step of the plan when the app needs
+  a first user before any write works (open item 279). The sources are a setup or sign-up
+  operation of the description, such a route of the scan, and a default account of the README.
+  The plan has one sign-in per source, each after the request that makes its user, and
+  `hydo-drive init` keeps the first that works. The bodies come from the code that validates them,
+  a NestJS class or a zod object. The trial write prefers a collection whose item the API reads
+  back, also by a `POST` with the id in its body.
 - `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
   without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
   step prints its time, and a step that needs a person stops with one line.

@@ -631,6 +631,16 @@ the release:
 | x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine) | 922,768 | `abe63d48c9d0dc69854c5e1a415f67038b053acb5762cacac5274dd41eceb19d` |
 | aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine); the Mac's build is to do | 775,408 | `2678b4500cab905f3c3fd3ebe8dd080521ba29795782d90e7cd2d87a430fb15e` |
 
+Milestone 493 (tentative number) added the `firstuser` line, several `login` lines as
+alternatives, `token auto` and the read by `POST` with a body, which changed both programs again.
+`guest-programs.sha256` of both releases pins the new values. The bare-metal machine and this Mac
+each built both (`build.sh all`), with the same bytes on both:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 943,888 | `ebeaa5eaf370463306e344bda78a267a9a8d56a49e9218ad9a9a54ab35e0b1e8` |
+| aarch64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (the bare-metal machine): the same bytes | 790,392 | `2cc357b317bc899b6498912171c5591c0c7ce18ec3bacb6803149dac40d63d38` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is

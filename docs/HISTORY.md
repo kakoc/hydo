@@ -41001,3 +41001,133 @@ rule's new case changes the class of a Mac or KVM phase only when the guest took
 interrupt in 1,000,000 exits with the interrupt due at half of them.
 
 **What stays open** is in open item 287.
+
+## Milestone 493 (tentative number): `--auto`'s first user, and the app's own API in the first run
+
+Status: done on 2026-12-19, on hvx on the bare-metal machine, on the branch `m493-auto-first-user`
+(from Milestone 479's branch `m479-auto-first-run` at `487e35c53`). The number may change at the
+merge. Every `--auto` ran with `--workers 1` in a fresh copy of the app's release tag, through
+`~/bin/hvx-run`. No VM ran on the Mac. Nothing recorded moved.
+
+Milestone 479 made five apps pass their first run without a hand edit, but Docmost's and Umami's
+own write APIs stayed comments of the plan. Both need a first user before any write works.
+Docmost makes its workspace and administrator through `POST /api/auth/setup`, and Umami's
+README documents a default account. Many self-hosted apps work this way: a setup wizard's API,
+a sign-up whose first user becomes the administrator, or a documented default account. Each fix
+below is general. No code path names an app.
+
+**1. Where the first user comes from.** When the Compose file names no account (Milestone 479's
+rule comes first), the generator looks for one in this order:
+
+- the OpenAPI description's setup or sign-up operation: a `POST` whose last part is `setup`,
+  `register`, `signup`, `install`, `init`, `onboard` or `bootstrap`, or whose tag is `setup`,
+  `install` or `onboarding`, with a body that takes a password;
+- such a route of the write scan. A route of another service's sign-in (`oauth`, `sso`), a
+  second factor, a password, a token or a webhook does not count. Docmost's
+  `POST /api/integrations/oauth/install` is left out, and its `POST /api/auth/setup` is taken;
+- the default account that a line of `README*`, `INSTALL*`, `SETUP*` or a Markdown page under
+  `docs/` names, next to a word such as `default`, `login` or `account`. Umami's README says "a
+  login user with username `admin` and password `umami`". A placeholder (`<user>`,
+  `your-password`, `${VAR}`) does not count.
+
+A user that the plan makes has test values only: `hydo-drive`, `hydo-drive@example.com` and
+`Hydo-drive-pass-1`. A documented default is the app's own published default, never a person's
+credential.
+
+**2. The sign-in tries each account in turn.** The plan gets a `login` line for each account,
+after a `firstuser` line for the request that makes it. `hydo-drive init` sends each
+`firstuser` request without a session, then its `login`. It keeps the first sign-in that
+works, in `<resource>.signin` of its state folder. A later sign-in, after a restart, tries that
+line first. A refused `firstuser` request does not end its alternative, because the user may
+exist already. When no sign-in works, `init` stops the run with one line that names each refusal.
+`token auto` takes the session from a usual field of the answer (`token`, `access_token`,
+`accessToken`, `jwt`, at the top or under `data`) as `Authorization: Bearer`. Else it takes the
+cookies that the answer sets, which Docmost's sign-in does (`authToken`).
+
+**3. Bodies from the code that validates them.** A new reader (`hydo-cli/src/bodyscan.rs`)
+gives the fields of a route's JSON body:
+
+- a NestJS handler's `@Body() dto: SomeDto`, with the class's class-validator decorators
+  (`@IsEmail()`, `@IsUUID()`, `@IsOptional()`, `@MinLength(8)`, `@IsIn([...])`) and its base
+  class (`extends`, `PartialType`, `OmitType`, `PickType`), across the imports;
+- a zod object that a handler parses, in place or by name (`parseRequest(request, schema)`,
+  `schema.parse(...)`), in the route's file or a file that it imports (`./schema`, `@/lib/x`);
+- an OpenAPI request schema.
+
+A first user's or a sign-in's body gets the account's name, address and password, and the
+other required fields `hydo`. A sign-in whose body comes from the code or the description is no
+guess, so the app's write is a resource of the plan, not a comment.
+
+**4. A collection that the API reads back.** The trial write of the scan now prefers a create
+whose item the API reads back. That is a `POST <path>` beside a route of `<path>/{x}` (for a Next.js
+route file, one that exports `GET`), or a `POST <col>/create` beside a `POST <col>/info` that
+reads one item by the id in its body. `hydo-drive` reads such an item with `read POST <path>
+<body>`. The write's body comes from the route's code: its required fields, and its optional
+`name`, `title` and `description`. A text gets the item's value `{v}`, a field named `domain`
+`{v}.example.com`, a URL `https://{v}.example.com`, and a text with a minimum length is padded. A
+route whose required fields name another item's id (`spaceId`), a UUID, or an enumeration of
+constants is left out. Docmost's plan writes groups (`POST /api/groups/create`, read back by
+`POST /api/groups/info {"groupId": "{sid}"}`), and Umami's writes links (`POST /api/links`, read
+back at `/api/links/{sid}`). Milestone 479 had taken `POST /api/attachments/upload-image` and
+`POST /api/batch`.
+
+**5. Three fixes of the OpenAPI reading.** A description whose `PUT` of a collection makes an item
+and whose `POST` updates one (Vikunja's `PUT /labels`) gets the `PUT` as the trial write. Before,
+it took `PUT /labels/{id}`, an update of an item that does not exist. The operation of a plan's
+line is now found part by part. A description's `/{username}/avatar` had matched every path with
+a `/` before `avatar`, and hid the write's security, so the plan got no sign-in. A create whose
+body does not hold the item's value `{v}` comes after the others, because the read cannot find
+such an item.
+
+**The proof.** Each app ran `--auto` with one worker on hvx, in a fresh copy of its tag. The
+column before is Milestone 479's build, the one of that milestone's proof, and the
+column after is this branch. The times are from the start of `--auto` to the end of the run without faults, on a
+machine that other sessions shared. The same build's times varied by a factor of two in a day.
+Three builds of the branch ran. Build 1 is `aa030714e`, and build 2 (`6554d0b05`) adds the first
+two fixes of item 5. Build 3 (`17c3df5b6`) adds item 5's skip of a create body without `{v}`.
+Build 3 differs from build 2 only in the OpenAPI reading, so the runs without a description
+(Docmost, Umami, Metabase) are the same with both. Gotify's and PhotoPrism's plans were checked to
+be the same with Milestone 479's build, build 2 and build 3 (step 1 only, without a VM).
+
+| app | before (Milestone 479's build) | after (this branch) |
+|---|---|---|
+| Umami 3.5.1 | passed after 119 s. The plan's own write was a comment (`POST /api/batch`); the run checked only PostgreSQL through `hydo-sql`, and had no `writes` check. 0 of 20 schedules failed | passed after 110 s (build 1) and 106 s (build 2). The plan signs in as the README's `admin` and writes links (`POST /api/links`); 10 of 10 acknowledged links were read back. 0 of 20 failed |
+| Docmost 0.98.1 | passed after 1,023 s (the run with `writable: overlay`, then more RAM). The plan's write was a comment (`POST /api/attachments/upload-image`); 2 of 20 failed: Redis's torn append-only file after a power cut, and one known documented loss | passed after 590 s (build 1) and 402 s (build 2), with the same two fixes of the run. The plan makes the first user through `POST /api/auth/setup` and writes groups; 6 of the 10 acknowledged writes were groups, all read back. 1 of 20 failed, the same Redis cause |
+| PhotoPrism 261029 | Milestone 479: passed after 178 s, 10 of 20 failed | passed after 286 s (build 2), the same plan, 10 of 20 failed (a clock step back, as before) |
+| Gotify 3.2.0 | Milestone 479: passed after 43 s, 6 of 20 failed | passed after 49 s (build 1) and 52 s (build 2), the same plan; 5 of 20 failed with build 1, and 6 with build 2 |
+| Metabase 0.66.1 | Milestone 479: passed after 590 s, 0 of 20 failed | the run without faults passed after 691 s (build 2), with the same two fixes (`writable: overlay`, then 2,048 MiB). The machine ran 6 seeds in 44 minutes, so the exploration was stopped there (0 failed) |
+
+**One more app with a first user, Vikunja 2.8.0.** Vikunja's Swagger 2.0 description has
+`POST /register` and `POST /login`, and creates items with `PUT` (`PUT /labels`). Its Compose file
+is the documentation's, with the folders `./files` and `./db` bound in.
+
+- Before this milestone, the plan took `PUT /api/v1/labels/{id}`, an update, with no sign-in
+  (item 5's matching hid the write's security).
+- After, `--auto` stopped at its first run. Vikunja runs as the user 1000, and the bound folders
+  that Docker and hydo make belong to root. The documentation has a person run
+  `chown 1000` of both. With that line added as the service's `setup` by hand, the plan
+  registered `hydo-drive` and signed in. The trial write `PUT /api/v1/labels` was refused
+  (`400 Invalid model provided`), because the description's body fills the label's read-only
+  time fields with text (open item 279 has that gap). Build 2 had taken `PUT /filters` with an
+  empty body (`412`); build 3 skips a create whose body does not hold the item's value.
+
+**Nothing recorded moved.** No engine, guest kernel, agent or default of a run changed, so the
+fingerprint epoch stays 8. `hydo-drive`'s bytes changed (`ebeaa5ea…` for x86_64, `2cc357b3…` for
+arm64, both built on the bare-metal machine and on this Mac with the same bytes;
+docs/BUILD-PINS.md), and no recorded example's commands call `hydo-drive`. The import is
+unchanged, so its goldens stay. The pinned reproducers ran with build 2's `hydo` through
+`~/bin/hvx-run` and gave their values. The epoch-2 images gave `a76d7fe857fdb37c` and
+`efbde7b57264be0f`, and the epoch-7 images `db33d71069816103` and `c421af1ccb714225`.
+
+**Tests.** On the bare-metal machine, the format check passed. So did clippy with `-D warnings`
+on hydo's crate and on hydo-drive's.
+
+These tests passed: hydo's `--bin hydo` (341) and `it` (85), hydo-agents's `it` (16), and
+hydo-config (2 and 6). So did hydo-release's `it` (21) and hydo-drive's tests (8, 1, 3, and 7). The
+goldens `cli.jsonl` and `agents.jsonl` were recorded again for the guide's and MANIFEST.md's new
+text (`HYDO_BLESS=1`). hydo-drive's new `tests/first_user.rs` tests the alternatives, `firstuser`,
+`token auto` with cookies, and a read by `POST`. `bodyscan::tests` reads a NestJS class with its base
+class, and zod objects in place and imported. New `autogen::tests` cover a setup route of NestJS,
+a README's default account with Next.js routes, and a description that registers its first user.
+
+What stays open is open item 288.
