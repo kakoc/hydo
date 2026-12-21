@@ -23,6 +23,7 @@ root:
     /etc/hosts: |
       127.0.0.1 localhost
       ::1 localhost ip6-localhost ip6-loopback
+      127.0.1.1 hvm (none)
       10.89.0.15 db
     # PostgreSQL's synchronous_commit, set with ALTER SYSTEM and a reload (the knob S)
     /etc/pg-sync-commit.sh: |
