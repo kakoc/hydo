@@ -1,0 +1,6 @@
+# A candidate in Gotify 3.2.0 (RESULTS.md, "The first run of hydo onboard --auto"). A power cut
+# before step 20 rolls back the last user that POST /user answered 200 for: SQLite runs in its
+# default rollback-journal mode with mattn/go-sqlite3's synchronous = NORMAL, and the commit's
+# delete of gotify.db-journal is not synced before the cut. RESULTS.md has the fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=20

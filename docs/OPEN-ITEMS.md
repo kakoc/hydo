@@ -4134,8 +4134,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       refuses the write.
     - A Next.js catch-all route (`[...slug]`, Payload's whole API) has a parameter in its path,
       and the trial write takes no such route.
-    - Gotify's first exploration failed 6 of 20 schedules: after a power cut a user that the API
-      acknowledged was gone. Gotify keeps its users in SQLite. Not investigated.
+    - Investigated after the milestone. Gotify's first exploration failed 6 of 20 schedules,
+      because a power cut rolls back the last user that the API acknowledged. SQLite's rollback
+      journal with `synchronous = NORMAL` does not sync the delete of the journal that ends a
+      commit. The folder `hydo/onboard/examples/gotify/auto` and its `RESULTS.md` have the runs.
     - `--auto` fitted PhotoPrism's disk with a data disk of 256 MiB beside its root of 3,776
       MiB, too small for photos (item 277).
     - The variable `HOSTNAME` does not reach a service (item 249). A Compose file's `hostname:`

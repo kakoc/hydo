@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=30
+# One read of a collection's list, as a client makes it (hydo-drive); the read-back judges
+# the lists at the end.
+exec hydo-drive list

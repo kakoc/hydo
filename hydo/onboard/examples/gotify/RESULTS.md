@@ -7,14 +7,18 @@ in one guest of hvx on the bare-metal machine, and looks for bugs that nobody re
 
 ## The short answers
 
-- **What was found?** Nothing. Every acknowledged application, rename, message, and delete was
-  there after kills, graceful stops, pauses, network faults, power cuts, and clock steps
+- **What was found?** One candidate, not posted. A power cut rolls back the last user that
+  `POST /user` answered `200` for (section "The power cut of the `--auto` folder"). The
+  hand-written client found nothing: every acknowledged application, rename, message, and delete
+  was there after kills, graceful stops, pauses, network faults, power cuts, and clock steps
   (section "The explorations").
-- **Why did it hold?** Gotify keeps SQLite in its default rollback-journal mode and lets one
-  connection write at a time (section "Why it held").
-- **How far did `hydo onboard --auto` get?** Step 4 of 5, in 1 minute 15 seconds. The route scan
-  read a route of a `gin` group without its path and wrote a plan line that `hydo-drive` refused
-  (section "How far `hydo onboard --auto` got").
+- **Why did the hand-written client's writes hold?** Gotify keeps SQLite in its default
+  rollback-journal mode and lets one connection write at a time (section "Why it held").
+- **How far did `hydo onboard --auto` get?** In Milestone 444 (tentative number), step 4 of 5, in
+  1 minute 15 seconds. The route scan read a route of a `gin` group without its path and wrote a
+  plan line that `hydo-drive` refused (section "How far `hydo onboard --auto` got"). In
+  Milestone 479 (tentative number) its run without faults passed with no hand edit, and its
+  exploration found the power-cut loss (the folder `auto/`).
 
 ## The version
 
@@ -69,6 +73,10 @@ syncs the journal and the database at each commit. Gotify also limits SQLite to 
 (`database/database.go:74-79`), and a new application's sort key is chosen inside a transaction
 with a unique index (`database/application.go:41-47`, `model/application.go:66`).
 
+The folder `auto/` later found that a power cut can roll back the last commit (section "The power
+cut of the `--auto` folder"). Why the power cuts of the hand-written client did not show it was
+not investigated.
+
 ## How far `hydo onboard --auto` got
 
 `hydo onboard --auto` ran in a copy of the tag `v3.2.0` with the documentation's Compose file as
@@ -94,10 +102,71 @@ administrator's password, and a message needs an application's token.
 - A message needs the token that `POST /application` answers. A plan of fixed requests cannot
   carry a token from an earlier write (open item 239 has the same for Vaultwarden).
 
+## The power cut of the `--auto` folder
+
+Milestone 479 (tentative number) ran `hydo onboard --auto --workers 1` again in a copy of the tag
+`v3.2.0`, with the documentation's Compose file as `compose.yaml`. The folder `auto/` holds what
+it wrote: `auto/compose.yaml` and `auto/hydo/`. Its run without faults passed after 43 s with no
+hand edit. The plan of `hydo-drive` (`auto/hydo/workload/helper_drive.conf`) signs in as the
+Compose file's administrator `admin` and makes users with `POST /user`. The check `writes` reads
+each acknowledged user back with `GET /user/{id}` after the faults.
+
+**The exploration.** `--seeds 1-20` failed 6 of its 20 schedules (seeds 1, 5, 6, 12, 17 and 20).
+Each failed schedule has a power cut, and 7 of the 20 had one. Each run lost one user, the last
+one acknowledged before the cut. Seed 1 lost `r0-28` (system id 14), and its replays gave the same
+fingerprint `c94f8a3c11bf691d` 4 times with two builds of `hydo`.
+
+**The cause.** Gotify's default connection is `data/gotify.db` without options
+(`config/config.go:119`). So SQLite runs in its rollback-journal mode (`DELETE`), and
+`mattn/go-sqlite3` v1.14.32 sets `synchronous = NORMAL` on every connection (`sqlite3.go:1108`,
+`1746`). A commit in this mode ends when SQLite deletes `gotify.db-journal`. SQLite syncs the
+folder after that delete only with `synchronous = EXTRA`. ext4 writes the delete at its next
+journal commit, 5 s later by default, or at the next `fsync`. A power cut in that window brings the
+journal back, and SQLite rolls the committed transaction back when Gotify opens the database.
+
+**The disk at the restart.** `hydo inspect` of the replay of seed 1 showed the data folder at the
+recovery boot's stop before Gotify started:
+
+- `gotify.db` (69,632 bytes) held the row of `r0-28`.
+- `gotify.db-journal` (21,032 bytes, 5 pages, a valid header) was there, from the same second as
+  the acknowledged `POST /user`.
+
+At the stop after Gotify was ready, the journal was gone and `gotify.db` lacked the row. The next
+user that the check made got the id 14 again.
+
+**The setting that matters.** The 7 schedules with a power cut ran once each with
+`GOTIFY_DATABASE_CONNECTION` set:
+
+| `GOTIFY_DATABASE_CONNECTION` | schedules that failed |
+|---|---|
+| `data/gotify.db` (the default, written out) | 5 of 7 |
+| `data/gotify.db?_sync=FULL` | 6 of 7 |
+| `data/gotify.db?_sync=EXTRA` | 0 of 7 |
+| `data/gotify.db?_journal=WAL&_sync=FULL` | 0 of 7 |
+
+**A plain power cut.** `disk=cut | run C=20` cuts the power before step 20, with no other fault.
+It ran on hvx with this repository's `hydo` after the merges of Milestones 491 to 496 (its
+`hydo-drive` is `63a44a1f…`):
+
+| image | `disk=cut \| run C=20` | `disk=cut \| run C=12` |
+|---|---|---|
+| `auto/hydo/hydo.yaml` | `VIOLATION [writes.acked-outcome]`: `r0-30` (system id 20) lost, `fp=7199db362ed9f6d3` twice | `VIOLATION [writes.acked-outcome]`: `r0-19` (system id 16) lost, `fp=411724f83f066b5f` twice |
+| the same with `GOTIFY_DATABASE_CONNECTION: "data/gotify.db?_sync=EXTRA"` | `OK`, 18 acknowledged users read back, `fp=e4ce97ae2fffbbea` | `OK`, 14 acknowledged users read back, `fp=3514004756aeba77` |
+
+`auto/hydo/regressions/power-cut-rolls-back-last-user.schedule` saves the schedule `disk=cut |
+run C=20`. The fingerprints depend on the image, and the bytes of `hydo-drive` are in it. Milestone
+479's build gave `abf0644150c1b1cc` for the default image and `9a657e6c1d91af1b` with `_sync=EXTRA`.
+
 ## Summary
 
 Gotify 3.2.0 (Milestone 444, tentative number): `hydo/onboard/examples/gotify` (RESULTS.md). One
 container with SQLite, as the documentation's Compose file runs it. A Go client makes
 applications, changes their descriptions, and sends and deletes messages; the checks read every
-write back and page through the messages. Nothing was found: 20 blind schedules and 32 aimed
-power cuts and kills held. Open item 243 has what `hydo onboard --auto` lacked.
+write back and page through the messages. The hand-written client found nothing: 20 blind
+schedules and 32 aimed power cuts and kills held. Open item 243 has what `hydo onboard --auto`
+lacked then. One candidate, not posted:
+
+- New: the folder `auto/` (Milestone 479's `hydo onboard --auto`, users through `POST /user`)
+  found that a power cut rolls back the last acknowledged user. SQLite's rollback journal with
+  `synchronous = NORMAL` does not sync the delete of the journal that ends a commit (`C=20`;
+  `?_sync=EXTRA` passes).
