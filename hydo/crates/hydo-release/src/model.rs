@@ -294,8 +294,9 @@ pub fn asset_release_path(p: Platform, asset: &str) -> Option<String> {
             if let Some(f) = a.strip_prefix("tc/").or_else(|| a.strip_prefix("netns/")) {
                 return Some(format!("guest/tc/{f}"));
             }
-            // the symbols and layouts of the kernels of the fingerprint epoch 7 lie beside them,
-            // where `hydo inspect stacks` and the resource account look (Milestone 419)
+            // the symbols and layouts of the kernels of the fingerprint epochs 7 and 10 lie beside
+            // them, where `hydo inspect stacks` and the resource account look (Milestones 419 and
+            // 510)
             let kernel = a
                 .strip_suffix(".System.map")
                 .or_else(|| a.strip_suffix(".btf"))
@@ -305,6 +306,9 @@ pub fn asset_release_path(p: Platform, asset: &str) -> Option<String> {
                         "Image-explore-io"
                             | "Image-explore-netns-io"
                             | "Image-explore-containers-io"
+                            | "Image-explore-io-sc"
+                            | "Image-explore-netns-io-sc"
+                            | "Image-explore-containers-io-sc"
                     )
                 })
                 .unwrap_or(a);
@@ -316,7 +320,10 @@ pub fn asset_release_path(p: Platform, asset: &str) -> Option<String> {
                 | "Image-explore-containers"
                 | "Image-explore-io"
                 | "Image-explore-netns-io"
-                | "Image-explore-containers-io" => Some(format!("hv/hvm/explore/out/{a}")),
+                | "Image-explore-containers-io"
+                | "Image-explore-io-sc"
+                | "Image-explore-netns-io-sc"
+                | "Image-explore-containers-io-sc" => Some(format!("hv/hvm/explore/out/{a}")),
                 "busybox"
                 | "mke2fs"
                 | "hydo_fc"

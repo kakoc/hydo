@@ -34,11 +34,17 @@
 #   guest/bzImage-kvm-smp-containers-io            (Milestone 376; the same place, PROCIO=1
 #                                                  [CONTAINERS=1] [SMP=1] sh hv/kvm/linux/build-kernel.sh);
 #                                                  the four above stay for images built before
+#   guest/bzImage-kvm-io-sc,                       the four KVM kernels with SYN cookies too, for images
+#   guest/bzImage-kvm-smp-io-sc,                   built at the fingerprint epoch 10 and later
+#   guest/bzImage-kvm-containers-io-sc,            (Milestone 510; the same place, PROCIO=1 SYNCOOKIES=1
+#   guest/bzImage-kvm-smp-containers-io-sc         [CONTAINERS=1] [SMP=1] sh hv/kvm/linux/build-kernel.sh);
+#                                                  the four with /proc/<pid>/io stay for images of the
+#                                                  epochs 7 to 9
 #   guest/bzImage.System.map, and                  the symbols and layouts that `hydo inspect stacks` and
-#   guest/<each of the four>.System.map and .btf   the resource account read beside the kernel (Milestone
+#   guest/<each of the eight>.System.map and .btf  the resource account read beside the kernel (Milestone
 #                                                  419): the map of the nixpkgs output of guest/bzImage (whose
 #                                                  BTF is in its image), and the KVM kernels' files from the
-#                                                  same place (SYMBOLS=1 PROCIO=1 [CONTAINERS=1] [SMP=1] sh
+#                                                  same place (SYMBOLS=1 PROCIO=1 [SYNCOOKIES=1] [CONTAINERS=1] [SMP=1] sh
 #                                                  hv/kvm/linux/build-kernel.sh; docs/BUILD-PINS.md "The KVM
 #                                                  kernels' symbols and layouts")
 #   guest/busybox                                  static busybox 1.37.0 (every image's /bin)
@@ -101,9 +107,9 @@ if [ ! -f "$A/.complete" ]; then
     W=\$(mktemp -d /dev/shm/hydo-linux-release.XXXXXX); trap 'chmod -R u+w \$W; rm -rf \$W' EXIT
     cd \$W && tar xf - >&2
     mkdir -p out/guest/modules out/tools/bin out/tools/lib out/redis
-    cp ~/hydo/build/bzImage ~/hydo/build/bzImage-kvm ~/hydo/build/bzImage-kvm-smp ~/hydo/build/bzImage-kvm-cg ~/hydo/build/bzImage-kvm-smp-cg ~/hydo/build/bzImage-kvm-containers ~/hydo/build/bzImage-kvm-smp-containers ~/hydo/build/bzImage-kvm-io ~/hydo/build/bzImage-kvm-smp-io ~/hydo/build/bzImage-kvm-containers-io ~/hydo/build/bzImage-kvm-smp-containers-io ~/hydo/build/initramfs-kafka.cpio.gz out/guest/
+    cp ~/hydo/build/bzImage ~/hydo/build/bzImage-kvm ~/hydo/build/bzImage-kvm-smp ~/hydo/build/bzImage-kvm-cg ~/hydo/build/bzImage-kvm-smp-cg ~/hydo/build/bzImage-kvm-containers ~/hydo/build/bzImage-kvm-smp-containers ~/hydo/build/bzImage-kvm-io ~/hydo/build/bzImage-kvm-smp-io ~/hydo/build/bzImage-kvm-containers-io ~/hydo/build/bzImage-kvm-smp-containers-io ~/hydo/build/bzImage-kvm-io-sc ~/hydo/build/bzImage-kvm-smp-io-sc ~/hydo/build/bzImage-kvm-containers-io-sc ~/hydo/build/bzImage-kvm-smp-containers-io-sc ~/hydo/build/initramfs-kafka.cpio.gz out/guest/
     cp $LINUX_OUT/System.map out/guest/bzImage.System.map
-    for k in bzImage-kvm-io bzImage-kvm-smp-io bzImage-kvm-containers-io bzImage-kvm-smp-containers-io; do
+    for k in bzImage-kvm-io bzImage-kvm-smp-io bzImage-kvm-containers-io bzImage-kvm-smp-containers-io bzImage-kvm-io-sc bzImage-kvm-smp-io-sc bzImage-kvm-containers-io-sc bzImage-kvm-smp-containers-io-sc; do
       cp ~/hydo/build/\$k.System.map ~/hydo/build/\$k.btf out/guest/
     done
     cp $BUSYBOX out/guest/busybox
@@ -123,7 +129,7 @@ if [ ! -f "$A/.complete" ]; then
       ldd \$b | sed -n 's#.*=> \(/nix/store/[^ ]*\) .*#\1#p; s#^\s*\(/nix/store/[^ ]*ld-linux-x86-64.so.2\) .*#\1#p'
     done | sort -u | while read l; do cp -L \$l out/tools/lib/\$(basename \$l); done
     cp $REDIS/bin/redis-server $REDIS/bin/redis-cli out/redis/
-    chmod -R u+w out/tools out/redis out/guest/bzImage out/guest/bzImage-kvm out/guest/bzImage-kvm-smp out/guest/bzImage-kvm-cg out/guest/bzImage-kvm-smp-cg out/guest/bzImage-kvm-containers out/guest/bzImage-kvm-smp-containers out/guest/bzImage-kvm-io out/guest/bzImage-kvm-smp-io out/guest/bzImage-kvm-containers-io out/guest/bzImage-kvm-smp-containers-io out/guest/initramfs-kafka.cpio.gz out/guest/busybox out/guest/*.System.map out/guest/*.btf
+    chmod -R u+w out/tools out/redis out/guest/bzImage out/guest/bzImage-kvm out/guest/bzImage-kvm-smp out/guest/bzImage-kvm-cg out/guest/bzImage-kvm-smp-cg out/guest/bzImage-kvm-containers out/guest/bzImage-kvm-smp-containers out/guest/bzImage-kvm-io out/guest/bzImage-kvm-smp-io out/guest/bzImage-kvm-containers-io out/guest/bzImage-kvm-smp-containers-io out/guest/bzImage-kvm-io-sc out/guest/bzImage-kvm-smp-io-sc out/guest/bzImage-kvm-containers-io-sc out/guest/bzImage-kvm-smp-containers-io-sc out/guest/initramfs-kafka.cpio.gz out/guest/busybox out/guest/*.System.map out/guest/*.btf
     cd out && tar cf - .
   " | ( cd "$A" && tar xpf - )
   touch "$A/.complete"
@@ -154,8 +160,9 @@ mkdir -p "$REL/bin" "$REL/libexec/bin" "$REL/hydo/onboard" \
 # M172: in the release since 0.2.0, with guest/bzImage-kvm, and since 0.3.2 guest/bzImage-kvm-smp
 # for --vcpus N; since the fingerprint epoch 3 also guest/bzImage-kvm-cg and bzImage-kvm-smp-cg,
 # since Milestone 256 the variant for containers, bzImage-kvm-containers and bzImage-kvm-smp-containers,
-# and since the fingerprint epoch 7 the four builds with /proc/<pid>/io, bzImage-kvm-io,
-# bzImage-kvm-smp-io, bzImage-kvm-containers-io and bzImage-kvm-smp-containers-io),
+# since the fingerprint epoch 7 the four builds with /proc/<pid>/io, bzImage-kvm-io,
+# bzImage-kvm-smp-io, bzImage-kvm-containers-io and bzImage-kvm-smp-containers-io, and for the
+# fingerprint epoch 10 the four builds with SYN cookies, the same names with -sc),
 # bin/hydo-build (the image builder with its own command line, for scripts; `hydo build` is the same builder with the release's tools) and
 # bin/hydo-fetch-image (what fetch-images.sh of `hydo compose` calls), and the gRPC driver
 # generator (libexec/hydo-grpc-gen, started by the wrapper bin/hydo-grpc-gen, which points its

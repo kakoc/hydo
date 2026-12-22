@@ -128,6 +128,81 @@ fn proc_io_false_keeps_the_kernels_of_epoch_6() {
     assert!(!old.proc_io());
 }
 
+/// Milestone 510 (tentative number): an arm64 image of the fingerprint epoch 10 names the kernels
+/// with SYN cookies; one of the epochs 7 to 9 keeps the kernels without them, and
+/// `guest.proc_io: false` keeps the kernels of epoch 6 at every epoch.
+#[test]
+fn the_kernels_with_syn_cookies_from_epoch_10() {
+    use kernels::{record_at, CONTAINERS};
+    let c = Some(CONTAINERS);
+    for e in [7, 9] {
+        assert_eq!(
+            record_at(e, "arm64", false, None, true).kernel.sha256,
+            kernels::ARM64_KERNEL_IO.sha256
+        );
+        assert_eq!(
+            record_at(e, "arm64", true, None, true).kernel.sha256,
+            kernels::ARM64_NETNS_KERNEL_IO.sha256
+        );
+        assert_eq!(
+            record_at(e, "arm64", true, c, true).kernel.sha256,
+            kernels::ARM64_KERNEL_CONTAINERS_IO.sha256
+        );
+    }
+    for e in [10, 11] {
+        let a = record_at(e, "arm64", false, None, true);
+        assert_eq!(a.kernel.file, "Image-explore-io-sc");
+        assert_eq!(a.kernel.sha256, kernels::ARM64_KERNEL_IO_SC.sha256);
+        assert_eq!(a.epoch, e);
+        let n = record_at(e, "arm64", true, None, true);
+        assert_eq!(n.kernel.file, "Image-explore-netns-io-sc");
+        assert_eq!(n.kernel.sha256, kernels::ARM64_NETNS_KERNEL_IO_SC.sha256);
+        for netns in [false, true] {
+            let k = record_at(e, "arm64", netns, c, true);
+            assert_eq!(k.kernel.file, "Image-explore-containers-io-sc");
+            assert_eq!(
+                k.kernel.sha256,
+                kernels::ARM64_KERNEL_CONTAINERS_IO_SC.sha256
+            );
+            assert_eq!(k.kernel_variant.as_deref(), Some("containers"));
+        }
+        // guest.proc_io: false keeps the kernels of epoch 6
+        assert_eq!(
+            record_at(e, "arm64", false, None, false).kernel.sha256,
+            kernels::ARM64_KERNEL_CG.sha256
+        );
+        assert_eq!(
+            record_at(e, "arm64", true, c, false).kernel.sha256,
+            kernels::ARM64_KERNEL_CONTAINERS.sha256
+        );
+        // the x86_64 record still names hvx's kernel, which has SYN cookies; the KVM engine
+        // picks its build by the record's epoch
+        let x = record_at(e, "x86_64", false, None, true);
+        assert_eq!(x.kernel, kernels::record_for("x86_64", false).kernel);
+        assert_eq!(x.epoch, e);
+    }
+    // this hydo's own records are those of its epoch
+    assert_eq!(
+        kernels::record_for("arm64", true),
+        record_at(hydo_image::EPOCH, "arm64", true, None, true)
+    );
+    assert_eq!(
+        kernels::arm64_kernel(false),
+        kernels::arm64_kernel_at(hydo_image::EPOCH, false, true)
+    );
+    // the files are distinct and each has its own pin
+    let all = [
+        kernels::ARM64_KERNEL_IO_SC,
+        kernels::ARM64_NETNS_KERNEL_IO_SC,
+        kernels::ARM64_KERNEL_CONTAINERS_IO_SC,
+    ];
+    for k in all {
+        assert!(KNOWN.contains(&k), "{}", k.file);
+        assert_eq!(k.version, "6.6.35");
+        assert_eq!(k.sha256.len(), 64, "{}", k.file);
+    }
+}
+
 #[test]
 fn the_containers_variant() {
     // arm64: the record names the variant's kernel, with or without service networks
