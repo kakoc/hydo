@@ -1087,8 +1087,12 @@ fn body_for(spec: &Value, schema: &Value, depth: usize) -> Value {
     if let Some(Value::Array(all)) = s.get("allOf") {
         let mut m = Map::new();
         for a in all {
-            if let Value::Object(o) = body_for(spec, a, depth) {
-                m.extend(o);
+            match body_for(spec, a, depth) {
+                Value::Object(o) => m.extend(o),
+                // Milestone 501 (tentative number): Swagger's `allOf` of one `$ref` that gives a
+                // value a description (Vikunja's `repeat_mode`, an enumeration of numbers)
+                other if all.len() == 1 => return other,
+                _ => {}
             }
         }
         return Value::Object(m);
@@ -1255,10 +1259,25 @@ fn client_sets(spec: &Value, k: &str, p: &Value) -> bool {
         "server-generated",
         "set automatically",
         "automatically set",
+        // Milestone 501 (tentative number): Vikunja's task's `done_at`, `index` and counts
+        "cannot be set",
+        "system-controlled",
+        "calculated",
+        "computed",
+        "only present when",
+        "only be populated",
     ]
     .iter()
     .any(|w| desc.contains(w))
     {
+        return false;
+    }
+    // Milestone 501 (tentative number): a text named like a time (`due_date`, `startedAt`,
+    // `end_time`) without a format, which the item's value cannot fill, and a count
+    if ty.as_deref() == Some("string") && p.get("enum").is_none() && time_name(k) {
+        return false;
+    }
+    if n.ends_with("count") && matches!(ty.as_deref(), Some("integer" | "number")) {
         return false;
     }
     let object = ty.as_deref() == Some("object")
@@ -1281,6 +1300,20 @@ fn client_sets(spec: &Value, k: &str, p: &Value) -> bool {
         }
     }
     true
+}
+
+/// A field's name that names a time or a date: `due_date`, `done_at`, `startedAt`, `end_time`,
+/// `deadline`.
+fn time_name(k: &str) -> bool {
+    let low = k.to_ascii_lowercase();
+    matches!(low.as_str(), "date" | "time" | "due" | "deadline" | "timestamp")
+        || ["_at", "-at", "_date", "-date", "_time", "-time", "timestamp", "deadline"]
+            .iter()
+            .any(|s| low.ends_with(s))
+        || ["At", "Date", "Time"].iter().any(|s| {
+            k.strip_suffix(s)
+                .is_some_and(|x| x.ends_with(|c: char| c.is_ascii_lowercase()))
+        })
 }
 
 /// A field's name (lower case, letters and digits only) that names a time the server sets: the
@@ -2345,6 +2378,18 @@ fn token_source(
         };
         cands.push((rank, p.clone(), keys[0].clone()));
     }
+    token_lines(cands, &repo, &spec_base(spec), "the description names")
+}
+
+/// The `firstuser GET` and `keep` lines of up to three reads of a setup token, best first
+/// (`cands`: rank, path, the answer's field), the kept name, and how. `named` says where a read
+/// of rank 0 has the field.
+fn token_lines(
+    mut cands: Vec<(u8, String, String)>,
+    repo: &Option<String>,
+    base: &str,
+    named: &str,
+) -> Option<(Vec<String>, String, String)> {
     cands.sort();
     if cands.is_empty() {
         return None;
@@ -2358,7 +2403,6 @@ fn token_source(
     if var.is_empty() || matches!(var.as_str(), "id" | "v" | "sid" | "ref" | "jid") {
         return None;
     }
-    let base = spec_base(spec);
     let mut lines = Vec::new();
     let mut gets = Vec::new();
     for (rank, p, k) in cands.iter().take(3) {
@@ -2369,8 +2413,8 @@ fn token_source(
         ));
         gets.push(format!("GET {base}{p}"));
     }
-    let from = match (&repo, cands[0].0) {
-        (_, 0) => "that the description names".to_string(),
+    let from = match (repo, cands[0].0) {
+        (_, 0) => format!("that {named}"),
         (Some(r), _) => format!("named {r} in the repository's code"),
         (None, _) => "of the same name".to_string(),
     };
@@ -2448,8 +2492,68 @@ fn repo_spelling(top: &Path, word: &str, field: &str) -> Option<String> {
         .map(|(k, _)| k)
 }
 
+/// Milestone 501 (tentative number): where a setup body's token comes from when no OpenAPI
+/// description lists the reads: the `GET` routes of the code ([`crate::writescan::scan_gets`])
+/// without a parameter, up to three, in this order:
+///
+/// - a `GET` whose handler's code names the field (its next 60 lines);
+/// - a `GET` under the setup's own path, or beside it (`GET /api/onboarding/status` beside
+///   `POST /api/onboarding/setup`);
+/// - a `GET` whose last word names settings (`properties`, `settings`, `config`).
+///
+/// The field's name in the answer is the spelling of `<setup word><token field>` that the
+/// repository's code uses most, else the body's field.
+fn route_token_source(
+    top: &Path,
+    gets: &[crate::writescan::Route],
+    setup: &str,
+    field: &str,
+) -> Option<(Vec<String>, String, String)> {
+    let low_setup = setup.trim_end_matches('/').to_ascii_lowercase();
+    let (parent, word) = low_setup.rsplit_once('/').unwrap_or(("", &low_setup));
+    let repo = repo_spelling(top, word, field);
+    let keys: Vec<String> = repo
+        .iter()
+        .cloned()
+        .chain(std::iter::once(field.to_string()))
+        .collect();
+    let mut cands: Vec<(u8, String, String)> = Vec::new();
+    for g in gets {
+        let p = g.path.trim_end_matches('/');
+        if !p.starts_with('/') || p.split('/').any(is_param) || cands.iter().any(|c| c.1 == p) {
+            continue;
+        }
+        let low = p.to_ascii_lowercase();
+        let last = low.rsplit('/').next().unwrap_or("");
+        let (file, line) = g.handler_at.clone().unwrap_or((g.file.clone(), g.line));
+        let code: String = std::fs::read_to_string(top.join(&file))
+            .map(|t| {
+                t.lines()
+                    .skip(line.saturating_sub(1))
+                    .take(60)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default();
+        let rank = if keys.iter().any(|k| code.contains(k.as_str())) {
+            0
+        } else if (!word.is_empty() && low.split('/').any(|part| part == word))
+            || (!parent.is_empty() && low.rsplit_once('/').is_some_and(|(pp, _)| pp == parent))
+        {
+            1
+        } else if PUBLIC_SETTINGS.contains(&last) {
+            2
+        } else {
+            continue;
+        };
+        cands.push((rank, p.to_string(), keys[0].clone()));
+    }
+    token_lines(cands, &repo, "", "its handler's code names")
+}
+
 /// The first user that a setup or sign-up route of the scan makes, with the body that its code
-/// validates, else a guessed one.
+/// validates, else a guessed one. Milestone 501 (tentative number): a body that takes a token
+/// reads it first from a `GET` of the code ([`route_token_source`]).
 fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
     let r = w
         .routes
@@ -2460,8 +2564,10 @@ fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
         crate::bodyscan::FIRST_EMAIL,
         crate::bodyscan::FIRST_PASSWORD,
     );
-    let (body, from) = match crate::bodyscan::route_fields(top, r)
-        .and_then(|f| crate::bodyscan::account_body(&f, u, Some(e), pw))
+    let fields = crate::bodyscan::route_fields(top, r);
+    let (mut body, from) = match fields
+        .as_ref()
+        .and_then(|f| crate::bodyscan::account_body(f, u, Some(e), pw))
     {
         Some(b) => (b, "its body from the code"),
         None => (
@@ -2469,16 +2575,36 @@ fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
             "a guessed body",
         ),
     };
+    let mut why = format!(
+        "the first user that the route POST {} makes ({}:{}, {from})",
+        r.path, r.file, r.line
+    );
+    let mut before = Vec::new();
+    if let Some(field) = fields.as_deref().and_then(crate::bodyscan::token_field) {
+        let gets = crate::writescan::scan_gets(top);
+        if let Some((lines, var, how)) = route_token_source(top, &gets, &r.path, &field) {
+            if let Ok(Value::Object(mut o)) = serde_json::from_str::<Value>(&body) {
+                o.insert(field.clone(), Value::from(format!("{{{var}}}")));
+                body = Value::Object(o).to_string();
+            }
+            before = lines;
+            why.push_str(&format!(", with the {field} {how}"));
+        }
+    }
+    let user = if fields.as_deref().is_some_and(|f| {
+        !crate::bodyscan::names_a_user(f) && crate::bodyscan::takes_an_email(f)
+    }) {
+        e
+    } else {
+        u
+    };
     Some(Account {
-        user: u.into(),
+        user: user.into(),
         email: Some(e.into()),
         pw: pw.into(),
-        before: Vec::new(),
+        before,
         first: Some((r.path.clone(), body)),
-        why: format!(
-            "the first user that the route POST {} makes ({}:{}, {from})",
-            r.path, r.file, r.line
-        ),
+        why,
     })
 }
 
@@ -2888,6 +3014,11 @@ fn singular(word: &str) -> String {
 }
 
 impl MainHints {
+    /// Whether the README's head or its title names the word (in the singular).
+    pub fn names(&self, word: &str) -> bool {
+        self.readme.iter().chain(&self.title).any(|w| w == word)
+    }
+
     /// The README's head and title, or nothing without a README.
     pub fn of(top: &Path) -> MainHints {
         let mut v: Vec<PathBuf> = std::fs::read_dir(top)
@@ -2993,6 +3124,299 @@ fn ops_under(paths: &Map<String, Value>, col: &str) -> usize {
         .sum()
 }
 
+/// A path's part that is a parameter (`{id}`, or `:id` in a route of the code).
+fn is_param(part: &str) -> bool {
+    (part.starts_with('{') && part.ends_with('}')) || part.starts_with(':')
+}
+
+/// A path with each parameter as `{}`: the same route whatever its parameters' names
+/// (`/projects/{id}/views` and `/projects/{project}/views`).
+fn path_shape(p: &str) -> String {
+    p.split('/')
+        .map(|x| if is_param(x) { "{}" } else { x })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// The name that a `keep` line gives an item of the collection `col`: its last word in the
+/// singular, letters and digits only (`/projects/{id}/views` → `view`), with a number after it
+/// when another kept item or the plan's own names (`{id}`, `{v}`, `{sid}`) have it.
+fn kept_name(col: &str, taken: &[String]) -> Option<String> {
+    let last = col
+        .trim_end_matches('/')
+        .rsplit('/')
+        .find(|s| !s.is_empty() && !is_param(s))?;
+    let word: String = singular(last)
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    if word.is_empty() {
+        return None;
+    }
+    let free = |n: &str| {
+        !matches!(n, "id" | "v" | "sid" | "ref" | "jid") && !taken.iter().any(|t| t == n)
+    };
+    std::iter::once(word.clone())
+        .chain((2..10).map(|i| format!("{word}{i}")))
+        .find(|n| free(n))
+}
+
+/// A field's name that names another item by its id (`project_id`, `spaceId`, `boardID`): the
+/// item's word in the singular (`project`), or None.
+fn reference_word(k: &str) -> Option<String> {
+    let stem = k
+        .strip_suffix("_id")
+        .or_else(|| k.strip_suffix("-id"))
+        .or_else(|| k.strip_suffix("Id"))
+        .or_else(|| k.strip_suffix("ID"))?;
+    let w = singular(stem);
+    (!w.is_empty()).then_some(w)
+}
+
+/// The create of a collection: its `POST`, else its `PUT`, whose body holds the item's value
+/// `{v}`: (the method, the operation, the body).
+fn create_of<'a>(
+    spec: &Value,
+    paths: &'a Map<String, Value>,
+    col: &str,
+) -> Option<(&'static str, &'a Value, Value)> {
+    ["post", "put"].into_iter().find_map(|verb| {
+        let op = paths.get(col)?.get(verb)?;
+        let body = json_body(spec, op).unwrap_or(Value::Object(Map::new()));
+        body.to_string()
+            .contains("{v}")
+            .then_some((if verb == "post" { "POST" } else { "PUT" }, op, body))
+    })
+}
+
+/// The field of a create's answer that holds the new item's id: the one that the read's
+/// parameter names (PhotoPrism's `{uid}` is the album's `UID`), else the answer's id.
+fn created_id(spec: &Value, op: &Value, param: Option<&str>) -> String {
+    let named = param.and_then(|p| {
+        let want = p.trim_matches(['{', '}', ':']);
+        answer_schema(spec, op).and_then(|sch| {
+            props_of(spec, sch)
+                .into_iter()
+                .map(|(k, _)| k)
+                .find(|k| k.eq_ignore_ascii_case(want))
+                .cloned()
+        })
+    });
+    named
+        .or_else(|| answer_id(spec, op))
+        .unwrap_or_else(|| "id".into())
+}
+
+/// Milestone 501 (tentative number): a create's body whose required field names another item
+/// by its id (`project_id`) takes the id that a `keep` line holds: an item that the plan makes
+/// already (a parent of the path), else one that a `setup` line makes first through the create
+/// of the collection of that word at the top of the API. Adds those lines to `lines` and their
+/// names to `kept`, and returns the body's text. A field that no collection makes keeps its
+/// value.
+fn body_with_refs(
+    spec: &Value,
+    base: &str,
+    paths: &Map<String, Value>,
+    body: &Value,
+    lines: &mut Vec<String>,
+    kept: &mut Vec<String>,
+) -> String {
+    let Some(o) = body.as_object() else {
+        return body.to_string();
+    };
+    let mut o = o.clone();
+    let mut raw: Vec<String> = Vec::new();
+    let mut names: Vec<&String> = paths.keys().collect();
+    names.sort();
+    for (k, v) in o.iter_mut() {
+        let Some(word) = reference_word(k) else {
+            continue;
+        };
+        if k.eq_ignore_ascii_case("id") {
+            continue;
+        }
+        let var = match kept.iter().find(|x| x.trim_end_matches(char::is_numeric) == word) {
+            Some(x) => x.clone(),
+            None => {
+                let Some(col) = names.iter().find(|c| {
+                    !c.contains('{')
+                        && c.rsplit('/').next().is_some_and(|l| singular(l) == word)
+                        && create_of(spec, paths, c).is_some()
+                }) else {
+                    continue;
+                };
+                let (verb, op, pbody) = create_of(spec, paths, col).expect("checked above");
+                let Some(var) = kept_name(col, kept) else {
+                    continue;
+                };
+                let item = names
+                    .iter()
+                    .find_map(|p| {
+                        p.strip_prefix(col.as_str())
+                            .and_then(|r| r.strip_prefix('/'))
+                            .filter(|r| is_param(r))
+                    })
+                    .map(str::to_string);
+                lines.push(format!("  setup {verb} {base}{col} {pbody}"));
+                lines.push(format!(
+                    "  keep {var} {}",
+                    created_id(spec, op, item.as_deref())
+                ));
+                kept.push(var.clone());
+                var
+            }
+        };
+        if v.is_number() {
+            // a number's id goes in without quotes
+            *v = Value::String(format!("@hydo-raw:{var}@"));
+            raw.push(var);
+        } else {
+            *v = Value::String(format!("{{{var}}}"));
+        }
+    }
+    let mut text = Value::Object(o).to_string();
+    for var in raw {
+        text = text.replace(&format!("\"@hydo-raw:{var}@\""), &format!("{{{var}}}"));
+    }
+    text
+}
+
+/// Milestone 501 (tentative number): the trial write of an item that is made under another
+/// item's path (Vikunja's `PUT /projects/{id}/tasks`): each item that a parameter of the path
+/// names (one or two) is made first by a `setup` line through its own collection's create, and
+/// `keep` gives its id to the path. The item is read back under the same path
+/// (`.../tasks/{x}`), else at a collection of the same word at the top of the API
+/// (`GET /tasks/{id}`). Its score is [`main_score`] of its path, with the routes of that
+/// collection at the top; when the README's head names the item, it ranks above the item that
+/// holds it, as tasks are what a to-do app's projects hold. Returns the score, the lines and
+/// why.
+fn nested_create(
+    spec: &Value,
+    base: &str,
+    paths: &Map<String, Value>,
+    hints: &MainHints,
+    p: &str,
+    verb: &str,
+) -> Option<(i64, Vec<String>, String)> {
+    let parts: Vec<&str> = p.split('/').collect();
+    let last = *parts.last()?;
+    if last.is_empty() || is_param(last) {
+        return None;
+    }
+    let params: Vec<usize> = (0..parts.len()).filter(|i| is_param(parts[*i])).collect();
+    if params.is_empty()
+        || params.len() > 2
+        || params.iter().any(|i| *i < 2 || is_param(parts[i - 1]))
+    {
+        return None;
+    }
+    let ops = paths.get(p)?;
+    let op = ops.get(verb)?;
+    // a PUT beside a POST of the same path is an update
+    if verb == "put" && ops.get("post").is_some() {
+        return None;
+    }
+    let body = json_body(spec, op).unwrap_or(Value::Object(Map::new()));
+    if !body.to_string().contains("{v}") {
+        return None;
+    }
+    let word = singular(last);
+    let mut names: Vec<&String> = paths.keys().collect();
+    names.sort_by_key(|k| (k.len(), (*k).clone()));
+    let gets = |k: &&String| paths[*k].get("get").is_some();
+    // the read of one item: under the same path, else at the top of the API
+    let shape = path_shape(p);
+    let nested_read = names.iter().copied().filter(gets).find(|k| {
+        k.rsplit_once('/')
+            .is_some_and(|(c, l)| is_param(l) && path_shape(c) == shape)
+    });
+    let top_read = names.iter().copied().filter(gets).find(|k| {
+        k.rsplit_once('/').is_some_and(|(c, l)| {
+            is_param(l)
+                && !c.is_empty()
+                && !c.contains('{')
+                && c.rsplit('/').next().is_some_and(|x| singular(x) == word)
+        })
+    });
+    let read = nested_read.or(top_read)?;
+    let read_param = read.rsplit('/').next().unwrap_or("");
+    // the parents, in the path's order
+    let mut lines: Vec<String> = Vec::new();
+    let mut kept: Vec<String> = Vec::new();
+    let mut fill: Vec<(String, String)> = Vec::new();
+    let filled = |t: &str, fill: &[(String, String)]| -> String {
+        let mut s = t.to_string();
+        for (a, b) in fill {
+            s = s.replace(a.as_str(), &format!("{{{b}}}"));
+        }
+        s
+    };
+    let mut made: Vec<String> = Vec::new();
+    let mut parent_score = None;
+    for &i in &params {
+        // the parent's own path, whatever the names of its parameters
+        let shape = path_shape(&parts[..i].join("/"));
+        let col = paths.keys().find(|k| path_shape(k) == shape)?.clone();
+        let (pverb, pop, pbody) = create_of(spec, paths, &col)?;
+        let var = kept_name(&col, &kept)?;
+        let id = created_id(spec, pop, Some(parts[i]));
+        let ptext = body_with_refs(spec, base, paths, &pbody, &mut lines, &mut kept);
+        // the parent's parameters take the names of the item's path
+        let mut ppath: Vec<&str> = col.split('/').collect();
+        ppath.truncate(i);
+        for (j, x) in ppath.iter_mut().enumerate() {
+            if is_param(x) {
+                *x = parts[j];
+            }
+        }
+        lines.push(format!(
+            "  setup {pverb} {base}{} {ptext}",
+            filled(&ppath.join("/"), &fill)
+        ));
+        lines.push(format!("  keep {var} {id}"));
+        kept.push(var.clone());
+        fill.push((parts[i].to_string(), var));
+        made.push(col.clone());
+        let pfields = pbody.as_object().map(|o| o.len()).unwrap_or(0);
+        parent_score = Some(main_score(hints, &col, ops_under(paths, &col), pfields));
+    }
+    let text = body_with_refs(spec, base, paths, &body, &mut lines, &mut kept);
+    let upper = verb.to_ascii_uppercase();
+    lines.push(format!("  write {upper} {base}{} {text}", filled(p, &fill)));
+    lines.push(format!("  sid json {}", created_id(spec, op, Some(read_param))));
+    let rpath = match (nested_read, read.rsplit_once('/')) {
+        // the item's own path, with its parents' kept names
+        (Some(_), _) => format!("{}/{{sid}}", filled(p, &fill)),
+        (None, Some((c, _))) => format!("{c}/{{sid}}"),
+        _ => return None,
+    };
+    lines.push(format!("  read {base}{rpath}"));
+    lines.extend(
+        openapi_ops(spec, base, paths, p)
+            .into_iter()
+            .map(|l| filled(&l, &fill)),
+    );
+    // the routes of the item: under its path, and of its collection at the top of the API
+    let mut routes = ops_under(paths, p);
+    if nested_read.is_none() {
+        if let Some((c, _)) = read.rsplit_once('/') {
+            routes += ops_under(paths, c);
+        }
+    }
+    let fields = body.as_object().map(|o| o.len()).unwrap_or(0);
+    let mut score = main_score(hints, p, routes, fields);
+    if hints.names(&word) {
+        if let Some(ps) = parent_score {
+            score = score.max(ps + 1);
+        }
+    }
+    let why = format!(
+        "the OpenAPI description's {upper} {p} and GET {read}, in {} that setup lines make",
+        made.join(" and ")
+    );
+    Some((score, lines, why))
+}
+
 /// One HTTP resource read from an OpenAPI description: the lines under `resource ... http`,
 /// without the README's hints (the tests' descriptions).
 #[cfg(test)]
@@ -3079,11 +3503,15 @@ pub fn from_openapi_for(spec: &Value, hints: &MainHints) -> Option<(Vec<String>,
         let id = named
             .or_else(|| answer_id(spec, post))
             .unwrap_or_else(|| "id".into());
-        let mut lines = vec![
-            format!("  write {upper} {base}{col} {body}"),
+        // Milestone 501 (tentative number): a required field that names another item gets
+        // that item from a setup line first
+        let mut lines = Vec::new();
+        let text = body_with_refs(spec, &base, paths, &body, &mut lines, &mut Vec::new());
+        lines.extend([
+            format!("  write {upper} {base}{col} {text}"),
             format!("  sid json {id}"),
             format!("  read {base}{col}/{{sid}}"),
-        ];
+        ]);
         lines.extend(openapi_ops(spec, &base, paths, &col));
         let fields = body.as_object().map(|o| o.len()).unwrap_or(0);
         let score = main_score(hints, &col, ops_under(paths, &col), fields);
@@ -3093,6 +3521,20 @@ pub fn from_openapi_for(spec: &Value, hints: &MainHints) -> Option<(Vec<String>,
                 lines,
                 format!("the OpenAPI description's {upper} {col} and GET {p}"),
             ));
+        }
+    }
+    // Milestone 501 (tentative number): an item that is made under another item's path
+    // (Vikunja's `PUT /projects/{id}/tasks`), with the items that its path and its body name
+    // made first; of the same score, the collection at the top of the API stays first
+    for (verb, p) in ["post", "put"]
+        .iter()
+        .flat_map(|v| names.iter().map(move |p| (*v, p)))
+    {
+        let Some((score, lines, why)) = nested_create(spec, &base, paths, hints, p, verb) else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|b| score > b.0) {
+            best = Some((score, lines, why));
         }
     }
     if let Some((_, lines, why)) = best {
@@ -8300,6 +8742,215 @@ mod tests {
         assert_eq!(main_score(&h, "/api/v1/labels", 0, 0), 3 - 15);
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&d2);
+    }
+
+    /// Milestone 501 (tentative number): a NestJS app without an OpenAPI description whose
+    /// setup body requires a token that its public status read gives: the route scan lists the
+    /// `GET` routes too, and the plan reads the token first, from the read whose code names it,
+    /// then the one beside the setup.
+    #[test]
+    fn a_setup_token_from_a_get_route_of_the_code() {
+        let d = tree(
+            "setup-token-routes",
+            &[
+                (
+                    "src/main.ts",
+                    "import { NestFactory } from '@nestjs/core';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  app.setGlobalPrefix('api');\n}\n",
+                ),
+                (
+                    "src/onboarding/onboarding.controller.ts",
+                    "import { Controller, Get, Post, Body } from '@nestjs/common';\nimport { SetupInstanceDto } from './dto/setup-instance.dto';\n@Controller('onboarding')\nexport class OnboardingController {\n  @Get('version')\n  version() {\n    return { version: '1' };\n  }\n\n  @Get('status')\n  async getStatus() {\n    const needsSetup = await this.service.needsSetup();\n    return { needsSetup, setupToken: await this.service.token() };\n  }\n\n  @Post('setup')\n  async setup(@Body() dto: SetupInstanceDto) {}\n}\n",
+                ),
+                (
+                    "src/onboarding/dto/setup-instance.dto.ts",
+                    "export class SetupInstanceDto {\n  @IsNotEmpty()\n  @IsString()\n  adminUsername: string;\n  @IsNotEmpty()\n  @MinLength(8)\n  adminPassword: string;\n  @IsOptional()\n  @IsEmail()\n  adminEmail?: string;\n  @IsNotEmpty()\n  @IsString()\n  setupToken: string;\n}\n",
+                ),
+                (
+                    "src/settings/settings.controller.ts",
+                    "import { Controller, Get } from '@nestjs/common';\n@Controller('settings')\nexport class SettingsController {\n  @Get('config')\n  config() {\n    return {};\n  }\n}\n",
+                ),
+            ],
+        );
+        let w = crate::writescan::scan_writes(&d);
+        // the scan of the writes lists no read
+        assert!(w.routes.iter().all(|r| r.method != "GET"));
+        let gets: Vec<String> = crate::writescan::scan_gets(&d)
+            .iter()
+            .map(|r| r.path.clone())
+            .collect();
+        for p in [
+            "/api/onboarding/status",
+            "/api/onboarding/version",
+            "/api/settings/config",
+        ] {
+            assert!(gets.iter().any(|g| g == p), "{p} in {gets:?}");
+        }
+        let a = setup_route(&d, &w).unwrap();
+        assert_eq!(
+            a.before,
+            vec![
+                "  firstuser GET /api/onboarding/status",
+                "  keep setuptoken setupToken",
+                "  firstuser GET /api/onboarding/version",
+                "  keep setuptoken setupToken",
+                "  firstuser GET /api/settings/config",
+                "  keep setuptoken setupToken",
+            ],
+            "{}",
+            a.why
+        );
+        let (path, body) = a.first.clone().unwrap();
+        assert_eq!(path, "/api/onboarding/setup");
+        let b: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(b["setupToken"], "{setuptoken}", "{body}");
+        assert!(
+            a.why.contains("with the setupToken that its handler's code names, read from GET /api/onboarding/status"),
+            "{}",
+            a.why
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 501 (tentative number): a to-do app's description in the shape of Vikunja's
+    /// (Swagger 2.0, a `PUT` that makes an item): a task is made under a project's path and read
+    /// at the top of the API. The README names tasks, so the plan writes tasks in a project that
+    /// a setup line makes, not projects. The task's optional times, counts and the fields that
+    /// the server sets stay out of its body, and an enumeration behind `allOf` is a number.
+    #[test]
+    fn a_task_under_a_project_that_a_setup_line_makes() {
+        use serde_json::json;
+        let op = |summary: &str, body: Option<&str>, answer: &str| {
+            let mut params = vec![json!({"name": "id", "in": "path", "required": true, "type": "integer"})];
+            if let Some(b) = body {
+                params.push(json!({"name": "x", "in": "body", "required": true, "schema": {"$ref": format!("#/definitions/{b}")}}));
+            }
+            json!({"summary": summary, "parameters": params,
+                   "responses": {"200": {"schema": {"$ref": format!("#/definitions/{answer}")}}}})
+        };
+        let task_props = json!({
+            "id": {"type": "integer"},
+            "title": {"type": "string", "minLength": 1},
+            "description": {"type": "string"},
+            "done": {"type": "boolean"},
+            "done_at": {"type": "string", "description": "This field is system-controlled and cannot be set via API."},
+            "due_date": {"type": "string", "description": "The time when the task is due."},
+            "startedAt": {"type": "string"},
+            "index": {"type": "integer", "description": "The task index, calculated per project"},
+            "comment_count": {"type": "integer"},
+            "priority": {"type": "integer"},
+            "repeat_mode": {"allOf": [{"$ref": "#/definitions/RepeatMode"}], "description": "how it repeats"},
+            "project_id": {"type": "integer"},
+            "created": {"type": "string"}
+        });
+        let spec = as_openapi3(json!({
+            "swagger": "2.0",
+            "basePath": "/api/v1",
+            "definitions": {
+                "Project": {"type": "object", "properties": {
+                    "id": {"type": "integer"}, "title": {"type": "string"},
+                    "parent_project_id": {"type": "integer"}, "is_archived": {"type": "boolean"}}},
+                "Task": {"type": "object", "properties": task_props},
+                "View": {"type": "object", "properties": {"id": {"type": "integer"}, "title": {"type": "string"}}},
+                "Bucket": {"type": "object", "properties": {"id": {"type": "integer"}, "title": {"type": "string"}}},
+                "RepeatMode": {"type": "integer", "enum": [0, 1, 2]},
+                "Card": {"type": "object", "required": ["title", "board_id"], "properties": {
+                    "id": {"type": "integer"}, "title": {"type": "string"}, "board_id": {"type": "integer"}}},
+                "Board": {"type": "object", "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}}
+            },
+            "paths": {
+                "/projects": {"get": {"summary": "all"}, "put": {"summary": "Create a project",
+                    "parameters": [{"name": "p", "in": "body", "schema": {"$ref": "#/definitions/Project"}}],
+                    "responses": {"201": {"schema": {"$ref": "#/definitions/Project"}}}}},
+                "/projects/{id}": {"get": op("one", None, "Project"), "post": op("update", Some("Project"), "Project"), "delete": op("delete", None, "Project")},
+                "/projects/{id}/users": {"get": op("users", None, "Project"), "put": op("share", None, "Project")},
+                "/projects/{id}/webhooks": {"get": op("hooks", None, "Project")},
+                "/projects/{id}/background": {"get": op("bg", None, "Project"), "delete": op("bg", None, "Project")},
+                "/projects/{id}/tasks": {"put": op("Create a task", Some("Task"), "Task")},
+                "/projects/{id}/views": {"get": op("views", None, "View"), "put": op("Create a view", Some("View"), "View")},
+                "/projects/{project}/views/{view}/buckets": {"get": op("buckets", None, "Bucket"), "put": op("Create a bucket", Some("Bucket"), "Bucket")},
+                "/projects/{project}/views/{view}/buckets/{bucket}": {"get": op("one bucket", None, "Bucket")},
+                "/tasks/{id}": {"get": op("Get one task", None, "Task"), "post": op("update", Some("Task"), "Task"), "delete": op("delete", None, "Task")},
+                "/tasks/{id}/comments": {"get": op("comments", None, "Task")},
+                "/tasks/{id}/labels": {"get": op("labels", None, "Task")}
+            }
+        }));
+        let d = tree(
+            "nested-todo",
+            &[(
+                "README.md",
+                "# Todo\n\n> The task manager you actually own.\n\nPlease consider supporting the project.\n",
+            )],
+        );
+        let (lines, why) = from_openapi_for(&spec, &MainHints::of(&d)).unwrap();
+        assert_eq!(
+            lines,
+            vec![
+                "  setup PUT /api/v1/projects {\"title\":\"{v}\"}",
+                "  keep project id",
+                "  write PUT /api/v1/projects/{project}/tasks {\"title\":\"{v}\",\"description\":\"{v}\",\"priority\":1,\"repeat_mode\":0}",
+                "  sid json id",
+                "  read /api/v1/tasks/{sid}",
+            ],
+            "{why}"
+        );
+        assert!(why.contains("PUT /projects/{id}/tasks and GET /tasks/{id}"), "{why}");
+        hydo_drive_parses(&format!(
+            "resource r0 http a:1\n  login POST /api/v1/login {{\"username\":\"a\",\"password\":\"b\"}}\n  token auto\n{}\n",
+            lines.join("\n")
+        ));
+        // a README that does not name tasks: projects hold most routes and stay the item
+        let (lines, _) = from_openapi_for(&spec, &MainHints::default()).unwrap();
+        assert_eq!(lines[0], "  write PUT /api/v1/projects {\"title\":\"{v}\"}");
+        // two parents: a bucket of a view of a project; and a required id of an item at the
+        // top of the API, made by a setup line first
+        let paths = spec["paths"].as_object().unwrap();
+        let (_, lines, why) = nested_create(
+            &spec,
+            "/api/v1",
+            paths,
+            &MainHints::default(),
+            "/projects/{project}/views/{view}/buckets",
+            "put",
+        )
+        .unwrap();
+        assert_eq!(
+            lines,
+            vec![
+                "  setup PUT /api/v1/projects {\"title\":\"{v}\"}",
+                "  keep project id",
+                "  setup PUT /api/v1/projects/{project}/views {\"title\":\"{v}\"}",
+                "  keep view id",
+                "  write PUT /api/v1/projects/{project}/views/{view}/buckets {\"title\":\"{v}\"}",
+                "  sid json id",
+                "  read /api/v1/projects/{project}/views/{view}/buckets/{sid}",
+                "  list /api/v1/projects/{project}/views/{view}/buckets",
+            ],
+            "{why}"
+        );
+        let mut cards = spec.clone();
+        cards["paths"]["/cards"] = json!({"post": {"summary": "Create a card",
+            "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/definitions/Card"}}}},
+            "responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/definitions/Card"}}}}}}});
+        cards["paths"]["/cards/{id}"] = json!({"get": {"summary": "one"}});
+        cards["paths"]["/boards"] = json!({"post": {"summary": "Create a board",
+            "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/definitions/Board"}}}}}});
+        let mut kept = Vec::new();
+        let mut pre = Vec::new();
+        let body = json_body(&cards, &cards["paths"]["/cards"]["post"]).unwrap();
+        let text = body_with_refs(
+            &cards,
+            "",
+            cards["paths"].as_object().unwrap(),
+            &body,
+            &mut pre,
+            &mut kept,
+        );
+        assert_eq!(text, "{\"title\":\"{v}\",\"board_id\":{board}}");
+        assert_eq!(
+            pre,
+            vec!["  setup POST /boards {\"name\":\"{v}\"}", "  keep board id"]
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Milestone 496 (tentative number): a NestJS wiki whose page names its space by id: the
