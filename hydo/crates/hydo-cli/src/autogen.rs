@@ -9690,4 +9690,125 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&d);
     }
+
+    /// Milestone 505 (tentative number): a Flask app whose blueprints take their prefixes where
+    /// they are registered, through a package that imports them again, with Flask's converters,
+    /// rules without a first slash, routes under an `if`, and marshmallow schemas. The first user
+    /// comes from the onboarding route, not from the sign-up that a setting may turn off, and the
+    /// sign-in is the route whose handler says so.
+    #[test]
+    fn milestone_505_a_flask_app_with_registered_blueprints() {
+        let d = tree(
+            "flask-blueprints",
+            &[
+                (
+                    "backend/app/api/register.py",
+                    "from flask import Blueprint\nfrom app.config import app\nimport app.controller as api\n\napiv1 = Blueprint(\"api\", __name__)\napiv1.register_blueprint(api.auth, url_prefix=\"/auth\")\napiv1.register_blueprint(api.onboarding, url_prefix=\"/onboarding\")\napiv1.register_blueprint(api.shelf, url_prefix=\"/shelf\")\napp.register_blueprint(apiv1, url_prefix=\"/api\")\n",
+                ),
+                ("backend/app/controller/__init__.py", "from .auth import *\nfrom .onboarding import *\nfrom .shelf import *\n"),
+                ("backend/app/controller/auth/__init__.py", "from .auth_controller import auth\n"),
+                (
+                    "backend/app/controller/auth/auth_controller.py",
+                    "from flask import Blueprint\nfrom app.helpers import validate_args\nfrom .schemas import Login, Signup\n\nauth = Blueprint(\"auth\", __name__)\n\nif not DISABLE_PASSWORD_LOGIN:\n\n    @auth.route(\"\", methods=[\"POST\"])\n    @validate_args(Login)\n    def login(args):\n        return {}\n\nif OPEN_REGISTRATION:\n\n    @auth.route(\"signup\", methods=[\"POST\"])\n    @validate_args(Signup)\n    def signup(args):\n        return {}\n",
+                ),
+                (
+                    "backend/app/controller/auth/schemas.py",
+                    "from marshmallow import fields, Schema\n\nclass Login(Schema):\n    username = fields.String(required=True, validate=lambda a: a)\n    password = fields.String(required=True, load_only=True)\n    device = fields.String(required=False)\n\nclass Signup(Schema):\n    username = fields.String(required=True)\n    email = fields.Email(required=True)\n    password = fields.String(required=True)\n",
+                ),
+                ("backend/app/controller/onboarding/__init__.py", "from .onboarding_controller import onboarding\n"),
+                (
+                    "backend/app/controller/onboarding/onboarding_controller.py",
+                    "from flask import Blueprint\nfrom app.helpers import validate_args\nfrom .schemas import OnboardSchema\n\nonboarding = Blueprint(\"onboarding\", __name__)\n\n@onboarding.route(\"\", methods=[\"POST\"])\n@validate_args(OnboardSchema)\ndef onboard(args):\n    return {}\n",
+                ),
+                (
+                    "backend/app/controller/onboarding/schemas.py",
+                    "from marshmallow import fields, Schema\n\nclass OnboardSchema(Schema):\n    name = fields.String(required=True)\n    username = fields.String(required=True)\n    password = fields.String(required=True, load_only=True)\n",
+                ),
+                ("backend/app/controller/shelf/__init__.py", "from .shelf_controller import shelf\n"),
+                (
+                    "backend/app/controller/shelf/shelf_controller.py",
+                    "from flask import Blueprint\nfrom app.helpers import validate_args\nfrom .schemas import AddShelf\n\nshelf = Blueprint(\"shelf\", __name__)\n\n@shelf.route(\"\", methods=[\"POST\"])\n@validate_args(AddShelf)\ndef addShelf(args):\n    return {}\n\n@shelf.route(\"/<int:id>\", methods=[\"GET\"])\ndef getShelf(id):\n    return {}\n\n@shelf.route(\"/<int:id>/add-book\", methods=[\"POST\"])\ndef addBook(id):\n    return {}\n",
+                ),
+                (
+                    "backend/app/controller/shelf/schemas.py",
+                    "from marshmallow import fields, Schema, EXCLUDE\n\nclass AddShelf(Schema):\n    class Meta:\n        unknown = EXCLUDE\n\n    name = fields.String(required=True)\n    description = fields.String()\n",
+                ),
+            ],
+        );
+        let w = crate::writescan::scan_writes(&d);
+        let paths: Vec<String> = w
+            .routes
+            .iter()
+            .map(|r| format!("{} {}", r.method, r.path))
+            .collect();
+        for want in [
+            "POST /api/auth",
+            "POST /api/auth/signup",
+            "POST /api/onboarding",
+            "POST /api/shelf",
+            "POST /api/shelf/{id}/add-book",
+        ] {
+            assert!(paths.iter().any(|p| p == want), "{want}: {paths:?}");
+        }
+        let (lines, how, sure) = first_user_signin(&d, None, &w).unwrap();
+        assert!(sure, "{how}");
+        assert_eq!(
+            lines[1..],
+            [
+                r#"  firstuser POST /api/onboarding {"name":"hydodrive","username":"hydodrive","password":"Hydo-drive-pass-1"}"#,
+                r#"  login POST /api/auth {"username":"hydodrive","password":"Hydo-drive-pass-1"}"#,
+                "  token auto",
+            ],
+            "{how}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 505 (tentative number): a secret that a program lists under a line of refusal
+    /// in color (`Missing environment variables:`, then `JWT_SECRET: undefined`), and
+    /// PostgreSQL 18's refusal of the Compose file's volume at its older data folder.
+    #[test]
+    fn milestone_505_a_listed_missing_secret_and_postgresql_18() {
+        let dir = std::env::temp_dir().join(format!("hydo-listed-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let m = "format: 1\nname: x\nservices:\n  - name: server\n    image_ref: \"x:1\"\n    env:\n      DB_FILENAME: \"/var/lib/x/data.sqlite\"\n  - name: db\n    image_ref: \"postgres:latest\"\n    env:\n      POSTGRES_USER: \"x\"\n";
+        std::fs::write(
+            dir.join("logs/server.log"),
+            "> x start\n\u{1b}[37m================================\u{1b}[0m\n \u{1b}[33mMissing\u{1b}[0m environment variables:\n    \u{1b}[34mJWT_SECRET\u{1b}[0m: undefined\n\u{1b}[37m================================\u{1b}[0m\n\u{1b}[33m\n Exiting with error code 1\u{1b}[0m\n",
+        )
+        .unwrap();
+        let (t, what) = secret_from_logs(m, &dir).unwrap();
+        assert!(
+            what.contains("server needs JWT_SECRET at its start"),
+            "{what}"
+        );
+        let s = services(&t).unwrap();
+        assert!(
+            s[0].env
+                .iter()
+                .any(|(k, v)| k == "JWT_SECRET" && v.len() == 64),
+            "{t}"
+        );
+        assert_eq!(
+            log_end(&dir, "server").unwrap(),
+            "Missing environment variables: | JWT_SECRET: undefined | Exiting with error code 1"
+        );
+        std::fs::write(
+            dir.join("logs/db.log"),
+            "Error: in 18+, these Docker images are configured to store database data in a\n       format which is compatible with \"pg_ctlcluster\"\n       Counter to that, there appears to be PostgreSQL data in:\n         /var/lib/postgresql/data (unused mount/volume)\n",
+        )
+        .unwrap();
+        let (t2, what) = pgdata_from_logs(&t, &dir).unwrap();
+        assert!(what.contains("PGDATA: /var/lib/postgresql/data"), "{what}");
+        let s = services(&t2).unwrap();
+        assert!(
+            s[1].env
+                .iter()
+                .any(|(k, v)| k == "PGDATA" && v == "/var/lib/postgresql/data"),
+            "{t2}"
+        );
+        assert!(pgdata_from_logs(&t2, &dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

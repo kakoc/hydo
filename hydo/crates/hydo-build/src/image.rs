@@ -1371,11 +1371,8 @@ pub fn disk_max_bytes() -> u64 {
     if let Some(&fixed) = FIXED_DISK_MAX.get() {
         return fixed;
     }
-    if FILE_DISK_ENGINE.get().copied().unwrap_or(false) {
-        return FILE_DISK_MAX_BYTES;
-    }
     static MAX: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *MAX.get_or_init(|| {
+    let module = *MAX.get_or_init(|| {
         let dev = HVX_DEV
             .get()
             .map_or(hydo_config::engine::DEFAULT_DEV, String::as_str);
@@ -1385,7 +1382,18 @@ pub fn disk_max_bytes() -> u64 {
             .unwrap_or_else(|| "hvx".into());
         let param = fs::read_to_string(format!("/sys/module/{name}/parameters/disk_max_mib")).ok();
         disk_max_of(param.as_deref())
-    })
+    });
+    engine_disk_max(FILE_DISK_ENGINE.get().copied().unwrap_or(false), module)
+}
+
+/// Milestone 505 (tentative number): the largest disk for the engine: [`FILE_DISK_MAX_BYTES`]
+/// for the KVM and Mac engines (`file_engine`), at least the hvx module's `module` bytes.
+pub fn engine_disk_max(file_engine: bool, module: u64) -> u64 {
+    if file_engine {
+        module.max(FILE_DISK_MAX_BYTES)
+    } else {
+        module
+    }
 }
 
 /// A limit that [`disk_max_bytes`] returns instead of the loaded module's, for tests that check
@@ -1663,6 +1671,10 @@ mod tests {
         assert_eq!(disk_max_of(None), DISK_MAX_BYTES);
         assert_eq!(disk_max_of(Some("1024")), DISK_MAX_BYTES);
         assert_eq!(disk_max_of(Some("x")), DISK_MAX_BYTES);
+        // Milestone 505 (tentative number): the KVM and Mac engines map a disk file of 32 GiB
+        assert_eq!(engine_disk_max(true, DISK_MAX_BYTES), 32 << 30);
+        assert_eq!(engine_disk_max(false, DISK_MAX_BYTES), DISK_MAX_BYTES);
+        assert_eq!(engine_disk_max(true, 64 << 30), 64 << 30);
     }
 
     /// Milestone 450 (tentative number): the disk made by the sparse copy has the bytes of the

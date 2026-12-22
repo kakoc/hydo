@@ -8098,4 +8098,22 @@ impl RequestHandler for PreviewClusterLayoutChangesRequest {
             "AdminApiRequest::PreviewClusterLayoutChanges"
         );
     }
+
+    /// Milestone 505 (tentative number): Fastify's `app.register(plugin, { prefix })`, through a
+    /// module that registers the controller that it imports.
+    #[test]
+    fn fastify_register_prefixes() {
+        let w = scan_texts(&[
+            (
+                "src/app/authentication/authentication.controller.ts",
+                "import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'\nexport const authenticationController: FastifyPluginAsyncZod = async (app) => {\n    app.post('/sign-up', SignUpRequestOptions, async (request) => {\n        return {}\n    })\n    app.post('/sign-in', SignInRequestOptions, async (request) => {\n        return {}\n    })\n}\n",
+            ),
+            (
+                "src/app/authentication/authentication.module.ts",
+                "import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'\nimport { authenticationController } from './authentication.controller'\n\nexport const authenticationModule: FastifyPluginAsyncZod = async (app) => {\n    await app.register(authenticationController, {\n        prefix: '/v1/authentication',\n    })\n}\n",
+            ),
+        ]);
+        has_route(&w, "POST /v1/authentication/sign-up -> <inline>");
+        has_route(&w, "POST /v1/authentication/sign-in -> <inline>");
+    }
 }
