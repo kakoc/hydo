@@ -261,7 +261,8 @@ hydo report
 ```
 
 `--workers N` is how many virtual machines run at a time. Without it, hydo sizes the pool from
-the machine's CPUs and free memory. Each worker boots the guest once and starts every schedule
+the machine's CPUs and free memory. With it, a second `pool:` line says how many the machine would
+run without it. Each worker boots the guest once and starts every schedule
 from a snapshot of it. A snapshot is a saved copy of the whole machine after the boot; hvx
 keeps the snapshots in memory, the KVM engine in files. The strategy
 decides how schedules are drawn. `swarm` switches whole kinds of faults on and off per schedule,

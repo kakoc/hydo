@@ -233,8 +233,9 @@ hydo explore --seeds 1-20 --strategy swarm
 hydo report
 ```
 
-hydo runs one virtual machine per free performance core at once; its `pool:` line names the
-number. `--workers N` sets it. In a terminal, `hydo explore` ends with how many runs failed and
+hydo runs one virtual machine per free performance core at once, as far as the memory allows; its
+`pool:` line names the number. `--workers N` sets it, and a second `pool:` line then says how many
+the Mac would run without it. In a terminal, `hydo explore` ends with how many runs failed and
 in how many ways. It also says how many failing runs hydo replayed (one of each finding and fault
 class), and whether each replay failed again the same way. Outside a
 terminal (a log file, CI) it ends with one JSON summary line instead.

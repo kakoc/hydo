@@ -2165,3 +2165,7 @@ build machine, before 2026-10-13.
   engines, each built twice to the same bytes. They boot the images of the fingerprint epoch 10.
   On both engines an epoch-10 image gave a RabbitMQ stream its three replicas, which the kernels
   without SYN cookies refused. The epoch stays 9, and nothing recorded moved (open item 295).
+- Milestone 508 (tentative number): `hydo explore` on hvx and on the Mac after Milestones 500
+  and 504. The hvx pool keeps one more VM and 1 GiB free, so the four-service stack gets 3
+  workers instead of 4, which had left 2,488 MiB free. `--workers N` prints the count the
+  machine would give. hvx and the Mac gave the same fingerprints with 0.14.0 and the branch.

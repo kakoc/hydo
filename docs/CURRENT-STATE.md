@@ -3146,8 +3146,17 @@ side by side. They go as far as the exploration's workers, the free threads, and
 workers hold S1, and its wait counts as starting in `stats.json`. The Mac's pool counts busy
 threads by `host_processor_info` and the load average, as Linux does. On a runner of 4 threads,
 the 16-service system's command took 432 s and 437 s instead of 503 s and 498 s, with the same
-fingerprints. Runs ahead of shrink rounds were tried and removed. hvx and the Mac are not
-measured yet (open item 291). The details are in `docs/HISTORY.md` Milestone 504.
+fingerprints. Runs ahead of shrink rounds were tried and removed. M508 measured hvx and the Mac
+(below). The details are in `docs/HISTORY.md` Milestone 504.
+
+**hvx and the Mac after Milestones 500 and 504 (M508, tentative number).** The hvx pool keeps one
+more VM (the guest RAM and the image) and 1 GiB free beside its workers' estimates. Four workers
+of the four-service stack had left 2,488 MiB to 4,133 MiB of 31,780 MiB on the bare-metal
+machine; the stack now gets 3. With `--workers N` a second `pool:` line says how many workers the
+machine would give and why. On hvx 0.14.0 and this branch explored Redis, the voting app, and
+the stack equally fast, with the same fingerprints. The stack's replays side by side saved about
+14 s. On the Mac, with one VM at a time, the pool would give the release's examples 3 workers,
+which the Mac's free memory limits. The details are in `docs/HISTORY.md` Milestone 508.
 
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is
