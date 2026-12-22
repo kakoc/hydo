@@ -11,12 +11,15 @@
 # /proc/<pid>/io (kernel-procio.nix, Milestone 376): bzImage-kvm-io, or with SMP=1
 # bzImage-kvm-smp-io, and with CONTAINERS=1 bzImage-kvm-containers-io or
 # bzImage-kvm-smp-containers-io.
+# SYNCOOKIES=1 with PROCIO=1 builds the kernels of images built at the fingerprint epoch 10 and
+# later, with SYN cookies too (kernel-procio.nix with syncookies = true, Milestone 510): the same
+# names with -sc at the end, for example bzImage-kvm-io-sc.
 # SYMBOLS=1 builds, for the kernel the other variables name, the files `hydo inspect stacks` reads
 # beside it instead (kernel-symbols.nix): <kernel>.System.map, <kernel>.btf and
 # <kernel>.symbols-check.txt; the kernel itself is not copied and does not change.
 # Low priority on purpose: nice 19, $JOBS compile jobs.
 #
-#   [NIXPKGS=<nixpkgs>] [OUT=<dir>] [JOBS=8] [CHECK=1] [SMP=1] [CGROUPS=1 | CONTAINERS=1] [PROCIO=1] [SYMBOLS=1] sh hv/kvm/linux/build-kernel.sh
+#   [NIXPKGS=<nixpkgs>] [OUT=<dir>] [JOBS=8] [CHECK=1] [SMP=1] [CGROUPS=1 | CONTAINERS=1] [PROCIO=1 [SYNCOOKIES=1]] [SYMBOLS=1] sh hv/kvm/linux/build-kernel.sh
 #
 # nix-build must be on PATH (on the bare-metal machine: . ~/hydo-nixb-work/nixenv.sh).
 # Pins: docs/BUILD-PINS.md "The KVM engine's guest kernel".
@@ -49,6 +52,11 @@ if [ "${PROCIO:-0}" = 1 ]; then
   if [ "${SMP:-0}" = 1 ]; then NAME=$NAME-smp; ARGS="--arg smp true"; fi
   if [ "${CONTAINERS:-0}" = 1 ]; then NAME=$NAME-containers; ARGS="$ARGS --arg containers true"; fi
   NAME=$NAME-io
+fi
+if [ "${SYNCOOKIES:-0}" = 1 ]; then
+  [ "${PROCIO:-0}" = 1 ] || { echo "SYNCOOKIES=1 needs PROCIO=1" >&2; exit 1; }
+  NAME=$NAME-sc
+  ARGS="$ARGS --arg syncookies true"
 fi
 mkdir -p "$OUT"
 if [ "${SYMBOLS:-0}" = 1 ]; then
