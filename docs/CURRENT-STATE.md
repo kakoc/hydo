@@ -867,6 +867,19 @@ The milestone also listed the options of a Docker host that the KVM and Mac kern
 added none of the others, because no real system has needed them yet. The details are in
 `docs/HISTORY.md` Milestone 510.
 
+**A container's kernel settings and host name variable (M512, tentative number).** Docker writes
+`net.ipv4.ip_unprivileged_port_start=0` and `net.ipv4.ping_group_range=0 2147483647` into every
+container's network namespace and gives every container `HOSTNAME`. `guest.container_sysctls`
+makes the host controller write the two settings in each service's network namespace before the
+services start, and `guest.hostname_env` gives an image service `HOSTNAME` (its launcher). Both
+are defaults of the fingerprint epoch 10 (`hydo_image::defaults`, `container_sysctls` and
+`oci_hostname_env`), and `EPOCH` stays 9, so no recorded value moves. A service's `sysctls:` (a
+format-1 addition) writes its own settings: `net.` ones in its namespace, the others in the
+guest's. `hydo compose` carries Compose's `sysctls:` and `shm_size:` over, and writes
+`guest.container_sysctls: true` for a service whose user is not root and whose port is below
+1024. `hydo build` warns about such a service without the key. On KVM, LinkAce 2.6.5's run without faults stopped with `listen tcp :80: bind: permission denied` and passed with `guest.container_sysctls: true`. The compose-voting and Ghost examples passed with both keys. The reference is
+MANIFEST.md "Kernel settings" and "The host name variable"; open item 297 has what is left.
+
 ## One service's own clock
 
 **One service's own wall clock (M372, tentative number; a prototype on hvx).** `services[].clock:

@@ -40,6 +40,7 @@ mod pyre;
 pub mod restart;
 pub mod rx;
 pub mod storage;
+pub mod sysctls;
 mod types;
 pub mod ulimits;
 mod validate;

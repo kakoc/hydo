@@ -105,6 +105,7 @@ pub const KNOWN_SVC: &[&str] = &[
     "own_parent",
     "pid_namespace",
     "ulimits",
+    "sysctls",
     "aliases",
     "hostname",
 ];
@@ -177,6 +178,8 @@ pub(crate) const KNOWN_GUEST: &[&str] = &[
     "ready_as_user",
     "hosts_own_name",
     "service_hostnames",
+    "container_sysctls",
+    "hostname_env",
     "description",
 ];
 pub const KNOWN_KNOB: &[&str] = &[
@@ -954,6 +957,10 @@ pub fn validate(m: &mut Value) -> R<()> {
         if let Some(u) = obj_get(s, "ulimits") {
             crate::ulimits::parse(u).map_err(|e| err(format!("{wh}: {e}")))?;
         }
+        // Milestone 512 (tentative number): the service's kernel settings
+        if let Some(u) = obj_get(s, "sysctls") {
+            crate::sysctls::parse(u).map_err(|e| err(format!("{wh}: {e}")))?;
+        }
         if let Some(f) = obj_get(s, "env_file") {
             if f.as_str().is_none_or(|p| p.trim().is_empty()) {
                 return Err(err(format!(
@@ -1200,6 +1207,15 @@ pub fn validate(m: &mut Value) -> R<()> {
         (
             "service_hostnames",
             "each service has its own host name, its hostname: or its name",
+        ),
+        // Milestone 512 (tentative number): Docker's sysctls and the variable HOSTNAME
+        (
+            "container_sysctls",
+            "each service's network may use ports below 1024 as any user, as Docker sets it",
+        ),
+        (
+            "hostname_env",
+            "each image service gets the variable HOSTNAME, as Docker gives it",
         ),
     ] {
         if has(&guest, k)? {

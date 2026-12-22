@@ -143,6 +143,9 @@ pub struct PlanService {
     /// `ulimits:` (Milestone 428): the shell text that sets the service's resource limits
     /// before its process's `exec` (`hydo_manifest::ulimits::shell`); "" = none.
     pub ulimits: String,
+    /// `sysctls:` (Milestone 512, tentative number): the service's kernel settings, which
+    /// `schedule/netns.rs` writes before the services start (`hydo_manifest::sysctls`).
+    pub sysctls: Vec<hydo_manifest::sysctls::Setting>,
     /// The service's own host name with [`Plan::service_hostnames`] (Milestone 488, tentative
     /// number): its `hostname:`, else its name.
     pub hostname: String,
@@ -293,6 +296,12 @@ pub struct Plan {
     /// (`hydo_image::EpochDefaults::service_hostnames`). Only with [`Plan::bridge`]
     /// ([`Plan::uts`]).
     pub service_hostnames: Option<bool>,
+    /// `guest.container_sysctls` (Milestone 512, tentative number): Docker's two network
+    /// settings (`hydo_manifest::sysctls::CONTAINER_DEFAULTS`) in each service's network
+    /// namespace, or in the guest's with network: loopback (`schedule/netns.rs`). None (the key
+    /// is absent): the image's fingerprint epoch decides
+    /// (`hydo_image::EpochDefaults::container_sysctls`).
+    pub container_sysctls: Option<bool>,
     /// `guest.reboot: true` (Milestone 263, docs/design/devices.md): a guest program may ask for
     /// a reboot with the console line `HYDO-REBOOT`.
     pub reboot: bool,
@@ -694,6 +703,11 @@ impl Plan {
                     Value::Object(m) => m.keys().cloned().collect(),
                     v => vec![py::str_of(v)],
                 }),
+                sysctls: match get(s, "sysctls") {
+                    Some(u) => hydo_manifest::sysctls::parse(u)
+                        .map_err(|m| Unsupported::other(format!("services: {n}: {m}")))?,
+                    None => Vec::new(),
+                },
                 ulimits: match get(s, "ulimits") {
                     Some(u) => hydo_manifest::ulimits::shell(
                         &hydo_manifest::ulimits::parse(u)
@@ -869,6 +883,7 @@ impl Plan {
             violation_logs: get(guest, "violation_logs").and_then(Value::as_bool),
             ready_as_user: get(guest, "ready_as_user").and_then(Value::as_bool),
             service_hostnames: get(guest, "service_hostnames").and_then(Value::as_bool),
+            container_sysctls: get(guest, "container_sysctls").and_then(Value::as_bool),
             reboot: get(guest, "reboot").is_some_and(py::truthy),
             cgroup2: get(guest, "cgroup2").and_then(Value::as_bool),
             path: get(guest, "path").and_then(Value::as_bool),

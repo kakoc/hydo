@@ -2187,3 +2187,8 @@ build machine, before 2026-10-13.
   packets, or inside a timed pause or link cut. A service with a `setup:` command starts whole
   when the windows end. A check that fails after the windows end is still a failed restart. No
   recorded run restarts a service inside such a window, so nothing recorded moved (open item 296)
+- Milestone 512 (tentative number): Docker's per-container setup in the guest.
+  `guest.container_sysctls` writes `ip_unprivileged_port_start=0` and `ping_group_range` in each
+  service's network, and `guest.hostname_env` gives an image service `HOSTNAME`, both defaults of
+  the epoch 10. Compose's `sysctls:` and `shm_size:` reach the guest. LinkAce's Caddy as
+  `www-data` on port 80 passed on KVM with the key. Nothing recorded moved (open item 297)

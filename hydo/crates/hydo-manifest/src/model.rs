@@ -920,6 +920,22 @@ pub struct Guest {
     /// for images built at the fingerprint epoch 9 and later (Milestones 488 and 492).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_hostnames: Option<bool>,
+    /// Each service's network namespace (network: bridge), or the guest's (network: loopback),
+    /// gets the two kernel settings that Docker sets in every container's before the services
+    /// start: `net.ipv4.ip_unprivileged_port_start=0`, so a program that runs as a user that is
+    /// not root may listen on a port below 1024 (Caddy as www-data on port 80), and
+    /// `net.ipv4.ping_group_range=0 2147483647`, so every user may ping. A service's own
+    /// `sysctls:` come after them. The default for images built at the fingerprint epoch 10 and
+    /// later; an image built earlier keeps the runs it had (Milestone 512, tentative number).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container_sysctls: Option<bool>,
+    /// Each image service's programs get the variable HOSTNAME with the host name they run
+    /// under, as Docker gives every container, unless the image or the service's env: sets it
+    /// (a supervisord configuration that names `%(ENV_HOSTNAME)s` needs it). The default for
+    /// images built at the fingerprint epoch 10 and later; an image built earlier keeps its bytes
+    /// (Milestone 512, tentative number).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostname_env: Option<bool>,
     /// The Mac and KVM engines boot the guest with a kernel that has per-process I/O
     /// accounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in
     /// Typesense stops without it). The default for images built at fingerprint epoch 7 and
@@ -1199,6 +1215,14 @@ pub struct Service {
     /// Docker passes them (MANIFEST.md "Resource limits").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ulimits: Option<IndexMap<String, Ulimit>>,
+    /// Kernel settings for the service, as Compose's `sysctls:` (Milestone 512, tentative
+    /// number): each name (`net.core.somaxconn`) with its value. hydo writes them before the
+    /// services start: a `net.` setting in the service's own network namespace (network:
+    /// bridge), every other one in the guest's, which every service shares. A setting that the
+    /// guest kernel lacks is left out with a line in the run's log; a write that the kernel
+    /// refuses ends the run with an ERROR (MANIFEST.md "Kernel settings").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sysctls: Option<IndexMap<String, Scalar>>,
     /// Where the service keeps its data, for the faults that hit one service's storage
     /// (MANIFEST.md "Storage faults of one service"): a directory under /data (G= corrupts files
     /// there), or {dir:, size_mib:} to make that directory the service's own file system on the

@@ -574,6 +574,20 @@
             "null"
           ]
         },
+        "container_sysctls": {
+          "description": "Each service's network namespace (network: bridge), or the guest's (network: loopback),\ngets the two kernel settings that Docker sets in every container's before the services\nstart: `net.ipv4.ip_unprivileged_port_start=0`, so a program that runs as a user that is\nnot root may listen on a port below 1024 (Caddy as www-data on port 80), and\n`net.ipv4.ping_group_range=0 2147483647`, so every user may ping. A service's own\n`sysctls:` come after them. The default for images built at the fingerprint epoch 10 and\nlater; an image built earlier keeps the runs it had (Milestone 512, tentative number).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "hostname_env": {
+          "description": "Each image service's programs get the variable HOSTNAME with the host name they run\nunder, as Docker gives every container, unless the image or the service's env: sets it\n(a supervisord configuration that names `%(ENV_HOSTNAME)s` needs it). The default for\nimages built at the fingerprint epoch 10 and later; an image built earlier keeps its bytes\n(Milestone 512, tentative number).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "proc_io": {
           "description": "The Mac and KVM engines boot the guest with a kernel that has per-process I/O\naccounting, so the guest has /proc/<pid>/io, which some programs read at start (brpc in\nTypesense stops without it). The default for images built at fingerprint epoch 7 and\nlater; an image built earlier keeps the kernels it was built for. false: the guest\nkernels of epoch 6, without the file, and their timing. hvx's guest kernel always has the\nfile (Milestone 376).",
           "type": [
@@ -1288,6 +1302,16 @@
           ],
           "additionalProperties": {
             "$ref": "#/$defs/Ulimit"
+          }
+        },
+        "sysctls": {
+          "description": "Kernel settings for the service, as Compose's `sysctls:` (Milestone 512, tentative\nnumber): each name (`net.core.somaxconn`) with its value. hydo writes them before the\nservices start: a `net.` setting in the service's own network namespace (network:\nbridge), every other one in the guest's, which every service shares. A setting that the\nguest kernel lacks is left out with a line in the run's log; a write that the kernel\nrefuses ends the run with an ERROR (MANIFEST.md \"Kernel settings\").",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Scalar"
           }
         },
         "storage": {

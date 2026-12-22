@@ -2153,6 +2153,11 @@ pub struct OciService {
     /// service's own readiness check (`HYDO_PROBE=<service>`) as the service's user; None: the
     /// image's fingerprint epoch decides ([`hydo_image::EpochDefaults::ready_as_user`]).
     pub ready_as_user: Option<bool>,
+    /// `guest.hostname_env` (Milestone 512, tentative number): the launcher and the `hydo-oci`
+    /// helper give the service's programs the variable `HOSTNAME`, the host name they run under,
+    /// unless the image or `env:` sets it; None: the image's fingerprint epoch decides
+    /// ([`hydo_image::EpochDefaults::oci_hostname_env`]).
+    pub hostname_env: Option<bool>,
     /// `guest.hosts_own_name` (Milestone 482, tentative number): the line of the tree's
     /// /etc/hosts that names the guest's own host name (`127.0.1.1 hvm`), or None
     /// ([`crate::shell::own_name_line`], [`hydo_image::EpochDefaults::hosts_own_name`]).
@@ -2584,6 +2589,8 @@ pub fn prepare(
             .and_then(Value::as_bool)
     };
     let (resolv_conf, ready_as_user) = (guest_key("resolv_conf"), guest_key("ready_as_user"));
+    // Milestone 512 (tentative number): the variable HOSTNAME
+    let hostname_env = guest_key("hostname_env");
     // Milestone 482 (tentative number): the guest's own host name in each tree's /etc/hosts
     let own_name = crate::shell::own_name_line(m, arch);
     let uts = crate::shell::service_hostnames_on(m);
@@ -2669,6 +2676,7 @@ pub fn prepare(
     for o in out.iter_mut() {
         o.resolv_conf = resolv_conf;
         o.ready_as_user = ready_as_user;
+        o.hostname_env = hostname_env;
         o.own_name = own_name.clone();
         o.uts = uts;
     }
@@ -2911,6 +2919,7 @@ fn one(
         pid_namespace,
         resolv_conf: None,
         ready_as_user: None,
+        hostname_env: None,
         own_name: None,
         uts: false,
         nameless_uid: false,
@@ -3299,6 +3308,14 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
     for k in PASS_ENV {
         env.push(format!("{k}=\"${k}\""));
     }
+    // Milestone 512 (tentative number): Docker's HOSTNAME, the host name the service runs under
+    // (its own in its UTS namespace, which the launcher and hydo-oci run in), unless the image or
+    // env: sets it
+    if o.hostname_env.unwrap_or(defaults.oci_hostname_env)
+        && !o.env.iter().any(|(k, _)| k == "HOSTNAME")
+    {
+        env.push("HOSTNAME=\"$($BB hostname)\"".to_string());
+    }
     if own_tmp && !o.env.iter().any(|(k, _)| k == "HYDO_BUGGIFY_FILE") {
         // the SDKs' BUGGIFY file is the guest's /tmp/hydo-buggify (hydo-control's buggify.rs)
         env.push(shq(&format!("HYDO_BUGGIFY_FILE=/{GUEST_TMP}/hydo-buggify")));
@@ -3434,6 +3451,7 @@ pub(crate) fn test_service(svc: &str, config: Value, mounts: Value, writable: bo
         pid_namespace: false,
         resolv_conf: None,
         ready_as_user: None,
+        hostname_env: None,
         own_name: None,
         uts: false,
         nameless_uid: false,
@@ -5486,6 +5504,7 @@ mod tests {
             pid_namespace: false,
             resolv_conf: None,
             ready_as_user: None,
+            hostname_env: None,
             own_name: None,
             uts: false,
             nameless_uid: false,
@@ -6219,6 +6238,42 @@ esac
         o.user = String::new();
         o.ready_as_user = Some(true);
         assert!(!scripts(&o, "/root", None, 8).1.contains("HYDO_PROBE"));
+    }
+
+    /// Milestone 512 (tentative number): the launcher and the helper give the service's programs
+    /// Docker's `HOSTNAME`, the host name they run under, from the fingerprint epoch 10 or with
+    /// `guest.hostname_env: true`, unless the image or `env:` sets it; before, nothing changes.
+    #[test]
+    fn the_programs_get_hostname_from_epoch_10_or_the_key() {
+        let mut o = test_service("app", Value::Null, json!([]), false);
+        let var = "HOSTNAME=\"$($BB hostname)\"";
+        for (epoch, key, want) in [
+            (9, None, false),
+            (9, Some(true), true),
+            (10, None, true),
+            (10, Some(false), false),
+        ] {
+            o.hostname_env = key;
+            let (run, ex) = scripts(&o, "/root", None, epoch);
+            let what = format!("epoch {epoch}, key {key:?}:\n{run}");
+            assert_eq!(run.contains(var), want, "{what}");
+            assert_eq!(ex.contains(var), want, "{what}");
+            for t in [&run, &ex] {
+                let st = std::process::Command::new("sh")
+                    .args(["-n", "-c", t])
+                    .status()
+                    .unwrap();
+                assert!(st.success(), "{what}");
+            }
+        }
+        // the image's or the service's own value wins, as under Docker
+        o.hostname_env = Some(true);
+        o.env = vec![("HOSTNAME".into(), "mine".into())];
+        let (run, _) = scripts(&o, "/root", None, 10);
+        assert!(
+            !run.contains(var) && run.contains("'HOSTNAME=mine'"),
+            "{run}"
+        );
     }
 
     /// Milestone 431 (the Plane onboarding): an image service's tree gets the guest's

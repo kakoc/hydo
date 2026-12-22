@@ -228,6 +228,24 @@ fn ns_setup(fx: &mut F<'_>, ctx: &Ctx, log: &mut String) -> Step<bool> {
             return Ok(false);
         }
         log.push_str(&format!("{}={a}@{vh}\n", s.name));
+        // Milestone 512 (tentative number): Docker's network settings and the service's own
+        // `net.` ones, in its namespace
+        let set = settings(ctx, Some(s));
+        if !set.is_empty() {
+            let e = env(fx, ctx, &[]);
+            let r = run_in(
+                fx,
+                sh(ctx, hydo_manifest::sysctls::shell(&set)),
+                e,
+                None,
+                Some(f.clone()),
+            )?;
+            log.push_str(&r.out);
+            if r.status != 0 {
+                return Ok(false);
+            }
+            log.push_str(&format!("{} sysctls {}\n", s.name, names(&set)));
+        }
         // Milestone 488 (tentative number): the service's own UTS namespace and host name
         if let Some(u) = plan.uts_file(&s.name) {
             if call(fx, write_cmd(&u, "", false))?.is_err() {
@@ -263,10 +281,82 @@ fn ns_setup(fx: &mut F<'_>, ctx: &Ctx, log: &mut String) -> Step<bool> {
     Ok(true)
 }
 
-/// The service network before S0 (network: bridge only), with its log line or the verdict.
+/// Milestone 512 (tentative number): the kernel settings to write in one network namespace.
+/// `Some(service)`: the service's own namespace (network: bridge), which gets
+/// Docker's settings with `guest.container_sysctls` and then the service's `net.` ones. `None`:
+/// the guest's namespace, which gets the services' other settings with network: bridge, and
+/// Docker's settings and every service's own with network: loopback.
+fn settings(
+    ctx: &Ctx,
+    svc: Option<&crate::plan::PlanService>,
+) -> Vec<hydo_manifest::sysctls::Setting> {
+    let plan = &ctx.plan;
+    let mut out = Vec::new();
+    let defaults = plan.container_sysctls == Some(true);
+    match svc {
+        Some(s) => {
+            if defaults {
+                out.extend(hydo_manifest::sysctls::container_defaults());
+            }
+            out.extend(s.sysctls.iter().filter(|x| x.per_network()).cloned());
+        }
+        None => {
+            if defaults && !plan.bridge {
+                out.extend(hydo_manifest::sysctls::container_defaults());
+            }
+            for s in &plan.services {
+                out.extend(
+                    s.sysctls
+                        .iter()
+                        .filter(|x| !(plan.bridge && x.per_network()))
+                        .cloned(),
+                );
+            }
+        }
+    }
+    out
+}
+
+fn names(set: &[hydo_manifest::sysctls::Setting]) -> String {
+    set.iter()
+        .map(|x| format!("{}={}", x.name, x.value))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Milestone 512 (tentative number): the kernel settings of the guest's own network namespace
+/// ([`settings`] with None), before S0, with their log line or the verdict.
+fn guest_settings(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
+    let set = settings(ctx, None);
+    if set.is_empty() {
+        return Ok(());
+    }
+    let e = env(fx, ctx, &[]);
+    let r = run(fx, sh(ctx, hydo_manifest::sysctls::shell(&set)), e, None)?;
+    if r.status == 0 {
+        let out = r.out.trim();
+        let note = if out.is_empty() {
+            String::new()
+        } else {
+            format!("; {}", out.replace('\n', "; "))
+        };
+        log(fx, format!("kernel settings: {}{note}", names(&set)));
+        return Ok(());
+    }
+    for l in lines(&r.out) {
+        fx.note(l.to_string());
+    }
+    die_oracle(
+        fx,
+        "HYDO-ORACLE: ERROR kernel settings failed (sysctls, guest.container_sysctls)".into(),
+    )
+}
+
+/// The service network before S0 (network: bridge only), with its log line or the verdict, and
+/// the kernel settings of the guest's own network namespace (Milestone 512, tentative number).
 pub(super) fn setup(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     if !ctx.plan.bridge {
-        return Ok(());
+        return guest_settings(fx, ctx);
     }
     let mut text = String::new();
     if ns_setup(fx, ctx, &mut text)? {
@@ -283,7 +373,7 @@ pub(super) fn setup(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 text.replace('\n', " ")
             ),
         );
-        return Ok(());
+        return guest_settings(fx, ctx);
     }
     // `$BB tail -8 $H/netns.log`
     let ls = lines(&text);

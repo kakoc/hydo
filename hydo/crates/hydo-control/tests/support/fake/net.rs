@@ -223,6 +223,14 @@ impl Fake {
             let has = !self.net_h(&["v6", &script]).is_multiple_of(4);
             return Some((1, if has { 0 } else { 1 }, String::new()));
         }
+        // Milestone 512 (tentative number): the writes of kernel settings; a value 999999999
+        // is refused (the tests' way to a refused setting)
+        if a1 == "sh" && script.contains("the guest kernel refused the value") {
+            if script.contains("echo '999999999' >") {
+                return Some((2, 1, "sysctl a refused value\n".into()));
+            }
+            return Some((2, 0, String::new()));
+        }
         if a1 == "sh" && script.contains("grep -c ' #'") {
             let path = script
                 .split_whitespace()

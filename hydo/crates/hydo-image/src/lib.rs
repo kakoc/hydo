@@ -376,6 +376,26 @@ pub struct EpochDefaults {
     /// says `guest.proc_io: false` keeps the kernels of epoch 6. hvx's guest kernel has always
     /// had SYN cookies.
     pub syn_cookies: bool,
+    /// What an absent `guest.container_sysctls` means: the host controller sets the two kernel
+    /// settings that Docker sets in every container's network namespace in each service's
+    /// network namespace (`network: bridge`), or in the guest's (`network: loopback`), before the
+    /// services start: `net.ipv4.ip_unprivileged_port_start=0`, so a program that runs as a user
+    /// that is not root may listen on a port below 1024, and `net.ipv4.ping_group_range=0
+    /// 2147483647`, so every user may send ICMP echo requests. Before, the guest kept the
+    /// kernel's own values (1024, and no group), and LinkAce's Caddy, which runs as `www-data`,
+    /// stopped with `listen tcp :80: bind: permission denied` (Milestone 512, tentative number).
+    /// The writes are commands in the guest, so the values of runs move: from epoch 10. Before
+    /// it, `guest.container_sysctls: true` turns it on.
+    pub container_sysctls: bool,
+    /// What an absent `guest.hostname_env` means: hydo-build writes each image service's
+    /// launcher and `hydo-oci` helper so that the service's programs get the variable `HOSTNAME`
+    /// with the host name they run under (`hostname`), as Docker gives every container, unless the
+    /// image or the service's `env:` sets it. Before, the variable was missing, and a supervisord
+    /// configuration that names `%(ENV_HOSTNAME)s` stopped (open items 249 and 279, Milestone
+    /// 512, tentative number). The launcher is in the image, so the default waits for the next
+    /// fingerprint epoch: from epoch 10. Before it, `guest.hostname_env: true` turns it on. It
+    /// decides the bytes of a new image only.
+    pub oci_hostname_env: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -456,6 +476,8 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_syscall_clock: epoch >= 10,
         hvm_syscall_clock: epoch >= 10,
         syn_cookies: epoch >= 10,
+        container_sysctls: epoch >= 10,
+        oci_hostname_env: epoch >= 10,
     }
 }
 
@@ -1044,12 +1066,25 @@ mod tests {
             // Milestone 507 (tentative number): the Mac engine's too
             assert!(!defaults(e, "arm64").hvm_syscall_clock, "epoch {e}");
         }
+        // Milestone 512 (tentative number): Docker's sysctls and the variable HOSTNAME wait for
+        // the epoch 10
+        for e in 1..=9 {
+            for arch in ["x86_64", "arm64"] {
+                let d = defaults(e, arch);
+                assert!(
+                    !d.container_sysctls && !d.oci_hostname_env,
+                    "epoch {e} {arch}"
+                );
+            }
+        }
         assert_eq!(
             defaults(10, "x86_64"),
             EpochDefaults {
                 kvm_syscall_clock: true,
                 hvm_syscall_clock: true,
                 syn_cookies: true,
+                container_sysctls: true,
+                oci_hostname_env: true,
                 ..defaults(9, "x86_64")
             }
         );
@@ -1060,6 +1095,8 @@ mod tests {
                 assert!(!defaults(e, arch).syn_cookies, "epoch {e} {arch}");
             }
             assert!(defaults(10, arch).syn_cookies, "{arch}");
+            let d = defaults(10, arch);
+            assert!(d.container_sysctls && d.oci_hostname_env, "{arch}");
         }
     }
 

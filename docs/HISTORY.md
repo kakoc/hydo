@@ -44059,3 +44059,106 @@ command-line golden that `MANIFEST.md` moves. `tests/golden/corpus-net.txt` does
 
 Seven of the eight fail on Milestone 513's controller; the test of a delay passes on both. Every
 test of hydo-control passes (154).
+
+## Milestone 512 (tentative number): a container's kernel settings and host name variable in the guest
+
+An imported Compose system should behave in the guest as it does under Docker. Milestone 505's
+run without faults of LinkAce 2.6.5 (open item 294) stopped because Caddy, which
+LinkAce's image runs as `www-data`, may not listen on port 80 in the guest:
+
+```text
+loading initial config: loading new config: http app module: start: listening on :80: listen tcp :80: bind: permission denied
+```
+
+Docker writes `net.ipv4.ip_unprivileged_port_start=0` into every container's network namespace,
+and the guest kept the kernel's 1024. This milestone lists what Docker and runc set up in each
+container, compares it with hydo's guest, and carries over the parts that real apps needed. The
+fingerprint epoch stays 9: every change in the guest needs a key or the epoch 10.
+
+**What Docker sets up, and what the guest has.** Each row names Docker's default, what hydo's
+guest has, and what this milestone did.
+
+| Docker's container | hydo's guest before | This milestone |
+|---|---|---|
+| `net.ipv4.ip_unprivileged_port_start=0` in the container's network namespace | 1024 | `guest.container_sysctls` (LinkAce's Caddy) |
+| `net.ipv4.ping_group_range=0 2147483647` | `1 0` (no group) | `guest.container_sysctls` |
+| Compose's `sysctls:` | a warning that told a person to write `sysctl -w` in `setup:` | `services[].sysctls`, written by the import |
+| `HOSTNAME`, the container's host name | missing (open items 249 and 279, Appsmith's supervisord) | `guest.hostname_env` |
+| `/dev/shm` of 64 MiB, or Compose's `shm_size:` | 64 MiB always, `shm_size:` a warning | the import sizes the tmpfs from `shm_size:` |
+| Compose's `ulimits:` | set since Milestone 428 | unchanged; the import's warning list no longer names it |
+| the open-files limit (Docker 25 and later: 1024 soft, 524288 hard) | the kernel's 1024 and 4096 | left open: only a warning of Redis (open item 297) |
+| `/etc/resolv.conf` | since Milestone 431 at the epoch 8 | unchanged |
+| the container's host name in `/etc/hosts` and `uname -n` | since Milestones 482 and 488 at the epoch 9 | unchanged |
+| `init: true` (tini) | a warning; since the epoch 8 the program has a parent of its own | left open (open item 297) |
+| masks of `/proc` and `/sys`, a dropped set of capabilities | a service of root has every capability | not modelled; no program failed for it |
+
+**The settings (`guest.container_sysctls`, `services[].sysctls`).** The host controller writes
+the settings in `schedule/netns.rs` at the start of every boot, before the first snapshot. With
+`network: bridge` it writes Docker's two settings in each service's network namespace, then the
+service's own `net.` settings. With `network: loopback` it writes them in the guest's namespace.
+A service's settings outside `net.` go into the guest's namespace in both layouts. Each setting
+is one line of shell (`hydo_manifest::sysctls::shell`). A setting whose file the guest kernel
+lacks is left out with a line in the log. A refused value ends the boot with an ERROR, as a
+container does not start without its settings. `EpochDefaults::container_sysctls` is on from the
+epoch 10, and the image's epoch decides an absent key (`agent::plan_of_image`).
+
+**The variable (`guest.hostname_env`).** Each image service's launcher and `hydo-oci` helper add
+`HOSTNAME="$($BB hostname)"` to the program's environment, unless the image's `Env` or the
+service's `env:` sets it. Both run in the service's UTS namespace with `guest.service_hostnames`,
+so the value is the service's own host name. `EpochDefaults::oci_hostname_env` is on from the
+epoch 10; it decides the bytes of a new image only.
+
+**The import and the build.** `hydo compose` writes Compose's `sysctls:` (a mapping or a list of
+`name=value`) as the service's `sysctls:`, and `shm_size:` as the size of the `/dev/shm` tmpfs
+(`128mb` -> `128m`, `268435456` -> `256m`). A service whose user is not root and that listens on
+a port below 1024 gives the system `guest.container_sysctls: true`, with a comment that names the
+service, its user, and its port. `hydo build` warns about such a service while the key is off; it
+warned about LinkAce's `app` on this Mac.
+
+**The proof on KVM.** The one-off workflow `tmp-m512` (run 51113157892) built this branch on
+GitHub's KVM runners. It ran each app with the keys off and on, one schedule at a time, with the
+0.14.0 release's guest files:
+
+- LinkAce 2.6.5 (`4c83ef0`), with the `hydo/` folder that Milestone 505's `--auto` wrote for it:
+  - off: `ERROR service start (app)`, `fp=272eee830e4239f3`. The result names
+    `listen tcp :80: bind: permission denied`.
+  - with `guest.container_sysctls: true`: `OK invariants=5 held (compose.commands: started=33
+    ok=33 failed=0 ...)`, and the history checks held with 10 acknowledged writes read back,
+    `fp=6e3f33fc91ab9622`. The boot's log has `app sysctls
+    net.ipv4.ip_unprivileged_port_start=0,net.ipv4.ping_group_range=0 2147483647`.
+- A small image service, Redis's Alpine image run as the user `redis` with busybox's `nc -l -p
+  80`:
+  - off: `ERROR service start (web)`, and the diagnosis read `nc: bind: Permission denied`.
+  - with both keys (run 51116106624, after a fix of the check's own comparison): `OK
+    invariants=1 held (web.like_docker: HOSTNAME=web port_start=0 ping_group_range=0
+    2147483647)`. The first run printed the same values, but its check compared the range with
+    a trailing space.
+- The compose-voting example (`network: bridge`, five services), `disk=none | run` and
+  `disk=none | run K=worker@5+5`: OK (all 20 acknowledged votes counted) off and with both keys.
+  The fingerprints moved with the keys (`71b1a705ea4a08aa` -> `2d51d52fc0eebe13`), as expected of
+  more commands in the guest.
+- The Ghost example (`network: bridge`, four services; an Intel Xeon 6975P-C host),
+  `disk=none | run` and `disk=none | run K=ghost@10+3`: `OK invariants=5 held` off and with both
+  keys (`started=25 ok=25` and `started=25 ok=21 failed=4`, the commands that the kill cut, alike
+  in both).
+
+**Tests.** `hydo-manifest`'s `sysctls::` (names, values, paths and the shell), `hydo-control`'s
+`m512::` (Docker's settings with the key only, a service's `net.` settings in its namespace and the
+rest in the guest's, `network: loopback`, a refused value), `hydo-build`'s
+`the_programs_get_hostname_from_epoch_10_or_the_key` and `a_low_port_of_a_user_that_is_not_root_warns`,
+`hydo-compose`'s `docker_parity::`, and the epoch test of `hydo-image`. The compose import's golden
+changed in 45 cases: 18 get `guest.container_sysctls: true` (the test registry's images run as
+the user 1000), the 7 `unsupported` cases get `sysctls:`, and 20 cases of Immich, Mastodon and
+Sentry get the `/dev/shm` sizes of their `shm_size:`. `hydo-manifest`'s answers changed in 513 lines and
+`hydo-build`'s in 121, the lists of known keys in their refusals. The CLI golden of `hydo guide
+manifest` changed with MANIFEST.md. On the bare-metal machine every test of the changed crates
+passed: `hydo-control`'s 58 and 144, with the recorded transcripts of the corpora unchanged,
+`hydo-build`'s 81 and 40, `hydo-compose`'s 54 and 56, `hydo-manifest`'s 81 and 28, `hydo-image`'s
+13 and 10, `hydo-config`'s 2 and 6, `hydo-agents`' 16, and `hydo`'s 86.
+
+**What moves.** Nothing at the epoch 9: without the keys, the controller sends the same commands
+and the launcher has the same bytes. At the epoch 10 every run's control transcript and
+fingerprint moves (two more commands per network namespace), and every image with an image
+service gets other launcher bytes.
+
+**What is left.** Open item 297.
