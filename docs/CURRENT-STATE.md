@@ -1630,6 +1630,21 @@ Express handler takes from `req.body`. Audiobookshelf's plan writes libraries th
 API, and the six other passing plans drive their database through `hydo-sql`. The details are in
 `docs/HISTORY.md` Milestone 499; open item 293 has what stays open.
 
+**Own-API writes on the same apps (M503, tentative number).** The plan signs in where the app
+needs no person:
+
+- a sign-up without a password that answers a token, which the sign-in takes (Ghostfolio);
+- a first administrator that the Compose file leaves in comments (Planka);
+- a step before the sign-in that takes a pending token (Planka's terms);
+- an OpenAPI description in `@swagger` comments, and NestJS's URI versions.
+
+An image's working folder `/data` keeps its files, and an empty value that the program refuses
+gets a test secret or is left out. On GitHub's KVM runners the run without faults passed on 9
+of Milestone 499's 12 apps, against 7, and Planka's, Ghostfolio's and Audiobookshelf's plans
+write through their own APIs. On 12 more apps that hydo had never onboarded, 4 passed before and
+after, and none writes through its own API. The details are in `docs/HISTORY.md` Milestone 503;
+open item 293 has what stays open.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

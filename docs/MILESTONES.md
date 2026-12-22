@@ -2139,3 +2139,8 @@ build machine, before 2026-10-13.
   and database URLs, and env files that name other variables. `--auto` takes a rebuilt local
   image, fits the disk again, and sets `guest.cpu: v3` after a SIGILL. The plan reads Express
   bodies. Open item 293 has the five apps that still stop.
+- Milestone 503 (tentative number): `--auto`'s plans sign in where an app needs no person. The
+  sources are a sign-up that answers a token, a commented first administrator, a step with a
+  pending token, `@swagger` comments, and NestJS's URI versions. The run without faults passed on 9 of
+  Milestone 499's 12 apps against 7, and 3 plans write through the app's own API against 1. A
+  held-out set of 12 new apps stayed at 4 passes and no own-API write. Open item 293 has what stays open.

@@ -2521,11 +2521,8 @@ fn mounts_of(v: Option<Value>, wh: &str) -> Result<Vec<Mount>, Fail> {
             }
         }
         let copy_up = o.get("copy_up").is_some_and(py::truthy);
-        if py::normpath(&dst) == "/data" && copy_up {
-            return Err(m(format!(
-                "{w}: copy_up: not on dst '/data' (the image's own /data is never visible: /data is the data disk)"
-            )));
-        }
+        // Milestone 503 (tentative number): copy_up on dst /data (a folder of the data disk, as
+        // the check above asks) fills it from the image's own /data once ([`mount_body_of`])
         // Milestone 495 (tentative number): `owner: user` or `<uid>[:<gid>]`, on a `src:` folder
         let owner = match o.get("owner").filter(|x| !x.is_null()) {
             None => None,
@@ -3038,15 +3035,37 @@ fn mount_body_of<'a>(
             // a data-disk directory over the data disk's own bind (made by the head above, so
             // `hmnt` would always say yes): once per boot, guarded by the done file
             let s = mt.src.clone().unwrap_or_default();
+            // Milestone 503 (tentative number): with copy_up, the image's own /data, which the
+            // head's bind of the data disk hides, when it holds files (an image that keeps its
+            // program in its working folder /data, as Docker's writable layer has it): a bind of
+            // the service's root without the mounts on it shows it, and its /data is bound back
+            // in place (writable when the root is, `writable: overlay`). An empty one takes the
+            // data disk's folder, as without copy_up. No copy: such a /data may hold gigabytes.
+            let v = format!("/tmp/hydo/oci-img/{svc}");
+            let mut tail = Vec::new();
             if let Some(ow) = &mt.owner {
-                l.push(format!("    $BB mkdir -p {s}"));
-                l.push(format!(
+                tail.push(format!("    $BB mkdir -p {s}"));
+                tail.push(format!(
                     "    [ -n \"$($BB ls -A {s})\" ] || $BB chown {ow} {s}"
                 ));
             }
-            l.push(format!(
+            tail.push(format!(
                 "    $BB mkdir -p {s} && $BB mount --bind {s} {d} || exit 125"
             ));
+            if mt.copy_up {
+                l.push(format!("    $BB mkdir -p {v}"));
+                l.push(format!(
+                    "    if $BB mount --bind $R {v} && [ -n \"$($BB ls -A {v}/data 2>/dev/null)\" ]; then"
+                ));
+                l.push(format!("      $BB mount --bind {v}/data {d} || exit 125"));
+                l.push(format!("      $BB umount {v}"));
+                l.push("    else".into());
+                l.push(format!("      $BB umount {v} 2>/dev/null"));
+                l.extend(tail.into_iter().map(|x| format!("  {x}")));
+                l.push("    fi".into());
+            } else {
+                l.extend(tail);
+            }
         } else {
             let s = mt.src.clone().unwrap_or_default();
             l.push(format!("    if ! hmnt {d}; then"));
@@ -5378,10 +5397,6 @@ mod tests {
         assert_eq!(ok[0].dst, "/data");
         let refused = [
             (
-                json!([{"src": "/data/vol/n1-data", "dst": "/data", "copy_up": true}]),
-                format!("{w}: copy_up: not on dst '/data' (the image's own /data is never visible: /data is the data disk)"),
-            ),
-            (
                 json!([{"src": "/data", "dst": "/data"}]),
                 format!("{w}: dst '/data': an absolute path other than / /proc /sys /dev /data (letters, digits and ._@+=,:/- only), or \"~\" (the user's home) for a tmpfs"),
             ),
@@ -5409,6 +5424,22 @@ mod tests {
             "{lines}"
         );
         assert!(!lines.contains("hmnt $R/data"), "{lines}");
+    }
+
+    /// Milestone 503 (tentative number): copy_up on /data keeps the image's own /data when it
+    /// holds files, from a bind of the service's root without its mounts (an image that keeps its
+    /// program in its working folder /data); an empty one takes the data disk's folder.
+    #[test]
+    fn copy_up_on_data_keeps_the_images_files() {
+        let ok = mounts_of(
+            Some(json!([{"src": "/data/vol/anon-app-data", "dst": "/data", "copy_up": true}])),
+            "s",
+        )
+        .unwrap_or_else(|e| panic!("refused: {}", e.message()));
+        assert!(ok[0].copy_up);
+        let lines = mount_lines_of("app", &ok);
+        let want = "    $BB mkdir -p /tmp/hydo/oci-img/app\n    if $BB mount --bind $R /tmp/hydo/oci-img/app && [ -n \"$($BB ls -A /tmp/hydo/oci-img/app/data 2>/dev/null)\" ]; then\n      $BB mount --bind /tmp/hydo/oci-img/app/data $R/data || exit 125\n      $BB umount /tmp/hydo/oci-img/app\n    else\n      $BB umount /tmp/hydo/oci-img/app 2>/dev/null\n      $BB mkdir -p /data/vol/anon-app-data && $BB mount --bind /data/vol/anon-app-data $R/data || exit 125\n    fi\n";
+        assert!(lines.contains(want), "{lines}");
     }
 
     /// An image service like PostgreSQL's after `hydo compose` (open item 162): a /run tmpfs

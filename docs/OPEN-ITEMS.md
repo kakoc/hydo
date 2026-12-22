@@ -4414,17 +4414,27 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       that model and on Intel did not repeat it, and its cause is not found. It needs to be found
       before the epoch 10 makes the clock the default.
 
-293. What Milestone 499 (tentative number) left of `--auto`'s run without faults on 12 apps that
-    it had never seen. The number may change at the merge.
+293. What Milestones 499 and 503 (tentative numbers) left of `--auto`'s run without faults on 12
+    apps that it had never seen, and of its writes through the apps' own APIs. The numbers may
+    change.
     - An image that keeps its program in its working directory `/data` loses it under the
       import's data-disk folder there. Linkwarden 2.17.0 stopped with `prisma: not found`. Milestone
       437's rule for Redis 8's `WORKDIR /data` cannot tell an empty folder from a full one, because
       the import reads the image's settings, not its files. Its bind `./data:/data/data` comes
       before `/data` in the mounts.
+    - Done in Milestone 503 (tentative number): such a folder gets `copy_up: true` and is
+      mounted before the mounts under it, so an image's own `/data` that holds files stays in
+      place. Linkwarden's run passed.
     - A pass-through `KEY=${KEY}` that nothing sets becomes empty, as in Compose, and a program
       that refuses an empty value stops. Joplin Server 3.7.27 refuses `TRANSCRIBE_ENABLED=""`.
+    - Done in Milestone 503 (tentative number): `--auto` reads the log's refusal of an empty
+      value. A secret's name or a refused length gets a test secret, and any other value is left
+      out. Joplin Server's `TRANSCRIBE_ENABLED` is left out now.
     - An env file's example that is not beside it is not found. Rallly's `apps/web/.env` has its
       example at the repository's top (`.env.sample`), and its server refused its environment.
+    - Done in Milestone 503 (tentative number): a missing env file takes the example of the same
+      name in the Compose file's folder or above it. Rallly's stop was an empty secret after all,
+      and its run passed.
     - The plan's counted children may need fields that the description marks optional. Homebox's
       maintenance entries need one of two dates, and its trial write got `500`. A refused trial
       write has no other resource to fall back to.
@@ -4433,7 +4443,33 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Only one of the six passing plans writes through the app's own API (Audiobookshelf). The
       others drive their database through `hydo-sql`. Snipe-IT, Healthchecks, Ghostfolio and
       Documenso have a write route but no sign-in that the plan found, so the route is a comment.
-      The scan found no write route of Planka's.
+      The scan found no write route of Planka's. Milestone 503 (tentative number) made Planka's
+      and Ghostfolio's plans sign in and write through their APIs; the bullets below have the
+      rest.
     - A required variable without a value gets a test value by its name. A value that the program
       checks against a list (Documenso's `NEXT_PRIVATE_SMTP_TRANSPORT`) gets `hydo`, which passed
       its start but would fail when it sends mail.
+    - What Milestone 503 (tentative number) left:
+      - The plan's first user `hydo-drive` has a dash, which some sign-ups refuse. Pingvin Share
+        1.13.0's `POST /api/auth/signUp` answers 400 ("Username can only contain letters, numbers,
+        dots and underscores"). The import's commented administrator is `hydodrive` already. The
+        plan's `bodyscan::FIRST_USER` is not, so that the held-out set stayed unfitted.
+      - Four passing plans write only through their database. Each API needs what only a person
+        or a program inside the app makes:
+        - Snipe-IT's Passport token after `snipeit:create-admin`;
+        - Healthchecks's project API key;
+        - Wakapi's sign-up by a web form, and heartbeats that have no id;
+        - Documenso's address that a mail confirms.
+      - Linkwarden's and Rallly's write routes stay comments: no sign-in was found for them.
+      - An image that keeps its program in its user's home. Joplin Server's `mkdir
+        '/home/joplin/packages/server/logs'` fails with `ENOENT` under the tmpfs on the home that
+        the import gives a user that is not root.
+      - Linkwarden's image `/data` is read-only on a read-only root, so the mount point of its bind
+        `/data/data` cannot be made. The diagnosis added two tmpfs mounts that do nothing
+        (`/oci/linkwarden/data/data`, `/data/vol/bind-data`) before `writable: overlay` passed.
+      - The held-out set's stops:
+        - Kutt's, Kanboard's and LinkAce's services exit at their start without a cause that hydo
+          knows;
+        - Zipline's `.env` has no example;
+        - KitchenOwl's guessed route keeps Flask's `<int:id>`;
+        - Shiori's and Formbricks's disks pass the 4,096 MiB that hvx maps.

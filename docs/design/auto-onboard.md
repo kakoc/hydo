@@ -107,6 +107,18 @@ acknowledges with the answer of `SAVE`.
   holds it, so Vikunja's plan writes tasks. The route scan lists `GET` routes on request, so a
   setup body's token is read first without an OpenAPI description. `hydo build --check` follows
   the entrypoint through an init (`tini`) and two levels of scripts to a user switch.
+- Milestone 503 (tentative number) found why five of six passing plans of Milestone 499 wrote
+  only through their database. The plan now signs in where the app gives a way without a person:
+  - an account whose sign-up answers a token that the sign-in takes (Ghostfolio);
+  - a first administrator that the Compose file leaves in comments (Planka);
+  - a sign-in that asks for a step first, with a pending token (Planka's terms);
+  - an OpenAPI description in the code's `@swagger` comments (Planka);
+  - NestJS's URI versions (Ghostfolio's `/api/v1`).
+
+  The other causes need a person or a program inside the app: an API key that a web page makes
+  (Healthchecks), an administrator and a token that a command makes (Snipe-IT), a sign-up by a
+  web form with readings that have no id (Wakapi), and an address that a mail confirms
+  (Documenso).
 - `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
   without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
   step prints its time, and a step that needs a person stops with one line.
