@@ -41819,3 +41819,112 @@ offset reads `ovH`), and dotted quads that are versions, OIDs and examples of th
 (run 51014244290) with the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm,
 and the Go tag `sdk/go/v0.14.0`; the Homebrew tap's commit `2619b1e`; the release index lines of
 0.14.0 in `hydo/dist/releases.txt`.
+
+## Milestone 513 (tentative number): a restart's readiness check waits while a service it needs is paused
+
+Status: done on 2026-12-22, on the branch `m513-restart-during-pause` (from `origin/main` at
+`4e19113f2`). The number may change at the merge. The proof ran on GitHub's KVM runners, and the
+check of the recorded values on hvx (one VM at a time, through `hvx-run`) and on a KVM runner.
+No VM ran on the Mac. Nothing recorded moved.
+
+**The false failure.** Campaign S explored an imported four-service app (Activepieces 0.95.0: the
+app, its worker, PostgreSQL and Redis) with `hydo onboard --auto` on KVM runners. Seed 24 ended in
+`ERROR app restart failed` twice with the same fingerprint `d1b391f21bfd68ef`:
+
+```text
+disk=none dseed=0 | run K=activepieces.majority.3@1+1 P=redis@1+2 T=15:-86400 W=02ecd045,p2,q2,r300
+```
+
+The kill stops the app and the worker before step 1. The pause stops Redis from step 1 to step
+3. hydo restarted the app before step 2 and ran its readiness check at once. The check ran twice
+for up to 770 s each: with `ready_while_output`, then in Milestone 420's start of the group's
+members together.
+The app logged 25 `ioredis` socket timeouts of 30,000 ms and was killed after the second check.
+The run ended before step 3, so the pause never ended and the clock step never ran. The cause was
+the order of the step loop in `hydo-control/src/schedule.rs`. The restarts of a step came before
+the step's end of a pause, and a restart whose service needs a paused service could only fail. The
+verdict blamed the app for hydo's own schedule.
+
+**The new order.** A restart before a step (`K=`, and `G=` or `L=` with `+<down>`) starts the
+service's setup and process at its step, as the documentation says. Then hydo looks at the
+services that the restarted service needs:
+
+- its `depends_on:`, and the services that those need in turn;
+- without the key, every service before it in the start order, because the boot starts it after
+  them.
+
+When one of them is paused by `P=<svc>@<at>+<n>`, the readiness check waits. It runs after the
+SIGCONT that ends the pause: before the step that ends it, or at the end of the run when the pause
+lasts until then. In a step that both restarts and ends the pause, the end of the pause used to
+come after the restarts, and now comes first for such a check.
+
+A check that fails then is a failed restart, as before. Milestone 420's group start is
+tried first, and `restart_may_fail` at the last step leaves it to the heal. A process that ended
+while the pause lasted is started once more with its check, and so is one whose setup failed then. A
+process that another fault or the restart policy replaced meanwhile is no longer this restart's,
+and the heal's restart pass looks at the service as at any other. A group with `restart:
+together` waits whole.
+
+The console shows each step:
+
+```text
+hydo-ob: restarting app before step 2; its readiness check waits until redis is no longer paused (services it needs)
+hydo-ob: restarting worker before step 2; its readiness check waits until redis is no longer paused (services it needs)
+hydo-ob: RESUMED redis before step 3
+hydo-ob: app: the readiness check of its restart before step 3, after the pause of redis
+hydo-ob: app ready after 1 polls
+```
+
+The plan keeps each service's `depends_on:` (`PlanService::depends_on`). The host reads the
+manifest, so no image changes. The scripted guest of the tests has two new words for a readiness
+check. `HYDO_FAKE_DEPS=<svc>,...` passes only while each named service runs and is not paused.
+`HYDO_FAKE_ONCE` passes only for the service's first process. The reference is the new section
+"A restart during a pause" of `hydo/onboard/MANIFEST.md`.
+
+**Fingerprints.** A restart whose services are not paused takes the code path it took before, so
+its commands are the same. No run of `hydo/onboard/recorded.json` restarts a service during a
+pause: of its 236 runs, 8 have both a kill and a pause. In each the restart comes before the pause
+starts, or the pause is a timed one. So the new order needs no epoch, and `EPOCH` stays 9. The
+checks:
+
+- hvx, the bare-metal machine, the module `0A6E3C6949244C0115815E0`, the published 0.14.0 release
+  as `--release`: `hydo-bench rebaseline --check --thorough --jobs 1 --only` the five images with
+  a kill and a pause (`hvx/redis` and the four etcd images). Exit 0 after 317 s: 17 schedules, 34
+  runs, every value as recorded, every run twice the same, every image built twice with its
+  recorded bytes. The three stack images were not run. Their pause is timed, and this
+  milestone leaves timed pauses as they were.
+- KVM, the one-off workflow `tmp-m513-rb` (run 51117715525) on an Intel Xeon Platinum 8573C:
+  `--check --thorough --only kvm/release-redis,kvm/release-redis-netem`. Exit 0: 13 schedules, 26
+  runs, every value as recorded.
+
+**The proof.** The one-off workflow `tmp-m513` (run 51116869846, an AMD EPYC 7763) built the
+app's image from campaign S's folder in a fresh clone of the tag `0.95.0`. It ran the schedule of
+seed 24 once with the published 0.14.0 `hydo` and twice with this branch's:
+
+| hydo | fingerprint | verdict | guest seconds |
+|---|---|---|---|
+| 0.14.0 | `1ed2127f31064740` | `ERROR app restart failed` | 149.7 |
+| this branch | `899cd264e676575f` (twice) | `OK invariants=5 held`, `checks=2 held` | 63.5 and 60.8 |
+
+The app was ready after one poll once Redis ran again. The clock step before step 15 ran, and all
+35 composed commands ended 0.
+
+**Other campaigns.** No other campaign folder (`campaign-j` to `campaign-s`) holds a `restart
+failed` verdict besides this one. Among the examples' results, three such verdicts came from a
+service that a restarted service needs but that was down or cut off, not paused. They stay open
+(item 294):
+
+- Directus's seed 22: a reaction killed PostgreSQL until the heal.
+- River's seed 17 of `x3`: 84% packet loss on the worker's link to PostgreSQL.
+- n8n's power losses while PostgreSQL was down (open item 213).
+
+**Tests.** `cargo test -p hydo-control` has a new unit test,
+`a_restart_needs_its_dependencies_and_theirs`, and six tests in `tests/restart_pause.rs`:
+
+- the check waits for a pause that ends at a later step, in the same step, or at the end;
+- without `depends_on:` the services before it in the start order count;
+- a service that needs no paused service is checked at once, as before;
+- a check that still fails after the pause is a failed restart.
+
+Five of the six failed on the controller before this change with `ERROR app restart failed`. The
+sixth tests the path that did not change.
