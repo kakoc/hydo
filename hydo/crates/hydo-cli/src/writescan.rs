@@ -2987,7 +2987,9 @@ fn js_routes(cx: &mut Ctx) {
                 .first()
                 .and_then(|a| {
                     let t = fl.text(*a);
-                    if t.starts_with('{') {
+                    // Milestone 503 (tentative number): `@Controller(['accounts', 'account'])`,
+                    // a path and its old spelling: the first
+                    if t.starts_with('{') || t.starts_with('[') {
                         fl.literals(*a).into_iter().next().map(|x| x.1)
                     } else {
                         fl.path_arg(*a, &consts)
@@ -3017,8 +3019,15 @@ fn js_routes(cx: &mut Ctx) {
                     .first()
                     .and_then(|a| fl.path_arg(*a, &consts))
                     .unwrap_or_default();
-                let (h, hl) = next_function(f, line);
+                let (h, hl) = nest_handler(f, line);
+                // Milestone 503 (tentative number): the route's own `@Version(...)` among its
+                // decorators, before the global prefix and the default version are added
+                let ver = nest_route_version(f, line, hl);
                 let full = join_path(&prefix_at(line), &p);
+                let full = match ver {
+                    Some(v) => format!("{NEST_VERSION_MARK}{v}{full}"),
+                    None => full,
+                };
                 found.push((m.into(), full, h, hl, c.at, "NestJS", "a decorator", None));
             }
             continue;
@@ -5812,10 +5821,12 @@ pub fn scan_writes(root: &Path) -> Writes {
     }
     // Milestone 479 (tentative number): NestJS's `app.setGlobalPrefix('api')` comes before every
     // controller's path (Docmost's `POST /api/pages/create`)
-    if let Some(p) = nest_global_prefix(&files) {
-        for c in cands.iter_mut().filter(|c| c.source == "NestJS") {
-            c.path = join_path(&p, &c.path);
-        }
+    // Milestone 503 (tentative number): and URI versioning's `/v1` after it (Ghostfolio's
+    // `POST /api/v1/accounts`)
+    let nest_prefix = nest_global_prefix(&files);
+    let nest_version = nest_default_version(&files);
+    for c in cands.iter_mut().filter(|c| c.source == "NestJS") {
+        c.path = nest_full_path(&c.path, nest_prefix.as_deref(), nest_version.as_deref());
     }
     rocket_mounts(&files, &rust_files, &mut cands, &mut mounts);
     // Milestone 445 (tentative number): the prefixes of routers that other routers mount, across
@@ -6458,6 +6469,132 @@ fn next_methods(rel: &str, code: &[String]) -> Vec<(&'static str, usize)> {
         }
     }
     out
+}
+
+/// Milestone 503 (tentative number): the mark before a NestJS route's path that carries the
+/// version of its own `@Version(...)` decorator (`\u{1}2/accounts`, or `\u{1}/accounts` for
+/// `VERSION_NEUTRAL`) until [`nest_versions`] adds the global prefix and the version.
+const NEST_VERSION_MARK: char = '\u{1}';
+
+/// Milestone 503 (tentative number): the handler of a NestJS route decorator at `line`: the
+/// method header after its decorators. A decorator's arguments may take several lines
+/// (`@Throttle({ default: { limit: 5 } })`), and a header's parameters may start on the next
+/// line with their own decorators (`@Body() data: CreateAccountDto`), which are no handler.
+fn nest_handler(f: &Src, line: usize) -> (String, Option<usize>) {
+    let mut depth: i32 = 0;
+    for (i, l) in f.code.iter().enumerate().skip(line + 1).take(25) {
+        let t = l.trim();
+        let opens = t.matches(['(', '{', '[']).count() as i32;
+        let closes = t.matches([')', '}', ']']).count() as i32;
+        if depth > 0 || t.is_empty() || t.starts_with('@') {
+            depth = (depth + opens - closes).max(0);
+            continue;
+        }
+        if let Some(p) = t.find('(') {
+            let name: String = t[..p]
+                .trim_end()
+                .bytes()
+                .rev()
+                .take_while(|c| is_ident_char(*c))
+                .map(|c| c as char)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            if !name.is_empty() {
+                return (name, Some(i));
+            }
+        }
+        break;
+    }
+    next_function(f, line)
+}
+
+/// Milestone 503 (tentative number): the version that a NestJS route's own `@Version('2')`
+/// names, between its route decorator and its handler (`Some("")` for `VERSION_NEUTRAL`, a
+/// route without a version); None without such a decorator.
+fn nest_route_version(f: &Src, line: usize, handler: Option<usize>) -> Option<String> {
+    let end = handler.unwrap_or(line + 8).min(f.code.len());
+    let start = line.saturating_sub(6);
+    // the decorators above the route's own decorator too, up to the previous handler's end
+    let mut from = line;
+    while from > start {
+        let t = f.code[from - 1].trim();
+        if t.starts_with('@') || t.starts_with(')') || t.starts_with('}') && t.len() <= 3 {
+            from -= 1;
+        } else {
+            break;
+        }
+    }
+    f.code[from..end].iter().find_map(|l| {
+        let at = l.find("@Version(")? + "@Version(".len();
+        let r = l[at..].trim_start();
+        if r.starts_with("VERSION_NEUTRAL") {
+            return Some(String::new());
+        }
+        let q = r
+            .chars()
+            .next()
+            .filter(|c| matches!(*c, '\'' | '"' | '`'))?;
+        let v = &r[1..1 + r[1..].find(q)?];
+        (!v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| v.to_string())
+    })
+}
+
+/// Milestone 503 (tentative number): NestJS's URI versioning, `app.enableVersioning({ type:
+/// VersioningType.URI, defaultVersion: '1' })`: the default version, which every route without
+/// its own `@Version(...)` gets as `/v1` after the global prefix. None without URI versioning or
+/// without a default version.
+fn nest_default_version(files: &[Src]) -> Option<String> {
+    files
+        .iter()
+        .filter(|f| f.lang == Lang::Js && f.head.contains("@nestjs/"))
+        .find_map(|f| {
+            let at = f
+                .code
+                .iter()
+                .position(|l| l.contains("enableVersioning("))?;
+            let block = f.code[at..(at + 8).min(f.code.len())].join(" ");
+            let block = &block[..block.find(';').unwrap_or(block.len())];
+            if !block.contains("VersioningType.URI") && block.contains("type:") {
+                return None;
+            }
+            let at = block.find("defaultVersion")? + "defaultVersion".len();
+            let r = block[at..].trim_start_matches([':', ' ']);
+            let q = r
+                .chars()
+                .next()
+                .filter(|c| matches!(*c, '\'' | '"' | '`'))?;
+            let v = &r[1..1 + r[1..].find(q)?];
+            (!v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| v.to_string())
+        })
+}
+
+/// Milestone 503 (tentative number): the global prefix and the version of each NestJS route:
+/// `/api/v1/accounts` for `@Controller('accounts')` under `setGlobalPrefix('api')` and URI
+/// versioning with the default version 1; a route's own `@Version` replaces the default.
+fn nest_full_path(path: &str, prefix: Option<&str>, default: Option<&str>) -> String {
+    let (own, rest) = match path.strip_prefix(NEST_VERSION_MARK) {
+        Some(r) => {
+            let cut = r.find('/').unwrap_or(r.len());
+            (Some(&r[..cut]), &r[cut..])
+        }
+        None => (None, path),
+    };
+    let ver = match own {
+        Some(v) => v,
+        None => default.unwrap_or(""),
+    };
+    let rest = if rest.is_empty() { "/" } else { rest };
+    let with_ver = if ver.is_empty() {
+        rest.to_string()
+    } else {
+        join_path(&format!("/v{ver}"), rest)
+    };
+    match prefix {
+        Some(p) => join_path(p, &with_ver),
+        None => with_ver,
+    }
 }
 
 /// Milestone 479 (tentative number): the prefix of NestJS's `app.setGlobalPrefix('<p>')`, which

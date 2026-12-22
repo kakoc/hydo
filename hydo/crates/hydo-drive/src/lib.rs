@@ -289,7 +289,15 @@ fn login_with(r: &Resource, q: &plan::Req) -> Result<Vec<(String, String)>, (boo
         .tokens
         .iter()
         .all(|t| matches!(t, Token::Cookie(_) | Token::Auto));
-    let a = match net::http(&r.addr, &q.method, &q.path, &q.headers(&r.headers), &q.body) {
+    // Milestone 503 (tentative number): a sign-in that sends a value which a `firstuser`
+    // request kept (`{accesstoken}`: the access token of an app whose sign-up answers with one
+    // and whose sign-in takes it, instead of a password)
+    let vars = ops::vars();
+    let (path, body) = (
+        plan::fill_vars(&q.path, &vars),
+        plan::fill_vars(&q.body, &vars),
+    );
+    let a = match net::http(&r.addr, &q.method, &path, &q.headers(&r.headers), &body) {
         Net::Answer(a) if a.status / 100 == 2 => a,
         // Milestone 445 (tentative number): a sign-in form that answers with a redirect and
         // its session cookie (Listmonk's `POST /admin/login`: 302 to the next page); the
@@ -446,6 +454,12 @@ fn first_user(r: &Resource, deadline: Instant) -> Result<usize, (bool, String)> 
                         break;
                     }
                     Net::Answer(a) if a.status / 100 == 4 => {
+                        // Milestone 503 (tentative number): a refusal that carries what the
+                        // next step needs (a sign-in that answers 403 with a pending token
+                        // until the user accepts the terms) keeps it all the same
+                        if !s.keep.is_empty() && ops::keep(r, s, &a.text()).is_ok() {
+                            break;
+                        }
                         why.push(format!(
                             "firstuser {} {path} answered {}: {}",
                             s.method,

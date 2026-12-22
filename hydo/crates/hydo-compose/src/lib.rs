@@ -36,7 +36,7 @@ use interp::{parse_env_file, read_text, Interp};
 use pyval::{as_list, dumps_str, pstr, repr, Y};
 use regex::Regex;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 pub const USAGE: &str = include_str!("usage.txt");
@@ -550,6 +550,129 @@ fn example_beside(p: &str) -> Option<String> {
         });
     }
     c.into_iter().find(|c| Path::new(c).is_file())
+}
+
+/// Milestone 503 (tentative number): the example of a service's missing env file that is not
+/// beside it: an example of the same file name in the Compose file's folder `cdir`, then in the
+/// folders above it up to the repository's top (the first that holds `.git`, at most four
+/// levels up). A service of a monorepo reads `apps/web/.env`, and the guide may keep the example
+/// at the top.
+fn example_elsewhere(p: &str, cdir: &str) -> Option<String> {
+    let name = p.rsplit('/').next().unwrap_or(p);
+    if !name.starts_with(".env") && !name.ends_with(".env") {
+        return None;
+    }
+    let mut dir = PathBuf::from(cdir);
+    for _ in 0..5 {
+        let here = dir.join(name);
+        if here.to_string_lossy() != p {
+            if let Some(ex) = example_beside(&here.to_string_lossy()) {
+                return Some(ex);
+            }
+        }
+        if dir.join(".git").exists() || !dir.pop() {
+            break;
+        }
+    }
+    None
+}
+
+/// Milestone 503 (tentative number): the variables of a first administrator that a service's
+/// block of a Compose file's text leaves in comments (`# - DEFAULT_ADMIN_PASSWORD=demo`, or `#
+/// ADMIN_PASSWORD: demo`), with hydo's test account as their values: a password variable whose
+/// prefix names an administrator or a first user (`ADMIN`, `SUPERUSER`, `OWNER`, `INITIAL`,
+/// `FIRST`, `DEFAULT_USER`) and no other system's account (a database's, a mail server's), and the
+/// variables of the same prefix that name the user (`_EMAIL`, `_USERNAME`, `_USER`, `_NAME`,
+/// `_LOGIN`). A variable that names a file (`_FILE`) is left out.
+pub fn commented_account(text: &str, service: &str) -> Vec<(String, String)> {
+    const ACCOUNT: &[&str] = &[
+        "ADMIN",
+        "ADMINISTRATOR",
+        "SUPERUSER",
+        "DEFAULTUSER",
+        "OWNER",
+        "INITIAL",
+        "FIRST",
+        "SUPERADMIN",
+        "ROOTUSER",
+    ];
+    const OTHER: &[&str] = &[
+        "DB", "DATABASE", "POSTGRES", "PG", "MYSQL", "MARIADB", "MONGO", "REDIS", "SMTP", "MAIL",
+        "S3", "MINIO", "RABBITMQ", "LDAP", "SSL", "TLS", "PROXY", "ELASTIC", "MEILI", "OIDC",
+        "OAUTH", "SAML",
+    ];
+    let lines: Vec<&str> = text.lines().collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let Some(top) = lines.iter().position(|l| l.trim_end() == "services:") else {
+        return Vec::new();
+    };
+    let Some(si) = lines[top + 1..]
+        .iter()
+        .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .map(|l| indent(l))
+        .filter(|i| *i > 0)
+    else {
+        return Vec::new();
+    };
+    let Some(start) = lines[top + 1..].iter().position(|l| {
+        indent(l) == si
+            && !l.trim_start().starts_with('#')
+            && l.trim().trim_end_matches(':').trim_matches(['"', '\'']) == service
+    }) else {
+        return Vec::new();
+    };
+    let start = top + 1 + start;
+    let entry = regex::Regex::new(
+        r#"^#+\s*(?:-\s*)?["']?([A-Z][A-Z0-9_]*[A-Z0-9])\s*(?:=|:\s)\s*["']?([^"'#]*)"#,
+    )
+    .expect("a valid pattern");
+    let mut found: Vec<String> = Vec::new();
+    for l in &lines[start + 1..] {
+        let t = l.trim();
+        if !t.is_empty() && !t.starts_with('#') && indent(l) <= si {
+            break;
+        }
+        if let Some(c) = entry.captures(t) {
+            found.push(c[1].to_string());
+        }
+    }
+    const PASS: &[&str] = &["_PASSWORD", "_PASSWD", "_PASS", "_PWD"];
+    const USER: &[&str] = &[
+        "_EMAIL",
+        "_MAIL",
+        "_USERNAME",
+        "_USER_NAME",
+        "_USER",
+        "_NAME",
+        "_LOGIN",
+    ];
+    let mut out = Vec::new();
+    for k in &found {
+        let Some(pre) = PASS.iter().find_map(|x| k.strip_suffix(x)) else {
+            continue;
+        };
+        let words: Vec<&str> = pre.split('_').collect();
+        if pre.is_empty()
+            || words.iter().any(|w| OTHER.contains(w))
+            || !words.iter().any(|w| ACCOUNT.contains(w))
+        {
+            continue;
+        }
+        out.push((k.clone(), "Hydo-drive-pass-1".to_string()));
+        for u in USER {
+            let uk = format!("{pre}{u}");
+            if found.contains(&uk) && !out.iter().any(|(x, _)| *x == uk) {
+                let v = if u.contains("MAIL") {
+                    "hydo-drive@example.com"
+                } else {
+                    "hydo-drive"
+                };
+                out.push((uk, v.to_string()));
+            }
+        }
+        break;
+    }
+    out
 }
 
 /// Milestone 437 (tentative number): the services of a Compose file's text that carry a YAML
@@ -2837,7 +2960,7 @@ impl<'a> Importer<'a> {
             // Milestone 437 (tentative number): a missing env_file whose example is beside it
             // (Chatwoot's `.env` and `.env.example`): the guide copies the example
             if !Path::new(&p).is_file() {
-                if let Some(ex) = example_beside(&p) {
+                if let Some(ex) = example_beside(&p).or_else(|| example_elsewhere(&p, &self.cdir)) {
                     self.w.warn(
                         "env_file",
                         format!(
@@ -2882,6 +3005,30 @@ impl<'a> Importer<'a> {
         }
         for (k, v) in self.env_of(s.get("environment"), &wh)? {
             put(&mut env, k, unesc(&v));
+        }
+        // Milestone 503 (tentative number): the first administrator that the Compose file
+        // leaves in comments for a person to turn on (Planka's `# - DEFAULT_ADMIN_EMAIL=...` and
+        // `# - DEFAULT_ADMIN_PASSWORD=...`): the app makes it at its first start, and hydo-drive
+        // signs in as it; it gets hydo's test account
+        let commented = self
+            .interp
+            .docs
+            .first()
+            .map(|t| commented_account(t, n))
+            .unwrap_or_default();
+        let mut added = Vec::new();
+        for (k, v) in commented {
+            if env.iter().any(|(x, _)| *x == k) {
+                continue;
+            }
+            put(&mut env, k.clone(), v);
+            added.push(k);
+        }
+        if !added.is_empty() {
+            svc.comments.push(format!(
+                "env {}: the Compose file's commented first administrator, turned on with hydo's test account (hydo compose)",
+                added.join(", ")
+            ));
         }
         // Milestone 479 (tentative number): a secret of the application that the Compose file or
         // its example `.env` leaves as a placeholder (Docmost's `APP_SECRET:
@@ -3914,21 +4061,34 @@ impl<'a> Importer<'a> {
             && self.data_used
             && (what == "image VOLUME" || what == "image WORKDIR" || what.starts_with("bind "))
             && on_vol;
-        if d == "/data" && (own_volume || own_other) {
-            // hydo-build mounts a data-disk directory over the image's /data (no copy_up: the
-            // image's own /data is never visible, /data is the data disk)
+        // Milestone 503 (tentative number): an image's working folder /data that it does not
+        // declare a volume holds what the image put there (Linkwarden keeps its program in it)
+        let workdir = what == "image WORKDIR" && on_vol;
+        if d == "/data" && (own_volume || own_other || workdir) {
+            // hydo-build mounts a data-disk directory over the image's /data
             self.notes.push(format!(
                 "{wh}: {what} on /data: {}, so it is mounted as this service's /data",
                 if own_volume {
                     self.own_data_why
-                } else {
+                } else if own_other {
                     "the data disk also holds other services' volumes"
+                } else {
+                    "the image works there and may keep its program there"
                 }
             ));
             m.dst = d.clone();
-            m.copy_up = false;
+            // Milestone 503 (tentative number): the image's working folder keeps the image's
+            // files, as Docker's writable layer does (copy_up from the image's own /data);
+            // a volume starts as Docker's does from the data disk's folder
+            m.copy_up = workdir;
             seen.push(d);
-            mts.push(m);
+            // before any mount under /data/, which it would hide (Linkwarden's bind
+            // `./data:/data/data` comes first in its Compose file)
+            let at = mts
+                .iter()
+                .position(|x| x.dst.starts_with("/data/"))
+                .unwrap_or(mts.len());
+            mts.insert(at, m);
             return true;
         }
         // Milestone 431: a mount on /tmp is kept (each image service has its own /tmp since
@@ -4088,7 +4248,9 @@ impl<'a> Importer<'a> {
             {
                 continue;
             }
-            if vv == "/data" && !self.data_used {
+            // Milestone 503 (tentative number): not for a working folder, whose files the image
+            // keeps there (the data disk's root has none of them)
+            if vv == "/data" && !self.data_used && declared.contains(&v) {
                 continue; // the image's /data is the data disk anyway
             }
             // Otherwise the data disk holds other services' volumes, and an image that takes

@@ -31,6 +31,10 @@ pub enum Kind {
     Object(Vec<Field>),
     /// An array or a type that the reader does not know.
     Other,
+    /// Milestone 503 (tentative number): a field that must be in the body and may be `null`
+    /// (`platformId: string | null` under `@ValidateIf((_, v) => v !== null)`: a missing one
+    /// fails `@IsString()`, and `null` passes).
+    Null,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -319,7 +323,18 @@ fn class_fields(
         let (name, mark, ty) = (&c[1], c.get(2).map(|m| m.as_str()), c[3].trim());
         let d = std::mem::take(&mut decorators);
         let has = |x: &str| d.contains(&format!("@{x}("));
-        let kind = if has("IsEmail") {
+        // Milestone 503 (tentative number): a nullable field that the validator checks unless
+        // it is null (Ghostfolio's account's `platformId`)
+        let nullable = has("ValidateIf")
+            && mark != Some("?")
+            && !has("IsOptional")
+            && ty.split('|').any(|t| t.trim() == "null");
+        let kind = if nullable {
+            Kind::Null
+        } else if has("IsCurrencyCode") || has("IsCurrency") || has("IsISO4217CurrencyCode") {
+            // Milestone 503 (tentative number): a currency's code (Ghostfolio's account)
+            Kind::Enum(vec!["USD".into()])
+        } else if has("IsEmail") {
             Kind::Email
         } else if has("IsUUID") {
             Kind::Uuid
@@ -356,7 +371,7 @@ fn class_fields(
             .and_then(|r| r.split(')').next())
             .and_then(|n| n.trim().parse().ok())
             .unwrap_or(0);
-        let required = mark != Some("?") && !has("IsOptional") && !has("ValidateIf");
+        let required = nullable || mark != Some("?") && !has("IsOptional") && !has("ValidateIf");
         fields.retain(|f| f.name != name);
         fields.push(Field {
             name: name.to_string(),
@@ -676,6 +691,9 @@ pub fn item_body_with(fields: &[Field], refs: &[(String, String)]) -> Option<Str
             Kind::Uuid => return None,
             Kind::Str if is_reference(&f.name) => return None,
             Kind::Url => Value::from("https://{v}.example.com"),
+            Kind::Null => Value::Null,
+            // Milestone 503 (tentative number): a currency's code
+            Kind::Str if l == "currency" || l == "currencycode" => Value::from("USD"),
             Kind::Str
                 if matches!(
                     l.as_str(),
@@ -720,6 +738,7 @@ fn fixed_object(fields: &[Field]) -> Option<Value> {
             Kind::Str | Kind::Url => Value::from(padded("hydo", f.min_len)),
             Kind::Num => Value::from(1),
             Kind::Bool => Value::from(false),
+            Kind::Null => Value::Null,
             Kind::Enum(v) if !v.is_empty() => Value::from(v[0].clone()),
             Kind::Object(inner) => fixed_object(inner)?,
             Kind::Enum(_) | Kind::Other => return None,
@@ -822,6 +841,7 @@ fn account_object(
                 Kind::Email => Value::from(FIRST_EMAIL),
                 Kind::Num => Value::from(1),
                 Kind::Bool => Value::from(true),
+                Kind::Null => Value::Null,
                 Kind::Enum(v) if !v.is_empty() => Value::from(v[0].clone()),
                 Kind::Object(_) | Kind::Enum(_) | Kind::Other => return None,
             }

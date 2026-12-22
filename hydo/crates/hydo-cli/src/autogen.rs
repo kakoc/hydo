@@ -997,6 +997,125 @@ fn files_under(top: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Milestone 503 (tentative number): an OpenAPI description that the code writes in its
+/// comments, as swagger-jsdoc reads it: each JSDoc block (`/** ... */`) of a JavaScript or
+/// TypeScript file whose first tag is `@swagger` or `@openapi` holds YAML, whose keys that start
+/// with `/` are paths and whose other keys (`components`) are merged into the description. The
+/// server's path comes from the swagger-jsdoc definition (`servers: [{ url: '/api' }]`, else
+/// `basePath`). Planka writes its whole API this way and builds the file only in its release.
+/// None with fewer than three operations.
+pub fn jsdoc_spec(top: &Path) -> Option<Value> {
+    let mut all = Vec::new();
+    files_under(top, 8, &mut all);
+    let js = |p: &PathBuf| {
+        p.extension()
+            .and_then(|x| x.to_str())
+            .is_some_and(|x| matches!(x, "js" | "ts" | "mjs" | "cjs" | "jsx" | "tsx"))
+    };
+    let mut paths = Map::new();
+    let mut rest = Map::new();
+    let mut base: Option<String> = None;
+    let mut secured = false;
+    let server =
+        regex::Regex::new(r#"servers\s*:\s*\[\s*\{\s*url\s*:\s*['"`]([^'"`]+)['"`]"#).ok()?;
+    let base_path = regex::Regex::new(r#"basePath\s*:\s*['"`]([^'"`]+)['"`]"#).ok()?;
+    for f in all.iter().filter(|p| js(p)).take(6000) {
+        if std::fs::metadata(f).map(|m| m.len()).unwrap_or(u64::MAX) > 512_000 {
+            continue;
+        }
+        let Ok(t) = std::fs::read_to_string(f) else {
+            continue;
+        };
+        if base.is_none() && (t.contains("swaggerDefinition") || t.contains("definition:")) {
+            base = server
+                .captures(&t)
+                .or_else(|| base_path.captures(&t))
+                .map(|c| c[1].to_string());
+            // the definition's security, which every operation without its own needs
+            secured |= t.contains("securitySchemes") && t.contains("security:");
+        }
+        if !t.contains("@swagger") && !t.contains("@openapi") {
+            continue;
+        }
+        let mut k = 0;
+        while let Some(open) = t[k..].find("/**") {
+            let start = k + open + 3;
+            let Some(close) = t[start..].find("*/") else {
+                break;
+            };
+            let block = &t[start..start + close];
+            k = start + close + 2;
+            let lines: Vec<&str> = block
+                .lines()
+                .map(|l| {
+                    let l = l.trim_start();
+                    let l = l.strip_prefix('*').unwrap_or(l);
+                    l.strip_prefix(' ').unwrap_or(l)
+                })
+                .collect();
+            let Some(tag) = lines
+                .iter()
+                .position(|l| l.trim() == "@swagger" || l.trim() == "@openapi")
+            else {
+                continue;
+            };
+            let yaml = lines[tag + 1..].join("\n");
+            let Ok(Value::Object(m)) = hydo_compose::openapi::load_spec(&yaml) else {
+                continue;
+            };
+            for (key, v) in m {
+                if key.starts_with('/') {
+                    match (paths.get_mut(&key), v) {
+                        (Some(Value::Object(have)), Value::Object(more)) => have.extend(more),
+                        (_, v) => {
+                            paths.insert(key, v);
+                        }
+                    }
+                } else {
+                    match (rest.get_mut(&key), v) {
+                        (Some(Value::Object(have)), Value::Object(more)) => {
+                            for (k2, v2) in more {
+                                match (have.get_mut(&k2), v2) {
+                                    (Some(Value::Object(h2)), Value::Object(m2)) => h2.extend(m2),
+                                    (_, v2) => {
+                                        have.insert(k2, v2);
+                                    }
+                                }
+                            }
+                        }
+                        (_, v) => {
+                            rest.insert(key, v);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let ops: usize = paths
+        .values()
+        .filter_map(Value::as_object)
+        .map(|o| o.len())
+        .sum();
+    if ops < 3 {
+        return None;
+    }
+    let mut spec = Map::new();
+    spec.insert("openapi".into(), Value::from("3.0.0"));
+    for (k, v) in rest {
+        if k != "paths" && k != "openapi" {
+            spec.insert(k, v);
+        }
+    }
+    if let Some(b) = base {
+        spec.insert("servers".into(), serde_json::json!([{ "url": b }]));
+    }
+    if secured {
+        spec.insert("security".into(), serde_json::json!([{ "definition": [] }]));
+    }
+    spec.insert("paths".into(), Value::Object(paths));
+    Some(Value::Object(spec))
+}
+
 /// The OpenAPI descriptions of a repository: the files named after OpenAPI or Swagger first,
 /// then (Milestone 445, tentative number) any other JSON or YAML file whose top level starts
 /// with the `openapi` or `swagger` key (Karakeep's `packages/open-api/karakeep-openapi-spec.json`).
@@ -1413,6 +1532,18 @@ fn answer_id(spec: &Value, op: &Value) -> Option<String> {
                 }
                 if let Some(k) = p.keys().find(|k| k.to_ascii_lowercase().ends_with("id")) {
                     return Some(k.clone());
+                }
+                // Milestone 503 (tentative number): the item inside a wrapper of the answer
+                // (Planka's `{"item": {"id": ...}}`)
+                for w in ["item", "data", "result", "object", "entity"] {
+                    let inner = p.get(w).map(|x| resolve(spec, x));
+                    let has_id = inner
+                        .and_then(|x| x.get("properties"))
+                        .and_then(Value::as_object)
+                        .is_some_and(|o| o.contains_key("id"));
+                    if has_id {
+                        return Some(format!("{w}.id"));
+                    }
                 }
             }
         }
@@ -1914,6 +2045,19 @@ fn token_field(spec: &Value, op: &Value) -> String {
             }
         }
     }
+    // Milestone 503 (tentative number): a text field that the description calls a token
+    // (Planka's answer `{"item": "<token>"}`, "Access token for API authentication")
+    if let Some(p) = sch.get("properties").and_then(Value::as_object) {
+        if let Some((k, _)) = p.iter().find(|(_, v)| {
+            let v = resolve(spec, v);
+            v["type"] == "string"
+                && v.get("description")
+                    .and_then(Value::as_str)
+                    .is_some_and(|d| d.to_ascii_lowercase().contains("token"))
+        }) {
+            return k.clone();
+        }
+    }
     "access_token".into()
 }
 
@@ -1950,6 +2094,33 @@ fn login_op(spec: &Value, user: &str, pw: &str) -> Option<(String, String, Strin
             Some((rank, p, ops.get("post")?))
         })
         .collect();
+    // Milestone 503 (tentative number): an operation whose summary or id says that it signs
+    // in, after those (Planka's `POST /access-tokens`, "User login", `createAccessToken`)
+    for (p, ops) in paths {
+        let Some(op) = ops.get("post") else {
+            continue;
+        };
+        let text = format!(
+            "{} {}",
+            op.get("summary").and_then(Value::as_str).unwrap_or(""),
+            op.get("operationId").and_then(Value::as_str).unwrap_or("")
+        )
+        .to_ascii_lowercase()
+        .replace(['-', '_'], " ");
+        let says = ["login", "log in", "sign in", "signin", "authenticate"]
+            .iter()
+            .any(|w| text.contains(w));
+        let low = p.to_ascii_lowercase();
+        let other = ["oauth", "oidc", "saml", "logout", "2fa", "otp", "sso", "{"]
+            .iter()
+            .any(|w| low.contains(w))
+            || ["oidc", "sso", "saml", "oauth", "logout", "totp", "2fa"]
+                .iter()
+                .any(|w| text.contains(w));
+        if says && !other && !cands.iter().any(|(_, q, _)| *q == p) {
+            cands.push((LAST.len(), p, op));
+        }
+    }
     cands.sort_by_key(|(r, p, _)| (*r, p.len()));
     cands.into_iter().find_map(|(_, p, op)| {
         // a sign-in by a form (Gotify's `/auth/local/login` takes basic authentication and a
@@ -2017,6 +2188,135 @@ fn login_op(spec: &Value, user: &str, pw: &str) -> Option<(String, String, Strin
     })
 }
 
+/// Milestone 503 (tentative number): the step that a sign-in asks for before it gives a session:
+/// a `POST` under the sign-in's path that takes a pending token (a required field whose name
+/// says `pending`, which the sign-in's refusal carries) and other required fields that `GET`
+/// operations without a required parameter answer, at the top or in a wrapper (`item`, `data`).
+/// Planka's `POST /api/access-tokens` answers 403 with `pendingToken` until the user accepts its
+/// terms by `POST /api/access-tokens/accept-terms` with the `signature` of `GET /api/terms`. A
+/// step that ends the flow (`revoke`, `cancel`) is no such step, and one whose field no `GET`
+/// gives (a TOTP code) is left out. The plan's lines before the `login` line, and how.
+fn pending_steps(spec: &Value, login: &str, body: &str) -> Option<(Vec<String>, String)> {
+    let paths = spec.get("paths")?.as_object()?;
+    let base = spec_base(spec);
+    let rel = login
+        .strip_prefix(&base)
+        .unwrap_or(login)
+        .trim_end_matches('/');
+    let flat = |k: &str| -> String {
+        k.chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_ascii_lowercase()
+    };
+    // the GETs that answer a field: (path, the field's path in the answer)
+    let source = |field: &str| -> Option<(String, String)> {
+        let mut names: Vec<&String> = paths.keys().collect();
+        names.sort();
+        names.into_iter().find_map(|p| {
+            let op = paths[p].get("get")?;
+            if p.contains('{')
+                || op
+                    .get("parameters")
+                    .and_then(Value::as_array)
+                    .is_some_and(|a| a.iter().any(|x| resolve(spec, x)["required"] == true))
+            {
+                return None;
+            }
+            let sch = answer_schema(spec, op)?;
+            let props = props_of(spec, sch);
+            if let Some((k, _)) = props.iter().find(|(k, _)| flat(k) == flat(field)) {
+                return Some((p.clone(), (*k).clone()));
+            }
+            props.into_iter().find_map(|(w, v)| {
+                let inner = props_of(spec, resolve(spec, v));
+                inner
+                    .into_iter()
+                    .find(|(k, _)| flat(k) == flat(field))
+                    .map(|(k, _)| (p.clone(), format!("{w}.{k}")))
+            })
+        })
+    };
+    let var = |k: &str| -> String {
+        let v = flat(k);
+        if matches!(v.as_str(), "id" | "v" | "sid" | "ref" | "jid") {
+            format!("step{v}")
+        } else {
+            v
+        }
+    };
+    let mut best: Option<(usize, Vec<String>, String)> = None;
+    for (p, ops) in paths {
+        let Some(sub) = p.trim_end_matches('/').strip_prefix(&format!("{rel}/")) else {
+            continue;
+        };
+        if sub.contains('/') || sub.contains('{') {
+            continue;
+        }
+        let low = sub.to_ascii_lowercase();
+        if [
+            "revoke", "cancel", "delete", "logout", "reject", "refresh", "resend",
+        ]
+        .iter()
+        .any(|w| low.contains(w))
+        {
+            continue;
+        }
+        let Some(op) = ops.get("post") else {
+            continue;
+        };
+        let fields = op_fields(spec, op);
+        let req: Vec<&crate::bodyscan::Field> = fields.iter().filter(|f| f.required).collect();
+        let Some(pending) = req
+            .iter()
+            .find(|f| f.name.to_ascii_lowercase().contains("pending"))
+        else {
+            continue;
+        };
+        let mut gets = Vec::new();
+        let mut step = Map::new();
+        let mut ok = true;
+        for f in &req {
+            let v = var(&f.name);
+            step.insert(f.name.clone(), Value::from(format!("{{{v}}}")));
+            if f.name == pending.name {
+                continue;
+            }
+            match source(&f.name) {
+                Some((gp, at)) => {
+                    gets.push(format!("  firstuser GET {base}{gp}"));
+                    gets.push(format!("  keep {v} {at}"));
+                }
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok || best.as_ref().is_some_and(|b| b.0 >= req.len()) {
+            continue;
+        }
+        let mut lines = vec![
+            format!("  firstuser POST {login} {body}"),
+            format!("  keep {} {}", var(&pending.name), pending.name),
+        ];
+        lines.extend(gets);
+        lines.push(format!(
+            "  firstuser POST {base}{p} {}",
+            Value::Object(step)
+        ));
+        best = Some((
+            req.len(),
+            lines,
+            format!(
+                "after the step POST {base}{p}, which takes the {} that the sign-in's refusal carries",
+                pending.name
+            ),
+        ));
+    }
+    best.map(|(_, l, h)| (l, h))
+}
+
 /// Whether an OpenAPI description declares basic authentication (`type: basic` in Swagger 2.0,
 /// `scheme: basic` of `type: http` in OpenAPI 3).
 fn declares_basic(spec: &Value) -> bool {
@@ -2049,12 +2349,17 @@ fn signin_lines(
     );
     if let Some(spec) = spec {
         if let Some((path, body, token)) = login_op(spec, user, pw) {
+            // Milestone 503 (tentative number): a step that the sign-in asks for first, with a
+            // pending token (Planka's acceptance of its terms)
+            let (mut lines, how) = match pending_steps(spec, &path, &body) {
+                Some((l, h)) => (l, format!(", {h}")),
+                None => (Vec::new(), String::new()),
+            };
+            lines.push(format!("  login POST {path} {body}"));
+            lines.push(format!("  token json {token}"));
             return (
-                vec![
-                    format!("  login POST {path} {body}"),
-                    format!("  token json {token}"),
-                ],
-                format!("through the description's POST {path}"),
+                lines,
+                format!("through the description's POST {path}{how}"),
                 true,
             );
         }
@@ -2495,7 +2800,8 @@ fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
     let r = w
         .routes
         .iter()
-        .find(|r| r.method == "POST" && r.path.starts_with('/') && first_user_path(&r.path))?;
+        .find(|r| r.method == "POST" && r.path.starts_with('/') && first_user_path(&r.path))
+        .or_else(|| signup_by_handler(w))?;
     let (u, e, pw) = (
         crate::bodyscan::FIRST_USER,
         crate::bodyscan::FIRST_EMAIL,
@@ -2521,6 +2827,136 @@ fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
             r.path, r.file, r.line
         ),
     })
+}
+
+/// Milestone 503 (tentative number): a sign-up route whose path does not say so but whose
+/// handler does (Ghostfolio's `POST /api/v1/user`, handled by `signupUser`): a `POST` without a
+/// path parameter whose handler's words include `signup` or `register`.
+fn signup_by_handler(w: &crate::writescan::Writes) -> Option<&crate::writescan::Route> {
+    w.routes.iter().find(|r| {
+        let h = r.handler.to_ascii_lowercase().replace(['_', '-'], "");
+        r.method == "POST"
+            && r.path.starts_with('/')
+            && !r.path.contains('{')
+            && !r.path.contains("/:")
+            && (h.contains("signup") || h.starts_with("register"))
+            && !r
+                .path
+                .to_ascii_lowercase()
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|p| NOT_FIRST_USER.contains(&p))
+    })
+}
+
+/// Milestone 503 (tentative number): an account without a password. The app's sign-up takes no
+/// password and answers with a token, which its sign-in route takes as its only required field
+/// (Ghostfolio: `POST /api/v1/user` answers `accessToken`, and `POST /api/v1/auth/anonymous`
+/// takes `{"accessToken": ...}` and answers the session's `authToken`). The plan makes the user
+/// once (`firstuser`), keeps the token, and signs in with it. Returns the lines and how.
+fn token_signup(top: &Path, w: &crate::writescan::Writes) -> Option<(Vec<String>, String)> {
+    let up = w
+        .routes
+        .iter()
+        .find(|r| r.method == "POST" && r.path.starts_with('/') && first_user_path(&r.path))
+        .or_else(|| signup_by_handler(w))?;
+    let fields = crate::bodyscan::route_fields(top, up).unwrap_or_default();
+    if fields
+        .iter()
+        .any(|f| crate::bodyscan::is_password(&f.name) || crate::bodyscan::is_email(f))
+    {
+        return None;
+    }
+    let body = if fields.iter().any(|f| f.required) {
+        crate::bodyscan::account_body(
+            &fields,
+            crate::bodyscan::FIRST_USER,
+            None,
+            crate::bodyscan::FIRST_PASSWORD,
+        )
+        .or_else(|| crate::bodyscan::item_body(&fields))?
+    } else {
+        "{}".to_string()
+    };
+    let words = |p: &str| -> Vec<String> {
+        p.to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    const SIGNIN: &[&str] = &[
+        "auth",
+        "login",
+        "signin",
+        "session",
+        "sessions",
+        "authenticate",
+        "anonymous",
+    ];
+    let mut best: Option<(usize, &crate::writescan::Route, String)> = None;
+    for r in &w.routes {
+        if r.method != "POST"
+            || !r.path.starts_with('/')
+            || r.path.contains('{')
+            || r.path.contains("/:")
+            || r.path == up.path
+            || r.path.starts_with(&format!("{}/", up.path))
+        {
+            continue;
+        }
+        let ws = words(&r.path);
+        if ws
+            .iter()
+            .any(|x| NOT_FIRST_USER.contains(&x.as_str()) && x != "token")
+            || !ws.iter().any(|x| SIGNIN.contains(&x.as_str()))
+        {
+            continue;
+        }
+        let Some(f) = crate::bodyscan::route_fields(top, r) else {
+            continue;
+        };
+        let req: Vec<&crate::bodyscan::Field> = f.iter().filter(|x| x.required).collect();
+        let [one] = req.as_slice() else {
+            continue;
+        };
+        let low = one.name.to_ascii_lowercase();
+        if one.kind != crate::bodyscan::Kind::Str
+            || !(low.contains("token") || low.ends_with("key"))
+            || ["refresh", "reset", "code", "password"]
+                .iter()
+                .any(|x| low.contains(x))
+        {
+            continue;
+        }
+        let rank = ws
+            .iter()
+            .position(|x| SIGNIN.contains(&x.as_str()))
+            .unwrap_or(9);
+        if best.as_ref().is_none_or(|b| rank < b.0) {
+            best = Some((rank, r, one.name.clone()));
+        }
+    }
+    let (_, signin, field) = best?;
+    let var: String = field
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if var.is_empty() || matches!(var.as_str(), "id" | "v" | "sid" | "ref" | "jid") {
+        return None;
+    }
+    let login = serde_json::json!({ field.clone(): format!("{{{var}}}") }).to_string();
+    Some((
+        vec![
+            format!("  firstuser POST {} {body}", up.path),
+            format!("  keep {var} {field}"),
+            format!("  login POST {} {login}", signin.path),
+        ],
+        format!(
+            "the user that POST {} makes ({}:{}), which answers with its {field}, signed in by POST {} ({}:{}) with it",
+            up.path, up.file, up.line, signin.path, signin.file, signin.line
+        ),
+    ))
 }
 
 /// Words that are no user's name or password in a sentence of a guide.
@@ -2834,6 +3270,12 @@ pub fn first_user_signin(
     ];
     let mut how = Vec::new();
     let mut sure = false;
+    // Milestone 503 (tentative number): an account that a token signs in, first
+    if let Some((l, h)) = token_signup(top, w) {
+        lines.extend(l);
+        how.push(h);
+        sure = true;
+    }
     for a in accounts(top, spec, w) {
         let Some((login, coded, via)) = account_login(top, spec, w, &a) else {
             continue;
@@ -3450,6 +3892,7 @@ fn from_routes(top: &Path, w: &crate::writescan::Writes) -> Option<(Vec<String>,
             r.method == "POST"
                 && r.class == "data"
                 && !r.path.contains('{')
+                && !r.path.contains("/:")
                 && r.path.starts_with('/')
         })
         .collect();
@@ -3641,13 +4084,22 @@ fn readable_create<'a>(
         x.path
             .strip_prefix(path)
             .and_then(|rest| rest.strip_prefix('/'))
-            .is_some_and(|rest| rest.starts_with('{') && rest.ends_with('}') && !rest.contains('/'))
+            .is_some_and(|rest| {
+                // Milestone 503 (tentative number): also Express's and NestJS's `:id`
+                (rest.starts_with('{') && rest.ends_with('}') || rest.starts_with(':'))
+                    && !rest.contains('/')
+            })
             && (x.source != "Next.js"
                 || std::fs::read_to_string(top.join(&x.file)).is_ok_and(|t| {
                     t.contains("export async function GET")
                         || t.contains("export function GET")
                         || t.contains("export const GET")
                 }))
+            // Milestone 503 (tentative number): a NestJS controller that reads one item
+            // (`@Get(':id')`); Ghostfolio's platforms have none
+            && (x.source != "NestJS"
+                || std::fs::read_to_string(top.join(&x.file))
+                    .is_ok_and(|t| t.contains("@Get(':") || t.contains("@Get(\":")))
     });
     // RPC: `<col>/create` and a read of one item `<col>/info`
     let rpc = path
@@ -4031,6 +4483,18 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             Some((
                 l,
                 format!("{w}, {}", p.strip_prefix(top).unwrap_or(&p).display()),
+                secured,
+            ))
+        });
+        // Milestone 503 (tentative number): else the description in the code's comments
+        let found = found.or_else(|| {
+            let spec = jsdoc_spec(top)?;
+            let (l, w) = from_openapi_for(&spec, &hints)?;
+            let secured = openapi_secured(&spec, &l);
+            spec_of = Some(spec);
+            Some((
+                l,
+                format!("{w}, the @swagger comments of the code"),
                 secured,
             ))
         });
@@ -5851,6 +6315,132 @@ pub fn secret_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> 
     None
 }
 
+/// Milestone 503 (tentative number): an empty value of a service's `env:` that its program
+/// refuses at its start. Compose gives a pass-through `KEY=${KEY}` that nothing sets an empty
+/// value, and so does an example `.env`'s `KEY=`. Joplin Server stops at `TRANSCRIBE_ENABLED`
+/// (`Invalid boolean value: ""`), and Rallly at `SECRET_PASSWORD` (`Too small: expected string to
+/// have >=32 characters`, on the lines after the one that names it). The log's lines around the
+/// last line that names the key must say that it was refused. A key whose words name a secret
+/// (`SECRET`, `KEY`, `TOKEN`, `PASSWORD`, `SALT`), or whose refusal names a length, gets a test
+/// secret in the form that the lines name. Any other key is left out of `env:`, so the program
+/// takes the image's value or its own default. Returns the new text and what changed.
+pub fn empty_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> {
+    use hydo_compose::interp::{form_in, secret_of_form, SecretForm};
+    const REFUSAL: &[&str] = &[
+        "invalid",
+        "must be",
+        "must not",
+        "required",
+        "at least",
+        "too small",
+        "too short",
+        "missing",
+        "expected",
+        "could not parse",
+        "cannot parse",
+        "can't parse",
+        "unable to parse",
+        "failed to parse",
+        "not a valid",
+        "empty",
+        "error",
+    ];
+    const SECRET_WORDS: &[&str] = &["SECRET", "KEY", "TOKEN", "PASSWORD", "SALT", "PEPPER"];
+    const LENGTH_WORDS: &[&str] = &[
+        "at least",
+        ">=",
+        "too small",
+        "too short",
+        "characters",
+        "min length",
+        "minlength",
+        "length",
+    ];
+    for s in services(manifest).ok()? {
+        let Ok(b) = std::fs::read(out.join("logs").join(format!("{}.log", s.name))) else {
+            continue;
+        };
+        let log = String::from_utf8_lossy(&b);
+        let lines: Vec<&str> = log.lines().collect();
+        let tail = &lines[lines.len().saturating_sub(200)..];
+        for (k, v) in &s.env {
+            if !v.is_empty() || k.len() < 4 {
+                continue;
+            }
+            let word = |l: &str| {
+                l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .any(|w| w == k)
+            };
+            let Some(at) = tail.iter().rposition(|l| word(l)) else {
+                continue;
+            };
+            let window = tail[at.saturating_sub(4)..(at + 5).min(tail.len())]
+                .join("\n")
+                .to_ascii_lowercase();
+            if !REFUSAL.iter().any(|w| window.contains(w))
+                || tail[at].to_ascii_lowercase().contains("warn")
+            {
+                continue;
+            }
+            let line: String = tail[at]
+                .trim()
+                .chars()
+                .take(160)
+                .collect::<String>()
+                .replace('"', "'");
+            let secret = k
+                .split('_')
+                .any(|w| SECRET_WORDS.contains(&w.to_ascii_uppercase().as_str()))
+                || LENGTH_WORDS.iter().any(|w| window.contains(w));
+            if secret {
+                let form = form_in(&window).unwrap_or(SecretForm::Hex(64));
+                let v = secret_of_form(k, form);
+                let why = format!(
+                    "hydo onboard --auto: {} refused its empty value at its start: {line}",
+                    s.name
+                );
+                let t = set_env(manifest, &s.name, k, &v, &why)?;
+                return Some((
+                    t,
+                    format!(
+                        "{} refused the empty {k} at its start (its log: {line}); the test secret of {} characters in hydo/hydo.yaml",
+                        s.name,
+                        v.len()
+                    ),
+                ));
+            }
+            let why = format!(
+                "hydo onboard --auto: {} refused the empty value at its start ({line}); left out, so the program takes the image's value or its own default",
+                s.name
+            );
+            let t = drop_env(manifest, &s.name, k, &why)?;
+            return Some((
+                t,
+                format!(
+                    "{} refused the empty {k} at its start (its log: {line}); {k} is left out of its env: in hydo/hydo.yaml, so the program takes its own default",
+                    s.name
+                ),
+            ));
+        }
+    }
+    None
+}
+
+/// Milestone 503 (tentative number): the key `k` of the `env:` of the service `svc` turned into
+/// a comment that says why it is left out. None when the service or the key is not there.
+pub fn drop_env(text: &str, svc: &str, k: &str, why: &str) -> Option<String> {
+    let head = format!("\n  - name: {svc}\n");
+    let start = text.find(&head)? + head.len();
+    let end = text[start..]
+        .find("\n  - name: ")
+        .map(|i| start + i)
+        .unwrap_or(text.len());
+    let key = format!("\n      {k}:");
+    let at = start - 1 + text[start - 1..end].find(&key)? + 1;
+    let le = at + text[at..].find('\n').unwrap_or(text.len() - at);
+    Some(format!("{}      # {k}: {why}{}", &text[..at], &text[le..]))
+}
+
 /// The value of the key `k` in the `env:` of the service `svc` of a manifest's text, set to `v`
 /// with the comment `why`. None when the service or the key is not there.
 pub fn set_env(text: &str, svc: &str, k: &str, v: &str, why: &str) -> Option<String> {
@@ -6123,6 +6713,8 @@ pub fn run_auto(
     // Milestone 479 (tentative number): each fix of a failed run without faults is made once
     // (a secret, an overlay) or while it finds something new (the folders of a read-only root)
     let mut secret_fixed = false;
+    // Milestone 503 (tentative number): empty values that a program refuses, one per run
+    let mut empties_fixed = 0;
     let mut overlay_fixed = false;
     let mut tmpfs_rounds = 0;
     let mut oom_raises = 0;
@@ -6334,6 +6926,18 @@ pub fn run_auto(
             if let Some((t, what)) = secret_from_logs(&manifest, &clean) {
                 if std::fs::write(&y, t).is_ok() {
                     secret_fixed = true;
+                    println!("hydo: auto: the run without faults did not pass ({text}): {what}; the image and the run once more");
+                    continue;
+                }
+            }
+        }
+        // Milestone 503 (tentative number): an empty value that a program refuses at its start
+        // (a pass-through `KEY=${KEY}` that nothing sets): a test secret, or the program's own
+        // default, and the run once more; up to four keys, one per run
+        if !had_hydo && empties_fixed < 4 {
+            if let Some((t, what)) = empty_from_logs(&manifest, &clean) {
+                if std::fs::write(&y, t).is_ok() {
+                    empties_fixed += 1;
                     println!("hydo: auto: the run without faults did not pass ({text}): {what}; the image and the run once more");
                     continue;
                 }
