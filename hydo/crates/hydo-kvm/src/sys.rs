@@ -420,6 +420,7 @@ impl Kvm {
             ran_ctl: 0,
             eintr: false,
             debug_on: false,
+            ct_held: false,
             ct_hw: false,
             obs: Vec::new(),
             obs_mask: 0,
@@ -504,6 +505,9 @@ pub struct KvmCpu {
     /// KVM's guest debugging stays on between breakpoints ([`Cpu::keep_debug_on`], Milestone
     /// 515, tentative number): every access of the guest to a debug register then exits to KVM
     debug_on: bool,
+    /// the contracts' breakpoints were held back at the last [`KvmCpu::guest_debug`] (Milestone
+    /// 515, tentative number)
+    ct_held: bool,
     /// the contracts' breakpoints are in the debug registers now (after the observer's)
     ct_hw: bool,
     /// the observer's breakpoint addresses while it steps, and their DR6 bits
@@ -625,7 +629,12 @@ impl KvmCpu {
     fn guest_debug(&mut self, obs: &[u64]) -> kvm_guest_debug {
         let mut d = kvm_guest_debug::default();
         let mut addrs: Vec<u64> = obs.to_vec();
-        self.ct_hw = !self.tf && obs.len() <= 1 && !self.ct_bps.is_empty();
+        let want_ct = !self.tf && obs.len() <= 1 && !self.ct_bps.is_empty();
+        // Milestone 515 (tentative number): the contracts' breakpoints (and the system-call
+        // clock's) wait while KVM may have given the guest the hardware's debug registers
+        // ([`KvmCpu::unsettled`]); [`KvmCpu::ct_held`] makes them go in before a later run
+        self.ct_held = want_ct && obs.is_empty() && self.unsettled();
+        self.ct_hw = want_ct && !self.ct_held;
         if self.ct_hw {
             addrs.extend(self.ct_bps.iter().take(4 - obs.len()));
         }
@@ -1066,7 +1075,7 @@ impl Cpu for KvmCpu {
         self.stepping = step.is_some();
         self.obs = obs;
         self.set_debug(d);
-        self.ct_set = true;
+        self.ct_set = !self.ct_held;
     }
 
     fn can_single_step(&self) -> bool {
@@ -1080,7 +1089,7 @@ impl Cpu for KvmCpu {
         self.obs = bps.to_vec();
         let d = self.guest_debug(bps);
         self.set_debug(d);
-        self.ct_set = true;
+        self.ct_set = !self.ct_held;
     }
 
     fn last_dr6(&self) -> u64 {
@@ -1108,7 +1117,7 @@ impl Cpu for KvmCpu {
         self.obs.clear();
         let d = self.guest_debug(&[]);
         self.set_debug(d);
-        self.ct_set = true;
+        self.ct_set = !self.ct_held;
     }
 
     fn set_contract_bps(&mut self, addrs: &[u64]) {
@@ -1126,7 +1135,7 @@ impl Cpu for KvmCpu {
         {
             let obs = self.obs.clone();
             let d = self.guest_debug(&obs);
-            if d.control & KVM_GUESTDBG_USE_HW_BP != 0 && self.unsettled() {
+            if self.ct_held || (d.control & KVM_GUESTDBG_USE_HW_BP != 0 && self.unsettled()) {
                 // Milestone 515 (tentative number): not now ([`KvmCpu::unsettled`]); they go in
                 // before a later run, as when KVM refuses them
                 return;
