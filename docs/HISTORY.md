@@ -41945,3 +41945,129 @@ service that a restarted service needs but that was down or cut off, not paused.
 
 Five of the six failed on the controller before this change with `ERROR app restart failed`. The
 sixth tests the path that did not change.
+
+## Milestone 518 (tentative number): a restart's readiness check waits while a service it needs is down or cut off
+
+Status: done on 2026-12-22, on the branch `m518-restart-while-dep-down` (from Milestone 513's
+branch at `bf4299597`). The number may change at the merge. The proof ran on GitHub's KVM
+runners. The recorded values were checked on hvx (one VM at a time, through `hvx-run`) and on a
+KVM runner. No VM ran on the Mac. Nothing recorded moved.
+
+**What Milestone 513 left.** Milestone 513 held back a restart's readiness check while a service
+that the restarted service needs is paused. Its open item 294 named the same false `ERROR <svc>
+restart failed` when the needed service is down or cut off instead:
+
+- Directus's seed 22: a reaction killed PostgreSQL until the heal, and the graceful restart of
+  Directus before step 9 found no database.
+- River's seed 17 of `x3`: 84% packet loss on the link between `worker_1` and PostgreSQL while
+  `K=workers.all@16+1` restarted the workers.
+- n8n's power losses while PostgreSQL was killed (open item 213).
+
+**The restart policy already covers the named seeds.** The one-off workflow `tmp-m518` (run
+51146211083, an AMD EPYC 7763) ran both schedules with the published 0.14.0. Neither ends in
+`restart failed` there. Directus (`restart: always`) and River's workers (`restart:
+unless-stopped`) exit when their database does not answer at their start. Since Milestone 413
+such a process is left to its restart policy, which starts it again until the database answers.
+So the false verdicts of the examples' results came from hydo before 0.11.0. They remain for a
+service without a restart policy, as under Docker Compose without `restart:`. The proof below
+removes the policy to show them.
+
+**The new rule.** A restart before a step (`K=`, and `G=` or `L=` with `+<down>`) waits with its
+readiness check while a service it needs is inside a fault window of the schedule. The services
+it needs are its `depends_on:` and theirs, or without the key the services before it in the
+start order (Milestone 513). The windows:
+
+- a pause by `P=<svc>@<at>+<n>`, as in Milestone 513;
+- a service that is down: killed and not started again yet. `K=`, `G=` and `L=` keep it down
+  until their restart, and `X=` and a reaction's kill until the heal's restart pass. A service
+  that the same `K=` restarts later in its list counts too;
+- a path cut off by an `N=` or `O=` fault with `loss` or `corrupt`: on the needed service's
+  port, on the link between the two, on every link of one of them, or across a partition;
+- a timed pause or a timed link cut. The check waits in place until the timer ends it.
+
+The check is judged again where a window can end: after a pause ends, after each step's faults, at
+the end, and after the heal's restart pass. A check that fails once no window is left is a failed
+restart, as before: the app should come back once its dependency is back. A process that ended
+during the wait is started once more. A service with a `setup:` command starts whole when the
+windows end, because its setup often waits for the services it needs, and a setup that waited at
+the restart's step would hold back the step that ends the window. A fault of delays, duplicates
+or reordering only slows the path, so it does not hold a restart. The reference is the section "A
+restart while a service it needs is unavailable" of `hydo/onboard/MANIFEST.md`.
+
+**The proof.** The one-off workflows `tmp-m518-proof2` (run 51153376388) and `tmp-m518-proof3`
+(run 51153905183) built each example's image from its folder on an AMD EPYC 7763. Each schedule
+ran once with the published 0.14.0 and twice with this branch. The variant `no policy` sets the
+services' `restart:` to `"no"`. Directus ran the two faults of seed 22, because the exploration's
+schedule was not kept: `A=walk.write_acked@2:kill-database K=directus@7+2:term`.
+
+| example | hydo | fingerprint | verdict |
+|---|---|---|---|
+| River seed 17 | 0.14.0 | `52e45a5c3adff484` | `OK invariants=8 held` |
+| River seed 17 | this branch | `bf5fc8ae93293925` (twice) | `OK invariants=8 held` |
+| River seed 17, no policy | 0.14.0 | `c9a4073143cbf6a5` | `ERROR worker_1 restart failed` |
+| River seed 17, no policy | this branch | `c6faa42e737a2a89` (twice) | `OK invariants=8 held` |
+| Directus | 0.14.0 | `24ea88be6a34b721` | `VIOLATION [browser.no_page_errors]` |
+| Directus | this branch | `26156a2d64b140d2` (twice) | `VIOLATION [browser.no_page_errors]` |
+| Directus, no policy | 0.14.0 | `2c10cc6365af33ab` | `ERROR directus restart failed` |
+| Directus, no policy | this branch | `488f8ce8f3702bdf` (twice) | `VIOLATION [browser.no_page_errors]` |
+
+Why the verdicts changed:
+
+- River without a policy, 0.14.0: `worker_1` restarted before step 17 while the link to
+  PostgreSQL lost 84% of its packets. River's `Client.Start` could not connect, the worker exited
+  with status 1, and the run ended. On this branch the console shows `the restart of worker_1
+  before step 17 waits until the network between worker_1 and postgres is whole again (services
+  it needs)`. After `network healed before step 19` the worker started whole and was `ready after
+  0 polls`.
+- Directus without a policy, 0.14.0: Directus restarted before step 9 while the reaction kept
+  PostgreSQL down, exited, and the run ended after 349 s of guest time. On this branch its restart
+  waited until `database runs again`. The heal's restart pass started PostgreSQL and then
+  Directus, which was `ready after 1 polls`.
+- The Directus runs keep the walk's own violation: a page left a promise rejection unhandled
+  (`AxiosError: Request failed with status code 500`) in walk step 2, while PostgreSQL was down.
+  That verdict is the system's; it is the same with 0.14.0 and the restart policy.
+
+n8n's case is the pattern of the new scripted test
+`a_restart_waits_while_the_service_it_needs_is_down_until_its_own_restart` (`K=cache@1+2
+L=app@1+1`). It was not run on n8n's image.
+
+**Fingerprints.** A restart that does not wait takes the path it took before, and the new state
+(`Host.timed`, the network fault's links) is read without a command to the guest. No run of
+`hydo/onboard/recorded.json` restarts a service while a service it needs is in such a window: the
+kills beside network faults, pauses and timed pauses restart outside their windows. So the change
+needs no epoch, and `EPOCH` stays 9. The checks:
+
+- KVM, the one-off workflow `tmp-m518-rb` (run 51153585283) on an AMD EPYC 9V74, with the 0.14.0
+  release's files and this branch's `hydo` and `hydo-kvm`: `hydo-bench rebaseline --platform kvm
+  --check --thorough --only kvm/release-redis,kvm/release-redis-netem,kvm/stack-fix,kvm/stack-old`.
+  Exit 0: 15 schedules, 30 runs, every value as recorded, every image built twice with its bytes.
+- hvx, the bare-metal machine, the module `0A6E3C6949244C0115815E0`, the published 0.14.0 release
+  as `--release`: `hydo-bench rebaseline --check --thorough --jobs 1 --only` the six images with a
+  restart beside another fault or a timed pause (`hvx/redis`, `hvx/etcd-3.5.5`, the three stack
+  images and `hvx/miniflux`). Exit 0 after 2,017 s: 46 schedules, 92 runs, every value as
+  recorded, every run twice the same, every image built twice with its recorded bytes.
+
+**The scripted guest's transcripts.** A copy of the corpus, network-corpus and feature tests of
+hydo-control wrote one line per schedule with its transcript's hash, on Milestone 513's branch and
+on this one. Of 28,413 schedules, 109 have another transcript, and in each a restart waited for a
+window that Milestone 513 did not know. 106 name the new windows on the console. The other 3 are
+compose-voting's `K=worker@6+1 P=db@5~173:9747 ... O=worker-redis@7-14:req:loss,62%`: the
+worker's check first waited for the timed pause of its database, then for the `O=` fault that began
+at the same step. A re-record of the goldens on both branches changed three files:
+`tests/golden/corpus-quick.txt` and `tests/golden/features-quick.txt` (which Milestone 513 moved
+too), and one line of `tests/golden/groups.txt`, `N=n1,n2/n3@0-8:loss,100% K=n3@2+2`, whose
+restart of `n3` now waits for the partition's heal. They are left for the lead's batch, with the
+command-line golden that `MANIFEST.md` moves. `tests/golden/corpus-net.txt` does not move.
+
+**Tests.** `cargo test -p hydo-control` has a unit test of the console words,
+`a_waiting_restart_names_its_windows`, and eight tests in `tests/restart_window.rs`:
+
+- the check waits for a needed service killed until its own restart (`K=` beside `L=`), killed
+  until the heal (`X=`), or restarted later by the same `K=`;
+- it waits while `N=` drops packets to the needed service, and not while `N=` only delays them;
+- a service with a `setup:` command starts whole after the window;
+- a timed pause that lasts into the restart is waited for;
+- a check that fails after the heal is a failed restart.
+
+Seven of the eight fail on Milestone 513's controller; the test of a delay passes on both. Every
+test of hydo-control passes (154).
