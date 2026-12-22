@@ -4389,8 +4389,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       - a registry that refuses an image (Fider), a `.env` beside a Compose file in a subfolder
         with no example (Leantime), and a local build that fails (Wallabag);
       - no resource that hydo-drive can write (Wallos);
-      - Flowise passed the build on the KVM engine's larger disk, and its job had not finished
-        after an hour.
+      - Flowise's disk now fits the KVM engine, but the build of its 4,273 MiB tree had not
+        finished after an hour on a GitHub runner, after it staged `hydo-agent`.
     - A service that is not root may not listen on a port below 1024. Docker allows it with the
       container's `net.ipv4.ip_unprivileged_port_start=0`; hydo's services' namespaces keep the
       kernel's 1024. LinkAce's Caddy stops with `listen tcp :80: bind: permission denied`. A fix

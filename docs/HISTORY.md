@@ -42114,7 +42114,7 @@ campaign's notes):
 | DocuSeal 3.4.4 (`docker-compose.yml`) | step 4, Caddy exits (`--to is required`) | the same |
 | Fider 0.42.0 (`docker-compose.yml`) | the import stopped: the registry refused an image | the same |
 | Apache Answer 2.0.4 (`docker-compose.yaml`) | step 4, the guessed write answers 302 | the same |
-| Flowise 3.1.4 (`docker/docker-compose.yml`) | step 3, a disk of 6,209 MiB | past the build; the job had not finished after an hour, and the record has no result |
+| Flowise 3.1.4 (`docker/docker-compose.yml`) | step 3, a disk of 6,209 MiB | step 3: the disk fits, and the build of its 4,273 MiB tree had not finished after an hour (the job was cancelled) |
 | Wallos 6.2.0 (`docker-compose.yaml`) | step 1, no resource that hydo-drive can write | the same |
 | Hi.Events 2.2.0 (`docker/all-in-one/docker-compose.yml`) | passed | passed after 565 s |
 | Leantime 3.18.0 (`.docker/docker-compose.yml`) | the import stopped: `.env` does not exist | the same |
@@ -42122,7 +42122,8 @@ campaign's notes):
 
 2 of 12 before and after, and no plan writes through the app's own API before or after. The
 fixes did not reach any of these stops: each has a cause that the held-out set did not show.
-Flowise is the one app that went further, past the build, because of the KVM engine's disk.
+Flowise is the one app whose stop changed: its disk now fits the KVM engine, and its build did not
+finish within an hour.
 
 **Nothing recorded moved.** No engine, guest kernel, guest program or default of a run changed,
 so the fingerprint epoch stays 9 and no value would move at the epoch 10. The build's disk limit
