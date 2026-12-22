@@ -1638,6 +1638,24 @@ impl Engine {
     }
 
     /// the rest of a run, from the workload's start: a CTL goes on here, a RESUME starts here
+    /// Milestone 524 (tentative number): whether a run in which the loop search found loops ends
+    /// at the end of the phase `phase` that just ended, instead of going on to the end of the run.
+    /// The run is invalid once the search found a loop, and the host runs the schedule again
+    /// from the start with every loop it found; a loop of a later phase makes one more round.
+    fn search_ends(&self, phase: &str) -> bool {
+        if self.vm.loops_found.is_empty() || !self.vm.loop_search {
+            return false;
+        }
+        self.h.say(&format!(
+            "hydo-hvm: the loop search found loops at {} by the end of the {phase} (exit {}); the \
+             search run ends here, and the host runs the schedule again with them in loop= \
+             (Milestone 524)",
+            hydo_engine_proto::loop_clock::hex_list(&self.vm.loops_found),
+            self.vm.m.exits
+        ));
+        true
+    }
+
     fn run_rest(&mut self, rs: RunSt) {
         let tag = rs.tag.clone();
         let mut tjinfo = rs.tjinfo.clone();
@@ -1695,6 +1713,12 @@ impl Engine {
                 self.h.spin_hit |=
                     why == STOP_SPIN || why == STOP_SPIN_COUNTER || why == STOP_SPIN_LOOP;
                 verdict = self.phase_end(why, "workload");
+                break 'out;
+            }
+            // Milestone 524 (tentative number): a search run that found loops in the workload
+            // ends with it; the verdict names them (below)
+            if r != -3 && self.search_ends("workload") {
+                verdict = "ERROR workload: the loop search".into();
                 break 'out;
             }
             wfp = self.vm.xfp();
@@ -2249,11 +2273,13 @@ fn engine_main(
         e.h.g_ctl_one = one;
         let mut why = 0;
         let r = e.agent_boot(tag, rb, &mut why);
-        if r != -4 {
+        // Milestone 524 (tentative number): a search run that found loops in the boot ends at S1
+        let found = r == -4 && e.search_ends("boot");
+        if r != -4 || found {
             e.agent_boot_result(tag, r, why, t0);
         }
         if e.h.g_ctl_one {
-            if r == -4 {
+            if r == -4 && !found {
                 // the workload from the stop where S1 was taken, as a CTL from S1
                 e.h.g_s0 = e.h.snap_find("S0");
                 e.h.c.boot_s1 = false;

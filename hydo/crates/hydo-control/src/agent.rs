@@ -187,21 +187,31 @@ pub fn with_loops(s: &Schedule, at: &[u64]) -> Schedule {
     out
 }
 
-/// Milestone 517 (tentative number): the schedule for a fresh boot's run of `s`, or None: when the
-/// verdict of a worker's run names loops ([`hydo_engine::spin_loops_at`]) that the worker's boot
-/// (`booted`, its `loop=`) did not count at. The schedule's `loop=` gets the boot's loops and
-/// the new ones, so the fresh run counts where the worker's run did and at the new loops too.
-fn fresh_again(r: &RunResult, s: &Schedule, booted: &[u64]) -> Option<Schedule> {
+/// Milestone 524 (tentative number): the loops in `loop=` of the run that `hydo run` reported,
+/// from its engine output: the schedule of its last note that it ran the schedule again
+/// ([`AgentEngine::one_with`]). None: it ran no schedule again with `loop=`. The run's record
+/// keeps the schedule with them, so that a replay on another host counts at the same addresses.
+pub fn ran_again_loops(output: &str) -> Option<Vec<u64>> {
+    let line = output
+        .lines()
+        .rfind(|l| l.starts_with("hydo: the run ended as SPIN; ran it again"))?;
+    let text = line.rsplit_once(" (")?.1.strip_suffix(')')?;
+    let l = loops_of(&Schedule::parse(text).ok()?);
+    (!l.is_empty()).then_some(l)
+}
+
+/// Milestone 517 (tentative number): the loops that the verdict of a worker's run names
+/// ([`hydo_engine::spin_loops_at`]) and the worker's boot (`booted`, its `loop=`) did not count
+/// at, in the order named. Milestone 524 (tentative number): the worker boots again with them
+/// and runs the schedule again from S1 ([`AgentWorker::run_with`]).
+fn new_loops_of(r: &RunResult, booted: &[u64]) -> Vec<u64> {
     if !r.verdict.starts_with("ERROR") {
-        return None;
+        return Vec::new();
     }
-    let found = hydo_engine::spin_loops_at(&r.verdict);
-    if found.iter().all(|a| booted.contains(a)) {
-        return None;
-    }
-    let base = loops_with(&loops_of(s), booted).unwrap_or_else(|| loops_of(s));
-    let all = loops_with(&base, &found)?;
-    Some(with_loops(s, &all))
+    hydo_engine::spin_loops_at(&r.verdict)
+        .into_iter()
+        .filter(|a| !booted.contains(a))
+        .collect()
 }
 
 /// Milestone 517 (tentative number): the files of a fresh boot's run in `from` (`hydo run`'s
@@ -962,6 +972,9 @@ pub struct AgentEngine {
     pub loop_clock: Option<bool>,
     /// Milestone 514 (tentative number): the loops that the boots of this engine's workers
     /// needed, in the order found; the next worker boots with them in `loop=` at once.
+    /// Milestone 524 (tentative number): also the loops that the workers' runs found after S1,
+    /// in the order of their addresses. A worker whose boot lacks some of them boots again
+    /// before its next schedule ([`AgentWorker::catch_up`]), so later schedules need no search.
     pub boot_loops: Arc<std::sync::Mutex<Vec<u64>>>,
 }
 
@@ -994,7 +1007,7 @@ impl AgentEngine {
         spec: &BootSpec,
         stderr_log: &Path,
         loops: &[u64],
-    ) -> Result<Box<dyn Worker>, EngineError> {
+    ) -> Result<AgentWorker, EngineError> {
         let boot_s = with_loops(
             &Schedule {
                 host: vec![HostToken::Rb(self.cadence)],
@@ -1031,8 +1044,8 @@ impl AgentEngine {
             Ok(b) => {
                 let _ = std::fs::write(&boot_file, b.boot.transcript.to_jsonl());
                 let w = cb.ready()?;
-                Ok(Box::new(AgentWorker {
-                    inner: w,
+                Ok(AgentWorker {
+                    inner: Some(w),
                     kind: self.inner.kind(),
                     resources: self.account_setup(spec),
                     booted: b,
@@ -1043,14 +1056,18 @@ impl AgentEngine {
                     recs: std::collections::HashMap::new(),
                     prefix: crate::prefix::Store::new(crate::prefix::keep(self.inner.kind())),
                     errlog: stderr_log.to_path_buf(),
-                    fresh: (self.loop_on(spec)
-                        && matches!(self.inner.kind(), EngineKind::Hvm | EngineKind::Kvm))
-                    .then(|| FreshRun {
-                        engine: self.clone(),
-                        spec: spec.clone(),
-                        loops: loops.to_vec(),
-                    }),
-                }))
+                    // Milestone 524 (tentative number): on both engines with a loop clock, also
+                    // without the search, because a schedule's own `loop=` needs it
+                    fresh: matches!(self.inner.kind(), EngineKind::Hvm | EngineKind::Kvm).then(
+                        || FreshRun {
+                            engine: self.clone(),
+                            spec: spec.clone(),
+                            loops: loops.to_vec(),
+                            search: self.loop_on(spec),
+                        },
+                    ),
+                    ran_as: None,
+                })
             }
             Err(e) => {
                 if let DriveError::Boot(_, fin) = &e {
@@ -1185,13 +1202,24 @@ impl AgentEngine {
         schedule: &Schedule,
         policy: &Policy,
     ) -> Result<OneRun, EngineError> {
+        self.one_final(spec, schedule, policy).map(|(r, _)| r)
+    }
+
+    /// [`AgentEngine::one_with`], and the schedule of the run it reports: the one given, or the
+    /// one it ran again (Milestone 524, tentative number).
+    pub fn one_final(
+        &self,
+        spec: &BootSpec,
+        schedule: &Schedule,
+        policy: &Policy,
+    ) -> Result<(OneRun, Schedule), EngineError> {
         let mut cur = schedule.clone();
         let mut r = self.one_once(spec, &cur, policy)?;
         let loops = self.loop_on(spec);
         loop {
             let res = match (policy, &r.result) {
                 (Policy::Schedule, Some(res)) => res,
-                _ => return Ok(r),
+                _ => return Ok((r, cur)),
             };
             let kind = self.inner.kind();
             let (s, why) = if let Some(s) = rewind_again(kind, res, &cur, self.spin_rewind) {
@@ -1200,7 +1228,7 @@ impl AgentEngine {
                 // Milestone 514 (tentative number): with the loop clock at the loop it named
                 (s, "with the loop clock at the loop the engine named")
             } else {
-                return Ok(r);
+                return Ok((r, cur));
             };
             let mut r2 = self.one_once(spec, &s, policy)?;
             r2.output = format!(
@@ -1315,6 +1343,30 @@ impl Engine for AgentEngine {
     }
 
     fn start(&self, spec: &BootSpec, stderr_log: &Path) -> Result<Box<dyn Worker>, EngineError> {
+        Ok(Box::new(self.start_agent(spec, stderr_log)?))
+    }
+
+    fn repro_line(&self, spec: &BootSpec, schedule: &Schedule) -> String {
+        format!("hydo run --image {} \"{schedule}\"", spec.image.display())
+    }
+
+    fn fingerprint_scheme(&self) -> &'static str {
+        self.inner.fingerprint_scheme()
+    }
+
+    fn worker_memory(&self, spec: &BootSpec) -> hydo_engine::WorkerMemory {
+        self.inner.worker_memory(spec)
+    }
+
+    fn max_workers(&self, spec: &BootSpec) -> usize {
+        self.inner.max_workers(spec)
+    }
+}
+
+impl AgentEngine {
+    /// [`Engine::start`]: a worker booted with the loop clock at the pool's loops
+    /// ([`AgentEngine::boot_loops`]).
+    fn start_agent(&self, spec: &BootSpec, stderr_log: &Path) -> Result<AgentWorker, EngineError> {
         // Milestone 514 (tentative number): a boot that ends as a SPIN at a loop of user code
         // boots again with the loop clock there; the next workers boot with it at once
         let mut tries = 0;
@@ -1364,22 +1416,6 @@ impl Engine for AgentEngine {
             tries += 1;
         }
     }
-
-    fn repro_line(&self, spec: &BootSpec, schedule: &Schedule) -> String {
-        format!("hydo run --image {} \"{schedule}\"", spec.image.display())
-    }
-
-    fn fingerprint_scheme(&self) -> &'static str {
-        self.inner.fingerprint_scheme()
-    }
-
-    fn worker_memory(&self, spec: &BootSpec) -> hydo_engine::WorkerMemory {
-        self.inner.worker_memory(spec)
-    }
-
-    fn max_workers(&self, spec: &BootSpec) -> usize {
-        self.inner.max_workers(spec)
-    }
 }
 
 /// The extension of the file beside a worker's `stderr_log` (`worker-<n>.boot.result`) that
@@ -1389,7 +1425,9 @@ pub const BOOT_RESULT: &str = "boot.result";
 
 /// A booted agent image (see the module documentation).
 pub struct AgentWorker {
-    inner: Box<dyn ControlledWorker>,
+    /// None only between the end of a worker's engine and its new boot
+    /// ([`AgentWorker::reboot`], Milestone 524, tentative number).
+    inner: Option<Box<dyn ControlledWorker>>,
     kind: EngineKind,
     /// Milestone 406: what each run's resource account needs (None: not taken).
     resources: Option<Arc<crate::resources::Setup>>,
@@ -1408,9 +1446,12 @@ pub struct AgentWorker {
     /// summary of a phase that used up its exit budget ([`crate::resources::Taker::with_engine_log`]).
     errlog: PathBuf,
     /// Milestone 517 (tentative number): the run from a fresh boot of a schedule whose run from
-    /// S1 ended as a SPIN at a loop that this worker's boot did not count at (None: the loop
-    /// clock is off, or the engine has none).
+    /// S1 ended as a SPIN at a loop that this worker's boot did not count at (None: the engine
+    /// has no loop clock).
     fresh: Option<FreshRun>,
+    /// Milestone 524 (tentative number): the schedule that the last run ran, when it is not the
+    /// one given ([`Worker::ran_as`]).
+    ran_as: Option<Schedule>,
 }
 
 /// Milestone 517 (tentative number): what a worker needs to run a schedule from a fresh boot
@@ -1423,6 +1464,18 @@ struct FreshRun {
     spec: BootSpec,
     /// the loops of this worker's boot (`loop=` of its boot schedule)
     loops: Vec<u64>,
+    /// whether a SPIN at a loop runs again with the loop clock there ([`AgentEngine::loop_on`])
+    search: bool,
+}
+
+/// The engine of a worker (Err: it ended in a failed [`AgentWorker::reboot`], Milestone 524,
+/// tentative number).
+fn live(
+    inner: &mut Option<Box<dyn ControlledWorker>>,
+) -> Result<&mut Box<dyn ControlledWorker>, EngineError> {
+    inner
+        .as_mut()
+        .ok_or_else(|| EngineError::NotReady("the worker's new boot failed".into()))
 }
 
 /// The driver of a state search's run: a recording run from S1, or a branch from a snapshot.
@@ -1505,61 +1558,227 @@ pub fn check_branch(
 
 impl AgentWorker {
     /// [`Worker::run`] under `policy` (a replay of recorded transcripts, or the schedule's).
+    ///
+    /// Milestone 524 (tentative number): with the loop clock, the schedule's run is the run of
+    /// the schedule with this worker's boot loops in `loop=` ([`Worker::ran_as`]):
+    ///
+    /// - A schedule without `loop=` runs from S1 on a boot with the pool's loops
+    ///   ([`AgentWorker::catch_up`]). A SPIN at a loop that the boot lacks adds the loop to the
+    ///   pool's, the worker boots again with them, and the schedule runs again from S1. The
+    ///   reported schedule has the boot's loops in `loop=`, so `hydo run` of it counts at the
+    ///   same addresses on any host.
+    /// - A schedule whose `loop=` is the boot's runs from S1. A SPIN at a new loop runs it from
+    ///   a fresh boot with the new loop added, as `hydo run` of it does.
+    /// - A schedule with another `loop=` runs from a fresh boot, as `hydo run` of it does.
     pub fn run_with(
         &mut self,
         tag: &str,
         schedule: &Schedule,
         policy: &Policy,
     ) -> Result<RunResult, EngineError> {
-        let r = self.run_once(tag, schedule, policy)?;
-        let r = match (
-            policy,
-            rewind_again(self.kind, &r, schedule, self.spin_rewind),
-        ) {
-            (Policy::Schedule, Some(again)) => {
-                say_rewind_again(tag);
-                self.run_once(tag, &again, policy)?
-            }
-            _ => r,
-        };
-        // Milestone 517 (tentative number): a SPIN at a loop that this worker's boot did not
-        // count at runs again from a fresh boot with the loop clock there, as `hydo run` does
-        let again = match (policy, self.fresh.as_ref()) {
-            (Policy::Schedule, Some(f)) => fresh_again(&r, schedule, &f.loops),
-            _ => None,
-        };
-        match again {
-            Some(s) => Ok(self.fresh_run(tag, &s).unwrap_or(r)),
-            None => Ok(r),
+        self.ran_as = None;
+        if !matches!(policy, Policy::Schedule) || self.fresh.is_none() {
+            return self.run_plain(tag, schedule, policy);
         }
+        let own = loops_of(schedule);
+        if !own.is_empty() && own != self.boot_loops() {
+            return Ok(match self.fresh_run(tag, schedule) {
+                Some(r) => r,
+                None => self.run_plain(tag, schedule, policy)?,
+            });
+        }
+        if own.is_empty() {
+            self.catch_up(tag)?;
+        }
+        let mut tries = 0;
+        loop {
+            let r = self.run_plain(tag, schedule, policy)?;
+            let found = self.new_loops(&r);
+            if found.is_empty() {
+                self.ran_as = self.with_boot_loops(schedule);
+                return Ok(r);
+            }
+            self.remember(&found);
+            if !own.is_empty() {
+                // the schedule's own loops and the new ones, from a fresh boot
+                let mut all = own.clone();
+                for a in &found {
+                    if !all.contains(a) && all.len() < hydo_schedule::LOOP_MAX {
+                        all.push(*a);
+                    }
+                }
+                all.sort_unstable();
+                let again = with_loops(schedule, &all);
+                return Ok(self.fresh_run(tag, &again).unwrap_or(r));
+            }
+            tries += 1;
+            if tries > hydo_schedule::LOOP_MAX {
+                return Ok(r);
+            }
+            let at: Vec<String> = found.iter().map(|a| format!("{a:#x}")).collect();
+            eprintln!(
+                "hydo: {tag}: the run ended as SPIN at loops of user code at {} that the worker's \
+                 boot did not count at; the worker boots again with the loop clock there and runs \
+                 the schedule again from S1 (Milestone 524)",
+                at.join(" ")
+            );
+            self.reboot()?;
+        }
+    }
+
+    /// One run from S1 under `policy`, and again in the engine's rewind mode after a SPIN at a
+    /// counter loop.
+    fn run_plain(
+        &mut self,
+        tag: &str,
+        schedule: &Schedule,
+        policy: &Policy,
+    ) -> Result<RunResult, EngineError> {
+        let r = self.run_once(tag, schedule, policy)?;
+        Ok(
+            match (
+                policy,
+                rewind_again(self.kind, &r, schedule, self.spin_rewind),
+            ) {
+                (Policy::Schedule, Some(again)) => {
+                    say_rewind_again(tag);
+                    self.run_once(tag, &again, policy)?
+                }
+                _ => r,
+            },
+        )
+    }
+
+    /// Milestone 524 (tentative number): before a run of the state search or of a shrink: true
+    /// when the schedule's own `loop=` is not the boot's, so that it runs from a fresh boot
+    /// ([`AgentWorker::run_with`]); else the worker catches up with the pool's loops first
+    /// (`fresh_ok`: a run that may start from a new boot, not a branch from this boot's
+    /// snapshot).
+    fn loops_first(
+        &mut self,
+        tag: &str,
+        schedule: &Schedule,
+        fresh_ok: bool,
+    ) -> Result<bool, EngineError> {
+        if self.fresh.is_none() {
+            return Ok(false);
+        }
+        let own = loops_of(schedule);
+        if !own.is_empty() {
+            return Ok(own != self.boot_loops());
+        }
+        if fresh_ok {
+            self.catch_up(tag)?;
+        }
+        Ok(false)
+    }
+
+    /// The loops of this worker's boot (`loop=` of its boot schedule; Milestone 524, tentative
+    /// number).
+    fn boot_loops(&self) -> Vec<u64> {
+        self.fresh.as_ref().map(|f| f.loops.clone()).unwrap_or_default()
+    }
+
+    /// `s` with this worker's boot loops in `loop=`, when it has none and the boot has some:
+    /// the schedule that a run of `s` from S1 ran (Milestone 524, tentative number).
+    fn with_boot_loops(&self, s: &Schedule) -> Option<Schedule> {
+        let b = self.boot_loops();
+        (!b.is_empty() && loops_of(s).is_empty()).then(|| with_loops(s, &b))
+    }
+
+    /// The loops that the verdict of `r` names and this worker's boot lacks, when the loop
+    /// search is on (Milestone 524, tentative number).
+    fn new_loops(&self, r: &RunResult) -> Vec<u64> {
+        match self.fresh.as_ref().filter(|f| f.search) {
+            Some(f) => new_loops_of(r, &f.loops),
+            None => Vec::new(),
+        }
+    }
+
+    /// Milestone 524 (tentative number): the pool remembers the loops that a run found
+    /// ([`AgentEngine::boot_loops`]), in the order of their addresses.
+    fn remember(&self, found: &[u64]) {
+        let Some(f) = self.fresh.as_ref() else {
+            return;
+        };
+        if let Ok(mut l) = f.engine.boot_loops.lock() {
+            if let Some(all) = loops_with(&l, found) {
+                *l = all;
+            }
+        }
+    }
+
+    /// Milestone 524 (tentative number): a worker whose boot lacks loops that the pool knows
+    /// boots again with them, so that the schedule needs no search and no fresh boot.
+    fn catch_up(&mut self, tag: &str) -> Result<(), EngineError> {
+        let Some(f) = self.fresh.as_ref().filter(|f| f.search) else {
+            return Ok(());
+        };
+        let pool = f.engine.boot_loops.lock().map(|l| l.clone()).unwrap_or_default();
+        if pool.iter().all(|a| f.loops.contains(a)) {
+            return Ok(());
+        }
+        eprintln!(
+            "hydo: {tag}: the pool knows loops that this worker's boot did not count at; the \
+             worker boots again with the loop clock at loop={} (Milestone 524)",
+            pool.iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(",")
+        );
+        self.reboot()
+    }
+
+    /// Milestone 524 (tentative number): this worker's engine ends, and a new boot with the
+    /// pool's loops takes its place ([`AgentEngine::start_agent`]). The snapshots of the old
+    /// boot go with it. Err: the new boot failed, and the worker has no engine.
+    fn reboot(&mut self) -> Result<(), EngineError> {
+        let Some(f) = self.fresh.clone() else {
+            return Ok(());
+        };
+        if let Some(old) = self.inner.take() {
+            let _ = old.close();
+        }
+        let w = f.engine.start_agent(&f.spec, &self.errlog)?;
+        *self = w;
+        Ok(())
     }
 
     /// Milestone 517 (tentative number): the run of `s` from a fresh boot ([`FreshRun`]), its
     /// files moved under the names of this worker's run `tag`, its result with the tag. None:
-    /// the fresh run gave no result (the worker's own result stands).
+    /// the fresh run gave no result (the worker's own result stands). Milestone 524 (tentative
+    /// number): the schedule it ran is [`Worker::ran_as`], and the loops its search found go
+    /// into the pool's.
     fn fresh_run(&mut self, tag: &str, s: &Schedule) -> Option<RunResult> {
         let f = self.fresh.clone()?;
         let dir = self.outdir.join(format!("{tag}.fresh"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).ok()?;
         eprintln!(
-            "hydo: {tag}: the run ended as SPIN at a loop of user code that the worker's boot did \
-             not count at; running it from a fresh boot with the loop clock there ({s})"
+            "hydo: {tag}: the schedule's loop= is not the worker's boot's, or its run ended as \
+             SPIN at a loop of user code that the boot did not count at; running it from a fresh \
+             boot with the loop clock there ({s})"
         );
         let spec = BootSpec {
             outdir: dir.clone(),
             ..f.spec.clone()
         };
-        let one = f.engine.one_with(&spec, s, &Policy::Schedule);
+        let one = f.engine.one_final(&spec, s, &Policy::Schedule);
         move_one_as_run(&dir, tag, &self.outdir);
         let _ = std::fs::remove_dir_all(&dir);
-        let r = match one {
-            Ok(o) => o.result?,
+        let (r, ran) = match one {
+            Ok((o, ran)) => (o.result?, ran),
             Err(e) => {
                 eprintln!("hydo: {tag}: the run from a fresh boot failed: {e}");
                 return None;
             }
         };
+        let own = loops_of(s);
+        let more: Vec<u64> = loops_of(&ran)
+            .into_iter()
+            .filter(|a| !own.contains(a))
+            .collect();
+        if f.search {
+            self.remember(&more);
+        }
+        self.ran_as = (ran != *s).then_some(ran);
         let line = r
             .line
             .replacen(&format!("RESULT {} ", r.tag), &format!("RESULT {tag} "), 1);
@@ -1603,7 +1822,7 @@ impl AgentWorker {
             }),
             quiet: self.quiet,
         };
-        let r = self.inner.run_controlled(tag, &eng, &mut d, None)?;
+        let r = live(&mut self.inner)?.run_controlled(tag, &eng, &mut d, None)?;
         if let Some(t) = d.account.take() {
             crate::resources::write(&self.outdir, &prefix, &t.finish());
         }
@@ -1691,8 +1910,8 @@ impl AgentWorker {
             snap_secs: 0.0,
         };
         let r = match &req.branch_from {
-            Some(name) => self.inner.resume(tag, name, &mut d, None)?,
-            None => self.inner.run_controlled(tag, &eng, &mut d, None)?,
+            Some(name) => live(&mut self.inner)?.resume(tag, name, &mut d, None)?,
+            None => live(&mut self.inner)?.run_controlled(tag, &eng, &mut d, None)?,
         };
         let (stops, features, taken, ran) = (d.stops, d.features, d.taken, d.ran);
         let (clock, clock0) = crate::search::clock(&stops, skip);
@@ -1850,8 +2069,8 @@ impl AgentWorker {
             snap_secs: 0.0,
         };
         let r = match parent {
-            Some(i) => self.inner.resume(tag, &Store::name(i), &mut d, None),
-            None => self.inner.run_controlled(tag, &eng, &mut d, None),
+            Some(i) => live(&mut self.inner)?.resume(tag, &Store::name(i), &mut d, None),
+            None => live(&mut self.inner)?.run_controlled(tag, &eng, &mut d, None),
         };
         let r = match (r, parent) {
             (Ok(r), _) => r,
@@ -1932,7 +2151,7 @@ impl AgentWorker {
 
 impl Worker for AgentWorker {
     fn boot_secs(&self) -> f64 {
-        self.inner.boot_secs()
+        self.inner.as_ref().map(|w| w.boot_secs()).unwrap_or(0.0)
     }
 
     fn run(&mut self, tag: &str, schedule: &Schedule) -> Result<RunResult, EngineError> {
@@ -1945,7 +2164,34 @@ impl Worker for AgentWorker {
         schedule: &Schedule,
         req: &hydo_engine::SearchReq,
     ) -> Result<(RunResult, hydo_engine::SearchRun), EngineError> {
-        self.search_once(tag, schedule, req)
+        use hydo_engine::SearchRun;
+        self.ran_as = None;
+        if self.loops_first(tag, schedule, req.branch_from.is_none())? {
+            let r = self.run_with(tag, schedule, &Policy::Schedule)?;
+            return Ok((r, SearchRun::default()));
+        }
+        let (r, sr) = self.search_once(tag, schedule, req)?;
+        let found = self.new_loops(&r);
+        if !found.is_empty() {
+            // Milestone 524 (tentative number): a run of the state search that spun at a loop
+            // that the boot lacks runs again as a worker's run does; the snapshots that it took
+            // go, because their states came from a run without the loop clock at that loop
+            for sn in &sr.snaps {
+                self.recs.remove(&sn.name);
+            }
+            self.remember(&found);
+            let r = self.run_with(tag, schedule, &Policy::Schedule)?;
+            return Ok((
+                r,
+                SearchRun {
+                    clock: sr.clock,
+                    clock0: sr.clock0,
+                    ..SearchRun::default()
+                },
+            ));
+        }
+        self.ran_as = self.with_boot_loops(schedule);
+        Ok((r, sr))
     }
 
     fn run_prefix(
@@ -1954,7 +2200,29 @@ impl Worker for AgentWorker {
         schedule: &Schedule,
         req: &hydo_engine::PrefixReq,
     ) -> Result<(RunResult, hydo_engine::PrefixRun), EngineError> {
-        self.prefix_once(tag, schedule, req)
+        use hydo_engine::PrefixRun;
+        self.ran_as = None;
+        if self.loops_first(tag, schedule, true)? {
+            let r = self.run_with(tag, schedule, &Policy::Schedule)?;
+            return Ok((r, PrefixRun::default()));
+        }
+        let (r, pr) = self.prefix_once(tag, schedule, req)?;
+        let found = self.new_loops(&r);
+        if !found.is_empty() {
+            // Milestone 524 (tentative number): a shrink's run that spun at a loop that the boot
+            // lacks runs again as a worker's run does
+            self.remember(&found);
+            let r = self.run_with(tag, schedule, &Policy::Schedule)?;
+            return Ok((r, PrefixRun::default()));
+        }
+        if self.ran_as.is_none() {
+            self.ran_as = self.with_boot_loops(schedule);
+        }
+        Ok((r, pr))
+    }
+
+    fn ran_as(&self) -> Option<Schedule> {
+        self.ran_as.clone()
     }
 
     fn prefix_gain(&mut self, schedule: &Schedule) -> u64 {
@@ -1962,7 +2230,10 @@ impl Worker for AgentWorker {
     }
 
     fn close(self: Box<Self>) -> Result<(), EngineError> {
-        self.inner.close()
+        match self.inner {
+            Some(w) => w.close(),
+            None => Ok(()),
+        }
     }
 }
 
@@ -2203,34 +2474,43 @@ mod tests {
     }
 
     /// Milestone 517 (tentative number): a worker's run that ended as a SPIN at a loop that its
-    /// boot did not count at runs from a fresh boot with the boot's loops and the new ones; a
-    /// SPIN at the boot's own loops, or another verdict, does not.
+    /// boot did not count at names the new loops; a SPIN at the boot's own loops, or another
+    /// verdict, names none. Milestone 524 (tentative number): the schedule that the worker ran
+    /// has the boot's loops, and `hydo run` records the loops of its run again.
     #[test]
-    fn a_workers_spin_at_a_new_loop_runs_from_a_fresh_boot() {
+    fn a_workers_spin_at_a_new_loop_names_the_new_loops() {
         let s: Schedule = "disk=none | run C=4".parse().unwrap();
         let r = |v: String| {
             RunResult::parse(&format!("RESULT a fp=1 wfp=2 secs=0 verdict={v}")).unwrap()
         };
         let new = r(format!(
             "ERROR workload: {}",
-            hydo_engine::spin_loop_words(0x4010b8)
+            hydo_engine::spin_loops_words(&[0x4010b8, 0x7f00])
         ));
-        assert_eq!(
-            fresh_again(&new, &s, &[0x7f00]).unwrap().to_string(),
-            "disk=none loop=7f00,4010b8 | run C=4"
-        );
-        assert_eq!(
-            fresh_again(&new, &s, &[]).unwrap().to_string(),
-            "disk=none loop=4010b8 | run C=4"
-        );
-        assert!(fresh_again(&new, &s, &[0x4010b8]).is_none());
-        assert!(fresh_again(&r("HYDO-ORACLE: OK x".into()), &s, &[]).is_none());
-        assert!(fresh_again(
+        assert_eq!(new_loops_of(&new, &[0x7f00]), vec![0x4010b8]);
+        assert_eq!(new_loops_of(&new, &[]), vec![0x4010b8, 0x7f00]);
+        assert!(new_loops_of(&new, &[0x4010b8, 0x7f00]).is_empty());
+        assert!(new_loops_of(&r("HYDO-ORACLE: OK x".into()), &[]).is_empty());
+        assert!(new_loops_of(
             &r(format!("ERROR workload: {}", hydo_engine::SPIN_WORDS)),
-            &s,
             &[]
         )
-        .is_none());
+        .is_empty());
+        assert_eq!(
+            with_loops(&s, &[0x7f00, 0x4010b8]).to_string(),
+            "disk=none loop=7f00,4010b8 | run C=4"
+        );
+        let out = "hvmx: x\nhydo: the run ended as SPIN; ran it again with the loop clock at the \
+                   loop the engine named (disk=none loop=210254 | run C=4)\nhydo: the run ended \
+                   as SPIN; ran it again with the loop clock at the loop the engine named \
+                   (disk=none loop=210254,410254 | run C=4)\nRESULT one fp=1 wfp=2 secs=1 \
+                   verdict=HYDO-ORACLE: OK\n";
+        assert_eq!(ran_again_loops(out), Some(vec![0x210254, 0x410254]));
+        assert_eq!(
+            ran_again_loops("hydo: the run ended as SPIN; ran it again in the engine's rewind mode (disk=none spin=rewind | run)\n"),
+            None
+        );
+        assert_eq!(ran_again_loops("RESULT one fp=1 wfp=2 secs=1 verdict=OK\n"), None);
         // the fresh run's files take the worker run's names
         let d = std::env::temp_dir().join(format!("hydo-move-fresh-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
