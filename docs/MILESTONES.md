@@ -2099,3 +2099,9 @@ build machine, before 2026-10-13.
   and the host names. 120 examples name the guest's host name. The pass re-recorded every value
   on hvx (43 images, 141 runs), the Mac (21, 76) and KVM (6, 19). One hvx verdict changed, as at
   earlier epochs, and the NATS turn lengths moved. KVM gives one list on AMD and Intel
+- Milestone 500 (tentative number): `hydo explore` on KVM uses the runner's threads and memory.
+  The pool counts busy threads as the smaller of the load average and the threads busy now, and
+  a KVM worker counts twice its guest RAM. More workers start when the first ones' measured
+  memory allows. On GitHub runners of 4 threads, 40 seeds of Redis took 9.9 s instead of 18.9 s.
+  The voting app took 369 s instead of 724 s, and 16 services 365 s instead of 637 s. The
+  fingerprints stayed the same.

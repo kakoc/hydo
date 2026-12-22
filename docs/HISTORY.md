@@ -41691,3 +41691,151 @@ host name line in `/etc/hosts`. `sh ci/vale.sh` has no findings.
 with the module of 0.13.x refuses an image of the epoch 9 on hvx (open item 270). The 0.14.0
 release's version moves the images that carry hydo's version again (`--changed-only`, as in
 section 44 of docs/REBASELINE.md).
+
+## Milestone 500 (tentative number): `hydo explore` on KVM uses the runner's threads and memory
+
+Status: done on 2026-12-22, on GitHub's KVM runners, on the branch `m500-kvm-explore-speed` (from
+`main` at `921a64f5`). The runs used the one-off branches `tmp-m500-measure` and `tmp-m500-ab`,
+deleted after them. No VM ran on the bare-metal machine or on the Mac. Nothing recorded moved.
+
+Milestones 486, 487 and 490 made single runs quicker on the Mac and hvx. The KVM engine is the
+engine of most users without a Mac or the hvx module, such as the runners of continuous integration and any Linux machine. This
+milestone measured whole explorations on KVM and removed their largest cost.
+
+**1. What was measured.** Each job of a temporary workflow built `hydo` from the branch over the
+0.13.1 release's guest files, built one example's image, and ran `hydo explore --backend kvm
+--seeds 1-40` several times on the same runner. Each runner had 4 threads and about 15.3 GB
+available. `HYDO_KVM_PHASES=1` (Milestone 472) wrote the engine's parts into each
+`worker-<n>.err`, and a loop wrote the machine's memory every 5 s. The examples:
+
+- the quickstart's Redis example: 1,024 MiB of guest RAM, a 129 MiB image;
+- the voting app (`hydo/onboard/examples/compose-voting`): 2,048 MiB, a 2.7 GB image;
+- the 16-service system of Milestone 490 (`hydo/onboard/examples/many-services`): 5,888 MiB, a
+  2.2 GB image.
+
+`main`'s `hydo explore` chose 1 worker for each example:
+
+| example | runner | 1 worker (the default) | 4 workers (`--workers 4`) |
+|---|---|---|---|
+| Redis | AMD EPYC 9V74 | 18.4 s | 9.0 s |
+| the voting app | Intel Xeon 6975P-C | 847.7 s | 367.1 s |
+| the 16-service system | AMD EPYC 7763 | 643.1 s | 413.9 s |
+
+The times are the explorations' `total_wall_s`. Each example gave the same fingerprints and
+verdicts with 1 and 4 workers. Two causes chose 1 worker:
+
+- The pool leaves the busy threads to other programs, and it counted them by the load average
+  of the last minute. Each exploration started about 1 s after the builds of `hydo` and of the
+  image. The load average was then 4.21. A load average follows a build for minutes after it
+  ends. So the pool took 4 threads less 4 busy ones, at least 1, on a runner with nothing else to
+  run.
+- The KVM engine's estimate of a worker's memory was three times the guest RAM and the image
+  size, and 256 MiB. That is 14,467 MiB for the voting app and 24,643 MiB for the 16-service
+  system, so one worker fitted. The image is a read-only mapping of the file. Its pages are the
+  page cache that every worker shares and the kernel can drop, so a worker does not hold the
+  image. With 4 workers the machine's available memory fell to 7,866 MiB for the voting app and
+  to 4,007 MiB for the 16-service system. That is about 1,850 MiB and 2,870 MiB per worker.
+
+**2. Where an exploration's time goes.** With 1 worker, the worker's busy and starting seconds
+added up to the exploration's wall time within 0.6 s. The explorer's own scheduling, its checks
+of each run, and its reports took almost nothing. The engine's parts of the runs of the default
+explorations:
+
+| part | Redis | the voting app | the 16-service system |
+|---|---|---|---|
+| runs | 57 | 96 | 53 |
+| the runs' engine time | 17.8 s | 840.1 s | 587.5 s |
+| `run`, the guest's own work in `KVM_RUN` | 12.1 s | 714.0 s | 427.5 s |
+| restores of S1 | 0.79 s | 3.52 s | 3.49 s |
+| fingerprints | 0.43 s | 12.5 s | 12.7 s |
+| `DUMP`s for the resource account | 1.06 s | 11.9 s | 17.5 s |
+| the worker's boot to S1 | 0.54 s | 7.33 s | 54.9 s |
+| shrinks and re-runs, a share of the busy time | 39 % | 59 % | 34 % |
+
+A restore of S1 took 14 ms to 66 ms. The 16-service system's boot took 54.9 s, so its 53 runs from
+S1 saved about 2,900 s of boots for 3.5 s of restores. Most of a run is the guest's own work, so
+the remaining lever on one machine is the number of workers.
+
+**3. The busy threads.** The pool now counts as busy the smaller of the 1-minute load average and
+the threads that were busy over 0.3 s, which it reads from `/proc/stat` twice. A program that runs
+now, such as another session's VM on a shared machine, is busy in both measures, so the pool still
+leaves it its threads. On macOS the pool uses the load average alone, as before. The hvx pool uses
+the same function, so this also applies to hvx.
+
+**4. A worker's memory on KVM.** The KVM engine now counts twice the guest RAM and 256 MiB for a
+worker, the default of the other engines. A worker's snapshots S0 and S1 each hold the guest RAM's
+pages that are not zero, and its runs write their own pages beside them. That estimate must hold
+for any guest, and a guest seldom touches all of its RAM. So `hydo explore` on KVM now has as many
+workers as the free threads allow, and only the first ones, which fit the estimate, start at once.
+The others wait for the first ones to end their first run, or to fail to start:
+
+- The pool then measures what the first workers use: the drop of the machine's available memory
+  (`MemAvailable`) since the pool was sized, over the workers that started.
+- More workers start as far as the available memory keeps twice that for each of them, and 1 GiB
+  more. The rest never start.
+- `--workers N` and the other engines work as before.
+
+The pool's line says how many more may start, and the measure says how many do:
+
+```text
+pool: 1 worker (sized from this machine), up to 3 more when the memory of the first allows, snapshots in files
+pool: the first worker uses about 1868 MiB of this machine's memory, and 12970 MiB are available: 3 of 3 more workers start
+```
+
+The runs printed the second line with older words, `the first 1 worker use about 1868 MiB ...:
+3 more may start`, which this branch changed afterwards. A worker's runs give the same results on
+any worker, so the pool's size changes no result.
+
+**5. Before and after.** A second workflow built `main`'s `hydo` and this branch's `hydo` on each
+runner, and ran the same exploration with each, alternately, twice. Each exploration started
+after 90 s of 4 busy loops, as after a build: the load average at the start was 4.2 to 5.4.
+
+| example | runner | program | workers | wall time | runs per minute |
+|---|---|---|---|---|---|
+| Redis | AMD EPYC 9V74 | `main` | 1, 1 | 18.9 s, 18.9 s | 225 |
+| Redis | AMD EPYC 9V74 | this branch | 4, 4 | 9.9 s, 9.9 s | 430 |
+| the voting app | AMD EPYC 9V74 | `main` | 1, 1 | 723.6 s, 725.8 s | 9.0 |
+| the voting app | AMD EPYC 9V74 | this branch | 4, 4 | 368.6 s, 380.1 s | 17.7, 17.2 |
+| the 16-service system | Intel Xeon 6975P-C | `main` | 1, 1 | 637.3 s, 638.5 s | 5.9 |
+| the 16-service system | Intel Xeon 6975P-C | this branch | 4, 3 | 365.3 s, 375.6 s | 10.3, 10.1 |
+
+The runs per minute count every run of the exploration. Redis made 71: 40 first runs, 4 re-runs
+and 27 shrink runs. The voting app made 109 and the 16-service system 63. The four explorations of
+each example gave the same fingerprints and the same 9, 20, and 7 failures.
+In the voting app's explorations of this branch, 3 workers fitted the estimate, and the measure
+let the fourth start. In the 16-service system's, 1 worker fitted the estimate, and the first
+worker used 1,868 MiB and 2,026 MiB, so 3 and 2 more started. Of about 15,400 MiB, the least
+available memory during an exploration of this branch was:
+
+- 8,289 MiB and 8,321 MiB for the voting app (4 workers each);
+- 4,098 MiB (4 workers) and 6,130 MiB (3 workers) for the 16-service system.
+
+A first run took longer with 4 workers. It took 0.53 s instead of 0.32 s for Redis, and 13.3 s
+instead of 9.9 s for the 16-service system. The explorer and its 4 engines share the runner's 4 threads.
+
+**6. Replays after the exploration.** `hydo explore` replays each problem whose runs stopped with
+an error from a fresh boot after the exploration, to read the failing service's log (Milestone
+247). The replays run one after the other. The 16-service system had 2 such problems. With both
+programs, the `hydo explore` command took 136 s longer than its exploration. It took 773 s and
+502 s, and the explorations took 637 s and 365 s. With this branch that is 27 % of the command. This milestone did
+not change the replays (open item 290).
+
+**Tests.** `run::tests::the_busy_threads_are_the_smaller_measure` checks the two measures and the
+reading of `/proc/stat`. `mem_gate_tests` check the measure of the first workers and the gate.
+The first workers start at once, and the others wait for their reports. A pool whose queue closes
+first starts none of them. `cargo test -p hydo-explore` (77, 41 and 86 tests),
+`cargo test -p hydo-engine` (27, 3 and 1), and `cargo test -p hydo-agents --test it` (16) passed
+on the Mac. `cargo fmt --all --check` and `cargo clippy -p hydo-explore -p hydo-engine
+--all-targets -- -D warnings` passed.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The changes decide how
+many workers run, not what a run does. Every exploration of sections 1 and 5 gave the same
+fingerprints with 1, 3, or 4 workers, and with both programs.
+
+**What did not change** (open item 290):
+
+- The Mac's pool still counts busy threads with the load average. Its workers already share their
+  snapshots' RAM (Milestone 335).
+- The hvx pool still counts its own estimate of memory. Section 3 applies to hvx, and it was not
+  measured there, because the 0.14.0 release uses the bare-metal machine now.
+- The replays of section 6.
