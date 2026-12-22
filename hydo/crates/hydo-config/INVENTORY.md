@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-81 user-facing and 107 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 47 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+81 user-facing and 108 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 47 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -115,6 +115,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HVM_SPIN_SECS` | developer | number | 10 | hydo-hvm | Seconds of exit-free host time after which a spin with no provable loop ends the run. |
 | `HVM_SPIN_MS` | developer | number | 5 | hydo-hvm | Milliseconds of exit-free host time before the spin observer looks (a hint only). |
 | `HVM_CRAWL_SECS` | developer | number | 300 | hydo-hvm | Host seconds in which the guest computes between VM exits while its clock moves less than a thousandth as fast, after which the run ends as a SPIN that names the cause (Milestone 469, tentative number, as `HYDO_KVM_CRAWL_SECS`); the first 30 s of it give one line in the engine's log. 0: off. |
+| `HVM_SYSCALL_CLOCK` | developer | `0` off, `k:steps`, a number, other values on | the image's epoch | hydo-hvm | The Mac engine's system-call clock (Milestone 507, tentative number; docs/design/exit-free-loops.md): a breakpoint at the guest kernel's vector for exceptions from user mode counts the system calls, and every `k`-th call of a stretch without a VM exit is a clock event that moves the guest's clock by `steps` steps, so a thread that loops through system calls while it waits for another thread (Erlang's auxiliary thread) gets preempted. `0`: off; `k:steps`; a number: `k` with `steps` = `k`; any other value: on with 64 and 8. Unset: the image's fingerprint epoch decides (on from 10, with 64 and 8). |
 | `HVM_SPIN_OBSERVE` | developer | flag: not `0` | on | hydo-hvm | `0`: no spin observer (the bare watchdog). |
 | `HVM_SPLOG` | developer | path | - | hydo-hvm | The spin observer's log file. |
 | `HVM_PCT` | developer | text | - | hydo-hvm hvm | `hydo-hvm hvm`: forced preemption points for the whole run (`<hex seed>,<points>,<first>,<last>`). |

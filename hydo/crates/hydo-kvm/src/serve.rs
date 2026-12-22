@@ -1866,13 +1866,8 @@ fn engine_main(
     }
     // Milestone 498 (tentative number): the system-call clock, HYDO_KVM_SYSCALL_CLOCK when it is
     // set (a number of calls, 0 off), else the image's epoch (on from epoch 10)
-    vo.syscall_clock = match o.syscall_clock.as_deref().map(str::trim) {
-        None => d
-            .kvm_syscall_clock
-            .then_some((crate::syscalls::DEFAULT_K, crate::syscalls::DEFAULT_STEPS)),
-        Some("0") => None,
-        Some(v) => Some(crate::syscalls::parse(v)),
-    };
+    vo.syscall_clock =
+        hydo_engine_proto::syscall_clock::choose(o.syscall_clock.as_deref(), d.kvm_syscall_clock);
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {

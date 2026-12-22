@@ -52,34 +52,7 @@
 //!   contracts use the same debug registers: the engine turns the system-call clock off with
 //!   either ([`crate::serve`]).
 
-/// The number of system calls in a stretch without an exit that makes one clock event, by
-/// default.
-pub const DEFAULT_K: u64 = 64;
-
-/// The steps of the clock that one event moves, by default: an eighth of an exit's step per
-/// system call, about 312 ns at the default step of 2,500 ns, near what a system call takes on
-/// a real CPU. A clock that ran faster would make a program's timeouts expire after less of its
-/// work than on a real machine.
-pub const DEFAULT_STEPS: u64 = 8;
-
-/// `HYDO_KVM_SYSCALL_CLOCK`'s value other than `0`: `k` (the event moves the clock by `k`
-/// steps), `k:steps`, or anything else for the defaults.
-pub fn parse(v: &str) -> (u64, u64) {
-    let mut it = v.trim().splitn(2, ':');
-    let k = it
-        .next()
-        .and_then(|w| w.trim().parse::<u64>().ok())
-        .filter(|&k| k > 0);
-    let s = it
-        .next()
-        .and_then(|w| w.trim().parse::<u64>().ok())
-        .filter(|&s| s > 0);
-    match (k, s) {
-        (Some(k), Some(s)) => (k, s),
-        (Some(k), None) => (k, k),
-        _ => (DEFAULT_K, DEFAULT_STEPS),
-    }
-}
+pub use hydo_engine_proto::syscall_clock::{parse, DEFAULT_K, DEFAULT_STEPS};
 
 /// The system-call clock's state. Only `entry` outlives an exit; the count is 0 at every exit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,15 +128,6 @@ mod tests {
         assert!(!s.hit());
         assert!(s.hit());
         assert_eq!(s.hits, 7);
-    }
-
-    #[test]
-    fn the_variable_s_values() {
-        assert_eq!(parse("16"), (16, 16));
-        assert_eq!(parse("16:2"), (16, 2));
-        assert_eq!(parse(" 64 : 8 "), (64, 8));
-        assert_eq!(parse("on"), (DEFAULT_K, DEFAULT_STEPS));
-        assert_eq!(parse("8:0"), (8, 8));
     }
 
     #[test]

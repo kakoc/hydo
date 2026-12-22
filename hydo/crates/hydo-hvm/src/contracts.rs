@@ -277,6 +277,13 @@ impl Vmm {
         }
     }
 
+    /// The MDE bit that the engine's own breakpoints add to MDSCR_EL1 while the guest runs: the
+    /// contracts' and the system-call clock's ([`crate::syscalls`]). The engine's saves of
+    /// MDSCR_EL1 leave it out.
+    pub fn dbg_mde(&self) -> u64 {
+        self.ct_mde() | self.sc_mde()
+    }
+
     /// Take the breakpoints out (at every stop), so the guest's own state is what the host's
     /// commands, the snapshots and the fingerprints see.
     pub fn ct_disarm(&mut self) {
@@ -357,6 +364,8 @@ impl Vmm {
     /// The guest's own values of what the contracts change, for a vCPU snapshot: (MDSCR_EL1,
     /// CPSR) as the guest has them.
     pub fn ct_mask(&self, mdscr: u64, cpsr: u64) -> (u64, u64) {
+        // the system-call clock's bit too (Milestone 507, tentative number)
+        let mdscr = mdscr & !self.sc_mde();
         match &self.ct {
             Some(ct) if ct.armed => {
                 let mut m = mdscr & !self.ct_mde();
