@@ -265,15 +265,13 @@ pub fn shell_words(line: &str) -> Vec<String> {
     out
 }
 
+/// What a command line starts: the files to try for its program, and its arguments.
+type Start = (Vec<String>, Vec<String>);
+
 /// What a command line starts: the files to try for its program (a script, after the wrappers
 /// and shells before it), or a supervisor's folder as `<dir>/*/run`, and the program's
 /// arguments. None for `sh -c` and an empty line.
-fn program(
-    words: &[String],
-    dir: &str,
-    workdir: &str,
-    env: &[(String, String)],
-) -> Option<(Vec<String>, Vec<String>)> {
+fn program(words: &[String], dir: &str, workdir: &str, env: &[(String, String)]) -> Option<Start> {
     let mut i = 0;
     loop {
         let w = words.get(i)?;
@@ -346,7 +344,7 @@ fn calls(script: &str, args: &[String], me: &str, env: &[(String, String)]) -> V
         if line.starts_with('#') || line.is_empty() {
             continue;
         }
-        for cmd in line.split(|c| c == ';' || c == '&' || c == '|') {
+        for cmd in line.split([';', '&', '|']) {
             let mut ws = shell_words(cmd);
             // the words before the program
             while let Some(f) = ws.first() {
@@ -423,7 +421,7 @@ pub fn follow(
 ) -> Option<Found> {
     let words = shell_words(final_cmd);
     let first = program(&words, workdir, workdir, env)?;
-    let mut queue: Vec<((Vec<String>, Vec<String>), Vec<String>)> = vec![(first, Vec::new())];
+    let mut queue: Vec<(Start, Vec<String>)> = vec![(first, Vec::new())];
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for _ in 0..=LEVELS {
         let mut next = Vec::new();
