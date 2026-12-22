@@ -2149,3 +2149,9 @@ build machine, before 2026-10-13.
   Linux does. On a GitHub runner of 4 threads, the 16-service system's command took 432 s and
   437 s instead of 503 s and 498 s, with the same fingerprints. Most of the late workers'
   "idle" time was the wait at the gate.
+- Milestone 505 (tentative number): `--auto` fixes the held-out apps' general causes. They are
+  missing variables listed in a log and PostgreSQL 18's data folder. The import finds env examples
+  by name, binds them as files, and fills a `.env` that a guide writes. Flask's and Fastify's
+  prefixes, 32,768 MiB disks on KVM and the Mac, and a letters-only first user complete them. The held-out set passed 7 of 12
+  against 4, with 1 own-API plan against 0. Milestone 499's set stayed at 9, and a third set of
+  12 new apps stayed at 2. Open item 294 has what stays open.

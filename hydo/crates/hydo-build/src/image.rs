@@ -1372,7 +1372,7 @@ pub fn disk_max_bytes() -> u64 {
         return fixed;
     }
     static MAX: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *MAX.get_or_init(|| {
+    let module = *MAX.get_or_init(|| {
         let dev = HVX_DEV
             .get()
             .map_or(hydo_config::engine::DEFAULT_DEV, String::as_str);
@@ -1382,7 +1382,18 @@ pub fn disk_max_bytes() -> u64 {
             .unwrap_or_else(|| "hvx".into());
         let param = fs::read_to_string(format!("/sys/module/{name}/parameters/disk_max_mib")).ok();
         disk_max_of(param.as_deref())
-    })
+    });
+    engine_disk_max(FILE_DISK_ENGINE.get().copied().unwrap_or(false), module)
+}
+
+/// Milestone 505 (tentative number): the largest disk for the engine: [`FILE_DISK_MAX_BYTES`]
+/// for the KVM and Mac engines (`file_engine`), at least the hvx module's `module` bytes.
+pub fn engine_disk_max(file_engine: bool, module: u64) -> u64 {
+    if file_engine {
+        module.max(FILE_DISK_MAX_BYTES)
+    } else {
+        module
+    }
 }
 
 /// A limit that [`disk_max_bytes`] returns instead of the loaded module's, for tests that check
@@ -1402,6 +1413,38 @@ static HVX_DEV: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// Name the hvx device (the configuration's `HVX_DEV`) before the first build.
 pub fn set_hvx_dev(dev: &str) {
     let _ = HVX_DEV.set(dev.to_string());
+}
+
+/// Milestone 505 (tentative number): the largest disk of the KVM engine and of the Mac engine,
+/// 32 GiB, as hvx's sparse disks. Neither maps the disk into the guest's memory: each reads the
+/// image file through a copy-on-write table over a read-only mapping (`hydo_hvm::disk`), and its
+/// virtio block device gives the guest a 64-bit size. Only hvx's page-array disk of the modules
+/// before Milestone 451 stops at [`DISK_MAX_BYTES`]. Shiori's and Formbricks's disks of 5,249 and
+/// 7,809 MiB stopped `hydo onboard --auto` on GitHub's KVM runners at the build, before any run.
+pub const FILE_DISK_MAX_BYTES: u64 = 32 << 30;
+
+/// Whether the build is for an engine that maps a disk file ([`FILE_DISK_MAX_BYTES`]).
+static FILE_DISK_ENGINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Milestone 505 (tentative number): say before the first build that the image is for the KVM
+/// engine (`HYDO_BACKEND=kvm`) or the Mac engine, whose disks [`disk_max_bytes`] lets grow to
+/// [`FILE_DISK_MAX_BYTES`]. A disk of more than 4 GiB built so does not boot on an hvx module
+/// without sparse disks; the build says so.
+pub fn set_file_disk_engine(yes: bool) {
+    let _ = FILE_DISK_ENGINE.set(yes);
+}
+
+/// The engine whose limit [`disk_max_bytes`] is, for the build's words.
+pub fn disk_engine() -> &'static str {
+    if FIXED_DISK_MAX.get().is_none() && FILE_DISK_ENGINE.get().copied().unwrap_or(false) {
+        if cfg!(target_os = "macos") {
+            "the Mac engine"
+        } else {
+            "the KVM engine"
+        }
+    } else {
+        "the hvx engine"
+    }
 }
 
 /// [`disk_max_bytes`] from the parameter's text: its MiB when it says more than
@@ -1628,6 +1671,10 @@ mod tests {
         assert_eq!(disk_max_of(None), DISK_MAX_BYTES);
         assert_eq!(disk_max_of(Some("1024")), DISK_MAX_BYTES);
         assert_eq!(disk_max_of(Some("x")), DISK_MAX_BYTES);
+        // Milestone 505 (tentative number): the KVM and Mac engines map a disk file of 32 GiB
+        assert_eq!(engine_disk_max(true, DISK_MAX_BYTES), 32 << 30);
+        assert_eq!(engine_disk_max(false, DISK_MAX_BYTES), DISK_MAX_BYTES);
+        assert_eq!(engine_disk_max(true, 64 << 30), 64 << 30);
     }
 
     /// Milestone 450 (tentative number): the disk made by the sparse copy has the bytes of the

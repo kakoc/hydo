@@ -4480,3 +4480,36 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         - Zipline's `.env` has no example;
         - KitchenOwl's guessed route keeps Flask's `<int:id>`;
         - Shiori's and Formbricks's disks pass the 4,096 MiB that hvx maps.
+      - Done in Milestone 505 (tentative number): the first user is `hydodrive`, and the
+        held-out set's causes were fixed for every app. Kanboard, Zipline and KitchenOwl pass now,
+        and Shiori's and Formbricks's disks fit the KVM engine. Item 294 has their new stops.
+294. What Milestone 505 (tentative number) left of `--auto`'s run without faults on new apps. The
+    number may change at the merge.
+    - The fixes of the held-out set did not reach a third set of 12 new apps: it passed 2 of 12
+      before and after. Its stops have causes that the earlier sets did not show:
+      - a sign-in at routes that the scan places wrong (GrowthBook's `POST /auth/register` answers
+        404);
+      - an API key that a person makes (changedetection.io), and a guessed write that answers 302
+        (Apache Answer);
+      - a Caddy command that needs an argument from a variable (DocuSeal's `--to is required`),
+        and a setup command that fails (Flagsmith);
+      - a registry that refuses an image (Fider), a `.env` beside a Compose file in a subfolder
+        with no example (Leantime), and a local build that fails (Wallabag);
+      - no resource that hydo-drive can write (Wallos);
+      - Flowise's disk now fits the KVM engine, but the build of its 4,273 MiB tree had not
+        finished after an hour on a GitHub runner, after it staged `hydo-agent`.
+    - A service that is not root may not listen on a port below 1024. Docker allows it with the
+      container's `net.ipv4.ip_unprivileged_port_start=0`; hydo's services' namespaces keep the
+      kernel's 1024. LinkAce's Caddy stops with `listen tcp :80: bind: permission denied`. A fix
+      changes the guest's state, so it must be opt-in or a default of the epoch 10.
+    - A test value that `--auto` gives one service's empty variable is not given to the other
+      services that use the same variable. A URL that the import interpolated keeps the empty
+      value. Formbricks's `AUTHZED_DATABASE_PASSWORD` is so, and SpiceDB's migration never gets
+      ready.
+    - The guessed trial write still picks routes that the app refuses. Kutt's `POST
+      /api/v2/links/report` answers 400, and Pingvin Share's `POST /api/reverseShares` answers 403. Pingvin
+      Share's shares need an id that the client makes, so the plan skips them.
+    - Activepieces's sign-up and flows take bodies that a TypeBox schema in another package
+      describes, which the body scan does not read.
+    - Shiori's Compose file runs a development image whose `go run` needs a newer Go.
+    - Item 293's Homebox, Joplin Server and Wekan causes stay as they were.

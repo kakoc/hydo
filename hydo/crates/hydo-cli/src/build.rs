@@ -163,6 +163,10 @@ pub fn cmd_build(ctx: &Ctx, argv: &[String]) -> i32 {
     };
     // Milestone 451: the disk limit follows the hvx module of HVX_DEV
     hydo_build::image::set_hvx_dev(ctx.config.engine.dev());
+    // Milestone 505 (tentative number): the KVM engine and the Mac engine map larger disks
+    hydo_build::image::set_file_disk_engine(
+        ctx.kvm || (ctx.platform == Platform::Mac && arch == "arm64"),
+    );
     let rc = hydo_build::main(&bctx, &hb_argv);
     // every image is an agent image (M136): hydo run, repro and explore drive it through the host
     // controller (the image's /etc/hydo/control decides; older shell images still run)

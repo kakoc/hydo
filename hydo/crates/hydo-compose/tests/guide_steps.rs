@@ -493,3 +493,120 @@ fn milestone_503_a_commented_administrator_and_an_example_elsewhere() {
         "{m}"
     );
 }
+
+/// The written manifest of a Compose file of the name `file` with other files beside it.
+fn import_named(tag: &str, file: &str, compose: &str, beside: &[(&str, &str)]) -> String {
+    let d = TmpDir::fresh(
+        std::env::temp_dir().join(format!("hydo-compose-gs-{}-{tag}", std::process::id())),
+    );
+    std::fs::write(d.join(file), compose).unwrap();
+    for (n, t) in beside {
+        std::fs::write(d.join(n), t).unwrap();
+    }
+    let a = vec![d.join(file).display().to_string(), "--no-resolve".into()];
+    assert_eq!(
+        hydo_compose::main_with_clock(&a, &mut Refuses, Some(1794096000)),
+        0
+    );
+    std::fs::read_to_string(d.join("hydo.yaml")).unwrap()
+}
+
+/// Milestone 505 (tentative number): a missing `.env` whose example's name goes on with the
+/// words of the Compose file's name (`.env.docker.production` for
+/// `docker-compose.production.yml`, not the local or SQLite setups' examples). Its placeholder
+/// of the application's own secret gets one test secret under the variable's name, which every
+/// service and the bound file see; the bind `./.env:/app/.env` is the example's text as a file on
+/// the data disk, which the service's setup puts there once.
+#[test]
+fn milestone_505_an_example_by_the_compose_files_name_and_a_bound_env_file() {
+    let w = import_named(
+        "bound-env",
+        "docker-compose.production.yml",
+        r#"services:
+  app:
+    image: docker.io/example/links:2
+    volumes:
+      - ./.env:/app/.env
+  db:
+    image: docker.io/library/mariadb:12.0
+    environment:
+      - MYSQL_ROOT_PASSWORD=${DB_PASSWORD}
+      - MYSQL_PASSWORD=${DB_PASSWORD}
+  search:
+    image: docker.io/getmeili/meilisearch:v1.16
+    environment:
+      - MEILI_MASTER_KEY=${MEILISEARCH_KEY}
+"#,
+        &[
+            (
+                ".env.docker.production",
+                "# for Docker\nDB_PASSWORD=pw-docker\nMEILISEARCH_KEY=ChangeThisToASecurePassword!\n",
+            ),
+            (".env.local.production", "DB_PASSWORD=pw-local\n"),
+            (".env.sqlite.production", "DB_PASSWORD=pw-sqlite\n"),
+        ],
+    );
+    assert!(
+        entry(&w, "db").contains("      MYSQL_PASSWORD: \"pw-docker\""),
+        "{w}"
+    );
+    let secret = "hydo-test-secret-meilisearch-key-0123456789abcdef0123456789abcdef";
+    assert!(
+        entry(&w, "search").contains(&format!("      MEILI_MASTER_KEY: \"{secret}\"")),
+        "{w}"
+    );
+    let a = entry(&w, "app");
+    assert!(
+        a.contains("      - {src: /data/vol/bind-env/.env, dst: /app/.env}"),
+        "{a}"
+    );
+    assert!(
+        a.contains("    setup: \"[ -e /data/vol/bind-env/.env ] || { cp /etc/hydo/compose/bind/0-.env /data/vol/bind-env/.env && chmod 0666 /data/vol/bind-env/.env; }\""),
+        "{a}"
+    );
+    assert!(w.contains("    /etc/hydo/compose/bind/0-.env: |"), "{w}");
+    assert!(
+        w.contains(&format!("      MEILISEARCH_KEY={secret}\n")),
+        "{w}"
+    );
+    assert!(w.contains("      DB_PASSWORD=pw-docker\n"), "{w}");
+}
+
+/// Milestone 505 (tentative number): a `.env` without an example, whose guide has a person
+/// write it line by line (`echo "KEY=$(openssl rand ...)" > .env`): those variables, with test
+/// values, for the Compose file's interpolation and for each `env_file: .env`.
+#[test]
+fn milestone_505_a_dot_env_that_the_guide_writes() {
+    let w = import(
+        "docs-env",
+        r#"services:
+  db:
+    image: postgres:16
+    env_file:
+      - .env
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRESQL_PASSWORD:?POSTGRESQL_PASSWORD is required}
+  web:
+    image: ghcr.io/example/files:4
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgres://files:${POSTGRESQL_PASSWORD}@db:5432/files
+"#,
+        &[(
+            "README.md",
+            "## Install\n\n```bash\necho \"POSTGRESQL_PASSWORD=$(openssl rand -base64 42 | tr -dc A-Za-z0-9 | cut -c -32 | tr -d '\\n')\" > .env\necho \"CORE_SECRET=$(openssl rand -base64 42 | tr -dc A-Za-z0-9 | cut -c -32 | tr -d '\\n')\" >> .env\n```\n",
+        )],
+    );
+    let db = entry(&w, "db");
+    assert!(
+        db.contains("      POSTGRES_PASSWORD: \"hydo-test-password\""),
+        "{db}"
+    );
+    let web = entry(&w, "web");
+    assert!(
+        web.contains("      DATABASE_URL: \"postgres://files:hydo-test-password@db:5432/files\""),
+        "{web}"
+    );
+    assert!(web.contains("      CORE_SECRET: \""), "{web}");
+}

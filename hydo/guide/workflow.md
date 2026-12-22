@@ -90,14 +90,16 @@ run faster and lets the exploration run more workers. A failed run without fault
 build and run after each of these fixes:
 
 - a secret that a service's log names when it refuses to start gets a test value of the length
-  that the log asks;
+  that the log asks. A list under a line such as `Missing environment variables:` counts too;
+- a PostgreSQL 18 image that refuses the Compose file's volume at `/var/lib/postgresql/data`, the
+  data folder of the images before 18, gets `PGDATA: /var/lib/postgresql/data`;
 - an empty value that a service's log refuses at its start gets a test secret when its name
   names a secret or the log asks for a length. Any other such value is left out, so the program
   takes its own default. Up to four values get this, one per run;
 - a folder that a service's log could not write on its read-only root gets a tmpfs with the
   image's content;
 - a service that exited at its start, while its logs name no cause, gets the writable root of a
-  container (`writable: overlay`).
+  container (`writable: overlay`). The line quotes the end of the service's log.
 
 `--auto` prints each step with its time. A step that needs a person stops with one line that names what to add, for
 example a `resource` of the plan for an API that it cannot read. Run `hydo onboard --auto` again

@@ -3264,19 +3264,30 @@ fn python_routes(cx: &mut Ctx) {
             } else {
                 "url_prefix"
             };
+            let var = || {
+                let before = fl.s[fl.starts[line]..c.at].trim();
+                before.strip_suffix('=').map(|v| {
+                    v.trim()
+                        .rsplit('.')
+                        .next()
+                        .unwrap_or(v)
+                        .trim_end_matches(':')
+                        .trim()
+                        .to_string()
+                })
+            };
             if let Some(i) = t.find(key) {
                 if let Some((_, p)) = lits.iter().find(|(st, _)| *st > c.open + i) {
-                    let before = fl.s[fl.starts[line]..c.at].trim();
-                    if let Some(v) = before.strip_suffix('=').map(|v| v.trim().to_string()) {
-                        let v = v
-                            .rsplit('.')
-                            .next()
-                            .unwrap_or(&v)
-                            .trim_end_matches(':')
-                            .trim()
-                            .to_string();
-                        groups.push((v, p.clone()));
+                    if let Some(v) = var() {
+                        groups.push((v, django_path(p)));
                     }
+                }
+            } else if c.name == "Blueprint" {
+                // Milestone 505 (tentative number): a blueprint without its own prefix, which
+                // `register_blueprint(bp, url_prefix=...)` gives one (KitchenOwl's
+                // `shoppinglist = Blueprint("shoppinglist", __name__)`)
+                if let Some(v) = var() {
+                    groups.push((v, String::new()));
                 }
             }
             continue;
@@ -3284,14 +3295,27 @@ fn python_routes(cx: &mut Ctx) {
         if c.pre != '@' || !c.dot || c.args.is_empty() || is_client(&c.recv) || c.recv == "patch" {
             continue;
         }
-        let Some(p) = fl.path_arg(c.args[0], &consts) else {
+        let Some(mut p) = fl.path_arg(c.args[0], &consts) else {
             continue;
         };
+        // Milestone 505 (tentative number): Flask joins a blueprint's rule without its first
+        // slash to the blueprint's prefix (KitchenOwl's `@auth.route("signup", ...)`)
+        if c.name == "route"
+            && !p.is_empty()
+            && p.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_./<>:".contains(&b))
+            && p.as_bytes()[0].is_ascii_alphanumeric()
+        {
+            p = format!("/{p}");
+        }
         if !path_like(&p) {
             continue;
         }
         let (h, hl) = next_function(f, line);
         let owner = Some(format!("{}#{}", f.rel, c.recv));
+        // Milestone 505 (tentative number): Flask's converters (`/<int:id>/add-item-by-name`) as
+        // `{id}`, as Django's since Milestone 445
+        let p = django_path(&p);
         if let Some(m) =
             method_of(&c.name).filter(|_| c.name == c.name.to_ascii_lowercase() && c.name != "del")
         {
@@ -3715,8 +3739,35 @@ fn js_imports(f: &Src, all: &HashSet<String>) -> Vec<(String, String, Option<Str
 
 /// The local name that a JavaScript module exports as `name` (`export { app as handlers }`,
 /// `export default router`, `module.exports = router`, `exports.handlers = app`).
+/// Milestone 505 (tentative number): the module that a JavaScript module exports again as a
+/// whole (`module.exports = require("./routes")`).
+fn js_reexport(f: &Src, all: &HashSet<String>) -> Option<String> {
+    let text = f.code.join("\n");
+    let i = text.find("module.exports")?;
+    let rest = text[i + "module.exports".len()..].trim_start();
+    let rest = rest.strip_prefix('=')?.trim_start();
+    let rest = rest.strip_prefix("require(")?.trim_start();
+    let q = rest.chars().next().filter(|q| matches!(q, '\'' | '"'))?;
+    let spec = rest[1..].split(q).next()?;
+    js_module(all, &f.rel, spec)
+}
+
 fn js_exported(f: &Src, name: &str) -> Option<String> {
     let text = f.code.join("\n");
+    // Milestone 505 (tentative number): an object of exports (`module.exports = { api:
+    // apiRouter, render: renderRouter }`, or a name alone)
+    for pre in ["module.exports = {", "module.exports={"] {
+        if let Some(i) = text.find(pre) {
+            let inner = text[i + pre.len()..].split('}').next().unwrap_or("");
+            for part in inner.split(',') {
+                let (k, v) = part.split_once(':').unwrap_or((part, part));
+                let (k, v) = (k.trim(), v.trim());
+                if k == name && !v.is_empty() && v.bytes().all(is_ident_char) {
+                    return Some(v.to_string());
+                }
+            }
+        }
+    }
     for l in text.split([';', '\n']) {
         let t = l.trim();
         if name == "default" {
@@ -3766,14 +3817,42 @@ fn express_mounts(
 ) {
     let all: HashSet<String> = files.iter().map(|f| f.rel.clone()).collect();
     let by_rel: HashMap<&str, &Src> = files.iter().map(|f| (f.rel.as_str(), f)).collect();
+    // Milestone 505 (tentative number): a router that only mounts others owns no route, and is
+    // an owner all the same (Kutt's `apiRouter.use("/auth", auth)`, which `app.use("/api/v2",
+    // routes.api)` mounts)
+    let mut owners_all: HashSet<String> = owners.clone();
+    for f in files.iter().filter(|f| f.lang == Lang::Js) {
+        for c in &f.flat.calls {
+            if c.name == "use" && c.dot && c.args.len() >= 2 && !c.recv.is_empty() {
+                owners_all.insert(format!("{}#{}", f.rel, c.recv));
+            }
+        }
+    }
+    let owners = &owners_all;
     // the owner of a module's routes under an exported name: the exported local, else the
     // module's one owner of routes
     let owner_in = |m: &str, name: Option<&str>| -> Option<String> {
+        // Milestone 505 (tentative number): through a module that exports another one again
+        // (`module.exports = require("./routes")`), at most three times
+        let mut m = m.to_string();
+        for _ in 0..3 {
+            let f = by_rel.get(m.as_str())?;
+            match js_reexport(f, &all) {
+                Some(next) if name.and_then(|n| js_exported(f, n)).is_none() => m = next,
+                _ => break,
+            }
+        }
+        let m = m.as_str();
         let f = by_rel.get(m)?;
         if let Some(local) = name.and_then(|n| js_exported(f, n)) {
             let k = format!("{m}#{local}");
             if owners.contains(&k) {
                 return Some(k);
+            }
+            // Milestone 505 (tentative number): an export of another router of the module is
+            // not its owner of routes (Kutt's `app.use("/", routes.render)` beside `routes.api`)
+            if name != Some("default") {
+                return None;
             }
         }
         let mine: Vec<&String> = owners
@@ -3790,19 +3869,48 @@ fn express_mounts(
         let consts = |n: &str| f.consts.get(n).cloned();
         let mut imports: Option<Vec<(String, String, Option<String>)>> = None;
         for c in &fl.calls {
-            if c.name != "use" || !c.dot || c.args.len() < 2 || c.recv.is_empty() {
+            if !(c.name == "use" || c.name == "register")
+                || !c.dot
+                || c.args.len() < 2
+                || c.recv.is_empty()
+            {
                 continue;
             }
-            if fl.literals(c.args[0]).is_empty() {
-                continue;
-            }
-            let Some(p) = fl.path_arg(c.args[0], &consts) else {
-                continue;
+            // Milestone 505 (tentative number): Fastify's `app.register(plugin, { prefix: '/p'
+            // })`, whose plugin's routes take the prefix (Activepieces's
+            // `app.register(authenticationController, { prefix: '/v1/authentication' })`)
+            let (p, last) = if c.name == "register" {
+                let opts = fl.text(c.args[1]);
+                let Some(i) = opts.find("prefix") else {
+                    continue;
+                };
+                let rest = opts[i + "prefix".len()..].trim_start();
+                let Some(rest) = rest.strip_prefix(':').map(str::trim_start) else {
+                    continue;
+                };
+                let Some(q) = rest
+                    .chars()
+                    .next()
+                    .filter(|q| matches!(q, '\'' | '"' | '`'))
+                else {
+                    continue;
+                };
+                let Some(p) = rest[1..].split(q).next().map(str::to_string) else {
+                    continue;
+                };
+                (p, fl.text(c.args[0]))
+            } else {
+                if fl.literals(c.args[0]).is_empty() {
+                    continue;
+                }
+                let Some(p) = fl.path_arg(c.args[0], &consts) else {
+                    continue;
+                };
+                (p, fl.text(c.args[c.args.len() - 1]))
             };
-            if !path_like(&p) || p.contains('{') {
+            if !path_like(&p) || p.contains('{') || p.contains('$') {
                 continue;
             }
-            let last = fl.text(c.args[c.args.len() - 1]);
             if last.is_empty() || !last.bytes().all(|b| is_ident_char(b) || b == b'.') {
                 continue;
             }
@@ -3993,28 +4101,65 @@ fn py_kwarg(f: &Src, c: &Call, key: &str) -> Option<String> {
 /// child's routes take the prefix (before the child's own `APIRouter(prefix=...)`) and the
 /// parent's. Mealie's `POST /api-tokens` is `/api/users/api-tokens` through
 /// `APIRouter(prefix="/api")`, `include_router(users.router)` and `UserAPIRouter(prefix="/users")`.
+///
+/// Milestone 505 (tentative number): Flask's `parent.register_blueprint(child, url_prefix="/p")`
+/// the same way, where the prefix replaces the blueprint's own, as Flask does. A child that the
+/// import names through a package that imports it again (`import app.controller as api`, then
+/// `api.shoppinglist`) is the one blueprint of that name. KitchenOwl's `POST
+/// /<int:id>/add-item-by-name` is `/api/shoppinglist/{id}/add-item-by-name` through
+/// `apiv1.register_blueprint(api.shoppinglist, url_prefix="/shoppinglist")` and
+/// `app.register_blueprint(apiv1, url_prefix="/api")`.
 fn fastapi_includes(files: &[Src], groups: &mut HashMap<String, (String, String)>) {
     let all: HashSet<String> = files.iter().map(|f| f.rel.clone()).collect();
     for f in files.iter().filter(|f| f.lang == Lang::Python) {
         let fl = &f.flat;
         let mut imports: Option<HashMap<String, (String, Option<String>)>> = None;
         for c in &fl.calls {
-            if c.name != "include_router" || !c.dot || c.args.is_empty() || c.recv.is_empty() {
+            let flask = c.name == "register_blueprint";
+            if !(c.name == "include_router" || flask)
+                || !c.dot
+                || c.args.is_empty()
+                || c.recv.is_empty()
+            {
                 continue;
             }
             let imps = imports.get_or_insert_with(|| py_imports(f, &all));
-            let Some(child) = py_owner(f, imps, fl.text(c.args[0])) else {
+            let arg = fl.text(c.args[0]);
+            let Some(mut child) = py_owner(f, imps, arg) else {
                 continue;
             };
-            let parent = format!("{}#{}", f.rel, c.recv);
+            if flask && !groups.contains_key(&child) {
+                let var = arg.rsplit('.').next().unwrap_or(arg);
+                let same: Vec<&String> = groups
+                    .keys()
+                    .filter(|k| k.rsplit_once('#').is_some_and(|(_, v)| v == var))
+                    .collect();
+                if let [one] = same.as_slice() {
+                    child = (*one).clone();
+                }
+            }
+            let mut parent = format!("{}#{}", f.rel, c.recv);
+            if flask && !groups.contains_key(&parent) {
+                let recv = c.recv.rsplit('.').next().unwrap_or(&c.recv);
+                let same: Vec<&String> = groups
+                    .keys()
+                    .filter(|k| k.rsplit_once('#').is_some_and(|(_, v)| v == recv))
+                    .collect();
+                if let [one] = same.as_slice() {
+                    parent = (*one).clone();
+                }
+            }
             // the first parent that includes it (a router included twice keeps one prefix)
             if child == parent || groups.get(&child).is_some_and(|x| !x.1.is_empty()) {
                 continue;
             }
-            let inc = py_kwarg(f, c, "prefix").unwrap_or_default();
+            let inc = py_kwarg(f, c, if flask { "url_prefix" } else { "prefix" })
+                .map(|p| django_path(&p))
+                .unwrap_or_default();
             let own = groups.get(&child).map(|x| x.0.clone()).unwrap_or_default();
             let p = match (inc.is_empty(), own.is_empty()) {
                 (true, _) => own,
+                (false, _) if flask => inc,
                 (false, true) => inc,
                 (false, false) => join_path(&inc, &own),
             };
@@ -7545,7 +7690,7 @@ func createOrder(c *gin.Context) {}
         has_route(&w, "DELETE /accounts/{id} -> closeAccount");
         has_route(&w, "POST /payments -> create");
         has_route(&w, "DELETE /sessions/:id -> logout");
-        has_route(&w, "POST /orders/<int:id>/refund -> refund");
+        has_route(&w, "POST /orders/{id}/refund -> refund");
         has_route(&w, "POST /ledger/entries -> add");
         assert!(
             !found(&w).iter().any(|x| x.contains("listCarts")),
@@ -8047,5 +8192,45 @@ impl RequestHandler for PreviewClusterLayoutChangesRequest {
             w.reads[0].path,
             "AdminApiRequest::PreviewClusterLayoutChanges"
         );
+    }
+
+    /// Milestone 505 (tentative number): Fastify's `app.register(plugin, { prefix })`, through a
+    /// module that registers the controller that it imports.
+    #[test]
+    fn fastify_register_prefixes() {
+        let w = scan_texts(&[
+            (
+                "src/app/authentication/authentication.controller.ts",
+                "import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'\nexport const authenticationController: FastifyPluginAsyncZod = async (app) => {\n    app.post('/sign-up', SignUpRequestOptions, async (request) => {\n        return {}\n    })\n    app.post('/sign-in', SignInRequestOptions, async (request) => {\n        return {}\n    })\n}\n",
+            ),
+            (
+                "src/app/authentication/authentication.module.ts",
+                "import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'\nimport { authenticationController } from './authentication.controller'\n\nexport const authenticationModule: FastifyPluginAsyncZod = async (app) => {\n    await app.register(authenticationController, {\n        prefix: '/v1/authentication',\n    })\n}\n",
+            ),
+        ]);
+        has_route(&w, "POST /v1/authentication/sign-up -> <inline>");
+        has_route(&w, "POST /v1/authentication/sign-in -> <inline>");
+    }
+
+    /// Milestone 505 (tentative number): an Express router that only mounts others, exported in
+    /// an object by a module that another module exports again.
+    #[test]
+    fn express_mounts_through_a_reexport() {
+        let w = scan_texts(&[
+            (
+                "server/routes/auth.routes.js",
+                "const { Router } = require(\"express\");\nconst router = Router();\nrouter.post(\"/login\", asyncHandler(auth.login));\nmodule.exports = router;\n",
+            ),
+            (
+                "server/routes/routes.js",
+                "const { Router } = require(\"express\");\nconst auth = require(\"./auth.routes\");\nconst renderRouter = Router();\nrenderRouter.use(renders);\nconst apiRouter = Router();\napiRouter.use(locals.noLayout);\napiRouter.use(\"/auth\", auth);\nmodule.exports = {\n  api: apiRouter,\n  render: renderRouter,\n};\n",
+            ),
+            ("server/routes/index.js", "module.exports = require(\"./routes\");\n"),
+            (
+                "server/server.js",
+                "const express = require(\"express\");\nconst routes = require(\"./routes\");\nconst app = express();\napp.use(\"/\", routes.render);\napp.use(\"/api/v2\", routes.api);\napp.use(\"/api\", routes.api);\n",
+            ),
+        ]);
+        has_route(&w, "POST /api/v2/auth/login -> <inline>");
     }
 }
