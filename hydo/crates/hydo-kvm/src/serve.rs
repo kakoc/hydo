@@ -1660,6 +1660,7 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         clock_jitter: o.clock_jitter,
         work_clock: o.work_clock,
         phases: o.phases,
+        syscall_clock: None,
     }
 }
 
@@ -1863,6 +1864,15 @@ fn engine_main(
             },
         );
     }
+    // Milestone 498 (tentative number): the system-call clock, HYDO_KVM_SYSCALL_CLOCK when it is
+    // set (a number of calls, 0 off), else the image's epoch (on from epoch 10)
+    vo.syscall_clock = match o.syscall_clock.as_deref().map(str::trim) {
+        None => d
+            .kvm_syscall_clock
+            .then_some((crate::syscalls::DEFAULT_K, crate::syscalls::DEFAULT_STEPS)),
+        Some("0") => None,
+        Some(v) => Some(crate::syscalls::parse(v)),
+    };
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {
@@ -1891,6 +1901,14 @@ fn engine_main(
     };
     let echo = if o.echo { echo } else { None };
     let mut vm = Vmm::new(&vo, &kernel, &initrd, hv, diag.clone(), echo);
+    if vm.sc.is_some() && (o.contracts.is_some() || vo.branch_tick.is_some()) {
+        // both need the debug registers, and the branch tick's landing steps over SYSCALL
+        say(
+            &diag,
+            "hydo-kvm: the system-call clock is off: the function contracts and the branch tick use the debug registers",
+        );
+        vm.sc = None;
+    }
     // Milestone 255: the function contracts' plan, when the image has one
     if let Some(p) = &o.contracts {
         let plan = hydo_contracts::plan::read_plan(std::path::Path::new(p))

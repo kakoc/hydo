@@ -137,6 +137,10 @@ pub struct Options {
     /// `HYDO_KVM_PHASES`, set and not `0`: a line per boot and run in the engine's log with where
     /// its host time went (Milestone 472, tentative number).
     pub phases: bool,
+    /// `HYDO_KVM_SYSCALL_CLOCK`: the system-call clock (Milestone 498, tentative number): `0`
+    /// off, a number the system calls per clock event, any other value on with the default;
+    /// None (unset): the image's epoch decides.
+    pub syscall_clock: Option<String>,
 }
 
 impl Options {
@@ -169,6 +173,7 @@ impl Options {
                 .and_then(|p| p.trim().parse().ok())
                 .filter(|&n| n > 0),
             phases: e.set_not_0(HYDO_KVM_PHASES),
+            syscall_clock: t(HYDO_KVM_SYSCALL_CLOCK),
         }
     }
 }

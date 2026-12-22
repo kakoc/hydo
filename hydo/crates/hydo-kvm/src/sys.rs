@@ -1088,6 +1088,10 @@ impl Cpu for KvmCpu {
         }
     }
 
+    fn contract_bps_in(&self) -> bool {
+        self.ct_set
+    }
+
     fn contract_settle(&mut self) -> bool {
         if let Some(at) = self.ct_rf.take() {
             let mut r = self.regs();

@@ -351,6 +351,14 @@ pub struct EpochDefaults {
     /// `guest.service_hostnames: true` turns it on. A system with `network: loopback` keeps the
     /// guest's one host name.
     pub service_hostnames: bool,
+    /// The KVM engine's system-call clock (`hydo_kvm::syscalls`, Milestone 498, tentative
+    /// number): every 64th system call of a stretch without a VM exit moves the guest's clock by
+    /// 8 steps, so the guest's timer interrupt comes while a thread loops through system calls,
+    /// and the guest kernel can give the CPU to another thread. Erlang's auxiliary thread loops
+    /// like this while the schedulers wait for the CPU, so RabbitMQ never started on KVM. A run
+    /// with such a stretch runs another way, and its values move: from epoch 10.
+    /// `HYDO_KVM_SYSCALL_CLOCK` turns it on or off for any image.
+    pub kvm_syscall_clock: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -428,6 +436,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         hvx_exit_tick: epoch >= 9,
         hosts_own_name: epoch >= 9,
         service_hostnames: epoch >= 9,
+        kvm_syscall_clock: epoch >= 10,
     }
 }
 
@@ -1009,6 +1018,18 @@ mod tests {
         );
         assert!(defaults(9, "arm64").hosts_own_name);
         assert!(defaults(9, "arm64").service_hostnames);
+        // Milestone 498 (tentative number): the KVM engine's system-call clock waits for the
+        // epoch 10
+        for e in 1..=9 {
+            assert!(!defaults(e, "x86_64").kvm_syscall_clock, "epoch {e}");
+        }
+        assert_eq!(
+            defaults(10, "x86_64"),
+            EpochDefaults {
+                kvm_syscall_clock: true,
+                ..defaults(9, "x86_64")
+            }
+        );
     }
 
     /// Milestone 482 (tentative number): the guest's host name of each architecture, and the

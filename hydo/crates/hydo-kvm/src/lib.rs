@@ -66,6 +66,7 @@ pub mod script;
 pub mod serve;
 pub mod smp;
 pub mod spin;
+pub mod syscalls;
 pub mod uart;
 pub mod vmm;
 

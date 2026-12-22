@@ -58,6 +58,10 @@ pub enum Exit {
     /// [`Cpu::set_contract_bps`]): not an exit of the guest. The engine reads, resumes the vCPU
     /// over the instruction ([`Cpu::contract_resume`]) and counts no exit.
     Contract(u64),
+    /// The system-call clock's event (Milestone 498, tentative number, [`crate::syscalls`]): the
+    /// `k`-th system call of a stretch without an exit. The vCPU stands at the kernel's
+    /// system-call entry. The engine counts it as an exit that moves the clock by its steps.
+    SysClock,
     /// Anything else (an internal error, a failed entry): the message.
     Fail(String),
 }
@@ -463,6 +467,11 @@ pub trait Cpu: Send {
     /// hit there is the same call).
     fn contract_settle(&mut self) -> bool {
         false
+    }
+    /// Whether the breakpoints of the last [`Cpu::set_contract_bps`] are in the vCPU (KVM
+    /// refuses them while an exception waits to be delivered).
+    fn contract_bps_in(&self) -> bool {
+        true
     }
     /// Start (or stop) KVM's dirty-page log of guest RAM (the rewind mode).
     fn dirty_log(&mut self, _on: bool) {}
