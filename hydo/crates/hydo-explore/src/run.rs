@@ -2962,24 +2962,7 @@ fn shrink(
         if !walk {
             tries += n;
         }
-        // Milestone 504 (tentative number): workers that would wait run the next round ahead,
-        // as it is when the first candidate keeps the failure; a round with a walk or a tick
-        // jitter pair (whose next candidates depend on the kept run's result) has none
-        let ahead = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        if !walk && cur_tj_free(st.cur, *st.tjk) && tries < budget {
-            let next: Vec<(String, String)> = cx
-                .ex
-                .candidates(&cands[0], *st.tjk)
-                .iter()
-                .enumerate()
-                .map(|(i, c)| (format!("{prefix}-{}-{i}-ahead", rnd + 1), cx.render(c)))
-                .collect();
-            pool.ahead(&next, &ahead);
-        }
         let (progressed, ran) = shrink_round(cx, pool, cands, keep, prefix, ch, rnd, &mut st);
-        if !(progressed && ran == 1) {
-            ahead.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
         if walk {
             tries += ran;
         }
@@ -3007,12 +2990,6 @@ fn shrink(
         }
     }
     (cur, cur_v, tries)
-}
-
-/// Whether a shrink's next candidates do not depend on the kept run's result: no tick jitter
-/// (`tj=`, whose pair the kept run's `tjk` gives) in the schedule or its pair.
-fn cur_tj_free(cur: &S, tjk: Option<(i64, i64)>) -> bool {
-    cur.tj.is_none() && tjk.is_none()
 }
 
 /// What a shrink's rounds change: the schedule kept so far, its verdict, what its violated check

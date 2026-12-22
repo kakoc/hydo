@@ -108,12 +108,6 @@ impl Repeats {
         self.on = on;
     }
 
-    /// Whether a schedule's text has a run here, in flight or done, and repeats are on: a run
-    /// ahead of it would add nothing (Milestone 504, tentative number).
-    pub fn knows(&self, text: &str) -> bool {
-        !self.on || self.map.contains_key(text)
-    }
-
     /// (runs answered with an earlier result, the seconds of those earlier runs)
     pub fn stats(&self) -> (u64, f64) {
         (self.hits, self.saved_s)
