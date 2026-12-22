@@ -63,7 +63,7 @@ set -e
 umask 022
 D=$(cd "$(dirname "$0")" && pwd)
 TOP=$(cd "$D/../../.." && pwd)
-VERSION=${HYDO_VERSION:-0.13.1}
+VERSION=${HYDO_VERSION:-0.14.0}
 OUTDIR=${1:-$D/out}
 A=$D/assets
 GB=$TOP/target/dist-linux     # the guest programs built from this tree (not assets: they are not pinned here)
@@ -229,11 +229,11 @@ mkdir -p "$REL/hydo/sdk"
 cp "$TOP/hydo/stack/hydoassert/hydo_assert.sh" "$REL/hydo/sdk/"
 # the assertion protocol the SDKs write and the explorer's property table reads
 cp "$TOP/hydo/ASSERTIONS.md" "$REL/hydo/"
-# the kernel module's sources (hydo module build). Since 0.13.0 the release ships the module source
-# of hydo/dist/linux/module/: 0.12.0's hvx.c and hvx_abi.h, the module loaded on the bare-metal
-# machine (srcversion 91D86B693F4D4035C368F9B). hv/hvx/ holds Milestone 451's sparse disks, which
-# have not had the safety net's run (docs/OPEN-ITEMS.md open item 252); the programs fall back to
-# disks of 4 GiB with this module (HVX_GET_CAPS says disk_flags 0).
+# the kernel module's sources (hydo module build). The release ships the module source of
+# hydo/dist/linux/module/, a copy of hv/hvx/ that changes only at a release. 0.13.0 and 0.13.1 shipped
+# 0.12.0's hvx.c and hvx_abi.h. 0.14.0 ships the hvx.c and hvx_abi.h of main at 921a64f50, the module
+# loaded on the bare-metal machine since 2026-12-22 (srcversion 0A6E3C6949244C0115815E0): images of
+# the fingerprint epoch 9 need its CMOS clock and its ticks at exits (docs/OPEN-ITEMS.md open item 270).
 cp "$TOP/hydo/dist/linux/module/hvx.c" "$TOP/hydo/dist/linux/module/hvx_abi.h" "$TOP/hv/hvx/Makefile" "$REL/module/"
 mkdir -p "$REL/guest" "$REL/tools"
 ( cd "$A/guest" && tar cf - . ) | ( cd "$REL/guest" && tar xpf - )

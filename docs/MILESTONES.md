@@ -2098,4 +2098,13 @@ build machine, before 2026-10-13.
   clock, RAM tree hash and ticks at exits, KVM's portable fingerprints, the Mac's parallel gzip,
   and the host names. 120 examples name the guest's host name. The pass re-recorded every value
   on hvx (43 images, 141 runs), the Mac (21, 76) and KVM (6, 19). One hvx verdict changed, as at
-  earlier epochs, and the NATS turn lengths moved. KVM gives one list on AMD and Intel
+  earlier epochs, and the NATS turn lengths moved. KVM gives one list on AMD and Intel hosts.
+- The 0.14.0 release (no milestone number): published from `f1c2651e` on 2026-12-22. It holds
+  Milestones 448, 454, 456 to 458, and 460 to 497 at the fingerprint epoch 9, and the Linux release
+  ships the kernel module source of `main`. It raises the version in the skill too and re-pins
+  `hydo-world`, `hydo-world-tls` and `hydo-grpc`, which moved 9 hvx and 9 Mac images
+  (docs/REBASELINE.md section 46). Release step 6a fixed three places in the quickstarts. Both
+  releases were built twice to the same bytes, and the Mac one is signed and notarized. They were
+  verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for byte. The
+  tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names
+  0.14.0.

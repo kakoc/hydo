@@ -491,6 +491,22 @@
           ],
           "default": false
         },
+        "clock_jitter": {
+          "description": "Each read of the guest's clock first moves it by a seeded amount of up to 640 ns (hvx) or\n1,023 ns (KVM), the same in every run of a schedule, so programs that gather entropy from\ntiming start: Go's FIPS mode (GODEBUG=fips140=on) and AWS-LC's (aws-lc-rs with its fips\nfeature). Without it every read moves the clock by the same step, and their entropy tests\nstop the program. hvx needs a module of Milestone 454 or later; arm64 images ignore it.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": false
+        },
+        "work_clock": {
+          "description": "The KVM engine's clock also moves 2 ns for each user-mode conditional branch the guest\nretired since its last exit, so a program that measures its own speed (a hashing\nbenchmark at start) finishes in seconds instead of hours. It needs an Intel host with a\ncounter of the guest's branches, as guest.branch_tick does; hvx ignores it (its clock\nalready counts the guest's branches) and arm64 images ignore it.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": false
+        },
         "cgroup2": {
           "description": "hydo mounts the cgroup2 file system on /sys/fs/cgroup at the start of every boot, as a\ncontainer runtime does, so a program that reads /proc/self/cgroup at start finds its\ncgroup. On by default for images built at fingerprint epoch 4 and later; an image built\nearlier keeps it off. false: the guest starts without the mount.",
           "type": [
@@ -539,6 +555,20 @@
         },
         "ready_as_user": {
           "description": "A readiness check runs `hydo-oci <service>` of its own service as the service's user, as\nDocker runs a healthcheck inside the container, not as root (Milestone 431). The default\nfor images built at the fingerprint epoch 8 and later; an image built earlier keeps the\nruns it had.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "hosts_own_name": {
+          "description": "hydo's /etc/hosts (the guest's and each image service's own) names the guest's host name\n(`hvm` on the Mac, `(none)` on hvx and KVM) at 127.0.1.1, so a program that looks up its\nown host name finds it, as Docker writes each container's name into its /etc/hosts\n(Kafka's broker stops with `UnknownHostException` without it). An /etc/hosts of\n`root.text` stays as written. The default for images built at the fingerprint epoch 9 and\nlater; an image built earlier keeps its bytes (Milestone 482).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "service_hostnames": {
+          "description": "With network: bridge, each service has a host name of its own (`uname -n`): its\n`hostname:`, else the name of its address in the manifest's own /etc/hosts (its name\nwhen that line has it, else the line's first name), else its name, which hydo's\n/etc/hosts names at the service's address, as Docker gives each container its own host\nname. A cluster member that sends its peers its own host name (Kafka's brokers with a\nlistener without an address, Erlang's node names) then sends one that they reach. Not\nwith network: loopback, where every service has the guest's one host name. The default\nfor images built at the fingerprint epoch 9 and later (Milestones 488 and 492).",
           "type": [
             "boolean",
             "null"
@@ -998,6 +1028,17 @@
           "items": {
             "$ref": "#/$defs/Text"
           }
+        },
+        "hostname": {
+          "description": "The service's own host name with `guest.service_hostnames` (network: bridge only),\nsuch as Compose's `hostname:` or its Compose name `kafka-1` beside the hydo name\n`kafka_1`; the default is the service's name (Milestone 488).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "depends_on": {
           "description": "Start after these services.",
@@ -1542,6 +1583,17 @@
           "type": [
             "boolean",
             "null"
+          ]
+        },
+        "owner": {
+          "description": "`user` (the service's user and group) or `<uid>[:<gid>]`: an empty src folder gets this\nowner at the mount, after copy_up (a bind folder of a service that is not root).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "size": {

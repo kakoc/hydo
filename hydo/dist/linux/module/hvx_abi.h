@@ -184,8 +184,87 @@ struct hvx_config {
  * HVX_GET_CAPS tells.
  */
 #define HVX_VM_CPU_CACHE	(1u << 10)
+/*
+ * HVX_VM_TSC_JITTER (milestone 454): each RDTSC and RDTSCP of the guest first moves the
+ * virtual TSC by a seeded amount of 0 to HVX_TSC_JITTER_MASK units, then answers as before,
+ * and the read's own step follows. The amount of the k-th read of vCPU i is
+ *     splitmix64(HVX_TSC_JITTER_KEY ^ ((u64)i << 56) ^ k) & HVX_TSC_JITTER_MASK
+ * (splitmix64 as the disk faults' fault_mix), with k the vCPU's RDTSC count before the read
+ * (struct hvx_tsc.count, in the snapshot): a restored snapshot reads the same values, and the
+ * feature keeps no state of its own. Without it every read moves the clock by the same step,
+ * and the entropy sources of Go's and AWS-LC's FIPS modes, which time short pieces of work and
+ * test the differences, find no variation and stop the program. Guest-visible, so opt-in: a
+ * VM without the flag reads exactly as before. An older module ignores the flag; HVX_GET_CAPS
+ * tells. IA32_TSC reads by RDMSR are not moved.
+ */
+#define HVX_VM_TSC_JITTER	(1u << 11)
+#define HVX_TSC_JITTER_KEY	0x6a69747465727473ULL	/* "jitterts" */
+#define HVX_TSC_JITTER_MASK	1023ULL			/* up to 640 ns of the 1.6 GHz TSC */
+/*
+ * HVX_VM_CMOS_CLOCK (milestone 470, tentative number): the MC146818 CMOS clock at the ports 0x70
+ * (the index; bit 7, the NMI mask, is ignored) and 0x71 (the data). Without it both ports are
+ * unhandled: a read gives all bits set, so the guest kernel finds the update-in-progress bit of
+ * register A always set and waits a second of guest time for it, twice at every boot
+ * ("Unable to read current time from RTC"). With it:
+ *   - register A reads its written value with the update-in-progress bit clear (0x26 at the
+ *     start: the 32.768 kHz divider, 1024 Hz);
+ *   - register B (0x02 at the start: 24-hour, BCD) is kept as written, and its data-mode bit
+ *     (0x04, binary) and 24-hour bit (0x02) choose how the time registers read;
+ *   - register C reads 0 (no interrupt flag; the clock raises no interrupt), register D 0x80 (the
+ *     battery is good);
+ *   - the time registers (0x00 seconds, 0x02 minutes, 0x04 hours, 0x06 day of the week, 0x07 day,
+ *     0x08 month, 0x09 year, 0x32 century) read the guest's own virtual TSC (the value RDTSC
+ *     would give at that instruction) over HVX_CMOS_TSC_HZ as seconds since 1970-01-01 00:00:00
+ *     UTC. So the clock reads midnight of that day during the first second of virtual time,
+ *     where the kernel's clock of a guest without it starts, and moves only as the guest's own
+ *     clock moves: a pure function of the guest;
+ *   - every other byte of the 128 is plain storage (zero at the start); a write to a time
+ *     register or to C or D is kept but not read back.
+ * The index and the 128 bytes are VM state outside struct hvx_snapshot (whose size the ioctl
+ * numbers carry): a host carries them with its snapshots through HVX_GET_CMOS and HVX_SET_CMOS,
+ * and HVX_RESET_VM gives the start values again. Guest-visible, so opt-in: a VM without the flag
+ * answers exactly as before. An older module ignores the flag; HVX_GET_CAPS tells.
+ */
+#define HVX_VM_CMOS_CLOCK	(1u << 12)	/* bit 11 is Milestone 454's HVX_VM_TSC_JITTER */
+/*
+ * HVX_VM_EXIT_TICK (milestone 476, tentative number): where a tick of the PMU branch clock
+ * (HVX_VM_PMU_CLOCK) lands. Without it a tick lands at the first instruction boundary after its
+ * target branch (struct hvx_pmu `next`): the counter is set to overflow HVX_PMU_MARGIN branches
+ * before the target, and the module single-steps the rest with the Monitor Trap Flag, about 1,700
+ * steps per tick in a Linux guest. With it, a tick whose target has passed lands at the guest's
+ * next retired exit (an exit that moves the instruction clock: I/O, MMIO, CPUID, MSR, RDTSC, HLT,
+ * ...), or, when no such exit comes, at the first instruction boundary after the branch
+ * `next + HVX_PMU_LATE`, landed as before but from 128 branches before it instead of 256 (where
+ * a tick lands does not depend on that margin). The start of a run call counts as such an exit,
+ * unless the call goes on after the module's own preemption (which userspace never sees). A
+ * retired exit and the branch count at it are a pure function of the guest, so the tick is too,
+ * and a tick that finds such an exit needs no single step. The tick grid stays where it was: the
+ * next target is `next + period` (or what HVX_SET_TJITTER and HVX_SET_XTICK make of it),
+ * wherever the tick landed. Guest-visible (a tick comes up to HVX_PMU_LATE branches later), so
+ * opt-in. Only a VM without the in-kernel scheduler uses it; on one with the scheduler the flag
+ * changes nothing. An older module ignores the flag; HVX_GET_CAPS tells.
+ */
+#define HVX_VM_EXIT_TICK	(1u << 13)
+#define HVX_PMU_LATE		(1ULL << 16)	/* HVX_VM_EXIT_TICK: the latest landing, in branches */
+/*
+ * HVX_VM_EXIT_WINDOW (milestone 491, tentative number): the module records what the guest did,
+ * for the host's account of a phase that ran out of its time (HVX_GET_EXIT_WINDOW). It keeps a
+ * ring of the last HVX_EXITWIN_N events of the VM and counters since the VM was made. An event
+ * is a VM exit that the guest made (every exit but the PMU clock's landing steps and the host's
+ * own interrupts, NMIs and preemption-timer exits) or a tick of the PMU branch clock. The ring
+ * (HVX_EXITWIN_N * 24 bytes) is allocated at HVX_CREATE_VM, so the exit path allocates nothing
+ * and takes no lock (the vCPUs run one at a time, under the VM's mutex). It only records: no
+ * guest state, snapshot or fingerprint changes, and a VM without the flag runs exactly as
+ * before. An older module ignores the flag; HVX_GET_CAPS tells.
+ */
+#define HVX_VM_EXIT_WINDOW	(1u << 14)
 /* every HVX_VM_* flag this module knows (HVX_GET_CAPS) */
-#define HVX_VM_KNOWN_FLAGS	((1u << 11) - 1)
+#define HVX_VM_KNOWN_FLAGS	((1u << 15) - 1)
+/* the CMOS clock's ports, size and time base (HVX_VM_CMOS_CLOCK) */
+#define HVX_CMOS_INDEX_PORT	0x70
+#define HVX_CMOS_DATA_PORT	0x71
+#define HVX_CMOS_SZ		128
+#define HVX_CMOS_TSC_HZ		1600000000ULL	/* the virtual TSC's rate (CPUID leaf 0x15) */
 /* the cache hierarchy of HVX_VM_CPU_CACHE. Leaf 2 EAX: one round, descriptor 0xff. */
 #define HVX_CPUID2_EAX		0x0000ff01u
 /* Leaf 4, sub-leaves 0..3 (4 and above: type 0, the end of the list), as {EAX, EBX, ECX, EDX}
@@ -618,6 +697,7 @@ struct hvx_input {
  * than one contiguous kvmalloc, so a GB-scale disk is a robust per-page allocation
  * and can be loaded / fingerprinted zero-copy through the disk mmap window below.
  */
+/* M451: a sparse image (HVX_DISK_SPARSE below) may be up to HVX_DISK_MAX_SPARSE. */
 #define HVX_DISK_MAX (4UL << 30)	/* 4 GiB backing-image cap (M28: multi-GB disk) */
 
 /*
@@ -647,6 +727,24 @@ struct hvx_disk {
  * the OS's PML4) -- pass HVX_DISK_NO_IDMAP for a real-Linux boot (milestone 21).
  */
 #define HVX_DISK_NO_IDMAP	(1ULL << 0)
+/*
+ * A sparse backing image (milestone 451, opt-in). Without the flag HVX_SET_DISK allocates every
+ * page of the image at once, so the image costs its whole size in host RAM, and the image is at
+ * most HVX_DISK_MAX. With it the module allocates only the page array and gives a page its memory
+ * on the first write: a write of the guest (from a small pool of pages that each run call fills
+ * first, then GFP_ATOMIC), of HVX_SET_DISK's data, of the unsync commit, or a fault of the disk
+ * mmap window. A page that was never written reads as zero, so the guest sees the same bytes as
+ * with a full image. The image may then be up to HVX_DISK_MAX_SPARSE. A run call that cannot get
+ * a page for a guest write ends with ENOMEM (the guest's request has failed; the run is lost, as
+ * when HVX_SET_DISK finds no memory). HVX_GET_DISK_MAP says which pages hold memory, so userspace
+ * can hash and save the image without touching (and so allocating) the others. The flag counts
+ * only when HVX_SET_DISK allocates the image (a new size); a reuse of the same size keeps the
+ * image's kind. HVX_GET_CAPS says whether the module knows the flag (disk_flags).
+ */
+#define HVX_DISK_SPARSE		(1ULL << 1)
+#define HVX_DISK_MAX_SPARSE	(32UL << 30)	/* 32 GiB with HVX_DISK_SPARSE (M451) */
+/* every HVX_DISK_* flag this module knows (HVX_GET_CAPS) */
+#define HVX_DISK_KNOWN_FLAGS	(HVX_DISK_NO_IDMAP | HVX_DISK_SPARSE)
 #define HVX_SET_DISK	 _IOW(HVX_IOC_MAGIC, 16, struct hvx_disk)
 #define HVX_GET_DISK	 _IOWR(HVX_IOC_MAGIC, 17, struct hvx_disk)
 
@@ -1180,7 +1278,12 @@ struct hvx_ftstat_vcpu {
 	__u64 rearms;		/* landing re-arms (counter re-programmed inside the margin) */
 	__u64 resident;		/* turns entered with the VMCS kept from the previous turn */
 	__u64 step_hw_cyc;	/* of step_cyc: from just before VMRESUME to just after the exit */
-	__u64 pad[5];
+	/* milestone 476 (tentative number), in the former padding: */
+	__u64 flat_steps;	/* landing steps after HVX_PMU_HOP_STEPS steps without a branch */
+	__u64 landings;		/* landings begun (a free-running entry, then a step) */
+	__u64 land_rem;		/* the branches left to the target at those first steps, summed */
+	__u64 exit_ticks;	/* HVX_VM_EXIT_TICK: ticks that landed at a retired exit */
+	__u64 late_sum;		/* HVX_VM_EXIT_TICK: branches past the target at each tick, summed */
 };
 struct hvx_ftstat {
 	__u32 n_vcpus;
@@ -1307,8 +1410,86 @@ struct hvx_dirty {
  */
 struct hvx_caps {
 	__u32 vm_flags;		/* [out] the HVX_VM_* flags HVX_CREATE_VM acts on */
-	__u32 reserved[7];	/* [out] 0 */
+	__u32 disk_flags;	/* [out] the HVX_DISK_* flags HVX_SET_DISK acts on (M451; 0 before) */
+	__u32 disk_max_mib;	/* [out] the largest image HVX_SET_DISK takes, in MiB, with any of
+				 * disk_flags (M451; 0 before: HVX_DISK_MAX, 4096 MiB) */
+	__u32 reserved[5];	/* [out] 0 */
 };
 #define HVX_GET_CAPS	_IOR(HVX_IOC_MAGIC, 70, struct hvx_caps)
+
+/*
+ * HVX_GET_DISK_MAP (milestone 451): which pages of the backing image hold memory. bitmap points
+ * to n_pages bits (u64 words, bit i of word i/64 = page i); the module writes min(n_pages, the
+ * image's pages) bits and returns the image's page count in n_pages and the pages that hold
+ * memory in present. A page whose bit is 0 reads as zero. An image without HVX_DISK_SPARSE has
+ * every bit set. EINVAL without a disk.
+ */
+struct hvx_disk_map {
+	__u64 bitmap;		/* userspace pointer to the bitmap (u64 words) */
+	__u64 n_pages;		/* in: the bitmap's capacity in pages; out: the image's pages */
+	__u64 present;		/* out: the pages that hold memory */
+};
+#define HVX_GET_DISK_MAP _IOWR(HVX_IOC_MAGIC, 71, struct hvx_disk_map)
+
+/*
+ * HVX_GET_CMOS / HVX_SET_CMOS (milestone 470, tentative number): the CMOS clock's state of a VM
+ * made with HVX_VM_CMOS_CLOCK (EINVAL without it): the index register and the 128 bytes as
+ * written. The time registers read the guest's virtual TSC, which struct hvx_snapshot carries,
+ * so these two and the snapshot give the clock exactly. SET refuses an index above 127.
+ */
+struct hvx_cmos {
+	__u32 index;		/* the selected register, 0..127 */
+	__u32 reserved;		/* 0 */
+	__u8 ram[HVX_CMOS_SZ];	/* the bytes as written (registers A and B included) */
+};
+#define HVX_GET_CMOS	_IOR(HVX_IOC_MAGIC, 72, struct hvx_cmos)
+#define HVX_SET_CMOS	_IOW(HVX_IOC_MAGIC, 73, struct hvx_cmos)
+
+/*
+ * HVX_GET_EXIT_WINDOW (milestone 491, tentative number): the record of a VM made with
+ * HVX_VM_EXIT_WINDOW (EINVAL without it). The counters count since the VM was made, over all its
+ * vCPUs, and HVX_RESET_VM does not clear them: a host takes the difference of two reads. The
+ * module copies the ring's entries with an index of `since` or more (the event numbered i is
+ * entry i), oldest first, at most `n` and at most HVX_EXITWIN_N of them, the newest ones, to
+ * `ents`, and sets `n` to how many it copied. `ents` 0 or `n` 0 reads only the counters.
+ */
+#define HVX_EXITWIN_N		65536	/* the ring's entries */
+#define HVX_EXITWIN_TICK	0xffffu	/* hvx_exitwin_ent.info's reason of a PMU clock tick */
+/* hvx_exitwin_ent.info: bits 0..15 the basic exit reason (or HVX_EXITWIN_TICK), 16..17 the
+ * guest's CPL, bit 18 the timer's interrupt was due and not injected, bit 19 an interrupt was
+ * injected after this event and before the next, bit 20 one of them was the LAPIC timer's,
+ * bits 24..31 the vCPU. So the ring alone gives every count of its events. */
+#define HVX_EXITWIN_REASON(i)	((i) & 0xffffu)
+#define HVX_EXITWIN_CPL(i)	(((i) >> 16) & 3u)
+#define HVX_EXITWIN_DUE		(1u << 18)
+#define HVX_EXITWIN_IRQ		(1u << 19)
+#define HVX_EXITWIN_TIMER	(1u << 20)
+#define HVX_EXITWIN_VCPU(i)	((i) >> 24)
+struct hvx_exitwin_ent {
+	__u64 rip;		/* the guest's RIP at the exit (the instruction that made it) */
+	__u64 tsc;		/* the vCPU's virtual TSC at the exit */
+	__u32 info;		/* see above */
+	__u32 aux;		/* an I/O exit's port, an EPT exit's GPA (low 32 bits), an MSR exit's
+				 * index; 0 otherwise */
+};
+struct hvx_exitwin {
+	__u64 ents;		/* [in] userspace pointer to n struct hvx_exitwin_ent, or 0 */
+	__u64 since;		/* [in] the first event to copy */
+	__u32 n;		/* [in] the capacity of ents; [out] the entries copied */
+	__u32 cap;		/* [out] HVX_EXITWIN_N */
+	__u64 events;		/* [out] the events recorded: the index of the next one */
+	__u64 ticks;		/* [out] the PMU clock's ticks among them */
+	__u64 irqs;		/* [out] interrupts injected into the guest */
+	__u64 timer_irqs;	/* [out] of them, the LAPIC timer's vector */
+	__u64 hlt;		/* [out] HLT exits */
+	__u64 timer_due;	/* [out] events at which the timer's interrupt was due and not
+				 * injected: posted, or its deadline passed */
+	__u64 user;		/* [out] events in CPL 3 */
+	__u64 tsc;		/* [out] the virtual TSC of the vCPU of the last event */
+	__u64 hist[64];		/* [out] every VM exit by basic reason (0..63), all vCPUs: the
+				 * module's own histogram, landing steps and host interrupts too */
+	__u64 reserved[4];	/* [out] 0 */
+};
+#define HVX_GET_EXIT_WINDOW _IOWR(HVX_IOC_MAGIC, 74, struct hvx_exitwin)
 
 #endif /* _HVX_ABI_H */

@@ -35,7 +35,7 @@ Words this page uses:
   so each `hydo run` prints `hydo: an agent image: the host controller drives the run
   (/etc/hydo/control)`.
 - Fingerprint epoch: the generation of hydo's fingerprints. `hydo build` prints it, for example
-  `fingerprint epoch 8`. Runs of one epoch give the same fingerprints.
+  `fingerprint epoch 9`. Runs of one epoch give the same fingerprints.
 - `hydo inspect`: opens a finished run's last state to read its logs, files, and thread stacks.
   A failing run and `hydo report` name it; `hydo guide inspect` explains it.
 
@@ -56,19 +56,19 @@ Homebrew, `~/.hydo` in the rest of this guide is that `libexec` directory:
 `brew uninstall hydo` removes it again.
 
 With `cargo install hydo` (the README), `hydo setup` puts the release into
-`~/.hydo/versions/0.13.1`, and `~/.hydo` in the rest of this guide is that folder:
-`cp -R ~/.hydo/versions/0.13.1/examples/redis ~/hydo-redis` copies the first example.
+`~/.hydo/versions/0.14.0`, and `~/.hydo` in the rest of this guide is that folder:
+`cp -R ~/.hydo/versions/0.14.0/examples/redis ~/hydo-redis` copies the first example.
 
 Without Homebrew, download the release and its checksums, check the tarball, unpack it, and run
 its installer. The installer copies hydo into `~/.hydo` and runs `hydo setup` there, then
 `hydo doctor`.
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.13.1/hydo-mac-0.13.1.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.13.1/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.14.0/hydo-mac-0.14.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.14.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
-tar xzf hydo-mac-0.13.1.tar.gz
-./hydo-mac-0.13.1/install.sh
+tar xzf hydo-mac-0.14.0.tar.gz
+./hydo-mac-0.14.0/install.sh
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
@@ -375,9 +375,10 @@ repository's example `hydo/onboard/examples-mac/redis-bridge` (https://github.co
 uses `network: bridge`, `addr:` and `proxies:`:
 - `network: bridge`, `addr:` and `faults: [freeze]`. With them each service runs in its own
   network namespace, which is its own network stack and address. Faults then hit the links
-  between services, and a freeze stops a service at the n-th packet it sends or receives. Such an image is built
-  for the guest kernel with network namespaces (`Image-explore-netns-io`). The build says so and records it
-  in the image, and `hydo run` and `hydo explore` boot that kernel by themselves;
+  between services, and a freeze stops a service at the n-th packet it sends or receives. Each
+  service also has its own host name. Such an image is built for the guest kernel for containers
+  (`Image-explore-containers-io`). The build says so and records it in the image, and `hydo run`
+  and `hydo explore` boot that kernel by themselves;
 - `fakes:` and `proxies:`: fake outside services, and protocol faults (wrong, late, or missing
   answers of those services);
 - the ready-made store readers for invariants and checks: `hydo-read` reads a database's
@@ -406,7 +407,7 @@ third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-mac-0.13.1-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-mac-0.14.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and
