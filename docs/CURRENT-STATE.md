@@ -1042,9 +1042,9 @@ command turns its status 1 into 2 (`main.rs`, `of_command`). The default status 
 (`ctx::STOP`, `hydo_explore::DIE_CODE`, `hydo_history::cli::STOP_STATUS`) is 2. `hydo explore
 --configs` exits 2 when a combination was not explored, and `hydo onboard --auto` exits 2 when a
 step stopped. `HYDO_STOP_STATUS=1` gives every stop the status 1 of hydo 0.14. `hydo explore
---fail-on new[,reappeared,present]` exits 1 when the exploration found a problem that
-`hydo/known-findings.yaml` does not accept and that the findings store never recorded for the
-project on any branch (`findings::fail_on`). It decides before `--record-findings` records
+--fail-on new[,reappeared,present]` exits 1 when the exploration found a problem that the project
+does not know: `hydo/known-findings.yaml` does not accept it. The findings store never recorded
+it for the project on any branch either (`findings::fail_on`). It decides before `--record-findings` records
 the exploration, and `hydo explore --configs` takes it for each combination.
 
 ## Faults

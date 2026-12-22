@@ -2174,17 +2174,17 @@ build machine, before 2026-10-13.
   the release's Redis example with one worker took 13.3 s instead of 24.3 s to 27.3 s, with the
   same fingerprints and accounts. A `hydo` built from a source tree takes the kernel's symbol
   files with the kernel, and a run without them says that it takes no account.
-- Milestone 520 (tentative number): one exit-status contract for every command (0 done, 1 the
-  check failed, 2 hydo could not do it; `HYDO_STOP_STATUS=1` gives stops their old 1), and
-  `hydo explore --fail-on new`, which fails a job on a problem the project does not know yet.
+- Milestone 520 (tentative number): one exit-status contract for every command: 0 done, 1 the
+  check failed, 2 hydo could not do it. `HYDO_STOP_STATUS=1` gives stops their old 1. `hydo
+  explore --fail-on new` fails a job on a problem the project does not know yet.
 - Milestone 513 (tentative number): a restart before a step (`K=`, `G=`, `L=`) starts its
   service at its step. While a service it needs (`depends_on:`, or without it the services before it) is
   paused, its readiness check waits until the pause ends. An imported app whose readiness needs its
   paused Redis no longer ends in a false `ERROR app restart failed`. No recorded run restarts a
   service during a pause, so nothing recorded moved (open item 296)
 - Milestone 518 (tentative number): a restart's readiness check also waits while a service it
-  needs is down (killed until its restart or the heal), cut off by a network fault that drops
-  packets, or inside a timed pause or link cut. A service with a `setup:` command starts whole
+  needs is down. A kill keeps it down until its restart or the heal. The check also waits while that service is cut off by a
+  network fault that drops packets, or inside a timed pause or link cut. A service with a `setup:` command starts whole
   when the windows end. A check that fails after the windows end is still a failed restart. No
   recorded run restarts a service inside such a window, so nothing recorded moved (open item 296)
 - Milestone 512 (tentative number): Docker's per-container setup in the guest.
