@@ -41691,3 +41691,100 @@ host name line in `/etc/hosts`. `sh ci/vale.sh` has no findings.
 with the module of 0.13.x refuses an image of the epoch 9 on hvx (open item 270). The 0.14.0
 release's version moves the images that carry hydo's version again (`--changed-only`, as in
 section 44 of docs/REBASELINE.md).
+
+## Milestone 506 (tentative number): `hydo run` exits with its verdict's status
+
+A check of a report found that `hydo run` exited with status 0 when its verdict was a VIOLATION.
+A script or a CI job could not tell a failed run from a passing one by the exit status. It had to
+read `verdict.kind` from the run's `result.json`. The help and the guide said so, but a script
+that tests `$?` passed every run.
+
+**What hydo did before.** These are the statuses of hydo 0.14.0, read from the code:
+
+- `hydo run`: 0 whenever the run finished, whatever its verdict. 5 for a refusal for memory. 1
+  for every stop before a verdict: a wrong option, a missing image, an engine that failed to
+  start, and a history check that could not read its input.
+- `hydo repro` with a schedule is `hydo run`. `hydo repro` of a run directory or an exploration,
+  and `hydo repro --regressions`, exit 0 when every run came out as recorded and 1 when one did
+  not. A stop of these exited 1 as well, the same status as a run that did not reproduce.
+- `hydo explore`: 0 when it ran, whatever it found. 2 for a wrong option, 5 for a refusal before
+  the first schedule, 6 for a `--first-run` that did not pass. 1 when the explorer stopped after
+  it had run schedules, for example because an engine failed.
+- `hydo ci run`: 0 passed, 1 failed by the project's policy (`fail_on`), 2 could not complete.
+- `hydo onboard --auto`: 0 when its run without faults passed, 1 when a step stopped.
+- A check file in `hydo/checks/`: 0 holds, 1 violated, 2 cannot be evaluated now.
+
+So status 1 meant a broken property in a check file and in `hydo ci run`, and a failure of hydo
+in `hydo run` and `hydo explore`.
+
+**The change.** The commands that judge a system use the statuses of a check file: 0 holds, 1
+broke, 2 could not tell.
+
+- `hydo run` exits with the status of the run's final verdict, after the host's checks: 0 OK, 1
+  VIOLATION, 2 ERROR. An ERROR includes a guest that did not boot, a phase that ran out of its
+  time limit (`TIMEOUT`), and a used-up exit budget (`SPIN`). A stop before a verdict exits with
+  status 2, and the refusal for memory stays 5 (`runs::status`).
+- `hydo repro` exits with status 2 when it stops. Its status 1 stays a run that did not come out
+  as recorded.
+- `hydo explore` exits with status 2 when the explorer stops after its first schedule (1
+  before), and when a stop of its merge happens. Its other statuses are unchanged.
+  `hydo_explore::NO_REFUSAL` now says that a stop runs inside `hydo ci run`, where every stop is
+  that command's status 2. Before, a `DIE_CODE` other than 1 said it, which `hydo explore` now
+  sets itself. `hydo explore --configs` keeps its statuses.
+- `hydo run --exit-zero`, and `HYDO_RUN_EXIT_ZERO=1` for every `hydo run` and every `hydo repro`
+  of a schedule, exit with status 0 whenever the run finished, as hydo 0.14 did. A stop before a
+  verdict still exits with status 2. The setting is in hydo-config's inventory.
+- The hvx regression scripts `hv/hvx/deploy-metal.sh`, `hv/hvx/gc/side-suite.sh` and
+  `hv/hvx/safety/side-check.sh` checked that the pinned runs exited 0. They now expect status 1
+  from the old image's VIOLATION and 0 from the fixed image's OK. The other scripts that call
+  `hydo run` read the `RESULT` line and not the status: the KVM checks in `hv/kvm/`,
+  `kvm-release-check.yml` (`set +e`), the Qdrant example's `pause-check.sh`, and the flaky-verdict
+  study. `hydo onboard --auto`, `hydo versions`, `hydo fuzz --vm` and `hydo-bench rebaseline`
+  start `hydo run` as a program and read its `result.json`, so they need no change.
+- `hydo guide workflow` has a section "Exit statuses" with every status of `hydo run`, `hydo
+  repro` and `hydo explore`, and those of `hydo ci run` and `hydo onboard --auto`. The help of
+  `hydo run` and `hydo repro` and both quickstarts name the statuses.
+
+**Tests.**
+
+- `hydo::exit_status` (3 tests, the scripted engine): `hydo run` with a wrong number of
+  arguments, a missing image, `--image` without a value, and `--run-limit 0` exits 2. It does so
+  also with `--exit-zero` and with `HYDO_RUN_EXIT_ZERO=1`. `hydo repro` without an image, with
+  `--regressions`, and with a schedule exits 2. `hydo explore` exits 0 when it ran, 2 for a wrong
+  option, and 5 for a missing image. An exploration whose console declares a history check that
+  the checker cannot read (`HYDO-CHECK-FINAL 5`) stops after its first schedule with status 2.
+- The unit test `runs::tests::a_runs_exit_status_is_its_verdicts` maps verdict lines to
+  statuses. A line with `OK` gives 0, a line with `VIOLATION` gives 1, and `ERROR`, `TIMEOUT`,
+  `SPIN`, host out of memory, and an empty verdict give 2.
+- The golden of the command line (`equivalence::cli_matches_golden`, re-recorded with
+  `HYDO_BLESS=1`) changed in 24 answers of `hydo run` and `hydo repro` stops on both platforms: their status is 2, not 1. Their
+  output and files are unchanged.
+- `cargo test -p hydo` (358 unit tests, 89 integration tests), `cargo test -p hydo-explore`,
+  `cargo test -p hydo-config` (the inventory), `cargo test -p hydo-agents --test it`, `cargo fmt
+  --all --check`, `cargo clippy -p hydo -p hydo-explore -p hydo-config --all-targets -D
+  warnings`, `sh ci/consolidate-tests.sh --check` and `sh ci/vale.sh` on the changed documents
+  pass.
+
+**Real runs on hvx.** The bare-metal machine built `hydo` and `hydo-hvx` (release) from the code
+of commit `94b675fc3` in its own tree. Each run went through `~/bin/hvx-run`, one at a time, with
+the pinned reproducer's schedule `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` on the
+epoch-2 images of `~/hydo/build/m204`:
+
+| Run | `$?` | Fingerprint | Verdict |
+|---|---|---|---|
+| the old image | 1 | `a76d7fe857fdb37c` | `VIOLATION [stack.exactly_once] order=11 ...` |
+| the fixed image | 0 | `efbde7b57264be0f` | `OK invariants=3 held ...` |
+| the fixed image, `--run-limit 1` | 2 | `0000000000000000` | `TIMEOUT boot (the guest was busy)` |
+| the old image, `--exit-zero` | 0 | `a76d7fe857fdb37c` | `VIOLATION ...` |
+| the old image, `HYDO_RUN_EXIT_ZERO=1` | 0 | `a76d7fe857fdb37c` | `VIOLATION ...` |
+| a missing image | 2 | none | `hydo: no such image: ...` |
+
+**Recorded values.** No fingerprint moves at any epoch: the change reads the verdict after the
+run and changes only the exit status. The pinned reproducers gave their recorded values in the
+table. No golden of a run moved, only the statuses of stops in the golden of the command line.
+
+**What stays open** is open item 290. Status 1 still means "could not finish" in `hydo explore
+--configs`, in `hydo onboard --auto`, and in the stops of commands such as `hydo build`. Scripts
+outside the repository that read the pinned runs' `rc=` need the change of `deploy-metal.sh`.
+The release notes of 0.15.0 need a part "Before you upgrade" for the new statuses and the
+opt-outs.
