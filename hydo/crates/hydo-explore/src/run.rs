@@ -1768,7 +1768,7 @@ fn data_partition_mib(image: &Path) -> Option<u64> {
 /// core runs a guest at a fraction of the speed), else every hardware thread; minus what the
 /// machine is already running ([`busy_threads`]: the test machines are shared by several
 /// sessions, and a pool sized past them slows every run down). At least 1.
-fn free_threads() -> usize {
+pub fn free_threads() -> usize {
     let mut threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
