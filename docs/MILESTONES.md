@@ -2099,3 +2099,9 @@ build machine, before 2026-10-13.
   and the host names. 120 examples name the guest's host name. The pass re-recorded every value
   on hvx (43 images, 141 runs), the Mac (21, 76) and KVM (6, 19). One hvx verdict changed, as at
   earlier epochs, and the NATS turn lengths moved. KVM gives one list on AMD and Intel
+- Milestone 499 (tentative number): `hydo onboard --auto`'s run without faults on 12 apps that it
+  had never seen, on GitHub's KVM runners, passed on 7 against 1 before. The import fills in what
+  a guide has a person write, such as Compose secrets from variables, `.env.docker`, required variables
+  and database URLs, and env files that name other variables. `--auto` takes a rebuilt local
+  image, fits the disk again, and sets `guest.cpu: v3` after a SIGILL. The plan reads Express
+  bodies. Open item 290 has the five apps that still stop

@@ -41691,3 +41691,150 @@ host name line in `/etc/hosts`. `sh ci/vale.sh` has no findings.
 with the module of 0.13.x refuses an image of the epoch 9 on hvx (open item 270). The 0.14.0
 release's version moves the images that carry hydo's version again (`--changed-only`, as in
 section 44 of docs/REBASELINE.md).
+
+## Milestone 499 (tentative number): `--auto`'s first run on 12 apps that it has never seen
+
+Status: done on 2026-12-22, on GitHub's KVM runners, on the branch `m499-auto-pass-rate` (from
+`main` at `921a64f50`, the fingerprint epoch 9). The number may change at the merge. No VM ran
+on the Mac or on the bare-metal machine. Nothing recorded moved.
+
+Milestones 479, 493, 495 and 496 fixed `hydo onboard --auto`'s run without faults on six apps.
+This milestone measures that run on 12 popular self-hosted apps that hydo had not onboarded, and
+fixes the most common general causes of its stops. No code path names an app.
+
+**How the apps ran.** Each app ran in a job of its own on a GitHub runner with KVM. The job
+installs the published 0.13.1 Linux release and puts the branch's `hydo`, `hydo-kvm`,
+`hydo-build`, `hydo-fetch-image` and `hydo-drive` over it. Then it runs `HYDO_BACKEND=kvm hydo
+onboard <app> --auto --workers 1 --no-explore` in a fresh clone of the app's release tag. A
+temporary branch held the temporary workflow and was deleted after the runs. The before column
+is `main` (run 50986561224). The
+times are from the start of `--auto` to the run without faults's result.
+
+The apps are a mix of languages and databases:
+
+- in TypeScript, Linkwarden (Next.js, PostgreSQL, Meilisearch), Joplin Server (PostgreSQL),
+  Ghostfolio (NestJS, PostgreSQL, Redis), Rallly (Next.js, PostgreSQL), and Documenso
+  (PostgreSQL);
+- in JavaScript, Planka (PostgreSQL), Audiobookshelf (SQLite), and Wekan (FerretDB);
+- in PHP, Snipe-IT (Laravel, MariaDB);
+- in Go, Homebox (SQLite) and Wakapi (PostgreSQL);
+- in Python, Healthchecks (Django, PostgreSQL).
+
+| app | `main` (before) | this branch (after) | own API after |
+|---|---|---|---|
+| Linkwarden 2.17.0 | step 3 after 83 s, because the `writable: overlay` retry made the disk 4,161 MiB, more than hvx maps | step 4 after 110 s, after the disk was fitted again, with `sh: 1: prisma: not found` | a comment |
+| Joplin Server 3.7.27 | the import stopped with "no service left after profiles" | step 4 after 271 s, where the server refuses `TRANSCRIBE_ENABLED=""` | none found |
+| Snipe-IT 8.8.7 | step 4 after 141 s, where MariaDB stopped without a root password | passed after 160 s | a comment |
+| Planka 2.3.1 | passed after 53 s | passed after 53 s | none found |
+| Homebox 0.27.1 | step 4 after 179 s, with `500` for the trial write | the same, after 239 s | written, refused |
+| Wakapi 2.20.0 | step 4 after 131 s, without `/run/secrets/db_password` | passed after 60 s | a comment |
+| Healthchecks 5.1 | step 2 after 83 s, because the local build differs from its pin | passed after 151 s | a comment |
+| Ghostfolio 3.108.0 | step 4 after 55 s, because Redis's readiness probe never passed | passed after 96 s | a comment |
+| Audiobookshelf 3.0.0 | step 4 after 54 s, because the guessed first-user body stopped the server | passed after 59 s; 18 acknowledged libraries read back | written |
+| Rallly 4.18.0 | step 2 after 178 s, because the local build differs from its pin | step 4 after 387 s, where the server refuses its environment | a comment |
+| Documenso 2.23.1 | the import stopped with `required variable POSTGRES_USER is not set` | passed after 176 s, with `guest.cpu: v3` | a comment |
+| Wekan 13.78 | step 4 after 75 s, because FerretDB's command runs `apt-get` at each start | the same, after 73 s | a guessed write |
+
+The run without faults passed on 7 of the 12 apps, against 1 of 12 before. Every passing plan drives its PostgreSQL or MariaDB
+through `hydo-sql`. Only Audiobookshelf's plan also writes through the app's own API. The other
+passing plans leave the app's write route as a comment, because no sign-in for it was found. The
+after column is run 50995336168 of the branch's build of `3255659e2`. Wakapi's row is run
+50998185091 of `b7eb647e1`, which adds the last fix of item 1.
+
+"Own API" says whether the plan writes through the app's own API, or leaves the app's write
+route as a comment of the plan and drives only the database (`hydo-sql`).
+
+**1. Configuration that the guide has a person write (Wakapi, Snipe-IT, Documenso, Ghostfolio).**
+The import (`hydo compose`) now fills in:
+
+- a Compose secret whose source is an environment variable (`environment: WAKAPI_DB_PASSWORD`).
+  The secret becomes a file of the root (`root.text`) with the variable's value, else a test
+  secret, mounted on `/run/secrets/<name>` in each service that names it. Before, the import
+  skipped it, and Wakapi's PostgreSQL stopped without `/run/secrets/db_password`.
+- an example env file named `.env.docker`, first, and `.env-sample`. Snipe-IT's guide copies
+  `.env.docker` to `.env`, and its `.env.example` is for a server without Docker.
+- an app's empty secret that the documentation calls required or has a person generate.
+  Snipe-IT's `.env.docker` has `APP_KEY=` under "REQUIRED. Generate an APP_KEY with ... artisan
+  key:generate". A line that names `key:generate` gives Laravel's form, `base64:` and 32 bytes,
+  because Laravel refuses another length.
+- `MYSQL_ALLOW_EMPTY_PASSWORD=yes` for a MySQL or MariaDB image without a root password, as
+  `POSTGRES_HOST_AUTH_METHOD=trust` does for PostgreSQL since Milestone 437.
+- a required variable that is no secret (`${POSTGRES_USER:?err}`). It gets a test value by its
+  name, and a required database URL points at the Compose file's PostgreSQL or MySQL service with
+  that service's own user, password, and database. Documenso's production file requires 13
+  variables, and the import stopped at the first. A default that holds another `${...}` is now
+  read to its matching brace, as Compose does.
+- a value of an env file that names other variables. Compose interpolates it. Ghostfolio's
+  example has `DATABASE_URL=postgresql://${POSTGRES_USER}:...`, and its server got the text
+  `${POSTGRES_USER}`.
+- `HYDO_BUGGIFY_FILE=/dev/null` for a service that names secrets by `*_FILE` variables and is no
+  database image. Wakapi reads every `*_FILE` variable as a secret's path, and stopped at hydo's
+  BUGGIFY file, which exists only when BUGGIFY is on.
+
+The plan's `hydo-sql` takes a database password from such a secret too: a variable `X_FILE` that
+names a mounted file of the root's texts gives `X`. Wakapi's PostgreSQL takes
+`POSTGRES_PASSWORD_FILE`, and the first command of `hydo-sql` had no password.
+
+**2. A local build that `hydo onboard` changed (Healthchecks, Rallly).** The import builds each
+`build:` image and pins it. Then `hydo onboard` writes `hydo/`, `.gitignore` and `AGENTS.md` into
+a build context of the repository's top, and `fetch-images.sh` builds the image again to other
+bytes and stops at the pin. For a folder that it imported in the same run, `--auto` runs the
+script once more with `HYDO_ACCEPT_REBUILD=1`, which takes the new build and pins it.
+
+**3. The body of a request (Audiobookshelf).** The body reader now reads an Express-style
+handler: `req.body.a`, `req.body.a.b`, `const { a, b } = req.body`, and `const x = req.body.a`
+followed by `x.b`. It follows one call with `req` to a function of the same file. Audiobookshelf's
+`POST /init` calls `this.initializeServer(req, res)`, which reads `req.body.newRoot.username` and
+`.password`. The plan's first user is now `{"newRoot":{"username":"hydo-drive","password":...}}`.
+The guessed body without `newRoot` stopped Audiobookshelf's server with an unhandled rejection.
+
+**4. Smaller fixes.**
+
+- `--auto` fits the data disk again when a build fails after a retry made the disk larger, at
+  most twice. Linkwarden's `writable: overlay` added 256 MiB, and its disk of 4,161 MiB passed the
+  4,096 MiB that hvx maps.
+- When every service of a Compose file is in a profile, the import takes the profile with the
+  fewest services. Joplin Server's file has `server` (2 services) and `full` (4).
+- A Redis whose command line has `--requirepass` keeps the import's readiness check
+  (`redis-cli --pass`) and gets no workload of its own. `hydo-drive` sends no `AUTH`, so its probe
+  never passed on Ghostfolio's Redis.
+- A run whose diagnosis names `guest.cpu: v3` after a program died of SIGILL gets that key once.
+  Documenso's server died of an illegal instruction at the default x86-64-v2.
+
+**What the after column still shows.** Open item 290 has each cause:
+
+- Linkwarden's image keeps its program in its working directory `/data`, and the import puts a
+  folder of the data disk there (Milestone 437's rule for Redis 8's `WORKDIR /data`).
+- Joplin Server's file passes `TRANSCRIBE_ENABLED=${TRANSCRIBE_ENABLED}`, and its `.env-sample`
+  does not set it. Compose gives the same empty value.
+- Rallly's server reads `apps/web/.env`, whose example is `.env.sample` at the repository's top.
+- Homebox's plan writes maintenance entries under an item, which its code refuses without one of
+  two optional dates.
+- Wekan's FerretDB service installs packages at each start, which the guest cannot reach. The
+  plan put Wekan's write routes on the FerretDB service.
+
+Audiobookshelf's server stopped when `POST /init` got a body without `newRoot`, before any user
+existed. The before run showed it, and it was not investigated further.
+
+**Nothing recorded moved.** No engine, guest kernel, guest program or default of a run changed,
+so the fingerprint epoch stays 9 and no value would move at the epoch 10. `hydo-drive` is the same
+(`63a44a1f…`). Every recorded image is built from its committed `hydo.yaml`. The import's golden
+of 185 cases changed in two cases only: `unit-envfiles-envfile` and `unit-envfiles-nodotenv`
+required `${DB_PASS:?set DB_PASS}`, and they now stop later, at the image's empty tag
+(`HYDO_BLESS=1`). The golden `cli.jsonl` of the `hydo` command was recorded again for
+MANIFEST.md's rows.
+
+**Tests.** On this Mac, `cargo fmt --all --check` and `cargo clippy -p hydo -p hydo-compose
+--all-targets -- -D warnings` passed. These tests passed: hydo's `--bin hydo` (360) and `it` (86,
+with `equivalence::cli_matches_golden`), hydo-compose (54 and 54), hydo-agents's `it` (16), and
+hydo-config (2 and 6). The new tests are these:
+
+- `guide_steps::milestone_499_what_a_guide_has_a_person_write`: a secret from the environment,
+  the `.env.docker` example and Laravel's key, the MySQL root password, the smallest profile, an
+  env file's interpolation, and the BUGGIFY file;
+- `bodyscan::tests::an_express_handler_reads_req_body`;
+- `interp::tests` for a required variable and a database URL;
+- `autogen::tests` for the second disk fit, a Redis with a password, `guest.cpu`, and a secret
+  file's variable.
+
+What stays open is open item 290.
