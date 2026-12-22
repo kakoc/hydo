@@ -483,8 +483,12 @@ pub struct Recorded1 {
     pub already: bool,
 }
 
-/// Record a run or exploration directory into the store.
-pub fn record_dir(store: &Path, dir: &Path, o: &Opts) -> Result<Recorded1, String> {
+/// The project of a run or exploration directory: `project`, else the name [`project_name`]
+/// finds from the image the directory names.
+fn project_of(dir: &Path, project: Option<&str>) -> Result<String, String> {
+    if let Some(p) = project {
+        return Ok(p.to_string());
+    }
     let results = hydo_results::read_dir(dir).map_err(|e| e.to_string())?;
     let image = match &results {
         hydo_results::Results::Run { run, .. } => run.image.as_ref().map(|i| i.path.clone()),
@@ -498,10 +502,33 @@ pub fn record_dir(store: &Path, dir: &Path, o: &Opts) -> Result<Recorded1, Strin
         .ok()
         .and_then(|d| d.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| PathBuf::from("."));
-    let project = o
-        .project
-        .clone()
-        .unwrap_or_else(|| project_name(&image, &base));
+    Ok(project_name(&image, &base))
+}
+
+/// The accepted findings: the file `known`, else `hydo/known-findings.yaml` when it exists.
+fn read_known(
+    known: Option<&Path>,
+) -> Result<hydo_manifest::known_findings::KnownFindings, String> {
+    match known {
+        Some(p) => {
+            let t = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            hydo_manifest::known_findings::parse(&t, &p.display().to_string())
+                .map_err(|e| e.message)
+        }
+        None => {
+            let p = Path::new(hydo_manifest::known_findings::DEFAULT_PATH);
+            match std::fs::read_to_string(p) {
+                Ok(t) => hydo_manifest::known_findings::parse(&t, &p.display().to_string())
+                    .map_err(|e| e.message),
+                Err(_) => Ok(Default::default()),
+            }
+        }
+    }
+}
+
+/// Record a run or exploration directory into the store.
+pub fn record_dir(store: &Path, dir: &Path, o: &Opts) -> Result<Recorded1, String> {
+    let project = project_of(dir, o.project.as_deref())?;
     let here = Path::new(".");
     let commit = o
         .commit
@@ -512,21 +539,7 @@ pub fn record_dir(store: &Path, dir: &Path, o: &Opts) -> Result<Recorded1, Strin
         .clone()
         .or_else(|| cirun::git_branch_name(here))
         .unwrap_or_else(|| "local".into());
-    let known = match &o.known {
-        Some(p) => {
-            let t = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
-            hydo_manifest::known_findings::parse(&t, &p.display().to_string())
-                .map_err(|e| e.message)?
-        }
-        None => {
-            let p = Path::new(hydo_manifest::known_findings::DEFAULT_PATH);
-            match std::fs::read_to_string(p) {
-                Ok(t) => hydo_manifest::known_findings::parse(&t, &p.display().to_string())
-                    .map_err(|e| e.message)?,
-                Err(_) => Default::default(),
-            }
-        }
-    };
+    let known = read_known(o.known.as_deref())?;
     let ledger = history::read_ledger(store, &project)?;
     let opts = Opts {
         commit,
@@ -632,6 +645,157 @@ fn cmd_record(ctx: &Ctx, argv: &[String]) -> i32 {
         }
         Err(e) => die(&format!("hydo findings record: {e}")),
     }
+}
+
+// ------------------------------------------------------------------ fail on (Milestone 520)
+
+/// The states `hydo explore --fail-on` takes: those a plain exploration can decide against the
+/// project's known findings, without a base commit. `hydo ci run` decides the others.
+pub const FAIL_ON_STATES: [&str; 3] = [ci_state::NEW, ci_state::REAPPEARED, ci_state::PRESENT];
+
+/// The words of `--fail-on new,reappeared`, each one of [`FAIL_ON_STATES`].
+pub fn parse_fail_on(v: &str) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in v.split(',').map(str::trim) {
+        if FAIL_ON_STATES.contains(&w) {
+            if !out.iter().any(|o| o == w) {
+                out.push(w.to_string());
+            }
+        } else if hydo_manifest::ci::FailOn::parse(w).is_some() {
+            return Err(format!(
+                "--fail-on {w}: an exploration of one commit cannot decide it; `hydo ci run` \
+                 compares with the base commit (`hydo guide ci`). hydo explore takes {}",
+                FAIL_ON_STATES.join(", ")
+            ));
+        } else {
+            return Err(format!(
+                "--fail-on: {w:?} is not a state; hydo explore takes {}",
+                FAIL_ON_STATES.join(", ")
+            ));
+        }
+    }
+    if out.is_empty() {
+        return Err(format!(
+            "--fail-on needs a state: {}",
+            FAIL_ON_STATES.join(", ")
+        ));
+    }
+    Ok(out)
+}
+
+/// The state of a finding by the project's line in the store, over every branch: `new` when no
+/// branch has it, `present` when a branch has it open, `reappeared` when every branch that has it
+/// recorded it fixed by a replay.
+fn state_in_project(key: &str, ledger: &CiLedger) -> &'static str {
+    let mut seen = false;
+    for b in ledger.branches.values() {
+        if let Some(e) = b.findings.get(key) {
+            if e.state != ci_state::FIXED {
+                return ci_state::PRESENT;
+            }
+            seen = true;
+        }
+    }
+    if seen {
+        ci_state::REAPPEARED
+    } else {
+        ci_state::NEW
+    }
+}
+
+/// What `hydo explore --fail-on` decided: the findings it fails on, and the others it found.
+pub struct FailOn {
+    pub failing: Vec<CiFinding>,
+    pub known: Vec<CiFinding>,
+}
+
+/// The findings of a run or exploration directory, each with its state against the project's
+/// known findings: the accepted ones of `known` (default `hydo/known-findings.yaml`) and the
+/// findings that the store recorded for the project on any branch. Those in one of `states` fail.
+/// The store is only read.
+pub fn fail_on(
+    store: &Path,
+    dir: &Path,
+    states: &[String],
+    known: Option<&Path>,
+) -> Result<FailOn, String> {
+    let project = project_of(dir, None)?;
+    let known = read_known(known)?;
+    let ledger = history::read_ledger(store, &project)?;
+    // no branch: every finding comes back `new` (or accepted), and the line decides it below
+    let run = local_run(dir, &Opts::default(), &project, "", &ledger, &known)?;
+    let mut out = FailOn {
+        failing: Vec::new(),
+        known: Vec::new(),
+    };
+    for mut f in run.findings {
+        if !history::seen_failing(&f) {
+            continue;
+        }
+        if f.state != ci_state::ACCEPTED {
+            f.state = state_in_project(&f.key, &ledger).into();
+        }
+        if states.contains(&f.state) {
+            out.failing.push(f);
+        } else {
+            out.known.push(f);
+        }
+    }
+    Ok(out)
+}
+
+/// The lines `hydo explore --fail-on` prints: one per finding it fails on, and one that sums up.
+pub fn fail_on_lines(d: &FailOn, states: &[String], store: &Path, dir: &Path) -> Vec<String> {
+    let what = states.join(",");
+    let mut lines: Vec<String> = d
+        .failing
+        .iter()
+        .map(|f| {
+            format!(
+                "hydo explore --fail-on {what}: {} {} {}{}",
+                f.state,
+                f.key,
+                f.title,
+                f.repro
+                    .as_deref()
+                    .map(|r| format!(" ({r})"))
+                    .unwrap_or_default()
+            )
+        })
+        .collect();
+    let mut by: BTreeMap<&str, usize> = BTreeMap::new();
+    for f in &d.known {
+        *by.entry(f.state.as_str()).or_default() += 1;
+    }
+    let others = if by.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; not failed on: {}",
+            by.iter()
+                .map(|(s, n)| format!("{n} {s}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let n = d.failing.len();
+    lines.push(if n == 0 {
+        format!(
+            "hydo explore --fail-on {what}: no {} problem{others} (known findings: {} and {})",
+            states.join(" or "),
+            hydo_manifest::known_findings::DEFAULT_PATH,
+            store.display()
+        )
+    } else {
+        format!(
+            "hydo explore --fail-on {what}: {n} problem{} failed the exploration (exit status \
+             1){others}. Accept an expected one with `hydo ci accept KEY --reason TEXT`, or \
+             record them as known with `hydo findings record {}`",
+            if n == 1 { "" } else { "s" },
+            sh_word(&dir.display().to_string())
+        )
+    });
+    lines
 }
 
 /// `--record-findings` of `hydo run` and `hydo explore`: record the directory into the store of

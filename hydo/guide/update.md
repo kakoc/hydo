@@ -84,7 +84,7 @@ The skill is updated in these places:
   version that its copy of the marketplace lists, and the marketplace follows the main branch
   of hydo's repository. That branch can lag behind a release for a while. So hydo reads the
   installed version back. An install below the release counts as failed, with the version the
-  marketplace lists, and `hydo update` exits with status 1. Run `hydo update` again later.
+  marketplace lists, and `hydo update` exits with status 2. Run `hydo update` again later.
 
 In a Claude Code configuration folder, hydo reads only the version of the hydo skill, the
 entries of the plugin `hydo@hydo`, and the marketplace `hydo` with the version it lists. It does not read or print other settings or plugins.

@@ -50,7 +50,9 @@ pub const HELP: &str =
      guest.ram_mib in the run without faults gets a smaller one first. A step that needs a person stops
      with one line that names what to add. No skill is installed. Run it again to go on.
   --seeds A-B: the seeds of --auto's exploration (default 1-20); --workers N: its workers
-  --no-explore: --auto stops after the clean run";
+  --no-explore: --auto stops after the clean run
+  The exit status is 0 when onboarding went as far as asked (with --auto: its run without faults
+  passed, whatever the exploration found), and 2 when a step stopped (1 before hydo 0.15.0).";
 
 /// What `hydo onboard` was asked.
 struct Args {

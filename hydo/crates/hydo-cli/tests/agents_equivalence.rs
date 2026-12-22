@@ -568,7 +568,8 @@ fn built_in_skill_as_recorded() {
     let cwd = scratch("paths-bare");
     let cmd = vec![vec!["guide".to_string(), "--path".to_string()]];
     let r = run_seq(&bare, &cwd, &cmd, nothing, &sk);
-    assert_eq!(r[0]["rc"], json!(1));
+    // Milestone 520: a stop of a command that checks nothing exits 2 (1 before)
+    assert_eq!(r[0]["rc"], json!(2));
     assert!(r[0]["stderr"]["text"]
         .as_str()
         .unwrap()

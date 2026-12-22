@@ -442,7 +442,8 @@ Steps of a skill change:
    version. `sh hydo/dist/registries.sh marketplace <version>` must print `ok`. It reads the
    marketplace file on the default branch of the GitHub repository. Until that branch has the
    new version, `claude plugin update hydo@hydo` installs the previous one. `hydo update` then
-   reports the plugin as not current and exits with status 1 (Milestone 485).
+   reports the plugin as not current and exits with status 2 (Milestone 485; status 1 before
+   Milestone 520).
 
 If a release lacks the skill's archive, `hydo skill update` names the missing file and changes
 nothing. Claude Code users still get the skill from `main`.

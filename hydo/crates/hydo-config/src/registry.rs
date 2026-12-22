@@ -556,6 +556,11 @@ variables! {
     /// the run finished, whatever its verdict, as before Milestone 506 (`--exit-zero` does the
     /// same for one command). Otherwise the status is the verdict's: 0 OK, 1 VIOLATION, 2 ERROR.
     HYDO_RUN_EXIT_ZERO: Cli, User, "flag: set and not `0`", "", "hydo-cli";
+    /// `1`: every command that stops before it could do what was asked exits with status 1, as
+    /// hydo 0.14 and older did (Milestone 520). Otherwise such a stop exits with status 2, and
+    /// status 1 means only that the command's check failed: the system broke a property, versions
+    /// differ, or `hydo explore --fail-on` found a new problem. Other values are the default.
+    HYDO_STOP_STATUS: Cli, User, "`1` or `2`; other values = default", "2", "hydo-cli";
     /// The `guest.clock_start` (Unix seconds) that `hydo init` and `hydo compose` write into a
     /// new project. The default is today at 00:00 UTC, so a new project's guest clock does not
     /// start before the software it runs was built; the tests set a fixed value.

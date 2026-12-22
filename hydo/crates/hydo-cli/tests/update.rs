@@ -462,7 +462,8 @@ fn a_wrong_checksum_is_refused_and_nothing_changes() {
     let hydo = release_tree(&c, "home/.hydo");
     let before = std::fs::read(&hydo).unwrap();
     let (rc, out) = c.run(&hydo, &["update", "--yes"], &[]);
-    assert_eq!(rc, 1, "{out}");
+    // Milestone 520: a stop of a command that judges nothing exits 2 (1 before)
+    assert_eq!(rc, 2, "{out}");
     assert!(out.contains("sha256") && out.contains("refused"), "{out}");
     assert!(out.contains("FAILED: hydo was not updated"), "{out}");
     assert!(!c.log().contains("install.sh"), "{}", c.log());
@@ -629,7 +630,7 @@ fn offline_and_an_unreachable_list_change_nothing() {
     let c = Case::new("offline", NEW);
     let hydo = release_tree(&c, "home/.hydo");
     let (rc, out) = c.run(&hydo, &["update", "--yes"], &[("HYDO_OFFLINE", "1")]);
-    assert_eq!(rc, 1, "{out}");
+    assert_eq!(rc, 2, "{out}");
     assert!(out.contains("the network is off"), "{out}");
     // a port nothing listens on
     let dead = {
@@ -827,7 +828,7 @@ fn a_marketplace_that_lags_behind_the_release_is_reported_truthfully() {
         "{out}"
     );
     let (rc, out) = c.run(hydo, &["update", "--yes"], &env);
-    assert_eq!(rc, 1, "the plugin did not reach the release: {out}");
+    assert_eq!(rc, 2, "the plugin did not reach the release: {out}");
     assert!(
         out.contains(&format!(
             "Claude Code {}: plugin hydo@hydo 0.0.9 -> 0.1.0 (scope user)",

@@ -22,6 +22,11 @@ system. The CI system only runs it, keeps its files and, if you want, posts its 
 Its exit status is 0 when the run passed and 1 when it failed by the project's policy
 (`fail_on`). It is 2 when the run could not complete, for example when the image did not build.
 
+A job without a base commit, for example a long nightly exploration, can run `hydo explore
+--fail-on new` instead. It exits with status 1 when the exploration found a problem that neither
+`hydo/known-findings.yaml` nor the findings store knows (`hydo guide workflow`, "Fail a CI job on
+a new problem").
+
 ## 1. Try it on your machine
 
 In a repository with `hydo/hydo.yaml`, on a branch:

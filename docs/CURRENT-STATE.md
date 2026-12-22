@@ -985,6 +985,20 @@ recorded runs, a run that did not come out as recorded. `hydo explore` still exi
 and `hydo ci run` keeps its statuses 0, 1, and 2. The reference is the section "Exit statuses" of `hydo guide
 workflow`.
 
+**One status contract for every command (M520, tentative number).** Every command exits 0 when
+it did what was asked and found nothing wrong, 1 when its check failed, and 2 when hydo could not
+do what was asked. Only the commands that check something exit 1: `run`, `repro`, `explore
+--fail-on`, `ci run`, `ci merge`, `ci compare`, `check-history`, `fuzz`, `compare-versions`,
+`perf compare`, `doctor`, `setup --check` and `--verify`, and `migrate --check`. Every other
+command turns its status 1 into 2 (`main.rs`, `of_command`). The default status of a stop
+(`ctx::STOP`, `hydo_explore::DIE_CODE`, `hydo_history::cli::STOP_STATUS`) is 2. `hydo explore
+--configs` exits 2 when a combination was not explored, and `hydo onboard --auto` exits 2 when a
+step stopped. `HYDO_STOP_STATUS=1` gives every stop the status 1 of hydo 0.14. `hydo explore
+--fail-on new[,reappeared,present]` exits 1 when the exploration found a problem that
+`hydo/known-findings.yaml` does not accept and that the findings store never recorded for the
+project on any branch (`findings::fail_on`). It decides before `--record-findings` records
+the exploration, and `hydo explore --configs` takes it for each combination.
+
 ## Faults
 
 **Faults on several services (M195).** A manifest's `groups:` names a set of services, with an

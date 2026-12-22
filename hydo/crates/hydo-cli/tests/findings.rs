@@ -346,3 +346,147 @@ fn an_empty_store_reads_as_empty() {
     assert_ne!(rc, 0);
     assert!(err.contains("nowhere"), "{err}");
 }
+
+/// Milestone 520: `hydo explore --fail-on new` exits 1 when the exploration found a problem that
+/// the project does not know yet, and 0 once it is known: recorded in the findings store (on any
+/// branch), or accepted in `hydo/known-findings.yaml`. The judgment comes before
+/// `--record-findings` records the exploration. `--fail-on present` fails on a recorded one.
+#[test]
+fn fail_on_new_fails_only_on_what_the_project_does_not_know() {
+    let t = T::new("failon");
+    let explore = |out: &str, more: &[&str]| -> (i32, String, String) {
+        let mut a = vec![
+            "explore",
+            "--image",
+            "db-arm64.cpio.gz",
+            "--manifest",
+            "hydo/hydo.yaml",
+            "--seeds",
+            "1-10",
+            "--workers",
+            "1",
+            "--out",
+            out,
+            "--no-diagnose",
+            "--json",
+        ];
+        a.extend_from_slice(more);
+        t.hydo("lazy", &a)
+    };
+    // nothing known: the lost writes are new, and the summary line stays last on stdout
+    let (rc, out, err) = explore("e1", &["--fail-on", "new", "--record-findings"]);
+    assert_eq!(rc, 1, "{out}{err}");
+    assert!(
+        err.contains("hydo explore --fail-on new: new f1:")
+            && err.contains("1 problem failed the exploration"),
+        "{err}"
+    );
+    assert!(
+        out.trim_end()
+            .lines()
+            .last()
+            .is_some_and(|l| l.starts_with("hydo: report:") || l.starts_with('{')),
+        "{out}"
+    );
+    // recorded by --record-findings after the judgment: the same problem is known now
+    let (rc, out, err) = explore("e2", &["--fail-on", "new"]);
+    assert_eq!(rc, 0, "{out}{err}");
+    assert!(
+        err.contains("no new problem; not failed on: 1 present"),
+        "{err}"
+    );
+    let (rc, out, err) = explore("e2b", &["--fail-on", "new,present"]);
+    assert_eq!(rc, 1, "{out}{err}");
+    assert!(err.contains(": present f1:"), "{err}");
+    // another store knows nothing; the team's accepted list is known too
+    let key = err
+        .split_whitespace()
+        .find(|w| w.starts_with("f1:"))
+        .unwrap()
+        .to_string();
+    let other = t.dir.join("store2");
+    let o = Command::new(env!("CARGO_BIN_EXE_hydo"))
+        .args([
+            "ci",
+            "accept",
+            &key,
+            "--reason",
+            "the stand-in loses writes by design",
+        ])
+        .current_dir(t.dir.join("proj"))
+        .env("HYDO_CLI_PLATFORM", "mac")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let o = Command::new(env!("CARGO_BIN_EXE_hydo"))
+        .args([
+            "explore",
+            "--image",
+            "db-arm64.cpio.gz",
+            "--manifest",
+            "hydo/hydo.yaml",
+            "--seeds",
+            "1-10",
+            "--workers",
+            "1",
+            "--out",
+            "e3",
+            "--no-diagnose",
+            "--json",
+            "--fail-on",
+            "new,reappeared,present",
+        ])
+        .current_dir(t.dir.join("proj"))
+        .env("HYDO_CLI_PLATFORM", "mac")
+        .env("HYDO_SCRIPTED_ENGINE", t.dir.join("engine.sh"))
+        .env("HYDO_HOME", t.dir.join("home"))
+        .env("HYDO_FINDINGS_STORE", &other)
+        .env("MODE", "lazy")
+        .env_remove("HYDO_BACKEND")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{err}");
+    assert!(err.contains("not failed on: 1 accepted"), "{err}");
+    std::fs::remove_file(t.dir.join("proj/hydo/known-findings.yaml")).unwrap();
+    // a wrong state is a wrong option (2), and so is a state only hydo ci run decides
+    for bad in ["newest", "regression", "unverified"] {
+        let (rc, out, err) = explore("e4", &["--fail-on", bad]);
+        assert_eq!(rc, 2, "{bad}: {out}{err}");
+    }
+    let (rc, out, err) = explore("e4", &["--fail-on"]);
+    assert_eq!(rc, 2, "{out}{err}");
+    // one schedule is `hydo run`'s to judge
+    let (rc, out, err) = explore(
+        "e4",
+        &["--fail-on", "new", "--schedule", "disk=none | run C=3"],
+    );
+    assert_eq!(rc, 2, "{out}{err}");
+    assert!(err.contains("hydo run"), "{err}");
+    // an exploration that found nothing passes --fail-on
+    let (rc, out, err) = t.hydo(
+        "safe",
+        &[
+            "explore",
+            "--image",
+            "db2-arm64.cpio.gz",
+            "--manifest",
+            "hydo/hydo.yaml",
+            "--seeds",
+            "1-10",
+            "--workers",
+            "1",
+            "--out",
+            "e5",
+            "--no-diagnose",
+            "--json",
+            "--fail-on",
+            "new",
+        ],
+    );
+    assert_eq!(rc, 0, "{out}{err}");
+    assert!(
+        err.contains("hydo explore --fail-on new: no new problem"),
+        "{err}"
+    );
+}

@@ -43651,3 +43651,159 @@ measured to check that nothing else got slower.
 tests of the same crates passed, and `cargo test -p hydo-agents --test it` (16). Two tests need a
 git checkout and passed once the copy was one. On this Mac, `cargo clippy -p hydo-hvm
 --all-targets -- -D warnings` checked the engine's own code, and its 26 tests passed.
+
+## Milestone 520 (tentative number): one exit-status contract for every command, and `hydo explore --fail-on`
+
+Milestone 506 made `hydo run` exit with its verdict's status, and made the stops of `hydo run`,
+`hydo repro` and `hydo explore` exit 2. Its open item 290 listed what still used status 1 for
+"could not finish": `hydo explore --configs`, `hydo onboard --auto`, and the stops of commands
+such as `hydo build`, `hydo compose`, `hydo inspect` and `hydo ci`. A CI job or a script could
+therefore not tell a broken property from a failure of hydo by the status alone. `hydo explore`
+also exited 0 whatever it found. That is right for a search, but it left a nightly job without a
+way to fail on a new problem when it has no base commit to compare with.
+
+**What hydo did before.** These statuses were read from the code of `main` (commit `f7ceac945`):
+
+- `ctx::die`, the stop of every command in `hydo-cli`, exited with `DIE_CODE`, 1 by default. Only
+  `hydo run`, `hydo repro`, `hydo explore` (Milestone 506) and `hydo ci run` set 2.
+- `hydo_explore::DIE_CODE` was 1 by default, so a stop of `hydo shrink`, of `hydo compare-versions`'
+  drawer and of `hydo explore --merge` exited 1.
+- Many commands returned 1 for a stop themselves. Among them were `hydo onboard` and `--auto`
+  (a step that a person must fix), and `hydo compose`, `hydo k8s` and `hydo fake` (their
+  libraries). So did `hydo setup` (an install that failed), and `hydo update` and `hydo skill
+  update` (offline, a wrong checksum, a plugin behind the release). `hydo inspect start`, `hydo
+  sql-gen`, `hydo guide`, `hydo errors` and `hydo check-history` (a bad history) did too.
+- `hydo explore --configs` exited 1 when a combination was not explored.
+- `hydo setup --check` outside a release exited 1, the status of a damaged release.
+
+**The contract.** Every command exits 0 when it did what was asked and found nothing wrong, 1
+when its check failed, and 2 when hydo could not do what was asked. Usage errors keep their
+documented status (2 everywhere). The other documented statuses stay: 3 and 4 of `hydo update
+--check`, 3 of `hydo fuzz`, `hydo setup --check` and `hydo compose`, 5 of a refusal, and 6 of
+`--first-run`.
+
+- Only the commands that check something exit 1: `run`, `repro`, `explore --fail-on`, `ci run`,
+  `ci merge`, `ci compare`, `check-history`, `fuzz`, `compare-versions`, `perf compare`,
+  `doctor`, `setup --check` and `--verify`, and `migrate --check` (`main.rs`, `judges`).
+- Every other command turns its status 1 into the stop status before `hydo` exits (`main.rs`,
+  `of_command`). This covers the libraries that `hydo` calls, such as hydo-compose, hydo-agents
+  and hydo-errors, without a change to them.
+- The stop status is 2 (`ctx::STOP`). `main` sets it once, with `ctx::set_stop_status`, into
+  `ctx::DIE_CODE`, `hydo_explore::DIE_CODE` (2 by default now) and the new
+  `hydo_history::cli::STOP_STATUS`. A stop of `hydo explore --merge` uses it as well.
+- `hydo explore --configs` exits 2 when a combination was not explored, and 1 when `--fail-on`
+  found a problem in a combination. A combination that was not explored wins, as in `hydo ci run`.
+- `hydo setup --check` and `--verify` outside a release exit 2: there was nothing to check.
+- `HYDO_STOP_STATUS=1` (hydo-config's inventory, kind user) makes every stop exit 1, the status of
+  hydo 0.14. `hydo ci run` keeps its status 2 with it, as it had before, and wrong options keep 2.
+- The help of `hydo explore`, `hydo explore --configs` and `hydo onboard` names the statuses.
+  The section "Exit statuses" of `hydo guide workflow` has the three statuses, a table of what status
+  1 means in each command that checks something, and the other statuses.
+
+**`hydo explore --fail-on STATES`.** `hydo ci run --fail-on` and `hydo ci merge --fail-on`
+already name the policy of a CI run, so the exploration takes the same flag and the same words.
+An exploration of one commit can decide 3 of the states, against the project's known findings
+(`findings::fail_on`):
+
+- `new`: neither `hydo/known-findings.yaml` accepts the finding nor did the findings store record
+  it for the project on any branch.
+- `present`: the store has it open on a branch.
+- `reappeared`: every branch of the store that has it recorded it fixed by a replay.
+- An accepted finding never fails. An exploration with `--schedule` is refused with status 2.
+  It runs one schedule and keeps no list of failures in `exploration.json`, so nothing could be
+  judged; `hydo run` judges one schedule. The first real run below found this.
+- The other words of `fail_on` (`pre-existing`, `regression`,
+  `changed`, `unverified`) need a base commit; `hydo explore` refuses them with status 2 and names
+  `hydo ci run`.
+
+The decision reads the store and does not write it, and it comes before `--record-findings`
+records the exploration, so the next exploration counts the same problem as `present`. The
+store is read across all branches, so a feature branch does not count main's open findings as
+new. Each problem that fails the exploration gets one line on stderr with its state, key, title
+and replay command, and one line counts the others. A program still reads the summary line last
+on stdout. `hydo explore --configs --fail-on` decides it for each combination in the parent
+process, because the child's status says only whether the combination was explored.
+The section "Fail a CI job on a new problem" of `hydo guide workflow` explains it, and `hydo
+guide ci` points to it for a job without a base commit.
+
+**Scripts and workflows of the repository.** No script or workflow tests for status 1 of a
+command that changed. Four workflows run `hydo`: explore, ci, ci-full and release. Each of them
+checks only for status 0. The hvx scripts check for status 0 too, or they read the `RESULT` line
+or `result.json`.
+`hydo onboard --auto`, `hydo-bench` and `hydo fuzz --vm` start `hydo` and read its files, not
+its status. Two documents named status 1 of `hydo update` for a plugin behind the release:
+`hydo guide update` and `docs/RELEASING.md` say 2 now. The draft of the release notes of 0.15.0
+has a part "Every command that stops now exits with status 2, not 1" with the opt-out. It also
+has a part for `--fail-on`.
+
+**Tests.**
+
+- `exit_status::a_command_that_checks_nothing_exits_2_when_it_stops` (the scripted engine):
+  12 stops exit 2, among them `hydo build` of a missing file (also `--check`), `hydo compose`,
+  `hydo onboard --auto` in an empty folder, `hydo findings record`, `hydo report`, `hydo ci
+  accept`, `hydo explore --merge`, `hydo repro` and `hydo compare-versions`. With
+  `HYDO_STOP_STATUS=1` the 6 that exited 1 in 0.14 exit 1 again, and a wrong `--fail-on` stays 2.
+- `findings::fail_on_new_fails_only_on_what_the_project_does_not_know`: an exploration that loses
+  acknowledged writes exits 1 with `--fail-on new` into an empty store, and 0 after
+  `--record-findings` recorded it (`not failed on: 1 present`). `--fail-on new,present` exits 1.
+  Against an empty store, the key accepted by `hydo ci accept` exits 0 (`1 accepted`). A wrong
+  state, a state that needs `hydo ci run`, and `--fail-on` without a value exit 2. An
+  exploration of the safe image exits 0.
+- `configs::the_exit_statuses_of_configs`: `--fail-on new` exits 1 with 2 combinations that lose
+  writes; `--fail-on pre-existing` exits 2; a combination whose image does not build makes the
+  command exit 2, and 1 with `HYDO_STOP_STATUS=1`.
+- `update::` (3 tests): a wrong checksum, the network off, and a plugin behind the release exit 2.
+- The golden of the command line (`equivalence::cli_matches_golden`, re-recorded with
+  `HYDO_BLESS=1`) changed in 69 answers on both platforms, each only in its status, from 1 to 2:
+  stops of `hydo build`, `hydo module`, `hydo setup` (also `--check` and `--verify` in a
+  checkout) and others. Their output and files are unchanged. hydo-config's `INVENTORY.md` has
+  the new variable (`HYDO_BLESS=1`).
+- The golden of the commands of the skill (`agents_equivalence::`, re-recorded with
+  `HYDO_BLESS=1`) changed in 17 answers and in the skill's hash: 17 stops of `hydo guide`,
+  `hydo skill` and `hydo init` exit 2, not 1. The hash moved with the new text of `hydo guide
+  ci`, `update` and `workflow`. `built_in_skill_as_recorded` expects 2 from `hydo
+  guide --path` of the built-in skill.
+- These passed on the bare-metal machine, in a tree of this branch: `cargo fmt --all --check`,
+  `cargo clippy -p hydo -p hydo-explore -p hydo-history -p hydo-config --all-targets -- -D
+  warnings`, `cargo test -p hydo` (370 unit tests, 92 integration tests), `cargo test -p
+  hydo-explore`, `cargo test -p hydo-history`, `cargo test -p hydo-config` (the inventory) and
+  `cargo test -p hydo-agents --test it` (16). `sh ci/vale.sh` finds nothing new in the changed
+  documents.
+
+**Real runs on hvx.** The bare-metal machine built `hydo` (`56dd921c…`) and `hydo-hvx`
+(`129d0744…`) in release mode from this branch in its own tree, and ran one VM job at a time
+through `~/bin/hvx-run`. The runs used the epoch-2 pinned images of `~/hydo/build/m204` and an
+empty findings store. `S` is the pinned schedule `disk=none dseed=4d5cb825dfaab05b | run
+K=redis@11+1 C=24`, and the explorations ran `--seeds 1-20 --shrink-later --workers 1`.
+
+| Command | `$?` | What it printed |
+|---|---|---|
+| `hydo run` of the fixed image, `S` | 0 | `efbde7b57264be0f`, `OK invariants=3 held` |
+| `hydo run` of the old image, `S` | 1 | `a76d7fe857fdb37c`, `VIOLATION [stack.exactly_once] order=11 ...` |
+| `hydo run` of a missing image | 2 | `hydo: no such image: ...` |
+| the same with `HYDO_STOP_STATUS=1` | 1 | the same line |
+| `hydo explore` of the fixed image, `--fail-on new` | 1 | 6 problems of disk faults, each `new` with its key and replay command |
+| `hydo explore` of the old image, `--fail-on new --record-findings` | 1 | 5 problems `new`, then recorded into the store |
+| the same exploration again, `--fail-on new` | 0 | `no new problem; not failed on: 5 present` |
+| the same exploration without `--fail-on` | 0 | the report's line |
+| `--fail-on regression` | 2 | `an exploration of one commit cannot decide it; hydo ci run ...` |
+| `--fail-on new --schedule S` | 2 | `--fail-on judges the problems of an exploration of seeds ...` |
+| `hydo explore` of a missing image | 5 | the refusal and its JSON line |
+| `hydo build` of the Redis example, `--check` | 0 | |
+| `hydo build missing.yaml` | 2 | 1 with `HYDO_STOP_STATUS=1` |
+| `hydo onboard empty --auto` | 2 | `--auto needs a Compose file ...`; 1 with `HYDO_STOP_STATUS=1` |
+| `hydo inspect events` of the run, and of a missing run | 0, 2 | |
+| `hydo findings list`, and `record` of a missing run | 0, 2 | |
+| `hydo repro` of the run, and without an image | 0, 2 | `1 of 1 reproduced with the recorded fingerprint` |
+
+The three explorations of the old image gave the same 6 failing runs with the same
+fingerprints, so `--fail-on` and `--record-findings` change nothing of the runs. A first try
+with `--schedule S --no-shrink` exited 0 with `no new problem`: a `--schedule` exploration keeps
+no list of failures. That is why `--fail-on` refuses `--schedule` now.
+
+**Recorded values.** No fingerprint moves at any epoch, and the fingerprint epoch stays 9. The
+change reads the results after the work and changes only exit statuses and the lines that
+`--fail-on` prints. The pinned reproducer's runs in the table gave their recorded values.
+
+**What stays open** is open item 290's last part: the libraries behind `hydo compose`, `hydo k8s`
+and `hydo fake` still return 1 for a stop, and only the `hydo` command turns it into 2.

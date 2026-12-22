@@ -24,6 +24,7 @@ case $1 in
 build)   # build <manifest> <out dir> KEY=VALUE...
   out=$3; shift 3; m=safe
   for a in "$@"; do case $a in mode=*) m=${a#mode=};; esac; done
+  if [ "${FAIL_BUILD:-}" = "$m" ]; then echo "the build of $m failed" >&2; exit 1; fi
   echo "$m" >> "$LOG/builds"
   echo "mode=$m" > "$out/db-$m-disk.img"
   cp "$out/db-$m-disk.img" "$out/db-$m-arm64.cpio.gz";;
@@ -90,15 +91,23 @@ impl T {
     }
 
     fn hydo(&self, args: &[&str]) -> (i32, String) {
-        let o = Command::new(env!("CARGO_BIN_EXE_hydo"))
-            .args(args)
+        self.hydo_env(args, &[])
+    }
+
+    fn hydo_env(&self, args: &[&str], env: &[(&str, &str)]) -> (i32, String) {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hydo"));
+        c.args(args)
             .current_dir(self.dir.join("proj"))
             .env("HYDO_CLI_PLATFORM", "mac")
             .env("HYDO_SCRIPTED_ENGINE", self.dir.join("engine.sh"))
             .env("LOG", self.dir.join("log"))
+            .env("HYDO_FINDINGS_STORE", self.dir.join("store"))
             .env_remove("HYDO_BACKEND")
-            .output()
-            .unwrap();
+            .env_remove("HYDO_STOP_STATUS");
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        let o = c.output().unwrap();
         let text = format!(
             "{}{}",
             String::from_utf8_lossy(&o.stdout),
@@ -251,4 +260,59 @@ fn one_at_a_time_and_refusals() {
     let (rc, text) = t.hydo(&["explore", "--configs", "--help"]);
     assert_eq!(rc, 0);
     assert!(text.contains("hydo explore --configs"), "{text}");
+}
+
+/// Milestone 520: `hydo explore --configs` exits 1 only when `--fail-on` found a problem in a
+/// combination, and 2 (1 before; 1 again with `HYDO_STOP_STATUS=1`) when a combination was not
+/// explored.
+#[test]
+fn the_exit_statuses_of_configs() {
+    let t = T::new("status");
+    let base = [
+        "explore",
+        "--configs",
+        "--configs-mode",
+        "one",
+        "--out",
+        "out",
+        "--cache",
+        "../cache",
+        "--seeds",
+        "1-10",
+        "--workers",
+        "1",
+        "--no-diagnose",
+    ];
+    let with = |more: &[&'static str]| -> Vec<&str> {
+        base.iter().copied().chain(more.iter().copied()).collect()
+    };
+    // lazy and lazier lose writes at a power cut: two combinations with a new problem
+    let (rc, text) = t.hydo(&with(&["--fail-on", "new"]));
+    assert_eq!(rc, 1, "{text}");
+    assert!(
+        text.contains("--fail-on found a problem in 2 combinations"),
+        "{text}"
+    );
+    assert!(
+        text.contains("hydo explore --fail-on new: new f1:"),
+        "{text}"
+    );
+    // a state that only hydo ci run decides is a wrong option
+    let (rc, text) = t.hydo(&with(&["--fail-on", "pre-existing"]));
+    assert_eq!(rc, 2, "{text}");
+    assert!(text.contains("hydo ci run"), "{text}");
+    // a combination whose image did not build was not explored (an image cache of its own, so
+    // that the build runs)
+    let fresh: Vec<&str> = with(&[])
+        .into_iter()
+        .map(|a| if a == "../cache" { "../cache-fail" } else { a })
+        .collect();
+    let (rc, text) = t.hydo_env(&fresh, &[("FAIL_BUILD", "lazier")]);
+    assert_eq!(rc, 2, "{text}");
+    assert!(text.contains("the image did not build"), "{text}");
+    let (rc, text) = t.hydo_env(
+        &fresh,
+        &[("FAIL_BUILD", "lazier"), ("HYDO_STOP_STATUS", "1")],
+    );
+    assert_eq!(rc, 1, "{text}");
 }

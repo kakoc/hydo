@@ -24,11 +24,16 @@ Prints the HYDO-ASSERT records, the report, and the combined verdict as the last
 Exit status: 0 OK, 1 VIOLATION, 2 ERROR (undecided check, bad history, guest error), 3 no checks.
 "#;
 
-/// What stopped the command before a verdict: the message and the exit status (1, as the
-/// Python script's exceptions and SystemExit gave).
+/// The exit status of a stop before a verdict (a bad history, a file that cannot be read): 2,
+/// as an ERROR verdict, since Milestone 520; status 1 is only a VIOLATION. `hydo` sets 1 for
+/// `HYDO_STOP_STATUS=1`, the status before hydo 0.15.0.
+pub static STOP_STATUS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(2);
+
+/// What stopped the command before a verdict: the message and the exit status
+/// ([`STOP_STATUS`]).
 fn fail(msg: String) -> i32 {
     eprintln!("{msg}");
-    1
+    STOP_STATUS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 fn sources_for(files: &[String], tag: Option<&str>) -> Result<Vec<(String, String)>, String> {

@@ -1133,7 +1133,8 @@ const USAGE: &str = "usage: hydo setup [--check | --verify] [--add-to-path] [--o
                      hydo setup --archive FILE";
 
 /// What `hydo setup --check` and `--verify` print, and their exit status (0 nothing to do or
-/// intact, 1 damaged, 3 steps pending). Damage that `assets` can restore is a pending step.
+/// intact, 1 damaged, 3 steps pending, and the stop status, 2, when the directory is no release
+/// to check: Milestone 520). Damage that `assets` can restore is a pending step.
 pub fn check_lines(
     root: &Path,
     p: Platform,
@@ -1146,7 +1147,7 @@ pub fn check_lines(
     let r = inspect(root, p, pins, host);
     if !r.release {
         out.push(format!("  {}", not_a_release(root)));
-        return (out, 1);
+        return (out, crate::ctx::stop_status());
     }
     for u in &r.unsupported {
         out.push(format!("  cannot run here: {u}"));

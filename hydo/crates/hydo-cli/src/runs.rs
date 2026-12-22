@@ -1419,8 +1419,12 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
         return 0;
     }
     // Milestone 506: a stop before the run's verdict (a wrong option, a missing image, an engine
-    // that failed) exits with status 2, never 1, which is a VIOLATION
-    crate::ctx::DIE_CODE.store(status::NO_VERDICT, std::sync::atomic::Ordering::Relaxed);
+    // that failed) exits with status 2, never 1, which is a VIOLATION; 1 with HYDO_STOP_STATUS=1
+    // (Milestone 520)
+    crate::ctx::DIE_CODE.store(
+        crate::ctx::stop_status(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let mut args = argv.to_vec();
     let outdir = take(&mut args, "--out");
     let known = take(&mut args, "--known-errors");
@@ -1852,8 +1856,11 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
 
 pub fn cmd_repro(ctx: &Ctx, argv: &[String]) -> i32 {
     // Milestone 506: a stop before an answer exits with status 2, never 1 (a run or a
-    // regression that did not come out as recorded)
-    crate::ctx::DIE_CODE.store(status::NO_VERDICT, std::sync::atomic::Ordering::Relaxed);
+    // regression that did not come out as recorded); 1 with HYDO_STOP_STATUS=1 (Milestone 520)
+    crate::ctx::DIE_CODE.store(
+        crate::ctx::stop_status(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let mut args = argv.to_vec();
     take_run_limit(&mut args);
     if let Some(i) = args.iter().position(|a| a == "--regressions") {

@@ -59,6 +59,14 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
   nothing; `hydo shrink <explore dir> --problem N` shrinks one problem later. `hydo guide faults`
   lists the fault kinds. --record-findings records the findings in the findings store at the
   end ($HYDO_FINDINGS_STORE or ~/.hydo/findings; `hydo findings --help`).
+  --fail-on new[,reappeared,present] fails the exploration (exit status 1) when it found a
+  problem in one of these states against the project's known findings: new is in neither
+  hydo/known-findings.yaml nor the findings store, present is open in the store, reappeared was
+  recorded fixed there. An accepted finding never fails. It is decided before --record-findings
+  records this exploration. With --schedule it is refused: `hydo run` judges one schedule.
+  The exit status is 0 when the exploration ran, whatever it found, 1 when --fail-on found a
+  problem, 2 for a wrong option or when the explorer stopped after it had run schedules, 5 when
+  it refused before any schedule, and 6 when the run of --first-run did not pass.
   With --reactive-at a seed is one cell of its grid: seed k runs cell k, and without --seeds the
   seeds are the grid's. --seeds 1-3 runs the grid's first three cells; seeds past the grid run it
   again with each seed's composition, so a grid of G cells runs R times with --seeds 1-<R*G>.

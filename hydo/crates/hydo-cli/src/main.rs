@@ -241,6 +241,8 @@ fn main() {
         std::env::set_var(hydo_config::registry::HVX_DEV, d);
     }
     let mut ctx = Ctx::new(hydo_config::Config::process());
+    // Milestone 520: the status of a stop, 2 (or 1 with HYDO_STOP_STATUS=1, as before 0.15.0)
+    ctx::set_stop_status(ctx.config.cli.stop_status);
     hydo_engine::set_chan_spin(ctx.config.control.chan_spin_us);
     // Milestone 315: every copy of the skill hydo writes is recorded, so `hydo update` finds it
     hydo_agents::copies::set_registry(Some(
@@ -300,7 +302,38 @@ fn main() {
     // a guest kernel an image names that this release lacks comes from the install cache
     // (Milestone 162: the store, else the release that shipped it, fetched by its pinned sha256)
     hydo_image::kernels::set_source(Box::new(setup::cache_of(&ctx, false)));
-    std::process::exit(dispatch(&ctx, &argv));
+    let rc = dispatch(&ctx, &argv);
+    std::process::exit(of_command(&argv, rc));
+}
+
+/// Whether `hydo <cmd> <rest>` judges something, so that its status 1 says that the thing it
+/// judged failed its check (Milestone 520; `hydo guide workflow`, "Exit statuses"): a system
+/// that broke a property (`run`, `repro`, `explore --fail-on`, `ci`, `check-history`, `fuzz`),
+/// two versions that differ (`compare-versions`), a measure that grew (`perf compare`), or a
+/// check of this machine, of the installation or of a file (`doctor`, `setup --check` and
+/// `--verify`, `migrate --check`).
+fn judges(cmd: &str, rest: &[String]) -> bool {
+    let has = |f: &str| rest.iter().any(|a| a == f);
+    match cmd {
+        "run" | "repro" | "explore" | "ci" | "check-history" | "fuzz" | "compare-versions"
+        | "perf" | "doctor" => true,
+        "setup" => has("--check") || has("--verify"),
+        "migrate" => has("--check"),
+        _ => false,
+    }
+}
+
+/// The exit status of `hydo <argv>`: the command's own, except that a command that judges
+/// nothing never exits 1. Its status 1 was a stop (a step that stopped, a file it could not
+/// read), which is the stop status ([`ctx::stop_status`], 2) since Milestone 520.
+fn of_command(argv: &[String], rc: i32) -> i32 {
+    let cmd = argv.get(1).map(String::as_str).unwrap_or("");
+    let rest = if argv.len() > 2 { &argv[2..] } else { &[] };
+    if rc == 1 && !judges(cmd, rest) {
+        ctx::stop_status()
+    } else {
+        rc
+    }
 }
 
 fn dispatch(ctx: &Ctx, argv: &[String]) -> i32 {

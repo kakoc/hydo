@@ -2174,3 +2174,6 @@ build machine, before 2026-10-13.
   the release's Redis example with one worker took 13.3 s instead of 24.3 s to 27.3 s, with the
   same fingerprints and accounts. A `hydo` built from a source tree takes the kernel's symbol
   files with the kernel, and a run without them says that it takes no account.
+- Milestone 520 (tentative number): one exit-status contract for every command (0 done, 1 the
+  check failed, 2 hydo could not do it; `HYDO_STOP_STATUS=1` gives stops their old 1), and
+  `hydo explore --fail-on new`, which fails a job on a problem the project does not know yet.
