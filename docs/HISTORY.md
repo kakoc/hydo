@@ -42000,3 +42000,151 @@ these:
 - hydo-drive's `token_and_pending::a_token_account_and_a_pending_step`.
 
 What stays open is open item 291.
+
+## Milestone 505 (tentative number): `--auto`'s general causes from the held-out apps, and a third set
+
+Status: done on 2026-12-22, on GitHub's KVM runners, on the branch `m505-auto-generalize` (from
+Milestone 503's branch `m503-auto-round2` at `4a3a587d4`). The number may change at the merge.
+No VM ran on the Mac or on the bare-metal machine. Nothing recorded moved.
+
+Milestone 503's fixes raised the pass rate of `hydo onboard --auto`'s run without faults on the
+apps that they were made for, from 7 to 9 of 12, but not on 12 held-out apps (4 before and
+after, and no write through an app's own API). This milestone groups the held-out apps' stops by
+general cause, fixes the biggest causes for every app, and measures the result on a third set of
+12 apps. The third set was fixed in the milestone's notes before any of its results was looked
+at, and its code was not read. No code path names an app.
+
+**The held-out set's stops, by general cause.** Milestone 503's after run (51010789168) stopped
+on 8 of the 12 held-out apps. Their code was read now, and each cause was fixed for every app:
+
+| cause | apps | fix |
+|---|---|---|
+| a missing variable that the log lists under a line of refusal, in color | Kutt (`Missing environment variables:`, then `JWT_SECRET: undefined`) | the log's color codes are taken out, and a secret named in a list up to three lines under a line with `missing`, `required`, `not set` or `undefined` gets a test secret |
+| PostgreSQL 18 under a Compose file written for an older image | Kanboard (`postgres:latest` with a volume at `/var/lib/postgresql/data`) | `--auto` reads the image's refusal (`in 18+`, `(unused mount/volume)`) and sets `PGDATA: /var/lib/postgresql/data`, the image's documented setting for that mount |
+| an env example whose name goes on with the Compose file's words, and a bind of the missing env file | LinkAce (`.env.docker.production` for `docker-compose.production.yml`, and `./.env:/app/.env`) | the example is found by the words of the Compose file's name; its text, with the import's test secrets, is a file on the data disk that the service's `setup:` copies there once |
+| a `.env` without any example | Zipline (its README writes `.env` with `echo "KEY=$(openssl rand ...)" >> .env`) | the variables that a guide writes one line at a time get test values |
+| a disk larger than 4,096 MiB on KVM | Shiori (5,249 MiB), Formbricks (7,809 MiB) | the KVM engine and the Mac engine take 32,768 MiB (below) |
+| Flask's routes | KitchenOwl (`/<int:id>/add-item-by-name` without its blueprints' prefixes) | `register_blueprint(..., url_prefix=...)`, converters as `{name}`, rules without a first slash, and marshmallow bodies |
+| a first user's name with a dash | Pingvin Share (`Username can only contain letters, numbers, dots and underscores`) | the plan's first user is `hydodrive` |
+
+More fixes came from the first after run (51021312071 of `af7ee90e1`), on the held-out apps only:
+
+- Express routers that only mount other routers, exported in an object (`module.exports = {
+  api: apiRouter }`) by a module that another module exports again (`module.exports =
+  require("./routes")`). Kutt's routes are under `/api/v2`, and its sign-in was `404` before. An
+  export that names another router of the module is no longer its one owner of routes.
+- Fastify's `app.register(plugin, { prefix: '/v1/authentication' })` (Activepieces).
+- A sign-in route whose handler says so (`login`) at a path that does not (KitchenOwl's `POST
+  /api/auth`). An onboarding's or a setup's route comes before a sign-up's, which a setting may
+  turn off. A sign-up in a file of another service's sign-in (`oauth`, `oidc`, `saml`, `sso`)
+  does not count (Activepieces's `mcp/oauth/.../mcp-oauth-register.controller.ts`).
+- A bind of the repository's top (Shiori's `./:/src/shiori`) leaves out hydo's own folders
+  (`.hydo`, `hydo-out`, `hydo/images`). The build copied its own staging tree into itself until
+  the path was too long.
+- `--auto`'s line about a service that exited without a known cause quotes the end of its log,
+  and so does its last line about a failed run.
+
+**Why the 4,096 MiB limit applied outside hvx.** The build's limit was hvx's page-array disk
+(`HVX_DISK_MAX`), and "the other engines follow it". Neither the KVM engine nor the Mac engine
+maps the disk into the guest's memory: each reads the image file through a copy-on-write table
+over a read-only mapping (`hydo_hvm::disk`), and the virtio block device gives the guest a
+64-bit size. So the limit came from the build alone. A build for the KVM engine
+(`HYDO_BACKEND=kvm`) or for the Mac engine now takes 32,768 MiB, as hvx's sparse disks do
+(`hydo_build::image::FILE_DISK_MAX_BYTES`). `--auto`'s disk fit could not help: Shiori's disk
+stayed at 5,249 MiB with the smallest data disk, and Formbricks's did not fit at all. The build's
+refusal names the engine whose limit it is.
+
+**The measurement.** As in Milestones 499 and 503, each app ran in a job of its own on a GitHub
+runner with KVM: the published Linux release with the branch's `hydo`, `hydo-kvm`, `hydo-build`,
+`hydo-fetch-image` and `hydo-drive` over it, and `HYDO_BACKEND=kvm hydo onboard <app> --auto
+--workers 1 --no-explore` in a fresh clone of the release tag. The before column of the first two
+sets is Milestone 503's final run (51010789168). The before column of the third set is Milestone
+503's build (`4a3a587d4`, run 51017322666). The after column is this branch's final run
+(51030271548 of `841e36743`). "Own API" means a resource of the app's own HTTP API whose
+acknowledged writes the passing run read back.
+
+The 12 apps of Milestone 499:
+
+| app | before | after | own API after |
+|---|---|---|---|
+| Linkwarden 2.17.0 | passed | passed after 193 s | no |
+| Joplin Server 3.7.27 | step 4 | step 4, as before | no |
+| Snipe-IT 8.8.7 | passed | passed after 158 s | no |
+| Planka 2.3.1 | passed | passed after 58 s | yes: 9 acknowledged writes read back |
+| Homebox 0.27.1 | step 4, `500` for the trial write | the same | no |
+| Wakapi 2.20.0 | passed | passed after 120 s | no |
+| Healthchecks 5.1 | passed | passed after 265 s | no |
+| Ghostfolio 3.108.0 | passed | passed after 126 s | yes: 10 |
+| Audiobookshelf 3.0.0 | passed | passed after 55 s | yes: 18 |
+| Rallly 4.18.0 | passed | passed after 464 s | no |
+| Documenso 2.23.1 | passed | passed after 159 s | no |
+| Wekan 13.78 | step 4, FerretDB's `apt-get` | the same | no |
+
+9 of 12 before and after; 3 plans write through the app's own API before and after.
+
+The held-out set of Milestone 503:
+
+| app | before | after | own API after |
+|---|---|---|---|
+| Kutt 3.2.7 | step 4, `server` exits at its start | step 4: the server starts and the plan signs in; the guessed write `POST /api/v2/links/report` answers 400 | no |
+| Kanboard 1.2.60 | step 4, `db` exits at its start | passed after 47 s, with `PGDATA` | no |
+| Typebot 3.19.1 | passed | passed after 107 s | no |
+| Zipline 4.8.5 | the import stopped: `.env` does not exist | passed after 67 s | no |
+| Pingvin Share 1.13.0 | step 4, the user name `hydo-drive` refused | step 4: the sign-up and sign-in pass; the write `POST /api/reverseShares` answers 403 | no |
+| LubeLogger 1.7.5 | passed | passed after 28 s | no |
+| LinkAce 2.6.5 | step 4, `app` exits at its start | step 4: the bound `.env` mounts; Caddy, not root, may not listen on port 80 | no |
+| Activepieces 0.95.0 | passed | passed after 498 s | no: the plan now signs up through `POST /v1/authentication/sign-up`, but the write stays a comment beside Redis and PostgreSQL |
+| KitchenOwl 0.9.1 | step 4, `POST /<int:id>/add-item-by-name` answers 405 | passed after 63 s | yes: 33 households written and read back |
+| Shiori 1.8.0 | step 3, a disk of 5,249 MiB | step 4: the disk fits; its development image's `go run` needs Go 1.23.6 and has 1.22.12 | no |
+| Formbricks 6.3.1 | step 3, a disk of 7,809 MiB | step 4: the disk fits; SpiceDB's migration never gets ready | no |
+| InvoiceShelf 2.4.9 | passed | passed after 296 s | no |
+
+7 of 12 before against 4; 1 plan writes through the app's own API against none.
+
+The third set, 12 popular self-hosted apps with a Compose file in their repository that hydo
+had never seen (not in `hydo/onboard/`, not in Milestone 499's or 503's lists, and not in any
+campaign's notes):
+
+| app (Compose file) | before | after |
+|---|---|---|
+| Unleash 8.4.0 (`docker-compose.yml`) | passed | passed after 46 s |
+| Flagsmith 2.300.1 (`docker-compose.yml`) | step 4, a setup command fails | the same |
+| GrowthBook 5.2.2 (`docker-compose.yml`) | step 4, sign-in routes answer 404 | the same |
+| changedetection.io 0.71.4 (`docker-compose.yml`) | step 4, the write needs an API key | the same |
+| DocuSeal 3.4.4 (`docker-compose.yml`) | step 4, Caddy exits (`--to is required`) | the same |
+| Fider 0.42.0 (`docker-compose.yml`) | the import stopped: the registry refused an image | the same |
+| Apache Answer 2.0.4 (`docker-compose.yaml`) | step 4, the guessed write answers 302 | the same |
+| Flowise 3.1.4 (`docker/docker-compose.yml`) | step 3, a disk of 6,209 MiB | past the build; the job had not finished after an hour, and the record has no result |
+| Wallos 6.2.0 (`docker-compose.yaml`) | step 1, no resource that hydo-drive can write | the same |
+| Hi.Events 2.2.0 (`docker/all-in-one/docker-compose.yml`) | passed | passed after 565 s |
+| Leantime 3.18.0 (`.docker/docker-compose.yml`) | the import stopped: `.env` does not exist | the same |
+| Wallabag 2.6.19 (`docker-compose.yml`) | step 2, a local build failed | the same |
+
+2 of 12 before and after, and no plan writes through the app's own API before or after. The
+fixes did not reach any of these stops: each has a cause that the held-out set did not show.
+Flowise is the one app that went further, past the build, because of the KVM engine's disk.
+
+**Nothing recorded moved.** No engine, guest kernel, guest program or default of a run changed,
+so the fingerprint epoch stays 9 and no value would move at the epoch 10. The build's disk limit
+on KVM and the Mac only lets larger images build. `hydo-drive` is the same (`96442229…` on x86_64,
+Milestone 503's build). A bind's copy now leaves out `.hydo`, `hydo-out` and `hydo/images`, which
+no recorded example's root holds. The import's golden changed in 4 of 185 cases
+(`rw-n8n-postgres-default`, `-loopback`, `-noaddr` and `-noresolve`): the placeholder
+`RUNNERS_AUTH_TOKEN=change-me` of n8n's `example.env` now gets its test secret under its own
+name, once, instead of each service's `N8N_RUNNERS_AUTH_TOKEN` (`HYDO_BLESS=1`). The golden
+`cli.jsonl` was recorded again for the guide's and MANIFEST.md's text.
+
+**Tests.** On this Mac, `cargo fmt --all --check` and `cargo clippy -p hydo -p hydo-compose -p
+hydo-build --all-targets -- -D warnings` passed. These tests passed: hydo's `--bin hydo` (367)
+and `it` (86, with `equivalence::cli_matches_golden`), hydo-compose (54 and 57), hydo-build's
+library (80) and `it root_fit` (9), and hydo-agents's `it` (16). The new tests are these:
+
+- `autogen::tests::milestone_505_a_flask_app_with_registered_blueprints`;
+- `autogen::tests::milestone_505_a_listed_missing_secret_and_postgresql_18`;
+- `writescan::tests::fastify_register_prefixes` and `express_mounts_through_a_reexport`;
+- `guide_steps::milestone_505_an_example_by_the_compose_files_name_and_a_bound_env_file` and
+  `milestone_505_a_dot_env_that_the_guide_writes`;
+- `fsx::copy_tests::a_copy_of_the_repository_leaves_out_hydos_own_folders`;
+- `image::tests::the_disk_limit_follows_the_module`, with the engines' limit.
+
+What stays open is open item 292.

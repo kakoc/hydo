@@ -1589,6 +1589,18 @@ write through their own APIs. On 12 more apps that hydo had never onboarded, 4 p
 after, and none writes through its own API. The details are in `docs/HISTORY.md` Milestone 503;
 open item 291 has what stays open.
 
+**The held-out apps' causes and a third set (M505, tentative number).** `--auto` gives a secret
+that a log lists under `Missing environment variables:` a test value, and PostgreSQL 18 under an
+older Compose file `PGDATA: /var/lib/postgresql/data`. The import finds an env example by the
+Compose file's words (`.env.docker.production`). It binds a missing env file as the example's
+text on the data disk, and fills a `.env` that the guide writes line by line. The plan reads Flask's
+blueprints and converters, marshmallow bodies, Fastify's prefixes, and Express routers that only
+mount others. Its first user is `hydodrive`. A build for the KVM or the Mac engine takes disks up
+to 32,768 MiB. On GitHub's KVM runners Milestone 503's held-out set passed 7 of 12 against 4, and
+KitchenOwl's plan writes through its own API. Milestone 499's set stayed at 9 of 12 with 3
+own-API plans. A third set of 12 apps that hydo had never seen stayed at 2 of 12, with no own-API
+plan. The details are in `docs/HISTORY.md` Milestone 505; open item 292 has what stays open.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
