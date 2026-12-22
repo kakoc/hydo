@@ -4095,8 +4095,8 @@ fn root_fit_with(oci: &[OciService], m: &Value, arch: &str, exact: bool) -> Vec<
     vec![format!(
         "the image services' roots need about {root_now} MiB unpacked ({}), so the disk would be \
          about {disk} MiB (the root partition at 1.3 times its content, and the data disk of \
-         {data} MiB{}{}), more than the {max} MiB of root and data disk together that the hvx \
-         engine takes (it refuses the image). To fix it: {}",
+         {data} MiB{}{}), more than the {max} MiB of root and data disk together that {} \
+         takes (it refuses the image). To fix it: {}",
         detail.join("; "),
         if layers > 0 {
             " with the writable services' layers"
@@ -4108,6 +4108,7 @@ fn root_fit_with(oci: &[OciService], m: &Value, arch: &str, exact: bool) -> Vec<
         } else {
             String::new()
         },
+        crate::image::disk_engine(),
         fix.join("; ")
     )]
 }
@@ -4216,10 +4217,11 @@ pub fn x86_disk_refusal(oci: &[OciService], m: &Value, base: u64) -> Option<Stri
         ));
     }
     Some(format!(
-        "hydo-build: the disk would be about {} MiB ({}), more than the {max} MiB that the hvx \
-         engine maps: it refuses the image at the boot. To fix it: {}",
+        "hydo-build: the disk would be about {} MiB ({}), more than the {max} MiB that {} maps: \
+         it refuses the image at the boot. To fix it: {}",
         d.total,
         and_words(&parts),
+        crate::image::disk_engine(),
         fix.join("; ")
     ))
 }

@@ -2797,10 +2797,34 @@ fn repo_spelling(top: &Path, word: &str, field: &str) -> Option<String> {
 /// The first user that a setup or sign-up route of the scan makes, with the body that its code
 /// validates, else a guessed one.
 fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
+    // Milestone 505 (tentative number): a setup's or an onboarding's request before a
+    // sign-up's, because an app makes its first user there and may turn its sign-up off
+    // (KitchenOwl's `POST /api/onboarding`, and `POST /api/auth/signup` only with
+    // `OPEN_REGISTRATION`)
+    let signup_word = |p: &str| {
+        let last = p.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        matches!(
+            last.to_ascii_lowercase().as_str(),
+            "register" | "signup" | "sign-up" | "sign_up"
+        )
+    };
+    // ... and not one of another service's sign-in, by its file's words (Activepieces's
+    // `mcp/oauth/client/mcp-oauth-register.controller.ts` serves `POST /register`)
+    let foreign = |f: &str| {
+        f.to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| ["oauth", "oidc", "saml", "sso"].contains(&w))
+    };
     let r = w
         .routes
         .iter()
-        .find(|r| r.method == "POST" && r.path.starts_with('/') && first_user_path(&r.path))
+        .filter(|r| {
+            r.method == "POST"
+                && r.path.starts_with('/')
+                && first_user_path(&r.path)
+                && !foreign(&r.file)
+        })
+        .min_by_key(|r| signup_word(&r.path))
         .or_else(|| signup_by_handler(w))?;
     let (u, e, pw) = (
         crate::bodyscan::FIRST_USER,
@@ -3183,7 +3207,7 @@ fn account_login(
             ));
         }
     }
-    let r = w.routes.iter().find(|r| {
+    let sign_in = |r: &&crate::writescan::Route, by_handler: bool| {
         let last = r
             .path
             .trim_end_matches('/')
@@ -3191,10 +3215,16 @@ fn account_login(
             .next()
             .unwrap_or("")
             .to_ascii_lowercase();
-        r.method == "POST"
-            && !r.path.contains('{')
-            && r.path.starts_with('/')
-            && matches!(
+        // Milestone 505 (tentative number): or a route whose handler says it signs in, at a
+        // path that does not (KitchenOwl's `POST /api/auth`, handled by `login`)
+        let h = r.handler.to_ascii_lowercase().replace(['_', '-'], "");
+        let named = if by_handler {
+            matches!(
+                h.as_str(),
+                "login" | "signin" | "authenticate" | "loginuser" | "userlogin"
+            )
+        } else {
+            matches!(
                 last.as_str(),
                 "login"
                     | "signin"
@@ -3204,12 +3234,22 @@ fn account_login(
                     | "sessions"
                     | "authenticate"
             )
+        };
+        r.method == "POST"
+            && !r.path.contains('{')
+            && r.path.starts_with('/')
+            && named
             && !r
                 .path
                 .to_ascii_lowercase()
                 .split(|c: char| !c.is_ascii_alphanumeric())
                 .any(|x| ["oauth", "oidc", "saml", "sso", "2fa", "mfa", "otp"].contains(&x))
-    })?;
+    };
+    let r = w
+        .routes
+        .iter()
+        .find(|r| sign_in(r, false))
+        .or_else(|| w.routes.iter().find(|r| sign_in(r, true)))?;
     let coded = crate::bodyscan::route_fields(top, r)
         .and_then(|f| crate::bodyscan::account_body(&f, &a.user, a.email.as_deref(), &a.pw));
     let (body, sure, from) = match coded {
@@ -6271,13 +6311,28 @@ pub fn secret_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> 
         let Ok(b) = std::fs::read(out.join("logs").join(format!("{}.log", s.name))) else {
             continue;
         };
-        let log = String::from_utf8_lossy(&b);
+        // Milestone 505 (tentative number): without the terminal's color codes, which split a
+        // name from its words (Kutt's `\x1b[34mJWT_SECRET\x1b[0m: undefined`)
+        let log = strip_ansi(&String::from_utf8_lossy(&b));
         // the end of the log, where a refused start says why; a warning refuses nothing
         // (Metabase warns that `MB_SESSION_SECRET_KEY` is not set, and starts)
         let lines: Vec<&str> = log.lines().collect();
-        for line in &lines[lines.len().saturating_sub(60)..] {
+        let from = lines.len().saturating_sub(60);
+        for (i, line) in lines.iter().enumerate().skip(from) {
             let low = line.to_ascii_lowercase();
-            if !REFUSAL.iter().any(|w| low.contains(w)) || low.contains("warn") {
+            // Milestone 505 (tentative number): or a list under a line of refusal (Kutt's
+            // `Missing environment variables:`, then `JWT_SECRET: undefined`), up to three
+            // lines above
+            let listed = !REFUSAL.iter().any(|w| low.contains(w))
+                && lines[i.saturating_sub(3).max(from)..i].iter().any(|l| {
+                    let l = l.to_ascii_lowercase();
+                    l.trim_end().ends_with(':')
+                        && ["missing", "required", "not set", "undefined"]
+                            .iter()
+                            .any(|w| l.contains(w))
+                        && !l.contains("warn")
+                });
+            if !(listed || REFUSAL.iter().any(|w| low.contains(w))) || low.contains("warn") {
                 continue;
             }
             // the upper-case names in the line that name a secret of the application
@@ -6313,6 +6368,79 @@ pub fn secret_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> 
         }
     }
     None
+}
+
+/// Milestone 505 (tentative number): PostgreSQL's image from version 18 keeps its data in
+/// `/var/lib/postgresql/18/docker` and refuses to start when its older data folder
+/// `/var/lib/postgresql/data` is a mount ("in 18+, these Docker images are configured to store
+/// database data in a format ...", "(unused mount/volume)"). A Compose file written for an older
+/// image mounts its volume there, and a `postgres:latest` that became 18 stops at its first start,
+/// in Docker as in hydo (Kanboard 1.2.60's `docker-compose.postgres.yml`). The service gets
+/// `PGDATA: /var/lib/postgresql/data`, the image's documented setting for that mount, so its data
+/// stays in the Compose file's volume. Some((the new text, what changed)), or None.
+pub fn pgdata_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> {
+    for s in services(manifest).ok()? {
+        let Ok(b) = std::fs::read(out.join("logs").join(format!("{}.log", s.name))) else {
+            continue;
+        };
+        let log = String::from_utf8_lossy(&b);
+        if !(log.contains("in 18+")
+            && log.contains("/var/lib/postgresql/data (unused mount/volume)"))
+            || s.env.iter().any(|(k, _)| k == "PGDATA")
+        {
+            continue;
+        }
+        let why = "hydo onboard --auto: PostgreSQL 18 refused the Compose file's mount of /var/lib/postgresql/data as an unused volume; its data goes there";
+        let (t, _) = add_env(
+            manifest,
+            &s.name,
+            &[("PGDATA", "/var/lib/postgresql/data")],
+            why,
+        )?;
+        return Some((
+            t,
+            format!(
+                "{}'s PostgreSQL 18 refused the Compose file's volume at /var/lib/postgresql/data, a folder of the images before 18; PGDATA: /var/lib/postgresql/data in its env: in hydo/hydo.yaml",
+                s.name
+            ),
+        ));
+    }
+    None
+}
+
+/// Milestone 505 (tentative number): the last three lines of the service `svc`'s log in a run's
+/// folder that are more than a rule of `=` or `-`, without color codes, joined by ` | `, at most
+/// 240 characters. None without such lines.
+fn log_end(out: &Path, svc: &str) -> Option<String> {
+    let b = std::fs::read(out.join("logs").join(format!("{svc}.log"))).ok()?;
+    let t = strip_ansi(&String::from_utf8_lossy(&b));
+    let mut v: Vec<&str> = t
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.chars().any(|c| c.is_alphanumeric()))
+        .collect();
+    v = v.split_off(v.len().saturating_sub(3));
+    let j = v.join(" | ");
+    (!j.is_empty()).then(|| j.chars().take(240).collect())
+}
+
+/// A text without the terminal's color and cursor codes (`ESC [ ... letter`).
+pub fn strip_ansi(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    let mut it = t.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\u{1b}' && it.peek() == Some(&'[') {
+            it.next();
+            for d in it.by_ref() {
+                if d.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// Milestone 503 (tentative number): an empty value of a service's `env:` that its program
@@ -6665,8 +6793,7 @@ pub fn run_auto(
             let y = hydo.join("hydo.yaml");
             if let (Ok(text), Some(r)) = (
                 std::fs::read_to_string(&y),
-                said.lines()
-                    .find(|l| l.contains("that the hvx engine maps")),
+                said.lines().find(|l| l.contains(" engine maps")),
             ) {
                 if let Some((t, what)) = fit_disk(&text, r) {
                     if std::fs::write(&y, t).is_ok() {
@@ -6744,6 +6871,7 @@ pub fn run_auto(
     let mut secret_fixed = false;
     // Milestone 503 (tentative number): empty values that a program refuses, one per run
     let mut empties_fixed = 0;
+    let mut pgdata_fixed = false;
     let mut overlay_fixed = false;
     let mut tmpfs_rounds = 0;
     let mut oom_raises = 0;
@@ -6766,9 +6894,7 @@ pub fn run_auto(
         if !ok && !had_hydo && disk_refits < 2 {
             let y = hydo.join("hydo.yaml");
             let refit = build_check(dir).and_then(|said| {
-                let r = said
-                    .lines()
-                    .find(|l| l.contains("that the hvx engine maps"))?;
+                let r = said.lines().find(|l| l.contains(" engine maps"))?;
                 fit_disk(&std::fs::read_to_string(&y).ok()?, r)
             });
             if let Some((t, what)) = refit {
@@ -6960,6 +7086,17 @@ pub fn run_auto(
                 }
             }
         }
+        // Milestone 505 (tentative number): PostgreSQL 18's image under a Compose file written
+        // for an older one: its data folder where the file mounts its volume, once
+        if !had_hydo && !pgdata_fixed {
+            if let Some((t, what)) = pgdata_from_logs(&manifest, &clean) {
+                if std::fs::write(&y, t).is_ok() {
+                    pgdata_fixed = true;
+                    println!("hydo: auto: the run without faults did not pass ({text}): {what}; the image and the run once more");
+                    continue;
+                }
+            }
+        }
         // Milestone 503 (tentative number): an empty value that a program refuses at its start
         // (a pass-through `KEY=${KEY}` that nothing sets): a test secret, or the program's own
         // default, and the run once more; up to four keys, one per run
@@ -7046,7 +7183,10 @@ pub fn run_auto(
                     if std::fs::write(&y, t).is_ok() {
                         overlay_fixed = true;
                         println!(
-                            "hydo: auto: the run without faults did not pass ({text}): {s} exited at its start, and its logs name no cause that hydo knows; a container's writable root for it (writable: overlay) in hydo/hydo.yaml, and the image and the run once more"
+                            "hydo: auto: the run without faults did not pass ({text}): {s} exited at its start, and its logs name no cause that hydo knows{}; a container's writable root for it (writable: overlay) in hydo/hydo.yaml, and the image and the run once more",
+                            log_end(&clean, s)
+                                .map(|e| format!(" (its log ends: {e})"))
+                                .unwrap_or_default()
                         );
                         continue;
                     }
@@ -7111,6 +7251,14 @@ pub fn run_auto(
         }
         for l in read_only_hints(&logs) {
             println!("hydo: auto: {l}");
+        }
+        // Milestone 505 (tentative number): the end of the log of the service that the verdict
+        // names, where a program says why it stopped
+        if let Some(e) = svc.as_deref().and_then(|s| log_end(&clean, s)) {
+            println!(
+                "hydo: auto: {}'s log ends: {e}",
+                svc.as_deref().unwrap_or("")
+            );
         }
         println!(
             "hydo: auto: the run without faults did not pass ({}): a person must read `hydo report hydo-out/auto/clean` and fix the plan, the service or a check before an exploration means anything",
@@ -8769,7 +8917,7 @@ mod tests {
         assert_eq!(
             lines[1..],
             [
-                r#"  firstuser POST /api/auth/setup {"name":"hydo-drive","email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
+                r#"  firstuser POST /api/auth/setup {"name":"hydodrive","email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
                 r#"  login POST /api/auth/login {"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
                 "  token auto",
             ],
@@ -8923,8 +9071,8 @@ mod tests {
         let m = "services:\n  - name: app\n    image: example/app:1\n    addr: 10.89.0.11\n    port: 3456\n    env:\n      APP_SECRET: x\n";
         let g = generate(m, &d).unwrap();
         let want = [
-            r#"  firstuser POST /api/v1/register {"username":"hydo-drive","email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
-            r#"  login POST /api/v1/login {"username":"hydo-drive","password":"Hydo-drive-pass-1"}"#,
+            r#"  firstuser POST /api/v1/register {"username":"hydodrive","email":"hydo-drive@example.com","password":"Hydo-drive-pass-1"}"#,
+            r#"  login POST /api/v1/login {"username":"hydodrive","password":"Hydo-drive-pass-1"}"#,
             "  token auto",
             r#"  write PUT /api/v1/labels {"title":"{v}"}"#,
             "  sid json id",

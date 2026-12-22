@@ -1371,6 +1371,9 @@ pub fn disk_max_bytes() -> u64 {
     if let Some(&fixed) = FIXED_DISK_MAX.get() {
         return fixed;
     }
+    if FILE_DISK_ENGINE.get().copied().unwrap_or(false) {
+        return FILE_DISK_MAX_BYTES;
+    }
     static MAX: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *MAX.get_or_init(|| {
         let dev = HVX_DEV
@@ -1402,6 +1405,38 @@ static HVX_DEV: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// Name the hvx device (the configuration's `HVX_DEV`) before the first build.
 pub fn set_hvx_dev(dev: &str) {
     let _ = HVX_DEV.set(dev.to_string());
+}
+
+/// Milestone 505 (tentative number): the largest disk of the KVM engine and of the Mac engine,
+/// 32 GiB, as hvx's sparse disks. Neither maps the disk into the guest's memory: each reads the
+/// image file through a copy-on-write table over a read-only mapping (`hydo_hvm::disk`), and its
+/// virtio block device gives the guest a 64-bit size. Only hvx's page-array disk of the modules
+/// before Milestone 451 stops at [`DISK_MAX_BYTES`]. Shiori's and Formbricks's disks of 5,249 and
+/// 7,809 MiB stopped `hydo onboard --auto` on GitHub's KVM runners at the build, before any run.
+pub const FILE_DISK_MAX_BYTES: u64 = 32 << 30;
+
+/// Whether the build is for an engine that maps a disk file ([`FILE_DISK_MAX_BYTES`]).
+static FILE_DISK_ENGINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Milestone 505 (tentative number): say before the first build that the image is for the KVM
+/// engine (`HYDO_BACKEND=kvm`) or the Mac engine, whose disks [`disk_max_bytes`] lets grow to
+/// [`FILE_DISK_MAX_BYTES`]. A disk of more than 4 GiB built so does not boot on an hvx module
+/// without sparse disks; the build says so.
+pub fn set_file_disk_engine(yes: bool) {
+    let _ = FILE_DISK_ENGINE.set(yes);
+}
+
+/// The engine whose limit [`disk_max_bytes`] is, for the build's words.
+pub fn disk_engine() -> &'static str {
+    if FIXED_DISK_MAX.get().is_none() && FILE_DISK_ENGINE.get().copied().unwrap_or(false) {
+        if cfg!(target_os = "macos") {
+            "the Mac engine"
+        } else {
+            "the KVM engine"
+        }
+    } else {
+        "the hvx engine"
+    }
 }
 
 /// [`disk_max_bytes`] from the parameter's text: its MiB when it says more than

@@ -46,8 +46,11 @@ pub struct Field {
 }
 
 /// The name of the user that `hydo onboard --auto` makes as an app's first user, its address and
-/// its password: test values, never a person's.
-pub const FIRST_USER: &str = "hydo-drive";
+/// its password: test values, never a person's. Milestone 505 (tentative number): the user's name
+/// has letters only, because some sign-ups refuse a dash (Pingvin Share's `POST /api/auth/signUp`
+/// answers 400 "Username can only contain letters, numbers, dots and underscores"), as Milestone
+/// 503's commented administrator `hydodrive` does. A plan written before keeps its own lines.
+pub const FIRST_USER: &str = "hydodrive";
 pub const FIRST_EMAIL: &str = "hydo-drive@example.com";
 pub const FIRST_PASSWORD: &str = "Hydo-drive-pass-1";
 
@@ -1013,7 +1016,103 @@ pub fn route_fields(top: &Path, r: &crate::writescan::Route) -> Option<Vec<Field
             .any(|e| r.file.ends_with(e));
         js.then(|| express_body(top, &r.file, r.line)).flatten()
     })
+    .or_else(|| {
+        r.file
+            .ends_with(".py")
+            .then(|| marshmallow_body(top, &r.file, r.line))
+            .flatten()
+    })
     .filter(|f| !f.is_empty())
+}
+
+// ---------------------------------------------------------------- Python's marshmallow
+
+/// Milestone 505 (tentative number): the fields of a Flask route's body that a marshmallow
+/// schema validates: a decorator below the route's (`@validate_args(OnboardSchema)`,
+/// `@use_args(S)`, `@blp.arguments(S)`) names the class, and the class `S(Schema)` in a Python
+/// file of the repository declares `name = fields.String(required=True, ...)`. A marshmallow
+/// schema refuses a field that it does not declare (its default `unknown = RAISE`), so a guessed
+/// body with an `email` stopped KitchenOwl's `POST /api/onboarding` and `POST /api/auth`.
+pub fn marshmallow_body(top: &Path, file: &str, line: usize) -> Option<Vec<Field>> {
+    let text = read(&top.join(file))?;
+    let lines: Vec<&str> = text.lines().collect();
+    let deco = Regex::new(r"^\s*@[\w.]*(?:validate_args|use_args|use_kwargs|arguments|validate_json|input)\(\s*([A-Z]\w*)").ok()?;
+    let mut name = None;
+    for l in lines.iter().skip(line.saturating_sub(1)).take(8) {
+        let t = l.trim_start();
+        if t.starts_with("def ") || t.starts_with("async def ") {
+            break;
+        }
+        if let Some(c) = deco.captures(l) {
+            name = Some(c[1].to_string());
+            break;
+        }
+    }
+    let name = name?;
+    let class = Regex::new(&format!(r"(?m)^class\s+{}\s*\(", regex::escape(&name))).ok()?;
+    let (_, t) = py_defined_somewhere(top, &class)?;
+    let at = class.find(&t)?.start();
+    let body: Vec<&str> = t[at..]
+        .lines()
+        .skip(1)
+        .take_while(|l| l.trim().is_empty() || l.starts_with(' ') || l.starts_with('\t'))
+        .collect();
+    let field = Regex::new(r"^\s{4}(\w+)\s*=\s*(?:ma\.)?fields\.(\w+)\((.*)").ok()?;
+    let mut out = Vec::new();
+    for l in body {
+        let Some(c) = field.captures(l) else { continue };
+        let kind = match &c[2] {
+            "Email" => Kind::Email,
+            "UUID" => Kind::Uuid,
+            "Url" | "URL" => Kind::Url,
+            "Integer" | "Int" | "Float" | "Decimal" | "Number" => Kind::Num,
+            "Boolean" | "Bool" => Kind::Bool,
+            "String" | "Str" => Kind::Str,
+            _ => Kind::Other,
+        };
+        out.push(Field {
+            name: c[1].to_string(),
+            kind,
+            required: c[3].contains("required=True"),
+            min_len: 0,
+        });
+    }
+    Some(out)
+}
+
+/// A Python file of the repository whose text matches `pat`.
+fn py_defined_somewhere(top: &Path, pat: &Regex) -> Option<(PathBuf, String)> {
+    let mut stack = vec![(top.to_path_buf(), 0usize)];
+    let mut seen = 0;
+    while let Some((d, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        let mut ents: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        ents.sort();
+        for p in ents {
+            let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if p.is_dir() {
+                if depth < 10
+                    && !n.starts_with('.')
+                    && !matches!(n, "node_modules" | "dist" | "build" | "venv" | "tests")
+                {
+                    stack.push((p, depth + 1));
+                }
+            } else if n.ends_with(".py") {
+                seen += 1;
+                if seen > 20_000 {
+                    return None;
+                }
+                if let Some(t) = read(&p) {
+                    if pat.is_match(&t) {
+                        return Some((p, t));
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -1050,7 +1149,7 @@ mod tests {
         assert!(f[0].required);
         assert_eq!(
             account_body(&f, FIRST_USER, Some(FIRST_EMAIL), FIRST_PASSWORD).unwrap(),
-            r#"{"newRoot":{"username":"hydo-drive","password":"Hydo-drive-pass-1"}}"#
+            r#"{"newRoot":{"username":"hydodrive","password":"Hydo-drive-pass-1"}}"#
         );
         let g = express_body(&d, "server/Server.js", 10).unwrap();
         let names: Vec<&str> = g.iter().map(|f| f.name.as_str()).collect();
@@ -1090,7 +1189,7 @@ mod tests {
         assert_eq!(f[1].min_len, 8);
         assert_eq!(
             account_body(&f, FIRST_USER, Some(FIRST_EMAIL), FIRST_PASSWORD).unwrap(),
-            r#"{"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1","name":"hydo-drive"}"#
+            r#"{"email":"hydo-drive@example.com","password":"Hydo-drive-pass-1","name":"hydodrive"}"#
         );
         // an item's body: a reference to another item cannot be filled in
         let space = vec![

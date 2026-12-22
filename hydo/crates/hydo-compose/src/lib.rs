@@ -548,8 +548,143 @@ fn example_beside(p: &str) -> Option<String> {
         } else {
             format!("{dir}/example{name}")
         });
+        // Milestone 505 (tentative number): Kutt's `.example.env`
+        c.push(if dir.is_empty() {
+            format!(".example{name}")
+        } else {
+            format!("{dir}/.example{name}")
+        });
     }
     c.into_iter().find(|c| Path::new(c).is_file())
+}
+
+/// Milestone 505 (tentative number): the variables that a guide has a person write into the env
+/// file `name` one line at a time (`echo "KEY=..." > .env`, `echo "KEY=..." >> .env`,
+/// `printf ...`), in the order of the texts `docs`, each with a test value: an application's own
+/// secret in the form that the line names ([`interp::documented_secret`]), any other variable
+/// [`interp::test_value`] (a password `hydo-test-password`). Zipline 4.8.5's README writes
+/// `POSTGRESQL_PASSWORD` and `CORE_SECRET` so, and keeps no example `.env`.
+fn env_from_docs(name: &str, docs: &[String]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for d in docs {
+        for l in d.lines() {
+            let t = l.trim_start().trim_start_matches(['$', ' ']);
+            let Some(rest) = t
+                .strip_prefix("echo ")
+                .or_else(|| t.strip_prefix("printf "))
+            else {
+                continue;
+            };
+            let Some(gt) = rest.rfind('>') else { continue };
+            let target = rest[gt + 1..].trim();
+            if target.split_whitespace().next() != Some(name) {
+                continue;
+            }
+            let body = rest.trim_start().trim_start_matches(['"', '\'']);
+            let Some((k, _)) = body.split_once('=') else {
+                continue;
+            };
+            if k.is_empty()
+                || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || !k.as_bytes()[0].is_ascii_alphabetic()
+                || out.iter().any(|(x, _)| x == k)
+            {
+                continue;
+            }
+            let v = if interp::own_secret_name(k) {
+                interp::documented_secret(k, None, docs).0
+            } else {
+                interp::test_value(k)
+            };
+            out.push((k.to_string(), v));
+        }
+    }
+    out
+}
+
+/// Milestone 505 (tentative number): the example of a missing env file `p` whose name goes on
+/// with the words of the Compose file's name: `.env.docker.production` for
+/// `docker-compose.production.yml` (LinkAce 2.6.5 keeps `.env.docker.production`,
+/// `.env.local.production` and `.env.sqlite.production` beside it, and its guide copies the
+/// first to `.env`). Each candidate `<name>.<words>` counts the words that the Compose file's
+/// name has; a word of another setup that the Compose file's name lacks (`dev`, `local`,
+/// `test`, `sqlite`, ...) counts against it. The best one with at least one word in common, the
+/// fewest other words, then the name.
+fn example_by_compose(p: &str, compose: &str) -> Option<String> {
+    let (dir, name) = p.rsplit_once('/').unwrap_or((".", p));
+    let cname = compose
+        .rsplit('/')
+        .next()
+        .unwrap_or(compose)
+        .to_ascii_lowercase();
+    let cname = cname
+        .strip_suffix(".yml")
+        .or_else(|| cname.strip_suffix(".yaml"))
+        .unwrap_or(&cname)
+        .to_string();
+    let cwords: Vec<&str> = cname
+        .split(['.', '-', '_'])
+        .filter(|w| !w.is_empty())
+        .collect();
+    const OTHER_SETUP: &[&str] = &[
+        "dev",
+        "development",
+        "local",
+        "test",
+        "testing",
+        "ci",
+        "e2e",
+    ];
+    let mut best: Option<(i64, i64, String)> = None;
+    for e in std::fs::read_dir(if dir.is_empty() { "." } else { dir })
+        .ok()?
+        .flatten()
+    {
+        let n = e.file_name().to_string_lossy().to_string();
+        let Some(rest) = n.strip_prefix(&format!("{name}.")) else {
+            continue;
+        };
+        if !e.path().is_file() {
+            continue;
+        }
+        let words: Vec<String> = rest
+            .to_ascii_lowercase()
+            .split(['.', '-', '_'])
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect();
+        if words
+            .iter()
+            .any(|w| OTHER_SETUP.contains(&w.as_str()) && !cwords.contains(&w.as_str()))
+        {
+            continue;
+        }
+        let common = words
+            .iter()
+            .filter(|w| cwords.contains(&w.as_str()))
+            .count() as i64;
+        if common == 0 {
+            continue;
+        }
+        let other = words.len() as i64 - common;
+        let key = (common, -other, n.clone());
+        let better = match &best {
+            None => true,
+            Some((c, o, b)) => {
+                (common, -other) > (*c, *o) || ((common, -other) == (*c, *o) && n < *b)
+            }
+        };
+        if better {
+            best = Some(key);
+        }
+    }
+    best.map(|(_, _, n)| {
+        if dir.is_empty() {
+            n
+        } else {
+            format!("{dir}/{n}")
+        }
+    })
 }
 
 /// Milestone 503 (tentative number): the example of a service's missing env file that is not
@@ -1416,6 +1551,16 @@ pub struct Importer<'a> {
     /// Milestone 499 (tentative number): files that the import writes into the root itself
     /// (`root.text`): a Compose secret from an environment variable
     texts: Vec<(String, String)>,
+    /// Milestone 505 (tentative number): the example that stands for the missing `.env` beside
+    /// the Compose file, and the variables whose placeholders got test secrets, for a bind of
+    /// that `.env` into a service
+    dot_example: Option<(String, Vec<(String, String)>)>,
+    /// Milestone 505 (tentative number): the variables that the documentation has a person
+    /// write into the missing `.env` beside the Compose file, which has no example
+    docs_env: Option<(String, Vec<(String, String)>)>,
+    /// Milestone 505 (tentative number): commands of a service's `setup:` that put a file of
+    /// the root on the data disk once (an env file that the program writes)
+    seeds: Vec<(String, String)>,
     data_dirs: Vec<String>,
     /// several services each have their own named volume on /data: mount each on its /data
     own_data: bool,
@@ -1479,6 +1624,9 @@ impl<'a> Importer<'a> {
             hosts: Vec::new(),
             bind_files: Vec::new(),
             texts: Vec::new(),
+            dot_example: None,
+            docs_env: None,
+            seeds: Vec::new(),
             data_dirs: Vec::new(),
             own_data: false,
             data_used: false,
@@ -1579,12 +1727,16 @@ impl<'a> Importer<'a> {
             ));
         }
         let mut envf: Vec<(String, String)> = Vec::new();
+        let mut from_example: Option<String> = None;
         let dot = join(&self.cdir, ".env");
         let files = if !self.o.env_files.is_empty() {
             self.o.env_files.clone()
         } else if Path::new(&dot).is_file() {
             vec![dot]
-        } else if let Some(ex) = example_beside(&dot).filter(|_| uses_variables(&text)) {
+        } else if let Some(ex) = example_beside(&dot)
+            .or_else(|| example_by_compose(&dot, &self.cpath))
+            .filter(|_| uses_variables(&text))
+        {
             // Milestone 479 (tentative number): only for a file that uses a variable; Docmost's
             // and PhotoPrism's use none, and the warning only hid the others
             // Milestone 437 (tentative number): the project's guide copies its example to .env
@@ -1596,8 +1748,26 @@ impl<'a> Importer<'a> {
                     relpath(&ex, &self.cdir)
                 ),
             );
+            from_example = Some(ex.clone());
             vec![ex]
         } else {
+            // Milestone 505 (tentative number): no example, but a guide that writes `.env`
+            // line by line (Zipline's README: `echo "POSTGRESQL_PASSWORD=$(openssl rand ...)" >
+            // .env`, then `CORE_SECRET`): those variables, with test values
+            let docs = secret_docs(&self.cdir, &text);
+            let made = env_from_docs(".env", &docs);
+            if !made.is_empty() {
+                let names: Vec<&str> = made.iter().map(|(k, _)| k.as_str()).collect();
+                self.w.warn(
+                    ".env",
+                    format!(
+                        "no .env beside the Compose file and no example of it: the project's guide has a person write {} into it; each got a test value (check them in hydo/hydo.yaml)",
+                        names.join(", ")
+                    ),
+                );
+                envf.extend(made.iter().cloned());
+                self.docs_env = Some((dot.clone(), made));
+            }
             Vec::new()
         };
         for f in files {
@@ -1618,10 +1788,34 @@ impl<'a> Importer<'a> {
                 )
             })
             .collect();
-        self.interp = Interp::new(envf, shell, self.o.use_env);
         // Milestone 479 (tentative number): the texts that say how a secret is made, for the
         // test secrets of placeholders and of unset variables
-        self.interp.docs = secret_docs(&self.cdir, &text);
+        let docs = secret_docs(&self.cdir, &text);
+        // Milestone 505 (tentative number): a placeholder of the application's own secret in
+        // the example that stands for `.env` gets its test secret here, under the variable's
+        // own name, so that every service and a bind of the file see one value. Before, each
+        // service's variable got its own (LinkAce's `MEILISEARCH_KEY=ChangeThisToASecurePassword!`
+        // became Meilisearch's test `MEILI_MASTER_KEY` while the app's `.env` kept the text).
+        if let Some(ex) = &from_example {
+            let mut changed = Vec::new();
+            for (k, v) in envf.iter_mut() {
+                if interp::own_secret_name(k) && interp::placeholder(v) {
+                    let (t, how) = interp::documented_secret(k, Some(v), &docs);
+                    self.w.warn(
+                        ".env",
+                        format!(
+                            "{k} is the placeholder {v:?} in {}, which the guide has a person replace; it became the test secret {t}{how}",
+                            relpath(ex, &self.cdir)
+                        ),
+                    );
+                    *v = t;
+                    changed.push((k.clone(), v.clone()));
+                }
+            }
+            self.dot_example = Some((ex.clone(), changed));
+        }
+        self.interp = Interp::new(envf, shell, self.o.use_env);
+        self.interp.docs = docs;
         self.interp.database = database_hint(&doc);
         self.doc = self.interp.walk(&doc, "compose", &mut self.w)?;
         self.anchors = anchor_services(&text);
@@ -2963,7 +3157,10 @@ impl<'a> Importer<'a> {
             // Milestone 437 (tentative number): a missing env_file whose example is beside it
             // (Chatwoot's `.env` and `.env.example`): the guide copies the example
             if !Path::new(&p).is_file() {
-                if let Some(ex) = example_beside(&p).or_else(|| example_elsewhere(&p, &self.cdir)) {
+                if let Some(ex) = example_beside(&p)
+                    .or_else(|| example_by_compose(&p, &self.cpath))
+                    .or_else(|| example_elsewhere(&p, &self.cdir))
+                {
                     self.w.warn(
                         "env_file",
                         format!(
@@ -2974,7 +3171,24 @@ impl<'a> Importer<'a> {
                     p = ex;
                 }
             }
-            let (e, bare) = parse_env_file(&p, req.truthy())?;
+            let docs_made = self
+                .docs_env
+                .as_ref()
+                .filter(|(d, _)| {
+                    !Path::new(&p).is_file()
+                        && hydo_manifest::py::normpath(d) == hydo_manifest::py::normpath(&p)
+                })
+                .map(|(_, e)| e.clone());
+            let (e, bare) = match docs_made {
+                Some(e) => {
+                    self.w.warn(
+                        "env_file",
+                        format!("{wh}: env_file {path} does not exist: its values are the variables that the project's guide has a person write into it, with test values"),
+                    );
+                    (e, Vec::new())
+                }
+                None => parse_env_file(&p, req.truthy())?,
+            };
             // Milestone 499 (tentative number): Compose interpolates an env file's values, from
             // the file's own lines above and the project's variables (Ghostfolio's example has
             // `DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/...`);
@@ -4338,6 +4552,46 @@ impl<'a> Importer<'a> {
         Ok(())
     }
 
+    /// Milestone 505 (tentative number): the text of a missing env file `p` from its example:
+    /// the example that stands for `.env` beside the Compose file, with the test secrets that
+    /// its placeholders got, or another example of `p`'s own. None for a file that is no env
+    /// file or has no example.
+    fn env_file_text(&self, p: &str) -> Option<String> {
+        let name = hydo_manifest::py::basename(p);
+        if !(name.starts_with(".env") || name.ends_with(".env")) {
+            return None;
+        }
+        let dot = join(&self.cdir, ".env");
+        let (ex, changed) = match &self.dot_example {
+            Some((ex, changed))
+                if hydo_manifest::py::normpath(p) == hydo_manifest::py::normpath(&dot) =>
+            {
+                (ex.clone(), changed.clone())
+            }
+            _ => (
+                example_beside(p)
+                    .or_else(|| example_by_compose(p, &self.cpath))
+                    .or_else(|| example_elsewhere(p, &self.cdir))?,
+                Vec::new(),
+            ),
+        };
+        let text = std::fs::read_to_string(&ex).ok()?;
+        let mut out = String::new();
+        for l in text.lines() {
+            let t = l.trim_start();
+            let t = t.strip_prefix("export ").unwrap_or(t);
+            match t
+                .split_once('=')
+                .and_then(|(k, _)| changed.iter().find(|(x, _)| x == k.trim()))
+            {
+                Some((k, v)) => out.push_str(&format!("{k}={v}")),
+                None => out.push_str(l),
+            }
+            out.push('\n');
+        }
+        Some(out)
+    }
+
     fn copy_bind(&mut self, src: &str) -> Option<String> {
         if !exists(src) {
             return None;
@@ -4491,6 +4745,36 @@ impl<'a> Importer<'a> {
             let r = relpath(&p, &self.cdir);
             let r = r.trim_matches(['.', '/']);
             let k = format!("bind-{}", safe_name(if r.is_empty() { n } else { r }));
+            // Milestone 505 (tentative number): a missing env file with an example (LinkAce's
+            // `./.env:/app/.env`, whose guide copies `.env.docker.production` to `.env`): the
+            // example's text, with the import's test secrets, on the data disk, where the program
+            // may write it (LinkAce writes its new APP_KEY there); Docker's empty directory
+            // stopped the mount on the image's file
+            if let Some(text) = self.env_file_text(&p) {
+                let base = hydo_manifest::py::basename(&p);
+                let gp = format!(
+                    "/etc/hydo/compose/bind/{}-{}",
+                    self.bind_files.len() + self.texts.len(),
+                    safe_name(&base)
+                );
+                let file = format!("/data/vol/{k}/{base}");
+                self.w.warn("volumes", format!("{wh}: bind mount source {srcs} does not exist: it is the project's example of it, which the guide copies there, as a file on the data disk, {file}"));
+                if self.add_mount(
+                    mts,
+                    seen,
+                    Mount::src(&file, &tgt_s, false),
+                    &format!("bind {srcs}"),
+                    wh,
+                ) {
+                    self.data_dirs.push(format!("vol/{k}"));
+                    self.texts.push((gp.clone(), text));
+                    self.seeds.push((
+                        n.to_string(),
+                        format!("[ -e {file} ] || {{ cp {gp} {file} && chmod 0666 {file}; }}"),
+                    ));
+                }
+                return Ok(());
+            }
             self.w.warn("volumes", format!("{wh}: bind mount source {srcs} does not exist (Docker would create an empty directory): it is an empty directory on the data disk, /data/vol/{k}"));
             if self.add_mount(
                 mts,
@@ -4631,6 +4915,21 @@ impl<'a> Importer<'a> {
                         pre.push(format!("[ -f /tmp/hydo/job.{d}.done ] || {{ hydo-oci {d} {} && : > /tmp/hydo/job.{d}.done; }}", q.join(" ")));
                     }
                 }
+            }
+            // Milestone 505 (tentative number): the files that the service's binds take from
+            // the root once, before its own setup
+            let seeds: Vec<String> = self
+                .seeds
+                .iter()
+                .filter(|(n, _)| *n == s.name)
+                .map(|(_, c)| c.clone())
+                .collect();
+            if !seeds.is_empty() {
+                let mine = seeds.join(" && ");
+                s.setup_pre = Some(match s.setup_pre.take() {
+                    Some(p) => format!("{mine} && {{ {p}; }}"),
+                    None => mine,
+                });
             }
             let jobs_text = (!pre.is_empty()).then(|| pre.join(" && "));
             s.setup = match (&s.setup_pre, jobs_text) {
@@ -4777,10 +5076,20 @@ impl<'a> Importer<'a> {
             .texts
             .iter()
             .map(|(p, t)| {
-                format!(
-                    "    {p}: {}   # hydo compose: a Compose secret's value\n",
-                    serde_json::Value::String(t.clone())
-                )
+                if t.contains('\n') {
+                    // Milestone 505 (tentative number): an env file's text from the project's
+                    // example, for a bind of the missing file
+                    block(t, 6).replacen(
+                        "|\n",
+                        &format!("    {p}: |   # hydo compose: the project's example of a missing env file\n"),
+                        1,
+                    )
+                } else {
+                    format!(
+                        "    {p}: {}   # hydo compose: a Compose secret's value\n",
+                        serde_json::Value::String(t.clone())
+                    )
+                }
             })
             .collect();
         l.push_str(&format!(
