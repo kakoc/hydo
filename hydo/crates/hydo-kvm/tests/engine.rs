@@ -1645,12 +1645,13 @@ fn portable_fingerprints_are_one_value_on_amd_and_intel_hosts() {
 #[test]
 fn the_epoch_9_makes_the_portable_fingerprint_the_default() {
     use hydo_kvm::portable::{MASK_AMD, MASK_INTEL};
-    let run = |mask: u32, dr6: u64, portable: Option<bool>, epoch: u64| {
+    let run_x = |mask: u32, dr6: u64, portable: Option<bool>, epoch: u64, extra: Option<&str>| {
         let mut m = Script::new(program(5));
         m.host_dr6 = Some(dr6);
         m.host_fpu = Some(mask);
         let o = KvmOptions {
             portable_fp: portable,
+            cmdline_extra: extra.map(String::from),
             ..KvmOptions::default()
         };
         let (mut h, _) = Host::start_epoch(
@@ -1673,6 +1674,9 @@ fn the_epoch_9_makes_the_portable_fingerprint_the_default() {
         h.quit();
         r.fp
     };
+    let run = |mask: u32, dr6: u64, portable: Option<bool>, epoch: u64| {
+        run_x(mask, dr6, portable, epoch, None)
+    };
     let (amd, intel) = ((MASK_AMD, 0xffff_0ff0u64), (MASK_INTEL, 0xfffe_07f0u64));
     let nine = run(amd.0, amd.1, None, 9);
     assert_eq!(nine, run(intel.0, intel.1, None, 9), "one value on both");
@@ -1694,7 +1698,13 @@ fn the_epoch_9_makes_the_portable_fingerprint_the_default() {
         host8,
         "the opt-out: the host's form"
     );
-    assert_eq!(run(amd.0, amd.1, None, 10), nine, "a later epoch too");
+    // a later epoch too; the epoch 10's kernel command line has `norandmaps` (Milestone 517,
+    // tentative number), which the guest's memory holds
+    assert_eq!(
+        run(amd.0, amd.1, None, 10),
+        run_x(amd.0, amd.1, None, 9, Some("norandmaps")),
+        "a later epoch too"
+    );
 }
 
 /// Milestone 460 (tentative number): a v3 guest's portable fingerprint is one value on hosts whose
@@ -2614,12 +2624,14 @@ fn the_system_call_clock_is_the_default_from_the_epoch_10() {
     // an image of the epoch 10 has the clock, with its default batch
     let ten = syscall_run_at(syscall_script(3), o.clone(), Some(10), "ten", Some(false));
     assert_eq!(ten.verdict, "HYDO-ORACLE: OK ticks");
+    // the epoch 10's kernel command line has `norandmaps` too (Milestone 517, tentative number)
     let k = KvmOptions {
         syscall_clock: Some(format!(
             "{}:{}",
             hydo_kvm::syscalls::DEFAULT_K,
             hydo_kvm::syscalls::DEFAULT_STEPS
         )),
+        cmdline_extra: Some("norandmaps".into()),
         ..o
     };
     let same = syscall_run_at(syscall_script(3), k, Some(9), "same", Some(false));

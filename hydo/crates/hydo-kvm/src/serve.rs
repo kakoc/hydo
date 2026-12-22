@@ -1911,14 +1911,6 @@ fn engine_main(
     if !vo.loops.is_empty() || vo.loop_search {
         vo.loop_hook = hydo_engine_proto::loop_clock::switch_symbol(&start.kernel);
     }
-    // Milestone 517 (tentative number): words for experiments, after the engine's own
-    if let Some(x) = o.cmdline_extra.as_deref() {
-        vo.cmdline = format!("{} {}", vo.cmdline, x.trim());
-        say(
-            &diag,
-            &format!("hydo-kvm: the kernel's command line has {x:?} too (HYDO_KVM_CMDLINE_EXTRA)"),
-        );
-    }
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {
@@ -1931,6 +1923,14 @@ fn engine_main(
     // Milestone 517 (tentative number): a fixed memory layout of each process, from epoch 10
     if d.norandmaps {
         vo.cmdline = format!("{} norandmaps", vo.cmdline);
+    }
+    // Milestone 517 (tentative number): words for experiments, at the end
+    if let Some(x) = o.cmdline_extra.as_deref() {
+        vo.cmdline = format!("{} {}", vo.cmdline, x.trim());
+        say(
+            &diag,
+            &format!("hydo-kvm: the kernel's command line has {x:?} too (HYDO_KVM_CMDLINE_EXTRA)"),
+        );
     }
     let opts = Opts {
         vm: vo.clone(),
