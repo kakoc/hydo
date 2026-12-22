@@ -36,7 +36,9 @@
 use crate::hv::{sr, HV_REG_CPSR, HV_REG_PC};
 use crate::vmm::Vmm;
 
-pub use hydo_engine_proto::loop_clock::{canonical, is_user, LoopClock as Count, MAX};
+pub use hydo_engine_proto::loop_clock::{
+    canonical, enough, is_user, LoopClock as Count, ACTIVE, FIND_STEPS, MAX,
+};
 
 /// The first breakpoint pair of the clock (pair 0 is the spin observer's, pair 1 the system-call
 /// clock's; the function contracts use 1 to 5 and turn both clocks off).
@@ -66,6 +68,9 @@ pub struct LoopClock {
     pub guest_mde: bool,
     /// the address whose instruction the vCPU steps over now (its breakpoint is off)
     pub stepping: Option<u64>,
+    /// the addresses in the breakpoint pairs now: the first [`ACTIVE`] of `loop=` that the
+    /// current page tables (TTBR0_EL1) map ([`Vmm::lc_choose`])
+    pub active: Vec<u64>,
 }
 
 impl LoopClock {
@@ -75,6 +80,7 @@ impl LoopClock {
             armed: false,
             guest_mde: false,
             stepping: None,
+            active: Vec::new(),
         }
     }
 }
@@ -82,8 +88,12 @@ impl LoopClock {
 impl Vmm {
     /// Put the breakpoints into the vCPU before the guest runs; a new stretch counts from 0.
     pub(crate) fn lc_arm(&mut self) {
+        if self.lc.is_none() {
+            return;
+        }
+        self.lc_choose();
         let Some(lc) = self.lc.as_ref() else { return };
-        let at = lc.c.at.clone();
+        let at = lc.active.clone();
         let had = lc.armed;
         let m = self.v().sys(sr::MDSCR_EL1, 0);
         if let Some(lc) = self.lc.as_mut() {
@@ -94,11 +104,18 @@ impl Vmm {
             lc.c.armed = true;
             lc.c.n = 0;
         }
-        for (i, a) in at.iter().enumerate() {
-            self.v()
-                .set_sys("hv_vcpu_set_sys_reg(loop clock)", bvr(i), *a);
-            self.v()
-                .set_sys("hv_vcpu_set_sys_reg(loop clock)", bcr(i), BCR_EL0);
+        for i in 0..ACTIVE {
+            match at.get(i) {
+                Some(a) => {
+                    self.v()
+                        .set_sys("hv_vcpu_set_sys_reg(loop clock)", bvr(i), *a);
+                    self.v()
+                        .set_sys("hv_vcpu_set_sys_reg(loop clock)", bcr(i), BCR_EL0);
+                }
+                None => self
+                    .v()
+                    .set_sys("hv_vcpu_set_sys_reg(loop clock)", bcr(i), 0),
+            }
         }
         self.v()
             .set_sys("hv_vcpu_set_sys_reg(loop clock)", sr::MDSCR_EL1, m | MDE);
@@ -114,7 +131,7 @@ impl Vmm {
         let (n, guest) = self
             .lc
             .as_ref()
-            .map_or((0, false), |l| (l.c.at.len(), l.guest_mde));
+            .map_or((0, false), |l| (ACTIVE, l.guest_mde));
         if let Some(lc) = self.lc.as_mut() {
             lc.armed = false;
         }
@@ -141,7 +158,57 @@ impl Vmm {
     /// Whether `pc` is one of the loop clock's addresses while it is armed (the spin observer
     /// then does not look).
     pub(crate) fn lc_at(&self, pc: u64) -> bool {
-        self.lc.as_ref().is_some_and(|l| l.armed && l.c.has(pc))
+        self.lc
+            .as_ref()
+            .is_some_and(|l| l.armed && l.active.contains(&pc))
+    }
+
+    /// The addresses of `loop=` that the current page tables map, the first [`ACTIVE`] in their
+    /// order: a function of the guest's state, chosen when the breakpoints go in and at every
+    /// exit, so each process counts the arrivals at its own loops.
+    pub(crate) fn lc_choose(&mut self) {
+        let Some(lc) = self.lc.as_ref() else { return };
+        let want: Vec<u64> =
+            lc.c.at
+                .iter()
+                .copied()
+                .filter(|&a| self.ct_pa(a).is_some())
+                .take(ACTIVE)
+                .collect();
+        if let Some(lc) = self.lc.as_mut() {
+            lc.active = want;
+        }
+    }
+
+    /// At an exit: the addresses again; the pairs change only when they do.
+    pub(crate) fn lc_rearm(&mut self) {
+        let Some(lc) = self.lc.as_ref() else { return };
+        if !lc.armed || lc.stepping.is_some() {
+            return;
+        }
+        let before = lc.active.clone();
+        self.lc_choose();
+        let now = self
+            .lc
+            .as_ref()
+            .map(|l| l.active.clone())
+            .unwrap_or_default();
+        if now == before {
+            return;
+        }
+        for i in 0..ACTIVE {
+            match now.get(i) {
+                Some(a) => {
+                    self.v()
+                        .set_sys("hv_vcpu_set_sys_reg(loop clock)", bvr(i), *a);
+                    self.v()
+                        .set_sys("hv_vcpu_set_sys_reg(loop clock)", bcr(i), BCR_EL0);
+                }
+                None => self
+                    .v()
+                    .set_sys("hv_vcpu_set_sys_reg(loop clock)", bcr(i), 0),
+            }
+        }
     }
 
     /// The arrivals counted so far (None: no loop clock).
@@ -153,14 +220,17 @@ impl Vmm {
     /// event: the vCPU steps over the instruction ([`Vmm::lc_step_done`] ends the step). An
     /// event: it stays before the instruction.
     pub(crate) fn lc_stop(&mut self, pc: u64) -> Option<bool> {
-        let lc = self.lc.as_mut().filter(|l| l.armed && l.c.has(pc))?;
+        let lc = self
+            .lc
+            .as_mut()
+            .filter(|l| l.armed && l.active.contains(&pc))?;
         if lc.c.hit() {
             lc.c.events += 1;
             // the stop again when the vCPU goes on is the next stretch's first arrival
             lc.c.n = 0;
             return Some(true);
         }
-        let i = lc.c.at.iter().position(|&a| a == pc)?;
+        let i = lc.active.iter().position(|&a| a == pc)?;
         lc.stepping = Some(pc);
         let m = self.v().sys(sr::MDSCR_EL1, 0);
         self.v()
@@ -190,7 +260,7 @@ impl Vmm {
         if let Some(i) = self
             .lc
             .as_ref()
-            .and_then(|l| l.c.at.iter().position(|&a| a == pc))
+            .and_then(|l| l.active.iter().position(|&a| a == pc))
         {
             self.v()
                 .set_sys("hv_vcpu_set_sys_reg(loop clock)", bcr(i), BCR_EL0);
@@ -208,8 +278,7 @@ impl Vmm {
     /// change the guest; the run ends here, and it is not reported.
     pub(crate) fn loop_find(&mut self) -> Option<u64> {
         use crate::hv;
-        const STEPS: usize = 100_000;
-        const PASSES: u64 = 512;
+        const STEPS: usize = FIND_STEPS;
         if self.rd(HV_REG_CPSR) & 0xf != 0 || self.ct.is_some() {
             return None;
         }
@@ -217,16 +286,13 @@ impl Vmm {
         let m0 = self.v().sys(sr::MDSCR_EL1, 0);
         self.v().trap_debug_exceptions(true);
         let mut steps: Vec<(u64, u64)> = Vec::with_capacity(4096);
-        let mut seen: std::collections::HashMap<u64, u64> = Default::default();
         let mut exited = false;
         while steps.len() < STEPS && t0.elapsed().as_secs_f64() < 10.0 {
             let pc = self.rd(HV_REG_PC);
             if self.rd(HV_REG_CPSR) & 0xf == 0 {
                 let sp = self.v().sys(sr::SP_EL0, 0);
                 steps.push((pc, sp));
-                let n = seen.entry(pc).or_insert(0);
-                *n += 1;
-                if *n >= PASSES {
+                if steps.len().is_multiple_of(8192) && enough(&steps) {
                     break;
                 }
             }

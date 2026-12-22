@@ -1979,7 +1979,7 @@ mod tests {
     }
 
     /// Milestone 514 (tentative number): a SPIN at a loop that the engine named runs again with
-    /// the address in `loop=`, added to the ones the schedule has, up to two; nothing else does.
+    /// the address in `loop=`, added to the ones the schedule has, up to 16; nothing else does.
     #[test]
     fn a_spin_at_a_named_loop_runs_again_with_the_loop_clock() {
         let s: Schedule = "disk=none | run P=front@10+2".parse().unwrap();
@@ -2012,7 +2012,11 @@ mod tests {
             "disk=none loop=7fe790bab39c,5649cd82185d | run P=front@10+2"
         );
         assert!(loop_again(EngineKind::Kvm, &at(0x7fe7_90ba_b39c, "boot"), &again, true).is_none());
-        assert!(loop_again(EngineKind::Kvm, &at(0x1000, "check"), &two, true).is_none());
+        let full = with_loops(
+            &s,
+            &(1..=hydo_schedule::LOOP_MAX as u64).collect::<Vec<_>>(),
+        );
+        assert!(loop_again(EngineKind::Kvm, &at(0x1000, "check"), &full, true).is_none());
         // off, on hvx, a plain SPIN or another verdict: not again
         assert!(loop_again(EngineKind::Kvm, &at(0x1000, "boot"), &s, false).is_none());
         assert!(loop_again(EngineKind::Hvx, &at(0x1000, "boot"), &s, true).is_none());

@@ -1692,6 +1692,7 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         syscall_clock: None,
         loops: Vec::new(),
         loop_clock: (crate::syscalls::DEFAULT_K, crate::syscalls::DEFAULT_STEPS),
+        loop_hook: None,
     }
 }
 
@@ -1902,6 +1903,9 @@ fn engine_main(
     // Milestone 514 (tentative number): the loop clock, at the addresses of the start schedule's
     // `loop=` (the boot's, or the fresh boot's run), from the start of the conversation
     vo.loops = start_loops(&start.mode);
+    if !vo.loops.is_empty() {
+        vo.loop_hook = hydo_engine_proto::loop_clock::switch_symbol(&start.kernel);
+    }
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {
@@ -1950,10 +1954,15 @@ fn engine_main(
         say(
             &diag,
             &format!(
-                "hydo-kvm: the loop clock: every {}th arrival at {} without an exit moves the clock by {} steps",
+                "hydo-kvm: the loop clock: every {}th arrival at {} without an exit moves the clock by {} steps{}",
                 lc.k,
                 at.join(" or "),
-                lc.steps
+                lc.steps,
+                match vo.loop_hook {
+                    Some(h) => format!(" (the context switch at {h:#x} chooses each process's)"),
+                    None => " (no System.map beside the kernel: the first two mapped at each exit)"
+                        .to_string(),
+                }
             ),
         );
     }

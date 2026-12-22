@@ -125,7 +125,8 @@ pub enum HostToken {
     /// the arrivals there from the start of the conversation, and every 64th arrival of a stretch
     /// without an exit moves the guest's clock, so the timer interrupt comes. The host adds it
     /// when the engine ended a run as a SPIN at such a loop and named the address. At most
-    /// [`LOOP_MAX`] addresses; hvx refuses it.
+    /// [`LOOP_MAX`] addresses, of which the engines count at most two in one process; hvx
+    /// refuses it.
     Loop(Vec<u64>),
     /// `br=<clock>`: a branch point of the state search (docs/design/state-search.md). The
     /// timing tokens after it replace the run's timing from the first stop whose clock value is
@@ -160,9 +161,9 @@ pub enum HostToken {
 /// KVM engines apply them, hvx refuses them.
 pub const BLOCK_KEYS: [&str; 4] = ["torn", "mis", "lse", "hang"];
 
-/// The most addresses of one `loop=` (Milestone 514, tentative number): the debug registers are
-/// four, the system-call clock takes one, and a look of the spin observer takes one.
-pub const LOOP_MAX: usize = 2;
+/// The most addresses of one `loop=` (Milestone 514, tentative number). The engines put at most
+/// two of them into the debug registers at a time: those that the running process maps.
+pub const LOOP_MAX: usize = 16;
 
 /// The guest seconds a request of `hang=` without `+<ms>` may stay open before the engine ends
 /// the run (Linux's own hung-task report comes after 120 s).

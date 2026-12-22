@@ -50,4 +50,6 @@
 //! - The function contracts and the branch tick use the debug registers too: the engine refuses
 //!   `loop=` with either.
 
-pub use hydo_engine_proto::loop_clock::{canonical, is_user, LoopClock, MAX, MIN_PASSES};
+pub use hydo_engine_proto::loop_clock::{
+    canonical, enough, is_user, outer_frame, LoopClock, ACTIVE, FIND_STEPS, MAX, MIN_PASSES,
+};

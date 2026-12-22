@@ -159,6 +159,10 @@ pub struct VmOpts {
     /// every recorded value was taken
     pub loops: Vec<u64>,
     pub loop_clock: (u64, u64),
+    /// The guest kernel's context switch (`__switch_to`, from its `System.map`): with the loop
+    /// clock on, a breakpoint there chooses the addresses of `loop=` that the incoming process
+    /// maps ([`crate::loops`]); None: the first addresses mapped at each exit only
+    pub loop_hook: Option<u64>,
 }
 
 /// The largest seeded amount of a clock read with `guest.clock_jitter`, in ns (Milestone 454).
@@ -292,6 +296,9 @@ pub struct Vmm {
     pub lc: Option<crate::loops::LoopClock>,
     /// the loop that a SPIN found ([`STOP_SPIN_LOOP`])
     pub loop_found: Option<u64>,
+    /// [`VmOpts::loop_hook`], and the addresses of `loop=` in the debug registers now
+    lc_hook: Option<u64>,
+    lc_active: Vec<u64>,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -524,6 +531,8 @@ impl Vmm {
             lc: (!o.loops.is_empty())
                 .then(|| crate::loops::LoopClock::new(&o.loops, o.loop_clock.0, o.loop_clock.1)),
             loop_found: None,
+            lc_hook: o.loop_hook.filter(|_| !o.loops.is_empty()),
+            lc_active: Vec::new(),
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -1534,6 +1543,12 @@ impl Vmm {
                 self.look_secs += dt;
                 self.gaps.t_obs += dt;
                 self.gaps.looks += 1;
+                if self.lc.is_some() && matches!(seen, crate::spin::Outcome::Counter(Some(_))) {
+                    // the loop clock (Milestone 514, tentative number): the rewind mode's
+                    // breakpoint does not fit beside its own; a loop that never ends is named at
+                    // its SPIN and goes into loop=
+                    seen = crate::spin::Outcome::GaveUp;
+                }
                 if synth && matches!(seen, crate::spin::Outcome::Counter(_)) {
                     // a look before the vCPU ran: a counter loop is not proven to last (the
                     // kick's look after free running decides it, as before)
@@ -2095,6 +2110,10 @@ impl Vmm {
                 ));
             }
         }
+        if fresh {
+            // the loop clock: the addresses the current process maps, chosen at every exit
+            self.lc_choose();
+        }
         let bps = self.clock_bps();
         if bps.is_empty() {
             return;
@@ -2117,9 +2136,8 @@ impl Vmm {
     /// the guest kernel, cannot be stepped, or makes an exit). The trap-flag steps change the
     /// guest; the run ends here, and it is not reported.
     fn loop_find(&mut self) -> Option<u64> {
-        /// steps at most, and passes of the loop's most frequent address that are enough
-        const STEPS: usize = 200_000;
-        const PASSES: u64 = 512;
+        /// steps at most ([`crate::loops::FIND_STEPS`])
+        const STEPS: usize = crate::loops::FIND_STEPS;
         if !crate::loops::is_user(self.cpu().rip())
             || !self.cpu().can_single_step()
             || self.ct.is_some()
@@ -2129,18 +2147,13 @@ impl Vmm {
         }
         let t0 = Instant::now();
         let mut steps: Vec<(u64, u64)> = Vec::with_capacity(4096);
-        let mut seen: std::collections::HashMap<u64, u64> = Default::default();
         let mut exited = false;
         self.cpu_mut().single_step(true);
         while steps.len() < STEPS && t0.elapsed().as_secs_f64() < 10.0 {
             let r = self.cpu().regs();
             steps.push((r.rip, r.rsp));
-            if crate::loops::is_user(r.rip) {
-                let n = seen.entry(r.rip).or_insert(0);
-                *n += 1;
-                if *n >= PASSES {
-                    break;
-                }
+            if steps.len().is_multiple_of(8192) && crate::loops::enough(&steps) {
+                break;
             }
             match self.run_ct() {
                 Exit::Debug | Exit::Kick => {}
@@ -2160,10 +2173,10 @@ impl Vmm {
         if self.trace.is_some() {
             let ex = self.m.exits;
             self.trace_line(&format!(
-                "LOOP-FIND at exit {ex}: {} steps in {:.2} s, {} addresses, found {:?}",
+                "LOOP-FIND at exit {ex}: {} steps in {:.2} s, outer frame {:?}, found {:?}",
                 steps.len(),
                 t0.elapsed().as_secs_f64(),
-                seen.len(),
+                crate::loops::outer_frame(&steps),
                 at.map(|a| format!("{a:#x}"))
             ));
         }
@@ -2174,15 +2187,41 @@ impl Vmm {
     /// kernel's system-call entry, once known, and the addresses of `loop=`.
     pub(crate) fn clock_bps(&self) -> Vec<u64> {
         let mut b: Vec<u64> = self.sc.as_ref().and_then(|s| s.entry).into_iter().collect();
-        if let Some(lc) = self.lc.as_ref() {
-            b.extend(lc.at.iter().copied());
+        if self.lc.is_some() {
+            b.extend(self.lc_hook);
+            b.extend(self.lc_active.iter().copied());
         }
         b
     }
 
-    /// Whether `pc` is an address of the loop clock ([`crate::loops`]).
+    /// Whether `pc` is an address of the loop clock in the debug registers now
+    /// ([`crate::loops`]).
     pub(crate) fn loop_at(&self, pc: u64) -> bool {
-        self.lc.as_ref().is_some_and(|l| l.has(pc))
+        self.lc.is_some() && self.lc_active.contains(&pc)
+    }
+
+    /// Whether `pc` is the loop clock's context-switch breakpoint.
+    pub(crate) fn loop_hook_at(&self, pc: u64) -> bool {
+        self.lc.is_some() && self.lc_hook == Some(pc)
+    }
+
+    /// The loop clock (Milestone 514, tentative number): the addresses of `loop=` that the
+    /// current page tables map, the first [`crate::loops::ACTIVE`] in their order, go into the
+    /// debug registers. A function of the guest's state: at every exit and at every context
+    /// switch, so each process counts the arrivals at its own loops.
+    pub(crate) fn lc_choose(&mut self) {
+        let Some(lc) = self.lc.as_ref() else { return };
+        let cr3 = self.cpu().cr3();
+        let ram = self.ram.bytes();
+        let want: Vec<u64> = lc
+            .at
+            .iter()
+            .copied()
+            // without page tables (CR3 0: the scripted vCPU) every address counts
+            .filter(|&a| cr3 == 0 || translate(ram, cr3, a).is_some())
+            .take(crate::loops::ACTIVE)
+            .collect();
+        self.lc_active = want;
     }
 
     /// `HYDO_KVM_PHASES`: the host time since `t0` to the part `p` ([`crate::phases`]).
@@ -2654,7 +2693,7 @@ impl Vmm {
                     _ => Outcome::GaveUp,
                 };
             }
-            if self.loop_at(r.rip) {
+            if self.loop_at(r.rip) || self.loop_hook_at(r.rip) {
                 // the loop clock (Milestone 514, tentative number): its breakpoints are out
                 // while the observer steps, so the arrival here is the breakpoint's when the
                 // guest goes on; such a loop moves the clock, and is no cycle
@@ -2731,8 +2770,9 @@ impl Vmm {
             self.state_gave_up += 1;
             return Outcome::GaveUp;
         }
-        if self.loop_at(r0) {
-            // the loop clock (Milestone 514, tentative number): as for the system-call entry
+        if self.loop_at(r0) || self.loop_hook_at(r0) || self.clock_bps().len() >= 4 {
+            // the loop clock (Milestone 514, tentative number): as for the system-call entry;
+            // and with four of its breakpoints in, the look's own does not fit
             self.state_why = "a kick at an address of loop= (the loop clock's)";
             self.state_gave_up += 1;
             return Outcome::GaveUp;
