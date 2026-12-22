@@ -2227,10 +2227,7 @@ impl Vmm {
                 }
             }
             None => {
-                let (k, st) = (
-                    crate::syscalls::DEFAULT_K,
-                    crate::syscalls::DEFAULT_STEPS,
-                );
+                let (k, st) = (crate::syscalls::DEFAULT_K, crate::syscalls::DEFAULT_STEPS);
                 self.lc = Some(crate::loops::LoopClock::new(&[at], k, st));
             }
         }

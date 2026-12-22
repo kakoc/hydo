@@ -298,7 +298,10 @@ pub struct Vmm {
     /// [`VmOpts::loop_switch`] (None: none, or no call found)
     pub(crate) lc_switch: Option<(u64, u64)>,
     /// the loop clock's settings (arrivals and steps per event), for a clock the search makes
-    lc_kst: (u64, u64),
+    pub(crate) lc_kst: (u64, u64),
+    /// whether the loop search made the system-call clock (without its events) for the loop
+    /// clock's choice at the kernel's vector
+    pub(crate) sc_by_search: bool,
 }
 
 /// The guest RAM view the devices use.
@@ -406,6 +409,7 @@ impl Vmm {
             lc_start: o.loops.clone(),
             lc_switch: o.loop_switch,
             lc_kst: o.loop_clock,
+            sc_by_search: false,
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(

@@ -1312,9 +1312,9 @@ impl Engine for AgentEngine {
             let all = match self.boot_loops.lock() {
                 Ok(mut l) => {
                     // another worker's boot may have added some meanwhile
-                    let Some(all) = loops_with(&l, &found).or_else(|| {
-                        (l.as_slice() != used.as_slice()).then(|| l.clone())
-                    }) else {
+                    let Some(all) = loops_with(&l, &found)
+                        .or_else(|| (l.as_slice() != used.as_slice()).then(|| l.clone()))
+                    else {
                         return Err(e);
                     };
                     *l = all.clone();
@@ -2176,8 +2176,13 @@ mod tests {
     #[test]
     fn a_workers_spin_at_a_new_loop_runs_from_a_fresh_boot() {
         let s: Schedule = "disk=none | run C=4".parse().unwrap();
-        let r = |v: String| RunResult::parse(&format!("RESULT a fp=1 wfp=2 secs=0 verdict={v}")).unwrap();
-        let new = r(format!("ERROR workload: {}", hydo_engine::spin_loop_words(0x4010b8)));
+        let r = |v: String| {
+            RunResult::parse(&format!("RESULT a fp=1 wfp=2 secs=0 verdict={v}")).unwrap()
+        };
+        let new = r(format!(
+            "ERROR workload: {}",
+            hydo_engine::spin_loop_words(0x4010b8)
+        ));
         assert_eq!(
             fresh_again(&new, &s, &[0x7f00]).unwrap().to_string(),
             "disk=none loop=7f00,4010b8 | run C=4"
@@ -2188,14 +2193,24 @@ mod tests {
         );
         assert!(fresh_again(&new, &s, &[0x4010b8]).is_none());
         assert!(fresh_again(&r("HYDO-ORACLE: OK x".into()), &s, &[]).is_none());
-        assert!(fresh_again(&r(format!("ERROR workload: {}", hydo_engine::SPIN_WORDS)), &s, &[]).is_none());
+        assert!(fresh_again(
+            &r(format!("ERROR workload: {}", hydo_engine::SPIN_WORDS)),
+            &s,
+            &[]
+        )
+        .is_none());
         // the fresh run's files take the worker run's names
         let d = std::env::temp_dir().join(format!("hydo-move-fresh-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let (from, to) = (d.join("f"), d.join("c"));
         std::fs::create_dir_all(from.join("logs")).unwrap();
         std::fs::create_dir_all(&to).unwrap();
-        for f in ["one.log", "control.jsonl", "resources.json", "one.engine.err"] {
+        for f in [
+            "one.log",
+            "control.jsonl",
+            "resources.json",
+            "one.engine.err",
+        ] {
             std::fs::write(from.join(f), f).unwrap();
         }
         std::fs::write(to.join("w3.log"), "the SPIN's").unwrap();
@@ -2206,7 +2221,11 @@ mod tests {
             ("w3.resources.json", "resources.json"),
             ("w3.engine.err", "one.engine.err"),
         ] {
-            assert_eq!(std::fs::read_to_string(to.join(name)).unwrap(), was, "{name}");
+            assert_eq!(
+                std::fs::read_to_string(to.join(name)).unwrap(),
+                was,
+                "{name}"
+            );
         }
         assert!(to.join("w3.logs").is_dir());
         let _ = std::fs::remove_dir_all(&d);

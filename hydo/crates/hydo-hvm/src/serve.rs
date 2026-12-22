@@ -918,11 +918,7 @@ fn phase_end(
 
 /// Milestone 484 (tentative number): [`stop_name`], and for a used-up exit budget the words of
 /// its class ([`hydo_engine_proto::budget::Class::verdict_words`]) when the window counted it.
-fn stop_words(
-    why: i32,
-    budget: Option<hydo_engine_proto::budget::Class>,
-    found: &[u64],
-) -> String {
+fn stop_words(why: i32, budget: Option<hydo_engine_proto::budget::Class>, found: &[u64]) -> String {
     match (why, budget) {
         (STOP_LIMIT, Some(c)) => format!("{} {}", stop_name(why), c.verdict_words()),
         (STOP_SPIN_LOOP, _) if !found.is_empty() => hydo_engine_proto::spin_loops_words(found),
@@ -2257,15 +2253,7 @@ mod host_time_tests {
             "ERROR boot: exit budget exhausted (no timer interrupt reached the guest: likely a hydo bug)"
         );
         assert_eq!(
-            phase_end(
-                STOP_LIMIT,
-                "check",
-                60.0,
-                0.0,
-                None,
-                Some(Class::Busy),
-                &[]
-            ),
+            phase_end(STOP_LIMIT, "check", 60.0, 0.0, None, Some(Class::Busy), &[]),
             "ERROR check: exit budget exhausted (the guest was busy)"
         );
         assert_eq!(

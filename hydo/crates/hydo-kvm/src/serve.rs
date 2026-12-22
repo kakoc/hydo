@@ -890,11 +890,7 @@ fn stop_name(s: i32) -> &'static str {
 
 /// Milestone 484 (tentative number): [`stop_name`], and for a used-up exit budget the words of
 /// its class ([`hydo_engine_proto::budget::Class::verdict_words`]) when the window counted it.
-fn stop_words(
-    why: i32,
-    budget: Option<hydo_engine_proto::budget::Class>,
-    found: &[u64],
-) -> String {
+fn stop_words(why: i32, budget: Option<hydo_engine_proto::budget::Class>, found: &[u64]) -> String {
     match (why, budget) {
         (STOP_LIMIT, Some(c)) => format!("{} {}", stop_name(why), c.verdict_words()),
         (STOP_SPIN_LOOP, _) if !found.is_empty() => hydo_engine_proto::spin_loops_words(found),

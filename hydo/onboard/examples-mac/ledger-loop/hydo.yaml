@@ -1,17 +1,22 @@
-# The ledger of ledger-spin with a busy-wait per request whose loop stores to memory in every
+# The ledger of ledger-spin with three busy-waits per request whose loops store to memory in every
 # pass, for the Mac engine (Milestone 514, tentative number). bin/spin_store is
-# hv/hvm/spin/spinvar.c built for arm64 with MODE=7 (hv/hvm/spin/build-store.sh). Without the loop
-# clock the first request ends the run as a SPIN; the engine names the loop, and the host runs the
-# schedule again with loop= (an image of epoch 10, or HYDO_LOOP_CLOCK=1).
+# hv/hvm/spin/spinvar.c built for arm64 with MODE=7 (hv/hvm/spin/build-store.sh); spin_store2 and
+# spin_store3 are the same program at other addresses (Milestone 517), so the three processes of a
+# request spin at three loops, more than the engine's breakpoints hold at once. Without the loop
+# clock the first request ends the run as a SPIN; the engine's loop search names all three loops
+# in one run, and the host runs the schedule again with them in loop= (an image of epoch 10, or
+# HYDO_LOOP_CLOCK=1).
 #   sh hv/hvm/spin/build-store.sh && hydo build hydo/onboard/examples-mac/ledger-loop/hydo.yaml
 #   HYDO_LOOP_CLOCK=1 hydo run --image hydo-out/explore-ob-ledger-loop.img "disk=none | run"
 name: ledger-loop
-description: the ledger with a busy-wait that stores in every pass per request; every acknowledged entry must be stored exactly once.
+description: the ledger with three busy-waits that store in every pass per request; every acknowledged entry must be stored exactly once.
 
 root:
   files:
     - {src: www, dst: /www}
     - {src: bin/spin_store, dst: /bin/spin_store, mode: "0755"}
+    - {src: bin/spin_store2, dst: /bin/spin_store2, mode: "0755"}
+    - {src: bin/spin_store3, dst: /bin/spin_store3, mode: "0755"}
 
 data:
   size_mib: 64

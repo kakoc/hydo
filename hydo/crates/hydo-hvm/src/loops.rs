@@ -288,7 +288,8 @@ impl Vmm {
         // process's code too
         let pending = (self.rd(HV_REG_CPSR) & 0xf != 0
             && self.sc.as_ref().is_some_and(|s| {
-                s.vec.is_some_and(|v| v.0 == self.rd(HV_REG_PC) || v.1 == self.rd(HV_REG_PC))
+                s.vec
+                    .is_some_and(|v| v.0 == self.rd(HV_REG_PC) || v.1 == self.rd(HV_REG_PC))
             })
             && (self.v().sys(sr::ESR_EL1, 0) >> 26) & 0x3f == 0x20)
             .then(|| self.v().sys(sr::FAR_EL1, 0) >> 12);
@@ -475,6 +476,13 @@ impl Vmm {
             lc.stepping = None;
         }
         self.lc_arm();
+        if self.sc.is_none() {
+            // the choice at the kernel's vector too, as when loop= was there from the start: a
+            // process that `exec` replaced spins before any exit or context switch
+            self.sc = Some(crate::syscalls::SysClock::new(u64::MAX, 1));
+            self.sc_by_search = true;
+            self.sc_find();
+        }
         self.spin_restart();
         true
     }
@@ -485,12 +493,17 @@ impl Vmm {
     /// while the guest runs, so nothing else changes.
     pub fn loop_restart(&mut self) {
         self.loops_found.clear();
+        if std::mem::take(&mut self.sc_by_search) {
+            self.sc = None;
+        }
         let start = self.lc_start.clone();
-        if self.lc.as_ref().is_none_or(|l| l.c.at == {
-            let mut s = start.clone();
-            s.sort_unstable();
-            s.dedup();
-            s
+        if self.lc.as_ref().is_none_or(|l| {
+            l.c.at == {
+                let mut s = start.clone();
+                s.sort_unstable();
+                s.dedup();
+                s
+            }
         }) {
             return;
         }

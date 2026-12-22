@@ -867,7 +867,10 @@ pub fn spin_loops_words(at: &[u64]) -> String {
 /// The loops' addresses in a verdict with [`SPIN_LOOP_WORDS`] or [`SPIN_LOOPS_WORDS`], in their
 /// order (empty: none).
 pub fn spin_loops_at(verdict: &str) -> Vec<u64> {
-    let i = match (verdict.find(SPIN_LOOP_WORDS), verdict.find(SPIN_LOOPS_WORDS)) {
+    let i = match (
+        verdict.find(SPIN_LOOP_WORDS),
+        verdict.find(SPIN_LOOPS_WORDS),
+    ) {
         (Some(i), _) => i + SPIN_LOOP_WORDS.len(),
         (None, Some(i)) => i + SPIN_LOOPS_WORDS.len(),
         (None, None) => return Vec::new(),

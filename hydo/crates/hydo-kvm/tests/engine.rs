@@ -2401,7 +2401,11 @@ fn one_run_names_every_loop() {
             "{}",
             x.verdict
         );
-        assert!(x.verdict.starts_with("ERROR workload: SPIN"), "{}", x.verdict);
+        assert!(
+            x.verdict.starts_with("ERROR workload: SPIN"),
+            "{}",
+            x.verdict
+        );
     }
     // the run again with both from the start passes, with one fingerprint, the search on or off
     let boot = format!("rb=4 loop={:x},{:x} | run", at_op(18), at_op(15));

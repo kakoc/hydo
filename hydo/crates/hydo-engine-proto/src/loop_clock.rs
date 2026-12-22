@@ -347,11 +347,23 @@ mod tests {
         assert_eq!(switch_call_in_map("ffffffc080407f9c T __switch_to\n"), None);
         // stp x29, x30, [sp, #-16]!; mov x29, sp; bl <target>; b <target>
         let base = 0x1000u64;
-        let bl = |at: u64, to: u64| 0x9400_0000 | (((to.wrapping_sub(at) as i64 / 4) as u32) & 0x03ff_ffff);
-        let b = |at: u64, to: u64| 0x1400_0000 | (((to.wrapping_sub(at) as i64 / 4) as u32) & 0x03ff_ffff);
-        let code = [0xa9bf_7bfd, 0x9100_03fd, bl(0x1008, 0x800), b(0x100c, 0x800)];
+        let bl = |at: u64, to: u64| {
+            0x9400_0000 | (((to.wrapping_sub(at) as i64 / 4) as u32) & 0x03ff_ffff)
+        };
+        let b = |at: u64, to: u64| {
+            0x1400_0000 | (((to.wrapping_sub(at) as i64 / 4) as u32) & 0x03ff_ffff)
+        };
+        let code = [
+            0xa9bf_7bfd,
+            0x9100_03fd,
+            bl(0x1008, 0x800),
+            b(0x100c, 0x800),
+        ];
         assert_eq!(switch_call(&code, base, 0x800), Some((0x1008, true)));
-        assert_eq!(switch_call(&code[3..], 0x100c, 0x800), Some((0x100c, false)));
+        assert_eq!(
+            switch_call(&code[3..], 0x100c, 0x800),
+            Some((0x100c, false))
+        );
         assert_eq!(switch_call(&code, base, 0x900), None);
     }
 
