@@ -1093,16 +1093,16 @@ several windows overlap, the check waits for the last of them. A check that fail
 failed restart, `ERROR <svc> restart failed`, as before. A process that ended during the wait is
 started once more, with its check.
 
-A service with a `setup:` command starts whole when the windows end: its setup, its process and
-its readiness check. A setup often waits for the services it needs, for example a migration or a
-wait-for script, and a setup that waited at the restart's step would hold back the step that
-ends the window. When a needed service stays down after the heal (`restart_may_fail: true`), the
+A service with a `setup:` command starts whole when the windows end: its setup, its process, and
+its readiness check. A setup often waits for the services it needs, as a migration or a wait-for
+script does. Such a setup at the restart's step would hold back the step that ends the window.
+When a needed service stays down after the heal (`restart_may_fail: true`), the
 restart is not judged. The run then ends as such a run does (`ERROR restart after the faults`, or
 the recovery boot of a power cut).
 
 Before, the check ran at once. A server whose readiness asks its database could not get ready
-while hydo kept the database down, and the run ended in `ERROR <svc> restart failed`, a verdict
-about hydo's schedule, not about the server. The console shows each wait:
+while hydo kept the database down. The run ended in `ERROR <svc> restart failed`, a verdict about
+hydo's schedule, not about the server. The console shows each wait:
 
 ```text
 hydo-ob: restarting app before step 2; its readiness check waits until redis is no longer paused (services it needs)

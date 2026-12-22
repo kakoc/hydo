@@ -2113,3 +2113,8 @@ build machine, before 2026-10-13.
   paused, its readiness check waits until the pause ends. An imported app whose readiness needs its
   paused Redis no longer ends in a false `ERROR app restart failed`. No recorded run restarts a
   service during a pause, so nothing recorded moved (open item 294)
+- Milestone 518 (tentative number): a restart's readiness check also waits while a service it
+  needs is down (killed until its restart or the heal), cut off by a network fault that drops
+  packets, or inside a timed pause or link cut. A service with a `setup:` command starts whole
+  when the windows end. A check that fails after the windows end is still a failed restart. No
+  recorded run restarts a service inside such a window, so nothing recorded moved (open item 294)

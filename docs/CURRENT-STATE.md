@@ -935,17 +935,25 @@ optional `primary:` command that prints the current primary. `K=`, `P=` and `X=`
 --cluster-faults` draws them from their own stream. The reference is the section `Groups of
 services and partitions` of `hydo/onboard/MANIFEST.md`.
 
-**A restart during a pause (M513, tentative number).** A restart before a step (`K=`, and
-`G=` or `L=` with `+<down>`) starts the service's setup and process at its step, as before. While
-`P=<svc>@<at>+<n>` keeps a service paused that the restarted service needs, its readiness check
-waits until the SIGCONT that ends the pause, or until the end of the run. The services it needs
-are its `depends_on:` and theirs. When no service has the key, the services before it in the
-start order count.
-Before, the check ran at once. An imported app whose readiness needs its paused Redis ended in a
-false `ERROR app restart failed` (campaign S, Activepieces). A schedule without such a restart
+**A restart while a service it needs is unavailable (M513 and M518, tentative numbers).** A
+restart before a step (`K=`, and `G=` or `L=` with `+<down>`) starts the service's process at its
+step, as before. Its readiness check waits while a service that it needs is inside a fault window
+of the schedule. The services it needs are its `depends_on:` and theirs, or without the key the
+services before it in the start order. The windows are:
+
+- a pause by `P=<svc>@<at>+<n>` (M513);
+- a service that is down: killed and not started again yet (M518). `K=`, `G=` and `L=` keep it
+  down until their restart, and `X=` and a reaction's kill until the heal's restart pass. A
+  service that the same `K=` restarts later in its list counts too;
+- a path cut off by an `N=` or `O=` fault with `loss` or `corrupt` (M518);
+- a timed pause or a timed link cut, which the check waits for in place (M518).
+
+A service with a `setup:` command starts whole when the windows end. A check that fails after the
+windows end is a failed restart. Before, the check ran at once, and a server whose readiness needs
+its database ended in a false `ERROR <svc> restart failed`. A schedule without such a restart
 sends the same commands as before, and no recorded run has one, so nothing recorded moved. The
-reference is the section "A restart during a pause" of `hydo/onboard/MANIFEST.md`; details:
-`docs/HISTORY.md` Milestone 513.
+reference is the section "A restart while a service it needs is unavailable" of
+`hydo/onboard/MANIFEST.md`; details: `docs/HISTORY.md` Milestones 513 and 518.
 
 **Upgrades (M238, tentative number).** A service may list the versions it can run
 (`services[].version` and `services[].versions`, a format-1 addition). The guest token

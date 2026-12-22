@@ -2579,11 +2579,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Peers that wait for each other start late. The first member uses up its readiness limit
       alone first, and `hydo build --check` gives no hint for such a group. The fallback ran on
       the scripted agent only, not on Kafka's image without `restart: together`.
-    - A service can stay alive but not ready while its database is cut off. Its restart after a
-      fault still ends the run with `ERROR <service> restart failed`, also while the fault is in
-      force. Mattermost exits, so its
-      runs take the restart policy's path. Since Milestone 513 (tentative number) the check
-      waits while the database is paused; other faults remain (item 294).
+    - Closed by Milestone 518 (tentative number). A restart's readiness check waits while its
+      database is paused, down, or cut off by a fault that drops packets. Item 294 keeps the
+      rest.
     - The host's lack of memory is known only from the hvx engine's `(os error 12)` lines; the Mac
       and KVM engines give no such verdict. No real run showed the new verdict, because the
       shared machine's memory was not exhausted on purpose.
@@ -4329,17 +4327,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `--set arch=amd64`; without it the readiness check stops with `Exec format error`. The
       default is the Mac's, and nothing says so but the comment.
 
-294. What Milestone 513 (tentative number) left of restarts while a service they need is
-    unavailable. The number may change at the merge.
-    - Only a pause of whole steps (`P=<svc>@<at>+<n>`) holds a restart's readiness check back. A
-      dependency that is down (killed, a power loss, or a reaction's `kill-<svc>` until the
-      heal) or cut off by a network fault still makes the check fail at once. The Directus
-      example's seed 22 and the River example's seed 17 of `x3` are such runs. Item 221's
-      second bullet stays open for network faults.
-    - A setup command (`setup:`) still runs at the restart's step. A setup that waits for the
-      paused service blocks the run until the pause ends at the earliest.
-    - A timed pause (`P=<svc>@<at>~<off>:<dur>`) is not waited for. A pause longer than its step
-      can still overlap the next step's restart.
+294. What Milestones 513 and 518 (tentative numbers) left of restarts while a service they need
+    is unavailable. The numbers may change at the merge.
+    - A network fault on the restarted service's own port (`N=<svc>@...` on itself) is not a
+      window: its readiness check runs at once, also under heavy loss.
     - In a manifest without `depends_on:` every service before the restarted one counts as
-      needed, so its check also waits for a pause of a service that it does not use.
+      needed. Its check also waits while a service that it does not use is paused, down or cut
+      off. hydo has no other sign of what a service uses; the check still runs after the window.
+    - When a needed service stays down after the heal (`restart_may_fail: true`), the waiting
+      restart is not judged, and the run's verdict comes from the service that stayed down.
+    - A power cut (`C=`) while a restart waits ends the boot before its check. The recovery boot
+      starts every service again, so the restart itself is not judged.
 
