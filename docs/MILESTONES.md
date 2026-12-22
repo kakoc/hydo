@@ -2099,3 +2099,7 @@ build machine, before 2026-10-13.
   and the host names. 120 examples name the guest's host name. The pass re-recorded every value
   on hvx (43 images, 141 runs), the Mac (21, 76) and KVM (6, 19). One hvx verdict changed, as at
   earlier epochs, and the NATS turn lengths moved. KVM gives one list on AMD and Intel
+- Milestone 502 (tentative number): the debug VM skips the 6 tests of the PMU clock once
+  `hvx_pmu_test` finds a PMU that is not exact, and `SAFETY_CPU` picks a runner's CPU model.
+  `hydo run` and `hydo explore` take `--device`, and the explorer stops when a worker's engine
+  opened another hvx device (open items 286 and 287).

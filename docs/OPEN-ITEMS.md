@@ -4244,6 +4244,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The scripts that are not committed (each milestone's `tools/` folder on the bare-metal
       machine) check nothing. A script that runs `hydo` of a release before this milestone as a
       user still reaches the main module through `~/bin/hvx-run`.
+    - Closed by Milestone 502 (tentative number): `hydo run` and `hydo explore` take `--device
+      PATH`, which sets `HVX_DEV`. The explorer and `hydo-bench`'s pools read the device line of
+      each worker's engine when the worker starts, and stop when it names another device. The
+      explorer still records the configured device. It is the device of every worker now,
+      because a worker on another device stops the exploration.
 
 287. What Milestone 491 (tentative number) left of the record of the guest's last exits on hvx.
     - Only the side module `hvxew` has `HVX_VM_EXIT_WINDOW`. The main module gets it at its next
@@ -4257,6 +4262,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The debug VM on a runner's Xeon 6975P-C has 6,600 s, and the new module used up to 6,319 s.
       Most of it is the 5 tests of the PMU clock, which time out at 900 s each there. The next
       test that adds 5 minutes passes the limit.
+    - Closed by Milestone 502 (tentative number): the debug VM's init reads `hvx_pmu_test`'s
+      first branch count. On a host whose PMU is not exact, the 6 tests of the PMU clock print
+      a SKIP line and take no time. Both bundles boot the same init, so they skip the same
+      tests.
     - The summary covers the phase's last tenth of host time, or the last 65,536 events when that
       tenth had fewer. A guest that makes many exits per millisecond of its clock can give a
       window of less than 100 ms of its clock. Below 1,000,000 exits the rule of Milestone 484
