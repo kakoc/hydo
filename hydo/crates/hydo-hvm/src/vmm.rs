@@ -1395,8 +1395,12 @@ impl Vmm {
         if let Some(lc) = self.lc.as_mut() {
             lc.c.n = 0;
         }
-        // the loop clock: the current process's addresses (Milestone 514, tentative number)
-        self.lc_rearm();
+        // the loop clock: the current process's addresses (Milestone 514, tentative number),
+        // at an exit from EL0 only: in the kernel TTBR0_EL1 may hold the reserved tables of
+        // its software PAN, or the page tables of the process before a switch
+        if self.rd(HV_REG_CPSR) & 0xf == 0 {
+            self.lc_rearm();
+        }
         if self.crawl.on() {
             if self.crawl.kicked() {
                 self.crawl
