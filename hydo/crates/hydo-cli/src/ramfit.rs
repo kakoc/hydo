@@ -159,6 +159,12 @@ pub fn far_above(ram: u64, f: &RamFit) -> bool {
 /// `--memory`); `mac`: on the Mac, whether its engine shares RAM bases (`HVM_RAM_SHARE`), to name
 /// the explorer's workers. None when it is not far above or the run read no memory.
 pub fn run_note(run: &hydo_results::Run, mac: Option<bool>) -> Option<String> {
+    // Milestone 509 (tentative number): only a run that passed measured what the system needs.
+    // A run that stopped before a service started used less, and a coding agent that followed
+    // "1536 is enough (now 2304)" from such a run got a root that did not fit at the next build.
+    if run.verdict.kind != "ok" {
+        return None;
+    }
     let ram = run.engine.as_ref()?.ram_mib?;
     let res = serde_json::to_value(run.resources.as_ref()?).ok()?;
     let f = from_accounts(ram, [&res], None)?;
@@ -325,6 +331,29 @@ mod tests {
             "512 MiB above but more than two thirds"
         );
         assert!(from_accounts(3072, [&serde_json::json!({})], None).is_none());
+    }
+
+    /// Milestone 509 (tentative number): a failed run says nothing about a smaller guest.
+    #[test]
+    fn only_a_run_that_passed_suggests_a_smaller_guest() {
+        let run = |kind: &str| -> hydo_results::Run {
+            serde_json::from_value(serde_json::json!({
+                "v": 1, "type": "run", "schedule": "disk=none | run",
+                "engine": {"backend": "hvm", "ram_mib": 3072},
+                "verdict": {"kind": kind, "text": "HYDO-ORACLE"},
+                "fingerprints": {"fp": "0", "wfp": "0"},
+                "resources": {"accounts": [{"at": "end", "point": "end", "memory":
+                    {"total_kib": 2_960 * 1024, "available_kib": 2_660 * 1024}}]}
+            }))
+            .unwrap()
+        };
+        let ok = run_note(&run("ok"), None).expect("a run that passed far above its use");
+        assert!(
+            ok.starts_with("hydo: memory: guest.ram_mib: 768 is enough (now 3072)"),
+            "{ok}"
+        );
+        assert_eq!(run_note(&run("error"), None), None);
+        assert_eq!(run_note(&run("violation"), None), None);
     }
 
     #[test]

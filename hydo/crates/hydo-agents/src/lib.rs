@@ -575,6 +575,26 @@ fn overview(sk: &Skill) -> String {
 // ---------------------------------------------------------------- hydo guide
 
 pub fn guide(argv: &[String], root: &Path, out: &mut Out) -> R<i32> {
+    // Milestone 509 (tentative number): `hydo guide TOPIC --outline` and `hydo guide TOPIC
+    // <heading words>`. Coding agents that onboarded 36 apps printed whole topics of 65 KB
+    // (workflow) to 360 KB (manifest) up to ten times a session, to cut one section out with
+    // awk or grep; the topics already name their sections in quotes ("A client without code").
+    if argv.len() > 1 && !argv[0].starts_with('-') {
+        let mut buf: Vec<u8> = Vec::new();
+        let rc = guide(&argv[..1], root, &mut Out { w: &mut buf })?;
+        if rc != 0 {
+            return Ok(rc);
+        }
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        let rest: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        return match section_of(&text, &rest) {
+            Ok(t) => {
+                out.put(&t)?;
+                Ok(0)
+            }
+            Err(e) => Err(Fail(format!("hydo guide {}: {e}", argv[0]))),
+        };
+    }
     let sk = Skill::find(root);
     let Some(a) = argv.first() else {
         out.put(&overview(&sk))?;
@@ -582,7 +602,7 @@ pub fn guide(argv: &[String], root: &Path, out: &mut Out) -> R<i32> {
     };
     let a = a.as_str();
     if a == "-h" || a == "--help" {
-        out.put("usage: hydo guide [TOPIC | FILE | --list | --path]\n  no argument: how to get the onboarding skill, and the topics of this guide\n  TOPIC: one of `hydo guide --list` (this hydo's facts); `skill`: the onboarding skill's SKILL.md\n  FILE: a file of the examples (examples/...) or of the skill folder (references/...)\n")?;
+        out.put("usage: hydo guide [TOPIC [--outline | HEADING WORDS] | FILE | --list | --path]\n  no argument: how to get the onboarding skill, and the topics of this guide\n  TOPIC: one of `hydo guide --list` (this hydo's facts); `skill`: the onboarding skill's SKILL.md\n  TOPIC --outline: the topic's headings, each with its size in lines\n  TOPIC HEADING WORDS: one section, the first whose heading has all the words (\"A client without code\")\n  FILE: a file of the examples (examples/...) or of the skill folder (references/...)\n")?;
         return Ok(0);
     }
     if a == "--path" {
@@ -637,6 +657,102 @@ pub fn guide(argv: &[String], root: &Path, out: &mut Out) -> R<i32> {
         "no guide topic {} (hydo guide --list)",
         py::repr_str(a)
     )))
+}
+
+/// A Markdown heading of `line` outside a code block: (its level, its words).
+fn heading_of(line: &str) -> Option<(usize, &str)> {
+    let level = line.bytes().take_while(|b| *b == b'#').count();
+    if level == 0 || level > 6 {
+        return None;
+    }
+    let rest = &line[level..];
+    rest.starts_with(' ').then(|| (level, rest.trim()))
+}
+
+/// The headings of `text` outside its code blocks, as (line index, level, words).
+fn headings(text: &str) -> Vec<(usize, usize, &str)> {
+    let mut fence = false;
+    let mut v = Vec::new();
+    for (i, l) in text.lines().enumerate() {
+        if l.trim_start().starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if !fence {
+            if let Some((lv, w)) = heading_of(l) {
+                v.push((i, lv, w));
+            }
+        }
+    }
+    v
+}
+
+/// `hydo guide TOPIC --outline` (`rest` = `["--outline"]`): the headings, indented by level, each
+/// with the lines of its section; `hydo guide TOPIC <words>`: the first section whose heading has
+/// every word (case and quotes do not matter), from its heading to the next heading of the same
+/// or a higher level. Err: no such section, with the outline to choose from.
+pub fn section_of(text: &str, rest: &[&str]) -> Result<String, String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let hs = headings(text);
+    let end_of = |k: usize| -> usize {
+        let (_, lv, _) = hs[k];
+        hs[k + 1..]
+            .iter()
+            .find(|(_, l, _)| *l <= lv)
+            .map_or(lines.len(), |(i, _, _)| *i)
+    };
+    let outline = || -> String {
+        let mut o = String::new();
+        for (k, (i, lv, w)) in hs.iter().enumerate() {
+            o.push_str(&format!(
+                "{}{} ({} lines)\n",
+                "  ".repeat(lv.saturating_sub(1)),
+                w,
+                end_of(k) - i
+            ));
+        }
+        o
+    };
+    if rest == ["--outline"] {
+        if hs.is_empty() {
+            return Err("the topic has no headings".into());
+        }
+        return Ok(outline());
+    }
+    let norm = |t: &str| -> String {
+        t.chars()
+            .filter(|c| !matches!(c, '"' | '`' | '\'' | ','))
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let words: Vec<String> = rest
+        .iter()
+        .flat_map(|w| w.split_whitespace())
+        .map(norm)
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.is_empty() || words.iter().any(|w| w.starts_with('-')) {
+        return Err("give --outline, or words of one heading".into());
+    }
+    let found = hs.iter().position(|(_, _, h)| {
+        let h = norm(h);
+        let hw: Vec<&str> = h.split_whitespace().collect();
+        words
+            .iter()
+            .all(|w| hw.contains(&w.as_str()) || h.contains(w.as_str()))
+    });
+    match found {
+        Some(k) => {
+            let mut t = lines[hs[k].0..end_of(k)].join("\n");
+            t.push('\n');
+            Ok(t)
+        }
+        None => Err(format!(
+            "no section whose heading has the words {}; its headings:\n{}",
+            rest.join(" "),
+            outline()
+        )),
+    }
 }
 
 fn embedded_path() -> Fail {
@@ -1401,6 +1517,29 @@ impl<'a> Out<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 509 (tentative number): one section of a topic, and its outline.
+    #[test]
+    fn a_topic_prints_one_section_or_its_outline() {
+        let t = "# Top\nintro\n\n## Start the folder\na\n```sh\n# not a heading\n```\n### Onboarding without a client: `hydo onboard --auto`\nb\n## Build and run\nc\n";
+        assert_eq!(
+            section_of(t, &["--outline"]).unwrap(),
+            "Top (12 lines)\n  Start the folder (7 lines)\n    Onboarding without a client: `hydo onboard --auto` (2 lines)\n  Build and run (2 lines)\n"
+        );
+        // a heading's words in any case, quoted as the topics quote them; the section runs to
+        // the next heading of its level, its own subsections included
+        assert_eq!(
+            section_of(t, &["\"Start", "the", "folder\""]).unwrap(),
+            "## Start the folder\na\n```sh\n# not a heading\n```\n### Onboarding without a client: `hydo onboard --auto`\nb\n"
+        );
+        assert_eq!(
+            section_of(t, &["onboarding without a client"]).unwrap(),
+            "### Onboarding without a client: `hydo onboard --auto`\nb\n"
+        );
+        let e = section_of(t, &["nothing", "here"]).unwrap_err();
+        assert!(e.starts_with("no section whose heading has the words nothing here; its headings:\nTop (12 lines)\n"), "{e}");
+        assert!(section_of(t, &["--other"]).is_err());
+    }
 
     #[test]
     fn names() {

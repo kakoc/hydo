@@ -4137,53 +4137,11 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         );
         return Ok(g);
     }
-    g.files.push((
-        "workload/first_drive_init".into(),
-        "#!/bin/sh\n# hydo: timeout=150\n# The plan's setup, then one trial write and read per resource: a plan that the system\n# refuses stops the run here with one line that names the line to fix.\nexec hydo-drive init --wait 120\n".into(),
-    ));
-    g.files.push((
-        "workload/parallel_driver_drive_write".into(),
-        "#!/bin/sh\n# hydo: timeout=30\n# One write of a new item, recorded in the messages history drive (hydo-drive).\nexec hydo-drive write\n".into(),
-    ));
-    // Milestone 427: within 180 s, because a web app such as Directus needs about 60 s after a
-    // power cut's restart before it signs in again, and its readiness may take 120 s
-    g.files.push((
-        "checks/eventually_drive_serves".into(),
-        "#!/bin/sh\n# hydo: within=180 after=heal poll=2\n# hydo-msg: every resource takes a write and shows it after the faults end\nexec hydo-drive serves\n".into(),
-    ));
-    // Milestone 429: the operations of the plan's new lines
-    if ops.list {
-        g.files.push((
-            "workload/parallel_driver_drive_list".into(),
-            "#!/bin/sh\n# hydo: timeout=30\n# One read of a collection's list, as a client makes it (hydo-drive); the read-back judges\n# the lists at the end.\nexec hydo-drive list\n".into(),
-        ));
-    }
-    if ops.patch {
-        g.files.push((
-            "workload/parallel_driver_drive_patch".into(),
-            "#!/bin/sh\n# hydo: timeout=30\n# One partial update of the plan's `patch` line while other commands write (hydo-drive).\nexec hydo-drive patch\n".into(),
-        ));
-    }
-    if let Some(ends) = ops.job_ends {
-        g.files.push((
-            "workload/parallel_driver_drive_job".into(),
-            "#!/bin/sh\n# hydo: timeout=30\n# One job that the API acknowledges before it is done (hydo-drive).\nexec hydo-drive job\n".into(),
-        ));
-        g.files.push((
-            "checks/eventually_drive_jobs".into(),
-            format!("#!/bin/sh\n# hydo: within={ends} after=heal poll=5\n# hydo-msg: every job that the system acknowledged ends (in a state of the plan's `done` line) after the faults end\nexec hydo-drive jobs\n"),
-        ));
-    }
+    g.files.extend(drive_files(&ops, replicas_at_all));
     if !ops.documented.is_empty() {
         g.files.push((
             "known-findings.yaml".into(),
             known_findings(&ops.documented),
-        ));
-    }
-    if replicas_at_all {
-        g.files.push((
-            "checks/eventually_drive_replicas".into(),
-            "#!/bin/sh\n# hydo: within=60 after=heal poll=2\n# hydo-msg: every replica holds what its primary holds after the faults end\nexec hydo-drive replicas\n".into(),
         ));
     }
     g.manifest = rewrite(
@@ -4549,6 +4507,105 @@ pub fn rewrite(
     s
 }
 
+/// The commands and checks that drive a plan whose operations are `ops` (`replicas`: a resource
+/// has a `replica` line): `hydo-drive init`, its writes, and the checks of what it wrote.
+fn drive_files(ops: &PlanOps, replicas: bool) -> Vec<(String, String)> {
+    let mut files: Vec<(String, String)> = Vec::new();
+    files.push((
+        "workload/first_drive_init".into(),
+        "#!/bin/sh\n# hydo: timeout=150\n# The plan's setup, then one trial write and read per resource: a plan that the system\n# refuses stops the run here with one line that names the line to fix.\nexec hydo-drive init --wait 120\n".into(),
+    ));
+    files.push((
+        "workload/parallel_driver_drive_write".into(),
+        "#!/bin/sh\n# hydo: timeout=30\n# One write of a new item, recorded in the messages history drive (hydo-drive).\nexec hydo-drive write\n".into(),
+    ));
+    // Milestone 427: within 180 s, because a web app such as Directus needs about 60 s after a
+    // power cut's restart before it signs in again, and its readiness may take 120 s
+    files.push((
+        "checks/eventually_drive_serves".into(),
+        "#!/bin/sh\n# hydo: within=180 after=heal poll=2\n# hydo-msg: every resource takes a write and shows it after the faults end\nexec hydo-drive serves\n".into(),
+    ));
+    // Milestone 429: the operations of the plan's new lines
+    if ops.list {
+        files.push((
+            "workload/parallel_driver_drive_list".into(),
+            "#!/bin/sh\n# hydo: timeout=30\n# One read of a collection's list, as a client makes it (hydo-drive); the read-back judges\n# the lists at the end.\nexec hydo-drive list\n".into(),
+        ));
+    }
+    if ops.patch {
+        files.push((
+            "workload/parallel_driver_drive_patch".into(),
+            "#!/bin/sh\n# hydo: timeout=30\n# One partial update of the plan's `patch` line while other commands write (hydo-drive).\nexec hydo-drive patch\n".into(),
+        ));
+    }
+    if let Some(ends) = ops.job_ends {
+        files.push((
+            "workload/parallel_driver_drive_job".into(),
+            "#!/bin/sh\n# hydo: timeout=30\n# One job that the API acknowledges before it is done (hydo-drive).\nexec hydo-drive job\n".into(),
+        ));
+        files.push((
+            "checks/eventually_drive_jobs".into(),
+            format!("#!/bin/sh\n# hydo: within={ends} after=heal poll=5\n# hydo-msg: every job that the system acknowledged ends (in a state of the plan's `done` line) after the faults end\nexec hydo-drive jobs\n"),
+        ));
+    }
+    if replicas {
+        files.push((
+            "checks/eventually_drive_replicas".into(),
+            "#!/bin/sh\n# hydo: within=60 after=heal poll=2\n# hydo-msg: every replica holds what its primary holds after the faults end\nexec hydo-drive replicas\n".into(),
+        ));
+    }
+    files
+}
+
+/// The messages check over what hydo-drive wrote, as an item of `checks:`.
+const DRIVE_CHECK_ITEM: &str = "  - id: writes\n    type: messages\n    history: drive                 # hydo-drive records every write here\n    msg: every write that the system acknowledged is still there\n    final: hydo-drive readback     # the read-back of every acknowledged write\n    claims:\n      acked_outcome:\n        effect: recorded\n";
+
+/// Milestone 509 (tentative number): a kept folder whose plan names a resource but whose
+/// commands never call hydo-drive (the first `--auto` found only a SQL database, and a person
+/// added a `resource` to the plan, as its last line says) gets the commands and the check that
+/// drive the plan. Before, `--auto` kept the folder as it was, the run passed without one write
+/// of the plan, and a coding agent searched hydo's binary for the commands' names.
+/// `have` holds the folder's `workload/` and `checks/` files as (relative path, text); the
+/// result holds the files to write, with a new `hydo.yaml` when it lacked the check.
+pub fn complete_drive(plan: &str, yaml: &str, have: &[(String, String)]) -> Vec<(String, String)> {
+    if !plan_has_resource(plan) {
+        return Vec::new();
+    }
+    let calls = |t: &str| {
+        t.lines()
+            .any(|l| !l.trim_start().starts_with('#') && l.contains("hydo-drive "))
+    };
+    if have.iter().any(|(_, t)| calls(t)) {
+        return Vec::new();
+    }
+    let ops = PlanOps::of(plan);
+    let replicas = plan.lines().any(|l| l.trim_start().starts_with("replica "));
+    let mut out: Vec<(String, String)> = drive_files(&ops, replicas)
+        .into_iter()
+        .filter(|(p, _)| !have.iter().any(|(h, _)| h == p))
+        .collect();
+    if !yaml.contains("history: drive") {
+        let mut lines: Vec<String> = yaml.lines().map(str::to_string).collect();
+        match lines.iter().position(|l| l.starts_with("checks:")) {
+            Some(i)
+                if lines[i]["checks:".len()..].trim().is_empty()
+                    || lines[i]["checks:".len()..].trim_start().starts_with('#') =>
+            {
+                lines.insert(i + 1, DRIVE_CHECK_ITEM.trim_end().to_string());
+            }
+            Some(_) => return out, // `checks: []` or a flow list: a person's own form, left alone
+            None => {
+                lines.push("checks:".to_string());
+                lines.push(DRIVE_CHECK_ITEM.trim_end().to_string());
+            }
+        }
+        let mut t = lines.join("\n");
+        t.push('\n');
+        out.push(("hydo.yaml".to_string(), t));
+    }
+    out
+}
+
 /// Writes the plan and the files into the hydo/ folder, and the new hydo.yaml.
 pub fn write(g: &Generated, hydo_dir: &Path) -> Result<(), String> {
     let put = |rel: &str, text: &str, exec: bool| -> Result<(), String> {
@@ -4592,6 +4649,19 @@ pub fn refuse_start(dir: &Path, had_hydo: bool, importable: bool) -> Option<Stri
 
 /// One step of `--auto`: `hydo <args>` (or `sh <script>`) in `dir`, its output shown as it comes.
 fn step(n: usize, of: usize, what: &str, dir: &Path, prog: &str, args: &[String]) -> (bool, f64) {
+    step_env(n, of, what, dir, prog, args, &[])
+}
+
+/// [`step`] with more environment variables for the command.
+fn step_env(
+    n: usize,
+    of: usize,
+    what: &str,
+    dir: &Path,
+    prog: &str,
+    args: &[String],
+    env: &[(&str, &Path)],
+) -> (bool, f64) {
     let shown: Vec<String> = args
         .iter()
         .map(|a| {
@@ -4615,6 +4685,7 @@ fn step(n: usize, of: usize, what: &str, dir: &Path, prog: &str, args: &[String]
     };
     let ok = std::process::Command::new(exe)
         .args(args)
+        .envs(env.iter().map(|(k, v)| (*k, *v)))
         .current_dir(dir)
         .status()
         .map(|s| s.success())
@@ -5869,6 +5940,7 @@ pub fn run_auto(
     seeds: &str,
     workers: Option<&str>,
     explore: bool,
+    fetch_tool: Option<&Path>,
 ) -> i32 {
     let t0 = std::time::Instant::now();
     let t0w = Some(std::time::SystemTime::now());
@@ -5880,6 +5952,40 @@ pub fn run_auto(
         if !folder_has_resource(&hydo) {
             println!("hydo: auto: {NEEDS_RESOURCE}");
             return 1;
+        }
+        let plan =
+            std::fs::read_to_string(hydo.join("workload/helper_drive.conf")).unwrap_or_default();
+        let yaml = std::fs::read_to_string(hydo.join("hydo.yaml")).unwrap_or_default();
+        let mut have = Vec::new();
+        for d in ["workload", "checks"] {
+            for e in std::fs::read_dir(hydo.join(d))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let rel = format!("{d}/{}", e.file_name().to_string_lossy());
+                have.push((rel, std::fs::read_to_string(e.path()).unwrap_or_default()));
+            }
+        }
+        let new = complete_drive(&plan, &yaml, &have);
+        for (rel, text) in &new {
+            let p = hydo.join(rel);
+            if let Err(e) = std::fs::write(&p, text) {
+                println!("hydo: auto: {}: {e}", p.display());
+                return 1;
+            }
+            #[cfg(unix)]
+            if rel != "hydo.yaml" {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755));
+            }
+        }
+        if !new.is_empty() {
+            let names: Vec<&str> = new.iter().map(|(r, _)| r.as_str()).collect();
+            println!(
+                "hydo: auto:   the plan's resources had no command that drives them: wrote hydo/{}",
+                names.join(", hydo/")
+            );
         }
     } else {
         println!("hydo: auto: step 1 of {of}, the client: hydo-drive's plan from the import, the images and the repository's API");
@@ -5913,13 +6019,18 @@ pub fn run_auto(
     // 2. the images
     let fetch = hydo.join("fetch-images.sh");
     if fetch.is_file() {
-        let (ok, _) = step(
+        let env: Vec<(&str, &Path)> = fetch_tool
+            .map(|t| ("HYDO_FETCH_IMAGE", t))
+            .into_iter()
+            .collect();
+        let (ok, _) = step_env(
             2,
             of,
             "the images",
             dir,
             "sh",
             &[fetch.display().to_string()],
+            &env,
         );
         if !ok {
             println!("hydo: auto: fetching the images stopped (above): a person must make them reachable (a registry login, or `hydo compose --from-docker`), then run `hydo onboard --auto` again");
@@ -6392,6 +6503,55 @@ pub fn run_auto(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 509 (tentative number): a SQL-only folder whose plan gained a resource gets the
+    /// commands and the check that drive it; a folder with its own hydo-drive commands does not.
+    #[test]
+    fn a_kept_folder_gets_the_commands_of_its_plans_new_resource() {
+        let plan = "settle 60\nresource r0 http 10.89.0.11:4242\n  service web\n  write POST /api/items {\"name\":\"{id}\"}\n  read /api/items/{id}\n  list /api/items\n";
+        let sql = vec![(
+            "workload/parallel_driver_sql_set_add".to_string(),
+            "#!/bin/sh\nexec hydo-sql set add db\n".to_string(),
+        )];
+        let yaml = "name: x\nworkload:\n  steps: 20\nerrors: true\n";
+        let out = complete_drive(plan, yaml, &sql);
+        let names: Vec<&str> = out.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "workload/first_drive_init",
+                "workload/parallel_driver_drive_write",
+                "checks/eventually_drive_serves",
+                "workload/parallel_driver_drive_list",
+                "hydo.yaml"
+            ]
+        );
+        let y = &out.last().unwrap().1;
+        assert!(y.starts_with(yaml), "{y}");
+        assert!(
+            y.contains("checks:\n  - id: writes\n    type: messages\n    history: drive"),
+            "{y}"
+        );
+        // a `checks:` key with items: the check goes first under it
+        let y2 = "name: x\nchecks:   # mine\n  - id: own\n    type: sql\n";
+        let out = complete_drive(plan, y2, &sql);
+        let t = &out.iter().find(|(p, _)| p == "hydo.yaml").unwrap().1;
+        assert!(t.contains("checks:   # mine\n  - id: writes\n"), "{t}");
+        assert!(t.ends_with("  - id: own\n    type: sql\n"), "{t}");
+        // the folder drives the plan already, or the plan has no resource
+        let mut own = sql.clone();
+        own.push((
+            "workload/first_mine".into(),
+            "#!/bin/sh\nhydo-drive init\n".into(),
+        ));
+        assert!(complete_drive(plan, yaml, &own).is_empty());
+        assert!(complete_drive("settle 60\n# resource r0 http a:1\n", yaml, &sql).is_empty());
+        // the check is there already: only the commands
+        let y3 = "checks:\n  - id: writes\n    history: drive\n";
+        assert!(complete_drive(plan, y3, &sql)
+            .iter()
+            .all(|(p, _)| p != "hydo.yaml"));
+    }
 
     /// Milestone 449: the driver's stop note is in four files of a run, three of them JSON, and
     /// one cut at the server's first line break. `--auto` names it once, as one line of words.

@@ -412,10 +412,9 @@ fn look(top: &Path) -> Found {
 /// `HYDO_FETCH_IMAGE`, so that the step works as printed.
 fn fetch_command(root: &Path, path: &str) -> String {
     let script = format!("sh {path}");
-    let tool = root.join("bin/hydo-fetch-image");
-    if on_path("hydo-fetch-image") || !tool.is_file() {
+    let Some(tool) = fetch_tool(root) else {
         return script;
-    }
+    };
     let p = tool.display().to_string();
     let plain = p
         .chars()
@@ -426,6 +425,20 @@ fn fetch_command(root: &Path, path: &str) -> String {
         format!("'{}'", p.replace('\'', "'\\''"))
     };
     format!("HYDO_FETCH_IMAGE={p} {script}")
+}
+
+/// The release's `hydo-fetch-image` when the generated `hydo/fetch-images.sh` would not find it:
+/// it is not on PATH (a hydo from `cargo install` or `hydo setup --get`, or one called by its
+/// path), and `HYDO_FETCH_IMAGE` does not name it already.
+pub(crate) fn fetch_tool(root: &Path) -> Option<std::path::PathBuf> {
+    let named = std::env::var_os("HYDO_FETCH_IMAGE").is_some_and(|v| !v.is_empty());
+    fetch_tool_of(root, named || on_path("hydo-fetch-image"))
+}
+
+/// [`fetch_tool`] once the environment is read: `found` when the script finds the tool by itself.
+fn fetch_tool_of(root: &Path, found: bool) -> Option<std::path::PathBuf> {
+    let tool = root.join("bin/hydo-fetch-image");
+    (!found && tool.is_file()).then_some(tool)
 }
 
 /// Whether `cmd` is a program on PATH.
@@ -702,7 +715,18 @@ pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
         if rc != 0 {
             return rc;
         }
-        return crate::autogen::run_auto(dir, had_hydo, &a.seeds, a.workers.as_deref(), a.explore);
+        // Milestone 509 (tentative number): `--auto` runs the generated fetch script itself, so it
+        // names the release's `hydo-fetch-image` as the printed command does (a coding agent that
+        // called hydo by its path, as the skill says, got "fetching the images stopped").
+        let tool = fetch_tool(&ctx.root);
+        return crate::autogen::run_auto(
+            dir,
+            had_hydo,
+            &a.seeds,
+            a.workers.as_deref(),
+            a.explore,
+            tool.as_deref(),
+        );
     }
 
     // 3. the skill
@@ -824,6 +848,23 @@ mod tests {
         let t = "version: '3'\nservices:\n  web:\n    image: nginx\n    ports: [\"80:80\"]\n  \"db\":\n    image: postgres\n  # a comment\n  worker:\n    build: .\nvolumes:\n  data:\n";
         assert_eq!(compose_services(t), ["web", "db", "worker"]);
         assert!(compose_services("x: 1\n").is_empty());
+    }
+
+    #[test]
+    fn auto_names_the_releases_fetch_tool_when_the_script_would_not_find_it() {
+        // Milestone 509 (tentative number): a hydo called by its path (the skill says to, when
+        // hydo is not on PATH) ran `--auto`'s fetch script without the release's tool
+        let d = std::env::temp_dir().join(format!("hydo-onboard-fetch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        assert_eq!(fetch_tool_of(&d, false), None, "no tool in the release");
+        std::fs::write(d.join("bin/hydo-fetch-image"), "").unwrap();
+        assert_eq!(
+            fetch_tool_of(&d, false),
+            Some(d.join("bin/hydo-fetch-image"))
+        );
+        assert_eq!(fetch_tool_of(&d, true), None, "on PATH or named already");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
