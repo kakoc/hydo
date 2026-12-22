@@ -184,6 +184,12 @@ const NON_LITERAL_READS: &[(&str, &str)] = &[
          the user's environment sets it (Milestone 333)",
     ),
     (
+        "hydo-cli/src/main.rs",
+        "`--device PATH` of `hydo run` and `hydo explore` sets HVX_DEV (registry::HVX_DEV) before \
+         the configuration is read, so the engine, hvx-run and every program hydo starts get the \
+         same device (Milestone 502, tentative number)",
+    ),
+    (
         "hydo-contracts/src/fuzz/harness.rs",
         "the text of the test harness that `hydo fuzz` generates for another crate: its reads of \
          HYDO_FUZZ_CASES and HYDO_FUZZ_OUT run in that harness, not in hydo",
