@@ -43178,3 +43178,15 @@ image names `mongo:7.0` and hvx or KVM.
 with Milestone 510's kernels. Milestone 510's Mac values at the epoch 10 (`5adf2a81a3321591` and
 `8695a8738ea34645`) were made with its kernels of 39 bits and move too. KVM and hvx values do not
 move with this milestone.
+
+**Checks.** On the bare-metal machine with this branch's tree: `cargo fmt --all --check` and
+`cargo clippy -D warnings` of hydo-image, hydo-manifest, hydo-control, hydo-explore, hydo-hvm,
+hydo, hydo-engine, hydo-kvm and hydo-release pass. The tests of hydo-image (24), hydo-hvm (21),
+hydo-control (198), hydo-explore (209), hydo-engine (32), hydo-kvm (113), hydo-release (26),
+hydo-config (8), hydo (459) and `hydo-agents --test it` (16) pass. hydo-manifest passes 104 and
+fails `equivalence::same_as_hydo_build` on 25 answers, each an `--arch arm64` load of a manifest
+with `guest.cpu: v3`: the refusal of part 3 is gone, so the load ends at the next check. The
+answers need `HYDO_BLESS=1` once the change is accepted.
+
+**What stays open.** Open item 294: `mongo:8.0` runs on the Mac only at the epoch 10, and
+`guest.proc_io: false` keeps 39 bits.
