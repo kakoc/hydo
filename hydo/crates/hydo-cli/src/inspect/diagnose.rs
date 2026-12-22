@@ -962,6 +962,11 @@ pub fn evidence(ctx: &Ctx, rec: &Recorded, d: &mut Diagnosis) -> Replayed {
                     if let Some(svc) = what.strip_prefix("the log of ") {
                         keep_log(&rec.dir, svc, &mut e);
                     }
+                    // Milestone 509 (tentative number): the output of a failed `setup:`
+                    // command (a migration's traceback), beside the service's log
+                    if let Some(svc) = what.strip_prefix(SETUP_LOG) {
+                        keep_log(&rec.dir, &format!("{svc}.setup"), &mut e);
+                    }
                     if let Some(svc) = what.strip_prefix(EARLIER_LOG) {
                         keep_log(&rec.dir, &format!("{svc}.before-restart"), &mut e);
                     }
@@ -987,6 +992,10 @@ pub fn evidence(ctx: &Ctx, rec: &Recorded, d: &mut Diagnosis) -> Replayed {
         }
     }
 }
+
+/// The evidence of the output of a service's `setup:` commands, before the service's name; kept
+/// as `logs/<service>.setup.log`.
+const SETUP_LOG: &str = "the setup log of ";
 
 /// The evidence of a service's log before its last restart (`<log>.old`, Milestone 367), before
 /// the service's name; kept as `logs/<service>.before-restart.log`.
@@ -1097,7 +1106,7 @@ fn plan_works(
     }
     if let Some(s) = &d.service {
         let p = format!("{}/{s}.setup.log", l.dir);
-        v.push((format!("the setup log of {s}"), p.clone(), tail(p)));
+        v.push((format!("{SETUP_LOG}{s}"), p.clone(), tail(p)));
     }
     // Milestone 348: the workload's own output stays in the guest (open items 157 and 170)
     if plan.compose.is_some() {
@@ -1675,7 +1684,11 @@ fn refine(d: &mut Diagnosis) {
         .filter_map(|e| {
             // Milestone 434: a command's output and the workload's output too (hydo-drive's
             // trial write prints the answer that names the cause)
-            let who = match e.what.strip_prefix("the log of ") {
+            let who = match e
+                .what
+                .strip_prefix("the log of ")
+                .or_else(|| e.what.strip_prefix(SETUP_LOG))
+            {
                 Some(s) => s.to_string(),
                 None if e.what.starts_with(COMMAND_OUTPUT) || e.what == WORKLOAD_OUTPUT => {
                     e.what.clone()
@@ -1699,13 +1712,38 @@ fn refine(d: &mut Diagnosis) {
         d.failure.as_str(),
         "service-exited" | "service-setup" | "restart"
     ) {
-        if let Some(s) = &d.service {
-            let want = format!("the log of {s}");
-            if let Some(e) = d.evidence.iter().find(|e| e.what == want) {
+        if let Some(s) = d.service.clone() {
+            // Milestone 509 (tentative number): a failed `setup:` command is quoted from its own
+            // output. Before, the line quoted only the service's log, which is empty before the
+            // service starts, and a coding agent decoded the console's frames for a migration's
+            // traceback that the run had read already.
+            let setup = (d.failure == "service-setup")
+                .then(|| {
+                    d.evidence
+                        .iter()
+                        .find(|e| e.what == format!("{SETUP_LOG}{s}"))
+                        .filter(|e| !last_lines(&e.text).is_empty())
+                })
+                .flatten();
+            let (e, file, whose) = match setup {
+                Some(e) => (
+                    Some(e),
+                    format!("{s}.setup.log"),
+                    "its setup command's output",
+                ),
+                None => (
+                    d.evidence
+                        .iter()
+                        .find(|e| e.what == format!("the log of {s}")),
+                    format!("{s}.log"),
+                    "its log",
+                ),
+            };
+            if let Some(e) = e {
                 let tail = last_lines(&e.text);
                 if !tail.is_empty() {
                     d.summary.push_str(&format!(
-                        "; its log ends: {} (the whole log: {LOGS_DIR}/{s}.log in the run directory)",
+                        "; {whose} ends: {} (the whole log: {LOGS_DIR}/{file} in the run directory)",
                         tail.join(" | ")
                     ));
                 }
@@ -1721,6 +1759,23 @@ fn refine(d: &mut Diagnosis) {
                     d.likely.insert(0, why);
                 }
             }
+        }
+    }
+    // Milestone 509 (tentative number): a provisioning that failed quotes its failed command's
+    // own last lines. Before, the line said only "the provisioning command failed (exit status
+    // 1)", and coding agents opened logs/command.<id>.log for the answer that named the cause
+    // (`update template: 401 {"error":"Not authenticated"}`, a plan line of hydo-drive).
+    if d.failure == "provision" {
+        let quoted = d.evidence.iter().find_map(|e| {
+            let id = e.what.strip_prefix(COMMAND_OUTPUT)?;
+            let tail = last_lines(&strip_ansi(&e.text));
+            (!tail.is_empty()).then(|| (id.to_string(), tail))
+        });
+        if let Some((id, tail)) = quoted {
+            d.summary.push_str(&format!(
+                "; the command {id} ends: {} (the whole output: {LOGS_DIR}/command.{id}.log in the run directory)",
+                tail.join(" | ")
+            ));
         }
     }
     if d.failure == "service-not-ready" {
@@ -2270,7 +2325,7 @@ fn from_kept(rec: &Recorded, d: &mut Diagnosis, kept: &[(String, String)]) {
     let mut names: Vec<String> = kept
         .iter()
         .map(|(k, _)| k.trim_start_matches("recovery-").to_string())
-        .filter(|k| !k.ends_with(".before-restart"))
+        .filter(|k| !k.ends_with(".before-restart") && !k.ends_with(".setup"))
         .collect();
     if let Some(s) = &d.service {
         names.retain(|n| n != s);
@@ -2305,6 +2360,22 @@ fn from_kept(rec: &Recorded, d: &mut Diagnosis, kept: &[(String, String)]) {
             status: None,
         });
         seen.push(svc);
+    }
+    // Milestone 509 (tentative number): a failed setup command's output that an earlier
+    // diagnosis kept
+    for (k, text) in kept {
+        if let Some(svc) = k.strip_suffix(".setup") {
+            let clean = strip_ansi(text);
+            let (t, cut) = evidence_tail(&clean);
+            d.evidence.push(Evidence {
+                what: format!("{SETUP_LOG}{svc}"),
+                source: format!("{LOGS_DIR}/{k}.log"),
+                text: t,
+                bytes: clean.len() as u64,
+                truncated: cut,
+                status: None,
+            });
+        }
     }
     d.evidence_status = "kept".into();
     d.evidence_note = Some(format!(
@@ -2926,6 +2997,109 @@ mod tests {
         let q = last_lines("a\nb\n\nc\nd\ne\nf\ng\n");
         assert_eq!(q, ["c", "d", "e", "f", "g"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 509 (tentative number): a failed provisioning quotes its failed command.
+    #[test]
+    fn a_failed_provisioning_quotes_its_failed_command() {
+        let ev = |what: &str, text: &str| Evidence {
+            what: what.into(),
+            source: "/tmp/hydo/compose/log.f1".into(),
+            text: text.into(),
+            bytes: text.len() as u64,
+            truncated: false,
+            status: None,
+        };
+        let mut d = Diagnosis {
+            summary: "the provisioning command failed (exit status 1)".into(),
+            failure: "provision".into(),
+            evidence: vec![
+                ev("the log of app", "Started\n"),
+                ev(
+                    "the output of the command first_setup",
+                    "UPDATE 0\nupdate template: 401 {\"error\":\"Not authenticated\"}\n",
+                ),
+            ],
+            ..Default::default()
+        };
+        refine(&mut d);
+        assert_eq!(
+            d.summary,
+            "the provisioning command failed (exit status 1); the command first_setup ends: UPDATE 0 | update template: 401 {\"error\":\"Not authenticated\"} (the whole output: logs/command.first_setup.log in the run directory)"
+        );
+        // a command without output adds nothing
+        let mut d2 = Diagnosis {
+            summary: "the provisioning command failed (exit status 1)".into(),
+            failure: "provision".into(),
+            evidence: vec![ev("the output of the command first_setup", "\n")],
+            ..Default::default()
+        };
+        refine(&mut d2);
+        assert_eq!(
+            d2.summary,
+            "the provisioning command failed (exit status 1)"
+        );
+    }
+
+    /// Milestone 509 (tentative number): a failed setup command is quoted from its output, which
+    /// the run directory keeps beside the service's empty log.
+    #[test]
+    fn a_failed_setup_command_is_quoted_from_its_output() {
+        let ev = |what: &str, text: &str| Evidence {
+            what: what.into(),
+            source: "/tmp/hydo/x".into(),
+            text: text.into(),
+            bytes: text.len() as u64,
+            truncated: false,
+            status: None,
+        };
+        let mut d = Diagnosis {
+            summary: "the setup command of api failed while it started (exit status 1)".into(),
+            failure: "service-setup".into(),
+            service: Some("api".into()),
+            evidence: vec![
+                ev("the log of api", ""),
+                ev(
+                    "the setup log of api",
+                    "Traceback (most recent call last):\n  File \"m.py\", line 3\nFileNotFoundError: [Errno 2] No such file or directory: '/tmp/metrics/c.db'\n",
+                ),
+            ],
+            ..Default::default()
+        };
+        refine(&mut d);
+        assert!(
+            d.summary.ends_with(
+                "; its setup command's output ends: Traceback (most recent call last): | File \"m.py\", line 3 | FileNotFoundError: [Errno 2] No such file or directory: '/tmp/metrics/c.db' (the whole log: logs/api.setup.log in the run directory)"
+            ),
+            "{}",
+            d.summary
+        );
+        // the output is kept beside the service's log
+        let dir = std::env::temp_dir().join(format!("hydo-keep-setup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut e = d.evidence[1].clone();
+        keep_log(&dir, "api.setup", &mut e);
+        let kept = kept_logs(&dir);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].0, "api.setup");
+        let _ = std::fs::remove_dir_all(&dir);
+        // without output of its own, the service's log is quoted as before
+        let mut d2 = Diagnosis {
+            summary: "the setup command of api failed while it started (exit status 1)".into(),
+            failure: "service-setup".into(),
+            service: Some("api".into()),
+            evidence: vec![ev("the log of api", "listening\nfatal: no config\n")],
+            ..Default::default()
+        };
+        refine(&mut d2);
+        assert!(
+            d2.summary.contains(
+                "; its log ends: listening | fatal: no config (the whole log: logs/api.log"
+            ),
+            "{}",
+            d2.summary
+        );
     }
 
     /// Milestone 428: a log that names a known limit of the guest puts it first among the likely

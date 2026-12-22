@@ -44649,3 +44649,195 @@ answers need `HYDO_BLESS=1` once the change is accepted.
 
 **What stays open.** Open item 299: `mongo:8.0` runs on the Mac only at the epoch 10, and
 `guest.proc_io: false` keeps 39 bits.
+
+## Milestone 509 (tentative number): the skill route, a coding agent with the onboarding skill
+
+Status: partly done on 2026-12-22, on the Mac engine, on the branch `m509-skill-route` (from
+`origin/main` at `4e19113f2`). The number may change at the merge. Of the 36 apps, 14 ended
+their sessions by themselves, the disk stopped the sessions of 6, and 16 did not run: the Mac's
+disk fell to between 0 and 12 GB free for hours while other sessions used it (open item 300).
+Nothing recorded moved.
+
+Milestones 499, 503 and 505 raised the pass rate of `hydo onboard --auto` on the apps that each
+round studied, from 1 to 9 of 12 and from 4 to 7 of 12. On a third set of 12 apps that no round
+had studied, `--auto` passed on 2 apps, and no plan wrote through an app's own API. The user
+decided (2026-12-22) to measure a second route: a coding agent that onboards each app with the
+onboarding skill (`plugin/skills/onboard/SKILL.md`) and hydo's diagnosis. Its stalls then name
+the hydo changes that make such an agent faster.
+
+**The measurement.** The repository has no Actions secret with a model key, so the agents ran on
+this Mac, under the user's existing Claude Code sign-in. For each app:
+
+- a fresh clone of the release tag of Milestone 505's list (`--depth 1`);
+- Claude Code 2.1.355 in headless mode (`claude -p`), with the model Sonnet, the release's plugin
+  as its only skill (`--plugin-dir`), no `CLAUDE.md`, no memory and no user settings
+  (`CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, `--setting-sources project`), and the permission mode
+  `auto`;
+- the published hydo 0.14.0 Mac release, unpacked apart from the user's own installation;
+- a `hydo` wrapper on `PATH` that runs every command that may boot a guest under the shared Mac
+  VM lock, and logs each call with its output and its wait for the lock;
+- a prompt with two goals: a run without faults that prints `HYDO-ORACLE: OK`, and a workload
+  that writes through the app's own API in that run. The prompt asks for no exploration, and
+  for a last line `RESULT pass=... own_api=... stalled_at=...` with the hydo messages that helped
+  and that misled;
+- a limit of 75 minutes of wall time and 250 turns, one session at a time after the first eight;
+- a disk guard that stopped a session when the Mac had less than 8 GB free (5 GB at first), and
+  a cleanup that removed the Docker images and build cache records that each session made.
+
+"Active time" is the session's wall time without its waits for the VM lock. The harness, the
+transcripts and every hydo call's output are kept outside the repository, in the measurement's
+notes. A session counts as passed only when its kept run directory or its logged `hydo run` call
+holds `HYDO-ORACLE: OK`. The own-API writes were checked in the kept `hydo/` folder: a hydo-drive
+resource of the app's API, or the agent's own commands that call it. The `--auto` column is the
+branch `m505-auto-generalize` on GitHub's KVM runners (Milestone 505's after column). "Own API"
+there is Milestone 505's count: a resource of the app's own HTTP API whose writes the run read
+back.
+
+**The results.**
+
+The third set:
+
+| app | `--auto` (M505, KVM) | skill route | active time to the first pass | session | tool calls | cost |
+|---|---|---|---|---|---|---|
+| Unleash v8.4.0 | passed, no own API | passed, own API | 99 s | 303 s | 16 | 0.43 |
+| Flagsmith v2.300.1 | failed | passed, own API | 261 s | 408 s | 20 | 0.61 |
+| GrowthBook v5.2.2 | failed | stopped for disk after 1032 s | | | 27 | |
+| changedetection.io 0.71.4 | failed | passed, own API | 281 s | 436 s | 19 | 0.66 |
+| DocuSeal 3.4.4 | failed | passed, own API | 404 s | 510 s | 17 | 0.70 |
+| Fider v0.42.0 | failed | passed, own API | 249 s | 297 s | 23 | 0.71 |
+| Apache Answer v2.0.4 | failed | passed, own API | 133 s | 160 s | 11 | 0.41 |
+| Flowise flowise@3.1.4 | failed | stopped for disk after 295 s | | | 6 | |
+| Wallos v6.2.0 | failed | passed, own API | 89 s | 110 s | 22 | 0.56 |
+| Hi.Events v2.2.0 | passed, no own API | stopped for disk after 432 s | | | 16 | |
+| Leantime v3.18.0 | failed | passed, own API | 141 s | 381 s | 29 | 0.81 |
+| wallabag 2.6.19 | failed | passed, own API | 459 s | 701 s | 26 | 0.76 |
+
+Milestone 499's set:
+
+| app | `--auto` (M505, KVM) | skill route | active time to the first pass | session | tool calls | cost |
+|---|---|---|---|---|---|---|
+| Linkwarden v2.17.0 | passed, no own API | stopped for disk after 180 s | | | 5 | |
+| Joplin Server v3.7.27 | failed | passed, own API | 288 s | 339 s | 18 | 0.54 |
+| Snipe-IT v8.8.7 | passed, no own API | passed, own API | 395 s | 415 s | 23 | 0.72 |
+| Planka v2.3.1 | passed, own API | passed, own API | 70 s | 169 s | 15 | 0.46 |
+| Homebox v0.27.1 | failed | passed, own API | 135 s | 305 s | 31 | 0.94 |
+| Wakapi 2.20.0 | passed, no own API | passed, own API | 533 s | 560 s | 30 | 0.69 |
+| Healthchecks v5.1 | passed, no own API | stopped for disk after 201 s | | | 8 | |
+| Ghostfolio 3.108.0 | passed, own API | stopped for disk after 159 s | | | 6 | |
+| Audiobookshelf v3.0.0 | passed, own API | not run | | | | |
+| Rallly v4.18.0 | passed, no own API | not run | | | | |
+| Documenso v2.23.1 | passed, no own API | not run | | | | |
+| Wekan v13.78 | failed | not run | | | | |
+
+Milestone 503's held-out set:
+
+| app | `--auto` (M505, KVM) | skill route | active time to the first pass | session | tool calls | cost |
+|---|---|---|---|---|---|---|
+| Kutt v3.2.7 | failed | not run | | | | |
+| Kanboard v1.2.60 | passed, no own API | not run | | | | |
+| Typebot v3.19.1 | passed, no own API | not run | | | | |
+| Zipline v4.8.5 | passed, no own API | not run | | | | |
+| Pingvin Share v1.13.0 | failed | not run | | | | |
+| LubeLogger v1.7.5 | passed, no own API | not run | | | | |
+| LinkAce v2.6.5 | failed | not run | | | | |
+| Activepieces 0.95.0 | passed, no own API | not run | | | | |
+| KitchenOwl v0.9.1 | passed, own API | not run | | | | |
+| Shiori v1.8.0 | failed | not run | | | | |
+| Formbricks 6.3.1 | failed | not run | | | | |
+| InvoiceShelf 2.4.9 | passed, no own API | not run | | | | |
+
+Each of the 14 sessions that ended by itself passed, writing through the app's own API. They
+took 110 s to 701 s of active time, and the first pass came after 70 s to 533 s. Each used 11 to
+31 tool calls and cost 0.41 to 0.94 USD at the model's list prices. On the same 14 apps `--auto`
+passed on 5, and its plan wrote through the app's own API on 1 (Planka). The agent started each
+session with 0.14.0's `--auto` where it could, as the skill says, and fixed what it left. Of the
+9 sessions that ran it, 0.14.0's `--auto` passed by itself in 3 (Unleash, Planka, Leantime), each
+with SQL writes only.
+
+The disk guard stopped the sessions of 6 apps, not a stall of the agent. Their images and
+local builds needed more disk than the Mac had free. GrowthBook's first session also met MongoDB 8 (`mongo:latest`), whose allocator aborts in
+the arm64 guest (`MmapAligned() failed`); the agent changed the image to `mongo:7.0`.
+
+**Where the agents lost time.** These are the stalls in the transcripts, each with its general
+cause:
+
+| stall | sessions | cause |
+|---|---|---|
+| a whole guide topic printed to cut one section out with `awk`, `sed` or `grep`, or read again in parts after the tool cut it | all; named in 3 reports | `hydo guide workflow` is 65 KB, `manifest` 360 KB and `strategies` 117 KB; the sessions' guide calls printed 65 KB to 2.27 MB of text |
+| "guest.ram_mib: N is enough" from a run that passed, and the next boot stopped with `Initramfs unpacking failed` | Snipe-IT, wallabag | the suggestion measured the root's archive by its bytes; a tmpfs keeps each file in whole pages of 4 KiB, which the build check counts |
+| "guest.ram_mib: 1536 is enough (now 2304)" after a failed run; the next build warned that the root did not fit | Flagsmith | the suggestion counted the memory of a run whose app never started |
+| "the provisioning command failed (exit status 1)" without the command's answer | DocuSeal, Answer | the diagnosis read the failed command's output but quoted only the services' logs |
+| the setup command's traceback decoded from the console's frames | Flagsmith | the diagnosis read `/tmp/hydo/<service>.setup.log` but quoted the service's log, which is empty before the service starts, and kept no file of it |
+| a resource added to the plan after a SQL-only `--auto`; no command that drives it, and the agent read hydo's binary with `strings` or wrote the files from the guide's table | Unleash, Planka | `--auto` writes hydo-drive's commands only when its own plan has a resource |
+| "fetching the images stopped: ... a registry login" (in the first try of the harness) | Flagsmith | `--auto` ran the fetch script without naming the release's `hydo-fetch-image`, which a hydo called by its path does not have on `PATH`; the skill tells an agent to call hydo by its path when it is not on `PATH` |
+
+Other stalls are open (open item 300). Most are `--auto`'s plan: a resource on a one-shot job
+instead of the server, routes that the scan does not read, a token with a prefix, an app that
+needs an install step, and a success answer with `"success": false` in its body. Some are the
+build's warnings that named a failure that did not come.
+
+**The changes.** Each one is general and has a test:
+
+- `hydo guide TOPIC --outline` lists a topic's headings, each with its size in lines. `hydo guide
+  TOPIC <heading words>` prints one section: the first whose heading has every word, to the next
+  heading of its level. The topics name their sections in quotes already, so `hydo guide workflow
+  onboarding without a client` prints the 12 KB section that `hydo guide workflow`, "Onboarding
+  without a client" names, instead of 65 KB. `hydo guide manifest "A client without code"`
+  prints 27 KB instead of 360 KB. A heading that no section has gets the outline. The skill's
+  section "Facts" names the form, and an older hydo prints the whole topic
+  (`hydo_agents::section_of`, test `a_topic_prints_one_section_or_its_outline`).
+- `hydo run`'s memory note counts an initramfs root's files in whole pages of 4 KiB, from the
+  archive's `newc` headers (`ramfit::cpio_pages`, test `a_cpio_root_counts_whole_pages`). Joplin
+  Server's root has 83,947 files: 1,108 MiB of bytes and 1,307 MiB in pages. With its 338 MiB
+  archive, the suggestion becomes 3,328 MiB instead of 2,816 MiB.
+- `hydo run` names a smaller `guest.ram_mib` only after a run that passed (test
+  `only_a_run_that_passed_suggests_a_smaller_guest`).
+- A failed provisioning quotes the end of its failed command's output, with the file that keeps
+  it: `the provisioning command failed (exit status 1); the command first_setup ends: UPDATE 0 |
+  update template: 401 {"error":"Not authenticated"} (the whole output:
+  logs/command.first_setup.log in the run directory)` (test
+  `a_failed_provisioning_quotes_its_failed_command`).
+- A failed setup command quotes its own output, and the run directory keeps it as
+  `logs/<service>.setup.log`. A later diagnosis from the kept logs reads it back (test
+  `a_failed_setup_command_is_quoted_from_its_output`).
+- `--auto` on a kept folder whose plan names a resource, but whose commands never call
+  hydo-drive, writes the commands and the `messages` check that drive the plan, and says so
+  (`complete_drive`, test `a_kept_folder_gets_the_commands_of_its_plans_new_resource`).
+- `--auto`'s fetch step sets `HYDO_FETCH_IMAGE` to the release's tool when the script would not
+  find it, as the printed command of `hydo onboard` does already (test
+  `auto_names_the_releases_fetch_tool_when_the_script_would_not_find_it`).
+
+**The same apps with the branch's hydo.** The branch's `hydo` (`430452b79`) and its skill went
+over a copy of the 0.14.0 Mac release, and four apps ran again with the same prompt. A second
+session of Unleash with 0.14.0 shows how much one app varies between sessions.
+
+| app | hydo | first pass | session | tool calls | guide text printed | cost |
+|---|---|---|---|---|---|---|
+| Unleash | 0.14.0 | 99 s | 303 s | 16 | 1.54 MB | 0.43 |
+| Unleash | 0.14.0, again | 103 s | 266 s | 17 | 0.83 MB | 0.53 |
+| Unleash | branch | 96 s | 350 s | 13 | 57 KB | 0.38 |
+| Flagsmith | 0.14.0 | 261 s | 408 s | 20 | 445 KB | 0.61 |
+| Flagsmith | branch | 288 s | 396 s | 18 | 89 KB | 0.49 |
+| DocuSeal | 0.14.0 | 404 s | 510 s | 17 | 492 KB | 0.70 |
+| DocuSeal | branch | 290 s | stopped for disk at 335 s | 15 | 599 KB | |
+| Answer | 0.14.0 | 133 s | 160 s | 11 | 802 KB | 0.41 |
+| Answer | branch | 124 s | 166 s | 19 | 115 KB | 0.51 |
+
+The agents used the new guide form at once: the four sessions made 15 calls of `--outline` or of
+a section, and Unleash's, Flagsmith's and Answer's guide text fell to between a seventh and a
+twenty-seventh. Flagsmith's report named the quoted setup output "the diagnosis line ... which
+named the exact cause", where its first session had decoded the console. The times to the first
+pass did not change beyond the spread of one app's sessions: the agents spent their time on the
+app's code and its API, not on hydo's messages. No session met a failed provisioning, a smaller
+guest that did not fit, or a rerun of `--auto` on a kept folder, so those changes were not
+measured.
+
+**Tests.** `cargo test -p hydo` passed before the guide change and the provisioning quote; the
+tests of each change passed (`ramfit` 5 of 5 with the page count); `cargo clippy -p hydo -p
+hydo-agents --all-targets -- -D warnings` was clean; `cargo test -p hydo-agents --test it` passed
+its skill checks, and its public-content test failed only on two lines of `origin/main`'s 0.14.0
+record (`docs/HISTORY.md`, the lines about the release's tarball scan).
+
+**Recorded values.** Nothing recorded moved. The changes touch the guide's command, the
+diagnosis text, a memory note, and `--auto`'s files for a kept folder. No image, schedule or
+default changed, so no value moves at the fingerprint epoch 9 or later.

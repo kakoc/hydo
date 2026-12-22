@@ -68,24 +68,84 @@ pub fn fit(
 
 /// The sizes of an initramfs archive `image` (a `.cpio.gz`) in MiB: unpacked and compressed.
 /// None for another image, or when it cannot be read.
+///
+/// Milestone 509 (tentative number): unpacked as the guest's tmpfs holds it, each file in whole
+/// pages of 4 KiB ([`cpio_pages`]). The archive's bytes alone left out the last page of every
+/// small file: a root of about 889 MiB got "2048 is enough", and at 2048 its boot stopped with
+/// `Initramfs unpacking failed`, where `hydo build --check` had asked for 2560.
 pub fn initramfs_sizes(image: &std::path::Path) -> Option<(u64, u64)> {
-    use std::io::Read;
     if !image.to_string_lossy().ends_with(".cpio.gz") {
         return None;
     }
     let f = std::fs::File::open(image).ok()?;
     let zipped = f.metadata().ok()?.len();
-    let mut d = flate2::read::MultiGzDecoder::new(std::io::BufReader::new(f));
-    let mut buf = vec![0u8; 1 << 20];
-    let mut n = 0u64;
-    loop {
-        match d.read(&mut buf) {
+    let d = flate2::read::MultiGzDecoder::new(std::io::BufReader::new(f));
+    let n = cpio_pages(d)?;
+    Some((n.div_ceil(1 << 20), zipped.div_ceil(1 << 20)))
+}
+
+/// The bytes that the files of a `newc` cpio stream take in a tmpfs: each entry's data in whole
+/// pages of 4 KiB. A stream that is not a cpio archive counts its bytes. None when it cannot be
+/// read.
+pub fn cpio_pages(mut r: impl std::io::Read) -> Option<u64> {
+    use std::io::Read;
+    const PAGE: u64 = 4096;
+    let pad4 = |n: u64| (4 - n % 4) % 4;
+    let mut total = 0u64;
+    let mut head = [0u8; 110];
+    let mut got = 0usize;
+    while got < head.len() {
+        match r.read(&mut head[got..]) {
             Ok(0) => break,
-            Ok(k) => n += k as u64,
+            Ok(k) => got += k,
             Err(_) => return None,
         }
     }
-    Some((n.div_ceil(1 << 20), zipped.div_ceil(1 << 20)))
+    if got < 6 || !(head.starts_with(b"070701") || head.starts_with(b"070702")) {
+        // not a cpio archive: its bytes
+        let rest = std::io::copy(&mut r, &mut std::io::sink()).ok()?;
+        return Some(got as u64 + rest);
+    }
+    loop {
+        if got < head.len() {
+            return Some(total);
+        }
+        let field = |i: usize| -> Option<u64> {
+            let t = std::str::from_utf8(&head[6 + 8 * i..14 + 8 * i]).ok()?;
+            u64::from_str_radix(t, 16).ok()
+        };
+        let size = field(6)?;
+        let name_len = field(11)?;
+        let mut name = vec![0u8; (name_len + pad4(110 + name_len)) as usize];
+        r.read_exact(&mut name).ok()?;
+        if name.starts_with(b"TRAILER!!!") {
+            // the kernel takes concatenated archives: go on after the trailer's padding
+            let mut skip = Vec::new();
+            r.by_ref().read_to_end(&mut skip).ok()?;
+            let rest = skip.iter().position(|b| *b != 0);
+            return match rest {
+                Some(i) => Some(total + cpio_pages(&skip[i..])?),
+                None => Some(total),
+            };
+        }
+        total += size.div_ceil(PAGE) * PAGE;
+        let skip = size + pad4(size);
+        let n = std::io::copy(&mut r.by_ref().take(skip), &mut std::io::sink()).ok()?;
+        if n < skip {
+            return None;
+        }
+        got = 0;
+        while got < head.len() {
+            match r.read(&mut head[got..]) {
+                Ok(0) => break,
+                Ok(k) => got += k,
+                Err(_) => return None,
+            }
+        }
+        if got > 0 && got < head.len() {
+            return None;
+        }
+    }
 }
 
 /// The line that `hydo run --memory` prints for `f` in a guest of `ram` MiB; None when the
@@ -159,6 +219,12 @@ pub fn far_above(ram: u64, f: &RamFit) -> bool {
 /// `--memory`); `mac`: on the Mac, whether its engine shares RAM bases (`HVM_RAM_SHARE`), to name
 /// the explorer's workers. None when it is not far above or the run read no memory.
 pub fn run_note(run: &hydo_results::Run, mac: Option<bool>) -> Option<String> {
+    // Milestone 509 (tentative number): only a run that passed measured what the system needs.
+    // A run that stopped before a service started used less, and a coding agent that followed
+    // "1536 is enough (now 2304)" from such a run got a root that did not fit at the next build.
+    if run.verdict.kind != "ok" {
+        return None;
+    }
     let ram = run.engine.as_ref()?.ram_mib?;
     let res = serde_json::to_value(run.resources.as_ref()?).ok()?;
     let f = from_accounts(ram, [&res], None)?;
@@ -325,6 +391,65 @@ mod tests {
             "512 MiB above but more than two thirds"
         );
         assert!(from_accounts(3072, [&serde_json::json!({})], None).is_none());
+    }
+
+    /// Milestone 509 (tentative number): a failed run says nothing about a smaller guest.
+    #[test]
+    fn only_a_run_that_passed_suggests_a_smaller_guest() {
+        let run = |kind: &str| -> hydo_results::Run {
+            serde_json::from_value(serde_json::json!({
+                "v": 1, "type": "run", "schedule": "disk=none | run",
+                "engine": {"backend": "hvm", "ram_mib": 3072},
+                "verdict": {"kind": kind, "text": "HYDO-ORACLE"},
+                "fingerprints": {"fp": "0", "wfp": "0"},
+                "resources": {"accounts": [{"at": "end", "point": "end", "memory":
+                    {"total_kib": 2_960 * 1024, "available_kib": 2_660 * 1024}}]}
+            }))
+            .unwrap()
+        };
+        let ok = run_note(&run("ok"), None).expect("a run that passed far above its use");
+        assert!(
+            ok.starts_with("hydo: memory: guest.ram_mib: 768 is enough (now 3072)"),
+            "{ok}"
+        );
+        assert_eq!(run_note(&run("error"), None), None);
+        assert_eq!(run_note(&run("violation"), None), None);
+    }
+
+    /// Milestone 509 (tentative number): a cpio archive counts each file in whole pages.
+    #[test]
+    fn a_cpio_root_counts_whole_pages() {
+        fn entry(out: &mut Vec<u8>, name: &str, data: &[u8]) {
+            let pad4 = |n: usize| (4 - n % 4) % 4;
+            let n = name.len() + 1;
+            let mut h = String::from("070701");
+            for v in [0, 0o100644, 0, 0, 1, 0, data.len(), 0, 0, 0, 0, n, 0] {
+                h.push_str(&format!("{v:08X}"));
+            }
+            out.extend_from_slice(h.as_bytes());
+            out.extend_from_slice(name.as_bytes());
+            out.push(0);
+            out.extend(std::iter::repeat_n(0u8, pad4(110 + n)));
+            out.extend_from_slice(data);
+            out.extend(std::iter::repeat_n(0u8, pad4(data.len())));
+        }
+        let mut a = Vec::new();
+        entry(&mut a, "etc", b"");
+        entry(&mut a, "etc/a", b"x");
+        entry(&mut a, "etc/b", &[1u8; 5000]);
+        entry(&mut a, "TRAILER!!!", b"");
+        a.extend([0u8; 512]);
+        // one page for a byte, two for 5,000 bytes, none for the directory
+        assert_eq!(cpio_pages(&a[..]), Some(3 * 4096));
+        // a second archive after the first one's trailer counts too
+        let mut two = a.clone();
+        let mut b = Vec::new();
+        entry(&mut b, "big", &[2u8; 9000]);
+        entry(&mut b, "TRAILER!!!", b"");
+        two.extend(b);
+        assert_eq!(cpio_pages(&two[..]), Some(6 * 4096));
+        // bytes that are no archive count as they are
+        assert_eq!(cpio_pages(&[7u8; 300][..]), Some(300));
     }
 
     #[test]

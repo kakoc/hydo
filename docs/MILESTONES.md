@@ -2207,3 +2207,10 @@ build machine, before 2026-10-13.
   kernels of the fingerprint epoch 10 have 48 bits, and there `mongo:8.0` passed twice with one
   fingerprint. An arm64 build leaves the import's `guest.cpu: v3` out instead of refusing it, and
   the diagnosis names the cause. Nothing recorded moved (open item 299).
+- Milestone 509 (tentative number): a coding agent with the onboarding skill and hydo 0.14.0
+  onboarded 20 of the 36 apps of Milestones 499 to 505. Each of the 14 sessions that ended by
+  itself passed the run without faults with writes through the app's own API. They took 110 s
+  to 701 s of active time, and `--auto` had passed on 5 of these apps. `hydo guide TOPIC --outline` and `hydo
+  guide TOPIC <heading words>` print one section of a long topic. Failed setup and provisioning
+  commands are quoted from their own output, and the memory note counts a root in pages. Partly
+  done: the disk stopped 6 apps and left 16 unrun (open item 300).

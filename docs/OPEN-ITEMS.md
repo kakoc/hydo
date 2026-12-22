@@ -4653,3 +4653,35 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `mongo:7.0`, and the diagnosis says so.
     - An image whose manifest says `guest.proc_io: false` keeps the kernels of the epoch 6 at
       every epoch, with 39 bits. MongoDB 8.0 aborts there too.
+
+300. What Milestone 509 (tentative number) left of the skill route's measurement.
+    - The measurement ran 20 of its 36 apps, and 14 sessions ended by themselves. The Mac's disk
+      fell to between 0 and 12 GB free for hours while other sessions used it. The disk guard
+      stopped every session of six apps. They are GrowthBook, Flowise, Hi Events, Linkwarden,
+      Healthchecks, and Ghostfolio. The other 16 apps did not run. They are Audiobookshelf,
+      Rallly, Documenso, Wekan, and the 12 apps of Milestone 503's held-out set. A session needs 1 GB to 10 GB of disk for its
+      images and its local builds. The harness runs them again, one at a time, when 12 GB are
+      free.
+    - Three changes did not meet their case in the sessions with the branch's hydo. They are the
+      quoted provisioning output, the page count of a root, and `--auto`'s commands for a kept
+      folder.
+    - The stalls name gaps of `--auto`'s plan:
+      - a resource on a one-shot migration job instead of the server (Flagsmith);
+      - a token header with a prefix, such as `Token `;
+      - routes that the scan does not read: a route group's prefix (Answer's `/answer/api/v1`),
+        PHP files (Wallos's `api/**/*.php`), and JSON-RPC (Leantime's `/api/jsonrpc`);
+      - an install step that an app needs before its API answers (Answer's `AUTO_INSTALL`);
+      - a write that answers `200` with `"success": false` (Wallos), which hydo-drive counts as
+        acknowledged;
+      - a retry with `writable: overlay` after a log that named its cause (DocuSeal's Caddy,
+        `--to is required`, from an empty `${HOST}`).
+    - The build's warnings named failures that did not come. A PostgreSQL or MySQL folder
+      "would fail at its first write" (Fider, Joplin Server, Snipe-IT). A root would not fit at
+      a size where it booted (changedetection.io, Leantime).
+    - Error logs as findings missed zerolog's colored `ERR` lines (Homebox).
+    - MongoDB 8 (`mongo:latest`) aborts in the arm64 guest of the Mac engine at its allocator's
+      first mapping (`MmapAligned() failed - unable to allocate with tag`). The cause in the
+      guest was not looked into; `mongo:7.0` was the agent's way around it.
+    - Done in Milestone 519 (tentative number): the cause is the Mac kernels' 39 bits of virtual
+      address. The Mac kernels of the epoch 10 have 48, and the diagnosis names the cause (item
+      299).

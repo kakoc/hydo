@@ -1769,6 +1769,18 @@ KitchenOwl's plan writes through its own API. Milestone 499's set stayed at 9 of
 own-API plans. A third set of 12 apps that hydo had never seen stayed at 2 of 12, with no own-API
 plan. The details are in `docs/HISTORY.md` Milestone 505; open item 294 has what stays open.
 
+**A coding agent with the onboarding skill (Milestone 509, tentative number).** Claude Code ran
+in headless mode, with the release's plugin as its only skill and hydo 0.14.0 on the Mac engine.
+It onboarded 20 of the 36 apps of Milestones 499 to 505 from fresh clones of their release tags.
+Each of the 14 sessions that ended by itself passed the run without faults after 70 s to 533 s of
+active time, writing through the app's own API. `--auto` had passed on 5 of these apps. For such
+agents `hydo guide TOPIC --outline` lists a topic's headings, and `hydo guide TOPIC <heading
+words>` prints one section. A failed provisioning quotes its failed command's output, and a
+failed setup command quotes its own output, kept as `logs/<service>.setup.log`. `--auto` writes
+hydo-drive's commands into a kept folder whose plan gained a resource. `hydo run` suggests a
+smaller guest only after a run that passed, and counts an initramfs root in whole pages. The
+details are in `docs/HISTORY.md` Milestone 509; open item 300 has what stays open.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

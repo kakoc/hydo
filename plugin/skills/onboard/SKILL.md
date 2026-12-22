@@ -66,6 +66,11 @@ Then run `hydo doctor`: it says whether this machine can build and run guests.
 - `hydo guide minimum-path`: one page with the least a first folder needs, for a project with
   its own binaries and no Compose file. Start writing from it, and read the full topics when a
   check or a run fails. An older hydo answers "no guide topic": use the full topics then.
+- Read a long topic one section at a time: `hydo guide <topic> --outline` lists its headings
+  with their sizes, and `hydo guide <topic> <heading words>` prints one section, such as
+  `hydo guide workflow onboarding without a client` for the section that a line names as
+  `hydo guide workflow`, "Onboarding without a client". `manifest` and `schema` are hundreds of
+  KB long. An older hydo prints the whole topic instead.
 - `hydo guide <topic>` for details (`hydo guide --list` lists the topics), `hydo guide schema` for
   the project format (authoritative: read the sections you use before you write them), and
   `hydo guide examples/...` for complete examples.
