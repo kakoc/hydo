@@ -1572,16 +1572,23 @@ fn address_space_hazard(text: &str) -> Option<String> {
         .unwrap_or(hydo_image::EPOCH + 1);
     let todo = if hydo_image::defaults(hydo_image::EPOCH, "arm64").arm64_va48 {
         format!(
-            "build the image again with this hydo, whose images (the fingerprint epoch {}) boot              a kernel with 48 bits on the Mac",
+            "build the image again with this hydo, whose images (the fingerprint epoch {}) boot \
+             a kernel with 48 bits on the Mac",
             hydo_image::EPOCH
         )
     } else {
         format!(
-            "on the Mac use a version whose allocator does not need it (MongoDB 7.0: mongo:7.0)              until hydo builds images at the fingerprint epoch {first}, whose Mac kernels have 48              bits, or run the image on hvx or KVM (x86_64)"
+            "on the Mac use a version whose allocator does not need it (MongoDB 7.0: mongo:7.0) \
+             until hydo builds images at the fingerprint epoch {first}, whose Mac kernels have 48 \
+             bits, or run the image on hvx or KVM (x86_64)"
         )
     };
     Some(format!(
-        "TCMalloc (the allocator of MongoDB 8.0 and later) aborted it at its start: it places its          memory at addresses up to 2^47, and the Mac engine's guest kernels of images built before          the fingerprint epoch {first} give a program 39 bits of virtual address (512 GiB), so          every placement fails (`MmapAligned() failed`; x86_64 guests have 47 bits); {todo}"
+        "TCMalloc (the allocator of MongoDB 8.0 and later) aborted it at its start: it places its \
+         memory at addresses up to 2^47, and the Mac engine's guest kernels of images built before \
+         the fingerprint epoch {first} (and of images with guest.proc_io: false) give a program 39 \
+         bits of virtual address (512 GiB), so every placement fails (`MmapAligned() failed`; \
+         x86_64 guests have 47 bits); {todo}"
     ))
 }
 
