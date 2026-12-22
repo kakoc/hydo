@@ -6,11 +6,11 @@ import's folder. Copy it to `hydo/` of an InvoiceShelf checkout of the tag `2.4.
 hydo-sql only: the webapp has no resource, because its write routes need a sign-in that the plan
 lacks.
 
-## Bug campaign S
+## The power-cut finding
 
-The first exploration (40 seeds of the process strategy, on KVM) failed 3 schedules. Each failure
-kills the webapp, which then restarts, and a power cut comes later. Each schedule gave the same
-fingerprint twice.
+Bug campaign S's first exploration (40 seeds of the process strategy, on KVM) failed 3
+schedules. Each failure kills the webapp, which then restarts, and a power cut comes later. Each
+schedule gave the same fingerprint twice.
 
 - What breaks: after the power cut, the webapp never starts again. Every start exits with status
   255 at `php artisan config:clear` with `Target class [config] does not exist`.
@@ -20,8 +20,8 @@ fingerprint twice.
   `AUTORUN_ENABLED=true`). `config:cache` writes `config.php` with `file_put_contents` and no
   fsync. At the next start `LoadConfiguration` requires the empty file and fails before `config`
   is bound, and `config:clear` needs that same boot.
-- Contrasts: the power cut without the restart passes. With `AUTORUN_LARAVEL_CONFIG_CACHE: "false"`
-  in the webapp's `env:`, the restart and the power cut pass.
+- Contrasts: the power cut without the restart passes. The restart and the power cut pass with
+  `AUTORUN_LARAVEL_CONFIG_CACHE: "false"` in the webapp's `env:`.
 
 The published hydo 0.14.0 on a KVM runner (AMD), with the webapp image rebuilt
 (`HYDO_ACCEPT_REBUILD=1`), each run twice:
