@@ -169,6 +169,9 @@ pub struct Cli {
     /// `HYDO_FFMPEG`: the encoder of `hydo report --video` (Milestone 399); None (unset or
     /// empty): `ffmpeg` on PATH.
     pub ffmpeg: Option<PathBuf>,
+    /// `HYDO_FETCH_IMAGE`: the `hydo-fetch-image` that `hydo/fetch-images.sh` runs (Milestone
+    /// 509, tentative number); None (unset or empty): the script finds it on PATH.
+    pub fetch_image: Option<PathBuf>,
     /// `HYDO_RUN_EXIT_ZERO`: `hydo run` exits with status 0 whenever its run finished, whatever
     /// its verdict (Milestone 506; the status before it). False: the verdict's status.
     pub run_exit_zero: bool,
@@ -268,6 +271,7 @@ impl Cli {
             release_dir: e.path_nonempty(HYDO_RELEASE_DIR),
             chrome: e.path_nonempty(HYDO_CHROME),
             ffmpeg: e.path_nonempty(HYDO_FFMPEG),
+            fetch_image: e.path_nonempty(HYDO_FETCH_IMAGE),
             run_exit_zero: e.set_not_0(HYDO_RUN_EXIT_ZERO),
             stop_status: if e.is(HYDO_STOP_STATUS, "1") { 1 } else { 2 },
             findings_store: e

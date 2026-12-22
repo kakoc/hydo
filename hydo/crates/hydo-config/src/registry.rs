@@ -563,6 +563,11 @@ variables! {
     /// The ffmpeg program that `hydo report --video` encodes the frames with (Milestone 399). The
     /// default is `ffmpeg` on PATH. An empty value means the default.
     HYDO_FFMPEG: Cli, User, "path", "ffmpeg on PATH", "hydo-cli";
+    /// The release's `hydo-fetch-image`, which the `hydo/fetch-images.sh` that `hydo compose`
+    /// writes runs; its default is `hydo-fetch-image` on PATH. When it is set, `hydo onboard`
+    /// prints the fetch step as it is, and `--auto` runs the script as it is (Milestone 509,
+    /// tentative number). An empty value means the default.
+    HYDO_FETCH_IMAGE: Cli, User, "path", "hydo-fetch-image on PATH", "hydo-cli";
     /// Set and not `0`: `hydo run`, and `hydo repro` of a schedule, exit with status 0 whenever
     /// the run finished, whatever its verdict, as before Milestone 506 (`--exit-zero` does the
     /// same for one command). Otherwise the status is the verdict's: 0 OK, 1 VIOLATION, 2 ERROR.

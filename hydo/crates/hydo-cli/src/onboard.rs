@@ -412,9 +412,9 @@ fn look(top: &Path) -> Found {
 /// `hydo-fetch-image` on PATH, and a hydo from `cargo install` or `hydo setup --get` keeps it in
 /// its release directory, which is not on PATH: then the command names it with
 /// `HYDO_FETCH_IMAGE`, so that the step works as printed.
-fn fetch_command(root: &Path, path: &str) -> String {
+fn fetch_command(ctx: &Ctx, path: &str) -> String {
     let script = format!("sh {path}");
-    let Some(tool) = fetch_tool(root) else {
+    let Some(tool) = fetch_tool(ctx) else {
         return script;
     };
     let p = tool.display().to_string();
@@ -432,9 +432,9 @@ fn fetch_command(root: &Path, path: &str) -> String {
 /// The release's `hydo-fetch-image` when the generated `hydo/fetch-images.sh` would not find it:
 /// it is not on PATH (a hydo from `cargo install` or `hydo setup --get`, or one called by its
 /// path), and `HYDO_FETCH_IMAGE` does not name it already.
-pub(crate) fn fetch_tool(root: &Path) -> Option<std::path::PathBuf> {
-    let named = std::env::var_os("HYDO_FETCH_IMAGE").is_some_and(|v| !v.is_empty());
-    fetch_tool_of(root, named || on_path("hydo-fetch-image"))
+pub(crate) fn fetch_tool(ctx: &Ctx) -> Option<std::path::PathBuf> {
+    let named = ctx.config.cli.fetch_image.is_some();
+    fetch_tool_of(&ctx.root, named || on_path("hydo-fetch-image"))
 }
 
 /// [`fetch_tool`] once the environment is read: `found` when the script finds the tool by itself.
@@ -720,7 +720,7 @@ pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
         // Milestone 509 (tentative number): `--auto` runs the generated fetch script itself, so it
         // names the release's `hydo-fetch-image` as the printed command does (a coding agent that
         // called hydo by its path, as the skill says, got "fetching the images stopped").
-        let tool = fetch_tool(&ctx.root);
+        let tool = fetch_tool(ctx);
         return crate::autogen::run_auto(
             dir,
             had_hydo,
@@ -792,7 +792,7 @@ pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
         };
         println!(
             "First: copy the images in once (needs network): {}",
-            fetch_command(&ctx.root, &script)
+            fetch_command(ctx, &script)
         );
     }
     if let Some(k) = installed.first() {
