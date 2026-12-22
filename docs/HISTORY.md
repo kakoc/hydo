@@ -44509,3 +44509,143 @@ Nothing recorded moves at the epoch 9: `hydo-bench rebaseline --platform kvm --c
 gave every recorded KVM value, twice each, with every image built twice with the same bytes.
 From the epoch 10 KVM's guest debugging stays on. The Redis schedule of the verification kept its values with
 it, with and without the system-call clock. Open item 105 names it for the next pass.
+
+## Milestone 519 (tentative number): the Mac engine runs MongoDB 8.0
+
+A measurement of the onboarding skill (Milestone 509) imported GrowthBook's Compose file on the
+Mac. Its `mongo:latest`, MongoDB 8.2, stopped the route twice. First `hydo build` refused the
+import's own `guest.cpu: v3` on arm64. Then mongod stopped itself at its start:
+
+```text
+src/third_party/tcmalloc/dist/tcmalloc/system-alloc.cc:758] MmapAligned() failed - unable to
+allocate with tag (hint=0xf2e00000000, size=1073741824, alignment=1073741824) - is something
+limiting address placement?
+```
+
+The agent then switched to `mongo:7.0`. Many Compose files name `mongo:8`, so this milestone finds
+both causes and fixes them in a general way. `hydo_image::EPOCH` stays 9, and nothing recorded
+moves.
+
+**1. Why mongod stopped.** TCMalloc is the memory allocator that MongoDB 8.0 builds in. Its
+`MmapAligned()` (`tcmalloc/system-alloc.cc` of MongoDB's r8.0.4) asks for each region of memory at
+a chosen address with `MAP_FIXED_NOREPLACE`, and tries 1,000 addresses before it gives up:
+
+- `kAddressBits` is 48 on aarch64 Linux (`tcmalloc/internal/config.h`), and the hint keeps the
+  low 47 bits of a random number.
+- Bits 42 to 44 of each address are a tag that names the type of memory (`kTagShift`, `kTagMask`
+  in `tcmalloc/common.h`). A 1 GiB region of the tag 3 lies between 2^43 and 2^44.
+- The Mac engine's guest kernels are built from `allnoconfig` with 4 KiB pages, and `allnoconfig`
+  chooses `CONFIG_ARM64_VA_BITS_39`. The kernel's `_text` is at `ffffffc080000000`, and a program
+  has 512 GiB, 2^39 bytes, of address space.
+
+Every hint is then outside the program's address space, each `mmap` fails, and TCMalloc stops
+the program.
+x86_64 guests give a program 47 bits, so hvx and KVM were not affected. The guest's RAM, its
+overcommit settings and `vm.max_map_count` play no part: the mappings are `PROT_NONE` reservations.
+
+**2. The fix: 48 bits in the Mac kernels of the epoch 10.** The three Mac kernels of the epoch 10,
+Milestone 510's kernels with SYN cookies, now also have `CONFIG_ARM64_VA_BITS_48=y`
+(`hv/hvm/explore/hvm-va48.config`). `build-guest-cg.sh` and `build-guest-containers.sh` append it
+with `SYNCOOKIES=1` and check that the `.config` says `CONFIG_ARM64_VA_BITS=48`. Each `.config`
+differs from Milestone 510's in these lines only: `CONFIG_ARM64_VA_BITS_48`,
+`CONFIG_ARM64_VA_BITS=48`, `CONFIG_PGTABLE_LEVELS=4` and `CONFIG_ARCH_MMAP_RND_BITS_MAX=33`. Each
+kernel was built on two GitHub runners to the same kernel, `.config`, map and `.btf` (run
+51148843603):
+
+| kernel | sha256 | runners |
+|---|---|---|
+| `Image-explore-io-sc` | `8670bdc5…` | AMD EPYC 7763, Intel Xeon 6973P-C |
+| `Image-explore-netns-io-sc` | `7deaf0cb…` | AMD EPYC 9V45, Intel Xeon 6975P-C |
+| `Image-explore-containers-io-sc` | `7f22122b…` | AMD EPYC 9V74, AMD EPYC 7763 |
+
+They replace Milestone 510's pins of the same names (`0cf43e85…`, `9162db0e…`, `8f103b60…`), which
+no release shipped. `hydo_image::EpochDefaults::arm64_va48` names the change, and it is true for
+arm64 from the epoch 10, as `syn_cookies`. An image whose manifest says `guest.proc_io: false`
+keeps the kernels of the epoch 6, with 39 bits.
+
+The Mac engine reads the kernel's instructions in one place: its single-step check for exclusive
+loads finds the instruction at the program counter in the kernel image. The image lies at
+`ffffffc080000000` in a 39-bit kernel and at `ffff800080000000` in a 48-bit kernel.
+`hydo_hvm::layout::kimage_offset` knows both. Before, the check skipped every instruction of a
+48-bit kernel. The other walks of the guest's page tables (the spin observer, the function
+contracts, `hydo inspect stacks`) take the number of bits from `TCR_EL1` already.
+
+**3. `guest.cpu: v3` on arm64.** `hydo compose` writes `guest.cpu: v3` for MongoDB 5.0 and later,
+because their x86_64 builds need AVX. The same hydo.yaml builds for both architectures, but an
+arm64 build refused it: `guest.cpu: v3 (AVX/AVX2) is an x86_64 option; --arch arm64 cannot use
+it`. Now an arm64 build leaves the setting out with a warning, and its image is the image without
+the setting:
+
+```text
+hydo-build: warning: guest.cpu: v3 (AVX/AVX2) is an x86_64 setting: the --arch arm64 build leaves it out
+```
+
+The image carries the manifest as written, so `hydo run` and `hydo explore` run a Mac image whose
+manifest says `v3` at the Mac's one CPU level. `hydo explore --cpu v3` on the Mac is still refused.
+No recorded arm64 image has the setting, because every build of one was refused.
+
+**4. The diagnosis.** A service or command whose log has TCMalloc's `MmapAligned() failed` gets the
+cause as its first likely line, in `hydo run`'s output and in `hydo inspect diagnose`. At the epoch
+9 it names `mongo:7.0`, hvx, and KVM as the ways around. From the epoch 10 it says to build the
+image again. The new hydo on the epoch-9 image built by hydo 0.14.0:
+
+```text
+hydo: likely: mongo: TCMalloc (the allocator of MongoDB 8.0 and later) aborted it at its start: it
+places its memory at addresses up to 2^47, and the Mac engine's guest kernels of images built before
+the fingerprint epoch 10 (and of images with guest.proc_io: false) give a program 39 bits of
+virtual address (512 GiB), so every placement fails (`MmapAligned() failed`; x86_64 guests have 47
+bits); build the image again with this hydo, whose images (the fingerprint epoch 10) boot a kernel
+with 48 bits on the Mac
+```
+
+That hydo was built with `EPOCH` set to 10 for the proof, hence the last clause.
+
+**5. Proof.** The case is a one-service Compose file with `mongo:8.0` (`docker.io/library/mongo`,
+index `409c6c0c…`, arm64 `6661e5c4…`, amd64 `1330e3de…`) and a named volume for `/data/db`. `hydo
+compose` imported it unchanged but for three things: `guest.ram_mib: 2560` (the build's own
+advice), a readiness check by `mongosh` (a `ping` through `hydo-oci mongo`), and the test. Each of
+10 steps inserts one document with `writeConcern {w: 1, j: true}` and reads it back with
+`mongosh`. The check reads every acknowledged id back at the end.
+
+| engine | hydo | epoch | kernel | verdict | fingerprint |
+|---|---|---|---|---|---|
+| Mac | 0.14.0 | 9 | `Image-explore-containers-io` | ERROR service start (mongo), `MmapAligned() failed` | `72c2cdd935a2db40` |
+| Mac | this branch | 9 | `Image-explore-containers-io` | the same, with the diagnosis of part 4 | `72c2cdd935a2db40` |
+| Mac | this branch | 10 | `Image-explore-containers-io-sc` | OK (all 10 acknowledged ids found) | `6492111b022b8e58` twice |
+| Mac | this branch | 10 | `Image-explore-containers-io-sc` | OK for `disk=cut \| run C=5` (all 5 acknowledged ids found after the power cut) | `d9f738a98291f984` |
+| KVM | this branch | 9 | `bzImage` (containers) | OK (all 10 found) on AMD EPYC 7763 and Intel Xeon 6973P-C | `0e92a9471f4845f6` four times |
+| hvx | 0.14.0 | 9 | hvx's kernel | OK (all 10 found) | `98ebab667d2bd70c` twice |
+
+The Mac's epoch-10 image (`ab5ec638…`) was built from the hydo.yaml with `guest.cpu: v3`, and the
+build printed the warning of part 3. The KVM runs were in the one-off workflow `tmp-m519-proof`
+(run 51150815481) with the published 0.14.0 Linux release and this branch's programs. MongoDB
+needs no change on x86_64: the import's `guest.cpu: v3` gives it AVX. The Redis quickstart example
+also ran on the 48-bit kernel at the epoch 10: `disk=none | run` OK (`ec7b051a19b81372`), and
+`disk=cut | run C=12 R=everysec` lost `k:0`, the example's known loss (`4106d54a96752175`).
+
+**6. Nothing recorded moves at the epoch 9.** The kernels of the epochs 1 to 9 do not change, and
+the x86_64 paths of the change are only the diagnosis's text. The Mac engine's new address
+check reads memory and changes no state: the epoch-9 MongoDB image gave `72c2cdd935a2db40` with
+hydo 0.14.0 and with this branch. This branch's `hydo` and `hydo-hvm` at the epoch 9 built the
+Redis quickstart image `2b98c277…`, the recorded one, and gave its recorded values (fingerprint
+and controller hash) for `disk=none | run` (`82233d670b839842`, `4d742afc8dcbdf05`), `disk=cut |
+run C=12 R=everysec` (`36128498fc8e9f2a`, `f481b6ee9f4ceb7d`) and `disk=cut | run C=12`
+(`f44cba1aa5c2c958`, `f6bac8da2cdfbcce`). With that build, the diagnosis of the epoch-9 MongoDB
+image names `mongo:7.0` and hvx or KVM.
+
+**What the epoch 10 moves.** Every value of a Mac image of the epoch 10 moves with the kernel, as
+with Milestone 510's kernels. Milestone 510's Mac values at the epoch 10 (`5adf2a81a3321591` and
+`8695a8738ea34645`) were made with its kernels of 39 bits and move too. KVM and hvx values do not
+move with this milestone.
+
+**Checks.** On the bare-metal machine with this branch's tree: `cargo fmt --all --check` and
+`cargo clippy -D warnings` of hydo-image, hydo-manifest, hydo-control, hydo-explore, hydo-hvm,
+hydo, hydo-engine, hydo-kvm and hydo-release pass. The tests of hydo-image (24), hydo-hvm (21),
+hydo-control (198), hydo-explore (209), hydo-engine (32), hydo-kvm (113), hydo-release (26),
+hydo-config (8), hydo (459) and `hydo-agents --test it` (16) pass. hydo-manifest passes 104 and
+fails `equivalence::same_as_hydo_build` on 25 answers, each an `--arch arm64` load of a manifest
+with `guest.cpu: v3`: the refusal of part 3 is gone, so the load ends at the next check. The
+answers need `HYDO_BLESS=1` once the change is accepted.
+
+**What stays open.** Open item 299: `mongo:8.0` runs on the Mac only at the epoch 10, and
+`guest.proc_io: false` keeps 39 bits.

@@ -1839,8 +1839,7 @@ impl Vmm {
                     self.m.n_steps += 1;
                     let pc = self.rd(HV_REG_PC);
                     let mut insn = 0u32;
-                    if pc >= KIMAGE_VA {
-                        let o = pc - KIMAGE_VA + (KERNEL_IPA - RAM_BASE);
+                    if let Some(o) = kimage_offset(pc) {
                         if o + 4 <= self.ram_size {
                             let b = self.ram.bytes();
                             insn = u32::from_le_bytes(

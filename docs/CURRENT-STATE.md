@@ -904,6 +904,17 @@ guest's. `hydo compose` carries Compose's `sysctls:` and `shm_size:` over, and w
 1024. `hydo build` warns about such a service without the key. On KVM, LinkAce 2.6.5's run without faults stopped with `listen tcp :80: bind: permission denied` and passed with `guest.container_sysctls: true`. The compose-voting and Ghost examples passed with both keys. The reference is
 MANIFEST.md "Kernel settings" and "The host name variable"; open item 297 has what is left.
 
+**48 bits of virtual address in the Mac kernels of the fingerprint epoch 10 (M519, tentative
+number).** The Mac guest kernels gave a program 39 bits, 512 GiB, of address space, the default
+of `allnoconfig` with 4 KiB pages. TCMalloc, the allocator of MongoDB 8.0, places its memory at
+addresses up to 2^47, so `mongo:8.0` aborted at its start with `MmapAligned() failed`. The three
+Mac kernels of the epoch 10 now also have `CONFIG_ARM64_VA_BITS_48=y`
+(`hydo_image::EpochDefaults::arm64_va48`), and each was built twice to the same bytes. At the
+epoch 10 `mongo:8.0` passed a read and write test twice with one fingerprint on the Mac. On KVM
+and hvx it passes at the epoch 9, because x86_64 guests give a program 47 bits. At the epoch 9 the
+diagnosis names the cause and `mongo:7.0` as the way around. The details are in
+`docs/HISTORY.md` Milestone 519.
+
 ## One service's own clock
 
 **One service's own wall clock (M372, tentative number; a prototype on hvx).** `services[].clock:
@@ -1363,7 +1374,8 @@ leaves to Docker:
   `setup`, `migrate`, `seed`, or `fix`. Its command runs in the `setup:` of the services that need what it
   makes, else in `provision:`. It runs once for the data disk, as Docker never runs a finished
   one-shot container again.
-- MongoDB 5.0 and later get `guest.cpu: v3`, because they stop with SIGILL without AVX.
+- MongoDB 5.0 and later get `guest.cpu: v3`, because they stop with SIGILL without AVX. An
+  arm64 build leaves the setting out with a warning (M519, tentative number).
 
 With one bind mount for its air-gapped restriction, `hydo onboard --auto` on `Rocket.Chat`'s own
 Compose files passed its run without faults (33 commands). Its 20 schedules found the example's

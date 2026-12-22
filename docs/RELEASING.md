@@ -136,7 +136,8 @@ filled once from the machine with the Nix store paths).
   built from a tree after a release can pin a guest file that the release lacks; `hydo setup`
   then names the file and refuses (Milestone 301).
 - From the first release with Milestone 510, both tarballs also ship the kernels with SYN cookies
-  for the fingerprint epoch 10. Linux: `guest/bzImage-kvm-io-sc`, `guest/bzImage-kvm-smp-io-sc`,
+  for the fingerprint epoch 10. The Mac kernels among them also have 48 bits of virtual address
+  (Milestone 519). Linux: `guest/bzImage-kvm-io-sc`, `guest/bzImage-kvm-smp-io-sc`,
   `guest/bzImage-kvm-containers-io-sc` and `guest/bzImage-kvm-smp-containers-io-sc` (in
   `~/hydo/build`, made by `PROCIO=1 SYNCOOKIES=1 [SMP=1] [CONTAINERS=1] sh
   hv/kvm/linux/build-kernel.sh` with a sandboxed Nix). Mac: `Image-explore-io-sc`,

@@ -187,8 +187,15 @@ pub fn image_guest(image: &Path) -> Result<hydo_manifest::Guest, String> {
     let params = hydo_engine::image::embedded_file(image, "etc/hydo/params")
         .map(|t| hydo_manifest::parse_params_file(&t))
         .unwrap_or_default();
-    guest_of_embedded(&text, compose.as_deref(), &params)
-        .map_err(|e| format!("{}: /etc/hydo/hydo.yaml: {e}", image.display()))
+    let mut g = guest_of_embedded(&text, compose.as_deref(), &params)
+        .map_err(|e| format!("{}: /etc/hydo/hydo.yaml: {e}", image.display()))?;
+    // Milestone 519 (tentative number): an arm64 build leaves `guest.cpu: v3` out
+    // (`hydo_manifest::validate::drop_x86_cpu`), but the image carries the manifest as written;
+    // a Mac image (an arm64 initramfs) runs at the one CPU level the Mac engine has
+    if g.cpu == "v3" && image.to_string_lossy().ends_with(".cpio.gz") {
+        g.cpu = "v2".into();
+    }
+    Ok(g)
 }
 
 /// [`image_guest`] from the image's files: the manifest text, its plan meta and its parameter

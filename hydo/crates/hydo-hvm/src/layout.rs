@@ -38,8 +38,27 @@ pub const PCT_MAX: usize = 64;
 pub const RXQ: usize = 4096;
 /// the stage-2 protection granule (16 KiB host pages)
 pub const PG: u64 = 0x4000;
-/// the base of the kernel's linear map of the image (the single-step exclusive-load check)
+/// the base of the kernel's linear map of the image (the single-step exclusive-load check) in a
+/// guest kernel with 39 bits of virtual address (`KIMAGE_VADDR`: the end of the 2 GiB of modules
+/// above `PAGE_END`), the kernels before the fingerprint epoch 10
 pub const KIMAGE_VA: u64 = 0xffff_ffc0_8000_0000;
+/// the same in a guest kernel with 48 bits of virtual address, the kernels of the fingerprint
+/// epoch 10 and later (Milestone 519, tentative number)
+pub const KIMAGE_VA_48: u64 = 0xffff_8000_8000_0000;
+
+/// The guest RAM offset of the kernel image's instruction at virtual address `pc`, for the guest
+/// kernels with 39 and with 48 bits of virtual address: the kernel image lies at the base of its
+/// kind, and a 39-bit kernel has no address between the two bases that runs code of its image.
+pub fn kimage_offset(pc: u64) -> Option<u64> {
+    let base = if pc >= KIMAGE_VA {
+        KIMAGE_VA
+    } else if pc >= KIMAGE_VA_48 {
+        KIMAGE_VA_48
+    } else {
+        return None;
+    };
+    Some(pc - base + (KERNEL_IPA - RAM_BASE))
+}
 
 pub const BOOTARGS: &str =
     "console=ttyS0 earlycon=uart8250,mmio,0x09000000 clocksource.arm_arch_timer.evtstrm=0 \
@@ -65,3 +84,22 @@ pub const STOP_HOST_TIME: i32 = 8;
 /// the engine found ([`crate::loops`]); the host runs the schedule again with the address in
 /// `loop=`. The address is `Vmm::loop_found`.
 pub const STOP_SPIN_LOOP: i32 = 9;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Milestone 519 (tentative number): the kernel's `_text` of the kernels with 39 and with 48
+    /// bits of virtual address is the first byte of the image in RAM, and an address of neither
+    /// image has no offset.
+    #[test]
+    fn kimage_offset_of_both_kernels() {
+        let text = KERNEL_IPA - RAM_BASE;
+        assert_eq!(kimage_offset(0xffff_ffc0_8000_0000), Some(text));
+        assert_eq!(kimage_offset(0xffff_ffc0_8001_0010), Some(text + 0x1_0010));
+        assert_eq!(kimage_offset(0xffff_8000_8000_0000), Some(text));
+        assert_eq!(kimage_offset(0xffff_8000_8001_0010), Some(text + 0x1_0010));
+        assert_eq!(kimage_offset(0x0000_ffff_8000_0000), None);
+        assert_eq!(kimage_offset(0xffff_0000_0000_0000), None);
+    }
+}

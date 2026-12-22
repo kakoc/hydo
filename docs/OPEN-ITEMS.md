@@ -4590,6 +4590,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       RabbitMQ proof passed on KVM and on the Mac with images of the epoch 10. What stays is the
       raise of the epoch to 10 and a release that ships the kernels; the release index takes their
       lines then.
+    - Milestone 519 (tentative number) replaced the pins of the three Mac kernels with kernels that
+      also have 48 bits of virtual address (item 299). The KVM kernels stay Milestone 510's.
     - At the epoch 10 on KVM, two regressions of the RabbitMQ example end `OK` (run 51119296978):
       `stream-keeps-no-leader-after-backward-clock-step` and
       `stream-loses-confirmed-messages-at-power-cut`. The pass of the epoch 10 checks whether
@@ -4643,3 +4645,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The golden `hydo/crates/hydo-explore/tests/golden/identity-quick.txt` reads the Mac
       examples, and the new `ledger-loop` is not in it yet. It needs `HYDO_BLESS=1` in the next
       batch of goldens.
+
+299. What Milestone 519 (tentative number) left of MongoDB 8.0 on the Mac engine. The number may
+    change.
+    - `mongo:8.0` runs on the Mac only in an image of the fingerprint epoch 10, whose kernels have
+      48 bits of virtual address. Until a release raises the epoch, the way around on the Mac is
+      `mongo:7.0`, and the diagnosis says so.
+    - An image whose manifest says `guest.proc_io: false` keeps the kernels of the epoch 6 at
+      every epoch, with 39 bits. MongoDB 8.0 aborts there too.

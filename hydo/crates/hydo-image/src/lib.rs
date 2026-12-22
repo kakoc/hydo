@@ -411,6 +411,13 @@ pub struct EpochDefaults {
     /// leaves it, which an image built before keeps: from epoch 10. `HYDO_KVM_GUEST_DEBUG`
     /// turns it on or off for any image.
     pub kvm_guest_debug: bool,
+    /// The Mac engine boots the image with a guest kernel that has 48 bits of virtual address
+    /// (`CONFIG_ARM64_VA_BITS_48`, Milestone 519, tentative number): the kernels of
+    /// [`EpochDefaults::syn_cookies`] on arm64 carry both lines. With 39 bits, the default of 4
+    /// KiB pages, a program had 512 GiB of address space, and TCMalloc, the allocator of MongoDB
+    /// 8.0 and later, which places its memory at addresses up to 2^47, aborted it at its start
+    /// with `MmapAligned() failed`. x86_64 guests have always had 47 bits for a program.
+    pub arm64_va48: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -495,6 +502,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_hostname_env: epoch >= 10,
         loop_clock: epoch >= 10,
         kvm_guest_debug: epoch >= 10,
+        arm64_va48: arch == "arm64" && epoch >= 10,
     }
 }
 
@@ -1112,6 +1120,21 @@ mod tests {
                 ..defaults(9, "x86_64")
             }
         );
+        // every key of the epoch 10 on arm64: the x86_64 ones and Milestone 519's 48-bit kernels
+        assert_eq!(
+            defaults(10, "arm64"),
+            EpochDefaults {
+                kvm_syscall_clock: true,
+                hvm_syscall_clock: true,
+                syn_cookies: true,
+                container_sysctls: true,
+                oci_hostname_env: true,
+                loop_clock: true,
+                kvm_guest_debug: true,
+                arm64_va48: true,
+                ..defaults(9, "arm64")
+            }
+        );
         // Milestone 510 (tentative number): the guest kernels with SYN cookies wait for the
         // epoch 10, on both architectures
         for arch in ["x86_64", "arm64"] {
@@ -1122,6 +1145,18 @@ mod tests {
             let d = defaults(10, arch);
             assert!(d.container_sysctls && d.oci_hostname_env, "{arch}");
         }
+        // Milestone 519 (tentative number): 48 bits of virtual address in the Mac engine's guest
+        // kernels, the same kernels as the SYN cookies; x86_64 guests always had 47 bits
+        for e in 0..=12 {
+            assert!(!defaults(e, "x86_64").arm64_va48, "epoch {e}");
+            assert_eq!(
+                defaults(e, "arm64").arm64_va48,
+                defaults(e, "arm64").syn_cookies,
+                "epoch {e}"
+            );
+        }
+        assert!(!defaults(9, "arm64").arm64_va48);
+        assert!(defaults(10, "arm64").arm64_va48);
     }
 
     /// Milestone 482 (tentative number): the guest's host name of each architecture, and the

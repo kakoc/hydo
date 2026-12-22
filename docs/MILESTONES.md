@@ -2202,3 +2202,8 @@ build machine, before 2026-10-13.
   guest's first `MOV` to a debug register, while the guest owned the hardware's debug registers.
   A full-state look's breakpoint then became the guest's own. The look gives up there, and from
   the fingerprint epoch 10 KVM's guest debugging stays on.
+- Milestone 519 (tentative number): `mongo:8.0` stopped at its start on the Mac. The Mac kernels
+  gave a program 39 bits of address space, and TCMalloc places memory up to 2^47. The Mac
+  kernels of the fingerprint epoch 10 have 48 bits, and there `mongo:8.0` passed twice with one
+  fingerprint. An arm64 build leaves the import's `guest.cpu: v3` out instead of refusing it, and
+  the diagnosis names the cause. Nothing recorded moved (open item 299).

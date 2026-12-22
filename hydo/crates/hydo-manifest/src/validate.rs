@@ -2513,6 +2513,26 @@ fn validate_errors(m: &mut Value) -> R<()> {
     Ok(())
 }
 
+/// Milestone 519 (tentative number): `guest.cpu: v3` names x86_64's AVX and AVX2, which an
+/// arm64 guest has no use for. `hydo compose` writes it for an image that needs AVX on x86_64
+/// (MongoDB 5.0 and later), and the same hydo.yaml builds for both architectures, so an arm64
+/// build drops the setting with a warning instead of refusing the manifest (before, `hydo build`
+/// on the Mac refused every imported MongoDB). The image is then the one without the setting.
+pub fn drop_x86_cpu(m: &mut Value, arch: &str, warnings: &mut Vec<String>) {
+    if arch != "arm64" {
+        return;
+    }
+    let Some(g) = m.get_mut("guest").and_then(Value::as_object_mut) else {
+        return;
+    };
+    if g.get("cpu") == Some(&Value::String("v3".into())) {
+        g.remove("cpu");
+        warnings.push(format!(
+            "guest.cpu: v3 (AVX/AVX2) is an x86_64 setting: the --arch {arch} build leaves it out"
+        ));
+    }
+}
+
 /// `check_ram_arch(m, arch)`.
 pub fn check_ram_arch(m: &Value, arch: &str) -> R<()> {
     let guest = or_map(obj_get(m, "guest"));
@@ -2534,11 +2554,6 @@ pub fn check_ram_arch(m: &Value, arch: &str) -> R<()> {
                 max
             )));
         }
-    }
-    if get(&guest, "cpu")? == Some(&Value::String("v3".into())) && arch != "x86_64" {
-        return Err(err(format!(
-            "guest.cpu: v3 (AVX/AVX2) is an x86_64 option; --arch {arch} cannot use it"
-        )));
     }
     // Milestone 372: hydo-clock reads and writes x86_64 registers; the arm64 build is not made
     if arch != "x86_64" {
