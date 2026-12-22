@@ -41691,3 +41691,143 @@ host name line in `/etc/hosts`. `sh ci/vale.sh` has no findings.
 with the module of 0.13.x refuses an image of the epoch 9 on hvx (open item 270). The 0.14.0
 release's version moves the images that carry hydo's version again (`--changed-only`, as in
 section 44 of docs/REBASELINE.md).
+
+## Milestone 501 (tentative number): items inside other items, a setup token without a description, and user switches in called scripts
+
+Status: done on 2026-12-22, on GitHub's KVM runners, on the branch `m501-auto-nested-items` (from
+`main` at `921a64f50`). The number may change at the merge. No VM ran on the Mac or on the
+bare-metal machine. Nothing recorded moved.
+
+Open item 288 named three gaps of `--auto` that Milestones 493, 495, and 496 left. Vikunja's plan
+wrote projects, because a task is made under a project's path (`PUT /projects/{id}/tasks`). A
+setup route of the route scan got no token, because the scan listed no `GET` routes. A user switch
+in a script that the entrypoint starts was not found. Each fix below is general. No code path
+names an app.
+
+**1. Items inside other items.** A description's create under one or two path parameters is a
+candidate of the trial write now:
+
+- Each parameter's collection (the path before it) is made first by a `setup` line through its
+  own create, and `keep` gives its id to the path. Parameters of other names match
+  (`/projects/{id}/views` and `/projects/{project}/views/{view}/buckets`).
+- The item is read back under its own path (`.../buckets/{x}`), else at a collection of the same
+  word at the top of the API (`GET /tasks/{id}`).
+- Its score counts the routes under its path and under that top collection. When the README's
+  head names the item, it scores one more than the item that holds it.
+
+A required field of a description's body that names another item (`board_id`) gets that item
+from a `setup` line too. A number's id goes into the body without quotes. The route scan does the
+same for a `POST` under one parameter (`POST /api/boards/:boardId/cards`), and a NestJS item route
+`:id` counts as the read of one item. The head of Vikunja's README names tasks, so its plan
+writes tasks:
+
+```text
+  setup PUT /api/v1/projects {"background_blur_hash":"{v}","background_information":"{v}","description":"{v}","max_permission":0,"position":1,"title":"{v}"}
+  keep project id
+  write PUT /api/v1/projects/{project}/tasks {"description":"{v}","identifier":"{v}","percent_done":1,"position":1,"priority":1,"repeat_after":1,"repeat_mode":0,"title":"{v}"}
+  sid json id
+  read /api/v1/tasks/{sid}
+```
+
+The task's body leaves out more of the fields that the server sets. An optional text named like a
+time (`due_date`, `done_at`, `startedAt`) has no format in Vikunja's description, and the item's
+value is no time. An optional count (`comment_count`) and a field whose description says
+`calculated`, `system-controlled` or `cannot be set` stay out too. An enumeration behind Swagger's
+`allOf` is its first value (`repeat_mode: 0`), not an empty object.
+
+**2. A setup token from the code's `GET` routes.** A setup route of the scan may take a required
+text named like `token`. Then the scan runs once more and lists the `GET` routes of the same
+frameworks. `hydo rules scan --kind writes` lists no reads, as before. Up to three of them are alternatives,
+each a `firstuser GET` line with a `keep`:
+
+- a `GET` whose handler's next 60 lines name the field;
+- a `GET` under the setup's path or beside it (`GET /api/setup/status` beside `POST /api/setup`);
+- a `GET` whose last word names settings (`properties`, `settings`, `config`).
+
+No famous app was found whose setup takes such a token without an OpenAPI description. Metabase
+has one, and the scan does not read its Clojure routes. Pangolin prints its setup token in its log,
+BookOrbit and Infisical take theirs from the environment, and Logarr's is optional. Semaphore's
+status route gives its token only when `REQUIRE_SETUP_TOKEN=false`, and its stack needs LiveKit and
+an S3 store. The proof used a small example of hydo's own, `notes`: a Node service on
+`node:22-alpine` whose `POST /api/setup` requires the `setupToken` of `GET /api/setup/status`.
+Its plan:
+
+```text
+  firstuser GET /api/setup/status
+  keep setuptoken setupToken
+  firstuser POST /api/setup {"username":"hydo-drive","password":"Hydo-drive-pass-1","setupToken":"{setuptoken}"}
+  login POST /api/login {"username":"hydo-drive","password":"Hydo-drive-pass-1"}
+  token auto
+  write POST /api/notes {"title":"{v}","text":"{v}"}
+  sid json id
+  read /api/notes/{sid}
+```
+
+**3. A user switch in a script that the entrypoint starts.** `hydo build --check` follows the
+service's start past an init (`tini`, `dumb-init`, `catatonit`) and a shell (`sh script`). When the
+entrypoint script does not switch, the check reads the scripts that it starts, two levels deep:
+
+- `exec "$@"` with the image's command;
+- `exec`, `source` or `.` of a file, and a line that runs a script by its path;
+- a supervisor's service scripts (`s6-svscan /etc/s6` runs `/etc/s6/*/run`, as `runsvdir` does).
+
+`Image::tree_view` reads the layers once for all of these files and matches a pattern with `*`
+parts. Dragonfly's image starts `tini -- entrypoint.sh`, and Gitea's rootful image starts
+`/usr/bin/entrypoint`, whose `exec "$@"` runs `s6-svscan /etc/s6`:
+
+```text
+hydo-build: warning: services: server: starts as root, and the script /etc/s6/gitea/run, which its entrypoint /usr/bin/entrypoint starts, switches to the user git (1000:1000) with su-exec (line 5): ...
+```
+
+**The proof.** Each job installed the published 0.13.1 Linux release without the module and put
+the programs of one commit over it: `main` at `921a64f50` (before) or this branch (after). Both
+built `hydo-drive` with the pinned bytes `63a44a1f…`. Each app came from its release tag. Each job
+ran `hydo onboard --auto --workers 1` with the seeds of the table, on KVM, one app per runner
+(the workflow runs 50991961977 and 50996183535 of a temporary branch, deleted after them). The
+times are the whole `--auto`, with the exploration.
+
+| app | before (`main` at `921a64f50`) | after (this branch) |
+|---|---|---|
+| Vikunja 2.8.0, its example Compose file, 10 seeds | passed after 64 s, writing projects: 18 acknowledged projects were read back. 3 of 10 schedules failed | passed after 78 s, writing tasks in a project that a setup line made: 32 acknowledged tasks were read back. 4 of 10 schedules failed |
+| hydo's `notes` example, 10 seeds | stopped after 12 s: `firstuser POST /api/setup answered 403: {"error":"wrong setup token"}`. The plan sent `"setupToken":"hydo"` | passed after 51 s. The plan read the token from `GET /api/setup/status`: 33 acknowledged notes were read back. 0 of 10 failed |
+| Dragonfly v2.1.0 with `--dir /var/lib/dfly` on a bind folder, a Compose file of one service, 10 seeds | stopped after 38 s: `SAVE answered ERR Permission denied: Couldn't open file for writing` | passed after 62 s, with `owner: "999:999"` on its two data folders: 33 acknowledged writes were read back. 0 of 10 failed |
+| Gitea 28.4.0, the rootful image of its Docker guide (import, image fetch and `hydo build --check` only: the plan has no resource) | the check named no user switch | the check named `/etc/s6/gitea/run`, which switches to `git` (1000:1000) with `su-exec` |
+| Umami 3.5.1, 5 seeds | not run (Milestone 496 on hvx: passed after 108 s) | passed after 170 s, writing websites: 10 acknowledged websites were read back. 0 of 5 failed |
+| Docmost 0.98.1, 5 seeds | not run (Milestone 496 on hvx: passed after 457 s) | passed after 471 s, with the same retry with `writable: overlay`, writing pages in a space: 10 acknowledged writes were read back. 2 of 5 schedules failed |
+| Metabase 0.66.1, its tree as the tag has it, 5 seeds | stopped after 733 s: `POST /api/database: 400 {"errors":{"engine":"value must be a valid database engine."}}` | passed after 970 s, with the same two retries (`writable: overlay`, then more RAM), writing dashboards: 9 acknowledged dashboards were read back. 0 of 5 failed |
+
+**Metabase's whole tree.** Milestone 496's proof ran on a copy of Metabase's tag that lacked most
+of its files. The runners' copy of the tag has `resources/openapi/openapi.json`, which the search
+finds before `docs/api.json`. In that description the databases score highest, and their create
+takes an `engine` that the description does not list, so `main`'s plan stopped. A collection of
+`database` or `datasource` is a connection to an outside store now, as `connection` and `provider`
+were, and scores 15 less. The first run of this branch's `after` (`d108ef6aa`) stopped as `main`
+did. The second, with that change (`357689a6e`), passed.
+
+Docmost's 2 failures had a power cut, after which its Redis could not start again (`service
+cannot recover`, of the class `durable-defaults`). On hvx in Milestone 496 its 5 schedules passed.
+The plan and the owners of its folders are those of Milestone 496, and the schedules of 5 seeds
+on KVM are other schedules than on hvx. Not investigated.
+
+Vikunja's 4 failures are Milestone 495's finding: a write that Vikunja acknowledged is gone after a
+power cut, in its SQLite database. In the run without faults of the branch, Vikunja answered `500`
+to one task's create. `hydo-drive` recorded its outcome as unknown, and Vikunja's log has no line
+for it. Not investigated.
+
+**Nothing recorded moved.** No engine, guest kernel, agent, `hydo-drive` or default of a run
+changed, so no value moves at the epoch 9. The import is unchanged, so its goldens stay. The plans
+of the apps of open items 279 and 288 were made again without a VM on this Mac (step 1 only).
+Metabase's, Docmost's, Umami's, Gotify's and PhotoPrism's plans are the same as before, byte for
+byte. Only Vikunja's moved, from projects to tasks, and Metabase's whole tree's, from databases to
+dashboards. `hydo build --check` prints a new warning only
+for a service whose switch is in a called script.
+
+**Tests.** On this Mac the format check passed, and clippy with `-D warnings` on hydo's crate and
+hydo-build. These tests passed: hydo's `--bin hydo` (360) and `it` (86), hydo-build's unit tests
+(79) and `it` (40), and hydo-agents's `it` (16). New tests:
+`autogen::tests::a_task_under_a_project_that_a_setup_line_makes` (a description in Vikunja's shape,
+two parents, and a required reference), `a_card_under_a_board_that_a_setup_line_makes` (NestJS
+routes), `a_setup_token_from_a_get_route_of_the_code`, and hydo-build's
+`userswitch::tests::a_switch_in_a_script_that_the_entrypoint_starts`.
+
+What stays open is in open item 288.

@@ -1565,7 +1565,7 @@ entrypoint through an init and two levels of scripts that it starts, also a supe
 scripts. On GitHub's KVM runners with `--workers 1`, Vikunja 2.8.0 passed after 78 s with 10
 seeds, and 32 acknowledged tasks were read back. Dragonfly with its snapshots in a bind folder
 passed after 62 s (before: `Permission denied`). hydo's own `notes` example passed after 51 s
-(before: a wrong setup token). Umami, Docmost, and Metabase still pass. The details are in
+(before: a wrong setup token). Umami, Docmost, and Metabase still pass. With its tag's whole tree, Metabase's plan had taken databases, whose create needs an engine; a `database` collection scores as a connection now. The details are in
 `docs/HISTORY.md` Milestone 501; open item 288 has what stays open.
 
 ## Fixes from onboardings and trials
