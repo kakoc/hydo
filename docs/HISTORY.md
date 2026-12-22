@@ -41783,9 +41783,10 @@ the programs, `guest/hydo-world`, `hydo-world-tls`, `hydo-grpc` and `hydo-drive`
 Milestones 493 and 496), `libexec/hydo-grpc-gen`, the skill's two files and `module/hvx.c` and
 `hvx_abi.h` differ; on the Mac the same without the module. No guest kernel and no pinned asset
 differs. **The scans** (step 5) found what they found at 0.13.x: the owner's name only in public
-names, `Tbilisi` in libstdc++'s time-zone data, the letters of the hosting company only in
-third-party bytes and in one instruction of `bin/hydo-build` (`ff 15 6f 76 48 00`, a call whose
-offset reads `ovH`), and dotted quads that are versions, OIDs and examples of third-party files.
+names, a city name in libstdc++'s time-zone data, the letters of the hosting company only in
+third-party bytes and in one instruction of `bin/hydo-build` (a call whose offset bytes spell the
+hosting company's letters), and dotted quads that are versions, OIDs and examples of third-party
+files.
 
 **Verified** (step 4):
 
