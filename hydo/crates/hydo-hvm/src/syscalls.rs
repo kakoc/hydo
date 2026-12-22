@@ -42,7 +42,6 @@
 //!   them.
 
 use crate::hv::{sr, HV_REG_PC};
-use crate::layout::{KERNEL_IPA, KIMAGE_VA, RAM_BASE};
 use crate::vmm::Vmm;
 
 /// The breakpoint pair of the clock (pair 0 is the spin observer's; the function contracts use
@@ -133,11 +132,13 @@ impl Vmm {
             return;
         }
         let vbar = self.v().sys(sr::VBAR_EL1, 0);
-        if vbar < KIMAGE_VA {
+        // the kernel image's base of a 39-bit or (from the fingerprint epoch 10, Milestone 519,
+        // tentative number) a 48-bit kernel; below both, the kernel has not set its vector yet
+        let at = vbar.wrapping_add(0x400);
+        let Some(o) = crate::layout::kimage_offset(at) else {
             return;
-        }
-        let at = vbar + 0x400;
-        let o = (at - KIMAGE_VA + (KERNEL_IPA - RAM_BASE)) as usize;
+        };
+        let o = o as usize;
         let b = self.ram.bytes();
         let insn = b
             .get(o..o + 4)
