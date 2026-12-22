@@ -555,7 +555,14 @@
           ]
         },
         "module_srcversion": {
-          "description": "hvx: the loaded module's srcversion.",
+          "description": "hvx: the srcversion of the module behind the device the engine opened (before Milestone\n494, always the main module `hvx`'s).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "device": {
+          "description": "hvx: the device the engine opened (`/dev/hvx`, or a side module's such as `/dev/hvxsb`;\nadded in Milestone 494). A run's record names it always, an exploration's only for a side\nmodule. Absent in a record of an older hydo.",
           "type": [
             "string",
             "null"
@@ -1158,7 +1165,7 @@
           "default": []
         },
         "evidence_status": {
-          "description": "`collected` (a replay read `evidence` in the guest), `not-collected` (with the reason in\n`evidence_note`) or `failed`.",
+          "description": "`collected` (a replay read `evidence` in the guest), `kept` (read from the services' logs\nand the agent's events that the run kept, without a replay; added in M463),\n`not-collected` (with the reason in `evidence_note`) or `failed`.",
           "type": "string"
         },
         "evidence_note": {
@@ -2184,6 +2191,17 @@
             "$ref": "#/$defs/FileSystemUse"
           },
           "default": []
+        },
+        "memory": {
+          "description": "The guest's memory at the stop (added in Milestone 487, tentative number): what\n`/proc/meminfo` names `MemTotal` and `MemAvailable`, in KiB. The guest's use is their\ndifference; `hydo run` and `hydo explore` size `guest.ram_mib` from it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuestMemoryUse"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -2301,6 +2319,26 @@
         "size_kib",
         "used_kib",
         "avail_kib"
+      ]
+    },
+    "GuestMemoryUse": {
+      "description": "The guest's memory at a stop, in KiB (added in Milestone 487, tentative number).",
+      "type": "object",
+      "properties": {
+        "total_kib": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "available_kib": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "total_kib",
+        "available_kib"
       ]
     },
     "Exploration": {
@@ -4671,6 +4709,10 @@
           "format": "uint64",
           "minimum": 0
         },
+        "runnable": {
+          "description": "A `running` thread that no vCPU runs: it is on a run queue and waits for a CPU (added in\nMilestone 466).",
+          "type": "boolean"
+        },
         "syscall": {
           "description": "The system call the thread is in.",
           "anyOf": [
@@ -5572,6 +5614,13 @@
             "null"
           ]
         },
+        "vcpus": {
+          "description": "What each vCPU ran at the stop (added in Milestone 466): its task and where, also an\nidle vCPU's and a kernel thread's.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StackVcpu"
+          }
+        },
         "threads": {
           "type": "array",
           "items": {
@@ -5609,6 +5658,54 @@
         "engine",
         "arch",
         "threads"
+      ]
+    },
+    "StackVcpu": {
+      "description": "What one vCPU ran at the stop (added in Milestone 466).",
+      "type": "object",
+      "properties": {
+        "vcpu": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "pid": {
+          "description": "The task the vCPU runs (`tid 0` is the CPU's idle task).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tid": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "comm": {
+          "type": "string"
+        },
+        "mode": {
+          "description": "`user`, `kernel`, or `idle` (the CPU's idle task).",
+          "type": "string"
+        },
+        "pc": {
+          "description": "The program counter, in hexadecimal.",
+          "type": "string"
+        },
+        "function": {
+          "description": "The innermost named function: the program's in user mode, the kernel's otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "vcpu",
+        "pid",
+        "tid",
+        "comm",
+        "mode",
+        "pc"
       ]
     },
     "StackGoroutine": {

@@ -166,6 +166,12 @@ module_param(chaos_preempt, uint, 0644);
  * (first 20) and answered with a deterministic value, CF=1. Diagnostic only. */
 static unsigned int probe_rand;
 module_param(probe_rand, uint, 0644);
+/* disk_max_mib (milestone 451, read-only): the largest disk image this module takes, in MiB
+ * (HVX_DISK_MAX_SPARSE with HVX_DISK_SPARSE), as HVX_GET_CAPS says. It is here so a program that
+ * cannot open the device (hydo-build as a user) can read it from
+ * /sys/module/<module>/parameters/disk_max_mib. Changing it changes nothing. */
+static unsigned int disk_max_mib = HVX_DISK_MAX_SPARSE >> 20;
+module_param(disk_max_mib, uint, 0444);
 /* ft_opt: the cost cuts of hv/hvx/FASTTURN.md, as bits, for A/B timing on one module
  * (none changes any guest-visible result): bit 0 = a landing step keeps PMC0 running
  * instead of re-programming it, bit 1 = no PERF_GLOBAL_STATUS read after a landing step,
@@ -182,6 +188,13 @@ static inline bool hvx_chaos_preempt(void)
  * pmu_guard=0 it makes M156's miscount happen on demand, with pmu_guard=1 no result may change. */
 static unsigned int chaos_nmi;
 module_param(chaos_nmi, uint, 0644);
+/* test_starve_timer=S (M491, tentative number): testing only. A VM made with HVX_VM_EXIT_WINDOW
+ * whose vCPU's virtual TSC has passed S seconds (HVX_CMOS_TSC_HZ) gets no more interrupts of its
+ * LAPIC timer: the posted vector stays pending, as if the module's delivery had a bug. It makes
+ * the starved timer that the host's account of an ended phase calls stuck. 0, the default: off;
+ * a VM without the flag never looks at it. */
+static unsigned int test_starve_timer;
+module_param(test_starve_timer, uint, 0644);
 static DEFINE_PER_CPU(int, hvx_chaos_nmi_pending);
 static int hvx_chaos_nmi_handler(unsigned int type, struct pt_regs *regs)
 {
@@ -606,6 +619,13 @@ struct hvx_vblk {
 	unsigned long *disk_pages;	/* host-virt of each disk page [n_disk_pages]; NULL => absent */
 	unsigned int   n_disk_pages;	/* pages backing the image (ceil(disk_size/PAGE)) */
 	u64   disk_size;		/* image size in bytes */
+	/* A sparse image (HVX_DISK_SPARSE, milestone 451): disk_pages[i] == 0 is a page that was
+	 * never written and reads as zero; it gets memory on its first write. 0 (the default):
+	 * every page is allocated by HVX_SET_DISK, as before, and none of this is used. */
+	u32   sparse;
+	u32   sparse_oom;		/* a guest write found no page: the run call ends with ENOMEM */
+	unsigned long *pool;		/* zeroed pages for guest writes, filled before each run call */
+	u32   pool_n;			/* pages in pool */
 
 	/* one split virtqueue (queue 0) */
 	u64 desc_gpa, avail_gpa, used_gpa;
@@ -855,6 +875,11 @@ struct hvx_vcpu {
 	u64 pmu_ticks, pmu_over, pmu_steps, pmu_land;	/* statistics */
 	u32 pmu_flat;			/* consecutive landing steps that retired no branch */
 	u64 pmu_hops;			/* statistics: branch-free stretches skipped (see HVX_PMU_HOP_STEPS) */
+	bool pmu_hop;			/* the last entry was a hop */
+	/* HVX_VM_EXIT_TICK (M476): this call goes on after the module's own preemption
+	 * (hvx_run_resched), so its start is no retired exit and lands no tick */
+	bool pmu_cont;
+	u64 late_hist[20];		/* DIAGNOSTIC (dmesg TICKSTAT): branches past the target, log2 */
 	u64 chaos_nmi_k;		/* exits counted for chaos_nmi */
 	u64 tj_applied, tj_hash, tj_last;	/* tick-jitter statistics (HVX_GET_TJITTER) */
 	u64 xt_applied, xt_hash, xt_first, xt_last;	/* inserted-tick statistics (HVX_GET_XTICK) */
@@ -944,6 +969,7 @@ struct hvx_vm {
 	unsigned int cpu_v2;
 	unsigned int cpu_v3;		/* HVX_VM_X86_64_V3: guest AVX/XSAVE (implies cpu_v2) */
 	unsigned int cpu_cache;		/* HVX_VM_CPU_CACHE (M203): CPUID describes the caches */
+	unsigned int tsc_jitter;	/* HVX_VM_TSC_JITTER (M454): seeded amount per RDTSC */
 	unsigned int pmu_clock;		/* HVX_VM_PMU_CLOCK */
 	/* In-kernel vCPU scheduler (HVX_VM_SMP_SCHED with n_vcpus > 1). `sched` holds the
 	 * policy, the scheduler state and the VM-wide clock (its v[] array is unused here:
@@ -968,6 +994,10 @@ struct hvx_vm {
 	struct page *pt_topa;		/* the ToPA table */
 	u64 pt_mask, pt_status;		/* RTIT_OUTPUT_MASK_PTRS / RTIT_STATUS between runs */
 	u64 pmu_period, pmu_tick_tsc;
+	/* HVX_VM_EXIT_TICK (M476): a tick lands at the next retired exit after its target, or
+	 * HVX_PMU_LATE branches after it. Off on a VM with the scheduler. */
+	bool exit_tick;
+	u64 tick_margin;		/* HVX_PMU_MARGIN, or HVX_PMU_EXIT_MARGIN with exit_tick */
 	/* turn control (HVX_SET_TURNCTL, hv/hvx/FASTTURN.md): the turn-end landing margin and
 	 * the seeded burst policy. Policy, not state: not in any snapshot. */
 	u64 turn_margin;
@@ -1040,10 +1070,22 @@ struct hvx_vm {
 	u32 hc_in_len, hc_in_off;
 	u64 hc_records, hc_errors;	/* statistics */
 
+	/* the CMOS clock (HVX_VM_CMOS_CLOCK, M470): the index register and the 128 bytes as
+	 * written. Without the flag (cmos_on false) the ports stay unhandled, as before. */
+	bool cmos_on;
+	u8 cmos_index;
+	u8 cmos_ram[HVX_CMOS_SZ];
+
 	/* dirty-page log (HVX_VM_DIRTY_LOG, M138): RAM pages the module wrote (the guest's own
 	 * writes are in the EPT dirty flags) and disk pages the device wrote. NULL without it. */
 	bool dl_on;
 	unsigned long *dl_ram;		/* [BITS_TO_LONGS(n_guest_pages)]; the disk's is vblk.dl */
+
+	/* the exit window (HVX_VM_EXIT_WINDOW, M491, tentative number): the ring of the last
+	 * HVX_EXITWIN_N events (NULL without the flag) and the counters since the VM was made.
+	 * Host-side only: in no snapshot, never read by any guest-visible path. */
+	struct hvx_exitwin_ent *ew;
+	u64 ew_events, ew_ticks, ew_irqs, ew_timer_irqs, ew_hlt, ew_due, ew_user, ew_tsc;
 };
 
 #define UART_BASE 0x3f8			/* 16550 COM1 base I/O port */
@@ -1704,6 +1746,14 @@ static inline u32 seg_ar(u16 ar)
 				 (1ULL << 20) | (1ULL << 22))	/* cond-branch, USR|OS|INT|EN */
 #define HVX_PMU_MASK		((1ULL << 48) - 1)
 #define HVX_PMU_MARGIN		256ULL		/* branches of slack for overflow skid */
+/*
+ * The landing margin of a VM with HVX_VM_EXIT_TICK (M476). Only the ticks that find no retired
+ * exit are landed by steps there, and half the margin halves their steps. Where a tick lands does
+ * not depend on the margin, as long as it exceeds the overflow skid: the largest skid measured
+ * is 107 branches in a crafted loop and 49 in Linux (FASTTURN.md), and at most 40 in M476's
+ * boots of real services. The hops below already trust a skid below 128 (HVX_PMU_HOP_MIN).
+ */
+#define HVX_PMU_EXIT_MARGIN	128ULL
 /*
  * Landing steps are per INSTRUCTION, and a REP string instruction takes one MTF exit per
  * iteration without retiring a single conditional branch -- a 64 MiB `rep stos` would be
@@ -2945,20 +2995,111 @@ static bool hvx_guest_rw(struct hvx_vm *vm, u64 gpa, void *buf, u64 len, bool to
 	return true;
 }
 
+/* ---- the sparse image (HVX_DISK_SPARSE, milestone 451) ----
+ * A page of a sparse image that was never written has no memory (disk_pages[pg] == 0) and reads
+ * as zero. The run loop runs with interrupts off and cannot sleep, so a guest write takes its
+ * page from a small pool that each run call fills first (vblk_pool_fill, which may sleep), else
+ * from GFP_ATOMIC. When both fail the write fails, sparse_oom is set, and the run call ends with
+ * ENOMEM at the next loop top: the run is lost, never silently different. A page is published
+ * under map_lock, because the disk-mmap fault handler may install the same page meanwhile. An
+ * image without the flag has every page and never reaches the slow paths. */
+#define HVX_SPARSE_POOL	1024	/* pages (4 MiB) ready for the guest's writes in one run call */
+
+static inline u8 *vblk_rpage(struct hvx_vblk *d, unsigned long pg)
+{
+	unsigned long p = READ_ONCE(d->disk_pages[pg]);
+
+	return p ? (u8 *)p : (u8 *)page_address(ZERO_PAGE(0));
+}
+
+/* Publish page `p` as disk page `pg` unless another path did first; returns the page in place. */
+static unsigned long vblk_install(struct hvx_vm *vm, unsigned long *pages, unsigned long pg,
+				  unsigned long p)
+{
+	unsigned long cur;
+
+	spin_lock(&vm->map_lock);
+	if (vm->vblk.disk_pages != pages)	/* HVX_SET_DISK replaced the image (M97) */
+		cur = 0;
+	else if (pages[pg])
+		cur = pages[pg];
+	else
+		WRITE_ONCE(pages[pg], cur = p);
+	spin_unlock(&vm->map_lock);
+	if (cur != p)
+		free_page(p);
+	return cur;
+}
+
+/* The page to write in the run loop (interrupts off). NULL: no memory (sparse_oom is set). */
+static u8 *vblk_wpage(struct hvx_vm *vm, unsigned long pg)
+{
+	struct hvx_vblk *d = &vm->vblk;
+	unsigned long p = READ_ONCE(d->disk_pages[pg]);
+
+	if (likely(p))
+		return (u8 *)p;
+	if (d->pool_n)
+		p = d->pool[--d->pool_n];
+	else
+		p = __get_free_page(GFP_ATOMIC | __GFP_ZERO | __GFP_NOWARN);
+	if (p)
+		p = vblk_install(vm, d->disk_pages, pg, p);
+	if (!p)
+		d->sparse_oom = 1;
+	return (u8 *)p;
+}
+
+/* Fill the pool before a run call (process context). A failure leaves it short: the run loop
+ * then tries GFP_ATOMIC. sparse_oom stays set until HVX_SET_DISK or HVX_RESET_VM: the disk lost
+ * a write, so every later run call of the VM ends with ENOMEM too. */
+static void vblk_pool_fill(struct hvx_vblk *d)
+{
+	if (!d->pool)
+		return;
+	while (d->pool_n < HVX_SPARSE_POOL) {
+		unsigned long p = __get_free_page(GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL |
+						  __GFP_NOWARN | __GFP_ZERO);
+
+		if (!p)
+			break;
+		d->pool[d->pool_n++] = p;
+	}
+}
+
+/* The page to write from an ioctl or a fault (process context). NULL: no memory. */
+static u8 *vblk_page_get(struct hvx_vm *vm, unsigned long pg)
+{
+	unsigned long *pages = vm->vblk.disk_pages;
+	unsigned long p = READ_ONCE(pages[pg]);
+
+	if (p)
+		return (u8 *)p;
+	p = __get_free_page(GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL | __GFP_NOWARN | __GFP_ZERO);
+	if (!p)
+		return NULL;
+	return (u8 *)vblk_install(vm, pages, pg, p);
+}
+
 /* Write `len` bytes from a contiguous host buffer into the page-array disk image at
  * [doff, doff+len) (milestone 28). Caller bounds-checks against disk_size. */
-static void disk_write_bytes(struct hvx_vblk *d, u64 doff, const void *src, u64 len)
+static void disk_write_bytes(struct hvx_vm *vm, u64 doff, const void *src, u64 len)
 {
+	struct hvx_vblk *d = &vm->vblk;
 	const u8 *b = src;
 
 	while (len) {
 		unsigned long pg = doff >> PAGE_SHIFT;
 		u64 off = doff & (PAGE_SIZE - 1);
 		u64 chunk = PAGE_SIZE - off;
+		u8 *pp;
 
 		if (chunk > len)
 			chunk = len;
-		memcpy((u8 *)d->disk_pages[pg] + off, b, chunk);
+		pp = d->sparse ? vblk_wpage(vm, pg) : (u8 *)d->disk_pages[pg];
+		if (!pp)
+			return;		/* sparse_oom: the run call ends with ENOMEM */
+		memcpy(pp + off, b, chunk);
 		if (d->dl && pg < d->dl_pages)	/* dirty log (M138) */
 			__set_bit(pg, d->dl);
 		doff += chunk; b += chunk; len -= chunk;
@@ -2981,9 +3122,17 @@ static bool vblk_disk_rw(struct hvx_vm *vm, u64 gpa, u64 doff, u32 len, bool dis
 		u64 off = doff & (PAGE_SIZE - 1);
 		u64 chunk = PAGE_SIZE - off;
 
+		u8 *pp;
+
 		if (chunk > remaining)
 			chunk = remaining;
-		if (!hvx_guest_rw(vm, gpa, (u8 *)d->disk_pages[pg] + off, chunk, disk_to_guest))
+		if (!d->sparse)
+			pp = (u8 *)d->disk_pages[pg];
+		else if (disk_to_guest)
+			pp = vblk_rpage(d, pg);
+		else if (!(pp = vblk_wpage(vm, pg)))
+			return false;	/* sparse_oom: the run call ends with ENOMEM */
+		if (!hvx_guest_rw(vm, gpa, pp + off, chunk, disk_to_guest))
 			return false;
 		if (!disk_to_guest && d->dl && pg < d->dl_pages)	/* dirty log (M138) */
 			__set_bit(pg, d->dl);
@@ -3031,13 +3180,14 @@ static bool vblk_unsync_stash(struct hvx_vm *vm, u64 doff, u64 gpa, u32 len)
 
 /* Read-your-writes: overlay any held (un-flushed) bytes that intersect a READ of
  * [doff..doff+len) onto the guest buffer already filled from the backing image. */
-static void vblk_unsync_overlay(struct hvx_vm *vm, u64 gpa, u64 doff, u32 len)
+static u64 vblk_unsync_overlay(struct hvx_vm *vm, u64 gpa, u64 doff, u32 len)
 {
 	struct hvx_vblk *d = &vm->vblk;
+	u64 moved = 0;			/* M480: bytes copied, for HVX_VQ_KICK_BYTES */
 	u32 i;
 
 	if (d->unsync_n == 0)
-		return;
+		return 0;
 	for (i = 0; i < d->unsync_n; i++) {		/* insertion order: later writes win */
 		u64 es = d->unsync[i].doff, ee = es + d->unsync[i].len;
 		u64 rs = doff, re = doff + len, os, oe;
@@ -3051,7 +3201,9 @@ static void vblk_unsync_overlay(struct hvx_vm *vm, u64 gpa, u64 doff, u32 len)
 		hvx_guest_rw(vm, gpa + (os - rs),
 			     d->unsync_data + (size_t)i * HVX_UNSYNC_ENTBYTES + (os - es),
 			     (u32)(oe - os), true);
+		moved += oe - os;
 	}
+	return moved;
 }
 
 /* A newer PERSISTED write to a range supersedes any held (un-flushed) bytes there:
@@ -3083,7 +3235,7 @@ static void vblk_unsync_commit(struct hvx_vm *vm)
 		/* overflow-safe: doff comes from HVX_SET_UNSYNC and may be near 2^64 (M97) */
 		if (d->unsync[i].doff <= d->disk_size &&
 		    d->unsync[i].len <= d->disk_size - d->unsync[i].doff)
-			disk_write_bytes(d, d->unsync[i].doff,
+			disk_write_bytes(vm, d->unsync[i].doff,
 			       d->unsync_data + (size_t)i * HVX_UNSYNC_ENTBYTES,
 			       d->unsync[i].len);
 	}
@@ -3111,6 +3263,17 @@ static void vblk_unsync_commit(struct hvx_vm *vm)
  */
 #define HVX_VQ_MAX_SIZE		32768U
 #define HVX_VQ_KICK_BUDGET	(4U * HVX_VQ_MAX_SIZE)	/* descriptor reads per kick */
+/*
+ * M480: bytes one virtio-blk kick moves. The descriptor budget above bounds the walk but not
+ * the copies: each data descriptor moves up to 4 GiB (desc.len), so a chain of large or
+ * self-linked data descriptors copied terabytes with interrupts off. A Linux guest moves
+ * far less: this device offers a queue of 256 descriptors and no VIRTIO_BLK_F_SEG_MAX, so a
+ * request is a header, one data segment of at most 1280 KiB (the default max_sectors_kb)
+ * and a status byte, and a kick holds at most 85 requests, about 110 MiB. A data
+ * descriptor past this budget fails its request with VIRTIO_BLK_S_IOERR and moves nothing,
+ * and the requests after it wait for the next kick.
+ */
+#define HVX_VQ_KICK_BYTES	(1ULL << 30)
 static inline int hvx_vq_chain_max(u32 qsize)
 {
 	return (int)(qsize < HVX_VQ_MAX_SIZE ? qsize : HVX_VQ_MAX_SIZE) + 2;
@@ -3158,15 +3321,18 @@ static void virtio_blk_process(struct hvx_vcpu *vcpu)
 	struct { u16 head; u32 used_len; } pend[HVX_FAULT_REORDER_MAX];	/* M22 reorder buffer */
 	int n_pend = 0;
 	u32 walked = 0;			/* descriptors read this kick (M97 bound) */
+	u64 moved = 0;			/* bytes moved this kick (M480 bound) */
 
 	if (!d->disk_pages || !d->qready || d->qsize == 0)
 		return;
 	if (!hvx_guest_rw(vm, d->avail_gpa + 2, &avail_idx, 2, false))
 		return;
 
-	/* a kick that would read more than HVX_VQ_KICK_BUDGET descriptors (no valid
-	 * driver does) leaves the rest of the avail ring for the next kick */
-	while ((u16)d->last_avail != avail_idx && walked < HVX_VQ_KICK_BUDGET) {
+	/* a kick that would read more than HVX_VQ_KICK_BUDGET descriptors or move more
+	 * than HVX_VQ_KICK_BYTES (no valid driver does) leaves the rest of the avail ring
+	 * for the next kick */
+	while ((u16)d->last_avail != avail_idx && walked < HVX_VQ_KICK_BUDGET &&
+	       moved < HVX_VQ_KICK_BYTES) {
 		u16 slot = (u16)((u32)d->last_avail % d->qsize);
 		u16 head, di;
 		u32 type = 0;
@@ -3241,8 +3407,15 @@ static void virtio_blk_process(struct hvx_vcpu *vcpu)
 				have_status = true;
 			} else {			/* data descriptor(s) */
 				bool ok = true;
+				/* M480: past the kick's byte budget, move nothing */
+				bool over = moved >= HVX_VQ_KICK_BYTES ||
+					    desc.len > HVX_VQ_KICK_BYTES - moved;
 
-				if (fclass == VBF_ERROR) {
+				if (!over)
+					moved += desc.len;
+				if (over) {
+					status = VIRTIO_BLK_S_IOERR;
+				} else if (fclass == VBF_ERROR) {
 					/* I/O error: transfer no data (used_len stays status-only) */
 					status = VIRTIO_BLK_S_IOERR;
 				} else if (type == VIRTIO_BLK_T_OUT && fclass == VBF_DROP) {
@@ -3282,7 +3455,8 @@ static void virtio_blk_process(struct hvx_vcpu *vcpu)
 						/* read-your-writes: overlay any held un-flushed bytes (M26;
 						 * inert when the cache is empty, so pre-M26 is unchanged) */
 						if (ok)
-							vblk_unsync_overlay(vm, desc.addr, doff, desc.len);
+							moved += vblk_unsync_overlay(vm, desc.addr, doff,
+										     desc.len);
 					} else {
 						ok = vblk_disk_rw(vm, desc.addr, doff, desc.len, false);
 						/* a newer persisted write supersedes any held bytes (M26) */
@@ -3650,6 +3824,148 @@ static void hvx_hc_pio(struct hvx_vcpu *vcpu, u32 port, bool is_in, u32 size)
 }
 
 /*
+ * The CMOS clock (HVX_VM_CMOS_CLOCK, M470; hvx_abi.h). Its start values: register A 0x26 (the
+ * update-in-progress bit clear), B 0x02 (24-hour, BCD), every other byte zero, index 0.
+ */
+static void hvx_cmos_reset(struct hvx_vm *vm)
+{
+	vm->cmos_index = 0;
+	memset(vm->cmos_ram, 0, sizeof(vm->cmos_ram));
+	vm->cmos_ram[0x0a] = 0x26;
+	vm->cmos_ram[0x0b] = 0x02;
+}
+
+/* a time register's value v (0..99) as register B's data mode says: BCD unless bit 2 is set */
+static u8 hvx_cmos_enc(const struct hvx_vm *vm, u32 v)
+{
+	return (vm->cmos_ram[0x0b] & 0x04) ? (u8)v : (u8)(((v / 10) << 4) | (v % 10));
+}
+
+/*
+ * A read of CMOS register idx. The time registers give the guest's virtual TSC (what RDTSC
+ * returns at this instruction, without moving it) over HVX_CMOS_TSC_HZ as seconds since
+ * 1970-01-01 00:00:00 UTC, a pure function of the guest's own clock. The date is the proleptic
+ * Gregorian calendar's (days to year, month and day as in Howard Hinnant's civil_from_days).
+ */
+static u8 hvx_cmos_read(struct hvx_vcpu *vcpu, u8 idx)
+{
+	struct hvx_vm *vm = vcpu->vm;
+	u64 t, secs, days, z, era, doe, yoe, doy, mp, y;
+	u32 sod, rem, d, m, h;
+
+	switch (idx) {
+	case 0x0a:
+		return vm->cmos_ram[0x0a] & 0x7f;	/* never an update in progress */
+	case 0x0c:
+		return 0;				/* no interrupt flag */
+	case 0x0d:
+		return 0x80;				/* valid RAM and time */
+	case 0x00: case 0x02: case 0x04: case 0x06: case 0x07: case 0x08: case 0x09: case 0x32:
+		break;
+	default:
+		return vm->cmos_ram[idx];
+	}
+	if (vcpu->tsc_mode == HVX_TSC_ICOUNT)
+		t = vcpu->tsc + vcpu->icount * vcpu->tsc_step;
+	else
+		t = vcpu->tsc;
+	secs = div_u64(t, (u32)HVX_CMOS_TSC_HZ);
+	days = div_u64_rem(secs, 86400, &sod);
+	switch (idx) {
+	case 0x00:
+		return hvx_cmos_enc(vm, sod % 60);
+	case 0x02:
+		return hvx_cmos_enc(vm, (sod / 60) % 60);
+	case 0x04:
+		h = sod / 3600;
+		if (vm->cmos_ram[0x0b] & 0x02)		/* 24-hour */
+			return hvx_cmos_enc(vm, h);
+		return hvx_cmos_enc(vm, h % 12 ? h % 12 : 12) | (h >= 12 ? 0x80 : 0);
+	case 0x06:
+		div_u64_rem(days + 4, 7, &rem);		/* 1970-01-01 was a Thursday: 5 */
+		return hvx_cmos_enc(vm, rem + 1);
+	}
+	z = days + 719468;
+	era = div_u64(z, 146097);
+	doe = z - era * 146097;
+	yoe = div_u64(doe - div_u64(doe, 1460) + div_u64(doe, 36524) - div_u64(doe, 146096), 365);
+	doy = doe - (365 * yoe + div_u64(yoe, 4) - div_u64(yoe, 100));
+	mp = div_u64(5 * doy + 2, 153);
+	d = (u32)(doy - div_u64(153 * mp + 2, 5) + 1);
+	m = (u32)(mp < 10 ? mp + 3 : mp - 9);
+	y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+	switch (idx) {
+	case 0x07:
+		return hvx_cmos_enc(vm, d);
+	case 0x08:
+		return hvx_cmos_enc(vm, m);
+	case 0x09:
+		div_u64_rem(y, 100, &rem);
+		return hvx_cmos_enc(vm, rem);
+	default:	/* 0x32, the century */
+		return hvx_cmos_enc(vm, (u32)div_u64(y, 100) % 100);
+	}
+}
+
+/*
+ * A port access of the CMOS clock, byte by byte (a 2- or 4-byte access covers port, port+1, ...):
+ * 0x70 takes the index, 0x71 reads or writes the selected byte, any other port of the access is
+ * unhandled (IN all bits set, OUT dropped).
+ */
+static void hvx_cmos_pio(struct hvx_vcpu *vcpu, u32 port, bool is_in, u32 size)
+{
+	struct hvx_vm *vm = vcpu->vm;
+	u64 v = is_in ? 0 : vcpu->regs.rax;
+	u32 k;
+
+	for (k = 0; k < size; k++) {
+		u32 p = port + k;
+		u8 b = (u8)(v >> (8 * k));
+
+		if (is_in) {
+			u64 r = p == HVX_CMOS_DATA_PORT ? hvx_cmos_read(vcpu, vm->cmos_index) : 0xff;
+
+			v |= r << (8 * k);
+		} else if (p == HVX_CMOS_INDEX_PORT) {
+			vm->cmos_index = b & 0x7f;
+		} else if (p == HVX_CMOS_DATA_PORT) {
+			vm->cmos_ram[vm->cmos_index] = b;
+		}
+	}
+	if (!is_in)
+		return;
+	if (size == 1)
+		vcpu->regs.rax = (vcpu->regs.rax & ~0xffULL) | (v & 0xff);
+	else if (size == 2)
+		vcpu->regs.rax = (vcpu->regs.rax & ~0xffffULL) | (v & 0xffff);
+	else
+		vcpu->regs.rax = (u32)v;	/* a 32-bit IN zero-extends RAX */
+}
+
+/*
+ * HVX_GET_CMOS / HVX_SET_CMOS (M470) for a VM with the clock, under vm->lock. A function of its
+ * own (not inlined), so that its struct stays off hvx_ioctl's stack frame.
+ */
+static noinline long hvx_cmos_ioctl(struct hvx_vm *vm, unsigned int cmd, void __user *uarg)
+{
+	struct hvx_cmos c;
+
+	if (cmd == HVX_GET_CMOS) {
+		memset(&c, 0, sizeof(c));
+		c.index = vm->cmos_index;
+		memcpy(c.ram, vm->cmos_ram, sizeof(c.ram));
+		return copy_to_user(uarg, &c, sizeof(c)) ? -EFAULT : 0;
+	}
+	if (copy_from_user(&c, uarg, sizeof(c)))
+		return -EFAULT;
+	if (c.index >= HVX_CMOS_SZ)
+		return -EINVAL;
+	vm->cmos_index = (u8)c.index;
+	memcpy(vm->cmos_ram, c.ram, sizeof(vm->cmos_ram));
+	return 0;
+}
+
+/*
  * Emulate a trapped IN/OUT so guest I/O never reaches the host's physical ports.
  * OUT to the UART transmit register (0x3f8) is captured into the console; a read
  * of the receive register (RBR) pops a queued input byte (milestone 18); a read
@@ -3717,6 +4033,13 @@ static void hvx_pio(struct hvx_vcpu *vcpu)
 	if (vm->hc_on && (port == HVX_HC_DATA_PORT || port == HVX_HC_CTL_PORT ||
 			  port == HVX_HC_AVAIL_PORT)) {
 		hvx_hc_pio(vcpu, port, is_in, size);
+		return;
+	}
+
+	/* the CMOS clock (HVX_VM_CMOS_CLOCK, M470); without the flag these ports fall through to
+	 * the unhandled-port path below, as before */
+	if (vm->cmos_on && (port == HVX_CMOS_INDEX_PORT || port == HVX_CMOS_DATA_PORT)) {
+		hvx_cmos_pio(vcpu, port, is_in, size);
 		return;
 	}
 
@@ -5244,6 +5567,87 @@ static bool hvx_vcpu_irq_ready(struct hvx_vcpu *v)
 	return hvx_dev_irq(v, &vec, &msix, &clr);
 }
 
+/*
+ * The exit window (HVX_VM_EXIT_WINDOW, M491, tentative number). Every function below only reads
+ * guest state and writes vm->ew and the ew_* counters, which no guest-visible path reads.
+ */
+static inline u32 hvx_timer_vec(const struct hvx_vcpu *v)
+{
+	return v->lapic.reg[X2APIC_LVT_TIMER - X2APIC_BASE_MSR] & 0xff;
+}
+
+static inline u64 hvx_vtsc(const struct hvx_vcpu *v)
+{
+	return (v->tsc_mode == HVX_TSC_ICOUNT) ? v->tsc + v->icount * v->tsc_step : v->tsc;
+}
+
+/* the timer's interrupt is due and not injected: posted (pending or queued), or its deadline
+ * has passed and the loop top has not posted it yet */
+static bool hvx_ew_timer_due(const struct hvx_vcpu *v)
+{
+	u32 tv = hvx_timer_vec(v);
+
+	if (tv < 0x20)
+		return false;
+	if ((v->inject_valid && (v->inject_vector & 0xff) == tv) || test_bit(tv, v->irr))
+		return true;
+	return v->lapic.tsc_deadline && hvx_vtsc(v) >= v->lapic.tsc_deadline;
+}
+
+/* one event: an exit the guest made (`reason`, its basic exit reason) or a tick */
+static void hvx_ew_record(struct hvx_vcpu *v, u32 reason, u32 aux)
+{
+	struct hvx_vm *vm = v->vm;
+	struct hvx_exitwin_ent *e = &vm->ew[vm->ew_events & (HVX_EXITWIN_N - 1)];
+	u32 cpl = ((u32)vmread(GUEST_SS_AR) >> 5) & 3;
+	bool due = hvx_ew_timer_due(v);
+	u64 t = hvx_vtsc(v);
+
+	e->rip = v->regs.rip;
+	e->tsc = t;
+	e->info = (reason & 0xffff) | (cpl << 16) | (due ? HVX_EXITWIN_DUE : 0) | (v->index << 24);
+	e->aux = aux;
+	vm->ew_events++;
+	vm->ew_ticks += reason == HVX_EXITWIN_TICK;
+	vm->ew_hlt += reason == EXIT_REASON_HLT;
+	vm->ew_due += due;
+	vm->ew_user += cpl == 3;
+	vm->ew_tsc = t;
+}
+
+/* an interrupt injected (`timer`: the LAPIC timer's), counted and marked on the last event */
+static void hvx_ew_irq(struct hvx_vcpu *v, bool timer)
+{
+	struct hvx_vm *vm = v->vm;
+
+	vm->ew_irqs++;
+	vm->ew_timer_irqs += timer;
+	if (vm->ew_events)
+		vm->ew[(vm->ew_events - 1) & (HVX_EXITWIN_N - 1)].info |=
+			HVX_EXITWIN_IRQ | (timer ? HVX_EXITWIN_TIMER : 0);
+}
+
+/* an exit the guest made, with what tells where it went (the port, the GPA, the MSR) */
+static void hvx_ew_exit(struct hvx_vcpu *v, u32 basic)
+{
+	u32 aux = 0;
+
+	if (basic == EXIT_REASON_IO_INSTRUCTION)
+		aux = (u32)(vmread(EXIT_QUALIFICATION) >> 16) & 0xffff;
+	else if (basic == EXIT_REASON_EPT_VIOLATION)
+		aux = (u32)vmread(GUEST_PHYS_ADDR);
+	else if (basic == EXIT_REASON_RDMSR || basic == EXIT_REASON_WRMSR)
+		aux = (u32)v->regs.rcx;
+	hvx_ew_record(v, basic, aux);
+}
+
+/* test_starve_timer (testing only): the timer's posted interrupt is held back */
+static bool hvx_ew_starved(const struct hvx_vcpu *v)
+{
+	return test_starve_timer && (v->inject_vector & 0xff) == hvx_timer_vec(v) &&
+	       hvx_vtsc(v) >= (u64)test_starve_timer * HVX_CMOS_TSC_HZ;
+}
+
 static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 			bool single_step, u64 max_insns)
 {
@@ -5255,6 +5659,9 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 	unsigned int safety = 0;	/* all in-kernel iterations: pathological-storm cap */
 	unsigned int streak = 0;	/* consecutive non-retired exits: host-preempt bound */
 	u64 stepped = vcpu->carry_stepped;
+	/* HVX_VM_EXIT_TICK (M476): the loop top follows a retired exit (or starts a run call that
+	 * does not go on after a preemption), so a tick whose target has passed may land here */
+	bool tick_ok = !vcpu->pmu_cont;
 	long resume = 0;
 	int ret = 0;
 	/* In-kernel vCPU scheduler (HVX_VM_SMP_SCHED): this call runs one turn (or the
@@ -5284,6 +5691,11 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 
 	*(u32 *)vcpu->vmxon_page = hvx_rev;
 	*(u32 *)vcpu->vmcs_page = hvx_rev;
+	if (vm->vblk.sparse) {	/* M451: pages for the guest's writes, while this may sleep */
+		if (vm->vblk.sparse_oom)
+			return -ENOMEM;
+		vblk_pool_fill(&vm->vblk);
+	}
 
 	/*
 	 * Milestone 14: a real guest (Linux) uses SSE/FPU very early. The guest
@@ -5397,6 +5809,12 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 		u32 reason, basic;
 		long ok;
 
+		/* M451: a guest write to a sparse image found no memory: the run is lost */
+		if (unlikely(vm->vblk.sparse_oom)) {
+			ret = -ENOMEM;
+			goto out_clear;
+		}
+
 		/*
 		 * PMU branch clock tick. Done HERE, at the loop top, before the timer
 		 * check below: the tick moves the virtual TSC, and a deadline it crosses
@@ -5413,9 +5831,29 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 			 * the margin: counted as an overshoot (must stay 0).
 			 */
 			while (vcpu->pmu_total >= vcpu->pmu_next) {
-				if (vcpu->pmu_total > vcpu->pmu_next || !vcpu->pmu_step)
-					vcpu->pmu_over++;
 				bool xtra = false;
+
+				if (vm->exit_tick) {
+					/*
+					 * M476: the target has passed. The tick lands at this loop
+					 * top when it follows a retired exit (tick_ok), else at the
+					 * first instruction boundary after the branch next + late,
+					 * landed exactly as a plain tick. Past that branch without
+					 * stepping is an overshoot (must stay 0).
+					 */
+					u64 hard = vcpu->pmu_next + HVX_PMU_LATE;
+					u64 late = vcpu->pmu_total - vcpu->pmu_next;
+
+					if (!tick_ok && vcpu->pmu_total < hard)
+						break;
+					if (tick_ok && vcpu->pmu_total <= hard)
+						fts->exit_ticks++;
+					else if (vcpu->pmu_total > hard || !vcpu->pmu_step)
+						vcpu->pmu_over++;
+					fts->late_sum += late;
+					vcpu->late_hist[late ? min_t(unsigned int, fls64(late), 19) : 0]++;
+				} else if (vcpu->pmu_total > vcpu->pmu_next || !vcpu->pmu_step)
+					vcpu->pmu_over++;
 
 				if (vm->xt_on)
 					xtra = hvx_xt_next(vm, vcpu);	/* grid (+ jitter) + inserted ticks */
@@ -5429,6 +5867,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				vcpu->pmu_land = (vcpu->pmu_land ^ vcpu->regs.rflags) * 0x100000001b3ULL;
 				vcpu->tsc += (xtra && vm->xt.tsc) ? vm->xt.tsc : vm->pmu_tick_tsc;
 				vcpu->icount += HVX_PMU_TICK_ICOUNT;
+				if (unlikely(vm->ew))
+					hvx_ew_record(vcpu, HVX_EXITWIN_TICK, 0);	/* M491 */
 				stepped++;
 				streak = 0;
 				if (sched) {
@@ -5438,6 +5878,22 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 					guard += HVX_PMU_TICK_GUARD;
 					if (guard >= HVX_MAX_INKERNEL_EXITS)
 						vm->sched_stop |= HVX_SCHED_STOP_THROTTLE;
+					/*
+					 * M480: a stop is due, so land no more ticks here. A
+					 * real run lands one tick per loop top (the landing
+					 * step stops on the target, and the next target is
+					 * above it). A snapshot, HVX_SET_SCHED or HVX_SET_PMU
+					 * can put the branch count far past the target; this
+					 * loop then ran once per missed period with interrupts
+					 * off (a syzkaller run held a host CPU until the RCU
+					 * stall detector fired). Now the cadence stops it after
+					 * at most 256 ticks, or 512 when HVX_SET_SCHED put the
+					 * cadence near 2^32 and it wraps, as a VM without the
+					 * scheduler stops (THROTTLE below); the ticks still due
+					 * land in later calls.
+					 */
+					if (vm->sched_stop)
+						break;
 					continue;
 				}
 				if (max_insns && stepped >= max_insns) {
@@ -5461,6 +5917,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				}
 			}
 		}
+
+		tick_ok = false;	/* M476: until the next retired exit */
 
 		/*
 		 * In-kernel scheduler: end the turn once the VM-wide branch count reaches
@@ -5520,6 +5978,10 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 		{
 			bool oneshot = vcpu->inject_valid && vcpu->icount >= vcpu->inject_at_icount;
 			u32 vec = 0;
+
+			/* M491 (tentative number): test_starve_timer holds the timer back (testing) */
+			if (unlikely(vm->ew) && oneshot && hvx_ew_starved(vcpu))
+				oneshot = false;
 			bool pend = false;
 			bool via_msix = false;	/* MSI is edge: consumed (irq_pending cleared) on delivery */
 			u32 *vnet_clear = NULL;	/* virtio-net MSI edge: the queue's irq_pending to drop */
@@ -5567,6 +6029,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 					VMW(VM_ENTRY_INTR_INFO,
 					    0x80000000U | (vec & 0xff)); /* valid, type 0 */
 					vcpu->lapic.in_service = vec | 0x10000;	/* nonzero until EOI */
+					if (unlikely(vm->ew))		/* M491: the exit window */
+						hvx_ew_irq(vcpu, (vec & 0xff) == hvx_timer_vec(vcpu));
 					if (oneshot) {
 						vcpu->inject_valid = 0;
 						hvx_oneshot_refill(vcpu);	/* next pending vector, if any */
@@ -5594,8 +6058,11 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 		}
 
 		if (vcpu->pmu_live) {
-			u64 rem, n, tgt = vcpu->pmu_next, margin = HVX_PMU_MARGIN;
+			u64 rem, n, tgt = vcpu->pmu_next, margin = vm->tick_margin;
 			bool step, force = false;
+
+			if (vm->exit_tick)
+				tgt += HVX_PMU_LATE;	/* M476: the latest landing */
 
 			if (sched) {
 				/* land on whichever comes first: the next tick or the turn's
@@ -5608,7 +6075,7 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				}
 			}
 			rem = tgt - vcpu->pmu_total;
-			vcpu->fts_tgt_turn = force || tgt != vcpu->pmu_next;	/* DIAGNOSTIC */
+			vcpu->fts_tgt_turn = force || (!vm->exit_tick && tgt != vcpu->pmu_next);	/* DIAGNOSTIC */
 			step = force || rem <= margin;
 			n = step ? 0x40000000ULL : rem - margin;
 			if (n > 0x40000000ULL)
@@ -5619,6 +6086,11 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				vcpu->pmu_flat = 0;
 				vcpu->pmu_hops++;
 			}
+			if (step && !vcpu->pmu_step && !vcpu->pmu_hop) {	/* DIAGNOSTIC (M476) */
+				fts->landings++;
+				fts->land_rem += rem;
+			}
+			vcpu->pmu_hop = !step && n == 1 && !force;
 			vcpu->pmu_n = n;
 			vcpu->pmu_step = step;
 			/*
@@ -5772,6 +6244,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				 * never retires another branch cannot hold the host CPU. */
 				vcpu->pmu_steps++;
 				vcpu->pmu_flat++;
+				if (vcpu->pmu_flat > HVX_PMU_HOP_STEPS)
+					fts->flat_steps++;	/* DIAGNOSTIC (M476) */
 				if (++safety >= HVX_SAFETY_CAP && !sched) {
 					ex->reason = HVX_EXIT_THROTTLE;
 					ex->insn_len = 0;
@@ -5874,6 +6348,10 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 			continue;
 		}
 
+		/* M491 (tentative number): an exit the guest made, into the exit window */
+		if (unlikely(vm->ew) && !(reason & 0x80000000U))
+			hvx_ew_exit(vcpu, basic);
+
 		if (basic == EXIT_REASON_INTERRUPT_WINDOW) {
 			/* Not counted toward the deterministic `guard` cadence; does not
 			 * creep the virtual TSC (M16). */
@@ -5918,7 +6396,16 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				 * BEFORE this RDTSC (vcpu->icount is bumped below, in
 				 * the shared retired-instruction block). COUNTER: a
 				 * free-running per-exit counter.
+				 *
+				 * HVX_VM_TSC_JITTER (M454): first move the clock by the
+				 * seeded amount of this read, a pure function of the
+				 * vCPU and its RDTSC count (hvx_abi.h).
 				 */
+				if (vm->tsc_jitter)
+					vcpu->tsc += fault_mix(HVX_TSC_JITTER_KEY ^
+							       ((u64)vcpu->index << 56) ^
+							       vcpu->rdtsc_count) &
+						     HVX_TSC_JITTER_MASK;
 				if (vcpu->tsc_mode == HVX_TSC_ICOUNT)
 					t = vcpu->tsc + vcpu->icount * vcpu->tsc_step;
 				else
@@ -6145,6 +6632,7 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 				stepped++;
 				safety++;
 				streak = 0;
+				tick_ok = true;	/* M476: a retired exit (the next loop top, or the next call) */
 
 				if (sched) {
 					u32 is = (u32)vmread(GUEST_INTERRUPTIBILITY);
@@ -6204,6 +6692,8 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 
 out_clear:
 	ft_c = rdtsc();			/* DIAGNOSTIC */
+	if (unlikely(vm->vblk.sparse_oom) && !ret)
+		ret = -ENOMEM;	/* M451: this call's guest write found no memory */
 	if (sched) {
 		/* the scheduler carries the cadence and step count across turns */
 		vcpu->carry_guard = guard;
@@ -6296,11 +6786,13 @@ static int hvx_run_resched(struct hvx_vcpu *vc, struct hvx_exit *ex,
 
 	vc->carry_guard = 0;
 	vc->carry_stepped = 0;
+	vc->pmu_cont = false;
 	for (;;) {
 		memset(ex, 0, sizeof(*ex));
 		ret = hvx_run_vcpu(vc, ex, single_step, max_insns);
 		if (ret || ex->reason != HVX_EXIT_PREEMPT)
 			break;
+		vc->pmu_cont = true;	/* M476: the next call goes on at a host-timed point */
 		/* progress = a retired exit, a retired branch, or a REP counter moving */
 		if (vc->carry_guard != last_guard || vc->pmu_total != last_total ||
 		    vc->regs.rcx != last_rcx) {
@@ -6321,6 +6813,7 @@ static int hvx_run_resched(struct hvx_vcpu *vc, struct hvx_exit *ex,
 	}
 	vc->carry_guard = 0;
 	vc->carry_stepped = 0;
+	vc->pmu_cont = false;
 	return ret;
 }
 
@@ -6636,6 +7129,14 @@ static void vblk_disk_free(struct hvx_vblk *d, spinlock_t *map_lock)
 			if (pages[i]) free_page(pages[i]);
 		kvfree(pages);
 	}
+	/* the sparse image's pool (M451) */
+	if (d->pool) {
+		while (d->pool_n)
+			free_page(d->pool[--d->pool_n]);
+		kfree(d->pool);
+		d->pool = NULL;
+	}
+	d->sparse = 0;
 }
 
 /* Allocate a page-array backing disk image of `len` bytes (milestone 28): a
@@ -6654,7 +7155,7 @@ static void vblk_disk_free(struct hvx_vblk *d, spinlock_t *map_lock)
  */
 #define HVX_GFP_BULK (GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL | __GFP_NOWARN | __GFP_ZERO)
 
-static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock)
+static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock, bool sparse)
 {
 	unsigned long np = DIV_ROUND_UP(len, PAGE_SIZE), i;
 	unsigned long *pages, *old_pages;
@@ -6663,7 +7164,15 @@ static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock)
 	pages = kvmalloc_array(np, sizeof(*pages), GFP_KERNEL | __GFP_ZERO);
 	if (!pages)
 		return -ENOMEM;
-	for (i = 0; i < np; i++) {
+	/* M451: a sparse image starts with no page; its pool is filled before each run call */
+	if (sparse && !d->pool) {
+		d->pool = kcalloc(HVX_SPARSE_POOL, sizeof(*d->pool), GFP_KERNEL);
+		if (!d->pool) {
+			kvfree(pages);
+			return -ENOMEM;
+		}
+	}
+	for (i = 0; !sparse && i < np; i++) {
 		pages[i] = __get_free_page(HVX_GFP_BULK);
 		if (!(i & 511))
 			cond_resched();
@@ -6684,6 +7193,7 @@ static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock)
 	d->disk_pages = pages;
 	d->n_disk_pages = np;
 	d->disk_size = len;
+	d->sparse = sparse;
 	spin_unlock(map_lock);
 	if (old_pages) {
 		for (i = 0; i < old_n; i++)
@@ -6696,8 +7206,9 @@ static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock)
 /* Page-wise copy of `len` bytes from a userspace buffer INTO the page-array disk
  * image (milestone 28; replaces the pre-M28 one contiguous copy_from_user). Caller
  * ensures len <= disk_size. Returns 0 or -EFAULT. */
-static int vblk_disk_from_user(struct hvx_vblk *d, const void __user *usrc, u64 len)
+static int vblk_disk_from_user(struct hvx_vm *vm, const void __user *usrc, u64 len)
 {
+	struct hvx_vblk *d = &vm->vblk;
 	const u8 __user *src = usrc;
 	u64 off = 0;
 
@@ -6705,10 +7216,14 @@ static int vblk_disk_from_user(struct hvx_vblk *d, const void __user *usrc, u64 
 		unsigned long pg = off >> PAGE_SHIFT;
 		u64 poff = off & (PAGE_SIZE - 1);
 		u64 chunk = PAGE_SIZE - poff;
+		u8 *pp;
 
 		if (chunk > len)
 			chunk = len;
-		if (copy_from_user((u8 *)d->disk_pages[pg] + poff, src + off, chunk))
+		pp = d->sparse ? vblk_page_get(vm, pg) : (u8 *)d->disk_pages[pg];
+		if (!pp)
+			return -ENOMEM;
+		if (copy_from_user(pp + poff, src + off, chunk))
 			return -EFAULT;
 		off += chunk; len -= chunk;
 	}
@@ -6729,8 +7244,12 @@ static int vblk_disk_to_user(struct hvx_vblk *d, void __user *udst, u64 len)
 
 		if (chunk > len)
 			chunk = len;
-		if (copy_to_user(dst + off, (u8 *)d->disk_pages[pg] + poff, chunk))
+		if (d->sparse && !READ_ONCE(d->disk_pages[pg])) {	/* never written: zero (M451) */
+			if (clear_user(dst + off, chunk))
+				return -EFAULT;
+		} else if (copy_to_user(dst + off, (u8 *)d->disk_pages[pg] + poff, chunk)) {
 			return -EFAULT;
+		}
 		off += chunk; len -= chunk;
 	}
 	return 0;
@@ -6759,6 +7278,8 @@ static void hvx_vm_free_pages(struct hvx_vm *vm)
 	kvfree(vm->hc_in);
 	vm->hc_out = vm->hc_in = NULL;
 	vm->hc_on = false;
+	kvfree(vm->ew);			/* M491: the exit window */
+	vm->ew = NULL;
 	kvfree(vm->dl_ram);
 	kvfree(vm->vblk.dl);
 	vm->dl_ram = NULL;
@@ -6925,14 +7446,19 @@ static int hvx_create_vm(struct hvx_vm *vm, struct hvx_config *cfg)
 	}
 	if (cfg->flags & HVX_VM_DIRTY_LOG)		/* M138: the RAM part of the dirty log */
 		vm->dl_ram = kvcalloc(BITS_TO_LONGS(n), sizeof(unsigned long), GFP_KERNEL);
+	if (cfg->flags & HVX_VM_EXIT_WINDOW)		/* M491: the exit window's ring */
+		vm->ew = kvcalloc(HVX_EXITWIN_N, sizeof(*vm->ew), GFP_KERNEL);
 	if (!vm->guest_pages || !vm->ept_pt || !vm->ept_pd || !vm->vcpu ||
 	    ((cfg->flags & HVX_VM_HOSTCALL) && (!vm->hc_out || !vm->hc_in)) ||
-	    ((cfg->flags & HVX_VM_DIRTY_LOG) && !vm->dl_ram)) {
+	    ((cfg->flags & HVX_VM_DIRTY_LOG) && !vm->dl_ram) ||
+	    ((cfg->flags & HVX_VM_EXIT_WINDOW) && !vm->ew)) {
 		hvx_vm_free_pages(vm);
 		return -ENOMEM;
 	}
 	vm->hc_on = !!(cfg->flags & HVX_VM_HOSTCALL);
 	vm->dl_on = !!(cfg->flags & HVX_VM_DIRTY_LOG);
+	vm->ew_events = vm->ew_ticks = vm->ew_irqs = vm->ew_timer_irqs = 0;	/* M491 */
+	vm->ew_hlt = vm->ew_due = vm->ew_user = vm->ew_tsc = 0;
 	vm->n_guest_pages = n;
 	vm->n_low_pages = nlow;
 	vm->n_ept_pt = npt;
@@ -6943,6 +7469,12 @@ static int hvx_create_vm(struct hvx_vm *vm, struct hvx_config *cfg)
 	vm->cpu_v2 = (cfg->flags & HVX_VM_X86_64_V2) ? 1 : 0;
 	vm->cpu_v3 = (cfg->flags & HVX_VM_X86_64_V3) ? 1 : 0;
 	vm->cpu_cache = (cfg->flags & HVX_VM_CPU_CACHE) ? 1 : 0;
+	vm->tsc_jitter = (cfg->flags & HVX_VM_TSC_JITTER) ? 1 : 0;	/* M454 */
+	vm->cmos_on = !!(cfg->flags & HVX_VM_CMOS_CLOCK);	/* M470 */
+	hvx_cmos_reset(vm);
+	/* M476: ticks at retired exits (not with the scheduler, whose turns land exactly) */
+	vm->exit_tick = (cfg->flags & HVX_VM_EXIT_TICK) && !((cfg->flags & HVX_VM_SMP_SCHED) && nv > 1);
+	vm->tick_margin = vm->exit_tick ? HVX_PMU_EXIT_MARGIN : HVX_PMU_MARGIN;
 	if (vm->cpu_v3)
 		vm->cpu_v2 = 1;		/* v3 includes v2 */
 	vm->pmu_clock = (cfg->flags & HVX_VM_PMU_CLOCK) ? 1 : 0;
@@ -7088,6 +7620,14 @@ static void hvx_dump_exit_stats(struct hvx_vm *vm)
 				f->skid_hist[4], f->skid_hist[5], f->skid_hist[6], f->skid_hist[7],
 				f->skid_hist[8], f->skid_hist[9], f->rearms);
 		}
+		if (vc->vm->exit_tick && vc->pmu_ticks) {	/* M476 */
+			const u64 *h = vc->late_hist;
+
+			pr_info("hvx: TICKSTAT vcpu=%u ticks=%llu exit_ticks=%llu late_sum=%llu over=%llu late_log2=%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+				i, vc->pmu_ticks, vc->fts.exit_ticks, vc->fts.late_sum, vc->pmu_over,
+				h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], h[9],
+				h[10], h[11], h[12], h[13], h[14], h[15], h[16], h[17], h[18], h[19]);
+		}
 		for (b = 0; b < 64; b++) {
 			u64 c = vc->exit_hist[b];
 			u64 pct10;			/* percent * 10 (one decimal) */
@@ -7160,6 +7700,28 @@ static vm_fault_t hvx_disk_fault(struct vm_fault *vmf)
 		get_page(page);
 	}
 	spin_unlock(&vm->map_lock);
+	if (!page && vm->vblk.sparse) {
+		/* M451: a page of a sparse image that was never written gets its memory now, zero;
+		 * userspace reads HVX_GET_DISK_MAP first to leave such pages alone */
+		unsigned long *pages = READ_ONCE(vm->vblk.disk_pages);
+		unsigned long p = __get_free_page(GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL |
+						  __GFP_NOWARN | __GFP_ZERO);
+
+		if (!p)
+			return VM_FAULT_OOM;
+		spin_lock(&vm->map_lock);
+		if (vm->vblk.disk_pages == pages && pages && idx < vm->vblk.n_disk_pages) {
+			if (!pages[idx])
+				WRITE_ONCE(pages[idx], p);
+			else
+				free_page(p);
+			page = virt_to_page(pages[idx]);
+			get_page(page);
+		} else {
+			free_page(p);
+		}
+		spin_unlock(&vm->map_lock);
+	}
 	if (!page)
 		return VM_FAULT_SIGBUS;
 	vmf->page = page;
@@ -7301,6 +7863,7 @@ static void hvx_reset_vm(struct hvx_vm *vm)
 	memset(vm->input_buf, 0, sizeof(vm->input_buf));
 	vm->fuzz_len = vm->fuzz_off = 0;
 	memset(vm->fuzz_buf, 0, sizeof(vm->fuzz_buf));
+	hvx_cmos_reset(vm);			/* M470: the CMOS clock's start values */
 
 	spin_lock(&vm->map_lock);	/* the disk mmap fault handler reads disk_pages (M97) */
 	{
@@ -7308,11 +7871,16 @@ static void hvx_reset_vm(struct hvx_vm *vm)
 		unsigned int np = d->n_disk_pages, dlp = d->dl_pages;
 		u64 size = d->disk_size;
 		u8 *unsync = d->unsync_data;
+		unsigned long *pool = d->pool;
+		u32 pool_n = d->pool_n, sparse = d->sparse;
 
 		memset(d, 0, sizeof(*d));
 		d->disk_pages = pages;
 		d->n_disk_pages = np;
 		d->disk_size = size;
+		d->sparse = sparse;	/* M451 */
+		d->pool = pool;
+		d->pool_n = pool_n;
 		d->unsync_data = unsync;
 		d->dl = dl;
 		d->dl_pages = dlp;
@@ -7335,6 +7903,55 @@ static void hvx_reset_vm(struct hvx_vm *vm)
 	vm->hc_in_len = vm->hc_in_off = 0;
 	vm->hc_records = vm->hc_errors = 0;
 	hvx_dl_clear(vm);
+}
+
+/*
+ * HVX_GET_EXIT_WINDOW (M491, tentative number), under vm->lock: the counters and the newest
+ * entries of the ring from `since` on (hvx_abi.h).
+ */
+static noinline long hvx_ew_ioctl(struct hvx_vm *vm, void __user *uarg)
+{
+	struct hvx_exitwin w;
+	u64 from, n, done = 0;
+	unsigned int i, r;
+
+	if (copy_from_user(&w, uarg, sizeof(w)))
+		return -EFAULT;
+	from = w.since;
+	if (vm->ew_events > HVX_EXITWIN_N && from < vm->ew_events - HVX_EXITWIN_N)
+		from = vm->ew_events - HVX_EXITWIN_N;
+	if (from > vm->ew_events)
+		from = vm->ew_events;
+	n = w.ents ? vm->ew_events - from : 0;
+	if (n > w.n) {
+		from = vm->ew_events - w.n;
+		n = w.n;
+	}
+	while (done < n) {
+		u64 idx = (from + done) & (HVX_EXITWIN_N - 1);
+		u64 run = min_t(u64, n - done, HVX_EXITWIN_N - idx);
+
+		if (copy_to_user((void __user *)(uintptr_t)(w.ents + done * sizeof(*vm->ew)),
+				 &vm->ew[idx], run * sizeof(*vm->ew)))
+			return -EFAULT;
+		done += run;
+	}
+	w.n = (u32)n;
+	w.cap = HVX_EXITWIN_N;
+	w.events = vm->ew_events;
+	w.ticks = vm->ew_ticks;
+	w.irqs = vm->ew_irqs;
+	w.timer_irqs = vm->ew_timer_irqs;
+	w.hlt = vm->ew_hlt;
+	w.timer_due = vm->ew_due;
+	w.user = vm->ew_user;
+	w.tsc = vm->ew_tsc;
+	memset(w.hist, 0, sizeof(w.hist));
+	for (i = 0; i < vm->n_vcpus; i++)
+		for (r = 0; r < 64; r++)
+			w.hist[r] += vm->vcpu[i].exit_hist[r];
+	memset(w.reserved, 0, sizeof(w.reserved));
+	return copy_to_user(uarg, &w, sizeof(w)) ? -EFAULT : 0;
 }
 
 static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
@@ -7360,6 +7977,8 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 		memset(&caps, 0, sizeof(caps));
 		caps.vm_flags = HVX_VM_KNOWN_FLAGS;
+		caps.disk_flags = HVX_DISK_KNOWN_FLAGS;	/* M451 */
+		caps.disk_max_mib = HVX_DISK_MAX_SPARSE >> 20;
 		ret = copy_to_user(uarg, &caps, sizeof(caps)) ? -EFAULT : 0;
 		break;
 	}
@@ -7550,8 +8169,12 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		/* M97: vnet_tx_len is an offset into the fixed tx_buf (GET_TX copies that
 		 * many bytes out of it, the next TX capture appends at it); a larger value
 		 * read and wrote past the buffer. Only a forged snapshot can hold one. */
+		/* M480: the RX FIFO holds at most HVX_VNET_RX_SLOTS frames (HVX_PUT_RX); a forged
+		 * head/tail pair made the next receiveq kick consume up to 2^32 frames with
+		 * interrupts off (each dropped by a net fault takes no guest buffer) */
 		if ((s->tsc_mode != HVX_TSC_COUNTER && s->tsc_mode != HVX_TSC_ICOUNT) ||
-		    s->vnet_tx_len > HVX_VNET_TX_CAP) {
+		    s->vnet_tx_len > HVX_VNET_TX_CAP ||
+		    s->vnet_rx_tail - s->vnet_rx_head > HVX_VNET_RX_SLOTS) {
 			kfree(s);
 			ret = -EINVAL;
 			break;
@@ -7839,16 +8462,22 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 		if (!vm->n_guest_pages) { ret = -EINVAL; break; }
 		if (copy_from_user(&dk, uarg, sizeof(dk))) { ret = -EFAULT; break; }
-		if (dk.len == 0 || dk.len > HVX_DISK_MAX) { ret = -EINVAL; break; }
+		if (dk.len == 0 ||
+		    dk.len > ((dk.flags & HVX_DISK_SPARSE) ? HVX_DISK_MAX_SPARSE : HVX_DISK_MAX)) {
+			ret = -EINVAL;
+			break;
+		}
 		/* Restoring/replacing the durable image resets the volatile write cache
 		 * (M26): the backing bytes ARE the durable truth on a branch/replay. */
 		vblk_unsync_clear(&vm->vblk);
+		vm->vblk.sparse_oom = 0;	/* M451: the image is set again */
 		if (vm->vblk.disk_pages && vm->vblk.disk_size == dk.len) {
 			/* same size: reuse the existing page array (restore path) */
 		} else {
 			/* (re)allocate the page-array backing image (M28, the M11 recipe);
 			 * any prior image is freed inside vblk_disk_alloc. */
-			if (vblk_disk_alloc(&vm->vblk, dk.len, &vm->map_lock) < 0) { ret = -ENOMEM; break; }
+			if (vblk_disk_alloc(&vm->vblk, dk.len, &vm->map_lock,
+					    !!(dk.flags & HVX_DISK_SPARSE)) < 0) { ret = -ENOMEM; break; }
 			if (vm->dl_on) {	/* M138: the disk part of the dirty log */
 				kvfree(vm->vblk.dl);
 				vm->vblk.dl_pages = 0;
@@ -7879,7 +8508,7 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		 * == 0 loads a ZEROED image (freshly-allocated pages are __GFP_ZERO), for the
 		 * M28 zero-copy path where userspace fills the disk through the mmap window. */
 		if (dk.data) {
-			ret = vblk_disk_from_user(&vm->vblk,
+			ret = vblk_disk_from_user(vm,
 						  (void __user *)(unsigned long)dk.data, dk.len);
 			if (ret)
 				break;
@@ -7932,6 +8561,40 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		}
 		dk.len = vm->vblk.disk_size;	/* report the true image size back */
 		ret = copy_to_user(uarg, &dk, sizeof(dk)) ? -EFAULT : 0;
+		break;
+	}
+	case HVX_GET_DISK_MAP: {
+		/* M451: which pages of the image hold memory (all of a full image) */
+		struct hvx_disk_map dm;
+		u64 __user *ub;
+		u64 n, i, w, present = 0;
+
+		if (!vm->n_guest_pages || !vm->vblk.disk_pages) { ret = -EINVAL; break; }
+		if (copy_from_user(&dm, uarg, sizeof(dm))) { ret = -EFAULT; break; }
+		ub = (u64 __user *)(unsigned long)dm.bitmap;
+		n = min_t(u64, dm.n_pages, vm->vblk.n_disk_pages);
+		ret = 0;
+		for (i = 0; i < vm->vblk.n_disk_pages; i += 64) {
+			u64 j, end = min_t(u64, i + 64, vm->vblk.n_disk_pages);
+
+			w = 0;
+			for (j = i; j < end; j++)
+				if (READ_ONCE(vm->vblk.disk_pages[j]))
+					w |= 1ULL << (j - i);
+			present += hweight64(w);
+			if (i < n) {
+				if (n - i < 64)
+					w &= (1ULL << (n - i)) - 1;
+				if (put_user(w, ub + i / 64)) { ret = -EFAULT; break; }
+			}
+			if (!(i & ((64ULL << 12) - 1)))
+				cond_resched();
+		}
+		if (ret)
+			break;
+		dm.n_pages = vm->vblk.n_disk_pages;
+		dm.present = present;
+		ret = copy_to_user(uarg, &dm, sizeof(dm)) ? -EFAULT : 0;
 		break;
 	}
 	case HVX_SET_FAULT: {
@@ -8191,7 +8854,12 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		for (i = 0; i < vm->n_vcpus; i++)
 			if (sc->v[i].halt_len > 15 || sc->v[i].halted > HVX_HALT_SIPI ||
 			    (sc->v[i].halted == HVX_HALT_SIPI && !vm->smp_boot) ||
-			    (sc->v[i].reinj_valid && !(sc->v[i].reinj_info & 0x80000000U)))
+			    (sc->v[i].reinj_valid && !(sc->v[i].reinj_info & 0x80000000U)) ||
+			    /* M480: the module never delivers an NMI, so no run cuts one
+			     * short; a forged one left the guest's NMI blocking set for
+			     * good, and the run loop gives the host CPU back only at a
+			     * boundary with no blocking at all (HVX_EXIT_PREEMPT) */
+			    (sc->v[i].reinj_valid && ((sc->v[i].reinj_info >> 8) & 7) == 2))
 				ret = -EINVAL;
 		if (ret) { kfree(sc); break; }
 		if (vm->sched_on) {
@@ -8602,6 +9270,15 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		ret = 0;
 		break;
 	}
+	case HVX_GET_CMOS:	/* M470: the CMOS clock's index and bytes */
+	case HVX_SET_CMOS:
+		if (!vm->n_guest_pages || !vm->cmos_on) { ret = -EINVAL; break; }
+		ret = hvx_cmos_ioctl(vm, cmd, uarg);
+		break;
+	case HVX_GET_EXIT_WINDOW:	/* M491: what the guest did */
+		if (!vm->n_guest_pages || !vm->ew) { ret = -EINVAL; break; }
+		ret = hvx_ew_ioctl(vm, uarg);
+		break;
 	default:
 		ret = -ENOTTY;
 	}

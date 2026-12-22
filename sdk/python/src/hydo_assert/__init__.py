@@ -45,7 +45,7 @@ from ._eventually import Liveness, Watch, eventually
 #: The details type: any mapping (a plain dict). The Go SDK calls it D.
 D = dict
 
-__version__ = "0.13.1"
+__version__ = "0.14.0"
 
 __all__ = [
     "Assertion",
