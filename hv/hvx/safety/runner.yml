@@ -40,6 +40,7 @@ jobs:
       QEMU: /usr/bin/qemu-system-x86_64
       BUNDLE: ${{ matrix.bundle }}
       SMOKE_MIN: "__SMOKE_MIN__"
+      WANT_CPU: "__CPU__"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: An Intel host with nested KVM
@@ -50,6 +51,11 @@ jobs:
             echo "kvm_intel nested: $(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null || echo none)"; } | tee out/host.txt
           if ! grep -q GenuineIntel /proc/cpuinfo || [ "$(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null)" != Y ]; then
             echo "::error::not an Intel host with nested KVM ($(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)); hvx needs VT-x, and safety.sh runs this job again"
+            exit 1
+          fi
+          # SAFETY_CPU (Milestone 502, tentative number): only a host whose CPU model names it
+          if [ -n "$WANT_CPU" ] && ! grep -m1 'model name' /proc/cpuinfo | grep -qi -- "$WANT_CPU"; then
+            echo "::error::not a $WANT_CPU host ($(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)); safety.sh runs this job again"
             exit 1
           fi
       - name: KVM for the runner's user, QEMU, the bundles
