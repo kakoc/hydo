@@ -97,10 +97,10 @@ pub fn is_user(pc: u64) -> bool {
 ///   may be a helper that much other code calls, where a breakpoint would stop the guest often,
 ///   and it may loop in itself a varying number of times per pass.
 /// - In that frame, the hot addresses: those reached at least 90 per cent as often as the
-///   frame's most frequent one. Every address of the loop's own path is reached once per pass,
-///   and the steps cover many passes, so the start of the steps changes each count by at most
-///   one. An address of a branch taken in every other pass is reached about half as often, and
-///   stays out.
+///   frame's most frequent one, or one time less. Every address of the loop's own path is
+///   reached once per pass, so where the steps started changes each count by at most one. An
+///   address of a branch taken in every other pass is reached about half as often, and stays
+///   out.
 /// - Of these, the smallest address. `ok` can refuse an address (the Mac engine takes only a
 ///   branch, which it can emulate).
 pub fn canonical(steps: &[(u64, u64)], ok: &dyn Fn(u64) -> bool) -> Option<u64> {
@@ -113,7 +113,7 @@ pub fn canonical(steps: &[(u64, u64)], ok: &dyn Fn(u64) -> bool) -> Option<u64> 
         }
     }
     seen.iter()
-        .filter(|(&pc, &n)| n * 10 >= most * 9 && ok(pc))
+        .filter(|(&pc, &n)| (n + 1 >= most || n * 10 >= most * 9) && ok(pc))
         .map(|(&pc, _)| pc)
         .min()
 }
@@ -166,13 +166,16 @@ pub const FIND_STEPS: usize = 200_000;
 
 /// Whether the steps so far are enough for [`canonical`]: the outermost frame has 4,096 passes.
 /// A frame above with fewer than [`MIN_PASSES`] passes in them would call a loop of more than
-/// 128 turns in every pass.
+/// 1,024 turns in every pass.
 pub fn enough(steps: &[(u64, u64)]) -> bool {
     outer_frame(steps).is_some_and(|(_, n)| n >= 4096)
 }
 
-/// Passes of the loop that [`canonical`] needs at least.
-pub const MIN_PASSES: u64 = 32;
+/// Passes of the loop's outermost frame that [`canonical`] needs at least. A frame above the loop
+/// is never reached again, and a pass can be long: Rocket.Chat's second loop on KVM took more
+/// than 200,000 steps for 32 passes, and the frame chosen then depended on where the steps
+/// started.
+pub const MIN_PASSES: u64 = 4;
 
 #[cfg(test)]
 mod tests {
@@ -273,8 +276,29 @@ mod tests {
                 "from {from}"
             );
         }
-        // too few passes of the outer frame: the helper's frame is the outermost that loops
-        assert_eq!(canonical(&t[..400], &|_| true), Some(0x7f00_0000_1000));
+        // four passes of the outer frame are enough; with fewer the helper's frame is the
+        // outermost that loops
+        assert_eq!(canonical(&t[..400], &|_| true), Some(0x5649_0000_0490));
+        assert_eq!(canonical(&t[..40], &|_| true), Some(0x7f00_0000_1000));
+    }
+
+    #[test]
+    fn a_few_long_passes_are_enough() {
+        // 6 passes of 30,000 steps each, most of them in a helper: wherever the steps start,
+        // the outer frame and its first address
+        let mut pass: Vec<(u64, u64)> =
+            vec![(0x5646_76c8_df00, 0x7ff0), (0x5646_76c8_df04, 0x7ff0)];
+        for i in 0..29_998u64 {
+            pass.push((0x5646_76c8_5d00 + (i % 7) * 4, 0x7f00));
+        }
+        let t: Vec<(u64, u64)> = pass.iter().cycle().take(pass.len() * 6).copied().collect();
+        for from in [0, 1, 2, 15_000, 29_999] {
+            assert_eq!(
+                canonical(&t[from..from + 150_000], &|_| true),
+                Some(0x5646_76c8_df00),
+                "from {from}"
+            );
+        }
     }
 
     #[test]
@@ -299,7 +323,7 @@ mod tests {
     fn kernel_addresses_and_short_traces_give_nothing() {
         let k: Vec<(u64, u64)> = (0..1000).map(|_| (0xffff_ffff_8100_0000, 0)).collect();
         assert_eq!(canonical(&k, &|_| true), None);
-        let short: Vec<(u64, u64)> = (0..10).map(|_| (0x1000, 0)).collect();
+        let short: Vec<(u64, u64)> = (0..3).map(|_| (0x1000, 0)).collect();
         assert_eq!(canonical(&short, &|_| true), None);
     }
 }
