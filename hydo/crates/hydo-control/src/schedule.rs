@@ -290,6 +290,11 @@ struct Host {
     /// Milestone 415: the lines of `$HYDO_FAULTS` so far (schedule/faultlog.rs; empty without
     /// `guest.faults_file`), which a power cut carries into the recovery boot.
     faults: Vec<String>,
+    /// Milestone 518 (tentative number): the services inside a timed fault window now: paused
+    /// by `P=<svc>@<at>~<off>:<dur>` ([`Gone::TimedPause`]) or with their links cut by
+    /// `N=<svc>@<at>~<off>:<dur>` ([`Gone::TimedCut`]), set and cleared by the timers. Only the
+    /// readiness check of a restart reads it ([`blockers`]).
+    timed: BTreeMap<String, Gone>,
 }
 
 /// The failed tries after which an eventually check that the exit budget cut short counts as
@@ -653,6 +658,7 @@ impl ScheduleController {
             doing: BTreeMap::new(),
             ranges: 0,
             faults: Vec::new(),
+            timed: BTreeMap::new(),
         };
         Ok(ScheduleController {
             flow: Flow::new(host, Part::Main),
@@ -2170,58 +2176,228 @@ fn needs(plan: &Plan, s: &str) -> Vec<String> {
         .collect()
 }
 
-/// Milestone 513: the services of `paused` (the services a `P=<target>@<at>+<n>` keeps stopped
-/// now) that `s` needs; none while nothing is paused.
-fn paused_needs(plan: &Plan, s: &str, paused: &[String]) -> Vec<String> {
-    if paused.is_empty() {
-        return Vec::new();
+/// Milestone 518 (tentative number): why a service that a restarted service needs cannot answer
+/// now, a fault window that hydo imposed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gone {
+    /// `P=<svc>@<at>+<n>` keeps it stopped (Milestone 513).
+    Paused,
+    /// Its process does not run: a fault killed it (`K=`, `G=` and `L=` until their restart,
+    /// `X=` and a reaction's kill until the heal) and it has not started again, or it ended.
+    Down,
+    /// An `N=` or `O=` fault that drops or corrupts packets is in force on the path between
+    /// the two services ([`netfault::Net::cuts`]).
+    CutOff,
+    /// A timed pause (`P=<svc>@<at>~<off>:<dur>`) that has not ended yet.
+    TimedPause,
+    /// A timed cut of its links or of the restarted service's (`N=<svc>@<at>~<off>:<dur>`).
+    TimedCut,
+}
+
+impl Gone {
+    /// A window that ends before a later step or at the heal; a timed one ends while the
+    /// restart waits in place ([`end_wait`]).
+    fn at_a_step(self) -> bool {
+        !matches!(self, Gone::TimedPause | Gone::TimedCut)
     }
-    needs(plan, s)
+}
+
+/// The fault windows that the main sequence holds itself (explore_run's state).
+struct Windows<'a> {
+    /// The services a `P=<target>@<at>+<n>` keeps paused now (empty when none is).
+    paused: &'a [String],
+    net: &'a netfault::Net,
+}
+
+/// Milestone 518 (tentative number): the services that `s` needs ([`needs`]) that are inside a
+/// fault window now, each with its window, in the start order. The services of `fresh` (a group
+/// with `restart: together` that the same `K=` starts now) do not count as down. Nothing is
+/// sent to the guest: the windows come from the schedule's own state.
+fn blockers(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    s: &str,
+    win: &Windows,
+    fresh: &[String],
+) -> Step<Vec<(String, Gone)>> {
+    let need = needs(&ctx.plan, s);
+    if need.is_empty() {
+        return Ok(Vec::new());
+    }
+    // one letter per needed service from the host state: d down, p a timed pause, c a timed cut
+    // of its links or of s's, - none
+    let (of, me, fresh) = (need.clone(), s.to_string(), fresh.to_vec());
+    let host = fx.effect_text(move |h, f| {
+        let own_cut = h.timed.get(&me) == Some(&Gone::TimedCut);
+        of.iter()
+            .map(|n| {
+                if fresh.contains(n) {
+                    '-'
+                } else if h
+                    .services
+                    .get(n)
+                    .is_some_and(|v| v.killed || !running(h, f, n))
+                {
+                    'd'
+                } else {
+                    match h.timed.get(n) {
+                        Some(Gone::TimedPause) => 'p',
+                        Some(Gone::TimedCut) => 'c',
+                        _ if own_cut => 'c',
+                        _ => '-',
+                    }
+                }
+            })
+            .collect()
+    });
+    Ok(need
         .into_iter()
-        .filter(|n| paused.contains(n))
+        .zip(host.chars())
+        .filter_map(|(n, c)| {
+            let g = if win.paused.contains(&n) {
+                Gone::Paused
+            } else if c == 'd' {
+                Gone::Down
+            } else if win.net.cuts(s, &n) {
+                Gone::CutOff
+            } else if c == 'p' {
+                Gone::TimedPause
+            } else if c == 'c' {
+                Gone::TimedCut
+            } else {
+                return None;
+            };
+            Some((n, g))
+        })
+        .collect())
+}
+
+/// The names of `on` whose window is one of `kinds`.
+fn names_of(on: &[(String, Gone)], kinds: &[Gone]) -> Vec<String> {
+    on.iter()
+        .filter(|(_, g)| kinds.contains(g))
+        .map(|(n, _)| n.clone())
         .collect()
 }
 
-/// Milestone 513: a restart before a step (`K=`, `L=`, `G=`) while a service it needs is paused.
-/// Its setup and its process start at the restart's step, as always; its readiness check waits
-/// until the pause ends ([`end_waits`]). Before, the check ran at once, so a service that cannot
-/// be ready while its database is stopped failed its check and the run ended in `ERROR <svc>
-/// restart failed` before the step that ends the pause.
+/// What a waiting restart of `s` waits for, in words: `redis is no longer paused` (Milestone
+/// 513's words), `postgres runs again`, `the network between worker and postgres is whole again`.
+fn until_text(s: &str, on: &[(String, Gone)]) -> String {
+    let mut parts = Vec::new();
+    let n = names_of(on, &[Gone::Paused, Gone::TimedPause]);
+    if !n.is_empty() {
+        let v = if n.len() == 1 { "is" } else { "are" };
+        parts.push(format!("{} {v} no longer paused", n.join(" ")));
+    }
+    let n = names_of(on, &[Gone::Down]);
+    if !n.is_empty() {
+        let v = if n.len() == 1 { "runs" } else { "run" };
+        parts.push(format!("{} {v} again", n.join(" ")));
+    }
+    let n = names_of(on, &[Gone::CutOff, Gone::TimedCut]);
+    if !n.is_empty() {
+        parts.push(format!(
+            "the network between {s} and {} is whole again",
+            n.join(" ")
+        ));
+    }
+    parts.join(" and ")
+}
+
+/// `the pause of redis` while every window of `on` is a pause (Milestone 513's words), else `the
+/// faults of postgres`.
+fn after_text(on: &[(String, Gone)]) -> String {
+    let names: Vec<&str> = on.iter().map(|(n, _)| n.as_str()).collect();
+    if on.iter().all(|(_, g)| *g == Gone::Paused) {
+        format!("the pause of {}", names.join(" "))
+    } else {
+        format!("the faults of {}", names.join(" "))
+    }
+}
+
+/// `redis was paused` (Milestone 513's words), else `postgres was unavailable`.
+fn while_text(on: &[(String, Gone)]) -> String {
+    let names: Vec<&str> = on.iter().map(|(n, _)| n.as_str()).collect();
+    if on.iter().all(|(_, g)| *g == Gone::Paused) {
+        format!("{} was paused", names.join(" "))
+    } else {
+        let v = if names.len() == 1 { "was" } else { "were" };
+        format!("{} {v} unavailable", names.join(" "))
+    }
+}
+
+/// Milestone 513, widened in Milestone 518 (tentative numbers): a restart before a step (`K=`,
+/// `L=`, `G=`) while a service it needs is inside a fault window ([`Gone`]). Its process starts at
+/// the restart's step, as always, and its readiness check waits until no service it needs is in
+/// a window ([`end_waits`]). A service with a `setup:` command starts whole when the windows end:
+/// a setup often waits for the services it needs (a migration, a wait-for script), and one that
+/// waits at the restart's step would hold back the steps that end the windows. Before, the check
+/// ran at once, so a service that cannot be ready while its database is stopped, down or cut off
+/// failed its check, and the run ended in `ERROR <svc> restart failed`, a verdict about hydo's
+/// own schedule.
 struct Waiting {
     svc: String,
     /// The started process's spawn and the environment of its commands; None when its setup
-    /// failed or its spawn was refused.
+    /// failed, its spawn was refused, or its start waits ([`Waiting::later`]).
     spawn: Option<(u64, Vec<String>)>,
+    /// The service has a `setup:` command, so nothing of it started at its step.
+    later: bool,
     /// The restart's step.
     at: i64,
     /// A storage fault's reason, for its verdict; None for `K=`.
     why: Option<String>,
-    /// The paused services it needs.
-    on: Vec<String>,
+    /// The services it needed when it restarted, with their windows (for the log).
+    gone: Vec<(String, Gone)>,
+    /// The other members of a group with `restart: together` that restarted with it: the
+    /// group waits whole.
+    with: Vec<String>,
     mark: faultlog::Mark,
 }
 
-/// [`Waiting`]'s start: the service's setup and process, without its readiness check.
+/// [`Waiting`]'s start: the service's setup and process, without its readiness check; nothing
+/// for a service with a `setup:` command.
+#[allow(clippy::too_many_arguments)]
 fn restart_waiting(
     fx: &mut F<'_>,
     ctx: &Ctx,
     s: &str,
     at: i64,
     why: Option<&str>,
-    on: Vec<String>,
+    gone: Vec<(String, Gone)>,
+    with: Vec<String>,
 ) -> Step<Waiting> {
     let mark = faultlog::mark(fx)?;
+    let until = until_text(s, &gone);
+    let version = upgrade::current(fx, ctx, s);
+    let later = ctx
+        .plan
+        .service(s)
+        .is_some_and(|sv| !sv.commands(version.as_deref().unwrap_or("")).1.is_empty());
+    let mut w = Waiting {
+        svc: s.to_string(),
+        spawn: None,
+        later,
+        at,
+        why: why.map(str::to_string),
+        gone,
+        with,
+        mark,
+    };
+    if later {
+        log(
+            fx,
+            format!(
+                "the restart of {s} before step {at} waits until {until} (services it needs); \
+                 its setup, its process and its readiness check start then"
+            ),
+        );
+        return Ok(w);
+    }
     log(
         fx,
         format!(
-            "restarting {s} before step {at}; its readiness check waits until {} {} paused \
-             (services it needs)",
-            on.join(" "),
-            if on.len() == 1 {
-                "is no longer"
-            } else {
-                "are no longer"
-            }
+            "restarting {s} before step {at}; its readiness check waits until {until} (services \
+             it needs)"
         ),
     );
     fx.until(|h, _| !h.starting.contains(s))?;
@@ -2229,7 +2405,7 @@ fn restart_waiting(
         h.starting.insert(s.to_string());
         Memo::Unit
     });
-    let spawn = match launch_svc(fx, ctx, s)? {
+    w.spawn = match launch_svc(fx, ctx, s)? {
         Some(e) => match fx.effect(|h, _| Memo::Id(h.services[s].spawn)) {
             Memo::Id(id) => Some((id, e)),
             m => unreachable!("memo out of step: {m:?}"),
@@ -2240,24 +2416,18 @@ fn restart_waiting(
         h.starting.remove(s);
         Memo::Unit
     });
-    Ok(Waiting {
-        svc: s.to_string(),
-        spawn,
-        at,
-        why: why.map(str::to_string),
-        on,
-        mark,
-    })
+    Ok(w)
 }
 
-/// The readiness check of a [`Waiting`] restart, once the pause has ended: true when the service
-/// came up. A process that ended while the pause lasted (or a setup that failed then) is started
-/// once more, with its readiness check; a process that another fault or the service's restart
-/// policy replaced meanwhile is no longer this restart's, and the heal's restart pass looks at
-/// the service as at any other.
+/// The readiness check of a [`Waiting`] restart, once no service it needs is in a fault window:
+/// true when the service came up. A process that ended while it waited (or a setup that failed
+/// then, or a start that waited) is started now, with its readiness check; a process that
+/// another fault, the service's restart policy or the heal's restart pass replaced meanwhile is
+/// no longer this restart's, and the heal's restart pass looks at the service as at any other.
 fn await_waiting(fx: &mut F<'_>, ctx: &Ctx, w: &Waiting, when: &str) -> Step<bool> {
     let s = w.svc.as_str();
-    let on = w.on.join(" ");
+    let after = after_text(&w.gone);
+    let during = while_text(&w.gone);
     fx.until(|h, _| !h.starting.contains(s))?;
     if let Some((id, e)) = &w.spawn {
         let id = *id;
@@ -2269,14 +2439,14 @@ fn await_waiting(fx: &mut F<'_>, ctx: &Ctx, w: &Waiting, when: &str) -> Step<boo
         if !same {
             log(
                 fx,
-                format!("{s} was killed or started again while {on} was paused; its restart has no readiness check {when}"),
+                format!("{s} was killed or started again while {during}; its restart has no readiness check {when}"),
             );
             return Ok(true);
         }
         if fx.effect_bool(|h, f| running(h, f, s)) {
             log(
                 fx,
-                format!("{s}: the readiness check of its restart {when}, after the pause of {on}"),
+                format!("{s}: the readiness check of its restart {when}, after {after}"),
             );
             fx.effect(|h, _| {
                 h.starting.insert(s.to_string());
@@ -2291,55 +2461,150 @@ fn await_waiting(fx: &mut F<'_>, ctx: &Ctx, w: &Waiting, when: &str) -> Step<boo
         }
         log(
             fx,
-            format!("{s} exited while {on} was paused; starting it again {when}"),
+            format!("{s} exited while {during}; starting it again {when}"),
         );
+    } else if fx.effect_bool(|h, f| running(h, f, s)) {
+        // Milestone 518: the heal's restart pass started it already
+        log(
+            fx,
+            format!("{s} runs again already {when}; its restart has no readiness check"),
+        );
+        return Ok(true);
+    } else if w.later {
+        log(fx, format!("restarting {s} {when}, after {after}"));
     } else {
         log(
             fx,
-            format!("{s} did not start while {on} was paused; starting it again {when}"),
+            format!("{s} did not start while {during}; starting it again {when}"),
         );
     }
     start_svc_with(fx, ctx, s, Policy::AfterFault)
 }
 
-/// The readiness checks of the [`Waiting`] restarts, in their order, once no service they need
-/// is paused. A check that fails is a failed restart, as at the restart's step: a group's members
-/// that are down come back together first (Milestone 420), and a restart at the last step of a
-/// service with `restart_may_fail` is left to the heal (M136).
-fn end_waits(fx: &mut F<'_>, ctx: &Ctx, waits: &mut Vec<Waiting>, when: &str) -> Step<()> {
-    let steps = ctx.plan.steps;
-    for w in std::mem::take(waits) {
-        let mut up = await_waiting(fx, ctx, &w, when)?;
-        if !up && w.why.is_none() {
-            if let Some(st) = group_retry(fx, ctx, &w.svc, when)? {
-                up = st.iter().any(|(s, u)| *s == w.svc && *u);
+/// The windows that a [`Waiting`] restart still waits for: its own service's, and those of the
+/// group that restarted with it.
+fn wait_blockers(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    w: &Waiting,
+    win: &Windows,
+) -> Step<Vec<(String, Gone)>> {
+    let mut group = w.with.clone();
+    group.push(w.svc.clone());
+    let mut out: Vec<(String, Gone)> = Vec::new();
+    for s in std::iter::once(&w.svc).chain(w.with.iter()) {
+        for b in blockers(fx, ctx, s, win, &group)? {
+            if !out.iter().any(|(n, _)| *n == b.0) {
+                out.push(b);
             }
         }
-        if up {
-            faultlog::record(fx, w.mark, "restart", &w.svc, &faultlog::step(w.at))?;
-            continue;
-        }
-        let after_faults =
-            w.at == steps && ctx.plan.service(&w.svc).is_some_and(|s| s.restart_may_fail);
-        if !after_faults {
-            let why = w
-                .why
-                .as_ref()
-                .map(|y| format!(" ({y})"))
-                .unwrap_or_default();
-            return die_oracle(
-                fx,
-                format!("HYDO-ORACLE: ERROR {} restart failed{why}", w.svc),
-            );
+    }
+    Ok(out)
+}
+
+/// One [`Waiting`] restart at a point where fault windows may have ended: Some(it) while a
+/// service it needs is still in a window that ends at a later step or at the heal; else it waits
+/// in place for the end of a timed window, and its readiness check runs. A check that fails then
+/// is a failed restart, as at the restart's step: a group's members that are down come back
+/// together first (Milestone 420), and a restart at the last step of a service with
+/// `restart_may_fail` is left to the heal (M136). `last`: after the heal's restart pass, when a
+/// service still down (`restart_may_fail`) leaves the restart unjudged.
+fn end_wait(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    w: Waiting,
+    when: &str,
+    win: &Windows,
+    last: bool,
+) -> Step<Option<Waiting>> {
+    let on = wait_blockers(fx, ctx, &w, win)?;
+    if on.iter().any(|(_, g)| g.at_a_step()) {
+        if !last {
+            return Ok(Some(w));
         }
         log(
             fx,
             format!(
-                "{} restart failed after the last step (restart_may_fail): left to the heal",
-                w.svc
+                "{}: its restart before step {} is not judged: {} stayed down after the faults",
+                w.svc,
+                w.at,
+                names_of(&on, &[Gone::Down]).join(" ")
             ),
         );
+        return Ok(None);
     }
+    if !on.is_empty() {
+        // a timed pause or link cut: the timer ends it within the step that it began in or soon
+        // after, so the check waits for it here
+        let (s, timed) = (w.svc.clone(), on.clone());
+        log(
+            fx,
+            format!(
+                "{s}: its readiness check waits until {} (a timed fault)",
+                until_text(&s, &timed)
+            ),
+        );
+        fx.until(move |h, _| {
+            timed.iter().all(|(n, g)| match g {
+                Gone::TimedPause => h.timed.get(n) != Some(&Gone::TimedPause),
+                _ => {
+                    h.timed.get(n) != Some(&Gone::TimedCut)
+                        && h.timed.get(&s) != Some(&Gone::TimedCut)
+                }
+            })
+        })?;
+    }
+    let steps = ctx.plan.steps;
+    let mut up = await_waiting(fx, ctx, &w, when)?;
+    if !up && w.why.is_none() {
+        if let Some(st) = group_retry(fx, ctx, &w.svc, when)? {
+            up = st.iter().any(|(s, u)| *s == w.svc && *u);
+        }
+    }
+    if up {
+        faultlog::record(fx, w.mark, "restart", &w.svc, &faultlog::step(w.at))?;
+        return Ok(None);
+    }
+    let after_faults =
+        w.at == steps && ctx.plan.service(&w.svc).is_some_and(|s| s.restart_may_fail);
+    if !after_faults {
+        let why = w
+            .why
+            .as_ref()
+            .map(|y| format!(" ({y})"))
+            .unwrap_or_default();
+        return die_oracle(
+            fx,
+            format!("HYDO-ORACLE: ERROR {} restart failed{why}", w.svc),
+        );
+    }
+    log(
+        fx,
+        format!(
+            "{} restart failed after the last step (restart_may_fail): left to the heal",
+            w.svc
+        ),
+    );
+    Ok(None)
+}
+
+/// The [`Waiting`] restarts at a point where fault windows may have ended, in their order
+/// ([`end_wait`]); the ones that still wait stay.
+fn end_waits(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    waits: &mut Vec<Waiting>,
+    when: &str,
+    win: &Windows,
+    last: bool,
+) -> Step<()> {
+    let mut keep = Vec::new();
+    for w in std::mem::take(waits) {
+        if let Some(w) = end_wait(fx, ctx, w, when, win, last)? {
+            keep.push(w);
+        }
+    }
+    *waits = keep;
     Ok(())
 }
 
@@ -3669,6 +3934,14 @@ fn pause_timer(
         log(fx, format!("PAUSED {svc} (timer, mid_request={mid})"));
         faultlog::record(fx, m, "pause", svc, &place)?;
     }
+    // Milestone 518: a restart's readiness check waits until the timer resumes them
+    let held = svcs.to_vec();
+    fx.effect(move |h, _| {
+        for s in held {
+            h.timed.insert(s, Gone::TimedPause);
+        }
+        Memo::Unit
+    });
     xassert(
         fx,
         "reachable",
@@ -3690,6 +3963,13 @@ fn pause_timer(
         log(fx, format!("RESUMED {svc} (timer)"));
         faultlog::record(fx, m, "resume", svc, &place)?;
     }
+    let held = svcs.to_vec();
+    fx.effect(move |h, _| {
+        for s in &held {
+            h.timed.remove(s);
+        }
+        Memo::Unit
+    });
     Ok(())
 }
 
@@ -4109,25 +4389,33 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         net.heal_n_at(fx, ctx, p)?;
         if p == kup {
             let mut down = std::mem::take(&mut kdown);
-            // Milestone 513: a service that needs a paused service starts now, and its readiness
-            // check waits until the pause ends (a group with `restart: together` waits whole)
             let pnow: &[String] = if paused { &psvcs } else { &[] };
-            let waits_for = |s: &String| paused_needs(plan, s, pnow);
-            if down.iter().any(|s| !waits_for(s).is_empty()) {
-                let whole = restart_together(ctx, &down);
-                let mut now = Vec::new();
-                for s in std::mem::take(&mut down) {
-                    let mut on = waits_for(&s);
-                    if on.is_empty() && whole {
-                        on = pnow.to_vec();
-                    }
-                    if on.is_empty() {
-                        now.push(s);
-                    } else {
-                        waiting.push(restart_waiting(fx, ctx, &s, p, None, on)?);
-                    }
+            // Milestone 513 and 518 (tentative numbers): a group with `restart: together` waits
+            // whole when one of its members needs a service inside a fault window; each member's
+            // process starts now (or, with a setup: command, when the windows end)
+            if restart_together(ctx, &down) {
+                let win = Windows {
+                    paused: pnow,
+                    net: &net,
+                };
+                let mut ons = Vec::new();
+                for s in &down {
+                    ons.push(blockers(fx, ctx, s, &win, &down)?);
                 }
-                down = now;
+                if ons.iter().any(|o| !o.is_empty()) {
+                    let mut all: Vec<(String, Gone)> = Vec::new();
+                    for b in ons.iter().flatten() {
+                        if !all.iter().any(|(n, _)| *n == b.0) {
+                            all.push(b.clone());
+                        }
+                    }
+                    for (s, on) in down.iter().zip(ons) {
+                        let on = if on.is_empty() { all.clone() } else { on };
+                        let with: Vec<String> = down.iter().filter(|x| *x != s).cloned().collect();
+                        waiting.push(restart_waiting(fx, ctx, s, p, None, on, with)?);
+                    }
+                    down.clear();
+                }
             }
             // Milestone 374: a group with `restart: together` starts its killed members at once
             let together = restart_together(ctx, &down);
@@ -4138,9 +4426,24 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 Vec::new()
             };
             for ksvc in down {
-                let m = if together { kmark } else { faultlog::mark(fx)? };
                 // started already: together (M374), or by a group's retry below (M420)
-                let mut up = if let Some(i) = ups.iter().position(|(s, _)| *s == ksvc) {
+                let started = ups.iter().position(|(s, _)| *s == ksvc);
+                if started.is_none() {
+                    // Milestone 518: a service that needs a service inside a fault window at its
+                    // turn (paused, down, or cut off from it) waits; the services of this K=
+                    // before it have started again already
+                    let win = Windows {
+                        paused: pnow,
+                        net: &net,
+                    };
+                    let on = blockers(fx, ctx, &ksvc, &win, &[])?;
+                    if !on.is_empty() {
+                        waiting.push(restart_waiting(fx, ctx, &ksvc, p, None, on, Vec::new())?);
+                        continue;
+                    }
+                }
+                let m = if together { kmark } else { faultlog::mark(fx)? };
+                let mut up = if let Some(i) = started {
                     ups.remove(i).1
                 } else {
                     log(fx, format!("restarting {ksvc} before step {p}"));
@@ -4254,11 +4557,16 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 );
                 continue;
             }
-            // Milestone 513: its readiness check waits until no service it needs is paused
-            let on = paused_needs(plan, svc, if paused { &psvcs } else { &[] });
+            // Milestone 513 and 518: its readiness check waits until no service it needs is
+            // inside a fault window
+            let win = Windows {
+                paused: if paused { &psvcs } else { &[] },
+                net: &net,
+            };
+            let on = blockers(fx, ctx, svc, &win, &[])?;
             if !on.is_empty() {
                 kdown.retain(|k| k != svc);
-                waiting.push(restart_waiting(fx, ctx, svc, p, Some(why), on)?);
+                waiting.push(restart_waiting(fx, ctx, svc, p, Some(why), on, Vec::new())?);
                 continue;
             }
             log(fx, format!("restarting {svc} before step {p}"));
@@ -4338,7 +4646,18 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             }
             paused = false;
             // Milestone 513: the restarts that waited for the end of the pause
-            end_waits(fx, ctx, &mut waiting, &format!("before step {p}"))?;
+            let win = Windows {
+                paused: &[],
+                net: &net,
+            };
+            end_waits(
+                fx,
+                ctx,
+                &mut waiting,
+                &format!("before step {p}"),
+                &win,
+                false,
+            )?;
         }
         if let (true, Some(t)) = (p == pat, &ptarget) {
             psvcs = targets::resolve(fx, ctx, 'P', t)?;
@@ -4430,6 +4749,22 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 react::armed_at(fx, *i);
                 rthreads.push((*i, fx.start(Part::React(*i))?));
             }
+        }
+        // Milestone 518 (tentative number): the restarts whose windows ended before this step
+        // (a restart of the service they need, a network heal), after this step's own faults
+        if !waiting.is_empty() {
+            let win = Windows {
+                paused: if paused { &psvcs } else { &[] },
+                net: &net,
+            };
+            end_waits(
+                fx,
+                ctx,
+                &mut waiting,
+                &format!("before step {p}"),
+                &win,
+                false,
+            )?;
         }
         prev = Some(p);
     }
@@ -4599,8 +4934,13 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             faultlog::record(fx, m, "resume", psvc, &faultlog::place("at the end"))?;
         }
     }
-    // Milestone 513: the restarts that waited for a pause that lasted to the end
-    end_waits(fx, ctx, &mut waiting, "at the end")?;
+    // Milestone 513: the restarts that waited for a pause that lasted to the end (and, Milestone
+    // 518, for a network fault healed at the end)
+    let win = Windows {
+        paused: &[],
+        net: &net,
+    };
+    end_waits(fx, ctx, &mut waiting, "at the end", &win, false)?;
     if let Some(t) = xtimer {
         fx.join(t)?;
     }
@@ -4613,6 +4953,22 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     }
     const NO_RESTART: &str = "HYDO-ORACLE: ERROR restart after the faults";
     let down = restart_dead(fx, ctx, NO_RESTART, true)?;
+    // Milestone 518 (tentative number): the restarts that waited for a service that stayed down
+    // until the heal (a reaction's or X='s kill), which the heal's restart pass started again
+    if !waiting.is_empty() {
+        let win = Windows {
+            paused: &[],
+            net: &net,
+        };
+        end_waits(
+            fx,
+            ctx,
+            &mut waiting,
+            "after the heal's restarts",
+            &win,
+            true,
+        )?;
+    }
     // M136: a service with restart_may_fail that stayed down gets no retry pass (its un-ACKed
     // requests stay un-ACKed); the run ends as usual, so a cf= cut reaches its recovery boot
     // Milestone 263: a reboot during the retry goes on after it
@@ -4799,9 +5155,6 @@ mod tests {
             none,
             "others have the key, side does not"
         );
-        assert_eq!(paused_needs(&plan, "worker", &["db".into()]), ["db"]);
-        assert!(paused_needs(&plan, "worker", &["cache".into()]).is_empty());
-        assert!(paused_needs(&plan, "worker", &[]).is_empty());
         // no service has the key: the start order
         let plan = plan_of(
             "  - name: db\n    cmd: d\n    ready: r\n\
@@ -4810,6 +5163,34 @@ mod tests {
         );
         assert_eq!(needs(&plan, "db"), none);
         assert_eq!(needs(&plan, "side"), ["db", "app"]);
+    }
+
+    /// Milestone 518 (tentative number): the words of what a waiting restart waits for. A pause
+    /// alone keeps Milestone 513's words.
+    #[test]
+    fn a_waiting_restart_names_its_windows() {
+        let on = |v: &[(&str, Gone)]| -> Vec<(String, Gone)> {
+            v.iter().map(|(n, g)| (n.to_string(), *g)).collect()
+        };
+        let p = on(&[("redis", Gone::Paused)]);
+        assert_eq!(until_text("app", &p), "redis is no longer paused");
+        assert_eq!(after_text(&p), "the pause of redis");
+        assert_eq!(while_text(&p), "redis was paused");
+        let m = on(&[
+            ("db", Gone::Down),
+            ("cache", Gone::Paused),
+            ("queue", Gone::CutOff),
+            ("auth", Gone::TimedCut),
+        ]);
+        assert_eq!(
+            until_text("app", &m),
+            "cache is no longer paused and db runs again and the network between app and queue \
+             auth is whole again"
+        );
+        assert_eq!(after_text(&m), "the faults of db cache queue auth");
+        assert_eq!(while_text(&m), "db cache queue auth were unavailable");
+        assert!(Gone::Down.at_a_step() && Gone::CutOff.at_a_step());
+        assert!(!Gone::TimedPause.at_a_step() && !Gone::TimedCut.at_a_step());
     }
 
     /// Milestone 328: the kernel's line that it could not unpack the initramfs ends the boot at

@@ -1016,7 +1016,7 @@ verdict rules are in `hydo/HISTORIES.md`.
 
 | token | effect |
 |---|---|
-| `K=<svc>@<at>+<down>` | SIGKILL the service before step `at`; restart it (setup + cmd + ready) before step `at+down`. While `P=<svc>@<at>+<n>` pauses a service that it needs, its readiness check waits until the pause ends; see "A restart during a pause" |
+| `K=<svc>@<at>+<down>` | SIGKILL the service before step `at`; restart it (setup + cmd + ready) before step `at+down`. While a service that it needs is paused, down or cut off by a network fault, its readiness check waits until that ends; see "A restart while a service it needs is unavailable" |
 | `K=<svc>@<at>+<down>:term` | a graceful stop (Milestone 401): SIGTERM to the service's main process (Milestone 424) before step `at`, as `docker stop` or a rolling restart sends it, and SIGKILL when it has not ended 10 s of guest time later; it starts again before step `at+down`. The explorer draws it only with `term` in `faults:`; `hydo run` takes it in any schedule; see "Graceful stops" |
 | `J=<target>@<at>[+<back>]` | a change of a cluster's members (Milestone 401): the group's `remove:` command removes each member of the target from the cluster before step `at`, also while the member is down; with `+<back>` the group's `add:` adds it again before step `at+back`. The target is a member, a list or a group's selector, as for `K=`; see "Groups of services and partitions" |
 | `K=<a>,<b>@...`, `K=<group>.<selector>@...` | the same for every service of the list, or for the members of a group that the selector picks (`one`, `minority`, `majority`, `all`, `primary`); also for `P=` and `X=`; see "Groups of services and partitions" |
@@ -1072,22 +1072,43 @@ any other image. A knob token that collides with a built-in token (K P N O C T Q
 rejected. `hydo explore --freeze-call` draws `F=` for a manifest whose `faults:` lists `freeze`;
 `hydo explore --grpc-faults` draws gRPC-level `H=` tokens for a manifest with a gRPC proxy (see "gRPC faults").
 
-### A restart during a pause
+### A restart while a service it needs is unavailable
 
 A restart before a step (`K=`, and `G=` or `L=` with `+<down>`) starts the service's setup and
-process at its step. Its readiness check then waits while `P=<svc>@<at>+<n>` keeps a service
-paused that the restarted service needs (Milestone 513, tentative number). The services it needs
-are those in its `depends_on:`, and the services that those need in turn. When no service of
-the manifest has the key, the services before it in the start order count. The check runs after the SIGCONT that ends the
-pause, before the step that ends it, or at the end when the pause lasts until then. A check that
-fails then is a failed restart, as before. A process that ended while the pause lasted is
-started once more.
+process at its step. Its readiness check then waits while a service that it needs is inside a
+fault window of the schedule (Milestones 513 and 518, tentative numbers). The services it needs
+are those in its `depends_on:`, and the services that those need in turn. When no service of the
+manifest has the key, the services before it in the start order count, because the boot starts
+it after them.
 
-Before, the check ran at once. A server whose readiness asks its paused Redis could not get
-ready, and the run ended in `ERROR <svc> restart failed`, a verdict about hydo's schedule, not
-about the server. The console shows `restarting app before step 2; its readiness check waits
-until redis is no longer paused (services it needs)`. A timed pause (`P=<svc>@<at>~<off>:<dur>`)
-ends within its step and is not waited for.
+| the needed service | the readiness check runs |
+|---|---|
+| paused by `P=<svc>@<at>+<n>` | after the SIGCONT that ends the pause |
+| down: killed by the same `K=` later in its list, by `K=`, `G=` or `L=` with a later restart, or by `X=` or a reaction's `kill-<svc>` until the heal | after its restart; for a kill until the heal, after the heal's restart pass |
+| cut off: an `N=` or `O=` fault with `loss` or `corrupt` on the needed service's port, on the link between the two, or on a partition that puts them on two sides | after the network heals |
+| paused by a timed pause, or with its links (or the restarted service's) cut by `N=<svc>@<at>~<off>:<dur>` | at its turn, after the timer ends the window |
+
+A fault of delays, duplicates or reordering only slows the path, so the check runs at once. When
+several windows overlap, the check waits for the last of them. A check that fails then is a
+failed restart, `ERROR <svc> restart failed`, as before. A process that ended during the wait is
+started once more, with its check.
+
+A service with a `setup:` command starts whole when the windows end: its setup, its process and
+its readiness check. A setup often waits for the services it needs, for example a migration or a
+wait-for script, and a setup that waited at the restart's step would hold back the step that
+ends the window. When a needed service stays down after the heal (`restart_may_fail: true`), the
+restart is not judged. The run then ends as such a run does (`ERROR restart after the faults`, or
+the recovery boot of a power cut).
+
+Before, the check ran at once. A server whose readiness asks its database could not get ready
+while hydo kept the database down, and the run ended in `ERROR <svc> restart failed`, a verdict
+about hydo's schedule, not about the server. The console shows each wait:
+
+```text
+hydo-ob: restarting app before step 2; its readiness check waits until redis is no longer paused (services it needs)
+hydo-ob: restarting app before step 3; its readiness check waits until cache runs again (services it needs)
+hydo-ob: the restart of worker_1 before step 17 waits until the network between worker_1 and postgres is whole again (services it needs); its setup, its process and its readiness check start then
+```
 
 ### Graceful stops (`K=...:term`, `term-<svc>`, `faults: [term]`)
 
