@@ -1550,6 +1550,39 @@ fn known_hazard(text: &str) -> Option<String> {
         .find(|(words, _)| words.iter().all(|w| text.contains(w)))
         .map(|(_, why)| why.to_string())
         .or_else(|| own_name_hazard(text))
+        .or_else(|| address_space_hazard(text))
+}
+
+/// Milestone 519 (tentative number): TCMalloc's words when it finds no room at the addresses it
+/// places its memory at. TCMalloc (the allocator of MongoDB 8.0 and later) asks for each region
+/// at an address up to 2^47 with `MAP_FIXED_NOREPLACE`, and aborts the program when 1,000 tries
+/// fail.
+const TCMALLOC_NO_ROOM: &str = "MmapAligned() failed";
+
+/// Milestone 519 (tentative number): a program that TCMalloc aborted because the guest kernel
+/// gives it too little virtual address space, and what to do. The Mac engine's guest kernels
+/// before the fingerprint epoch 10 have 39 bits (512 GiB for a program): mongo:8.0 aborted at its
+/// start there. x86_64 guests give a program 47 bits.
+fn address_space_hazard(text: &str) -> Option<String> {
+    if !text.contains(TCMALLOC_NO_ROOM) {
+        return None;
+    }
+    let first = (0..=hydo_image::EPOCH + 1)
+        .find(|&e| hydo_image::defaults(e, "arm64").arm64_va48)
+        .unwrap_or(hydo_image::EPOCH + 1);
+    let todo = if hydo_image::defaults(hydo_image::EPOCH, "arm64").arm64_va48 {
+        format!(
+            "build the image again with this hydo, whose images (the fingerprint epoch {}) boot              a kernel with 48 bits on the Mac",
+            hydo_image::EPOCH
+        )
+    } else {
+        format!(
+            "on the Mac use a version whose allocator does not need it (MongoDB 7.0: mongo:7.0)              until hydo builds images at the fingerprint epoch {first}, whose Mac kernels have 48              bits, or run the image on hvx or KVM (x86_64)"
+        )
+    };
+    Some(format!(
+        "TCMalloc (the allocator of MongoDB 8.0 and later) aborted it at its start: it places its          memory at addresses up to 2^47, and the Mac engine's guest kernels of images built before          the fingerprint epoch {first} give a program 39 bits of virtual address (512 GiB), so          every placement fails (`MmapAligned() failed`; x86_64 guests have 47 bits); {todo}"
+    ))
 }
 
 /// Milestone 482 (tentative number): the words with which a program, or the library it calls,
@@ -2908,6 +2941,13 @@ mod tests {
                 .contains("pid_namespace: true")
         );
         assert_eq!(known_hazard("Operation not permitted"), None);
+        // Milestone 519 (tentative number): TCMalloc without room for its regions (mongo:8.0 on
+        // the Mac engine's kernels with 39 bits of virtual address)
+        let mongo = "{\"t\":{\"$date\":\"2026-12-22T00:00:01.000+00:00\"},\"s\":\"I\"}\n121 src/third_party/tcmalloc/dist/tcmalloc/system-alloc.cc:755] MmapAligned() failed - unable to allocate with tag (hint=0xcc940000000, size=1073741824, alignment=1073741824) - is something limiting address placement?\n";
+        let why = known_hazard(mongo).unwrap();
+        assert!(why.contains("TCMalloc") && why.contains("39 bits"), "{why}");
+        assert!(why.contains("fingerprint epoch 10"), "{why}");
+        assert!(why.contains("mongo:7.0") || why.contains("build the image again"), "{why}");
         // Milestone 482 (tentative number): a lookup of the guest's own host name
         let kafka = "[2026-12-19 10:00:00,000] ERROR Exiting Kafka due to fatal exception (kafka.Kafka$)\njava.net.UnknownHostException: hvm: hvm: Try again\n\tat java.base/java.net.InetAddress.getLocalHost(InetAddress.java:1915)";
         let why = known_hazard(kafka).unwrap();

@@ -596,6 +596,11 @@ fn setup(a: Args, env: &Env) -> Cx {
             hydo_manifest::py::repr(&cpu)
         )),
     }
+    // Milestone 519 (tentative number): a manifest's `guest.cpu: v3` names x86_64's AVX, which
+    // the arm64 build of the same hydo.yaml leaves out; only `--cpu v3` is refused on the Mac
+    if cx.cpu == "v3" && cx.ex.backend != Backend::Hvx && !cx.kvm && a.cpu.is_none() {
+        cx.cpu = "v2".into();
+    }
     if cx.cpu == "v3" && cx.ex.backend != Backend::Hvx && !cx.kvm {
         die(&format!(
             "hydo explore: guest CPU v3 (AVX) is an x86_64 option; --backend {} cannot run it",

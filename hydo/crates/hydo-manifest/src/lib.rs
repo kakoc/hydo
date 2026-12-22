@@ -284,6 +284,7 @@ fn load_inner(
     if let Some(c) = &comp {
         m["_compose"] = c.clone();
     }
+    validate::drop_x86_cpu(&mut m, &opts.arch, warnings);
     validate::check_ram_arch(&m, &opts.arch)?;
     let order = validate::service_order(&m["services"])?;
     Ok(Loaded {
