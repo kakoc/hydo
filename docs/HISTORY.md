@@ -41882,6 +41882,16 @@ it. It took the kernel alone, so the account had no `System.map` and was silentl
 hydo: no resource account (each service's processes, memory and open files at its exit and at the verdict) in these runs: the guest kernel's symbols are not beside it (<kernel>.System.map is missing). A release's guest kernels have it beside them; HYDO_RESOURCES=0 turns the account and this line off
 ```
 
+A `hydo` built from this branch's source tree ran the release's Redis image with a fresh install
+cache (`HYDO_HOME`) that held the kernel `21928f712ca3a575…` alone, as before this milestone:
+
+- offline (`HYDO_OFFLINE=1`), the run printed the line `no resource account ...` and gave `82233d670b839842` without
+  an account;
+- online, `hydo` said `fetching .../v0.14.0/hydo-mac-0.14.0.tar.gz (64.9 MB) for the guest
+  kernel's symbols`, put `Image-explore-io.System.map` (`f4fd9787…`) and `Image-explore-io.btf`
+  (`fc016bbc…`) beside the kernel, the release's files, and the run printed its account with the
+  same fingerprint.
+
 **Before and after on the Mac.** The M2 Pro with macOS 27.2.1, `HVM_RAM_SHARE` unset, each command
 under the Mac VM lock while other agents built and ran their VMs. Two copies of the 0.14.0 release
 tree held the release's guest files and images: one with `hydo` and `hydo-hvm` built from `main`
