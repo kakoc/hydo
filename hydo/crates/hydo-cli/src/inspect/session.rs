@@ -54,7 +54,11 @@ fn new_id() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let h = Sha256::digest(format!("{t} {}", std::process::id()).as_bytes());
+    // Milestone 504 (tentative number): replays of one exploration run side by side, and two
+    // threads can read the same time (macOS's clock counts microseconds)
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let h = Sha256::digest(format!("{t} {} {n}", std::process::id()).as_bytes());
     format!(
         "i-{}",
         h[..4]

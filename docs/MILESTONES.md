@@ -2144,3 +2144,8 @@ build machine, before 2026-10-13.
   pending token, `@swagger` comments, and NestJS's URI versions. The run without faults passed on 9 of
   Milestone 499's 12 apps against 7, and 3 plans write through the app's own API against 1. A
   held-out set of 12 new apps stayed at 4 passes and no own-API write. Open item 293 has what stays open.
+- Milestone 504 (tentative number): the replays after `hydo explore` run side by side, and the
+  KVM memory gate decides when the first workers hold S1. The Mac's pool counts busy threads as
+  Linux does. On a GitHub runner of 4 threads, the 16-service system's command took 432 s and
+  437 s instead of 503 s and 498 s, with the same fingerprints. Most of the late workers'
+  "idle" time was the wait at the gate.

@@ -42805,3 +42805,118 @@ these:
 - hydo-drive's `token_and_pending::a_token_account_and_a_pending_step`.
 
 What stays open is open item 293.
+
+## Milestone 504 (tentative number): the replays after an exploration run side by side, and the memory gate decides at S1
+
+Status: done on 2026-12-22, on GitHub's KVM runners, on the branch `m504-explore-speed-2` (from
+Milestone 500's branch at `6579c0c1`). The runs used the one-off branches `tmp-m504-probe`,
+`tmp-m504-ab1`, `tmp-m504-ab2` and `tmp-m504-ab3`, deleted after them. No VM ran on the
+bare-metal machine or on the Mac. Nothing recorded moved.
+
+Milestone 500 left three parts of the speed of `hydo explore` open (open item 291). This
+milestone did two of them on KVM and the code of the third. The measures on hvx and on the Mac
+wait for the 0.14.0 release, which uses the bare-metal machine and the Mac now.
+
+**1. Where the late workers' time went.** A temporary workflow wrote, every second, the last
+job of each worker (from the `PHASES` lines of `HYDO_KVM_PHASES=1`, Milestone 472) and the
+replays' folders. In Milestone 500's runs of the 16-service system, each worker past the memory
+estimate had about 100 s of idle time in `stats.json`. The timeline showed that most of it was
+the wait at the memory gate (Milestone 500), not time with nothing to run:
+
+- The first worker reached S1, the snapshot after the boot, at 57 s. The gate decided after its
+  first run, at 73 s. The other workers then booted for 69 s and took their first jobs at 142 s.
+- A worker's clock in `stats.json` started before the gate, so the wait of about 72 s counted as
+  idle. After its start, each late worker was idle for 25 s to 43 s, mostly at the end of the
+  shrinks.
+- The replays after the exploration took 139 s of the command's 524 s.
+
+**2. The memory gate decides at S1.** The first workers now report to the gate once they hold
+S1, not after their first run. S0 and S1 hold the pages of the boot. On the 16-service system
+the first worker used about 2,200 MiB at S1 and 1,868 MiB after its first run, so the measure at
+S1 is not smaller. The gate's rule stays: each more worker needs twice the measure, and 1 GiB
+stays free. The wait at the gate now counts as starting the engine in `stats.json`, as a wait
+for memory inside an engine's start already did.
+
+**3. The replays side by side.** `hydo explore` replays each problem whose runs stopped with an
+error from a fresh boot, to read the failing service's log (Milestone 247). The recordings of
+walks (Milestone 258) are also replays. Both kinds now run side by side, in threads of the `hydo`
+process. The number at once is the smallest of these:
+
+- the replays, at most 4;
+- the workers the exploration had, which also keeps `--workers`;
+- the hardware threads free now, by the measure of Milestone 500;
+- the runs that the available memory holds beside 1 GiB.
+
+A run from a fresh boot counts its guest RAM and 256 MiB, and on hvx the image too. On KVM, where
+the gate measured a worker, a replay counts twice that measure when it is smaller. The Mac engine
+inside the `hydo` process (`HYDO_HVM=inproc`) runs one replay at a time, because a process has at
+most one VM there. Each replay is a run into its own folder, so the order changes no result. The
+explorer prints one line:
+
+```text
+hydo explore: 2 replays from fresh boots read the failing services' logs, 2 side by side
+```
+
+**4. The Mac's busy threads.** On macOS the pool now counts busy threads as Linux does since
+Milestone 500: the smaller of the 1-minute load average and the threads busy over 0.3 s. It reads
+each processor's ticks with `host_processor_info` (`PROCESSOR_CPU_LOAD_INFO`) twice. This was not
+measured on the Mac, because the release uses it now.
+
+**5. Before and after.** A temporary workflow built three programs on each runner. They were
+Milestone 500's branch (`base`), this branch's first commits (`mid`, sections 2 to 4), and the
+same with runs ahead of shrink rounds (`new`, section 6). It ran `hydo explore --backend kvm --seeds 1-40`
+with each, in the order base, mid, new, base, mid, new. Each exploration started after 90 s of 4
+busy loops. The runners had 4 threads and about 15,300 MiB available.
+
+| example | runner | program | workers | exploration | command | replays |
+|---|---|---|---|---|---|---|
+| the 16-service system | Intel Xeon 6975P-C | base | 4, 4 | 367.3 s, 363.2 s | 503 s, 498 s | 2, one at a time |
+| the 16-service system | Intel Xeon 6975P-C | mid | 4, 3 | 357.6 s, 362.7 s | 432 s, 437 s | 2, side by side |
+| the 16-service system | Intel Xeon 6975P-C | new | 3, 3 | 366.7 s, 366.8 s | 441 s, 441 s | 2, side by side |
+| the voting app | AMD EPYC 7763 | base | 4, 4 | 484.9 s, 480.2 s | 499 s, 495 s | 1 |
+| the voting app | AMD EPYC 7763 | mid | 4, 4 | 493.8 s, 489.1 s | 508 s, 503 s | 1 |
+| the voting app | AMD EPYC 7763 | new | 4, 4 | 501.9 s, 485.3 s | 516 s, 500 s | 1 |
+| Redis | Intel Xeon 6975P-C | base | 4, 4 | 10.7 s, 10.6 s | 12 s, 12 s | none |
+| Redis | Intel Xeon 6975P-C | new | 4, 4 | 10.8 s, 10.5 s | 12 s, 12 s | none |
+
+"Exploration" is `total_wall_s`, and "command" is the wall time of the whole `hydo explore`.
+Every exploration of an example gave the same fingerprints, and every replay gave the same
+verdict and fingerprints, with each program.
+
+- On the 16-service system the two replays took 74 s together instead of 135 s. The command
+  took 432 s and 437 s instead of 503 s and 498 s, 13 % less.
+- The late workers reached S1 at 122 s to 136 s instead of 147 s to 149 s. With 3 workers, the gate
+  at S1 measured 1,977 MiB with 12,846 MiB available. Twice that for each of 3 more workers did not
+  fit beside 1 GiB, so 2 started. The exploration took as long with 3 workers as with 4.
+- During an exploration of the 16-service system, the least available memory was 3,640 MiB to
+  3,778 MiB with 4 workers. With 3 workers it was 5,954 MiB to 6,374 MiB.
+- The voting app's first 3 workers fit the engine's estimate, so only its fourth worker waited
+  for the gate. Its one replay took 14 s. Its explorations took 480 s to 502 s with every program.
+
+**6. Runs ahead of shrink rounds.** The idle time after the late workers'
+start comes mostly from shrink rounds with fewer candidates than workers. A worker with nothing
+to do ran, ahead, the candidates of the round that follows when the first candidate keeps the
+failure. Its results went to the repeats of Milestone 339. The program `new` of section 5 did
+this. It ran 1 such run per exploration of the 16-service system and 8 per exploration of the
+voting app. Neither exploration became quicker, so this milestone removed the change again.
+
+**Tests.** `pool::mem_gate_tests::runs_side_by_side_fit_threads_and_memory` checks the number of
+replays at once. `delegated::side_by_side_tests::at_most_k_at_once_in_order` checks that the
+runs go at most k at once and answer in their order. `run::tests::the_macs_ticks_count_busy_and_total`
+checks the sum of ticks, and on a Mac a real sample. The gate's tests report at S1 now. The
+following passed on the Mac:
+
+- `cargo test -p hydo-explore` (79, 41 and 86 tests);
+- `cargo test -p hydo --bin hydo` (358) and `cargo test -p hydo --test it
+  equivalence::cli_matches_golden`;
+- `cargo test -p hydo-agents --test it` (16);
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-explore -p hydo --all-targets -- -D
+  warnings` on macOS and for `x86_64-unknown-linux-musl`.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The changes decide when
+workers and replays start, not what a run does. Every exploration and replay of section 5 gave
+the same fingerprints with each program.
+
+**What stays open** (open item 291): the measures of Milestones 500 and 504 on hvx and on the
+Mac, once the 0.14.0 release is published. On the Mac only `--workers 1` can run under the user's
+rule of one VM at a time, with the pool's chosen count printed.

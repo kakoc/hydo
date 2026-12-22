@@ -800,7 +800,7 @@ record of the host, so it changes no run, no fingerprint, and no verdict. It has
   share of the workers' busy time that went to re-runs and shrinks. It also gives the engine's
   clock (VM exits on the Mac and KVM engines), the host CPU, and the largest resident memory.
   Each worker's time is split into busy, starting its engine, waiting for a quiet window, and
-  idle.
+  idle. A worker that waits for memory before its engine starts counts that wait as starting.
 - The faults drawn. Each fault kind has its runs, its targets, and its workload steps. A
   reaction (`A=`) counts as the fault that its action makes: `kill-<svc>` as a crash, `cut` as a power
   cut, and `powerloss-<svc>` as a power loss of one service. With `cut` in `faults:`, the

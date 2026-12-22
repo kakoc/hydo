@@ -737,8 +737,9 @@ pub fn walk_replays(ctx: &Ctx, dir: &Path) -> Vec<String> {
     if opts.vcpus.is_none() {
         opts.vcpus = doc.engine.vcpus.filter(|n| *n > 1).map(|n| n as u32);
     }
-    let mut lines = Vec::new();
-    for (i, rec, folder) in recordings(&doc) {
+    let recs = recordings(&doc);
+    let k = replays_at_once(ctx, &doc, recs.len());
+    side_by_side(recs, k, |(i, rec, folder)| {
         let s = &doc.shrinks[i];
         let out = dir.join(crate::htmlreport::REPLAYS).join(folder);
         let _ = std::fs::create_dir_all(&out);
@@ -760,7 +761,7 @@ pub fn walk_replays(ctx: &Ctx, dir: &Path) -> Vec<String> {
             &opts,
             script,
         );
-        lines.push(match ran {
+        match ran {
             Err(w) => format!("the recording of {} did not run: {w}", s.minimal),
             Ok(None) => format!("the recording of {} gave no result ({shown})", s.minimal),
             Ok(Some(run)) => {
@@ -784,9 +785,8 @@ pub fn walk_replays(ctx: &Ctx, dir: &Path) -> Vec<String> {
                     )
                 }
             }
-        });
-    }
-    lines
+        }
+    })
 }
 
 /// The last step of `hydo explore` (Milestone 247): a service's own log is in no file of an
@@ -825,8 +825,14 @@ pub fn explore_replays(ctx: &Ctx, dir: &Path) -> Vec<(String, String)> {
     if opts.vcpus.is_none() {
         opts.vcpus = doc.engine.vcpus.filter(|n| *n > 1).map(|n| n as u32);
     }
-    let mut failed = Vec::new();
-    for (tag, sched) in replays {
+    let k = replays_at_once(ctx, &doc, replays.len());
+    if replays.len() > 1 {
+        eprintln!(
+            "hydo explore: {} replays from fresh boots read the failing services' logs, {k} side by side",
+            replays.len()
+        );
+    }
+    let ended = side_by_side(replays, k, |(tag, sched)| {
         let out = dir.join(crate::htmlreport::REPLAYS).join(&tag);
         let _ = std::fs::create_dir_all(&out);
         let why = match crate::runs::try_run_to_dir(
@@ -852,11 +858,73 @@ pub fn explore_replays(ctx: &Ctx, dir: &Path) -> Vec<(String, String)> {
             }
             Ok(Some(run)) => Some(format!("it ended with {}", run.verdict.text)),
         };
-        if let Some(w) = why {
-            failed.push((tag, w));
-        }
+        why.map(|w| (tag, w))
+    });
+    ended.into_iter().flatten().collect()
+}
+
+/// Milestone 504 (tentative number): how many of an exploration's `n` replays from fresh boots
+/// run side by side. At most as many as the exploration had workers (what its pool found room
+/// for, and `--workers`), as the machine has free hardware threads now, and as its memory holds
+/// now beside a reserve ([`hydo_explore::pool::side_by_side`]). A run from a fresh boot holds the
+/// guest RAM it touches: on hvx and the Mac all of it (on hvx the image too), on KVM what the
+/// guest uses, at most all of it. Where this process's pool measured a worker's memory (KVM's
+/// memory gate, Milestone 500), a replay counts twice that, as the gate counts a worker.
+/// Each replay is a deterministic run into its own folder, so the order changes no result. The
+/// Mac engine in this process (`HYDO_HVM=inproc`) runs one: a process has at most one VM there.
+fn replays_at_once(ctx: &Ctx, doc: &hydo_results::Exploration, n: usize) -> usize {
+    let one_vm = doc.engine.backend.as_deref() == Some("hvm")
+        && ctx.config.hvm.choice == hydo_config::hvm::Choice::InProcess;
+    if n < 2 || one_vm {
+        return 1;
     }
-    failed
+    let ram = doc.engine.ram_mib.unwrap_or(1024);
+    let img = std::fs::metadata(&doc.image.path).map_or(0, |m| m.len() >> 20);
+    let fresh = match doc.engine.backend.as_deref() {
+        Some("hvx") => ram + img + 256,
+        _ => ram + 256,
+    };
+    let per_run = match (
+        doc.engine.backend.as_deref(),
+        hydo_explore::pool::measured_worker_mib(),
+    ) {
+        (Some("kvm"), Some(m)) => (2 * m).min(fresh),
+        _ => fresh,
+    };
+    let workers = doc.engine.workers.unwrap_or(1).max(1) as usize;
+    hydo_explore::pool::side_by_side(
+        n.min(workers),
+        hydo_explore::run::free_threads(),
+        hydo_engine::available_mib(),
+        per_run,
+    )
+}
+
+/// `f` of each job, at most `k` at once, in threads of this process; the answers in the jobs'
+/// order (Milestone 504, tentative number).
+fn side_by_side<T: Send, R: Send>(jobs: Vec<T>, k: usize, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+    if k <= 1 || jobs.len() <= 1 {
+        return jobs.into_iter().map(f).collect();
+    }
+    let n = jobs.len();
+    let queue = std::sync::Mutex::new(jobs.into_iter().enumerate().collect::<Vec<_>>().into_iter());
+    let out: std::sync::Mutex<Vec<Option<R>>> =
+        std::sync::Mutex::new((0..n).map(|_| None).collect());
+    std::thread::scope(|sc| {
+        for _ in 0..k.min(n) {
+            sc.spawn(|| loop {
+                let next = queue.lock().unwrap_or_else(|e| e.into_inner()).next();
+                let Some((i, job)) = next else { break };
+                let r = f(job);
+                out.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(r);
+            });
+        }
+    });
+    out.into_inner()
+        .unwrap_or_else(|e| e.into_inner())
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 // ---------------------------------------------------------------- report (Rust)
@@ -1309,5 +1377,30 @@ mod tests {
             "; it could not repeat 1 action of the failing run and left it out (action 4.7: \
              click button \"Copy link\": not on the page within 10 s)"
         );
+    }
+}
+
+#[cfg(test)]
+mod side_by_side_tests {
+    use super::side_by_side;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Milestone 504 (tentative number): the replays run at most `k` at once, and their answers
+    /// come in the jobs' order whichever ends first.
+    #[test]
+    fn at_most_k_at_once_in_order() {
+        let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let got = side_by_side((0..7u64).collect(), 3, |i| {
+            let n = now.fetch_add(1, Ordering::SeqCst) + 1;
+            most.fetch_max(n, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(30 * (7 - i)));
+            now.fetch_sub(1, Ordering::SeqCst);
+            i * 10
+        });
+        assert_eq!(got, vec![0, 10, 20, 30, 40, 50, 60]);
+        assert!(most.load(Ordering::SeqCst) <= 3);
+        assert!(most.load(Ordering::SeqCst) >= 2, "side by side");
+        assert_eq!(side_by_side(vec![1, 2], 1, |x| x + 1), vec![2, 3]);
+        assert!(side_by_side(Vec::<u8>::new(), 4, |x| x).is_empty());
     }
 }

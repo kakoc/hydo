@@ -1772,7 +1772,7 @@ fn data_partition_mib(image: &Path) -> Option<u64> {
 /// core runs a guest at a fraction of the speed), else every hardware thread; minus what the
 /// machine is already running ([`busy_threads`]: the test machines are shared by several
 /// sessions, and a pool sized past them slows every run down). At least 1.
-fn free_threads() -> usize {
+pub fn free_threads() -> usize {
     let mut threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
@@ -1794,8 +1794,9 @@ fn free_threads() -> usize {
     threads.saturating_sub(busy_threads()).max(1)
 }
 
-/// The hardware threads that other programs keep busy: the 1-minute load average, but on Linux
-/// at most the threads that were busy over the last 0.3 s ([`busy_now`]).
+/// The hardware threads that other programs keep busy: the 1-minute load average, but at most
+/// the threads that were busy over the last 0.3 s ([`busy_now`]; on Linux since Milestone 500,
+/// on macOS since Milestone 504, tentative number).
 ///
 /// Milestone 500 (tentative number): the load average follows a build for minutes after it
 /// ends. On a CI runner of 4 threads `hydo explore` started 1 s after `cargo build` and `hydo
@@ -1821,15 +1822,11 @@ fn busy_of(load1: Option<f64>, now: Option<f64>) -> usize {
     b.max(0.0).round() as usize
 }
 
-/// The hardware threads busy over `over`, from two reads of `/proc/stat`'s first line: the
-/// share of the CPUs' time that was not idle, times the CPUs that the file counts. None where
-/// the file cannot be read (not Linux).
+/// The hardware threads busy over `over`, from two reads of the CPUs' times ([`cpu_sample`]):
+/// the share of the CPUs' time that was not idle, times the CPUs counted. None where the times
+/// cannot be read.
 fn busy_now(over: std::time::Duration) -> Option<f64> {
-    let read = || {
-        std::fs::read_to_string("/proc/stat")
-            .ok()
-            .and_then(|t| cpu_times(&t))
-    };
+    let read = cpu_sample;
     let a = read()?;
     std::thread::sleep(over);
     let b = read()?;
@@ -1837,9 +1834,81 @@ fn busy_now(over: std::time::Duration) -> Option<f64> {
     (total > 0).then(|| b.0.saturating_sub(a.0) as f64 / total as f64 * b.2 as f64)
 }
 
+/// The busy and total time of all CPUs, and how many CPUs: on Linux from `/proc/stat`
+/// ([`cpu_times`]), on macOS from the kernel's ticks of each processor ([`mac_times`]).
+fn cpu_sample() -> Option<(u64, u64, usize)> {
+    #[cfg(target_os = "macos")]
+    {
+        mac_ticks().map(|t| mac_times(&t))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::fs::read_to_string("/proc/stat")
+            .ok()
+            .and_then(|t| cpu_times(&t))
+    }
+}
+
+/// Milestone 504 (tentative number): each processor's ticks in user, system, idle and nice time
+/// (`host_processor_info` with `PROCESSOR_CPU_LOAD_INFO`). The Mac's pool counted busy threads by
+/// the load average alone, which follows a build for minutes after it ends.
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // libc's mach_task_self: the mach2 crate is not a dependency
+fn mac_ticks() -> Option<Vec<[u32; 4]>> {
+    let mut cpus: libc::natural_t = 0;
+    let mut info: libc::processor_info_array_t = std::ptr::null_mut();
+    let mut count: libc::mach_msg_type_number_t = 0;
+    // SAFETY: host_processor_info fills the three out-parameters; on success `info` points to
+    // `count` integers that the kernel allocated in this task, `cpus` rows of CPU_STATE_MAX ticks,
+    // which are copied and then given back with vm_deallocate.
+    unsafe {
+        let r = libc::host_processor_info(
+            libc::mach_host_self(),
+            libc::PROCESSOR_CPU_LOAD_INFO,
+            &mut cpus,
+            &mut info,
+            &mut count,
+        );
+        if r != libc::KERN_SUCCESS || info.is_null() {
+            return None;
+        }
+        let n = libc::CPU_STATE_MAX as usize;
+        let all = std::slice::from_raw_parts(info, count as usize);
+        let rows: Vec<[u32; 4]> = all
+            .chunks_exact(n)
+            .take(cpus as usize)
+            .map(|c| {
+                let t = |k: libc::c_int| c[k as usize] as u32;
+                [
+                    t(libc::CPU_STATE_USER),
+                    t(libc::CPU_STATE_SYSTEM),
+                    t(libc::CPU_STATE_IDLE),
+                    t(libc::CPU_STATE_NICE),
+                ]
+            })
+            .collect();
+        libc::vm_deallocate(
+            libc::mach_task_self(),
+            info as libc::vm_address_t,
+            count as libc::vm_size_t * std::mem::size_of::<libc::integer_t>(),
+        );
+        Some(rows)
+    }
+}
+
+/// The busy and total ticks of processors given as user, system, idle and nice ticks each, and
+/// how many: busy is all but idle.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_times(rows: &[[u32; 4]]) -> (u64, u64, usize) {
+    let total: u64 = rows.iter().flatten().map(|&t| t as u64).sum();
+    let idle: u64 = rows.iter().map(|r| r[2] as u64).sum();
+    (total - idle, total, rows.len().max(1))
+}
+
 /// `/proc/stat`'s busy and total time of all CPUs (in its ticks), and how many CPUs it lists:
 /// busy is every column of the `cpu` line but idle and iowait. The guest columns are already in
 /// user and nice, so they are not added again.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn cpu_times(stat: &str) -> Option<(u64, u64, usize)> {
     let line = stat.lines().find(|l| l.starts_with("cpu "))?;
     let v: Vec<u64> = line
@@ -4449,6 +4518,28 @@ mod tests {
         assert_eq!(cpu_times(stat), Some((170, 990, 2)));
         assert_eq!(cpu_times("intr 1\n"), None);
         assert_eq!(cpu_times("cpu  1 2\n"), None);
+    }
+
+    /// Milestone 504 (tentative number): the Mac's processors' ticks, and a real sample on a Mac.
+    #[test]
+    fn the_macs_ticks_count_busy_and_total() {
+        use super::mac_times;
+        // two processors: user, system, idle, nice
+        assert_eq!(
+            mac_times(&[[100, 50, 800, 5], [40, 10, 900, 0]]),
+            (205, 1905, 2)
+        );
+        assert_eq!(mac_times(&[]), (0, 0, 1));
+        #[cfg(target_os = "macos")]
+        {
+            let t = super::mac_ticks().expect("host_processor_info");
+            assert_eq!(
+                t.len(),
+                std::thread::available_parallelism().map_or(0, |n| n.get())
+            );
+            let b = super::busy_now(std::time::Duration::from_millis(100)).expect("a sample");
+            assert!((0.0..=t.len() as f64 + 0.01).contains(&b), "{b}");
+        }
     }
 
     /// Milestone 460 (tentative number): the result cache keys a KVM run of the host's form by the
