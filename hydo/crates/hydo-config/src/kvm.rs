@@ -144,6 +144,9 @@ pub struct Options {
     /// `HYDO_LOOP_CLOCK`: the loop clock's search (Milestone 517, tentative number): `0` off,
     /// another value on; None (unset): the image's epoch decides.
     pub loop_clock: Option<String>,
+    /// `HYDO_KVM_CMDLINE_EXTRA`: words appended to the guest kernel's command line (Milestone
+    /// 517, tentative number).
+    pub cmdline_extra: Option<String>,
 }
 
 impl Options {
@@ -178,6 +181,7 @@ impl Options {
             phases: e.set_not_0(HYDO_KVM_PHASES),
             syscall_clock: t(HYDO_KVM_SYSCALL_CLOCK),
             loop_clock: t(HYDO_LOOP_CLOCK).filter(|v| !v.is_empty()),
+            cmdline_extra: t(HYDO_KVM_CMDLINE_EXTRA).filter(|v| !v.trim().is_empty()),
         }
     }
 }

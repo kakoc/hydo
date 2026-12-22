@@ -161,9 +161,11 @@ pub enum HostToken {
 /// KVM engines apply them, hvx refuses them.
 pub const BLOCK_KEYS: [&str; 4] = ["torn", "mis", "lse", "hang"];
 
-/// The most addresses of one `loop=` (Milestone 514, tentative number). The engines put at most
-/// two of them into the debug registers at a time: those that the running process maps.
-pub const LOOP_MAX: usize = 16;
+/// The most addresses of one `loop=` (Milestone 514, tentative number; 32 since Milestone 517,
+/// whose search can add addresses that a later run's processes no longer use). The engines put
+/// at most two of them into the debug registers at a time: those that the running process maps
+/// as code.
+pub const LOOP_MAX: usize = 32;
 
 /// The guest seconds a request of `hang=` without `+<ms>` may stay open before the engine ends
 /// the run (Linux's own hung-task report comes after 120 s).

@@ -495,6 +495,9 @@ variables! {
     /// a number: `k` with `steps` = `k`; any other value: on with 64 and 8. Unset: the image's
     /// fingerprint epoch decides (on from 10, with 64 and 8).
     HYDO_KVM_SYSCALL_CLOCK: Kvm, Developer, "`0` off, `k:steps`, a number, other values on", "the image's epoch", "hydo-kvm";
+    /// Words appended to the guest kernel's command line of the KVM engine (Milestone 517,
+    /// tentative number), for experiments such as `norandmaps`. Every fingerprint moves with it.
+    HYDO_KVM_CMDLINE_EXTRA: Kvm, Developer, "text", "none", "hydo-kvm";
     /// Set and not `0` (Milestone 457, tentative number): the KVM engine's fingerprints are
     /// portable, the same on AMD and on Intel hosts (docs/design/kvm-engine.md, "Fingerprints
     /// across CPU vendors"); `0`: the host's form. Unset, the image's fingerprint epoch decides:

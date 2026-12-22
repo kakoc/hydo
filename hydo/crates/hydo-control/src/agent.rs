@@ -2102,7 +2102,7 @@ mod tests {
     }
 
     /// Milestone 514 (tentative number): a SPIN at a loop that the engine named runs again with
-    /// the address in `loop=`, added to the ones the schedule has, up to 16; nothing else does.
+    /// the address in `loop=`, added to the ones the schedule has, up to 32; nothing else does.
     #[test]
     fn a_spin_at_a_named_loop_runs_again_with_the_loop_clock() {
         let s: Schedule = "disk=none | run P=front@10+2".parse().unwrap();
