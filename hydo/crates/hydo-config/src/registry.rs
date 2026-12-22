@@ -495,6 +495,12 @@ variables! {
     /// a number: `k` with `steps` = `k`; any other value: on with 64 and 8. Unset: the image's
     /// fingerprint epoch decides (on from 10, with 64 and 8).
     HYDO_KVM_SYSCALL_CLOCK: Kvm, Developer, "`0` off, `k:steps`, a number, other values on", "the image's epoch", "hydo-kvm";
+    /// KVM's guest debugging stays on for the whole run, also between the engine's breakpoints
+    /// (Milestone 515, tentative number; docs/design/kvm-engine.md, "The guest's debug
+    /// registers"), so every access of the guest to a debug register exits to KVM and the
+    /// guest's debug registers never share the hardware with the engine's breakpoints. `0`: off,
+    /// as before; any other value: on. Unset: the image's fingerprint epoch decides (on from 10).
+    HYDO_KVM_GUEST_DEBUG: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 10", "hydo-kvm";
     /// Set and not `0` (Milestone 457, tentative number): the KVM engine's fingerprints are
     /// portable, the same on AMD and on Intel hosts (docs/design/kvm-engine.md, "Fingerprints
     /// across CPU vendors"); `0`: the host's form. Unset, the image's fingerprint epoch decides:

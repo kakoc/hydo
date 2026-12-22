@@ -365,6 +365,13 @@ pub struct EpochDefaults {
     /// the same reason. A run with a stretch of 64 system calls runs another way, and its values
     /// move: from epoch 10. `HVM_SYSCALL_CLOCK` turns it on or off for any image.
     pub hvm_syscall_clock: bool,
+    /// The KVM engine keeps KVM's guest debugging on between its breakpoints (Milestone 515,
+    /// tentative number), so that KVM never gives the guest the hardware's debug registers: the
+    /// guest's accesses to them always exit to KVM, and its debug registers stay apart from the
+    /// engine's breakpoints. DR6 then reads as KVM models it rather than as the host's CPU
+    /// leaves it, which an image built before keeps: from epoch 10. `HYDO_KVM_GUEST_DEBUG`
+    /// turns it on or off for any image.
+    pub kvm_guest_debug: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -444,6 +451,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         service_hostnames: epoch >= 9,
         kvm_syscall_clock: epoch >= 10,
         hvm_syscall_clock: epoch >= 10,
+        kvm_guest_debug: epoch >= 10,
     }
 }
 
@@ -1031,12 +1039,15 @@ mod tests {
             assert!(!defaults(e, "x86_64").kvm_syscall_clock, "epoch {e}");
             // Milestone 507 (tentative number): the Mac engine's too
             assert!(!defaults(e, "arm64").hvm_syscall_clock, "epoch {e}");
+            // Milestone 515 (tentative number): KVM's guest debugging on between breakpoints
+            assert!(!defaults(e, "x86_64").kvm_guest_debug, "epoch {e}");
         }
         assert_eq!(
             defaults(10, "x86_64"),
             EpochDefaults {
                 kvm_syscall_clock: true,
                 hvm_syscall_clock: true,
+                kvm_guest_debug: true,
                 ..defaults(9, "x86_64")
             }
         );

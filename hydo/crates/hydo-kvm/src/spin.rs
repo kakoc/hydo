@@ -549,6 +549,19 @@ pub fn syscall_len(code: &[u8]) -> Option<u64> {
     (code.get(i) == Some(&0x0f) && code.get(i + 1) == Some(&0x05)).then_some(i as u64 + 2)
 }
 
+/// Whether the instruction at the start of `code` (with its prefixes) moves to or from a debug
+/// register (`MOV DRn, r` is `0F 23`, `MOV r, DRn` is `0F 21`).
+pub fn mov_dr(code: &[u8]) -> bool {
+    let prefix = |b: u8| {
+        matches!(
+            b,
+            0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 | 0x66 | 0x67 | 0xf0 | 0xf2 | 0xf3
+        ) || (0x40..=0x4f).contains(&b)
+    };
+    let i = code.iter().take_while(|&&b| prefix(b)).count();
+    code.get(i) == Some(&0x0f) && matches!(code.get(i + 1), Some(0x21 | 0x23))
+}
+
 /// The state the cycle detection compares: every general register, RIP and RFLAGS.
 pub fn state_hash(r: &kvm_regs) -> u64 {
     let mut h = OFFSET;
@@ -743,6 +756,28 @@ mod tests {
             &[0x0f, 0x1f, 0x40, 0x00],           // nop
         ] {
             assert!(!saves_flags(c), "{c:02x?}");
+        }
+    }
+
+    #[test]
+    fn moves_to_and_from_debug_registers() {
+        // Linux's clear_all_debug_regs (cpu_init): xor edx,edx; mov dr0,rdx
+        for c in [
+            &[0x0f, 0x23, 0xc2][..],   // mov dr0,rdx
+            &[0x0f, 0x23, 0xfa],       // mov dr7,rdx
+            &[0x0f, 0x21, 0xf0],       // mov rax,dr6
+            &[0x41, 0x0f, 0x23, 0xc0], // mov dr0,r8
+        ] {
+            assert!(mov_dr(c), "{c:02x?}");
+        }
+        for c in [
+            &[0x31, 0xd2][..],   // xor edx,edx
+            &[0x0f, 0x22, 0xd8], // mov cr3,rax
+            &[0x0f, 0x20, 0xd8], // mov rax,cr3
+            &[0x0f],             // cut short
+            &[],
+        ] {
+            assert!(!mov_dr(c), "{c:02x?}");
         }
     }
 

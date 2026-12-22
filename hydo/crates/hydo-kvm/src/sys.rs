@@ -416,6 +416,10 @@ impl Kvm {
             ct_rf: None,
             ct_set: false,
             dbg_last: None,
+            kvm_ctl: 0,
+            ran_ctl: 0,
+            eintr: false,
+            debug_on: false,
             ct_hw: false,
             obs: Vec::new(),
             obs_mask: 0,
@@ -489,6 +493,17 @@ pub struct KvmCpu {
     /// the same breakpoints again need no `KVM_SET_GUEST_DEBUG`, which a full-state look made at
     /// each of its arrivals
     dbg_last: Option<kvm_guest_debug>,
+    /// the guest debugging's control word KVM has now (`KVM_SET_GUEST_DEBUG`; 0 at creation)
+    kvm_ctl: u32,
+    /// the control word KVM had during the last `KVM_RUN`, and whether that run ended at a kick
+    /// (EINTR): together with the instruction at RIP they say whether KVM may have given the
+    /// guest the hardware's debug registers ([`KvmCpu::dr_unsettled`], Milestone 515, tentative
+    /// number)
+    ran_ctl: u32,
+    eintr: bool,
+    /// KVM's guest debugging stays on between breakpoints ([`Cpu::keep_debug_on`], Milestone
+    /// 515, tentative number): every access of the guest to a debug register then exits to KVM
+    debug_on: bool,
     /// the contracts' breakpoints are in the debug registers now (after the observer's)
     ct_hw: bool,
     /// the observer's breakpoint addresses while it steps, and their DR6 bits
@@ -622,6 +637,10 @@ impl KvmCpu {
                 dr7 |= 1 << (2 * k);
             }
             d.debugreg[7] = dr7;
+        } else if self.debug_on {
+            // Milestone 515 (tentative number): debugging on without a breakpoint, so that KVM
+            // never lets the guest's accesses to its debug registers reach the hardware directly
+            d.control = KVM_GUESTDBG_ENABLE;
         }
         if self.tf {
             // with the branch tick's handler breakpoints (Milestone 274) the steps keep them;
@@ -647,6 +666,35 @@ impl KvmCpu {
         }
         self.set(KVM_SET_GUEST_DEBUG, &d, "KVM_SET_GUEST_DEBUG");
         self.dbg_last = plain.then_some(d);
+        self.kvm_ctl = d.control;
+    }
+
+    /// Milestone 515 (tentative number): whether the instruction at RIP moves to or from a debug
+    /// register ([`crate::spin::mov_dr`]), read through the guest's page tables.
+    fn at_mov_dr(&self) -> bool {
+        let (rip, cr3) = (self.regs().rip, self.cr3());
+        // SAFETY: guest RAM is mapped at `ram` for `ram_len` bytes as long as the vCPU lives
+        let ram = unsafe { std::slice::from_raw_parts(self.ram as *const u8, self.ram_len) };
+        let mut code = Vec::with_capacity(15);
+        for k in 0..15 {
+            match crate::vmm::translate(ram, cr3, rip.wrapping_add(k)) {
+                Some(pa) if (pa as usize) < ram.len() => code.push(ram[pa as usize]),
+                _ => break,
+            }
+        }
+        crate::spin::mov_dr(&code)
+    }
+
+    /// Milestone 515 (tentative number): whether KVM may have given the guest the hardware's
+    /// debug registers. With guest debugging off, KVM answers the guest's first access to a
+    /// debug register by turning the exits of such accesses off and running the instruction
+    /// again, with the guest's values in the hardware (`KVM_DEBUGREG_WONT_EXIT`); at the next VM
+    /// exit it reads the hardware's debug registers back as the guest's. A kick between the two
+    /// leaves that state with the vCPU at the instruction, and breakpoints set now would go into
+    /// the hardware the guest then writes, and come back as the guest's own: the guest's own
+    /// debug exception at the next instruction, in a loop, or a lost breakpoint of the engine.
+    fn unsettled(&self) -> bool {
+        self.eintr && self.ran_ctl & KVM_GUESTDBG_ENABLE == 0 && self.at_mov_dr()
     }
 
     /// The exit in the kvm_run page after a KVM_RUN that returned 0.
@@ -772,7 +820,10 @@ impl Cpu for KvmCpu {
                 }
             }
         }
-        let e = match self.kvm_run() {
+        self.ran_ctl = self.kvm_ctl;
+        let r = self.kvm_run();
+        self.eintr = matches!(r, Ok(false));
+        let e = match r {
             Ok(true) => self.decode(),
             Ok(false) => Exit::Kick,
             Err(e) => Exit::Fail(e),
@@ -1036,6 +1087,17 @@ impl Cpu for KvmCpu {
         self.dr6
     }
 
+    fn dr_unsettled(&self) -> bool {
+        self.unsettled()
+    }
+
+    fn keep_debug_on(&mut self) {
+        self.debug_on = true;
+        let obs = self.obs.clone();
+        let d = self.guest_debug(&obs);
+        self.set_debug(d);
+    }
+
     fn single_step(&mut self, on: bool) {
         // KVM sets RFLAGS.TF while the guest runs one instruction and takes the debug exception
         // (KVM_GET_REGS does not show the flag); turning the steps off takes the flag back
@@ -1064,6 +1126,11 @@ impl Cpu for KvmCpu {
         {
             let obs = self.obs.clone();
             let d = self.guest_debug(&obs);
+            if d.control & KVM_GUESTDBG_USE_HW_BP != 0 && self.unsettled() {
+                // Milestone 515 (tentative number): not now ([`KvmCpu::unsettled`]); they go in
+                // before a later run, as when KVM refuses them
+                return;
+            }
             // KVM refuses (EBUSY) while an exception waits to be delivered to the guest: the
             // breakpoints go in before the next run instead, which the guest's state decides
             // SAFETY: KVM_SET_GUEST_DEBUG reads a kvm_guest_debug from d
@@ -1076,6 +1143,9 @@ impl Cpu for KvmCpu {
             };
             self.ct_set = r == 0;
             self.dbg_last = (r == 0 && d.control & KVM_GUESTDBG_SINGLESTEP == 0).then_some(d);
+            if r == 0 {
+                self.kvm_ctl = d.control;
+            }
         }
     }
 

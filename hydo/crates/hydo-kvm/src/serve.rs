@@ -1661,6 +1661,7 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         work_clock: o.work_clock,
         phases: o.phases,
         syscall_clock: None,
+        guest_debug: false,
     }
 }
 
@@ -1868,6 +1869,9 @@ fn engine_main(
     // set (a number of calls, 0 off), else the image's epoch (on from epoch 10)
     vo.syscall_clock =
         hydo_engine_proto::syscall_clock::choose(o.syscall_clock.as_deref(), d.kvm_syscall_clock);
+    // Milestone 515 (tentative number): KVM's guest debugging on between the engine's
+    // breakpoints, HYDO_KVM_GUEST_DEBUG when it is set, else the image's epoch (on from 10)
+    vo.guest_debug = o.guest_debug.unwrap_or(d.kvm_guest_debug);
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {
