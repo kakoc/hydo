@@ -118,6 +118,48 @@ pub struct Interp {
     /// Milestone 479 (tentative number): the texts that may say how a secret is made (the
     /// Compose file with its comments, the README, the example `.env`), for [`secret_form`].
     pub docs: Vec<String>,
+    /// Milestone 499 (tentative number): the Compose file's database service, for a required
+    /// database URL that no `.env` sets: (scheme, service, port, the user's, the password's and
+    /// the database's texts as the Compose file writes them, each with its default).
+    pub database: Option<DbHint>,
+    /// The test values that required variables got, so that each variable has one value.
+    filled: Vec<(String, String)>,
+}
+
+/// A database service of the Compose file (Milestone 499, tentative number).
+#[derive(Clone, Debug)]
+pub struct DbHint {
+    pub scheme: &'static str,
+    pub service: String,
+    pub port: u16,
+    pub user: String,
+    pub password: String,
+    pub db: String,
+}
+
+/// Milestone 499 (tentative number): the test value of a required variable that is no secret
+/// and that no `.env` sets, by its name: a user's or a database's name `hydo`, a password, an
+/// address, a URL of this machine, or the word `hydo`. A database URL comes from the Compose
+/// file's database service ([`Interp::database`]) instead.
+pub fn test_value(k: &str) -> String {
+    let up = k.to_ascii_uppercase();
+    let last = up.rsplit('_').next().unwrap_or("");
+    if matches!(last, "PASSWORD" | "PASS" | "PASSWD" | "PWD") {
+        return "hydo-test-password".into();
+    }
+    if up.ends_with("_ADDRESS") || up.ends_with("EMAIL") || up.ends_with("_MAIL") {
+        return "hydo@example.com".into();
+    }
+    if last == "URL" || last == "URI" || up.ends_with("_ORIGIN") {
+        return "http://localhost".into();
+    }
+    if last == "PORT" {
+        return "80".into();
+    }
+    if last == "HOST" || last == "HOSTNAME" {
+        return "localhost".into();
+    }
+    "hydo".into()
 }
 
 fn lookup<'a>(v: &'a [(String, String)], k: &str) -> Option<&'a String> {
@@ -132,7 +174,54 @@ impl Interp {
             use_env,
             used_shell: Vec::new(),
             docs: Vec::new(),
+            database: None,
+            filled: Vec::new(),
         }
+    }
+
+    /// Milestone 499 (tentative number): the value of a required variable `k` that is no
+    /// secret and that no `.env` sets (Documenso's production file requires `POSTGRES_USER`,
+    /// `NEXT_PRIVATE_DATABASE_URL` and others, which its guide has a person write into `.env`).
+    /// A database URL points at the Compose file's database service with that service's own
+    /// user, password and database; any other variable gets [`test_value`]. Each variable keeps
+    /// its first value.
+    fn fill_required(&mut self, k: &str, wh: &str, w: &mut Warn) -> Result<String, ComposeError> {
+        if let Some((_, v)) = self.filled.iter().find(|(x, _)| x == k) {
+            return Ok(v.clone());
+        }
+        let up = k.to_ascii_uppercase();
+        let db_url = (up.contains("DATABASE") || up.contains("DB"))
+            && (up.ends_with("URL") || up.ends_with("URI"));
+        let mut how = String::from("a test value");
+        let v = match self.database.clone().filter(|_| db_url) {
+            Some(d) => {
+                // the database service's texts, which may name required variables too
+                self.filled.push((k.to_string(), String::new()));
+                let user = self.sub(&d.user, wh, w)?;
+                let pw = self.sub(&d.password, wh, w)?;
+                let db = self.sub(&d.db, wh, w)?;
+                let db = if db.is_empty() { user.clone() } else { db };
+                self.filled.retain(|(x, _)| x != k);
+                how = format!("the URL of the service {}", d.service);
+                if pw.is_empty() {
+                    format!("{}://{user}@{}:{}/{db}", d.scheme, d.service, d.port)
+                } else {
+                    format!("{}://{user}:{pw}@{}:{}/{db}", d.scheme, d.service, d.port)
+                }
+            }
+            None if own_secret_name(k) => {
+                let (s, h) = documented_secret(k, None, &self.docs);
+                how = format!("a test secret{h}");
+                s
+            }
+            None => test_value(k),
+        };
+        w.warn(
+            "interpolation",
+            format!("{wh}: ${{{k}}} is required and not set (no .env sets it); it became {how}, {v} (the guide has a person write it into .env)"),
+        );
+        self.filled.push((k.to_string(), v.clone()));
+        Ok(v)
     }
 
     pub fn get(&mut self, k: &str, w: &mut Warn) -> Option<String> {
@@ -173,7 +262,31 @@ impl Interp {
                     i += 2;
                 }
                 Some('{') if cs[i + 2..].contains(&'}') => {
-                    let end = i + 2 + cs[i + 2..].iter().position(|&c| c == '}').unwrap();
+                    // Milestone 499 (tentative number): the brace that closes this one, past
+                    // a nested `${...}` in a default (Documenso's
+                    // `${NEXT_PRIVATE_DIRECT_DATABASE_URL:-${NEXT_PRIVATE_DATABASE_URL}}`), as
+                    // Compose reads it; before, the default kept the text `${NEXT_PRIVATE_...`
+                    let mut depth = 0usize;
+                    let mut end = None;
+                    let mut j = i + 2;
+                    while j < cs.len() {
+                        if cs[j] == '$' && cs.get(j + 1) == Some(&'{') {
+                            depth += 1;
+                            j += 2;
+                            continue;
+                        }
+                        if cs[j] == '}' {
+                            if depth == 0 {
+                                end = Some(j);
+                                break;
+                            }
+                            depth -= 1;
+                        }
+                        j += 1;
+                    }
+                    let end = end.unwrap_or_else(|| {
+                        i + 2 + cs[i + 2..].iter().position(|&c| c == '}').unwrap()
+                    });
                     let body: String = cs[i + 2..end].iter().collect();
                     out.push_str(&self.one(&body, wh, w)?);
                     i = end + 1;
@@ -235,7 +348,13 @@ impl Interp {
                 "{wh}: invalid interpolation ${{{body}}}"
             )));
         };
-        let v = self.get(&k, w);
+        // a required variable that got a test value earlier keeps it (Milestone 499)
+        let v = self.get(&k, w).or_else(|| {
+            self.filled
+                .iter()
+                .find(|(x, v)| *x == k && !v.is_empty())
+                .map(|(_, v)| v.clone())
+        });
         if op.is_empty() {
             return Ok(match v {
                 None if secret_name(&k) => {
@@ -291,10 +410,7 @@ impl Interp {
             }
             Some('?') => {
                 if unset {
-                    Err(ComposeError(format!(
-                        "{wh}: required variable {k} is not set: {}",
-                        if arg.is_empty() { "missing" } else { &arg }
-                    )))
+                    self.fill_required(&k, wh, w)
                 } else {
                     Ok(v.unwrap_or_default())
                 }
@@ -509,6 +625,10 @@ pub enum SecretForm {
     Hex(usize),
     /// Base64 of `n` bytes (`openssl rand -base64 <n>`).
     Base64(usize),
+    /// Milestone 499 (tentative number): Laravel's application key, which `php artisan
+    /// key:generate` makes: `base64:` and base64 of 32 bytes. Laravel refuses another length
+    /// (`Unsupported cipher or incorrect key length`).
+    Laravel,
 }
 
 /// The number before or after a word in a text: `rand -hex 32`, `64-character`, `32 characters`.
@@ -541,6 +661,9 @@ fn number_before(t: &str, word: &str) -> Option<usize> {
 /// 64-character hex string", "at least 32 characters").
 pub fn form_in(line: &str) -> Option<SecretForm> {
     let l = line.to_ascii_lowercase();
+    if l.contains("key:generate") {
+        return Some(SecretForm::Laravel);
+    }
     if let Some(n) = number_near(&l, "rand -hex") {
         return Some(SecretForm::Hex(2 * n));
     }
@@ -564,10 +687,9 @@ pub fn form_in(line: &str) -> Option<SecretForm> {
     None
 }
 
-/// Milestone 479 (tentative number): the form that the documentation names for the variable
-/// `k`: a line that names it, or the three lines above it (a Compose file's comment), in each
-/// of `docs`.
-pub fn secret_form(k: &str, docs: &[String]) -> Option<SecretForm> {
+/// The lines of `docs` that tell of the variable `k`: each line that names it, then the comment
+/// lines just above it (at most three, nearest first).
+fn lines_of<'a>(k: &str, docs: &'a [String]) -> Vec<&'a str> {
     let named = |l: &str| {
         l.match_indices(k).any(|(i, _)| {
             let before = l[..i].chars().last();
@@ -576,28 +698,41 @@ pub fn secret_form(k: &str, docs: &[String]) -> Option<SecretForm> {
                 && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
         })
     };
+    let mut out = Vec::new();
     for d in docs {
         let lines: Vec<&str> = d.lines().collect();
         for (i, l) in lines.iter().enumerate() {
             if !named(l) {
                 continue;
             }
-            // the line itself, then its comment lines above it, nearest first
-            if let Some(f) = form_in(l) {
-                return Some(f);
-            }
+            out.push(*l);
             for j in (i.saturating_sub(3)..i).rev() {
                 let t = lines[j].trim_start();
                 if !(t.starts_with('#') || t.starts_with("//")) {
                     break;
                 }
-                if let Some(f) = form_in(t) {
-                    return Some(f);
-                }
+                out.push(t);
             }
         }
     }
-    None
+    out
+}
+
+/// Milestone 479 (tentative number): the form that the documentation names for the variable
+/// `k`: a line that names it, or the three lines above it (a Compose file's comment), in each
+/// of `docs`.
+pub fn secret_form(k: &str, docs: &[String]) -> Option<SecretForm> {
+    lines_of(k, docs).into_iter().find_map(form_in)
+}
+
+/// Milestone 499 (tentative number): whether the documentation calls the variable `k` required
+/// or has a person generate it, on a line that names it or in the comment above it (Snipe-IT's
+/// `# REQUIRED. Generate an APP_KEY with ...` over `APP_KEY=`).
+pub fn required_by_docs(k: &str, docs: &[String]) -> bool {
+    lines_of(k, docs).into_iter().any(|l| {
+        let l = l.to_ascii_lowercase();
+        l.contains("required") || l.contains("generate") || l.contains("must be set")
+    })
 }
 
 /// Bytes of a secret: SHA-256 of the variable's name, chained, so that every import gives the
@@ -621,6 +756,7 @@ fn secret_bytes(k: &str, n: usize) -> Vec<u8> {
 /// The test secret of the variable `k` in the form `f`.
 pub fn secret_of_form(k: &str, f: SecretForm) -> String {
     match f {
+        SecretForm::Laravel => format!("base64:{}", secret_of_form(k, SecretForm::Base64(32))),
         SecretForm::Hex(n) => secret_bytes(k, n.div_ceil(2))
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -666,6 +802,9 @@ pub fn documented_secret(k: &str, value: Option<&str>, docs: &[String]) -> (Stri
             match f {
                 SecretForm::Hex(n) => format!(", {n} hexadecimal digits as the documentation asks"),
                 SecretForm::Base64(n) => format!(", base64 of {n} bytes as the documentation asks"),
+                SecretForm::Laravel => {
+                    ", Laravel's form (base64: and 32 bytes) as the documentation's key:generate makes".to_string()
+                }
             },
         ),
         None => (test_secret(k), String::new()),
@@ -765,7 +904,22 @@ mod tests {
             )
             .unwrap();
         assert_eq!(got, hex);
-        assert!(i.sub("${DB_HOST:?need}", "w", &mut w).is_err());
+        // Milestone 499 (tentative number): a required variable that is no secret gets a test
+        // value by its name, and a database URL the URL of the Compose file's database
+        assert_eq!(i.sub("${DB_HOST:?need}", "w", &mut w).unwrap(), "localhost");
+        i.database = Some(DbHint {
+            scheme: "postgresql",
+            service: "database".into(),
+            port: 5432,
+            user: "${POSTGRES_USER:?err}".into(),
+            password: "${POSTGRES_PASSWORD:?err}".into(),
+            db: "${POSTGRES_DB:?err}".into(),
+        });
+        assert_eq!(
+            i.sub("${APP_DATABASE_URL:?err}|${DIRECT_URL:-${APP_DATABASE_URL}}|${POSTGRES_USER:?err}", "w", &mut w)
+                .unwrap(),
+            "postgresql://hydo:hydo-test-password@database:5432/hydo|postgresql://hydo:hydo-test-password@database:5432/hydo|hydo"
+        );
     }
 
     #[test]
@@ -783,10 +937,7 @@ mod tests {
         );
         assert_eq!(s("${A").unwrap(), "${A");
         assert_eq!(s("$ 1").unwrap(), "$ 1");
-        assert!(s("${B:?need}")
-            .unwrap_err()
-            .0
-            .contains("required variable B is not set: need"));
+        assert_eq!(s("${B:?need}").unwrap(), "hydo");
         assert!(s("${1x}").is_err());
     }
 }

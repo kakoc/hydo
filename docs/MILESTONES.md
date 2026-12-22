@@ -2132,4 +2132,10 @@ build machine, before 2026-10-13.
   parents, and writes the item that the README names (Vikunja's tasks in projects). The route scan
   lists `GET` routes for a setup token, and `hydo build --check` finds a user switch in a script
   that the entrypoint starts. Proved on KVM with Vikunja, Dragonfly, Gitea, and a small example.
-  Nothing recorded moved (open item 288)
+  Nothing recorded moved (open item 288).
+- Milestone 499 (tentative number): `hydo onboard --auto`'s run without faults on 12 apps that it
+  had never seen, on GitHub's KVM runners, passed on 7 against 1 before. The import fills in what
+  a guide has a person write, such as Compose secrets from variables, `.env.docker`, required variables
+  and database URLs, and env files that name other variables. `--auto` takes a rebuilt local
+  image, fits the disk again, and sets `guest.cpu: v3` after a SIGILL. The plan reads Express
+  bodies. Open item 293 has the five apps that still stop.

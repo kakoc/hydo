@@ -1611,6 +1611,25 @@ passed after 62 s (before: `Permission denied`). hydo's own `notes` example pass
 (before: a wrong setup token). Umami, Docmost, and Metabase still pass. With its tag's whole tree, Metabase's plan had taken databases, whose create needs an engine; a `database` collection scores as a connection now. The details are in
 `docs/HISTORY.md` Milestone 501; open item 288 has what stays open.
 
+**The run without faults on 12 apps that `--auto` had never seen (M499, tentative number).** On
+GitHub's KVM runners, with `--workers 1 --no-explore` in fresh clones of the release tags, the
+run without faults passed on 7 of 12 apps, against 1 of 12 with `main`. The import now fills in
+what a guide has a person write:
+
+- a Compose secret from an environment variable, as a file of the root;
+- the example `.env.docker` first, and `.env-sample`;
+- an empty secret that the documentation calls required, in Laravel's form when it names
+  `key:generate`;
+- a required variable that is no secret, and a database URL that points at the Compose file's
+  database service;
+- an env file's values that name other variables, and an empty MySQL root password.
+
+`--auto` takes a local build that its own files changed, fits the disk again after a retry, and
+sets `guest.cpu: v3` after a SIGILL that the diagnosis explains. The plan reads the body that an
+Express handler takes from `req.body`. Audiobookshelf's plan writes libraries through its own
+API, and the six other passing plans drive their database through `hydo-sql`. The details are in
+`docs/HISTORY.md` Milestone 499; open item 293 has what stays open.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

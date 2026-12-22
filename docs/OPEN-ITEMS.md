@@ -4413,3 +4413,27 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       (`f4a847027479d5d1`, `OK`), on an AMD EPYC 9V45. 30 traced runs and 24 untraced runs on
       that model and on Intel did not repeat it, and its cause is not found. It needs to be found
       before the epoch 10 makes the clock the default.
+
+293. What Milestone 499 (tentative number) left of `--auto`'s run without faults on 12 apps that
+    it had never seen. The number may change at the merge.
+    - An image that keeps its program in its working directory `/data` loses it under the
+      import's data-disk folder there. Linkwarden 2.17.0 stopped with `prisma: not found`. Milestone
+      437's rule for Redis 8's `WORKDIR /data` cannot tell an empty folder from a full one, because
+      the import reads the image's settings, not its files. Its bind `./data:/data/data` comes
+      before `/data` in the mounts.
+    - A pass-through `KEY=${KEY}` that nothing sets becomes empty, as in Compose, and a program
+      that refuses an empty value stops. Joplin Server 3.7.27 refuses `TRANSCRIBE_ENABLED=""`.
+    - An env file's example that is not beside it is not found. Rallly's `apps/web/.env` has its
+      example at the repository's top (`.env.sample`), and its server refused its environment.
+    - The plan's counted children may need fields that the description marks optional. Homebox's
+      maintenance entries need one of two dates, and its trial write got `500`. A refused trial
+      write has no other resource to fall back to.
+    - A command that installs packages at each start stays a warning (Wekan's FerretDB). The plan
+      put Wekan's write routes on the FerretDB service.
+    - Only one of the six passing plans writes through the app's own API (Audiobookshelf). The
+      others drive their database through `hydo-sql`. Snipe-IT, Healthchecks, Ghostfolio and
+      Documenso have a write route but no sign-in that the plan found, so the route is a comment.
+      The scan found no write route of Planka's.
+    - A required variable without a value gets a test value by its name. A value that the program
+      checks against a list (Documenso's `NEXT_PRIVATE_SMTP_TRANSPORT`) gets `hydo`, which passed
+      its start but would fail when it sends mail.

@@ -467,6 +467,9 @@ fn secret_docs(dir: &str, compose: &str) -> Vec<String> {
         ".env.sample",
         ".env.dist",
         ".env.template",
+        ".env.docker",
+        ".env-sample",
+        ".env-example",
         "example.env",
     ] {
         if let Ok(t) = std::fs::read_to_string(join(dir, n)) {
@@ -476,14 +479,68 @@ fn secret_docs(dir: &str, compose: &str) -> Vec<String> {
     docs
 }
 
+/// Milestone 499 (tentative number): the Compose file's first PostgreSQL or MySQL service, as
+/// its text writes it (before interpolation), for a required database URL that no `.env` sets.
+fn database_hint(doc: &Y) -> Option<interp::DbHint> {
+    for (n, s) in doc.getn("services").map_items() {
+        let image = pstr(s.getn("image"));
+        let repo = image.split(['@', ':']).next().unwrap_or("");
+        let short = repo.rsplit('/').next().unwrap_or("");
+        let (scheme, port, keys, defaults) = if re(FAMILIES[0].0).is_match(short) {
+            (
+                "postgresql",
+                5432,
+                ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"],
+                ["postgres", "", ""],
+            )
+        } else if re(FAMILIES[1].0).is_match(short) {
+            (
+                "mysql",
+                3306,
+                ["MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_DATABASE"],
+                ["root", "", ""],
+            )
+        } else {
+            continue;
+        };
+        let env = s.getn("environment");
+        let get = |k: &str| -> Option<String> {
+            match env {
+                Y::Map(m) => m.iter().find(|(x, _)| pstr(x) == k).map(|(_, v)| pstr(v)),
+                Y::Seq(a) => a.iter().find_map(|e| {
+                    let e = pstr(e);
+                    e.split_once('=')
+                        .filter(|(x, _)| *x == k)
+                        .map(|(_, v)| v.to_string())
+                }),
+                _ => None,
+            }
+        };
+        let [u, p, d] = keys.map(get);
+        return Some(interp::DbHint {
+            scheme,
+            service: pstr(n),
+            port,
+            user: u.unwrap_or_else(|| defaults[0].into()),
+            password: p.unwrap_or_else(|| defaults[1].into()),
+            db: d.unwrap_or_else(|| defaults[2].into()),
+        });
+    }
+    None
+}
+
 /// Milestone 437 (tentative number): the example of a missing environment file that a project
 /// keeps beside it (`.env.example`, `.env.sample`, `.env.dist`, `.env.template`, and Immich's
-/// `example.env` for `.env`).
+/// `example.env` for `.env`). Milestone 499 (tentative number): first `.env.docker`, the file
+/// that a guide for Docker copies to `.env` (Snipe-IT's `cp .env.docker .env`; its
+/// `.env.example` is for a server without Docker).
 fn example_beside(p: &str) -> Option<String> {
-    let mut c: Vec<String> = ["example", "sample", "dist", "template"]
+    let mut c: Vec<String> = ["docker", "example", "sample", "dist", "template"]
         .iter()
         .map(|x| format!("{p}.{x}"))
         .collect();
+    // Milestone 499 (tentative number): Joplin Server's `.env-sample`
+    c.extend(["sample", "example"].iter().map(|x| format!("{p}-{x}")));
     let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
     if name.starts_with('.') {
         c.push(if dir.is_empty() {
@@ -1230,6 +1287,9 @@ pub struct Importer<'a> {
     addr: Vec<(String, String)>,
     hosts: Vec<(String, Vec<String>)>,
     bind_files: Vec<(String, String)>,
+    /// Milestone 499 (tentative number): files that the import writes into the root itself
+    /// (`root.text`): a Compose secret from an environment variable
+    texts: Vec<(String, String)>,
     data_dirs: Vec<String>,
     /// several services each have their own named volume on /data: mount each on its /data
     own_data: bool,
@@ -1292,6 +1352,7 @@ impl<'a> Importer<'a> {
             addr: Vec::new(),
             hosts: Vec::new(),
             bind_files: Vec::new(),
+            texts: Vec::new(),
             data_dirs: Vec::new(),
             own_data: false,
             data_used: false,
@@ -1435,6 +1496,7 @@ impl<'a> Importer<'a> {
         // Milestone 479 (tentative number): the texts that say how a secret is made, for the
         // test secrets of placeholders and of unset variables
         self.interp.docs = secret_docs(&self.cdir, &text);
+        self.interp.database = database_hint(&doc);
         self.doc = self.interp.walk(&doc, "compose", &mut self.w)?;
         self.anchors = anchor_services(&text);
         for k in self.doc.iter_keys() {
@@ -2112,6 +2174,42 @@ impl<'a> Importer<'a> {
         self.load()?;
         self.lock_load();
         let raw = self.doc.getn("services").clone();
+        // Milestone 499 (tentative number): a Compose file whose every service is in a profile
+        // (Joplin Server's `server` and `full`) starts nothing without `--profile`, and the
+        // import stopped with "no service left after profiles". Without --profile, the import
+        // takes the profile with the fewest services, the guide's smallest setup
+        let profiles_of = |s: &Y| -> Vec<String> {
+            as_list(if s.truthy() { s.get("profiles") } else { None })
+                .iter()
+                .map(pstr)
+                .collect()
+        };
+        if self.o.profiles.is_empty()
+            && !raw.map_items().is_empty()
+            && raw
+                .map_items()
+                .iter()
+                .all(|(_, s)| !profiles_of(s).is_empty())
+        {
+            let mut count: Vec<(String, usize)> = Vec::new();
+            for (_, s) in raw.map_items() {
+                for p in profiles_of(s) {
+                    match count.iter_mut().find(|(q, _)| *q == p) {
+                        Some(c) => c.1 += 1,
+                        None => count.push((p, 1)),
+                    }
+                }
+            }
+            if let Some((p, n)) = count.iter().min_by_key(|(_, n)| *n).cloned() {
+                self.w.warn(
+                    "profiles",
+                    format!(
+                        "every service is in a profile, so `docker compose up` alone starts none: the import takes the profile {p}, the one with the fewest services ({n}); pass --profile to take another"
+                    ),
+                );
+                self.o.profiles.push(p);
+            }
+        }
         let mut order: Vec<(Y, String)> = Vec::new();
         for (n, s) in raw.map_items() {
             let ns = pstr(n);
@@ -2751,7 +2849,28 @@ impl<'a> Importer<'a> {
                 }
             }
             let (e, bare) = parse_env_file(&p, req.truthy())?;
+            // Milestone 499 (tentative number): Compose interpolates an env file's values, from
+            // the file's own lines above and the project's variables (Ghostfolio's example has
+            // `DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/...`);
+            // before, the service got the text `${POSTGRES_USER}` and its database refused it
+            let mut seen_here: Vec<(String, String)> = Vec::new();
             for (k, v) in e {
+                let v = if v.contains('$') && !v.contains("$$") {
+                    let saved = self.interp.env.clone();
+                    for (a, b) in &seen_here {
+                        if !self.interp.env.iter().any(|(x, _)| x == a) {
+                            self.interp.env.push((a.clone(), b.clone()));
+                        }
+                    }
+                    let r =
+                        self.interp
+                            .sub(&v, &format!("{wh}: env_file {path}: {k}"), &mut self.w);
+                    self.interp.env = saved;
+                    r.unwrap_or(v)
+                } else {
+                    v
+                };
+                seen_here.push((k.clone(), v.clone()));
                 put(&mut env, k, unesc(&v));
             }
             for k in bare {
@@ -2769,19 +2888,32 @@ impl<'a> Importer<'a> {
         // 'REPLACE_WITH_LONG_SECRET'`, which its server refuses at its start) gets a test secret,
         // in the form that the documentation names, as an unset one does since Milestone 437
         for (k, v) in env.iter_mut() {
-            if !(interp::own_secret_name(k) && interp::placeholder(v)) {
+            // Milestone 499 (tentative number): an empty secret that the documentation calls
+            // required or has a person generate (Snipe-IT's `APP_KEY=` under "REQUIRED. Generate
+            // an APP_KEY with ... artisan key:generate"), whose program refuses to start without it
+            let empty = v.is_empty()
+                && interp::own_secret_name(k)
+                && (interp::secret_name(k) || interp::required_by_docs(k, &self.interp.docs));
+            if !(empty || (interp::own_secret_name(k) && interp::placeholder(v))) {
                 continue;
             }
             let (t, how) = interp::documented_secret(k, Some(v), &self.interp.docs);
+            let was = if empty {
+                "empty".to_string()
+            } else {
+                format!("the placeholder {v:?}")
+            };
             self.w.warn(
                 "environment",
                 format!(
-                    "{wh}: {k} is the placeholder {v:?}, which the guide has a person replace; it became the test secret {t}{how}"
+                    "{wh}: {k} is {was}, which the guide has a person replace; it became the test secret {t}{how}"
                 ),
             );
-            svc.comments.push(format!(
-                "env {k}: the Compose file's placeholder {v:?} became a test secret{how} (hydo compose)"
-            ));
+            svc.comments.push(if empty {
+                format!("env {k}: the Compose file's empty value became a test secret{how} (hydo compose)")
+            } else {
+                format!("env {k}: the Compose file's placeholder {v:?} became a test secret{how} (hydo compose)")
+            });
             *v = t;
         }
         // Milestone 445 (tentative number): a command that installs packages at each start
@@ -2848,6 +2980,50 @@ impl<'a> Importer<'a> {
                 "environment",
                 format!("{wh}: POSTGRES_PASSWORD is empty: POSTGRES_HOST_AUTH_METHOD=trust added, so that the image starts and lets its clients in without a password"),
             );
+        }
+        // Milestone 499 (tentative number): the official MySQL and MariaDB images stop at their
+        // first start without a root password ("You need to specify one of
+        // MARIADB_ROOT_PASSWORD, ..."), which Snipe-IT's file leaves to its `.env`: a test
+        // database lets root in without one, as MYSQL_ALLOW_EMPTY_PASSWORD=yes does
+        let my = re(FAMILIES[1].0).is_match(&base);
+        let has = |k: &str| env.iter().any(|(x, v)| x == k && !v.is_empty());
+        if my
+            && ![
+                "MYSQL_ROOT_PASSWORD",
+                "MYSQL_ROOT_PASSWORD_FILE",
+                "MYSQL_ALLOW_EMPTY_PASSWORD",
+                "MYSQL_RANDOM_ROOT_PASSWORD",
+                "MARIADB_ROOT_PASSWORD",
+                "MARIADB_ROOT_PASSWORD_FILE",
+                "MARIADB_ROOT_PASSWORD_HASH",
+                "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD",
+                "MARIADB_RANDOM_ROOT_PASSWORD",
+            ]
+            .iter()
+            .any(|k| has(k))
+        {
+            env.retain(|(x, _)| x != "MYSQL_ALLOW_EMPTY_PASSWORD");
+            env.push(("MYSQL_ALLOW_EMPTY_PASSWORD".into(), "yes".into()));
+            svc.comments.push("env MYSQL_ALLOW_EMPTY_PASSWORD=yes: the root password is empty, and the image stops at its first start without a password or this (hydo compose adds it)".into());
+            self.w.warn(
+                "environment",
+                format!("{wh}: the root password is empty: MYSQL_ALLOW_EMPTY_PASSWORD=yes added, so that the image starts"),
+            );
+        }
+        // Milestone 499 (tentative number): a program that reads every variable named `*_FILE` as
+        // the path of a Docker secret (Wakapi's `loadSecretFiles`) stopped at the launcher's
+        // `HYDO_BUGGIFY_FILE`, whose file exists only when BUGGIFY is on. A service whose own
+        // environment uses that convention, and that is no database image (their entrypoints
+        // read only their own names), gets a file that is always there
+        let db_image = FAMILIES[..2].iter().any(|f| re(f.0).is_match(&base));
+        if !db_image
+            && env
+                .iter()
+                .any(|(k, _)| k.ends_with("_FILE") && k != "HYDO_BUGGIFY_FILE")
+            && !env.iter().any(|(k, _)| k == "HYDO_BUGGIFY_FILE")
+        {
+            env.push(("HYDO_BUGGIFY_FILE".into(), "/dev/null".into()));
+            svc.comments.push("env HYDO_BUGGIFY_FILE=/dev/null: the service names secrets by `*_FILE` variables, and a program that reads every such variable stops at a file that is missing; hydo's BUGGIFY file exists only when BUGGIFY is on (hydo compose adds it)".into());
         }
         svc.env = env;
         if let Some(wd) = s.get("working_dir").filter(|x| x.truthy()) {
@@ -3828,13 +4004,6 @@ impl<'a> Importer<'a> {
                 .map(|(_, v)| v.clone())
                 .filter(Y::truthy)
                 .unwrap_or(Y::Map(vec![]));
-            let file = d.getn("file");
-            if !file.truthy() {
-                self.w.warn("secrets", format!("{wh}: secret {} has no file: (environment/external secrets are not supported); skipped", pstr(&name)));
-                continue;
-            }
-            let f = pstr(file);
-            let src = if isabs(&f) { f } else { join(&self.cdir, &f) };
             let tgt = match &tgt {
                 Y::Str(t) if t.starts_with('/') => t.clone(),
                 t => format!(
@@ -3842,6 +4011,49 @@ impl<'a> Importer<'a> {
                     if t.truthy() { pstr(t) } else { pstr(&name) }
                 ),
             };
+            let file = d.getn("file");
+            let from_env = d.getn("environment");
+            if !file.truthy() && from_env.truthy() {
+                // Milestone 499 (tentative number): a secret whose value is an environment
+                // variable of Compose (`environment: WAKAPI_DB_PASSWORD`), which the guide has a
+                // person set. Wakapi's database and server share `db_password` this way, and
+                // PostgreSQL stopped at its start without the file. The value comes from `.env`,
+                // else a test secret; the file is in the root (`root.text`)
+                let var = pstr(from_env);
+                let sname = pstr(&name);
+                let value = match self.interp.get(&var, &mut self.w).filter(|v| !v.is_empty()) {
+                    Some(v) => v,
+                    None => {
+                        let (t, how) = interp::documented_secret(&var, None, &self.interp.docs);
+                        self.w.warn(
+                            "secrets",
+                            format!("{wh}: secret {sname} comes from ${{{var}}}, which is not set; it became the test secret {t}{how} (the guide has a person set it)"),
+                        );
+                        svc.comments.push(format!(
+                            "secret {sname}: ${{{var}}} was not set, so the file holds a test secret{how} (hydo compose)"
+                        ));
+                        t
+                    }
+                };
+                let gp = format!("/etc/hydo/compose/secret/{}", safe_name(&sname));
+                if !self.texts.iter().any(|(p, _)| *p == gp) {
+                    self.texts.push((gp.clone(), value));
+                }
+                self.add_mount(
+                    &mut mts,
+                    &mut seen,
+                    Mount::src(&gp, &tgt, false),
+                    &format!("secret {sname}"),
+                    wh,
+                );
+                continue;
+            }
+            if !file.truthy() {
+                self.w.warn("secrets", format!("{wh}: secret {} has no file: (external secrets are not supported); skipped", pstr(&name)));
+                continue;
+            }
+            let f = pstr(file);
+            let src = if isabs(&f) { f } else { join(&self.cdir, &f) };
             if let Some(gp) = self.copy_bind(&src) {
                 self.add_mount(
                     &mut mts,
@@ -4390,8 +4602,18 @@ impl<'a> Importer<'a> {
         for (ip, al) in &self.hosts {
             hosts.push_str(&format!("{ip} {}\n", al.join(" ")));
         }
+        let texts: String = self
+            .texts
+            .iter()
+            .map(|(p, t)| {
+                format!(
+                    "    {p}: {}   # hydo compose: a Compose secret's value\n",
+                    serde_json::Value::String(t.clone())
+                )
+            })
+            .collect();
         l.push_str(&format!(
-            "  text:\n    /etc/hosts: {}",
+            "  text:\n{texts}    /etc/hosts: {}",
             block(&hosts, 6).replacen(
                 "|\n",
                 if self.o.origin.is_some() {
