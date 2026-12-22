@@ -284,14 +284,16 @@ pub fn checkout_of_built(exe: &Path, root: &Path, src: Option<&Path>) -> Option<
     (in_target && is_checkout(c)).then(|| c.to_path_buf())
 }
 
-/// `hydo: <msg>` on stderr and exit with status 1.
+/// `hydo: <msg>` on stderr and exit with status [`DIE_CODE`] (1 unless the command set another).
 pub fn die(msg: &str) -> ! {
     die_rc(msg, DIE_CODE.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// The exit status of [`die`]: 1, or 2 inside `hydo ci run` (its status for a run that could not
 /// be completed, kept apart from 1, a run that failed by the team's policy), or 5
-/// ([`hydo_explore::REFUSED`]) while `hydo explore` has run no schedule yet (Milestone 328).
+/// ([`hydo_explore::REFUSED`]) while `hydo explore` has run no schedule yet (Milestone 328). Since
+/// Milestone 506 `hydo run`, `hydo repro` and `hydo explore` set 2 as well: their status 1 is a
+/// system that broke a property (`crate::runs::status`).
 pub static DIE_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
 
 /// A stop with [`hydo_explore::REFUSED`] also prints the refusal as one JSON line on stdout

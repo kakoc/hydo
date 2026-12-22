@@ -2099,3 +2099,6 @@ build machine, before 2026-10-13.
   and the host names. 120 examples name the guest's host name. The pass re-recorded every value
   on hvx (43 images, 141 runs), the Mac (21, 76) and KVM (6, 19). One hvx verdict changed, as at
   earlier epochs, and the NATS turn lengths moved. KVM gives one list on AMD and Intel
+- Milestone 506 (tentative number): `hydo run` exits with its verdict's status: 0 OK, 1 VIOLATION,
+  2 ERROR or a stop before a verdict. Stops of `hydo repro` and `hydo explore` are 2, not 1.
+  `--exit-zero` and `HYDO_RUN_EXIT_ZERO=1` keep status 0. Nothing recorded moved.

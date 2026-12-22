@@ -98,12 +98,14 @@ if has repro; then
   S='disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24'
   # the epoch-2 images (M204) turn the CPUID cache leaves on, so a side module needs
   # HVX_VM_CPU_CACHE; the epoch-1 images in $B/m155 give 1dc3677fb94053cf and ba0aa0612502a1df
+  # Milestone 506: hydo run exits with its verdict's status, 1 for the old image's VIOLATION
   for img in explore-ob-stack-old-disk.img:a76d7fe857fdb37c explore-ob-stack-fix-disk.img:efbde7b57264be0f; do
-    n=0; all=""
+    n=0; all=""; st=0; [ "${img%%-disk.img*}" = explore-ob-stack-old ] && st=1
     for r in 1 2; do
       d=$O/repro-${img%%:*}-$r; sudo rm -rf "$d"
       memwait 10240; quiet
       out=$(timeout 3600 $R sudo env HOME="$HOME" HVX_DEV="$DEV" "${FEAT[@]}" $P/bin/hydo run $B/m204/${img%%:*} "$S" --out "$d" 2>&1); rc=$?
+      [ "$rc" = "$st" ] && rc=0
       # Milestone 494: the run's record names the device its engine opened; a run on another
       # device than $DEV does not count
       dv=$(sh "$H/run-device.sh" "$d" "$DEV" 2>&1) || rc=1; echo "    $dv"

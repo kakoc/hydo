@@ -537,6 +537,10 @@ variables! {
     /// The ffmpeg program that `hydo report --video` encodes the frames with (Milestone 399). The
     /// default is `ffmpeg` on PATH. An empty value means the default.
     HYDO_FFMPEG: Cli, User, "path", "ffmpeg on PATH", "hydo-cli";
+    /// Set and not `0`: `hydo run`, and `hydo repro` of a schedule, exit with status 0 whenever
+    /// the run finished, whatever its verdict, as before Milestone 506 (`--exit-zero` does the
+    /// same for one command). Otherwise the status is the verdict's: 0 OK, 1 VIOLATION, 2 ERROR.
+    HYDO_RUN_EXIT_ZERO: Cli, User, "flag: set and not `0`", "", "hydo-cli";
     /// The `guest.clock_start` (Unix seconds) that `hydo init` and `hydo compose` write into a
     /// new project. The default is today at 00:00 UTC, so a new project's guest clock does not
     /// start before the software it runs was built; the tests set a fixed value.

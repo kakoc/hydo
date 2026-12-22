@@ -859,14 +859,12 @@ fn console_sources(outdir: &Path) -> Vec<(String, String)> {
 }
 
 /// The history checks of a run's consoles (hydo-history). An input the checkers cannot survive
-/// stops the command with status 1, as the Python checker's exception did.
+/// stops the command as [`die`] does: with status 2 in `hydo run` and `hydo repro`, which judged
+/// nothing (Milestone 506; status 1 before, as the Python checker's exception did).
 fn history_checks(srcs: &[(String, String)], verdict: Option<&str>) -> hydo_history::Checks {
     match hydo_history::run_checks(srcs, verdict, hydo_history::DEFAULT_BUDGET, None) {
         Ok(r) => r,
-        Err(e) => {
-            eprintln!("hydo: the history checks stopped: {e}");
-            std::process::exit(1)
-        }
+        Err(e) => die(&format!("the history checks stopped: {e}")),
     }
 }
 
@@ -1332,6 +1330,31 @@ fn print_memory(ctx: &Ctx, outdir: &Path) {
     }
 }
 
+/// The exit statuses of `hydo run` and `hydo repro` (Milestone 506; `hydo guide workflow`,
+/// "Exit statuses"). They are the statuses of a check file (`hydo guide checks`) and of `hydo ci
+/// run`: 0 holds, 1 broke, 2 could not tell.
+pub mod status {
+    /// The verdict is OK (a `hydo repro` of recorded runs: each came out as recorded).
+    pub const OK: i32 = 0;
+    /// The verdict is a VIOLATION: the system broke a property (a `hydo repro` of recorded runs:
+    /// one came out otherwise).
+    pub const VIOLATION: i32 = 1;
+    /// No verdict to judge by: the verdict is an ERROR (a guest that did not boot, a time limit,
+    /// a check that could not run), or hydo stopped before the run's end (a wrong option, a
+    /// missing image, an engine that failed).
+    pub const NO_VERDICT: i32 = 2;
+
+    /// The status of a run whose final verdict has the kind `kind` (`ok`, `violation` or
+    /// `error`; [`hydo_engine::protocol::verdict_kind`]).
+    pub fn of_kind(kind: &str) -> i32 {
+        match kind {
+            "ok" => OK,
+            "violation" => VIOLATION,
+            _ => NO_VERDICT,
+        }
+    }
+}
+
 fn new_run_dir() -> PathBuf {
     let d = Path::new(OUT).join("runs").join(format!(
         "run-{}-{}",
@@ -1344,10 +1367,11 @@ fn new_run_dir() -> PathBuf {
 
 /// Stop `hydo run` before any VM with the refusal `why`: exit status 5
 /// ([`hydo_explore::REFUSED`]), and with `json` the line `{"refused": "<why>", "status": 5}` on
-/// stdout. Inside `hydo ci run` the status stays that command's ([`crate::ctx::DIE_CODE`]).
+/// stdout. Inside `hydo ci run` ([`hydo_explore::NO_REFUSAL`]) the status stays that command's
+/// ([`crate::ctx::DIE_CODE`]).
 fn refuse(why: &str, json: bool) -> ! {
     use std::sync::atomic::Ordering::Relaxed;
-    if crate::ctx::DIE_CODE.load(Relaxed) != 1 {
+    if hydo_explore::NO_REFUSAL.load(Relaxed) {
         die(why);
     }
     crate::ctx::REFUSAL_JSON.store(json, Relaxed);
@@ -1358,7 +1382,7 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "-h" || a == "--help") {
         println!(
             "usage: hydo run [IMG] \"<schedule>\" [--image IMG] [--set KEY=VALUE] [--out DIR] [--known-errors FILE] \
-             [--no-diagnose] [--memory] [--json] [--record-findings] [--vcpus N] [--turn-margin N] [--run-limit SECS]{}\n{RUN_OPTS_HELP}\n{RUN_LIMIT_HELP}\n  \
+             [--no-diagnose] [--memory] [--json] [--record-findings] [--exit-zero] [--vcpus N] [--turn-margin N] [--run-limit SECS]{}\n{RUN_OPTS_HELP}\n{RUN_LIMIT_HELP}\n  \
              --set KEY=VALUE  run the image built with that build parameter (`hydo build --set`; repeat\n                   \
              it for more)\n  \
              --memory         after the run, print each service's peak memory (one more replay\n                   \
@@ -1366,13 +1390,17 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
              --record-findings  record the run's finding in the findings store at its end\n                   \
              ($HYDO_FINDINGS_STORE or ~/.hydo/findings; `hydo findings --help`)\n  \
              --json           a refusal is also one JSON line on stdout, {{\"refused\": \"<reason>\", \"status\": 5}}\n  \
+             --exit-zero      exit with status 0 whenever the run finished, whatever its verdict\n                   \
+             (the status before hydo 0.15.0; HYDO_RUN_EXIT_ZERO=1 does the same)\n  \
              runs one schedule from a fresh boot, e.g. hydo run \"disk=cut | run C=12 \
              R=everysec\".\n  IMG defaults to the one image `hydo build` wrote in ./hydo-out (or ./.hydo). \
              The run's\n  directory (result.json, consoles) is printed; `hydo repro <run dir>` repeats it.\n  \
-             The exit status is 0 whenever the run finished, whatever its verdict (OK, VIOLATION or\n  \
-             ERROR); a script reads the verdict from result.json (verdict.kind). It is 5 when the run\n  \
+             The exit status is the verdict's: 0 when it is OK, 1 when it is a VIOLATION (the system\n  \
+             broke a property), 2 when it is an ERROR or hydo stopped before a verdict (a wrong\n  \
+             option, a missing image, a guest that did not boot, a time limit). It is 5 when the run\n  \
              is refused before any VM, because the guest does not fit into this machine's memory.\n  \
-             `hydo guide faults` lists the schedule tokens.",
+             result.json has the verdict too (verdict.kind). `hydo guide faults` lists the schedule\n  \
+             tokens.",
             if ctx.platform == Platform::Linux {
                 " [--backend hvx|kvm]"
             } else {
@@ -1381,10 +1409,20 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
         );
         return 0;
     }
+    // Milestone 506: a stop before the run's verdict (a wrong option, a missing image, an engine
+    // that failed) exits with status 2, never 1, which is a VIOLATION
+    crate::ctx::DIE_CODE.store(status::NO_VERDICT, std::sync::atomic::Ordering::Relaxed);
     let mut args = argv.to_vec();
     let outdir = take(&mut args, "--out");
     let known = take(&mut args, "--known-errors");
     take_run_limit(&mut args);
+    let exit_zero = match args.iter().position(|a| a == "--exit-zero") {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => ctx.config.cli.run_exit_zero,
+    };
     let no_diagnose = match args.iter().position(|a| a == "--no-diagnose") {
         Some(i) => {
             args.remove(i);
@@ -1503,6 +1541,11 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
             println!("{l}");
         }
     }
+    let rc = if exit_zero {
+        status::OK
+    } else {
+        status::of_kind(&run.verdict.kind)
+    };
     // M178: why a failed run failed, after everything the run recorded is written (the
     // evidence is read by a separate replay; `--no-diagnose` skips it)
     if run.verdict.kind != "ok" {
@@ -1541,7 +1584,7 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
         outdir.display(),
         outdir.display()
     );
-    0
+    rc
 }
 
 struct ReproItem {
@@ -1799,6 +1842,9 @@ fn repro_list(ctx: &Ctx, d: &Path) -> Vec<ReproItem> {
 }
 
 pub fn cmd_repro(ctx: &Ctx, argv: &[String]) -> i32 {
+    // Milestone 506: a stop before an answer exits with status 2, never 1 (a run or a
+    // regression that did not come out as recorded)
+    crate::ctx::DIE_CODE.store(status::NO_VERDICT, std::sync::atomic::Ordering::Relaxed);
     let mut args = argv.to_vec();
     take_run_limit(&mut args);
     if let Some(i) = args.iter().position(|a| a == "--regressions") {
@@ -2839,6 +2885,32 @@ pub fn cmd_save(ctx: &Ctx, argv: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::final_verdict_line;
+
+    /// Milestone 506: `hydo run` exits with its final verdict's status, the verdicts as the
+    /// engines and the host's checks write them: 0 OK, 1 VIOLATION, 2 for every other verdict
+    /// (an ERROR, a time limit, a SPIN, a run without a verdict).
+    #[test]
+    fn a_runs_exit_status_is_its_verdicts() {
+        use super::status;
+        use hydo_engine::protocol::verdict_kind;
+        for (verdict, want) in [
+            ("HYDO-ORACLE: OK acked=12 all present", 0),
+            ("HYDO-ORACLE: VIOLATION acked k:1 missing after recovery", 1),
+            ("VIOLATION [lost-update] k:1", 1),
+            ("ERROR boot: the agent did not start", 2),
+            ("TIMEOUT workload (the guest was busy)", 2),
+            ("SPIN at exit 117424", 2),
+            ("ERROR host out of memory", 2),
+            ("None", 2),
+            ("", 2),
+        ] {
+            assert_eq!(status::of_kind(verdict_kind(verdict)), want, "{verdict:?}");
+        }
+        assert_eq!(
+            (status::OK, status::VIOLATION, status::NO_VERDICT),
+            (0, 1, 2)
+        );
+    }
 
     /// Milestone 424: a regression saved after the image's build is named, from the folder
     /// beside the manifest that the image's record names.

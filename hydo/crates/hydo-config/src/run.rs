@@ -161,6 +161,9 @@ pub struct Cli {
     /// `HYDO_FFMPEG`: the encoder of `hydo report --video` (Milestone 399); None (unset or
     /// empty): `ffmpeg` on PATH.
     pub ffmpeg: Option<PathBuf>,
+    /// `HYDO_RUN_EXIT_ZERO`: `hydo run` exits with status 0 whenever its run finished, whatever
+    /// its verdict (Milestone 506; the status before it). False: the verdict's status.
+    pub run_exit_zero: bool,
 }
 
 /// The default of `HYDO_RELEASE_URL`: the project's GitHub releases.
@@ -254,6 +257,7 @@ impl Cli {
             release_dir: e.path_nonempty(HYDO_RELEASE_DIR),
             chrome: e.path_nonempty(HYDO_CHROME),
             ffmpeg: e.path_nonempty(HYDO_FFMPEG),
+            run_exit_zero: e.set_not_0(HYDO_RUN_EXIT_ZERO),
             findings_store: e
                 .path_nonempty(HYDO_FINDINGS_STORE)
                 .unwrap_or_else(|| Cache::from_env(e).home.join("findings")),

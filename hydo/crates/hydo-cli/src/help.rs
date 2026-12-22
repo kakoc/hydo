@@ -72,9 +72,9 @@ The explorer's options (hydo explore passes them on; --image and --out have the 
        hydo repro --transcript <control.jsonl> [--image IMG] [--out DIR]
   runs a recorded run, or every failure of an exploration, again from a fresh boot and compares
   the fingerprints (across engines or fingerprint epochs, the verdicts). It uses the engine that
-  recorded the run unless --backend names one. The exit status is 1 when a run did not come out
-  the same.
-  With a schedule it is `hydo run` (`hydo run --help`). --regressions replays the saved
+  recorded the run unless --backend names one. The exit status is 0 when every run came out the
+  same, 1 when a run did not, and 2 when hydo could not run them.
+  With a schedule it is `hydo run` (`hydo run --help`), with the exit status of the verdict. --regressions replays the saved
   regressions that `hydo build` wrote beside the image (IMG.regressions.json, from
   hydo/regressions/; an image built before the fingerprint epoch 4 carries them). --transcript types an agent image's recorded
   run (its control.jsonl) again.

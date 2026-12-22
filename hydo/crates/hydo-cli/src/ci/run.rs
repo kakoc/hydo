@@ -812,6 +812,7 @@ fn checkout_base(
 pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     DIE_CODE.store(2, Ordering::Relaxed);
     hydo_explore::DIE_CODE.store(2, Ordering::Relaxed);
+    hydo_explore::NO_REFUSAL.store(true, Ordering::Relaxed);
     let t0 = Instant::now();
     // the run's own start, for the history page (Milestone 301: it showed the record's time)
     let started = super::history::utc_now();

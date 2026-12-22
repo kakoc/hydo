@@ -343,14 +343,52 @@ twice again, before the first exploration. A new size changes every fingerprint 
 do it before you save regressions or record values. A smaller guest makes each run faster and
 lets the exploration run more workers.
 
-The exit status of `hydo explore` tells a script what happened:
+### Exit statuses
+
+A script or a CI job reads the exit status of a command to tell a pass from a failure. The
+statuses are those of a check file (`hydo guide checks`): 0 means the property holds, 1 means
+the system broke it, and 2 means that hydo could not tell. In `hydo run`, `hydo repro` and `hydo
+explore`, status 1 never means that hydo itself failed.
+
+`hydo run`, and `hydo repro` with a schedule, exit with the status of the run's final verdict.
+The final verdict includes the host's checks, as `result.json` records it in `verdict.kind`:
 
 | Status | Meaning |
 |---|---|
-| 0 | The exploration ran. Its failures, if any, are in the report. |
-| 1 | The explorer stopped after it had run schedules, for example because an engine failed. |
-| 2 | An option is wrong. The line before the status names it. |
+| 0 | The verdict is OK. |
+| 1 | The verdict is a VIOLATION: the system broke a property. |
+| 2 | The verdict is an ERROR, or hydo stopped before a verdict. |
+| 5 | The run was refused before any VM, because the guest does not fit into this machine's memory. |
+
+An ERROR verdict includes a guest that did not boot, a phase that ran out of its time limit
+(`TIMEOUT`), and a guest that used up the engine's exit budget (`SPIN`). hydo stops before a
+verdict for a wrong option, a missing image, or an engine that failed to start. `hydo run
+--exit-zero` exits with status 0 whenever the run finished, whatever its verdict, as hydo 0.14
+and older did. `HYDO_RUN_EXIT_ZERO=1` does the same for every `hydo run` of a script. A stop
+before a verdict still exits with status 2. With `--json` a refusal also prints one JSON line,
+`{"refused": "<reason>", "status": 5}`.
+
+```sh
+hydo run "disk=cut | run C=12 R=everysec"
+case $? in
+  0) echo "the system kept its promises" ;;
+  1) echo "a violation: read the run's report" ;;
+  *) echo "no verdict: read the lines above" ;;
+esac
+```
+
+`hydo repro` of a run directory or an exploration directory, and `hydo repro --regressions`,
+exit with status 0 when every run came out as recorded and 1 when one did not. They exit with
+status 2 when they could not run.
+
+`hydo explore` is a search, so its failures do not change its status:
+
+| Status | Meaning |
+|---|---|
+| 0 | The exploration ran. Its failures, if any, are in the report and in `exploration.json`. |
+| 2 | An option is wrong, or the explorer stopped after it had run schedules, for example because an engine failed. |
 | 5 | The exploration refused before it ran any schedule, and it wrote no report. |
+| 6 | The run of `--first-run` did not pass, so no exploration ran. |
 
 Refusals include a guest that does not fit into this machine's memory, a missing image, and
 options that do not go together. An option that the engine or the image cannot use is refused
@@ -373,10 +411,9 @@ running `hydo inspect` session with its memory and its age, because each session
 guest. `hydo inspect stop --all` stops them. Inside `hydo ci run` every stop of the explorer is
 that command's status 2.
 
-`hydo run` exits with status 0 whenever its run finished, whatever the verdict. It exits with
-status 5 when it refuses before any VM, because the guest does not fit into this machine's
-memory. With `--json` the refusal is also the same JSON line as the explorer's, `{"refused":
-"<reason>", "status": 5}`.
+A CI job that fails on a finding runs `hydo ci run`, which exits with status 1 when a finding
+fails the project's policy (`hydo guide ci`). `hydo onboard --auto` exits with status 0 when its
+run without faults passed, and 1 when it stopped at a step that a person must fix.
 
 ### A schedule that ran once runs once
 
