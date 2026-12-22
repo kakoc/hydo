@@ -41819,3 +41819,133 @@ offset reads `ovH`), and dotted quads that are versions, OIDs and examples of th
 (run 51014244290) with the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm,
 and the Go tag `sdk/go/v0.14.0`; the Homebrew tap's commit `2619b1e`; the release index lines of
 0.14.0 in `hydo/dist/releases.txt`.
+
+## Milestone 510 (tentative number): the guest kernels with SYN cookies for the fingerprint epoch 10
+
+RabbitMQ's streams did not replicate on the KVM and Mac engines (Milestones 498 and 507). Each
+stream replica listens with a backlog of 0, and a listener with a backlog of 0 gets its
+connections only through SYN cookies. A SYN cookie is the kernel's answer to a connection request
+when the listener's queue of waiting connections is full. The KVM and Mac guest kernels were built
+from `allnoconfig` without `CONFIG_SYN_COOKIES`, so they dropped every request to such a listener
+and logged `Possible SYN flooding on port 0.0.0.0:6174. Dropping request.` This milestone builds
+seven new guest kernels with the option and chooses them for the images of the fingerprint epoch
+10. `hydo_image::EPOCH` stays 9, and nothing recorded moves.
+
+**1. The kernels.** Each new kernel is a kernel of the epoch 7 with one line added to its list,
+`CONFIG_SYN_COOKIES=y` (`hv/kvm/linux/hydo-kvm-syncookies.config`,
+`hv/hvm/explore/hvm-syncookies.config`). The option depends on `CONFIG_INET` alone. With it the
+default of `net.ipv4.tcp_syncookies` is 1, so the kernel sends a cookie only to a full queue.
+
+- KVM: `kernel-procio.nix` takes `syncookies` (`SYNCOOKIES=1` of `build-kernel.sh`), and
+  `kernel-symbols.nix` passes it on. The four kernels are `bzImage-kvm-io-sc`,
+  `bzImage-kvm-smp-io-sc`, `bzImage-kvm-containers-io-sc` and `bzImage-kvm-smp-containers-io-sc`.
+  With `syncookies = false` the recipe gives the derivations of before: `nix-instantiate` of this
+  tree and of `origin/main` gave the same store paths for all four kernels of the epoch 7 and for
+  their symbol builds (run 51109439730, job `eval`).
+- Mac: `build-guest-cg.sh` and `build-guest-containers.sh` take `SYNCOOKIES=1` and check the
+  option in the `.config`. The three kernels are `Image-explore-io-sc`,
+  `Image-explore-netns-io-sc` and `Image-explore-containers-io-sc`.
+
+Each kernel was built twice to the same bytes with the pinned toolchain, with its symbol files
+(the one-off workflow `tmp-m510-kernels`, run 51109439730):
+
+- Each KVM kernel ran `nix-build` and `nix-build --check` in the sandbox of a multi-user Nix
+  2.18.9 on two runners. All eight reported "the second build has the same bytes", and both
+  runners gave the same kernel, map and `.btf`. The hosts were AMD EPYC 7763, 9V45 and 9V74 and
+  Intel Xeon 6975P-C. A build and its check took 349 s to 499 s, and the symbol build 209 s to
+  287 s. The RDTSC audit of each `vmlinux` lists the 10 sites of `bzImage-kvm-cg`.
+- Each Mac kernel was built on two runners in directories of different names (400 s to 582 s
+  each, symbols included), and on the bare-metal machine. All three builds gave the same kernel,
+  `.config`, map and `.btf`.
+- Each `.config` differs from its predecessor's in the one line, for all seven kernels.
+
+docs/BUILD-PINS.md "The guest kernels with SYN cookies" has the pins: for example
+`bzImage-kvm-io-sc` `46080b7a…` and `Image-explore-io-sc` `0cf43e85…`.
+
+**2. The choice by the epoch.** `hydo_image::EpochDefaults::syn_cookies` is true from the epoch
+10. `hydo_kvm::kernel` has four new twins for the epochs from 10 (`Twin::syn_cookies`), and the
+twins of the epoch 7 now end at the epoch 9. An arm64 image's record names the kernel of its
+epoch (`hydo_image::kernels::record_at`, `arm64_kernel_at`). An image with `guest.proc_io: false`
+keeps the kernels of the epoch 6 at every epoch. Both releases pin the seven kernels and their
+symbol files: `assets.sha256`, `build-release.sh` (`HYDO_KERNEL_IO_SC` and the like on the Mac)
+and `third-party.json`. `hydo setup` and hydo-release put the Mac files beside their kernels. The
+release index `hydo/dist/releases.txt` takes their lines when a release that ships them is
+published.
+
+**3. hvx and the options of a Docker host.** hvx's guest kernel has SYN cookies: nixpkgs's
+configuration of `linux_6_6` (`nqw0fhjq…-linux-config-6.6.35`, the input of `rp8637p7…`) has
+`CONFIG_SYN_COOKIES=y`. The milestone compared the `.config` of hvx's kernel with the pinned
+`.config` of the KVM and Mac kernels of the epoch 7, for the options that a Docker host usually
+has:
+
+- Every kernel has io_uring, inotify, epoll, eventfd, signalfd, timerfd, AIO, `memfd_create`,
+  name-to-handle, System V IPC, the CPU controller of cgroup v2 with bandwidth, and
+  `/proc/<pid>/io`.
+- The kernels for containers (`guest.kernel: containers`) have, and the other KVM and Mac kernels
+  lack: user, PID, UTS and IPC namespaces, overlayfs, seccomp filters, `bpf()` with the cgroup
+  BPF hook, the memory and pids controllers, the bridge's netfilter, connection tracking, NAT,
+  nftables, VXLAN, POSIX message queues and keyrings. The Mac's default kernel also lacks network
+  namespaces, veth, the bridge and IPv6.
+- Every KVM and Mac kernel, the kernels for containers too, lacks these options that hvx's kernel
+  has: SYN cookies (added now), `process_vm_readv` (`CONFIG_CROSS_MEMORY_ATTACH`), `userfaultfd`,
+  fanotify, `kcmp` and checkpoint and restore, pressure stall information (`/proc/pressure`),
+  POSIX ACLs on ext4 and tmpfs, ext4's security attributes, hugetlbfs and transparent huge
+  pages, the BPF JIT, FUSE, TUN, macvlan, ipvlan, IPVS, packet sockets, the socket diagnostics
+  that `ss` reads, kernel TLS, the crypto socket interface, squashfs, the device mapper,
+  `binfmt_misc`, and the controllers of cgroup v1. The block I/O and freezer controllers are off
+  on purpose (docs/design/guest-cgroups.md).
+
+The milestone added only SYN cookies, the one option with evidence from a real system. The
+records name three other needs, each with a workaround: `process_vm_readv` for `clock: own` on
+KVM (Milestone 379, which falls back to `PTRACE_PEEKDATA`), squashfs and the device mapper for
+RAUC on the Mac (an `unsquashfs` fallback and the `plain` bundle format), and UTS namespaces for
+the host names of Milestone 492 (the kernels for containers, which such an image records).
+
+**4. The proof with RabbitMQ.** Two cases: the three nodes of Milestone 492's Compose file with a
+stream declared with three replicas (`rabbit.stream_replicated`, which reads the writer's count of
+connected readers from `rabbitmq-streams stream_status`), and the RabbitMQ example, whose
+provisioning waits until every node names the stream's leader and both replicas. An image of the
+epoch 10 for KVM was built by this branch's programs with `EPOCH = 10`, for the proof only. Each
+run had the system-call clock of Milestones 498 and 507, which three Erlang nodes need on these
+engines: at the epoch 9 by `HYDO_KVM_SYSCALL_CLOCK=64:8` or `HVM_SYSCALL_CLOCK=64:8`, at the
+epoch 10 by default. The temporary branch was `origin/main` with Milestones 498, 507 and this one.
+
+KVM, the one-off workflow `tmp-m510-proof` (run 51113709792), at the epoch 9 with the clock on:
+the three nodes ended `VIOLATION [rabbit.stream_replicated] writer readers 0 after 90 s, not 2`
+with `fp=21fa351137e6d9b6`, and the example ended `ERROR provision failed` with
+`fp=f94fab4a6176bbd3`, the same on an AMD EPYC 7763 and an Intel Xeon 6975P-C. Both guests logged
+`Possible SYN flooding on port 0.0.0.0:6395. Dropping request.` The runs of the epoch-10 images
+were in run 51119296978, which had not ended when this record was written.
+
+The Mac, under the lock, with a prefix of this branch's `hydo` and `hydo-hvm` and the new kernels:
+
+| case | epoch | kernel | verdict | fingerprint |
+|---|---|---|---|---|
+| three nodes and a stream | 9 | `Image-explore-containers-io` | VIOLATION: writer readers 0 after 90 s, `Possible SYN flooding on port 0.0.0.0:6057` | `dee123c49e3cf44f` |
+| three nodes and a stream | 10 | `Image-explore-containers-io-sc` | OK, writer readers 2, members online on all three nodes | `5adf2a81a3321591` twice |
+| the RabbitMQ example | 10 | `Image-explore-containers-io-sc` | OK, the provisioning passed, `compose.commands: started=43 ok=39 failed=4` | `8695a8738ea34645` twice |
+
+A run of the three nodes took 55 s, and one of the example 2 min 3 s. Both arm64 images record
+the kernel for containers, because the host names of `network: bridge` need UTS namespaces.
+
+**5. Nothing recorded moves at the epoch 9.** The selection at the epochs 1 to 9 is unchanged, and
+the tests of hydo-kvm, hydo-engine and hydo-image check it for every epoch and variant. On KVM,
+`hydo-bench rebaseline --platform kvm --check --thorough` with this branch's programs built every
+image twice with its recorded bytes and gave all 19 recorded values (exit 0) on an AMD EPYC 9V45
+and on an Intel Xeon 6975P-C (run 51113709792). On the Mac, this branch's programs at the epoch 9
+built the quickstart's image `2b98c277…`, the recorded one, and gave its recorded values for
+`disk=none | run` (`82233d670b839842`), `disk=cut | run C=12 R=everysec` (`36128498fc8e9f2a`) and
+`disk=cut | run C=12` (`f44cba1aa5c2c958`).
+
+**What the epoch 10 moves.** Every value of a Mac or KVM image of the epoch 10, because the guest
+kernel changes. hvx's values do not move with this change.
+
+**Checks.** `cargo fmt --all --check` and `cargo clippy -D warnings` of the changed crates
+pass. On the bare-metal machine: hydo-image, hydo-kvm, hydo-engine and hydo-release pass, `hydo
+--bins` 357, and `hydo --test it` 86 with docs/RELEASING.md naming the new kernels. `hydo-agents
+--test it` fails only `public_content::tracked_files_have_no_machine_access_details`, on two lines
+of docs/HISTORY.md from `origin/main` that this milestone does not touch.
+
+**What stays open.** Open item 291's SYN cookies are done once the epoch 10 is raised and a release
+ships the kernels; the release index takes their lines then. The other options of part 3 wait for
+a real system that needs them.

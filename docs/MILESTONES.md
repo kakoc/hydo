@@ -2108,3 +2108,7 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for byte. The
   tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names
   0.14.0.
+- Milestone 510 (tentative number): seven guest kernels with SYN cookies for the KVM and Mac
+  engines, each built twice to the same bytes. They boot the images of the fingerprint epoch 10.
+  On both engines an epoch-10 image gave a RabbitMQ stream its three replicas, which the kernels
+  without SYN cookies refused. The epoch stays 9, and nothing recorded moved
