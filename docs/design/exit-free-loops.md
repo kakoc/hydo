@@ -2,7 +2,9 @@
 
 This page is the status of Milestone 274 (tentative number), 2026-11-16. The KVM engine has the branch tick
 (`guest.branch_tick`, opt-in). The Mac engine's spin observer resolves TigerBeetle's polling loop.
-The Mac engine has no answer for a loop whose memory changes in every pass.
+The Mac engine has no answer for a loop whose memory changes in every pass. Milestone 498
+(tentative number) added the KVM engine's system-call clock for a thread that loops through
+system calls ("The system-call clock" below).
 
 ## The problem
 
@@ -186,7 +188,52 @@ Without a counter the engine sees nothing of the guest's work between exits exce
 watchdog's kick, which comes at a host time. A step that grows for clock reads in a row would
 also speed up the clock of a program that polls it while it waits, so that was not built.
 
-## Limits
+## The system-call clock (Milestone 498, tentative number, KVM)
+
+**The problem.** A system call is no VM exit. A guest thread that loops through system calls
+that neither block nor read the clock makes no exit. Then the guest's clock does not move, and
+the timer interrupt does not come. When the thread waits for another thread of the same vCPU, it
+waits forever: the guest kernel gives the other thread the CPU only at a timer tick. Erlang's
+virtual machine does this. Its auxiliary thread `erts_aux_1` loops through `poll` and `read`
+while it waits for the progress of the scheduler threads, and the schedulers wait on the run
+queue for the vCPU. `hydo inspect stacks` of such a SPIN on KVM showed `erts_aux_1` running in
+`erts_check_io` and `erts_sched_1` runnable in `scheduler_wait`. Erlang's busy waits are not the
+cause: with `+sbwt none +sbwtdcpu none +sbwtdio none` one RabbitMQ node still ended as a SPIN,
+and without the flags another build of it passed.
+
+**The rule.** A hardware breakpoint at the guest kernel's system-call entry (the `LSTAR` MSR)
+stops the vCPU at every `SYSCALL`. The stop is no exit of the guest: the engine counts it and
+resumes the vCPU over the instruction with `RFLAGS.RF`, as the function contracts do. The count
+starts at 0 at every VM exit. In a stretch without an exit, every system call whose count
+reaches 64 is a clock event. It counts as one exit and moves the clock by 8 steps, as if each system call took an
+eighth of an exit. The count starts again, and the interrupt rule runs as at any exit. The vCPU
+stands at the kernel's entry with interrupts off, so a due timer interrupt waits for the kernel
+to turn them on, through the interrupt window.
+
+**Why it is deterministic.** The count is a function of the guest's execution alone. Every
+system call stops at the breakpoint, and the count is 0 at every exit. Every snapshot and every
+checkpoint of the rewind mode is taken at an exit, so the count is in no snapshot and no
+fingerprint. Three cases needed care:
+
+- KVM refuses the breakpoint while an exception waits to be delivered. A stretch that starts
+  then counts nothing until its next exit. So a breakpoint that goes in at a later kick (a host
+  time) never counts a part of a stretch.
+- The full-state cycles of the spin observer prove a loop over a pass of free running. A pass
+  that makes a counted system call is not resolved as a cycle, because the calls move the clock.
+  The clock events end such a loop at points that the guest decides.
+- The branch tick's landing steps with the trap flag over `SYSCALL`, and the function contracts
+  use the same debug registers. The engine turns the clock off with either of them, with a line.
+
+**What it costs and moves.** A run whose stretches all stay below 64 system calls runs as
+before. A run with a longer stretch runs another way, so its values move: all 19 recorded KVM
+values move with the clock. Every system call stops the vCPU, so a busy guest is slower. On
+GitHub's runners one RabbitMQ node took 4.2 s instead of 3.1 s, and three nodes 41.7 s instead
+of 29.7 s. The 38 runs of the recorded KVM list took 285 s to 385 s instead of 175 s to 234 s. The clock is the
+default for an image built at the fingerprint epoch 10 (`hydo_image::EpochDefaults::
+kvm_syscall_clock`). `HYDO_KVM_SYSCALL_CLOCK` turns it on (`64:8`, or another `k:steps`) or off (`0`)
+for any image. The code is `hydo/crates/hydo-kvm/src/syscalls.rs`.
+
+## Limits of the branch tick
 
 - Intel only. AMD's count is exact only with a setting that needs root (rr's `SpecLockMap` note),
   and no AMD runner had a counter to measure.

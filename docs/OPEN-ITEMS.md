@@ -416,6 +416,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M498 (tentative number): nothing recorded moves at the epoch 9; the 19 KVM values of
+      `recorded.json` gave their values on four AMD hosts. The KVM engine's system-call clock is
+      the default from the epoch 10. With it all 19 KVM values move, and two verdicts change.
+      Qdrant's flaky test `P=workload/tests::wal_reco@0~243:500` passes, so its regression needs a
+      new pause point. The Redis quickstart's `disk=cut | run C=11 R=everysec` keeps `k:1`. The
+      next pass re-records them with the epoch 10.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4320,7 +4326,39 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `erts_aux_1` running without VM exits, with and without the keys and with `+sbwt none
       +sbwtdcpu none +sbwtdio none`. On KVM the RabbitMQ example, plane, pulsar, rocketmq,
       rocketchat and scylladb end `ERROR boot` with and without the keys, and zulip's first run as
-      it is ended as a SPIN in Erlang.
+      it is ended as a SPIN in Erlang. Milestone 498 (tentative number) found the cause and gave
+      KVM the system-call clock; item 290 has what is left.
     - Ten examples set `params: arch: arm64` for their client, so a build for hvx or KVM needs
       `--set arch=amd64`; without it the readiness check stops with `Exec format error`. The
       default is the Mac's, and nothing says so but the comment.
+290. What Milestone 498 (tentative number) left of loops through system calls. It also has what
+    it left of RabbitMQ on the Mac and KVM engines.
+    - The Mac engine has no system-call clock. Three RabbitMQ nodes ended `ERROR boot: SPIN` there
+      in Milestone 492, with `erts_aux_1` running. The same rule fits the Mac. Its breakpoint
+      would be at `VBAR_EL1` plus `0x400`, the kernel's vector for exceptions from user mode.
+      The engine would count the stops whose `ESR_EL1` says SVC and step over the instruction.
+      It was not built, because no Mac VM could run while the 0.14.0 release was checked.
+    - RabbitMQ's streams do not replicate on the KVM and Mac engines. The stream's replica listens
+      with a backlog of 0 (osiris's `listener_opts`), and Linux drops every connection to such a
+      listener unless it answers with SYN cookies. The KVM and Mac guest kernels are built from
+      `allnoconfig` without `CONFIG_SYN_COOKIES`. On KVM the RabbitMQ example's provisioning
+      failed: `the stream has 0 replicas besides its leader`. The guest's kernel logged that it
+      dropped the connections (`Possible SYN flooding on port 0.0.0.0:6174`). The fix is the
+      option in every KVM and Mac kernel, new kernel twins for the next fingerprint epoch.
+    - A loop without system calls still ends as a SPIN on KVM and on the Mac engine. Its memory
+      changes in every pass, so neither the spin observer nor the system-call clock ends it. Items
+      13 and 265 have more of this kind. In the example `rocketchat` the thread `OplogWriter` of MongoDB loops
+      in a wait for oplog data. In the example `pulsar` the thread of Log4j2's asynchronous logger
+      loops in Pulsar's broker. In the example `rocketmq` the broker's thread `TimerFlushService`
+      loops in compiled Java code.
+    - The clock costs a stop of the vCPU at every system call. A RabbitMQ boot took about 35 to 40
+      per cent more host time. One node took 4.2 s instead of 3.1 s, and three nodes 41.7 s
+      instead of 29.7 s, each pair on one host. KVM's synchronized registers (`KVM_CAP_SYNC_REGS`) would save two
+      ioctls of each stop.
+    - The engine turns the clock off when the function contracts or the branch tick are on,
+      because all three use the debug registers.
+    - One run of 62 of the Redis quickstart's `disk=cut | run C=11 R=everysec` with the clock gave
+      another fingerprint and verdict (`d3d855f30be9a28a`, `k:1` lost) than the other 61
+      (`f4a847027479d5d1`, `OK`), on an AMD EPYC 9V45. 30 traced runs and 24 untraced runs on
+      that model and on Intel did not repeat it, and its cause is not found. It needs to be found
+      before the epoch 10 makes the clock the default.

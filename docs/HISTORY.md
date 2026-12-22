@@ -41691,3 +41691,178 @@ host name line in `/etc/hosts`. `sh ci/vale.sh` has no findings.
 with the module of 0.13.x refuses an image of the epoch 9 on hvx (open item 270). The 0.14.0
 release's version moves the images that carry hydo's version again (`--changed-only`, as in
 section 44 of docs/REBASELINE.md).
+
+## Milestone 498 (tentative number): a thread that loops through system calls, and Erlang on KVM
+
+Status: done on 2026-12-22 on the branch `m498-erlang-spin` (from `main` at `921a64f50`). Every KVM run was on
+GitHub's runners, from one-off branches named `tmp-m498-*`, deleted after the runs. No VM ran on
+the Mac or on the bare-metal machine, because the 0.14.0 release used both. Nothing recorded moves
+at the fingerprint epoch 9.
+
+**Why.** Milestone 492 found that Erlang does not start on the Mac engine and sometimes not on
+KVM (open item 289). Three RabbitMQ nodes ended `ERROR boot: SPIN` on the Mac. They did so with
+Erlang's busy waits and without them (`+sbwt none +sbwtdcpu none +sbwtdio none`). On KVM the RabbitMQ example
+ended as a SPIN, and so did Zulip's base run, in Erlang. RabbitMQ is one of the most used message
+brokers.
+
+**The cause.** One RabbitMQ node of the official image `rabbitmq:4.4.1`, and Milestone 492's
+three nodes, each with and without the busy-wait flags, ran `disk=none | run` twice on KVM (run
+50986551238). `hydo inspect stacks` read every thread where the engine ended the run:
+
+| case | host | verdict, twice |
+|---|---|---|
+| one node | Intel Xeon Platinum 8573C | `OK`, `1d81cacbb8a38b5c` |
+| one node, `+sbwt none` | Intel Xeon 6975P-C | `ERROR boot: SPIN` |
+| three nodes | AMD EPYC 9V45 | `ERROR check: SPIN`, at exit 1,486,116 both times |
+| three nodes, `+sbwt none` | AMD EPYC 9V74 | `OK`, `7920c4eba30cb40d` |
+| the RabbitMQ example | Intel Xeon 6975P-C | `ERROR boot: SPIN` |
+
+Every SPIN had the same state:
+
+```text
+vCPU 0: pid 130 tid 171 (erts_aux_1) in user mode at erts_check_io
+runnable, waiting for a vCPU: tid 159 (erts_sched_1) in scheduler_wait
+```
+
+- `erts_aux_1` is the Erlang virtual machine's auxiliary thread. The engine's samples of its
+  loop were in `erts_check_io`, in the kernel's `do_sys_poll`, and at the kernel's system-call
+  entry. The thread loops through `poll` and `read` calls that return at once, while it waits for
+  the schedulers' progress.
+- The scheduler thread waits on the run queue. The guest kernel gives it the CPU at a timer
+  tick.
+- A system call is no VM exit. The engine's clock moves only at exits, so the tick never came.
+  On a real CPU the tick takes the CPU from the looping thread after a few milliseconds.
+- The busy-wait flags do not decide it. With them one node ended as a SPIN, and without them the
+  other build passed. Whether the loop meets a scheduler that waits for the CPU is a matter of
+  timing.
+
+Milestone 471 found the same gap: no tick comes while the guest works between exits.
+The KVM guest kernel already reads the clock in `sched_yield` for this reason.
+
+**The fix: the system-call clock** (`hydo/crates/hydo-kvm/src/syscalls.rs`; `docs/design/
+exit-free-loops.md`, "The system-call clock").
+
+- A hardware breakpoint at the guest kernel's system-call entry (`LSTAR`) stops the vCPU at every
+  `SYSCALL`. The stop is no exit: the engine counts it and resumes the vCPU over the instruction
+  with `RFLAGS.RF`, as the function contracts do.
+- The count starts at 0 at every VM exit. In a stretch without an exit, each call whose count
+  reaches 64 is a clock event. The event is one exit that moves the clock by 8 steps, an eighth
+  of a step per call. The interrupt rule then runs as at any exit.
+- The count is 0 at every exit, where every snapshot is taken, so it is in no snapshot and no
+  fingerprint.
+- It is the default for an image of the fingerprint epoch 10 (`EpochDefaults::
+  kvm_syscall_clock`), with `EPOCH` left at 9. `HYDO_KVM_SYSCALL_CLOCK=64:8` turns it on for
+  any image, and `0` turns it off. The function contracts and the branch tick turn it off.
+
+The first version had two holes, which the runs on GitHub found:
+
+- A full-state look of the spin observer whose kick came at the system-call entry put its own
+  breakpoint there. Its stops took the clock's stops, so calls went uncounted at points that the
+  kick's host time chose. In run 50991810653, two repetitions of the stack's reproducer gave two
+  fingerprints. Such a look now gives up at once.
+- The clock had moved one step per call. 64 calls now move it 8 steps, near the time that a
+  system call takes on a real CPU. So a program's timeouts do not expire after less of its work
+  than on a real machine.
+
+**The proof on KVM.**
+
+The final code ran in run 50997015372 and in the runs of its branch named below. Each line is
+`disk=none | run` twice with `HYDO_KVM_SYSCALL_CLOCK=64:8` on the epoch-9 images:
+
+| case | without the clock | with it (hosts) |
+|---|---|---|
+| one node | `OK`, `1d81cacbb8a38b5c` (Intel) | `OK`, `c2524424b24c2af8` twice (AMD EPYC 9V74, Intel Xeon 6973P-C) |
+| one node, `+sbwt none` | SPIN | `OK`, twice one fingerprint (AMD EPYC 7763, with 64 steps per event) |
+| three nodes as Compose writes them | SPIN | `OK`, cluster formed, `e7c4e1f8602c2b4b` twice (AMD EPYC 9V45 and 7763) |
+| three nodes, `+sbwt none` | `OK`, `7920c4eba30cb40d` | `OK`, `f9a5b14ddb7ec75c`, one run (Intel Xeon Platinum 8573C) |
+
+- The values with the clock are the same on AMD and Intel hosts, as the portable fingerprints
+  of the epoch 9 promise. The clock with 64 steps and with 1 step per event gave one fingerprint
+  per setting too.
+- The RabbitMQ example now boots and declares its quorum queues. With 64 steps per event its
+  provisioning failed twice with one fingerprint (`c8747af60ce65481`), at its stream, for a
+  reason in the guest kernel (below).
+- Plane, which uses RabbitMQ, ended as a SPIN on KVM in Milestone 492. With the clock it boots
+  and gives its recorded finding `VIOLATION [unique] 9 external ids held twice`, twice with
+  `4ddbfb66a9cf543e` (AMD EPYC 9V74, run 51001417603). With the first version, before the fix of
+  the full-state look, its two runs gave two fingerprints.
+- The examples `pulsar`, `rocketmq`, and `rocketchat` still end as SPINs. Their loops make no
+  system call. The threads are the asynchronous logger of Log4j2, RocketMQ's `TimerFlushService`
+  in compiled Java code, and MongoDB's `OplogWriter`. ScyllaDB's build needs a file that its `build.sh` did not make
+  on the runner, so it did not run.
+
+**RabbitMQ's streams on the KVM and Mac kernels.** The example's provisioning waited for its
+stream's replicas and gave up with `the stream has 0 replicas besides its leader`. The guest
+kernel logged `TCP: request_sock_TCP: Possible SYN flooding on port 0.0.0.0:6174. Dropping
+request`. A stream replica of RabbitMQ (the library osiris, `listener_opts`) listens with a
+backlog of 0. Linux then finds the queue of connection requests full at the first request, and
+drops it unless it can answer with a SYN cookie. The KVM and Mac guest kernels are built from
+`allnoconfig` and have no `CONFIG_SYN_COOKIES`, so no replica connects. Adding the option needs
+new kernel builds for a new fingerprint epoch (open item 290).
+
+**Nothing recorded moves at the epoch 9.** `hydo-bench rebaseline --platform kvm --check
+--thorough` ran the 19 KVM values of `hydo/onboard/recorded.json` on four AMD hosts (EPYC 7763
+twice, 9V74, 9V45). Without the variable every run gave its recorded value twice, and every image
+built twice with the same bytes.
+
+**What moves at the epoch 10.** The same check with `HYDO_KVM_SYSCALL_CLOCK=64:8` moved all 19
+values, each twice the same on three of the four hosts:
+
+- The Redis quickstart's `disk=cut | run C=11 R=everysec` keeps `k:1` (`OK`, `f4a847027479d5d1`),
+  where the recorded run lost it.
+- Qdrant's flaky test with the pause `P=workload/tests::wal_reco@0~243:500` passes, so the
+  regression needs a new pause point at the epoch 10.
+- On the fourth host (EPYC 9V45) the first repetition of `C=11 R=everysec` gave `VIOLATION
+  [redis.acked_writes_survive] key k:1 lost`, `d3d855f30be9a28a`, and the second the value of
+  the other hosts. It did not come again. Run 51003045489 ran the check with the clock three
+  times on each of four hosts (two Intel Xeon 6975P-C, two AMD EPYC 9V45). All 456 runs gave
+  one value per schedule, the values of run 50997015372. Run 51001417603 ran that schedule 30
+  times with the engine's trace on two AMD EPYC 9V74 hosts and an Intel Xeon 6975P-C, each time
+  `f4a847027479d5d1`. The cause of the one divergent run is not found (open item 290).
+
+The first version of the clock (64 steps per event, without the fix of the full-state look) gave
+two fingerprints in 3 of the 19 schedules of run 50991810653. Zulip's runs with it gave their
+verdicts with two fingerprints too.
+
+**Zulip.** Run 51004942324 ran Zulip's base run and its regression
+`webhook-dropped-on-worker-timeout` on two Intel Xeon 6975P-C hosts, twice each without the
+clock and twice with it:
+
+| schedule | without the clock | with the clock |
+|---|---|---|
+| `disk=none \| run` | `OK`, `132a250d639203da`, 4 of 4 | `OK`, `e9e31bca730d5f8c`, 4 of 4 |
+| the regression | `OK`, `245d396ad1701b5c`, 3 of 4; one `ERROR workload: SPIN` | `OK`, `52eaf0a1117375ea`, 4 of 4 |
+
+The SPIN without the clock is the one of Milestone 492. Whether Erlang's loop meets a waiting
+scheduler depends on where the host's kicks fall. So the same schedule ended once as a SPIN.
+
+**What it costs.** Every system call stops the vCPU. On one host each, one node took 4.2 s instead
+of 3.1 s, and three nodes 41.7 s instead of 29.7 s. The 38 runs of the recorded KVM list took
+285 s to 385 s instead of 175 s to 234 s.
+
+**Tests.** `syscalls::tests` (the count, the variable's values) and three tests of the scripted
+vCPU in `hydo/crates/hydo-kvm/tests/engine.rs`:
+
+- `the_system_call_clock_ends_a_loop_through_system_calls`: a guest that loops through a
+  system-call entry with interrupts on and off until its timer ticks three times. Without the
+  clock the run ends as a SPIN. With 8 and with 3 calls per event each run ends `OK` twice with
+  one fingerprint. A guest without system calls gives the same fingerprint with the clock on and
+  off.
+- `the_system_call_clock_is_the_default_from_the_epoch_10`: the image of the epoch 9 ends as a
+  SPIN, and the image of the epoch 10 gives the fingerprint of `HYDO_KVM_SYSCALL_CLOCK=64:8`.
+- `the_system_call_clock_a_run_from_s1_equals_a_fresh_boot`: the snapshot S1 is taken at ten
+  stops of a boot with a stop at every exit, among them the clock's events. Each run from it
+  gives the fresh boot's values.
+
+`hydo_image`'s test of the epoch defaults checks that the clock waits for the epoch 10.
+
+**Checks.** `cargo fmt --all --check`; `cargo clippy -p hydo-kvm -p hydo-config -p hydo-image
+--all-targets -- -D warnings` on macOS, and `-p hydo-kvm` for `x86_64-unknown-linux-musl`;
+`cargo check --workspace --all-targets`; the tests of `hydo-kvm` (79 and 34), `hydo-image` (13
+and 10), `hydo-config` (with its inventory written again for the new variable), `hydo-engine`,
+`hydo-agents --test it` (16), and `equivalence::cli_matches_golden`. `sh ci/vale.sh` found nothing
+new in the changed pages.
+
+**What stays open** is in open item 290. The Mac engine has no system-call clock. RabbitMQ's
+streams need SYN cookies in the KVM and Mac kernels. Loops without system calls stay SPINs. The
+clock costs host time, and one divergent run of 62 is not explained.
