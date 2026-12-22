@@ -49,6 +49,9 @@ struct Queue {
     /// The shrinks' runs (Milestone 387): they start only when no re-run and no first run
     /// waits, so the first report comes after the first runs and their re-runs.
     later: VecDeque<Job>,
+    /// Runs ahead of a shrink's decision (Milestone 504, tentative number): a worker takes one
+    /// only when no other job waits.
+    spare: VecDeque<Job>,
     closed: bool,
     alive: usize,
 }
@@ -63,6 +66,9 @@ pub enum Prio {
     /// The shrinks' candidates and confirmations (Milestone 387): before it, they went with
     /// the re-runs and took the workers from later first runs, so the report waited for them.
     Later,
+    /// The candidates of a shrink's next round, run ahead by workers that have nothing else to
+    /// do ([`Pool::ahead`], Milestone 504, tentative number).
+    Spare,
 }
 
 impl Queue {
@@ -71,20 +77,40 @@ impl Queue {
             .pop_front()
             .or_else(|| self.low.pop_front())
             .or_else(|| self.later.pop_front())
+            .or_else(|| self.spare.pop_front())
     }
 
     fn is_empty(&self) -> bool {
-        self.high.is_empty() && self.low.is_empty() && self.later.is_empty()
+        self.high.is_empty()
+            && self.low.is_empty()
+            && self.later.is_empty()
+            && self.spare.is_empty()
     }
 
-    /// The jobs in the order workers take them.
-    fn in_order(&self) -> impl Iterator<Item = &Job> {
-        self.high.iter().chain(&self.low).chain(&self.later)
+    /// A run that waits for the queued run ahead of `text` needs it now: it moves from the
+    /// spare queue to the end of `prio`'s queue.
+    fn promote(&mut self, text: &str, prio: Prio) {
+        let Some(i) = self.spare.iter().position(|j| j.text == text) else {
+            return;
+        };
+        if let Some(j) = self.spare.remove(i) {
+            match prio {
+                Prio::High => self.high.push_back(j),
+                Prio::Low => self.low.push_back(j),
+                Prio::Later => self.later.push_back(j),
+                Prio::Spare => self.spare.insert(i, j),
+            }
+        }
     }
 
     /// Take the job of `tag` out of whichever queue holds it.
     fn remove_tag(&mut self, tag: &str) -> Option<Job> {
-        for q in [&mut self.high, &mut self.low, &mut self.later] {
+        for q in [
+            &mut self.high,
+            &mut self.low,
+            &mut self.later,
+            &mut self.spare,
+        ] {
             if let Some(i) = q.iter().position(|j| j.tag == tag) {
                 return q.remove(i);
             }
@@ -695,6 +721,11 @@ impl Pool {
         match ask {
             Ask::Ready(r) => return Some((job.tag, job.text, r)),
             Ask::Wait => {
+                // Milestone 504 (tentative number): the run it waits for may be a run ahead
+                // that no worker has taken yet
+                if prio != Prio::Spare {
+                    self.q.0.lock().expect("lock").promote(&job.text, prio);
+                }
                 *pending += 1;
                 return None;
             }
@@ -703,6 +734,34 @@ impl Pool {
         *pending += 1;
         self.push(job, prio);
         None
+    }
+
+    /// Milestone 504 (tentative number): runs that a shrink may need next, run only by workers
+    /// that have nothing else to do ([`Prio::Spare`]). Their results are kept for the repeats
+    /// (Milestone 339): a later run of the same schedule takes the result, or waits for the run in
+    /// flight, which then moves to its queue. Nobody reads their own answers. The returned flag
+    /// drops those that no worker has taken yet. A schedule that has a run already, and every
+    /// run without repeats (`--rerun-repeats`), is left out. Returns how many were queued.
+    pub fn ahead(&self, items: &[(String, String)], cancel: &Arc<AtomicBool>) -> usize {
+        let (tx, _rx) = channel();
+        let mut queued = 0;
+        for (tag, text) in items {
+            if self.repeats.lock().expect("lock").knows(text) {
+                continue;
+            }
+            let job = Job {
+                tag: tag.clone(),
+                text: text.clone(),
+                reply: tx.clone(),
+                cancel: cancel.clone(),
+                search: None,
+            };
+            let mut pending = 0;
+            if self.submit(job, Prio::Spare, &mut pending).is_none() {
+                queued += pending;
+            }
+        }
+        queued
     }
 
     /// The pool's workers: all of its threads, or those its [`MemGate`] let start once it decided.
@@ -729,6 +788,7 @@ impl Pool {
             Prio::High => q.high.push_back(job),
             Prio::Low => q.low.push_back(job),
             Prio::Later => q.later.push_back(job),
+            Prio::Spare => q.spare.push_back(job),
         }
         cv.notify_one();
     }
@@ -1050,7 +1110,14 @@ fn take_for(q: &(Mutex<Queue>, Condvar), w: &mut dyn Worker, workers: usize) -> 
             }
             g = cv.wait(g).expect("lock");
         }
-        g.in_order()
+        // a run ahead only when no other job waits (Milestone 504, tentative number)
+        let front: Box<dyn Iterator<Item = &Job>> =
+            if g.high.is_empty() && g.low.is_empty() && g.later.is_empty() {
+                Box::new(g.spare.iter())
+            } else {
+                Box::new(g.high.iter().chain(&g.low).chain(&g.later))
+            };
+        front
             .take(workers.max(1))
             .enumerate()
             .filter(|(_, j)| j.search.is_none() && prefix_role(&j.tag).is_some_and(|r| r.continue_))
@@ -1408,6 +1475,7 @@ fn give_up(q: &(Mutex<Queue>, Condvar), reps: &Mutex<Repeats>, outdir: &Path) {
     let mut jobs: Vec<Job> = g.high.drain(..).collect();
     jobs.extend(g.low.drain(..));
     jobs.extend(g.later.drain(..));
+    jobs.extend(g.spare.drain(..));
     drop(g);
     for j in jobs {
         deliver(reps, outdir, j, error_result("", 0));
@@ -1534,5 +1602,41 @@ mod boot_gate_tests {
                 assert!(m <= n, "{m} inside with a gate of {n}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod spare_tests {
+    use super::{Job, Prio, Queue};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc::channel;
+    use std::sync::Arc;
+
+    fn job(tag: &str, text: &str) -> Job {
+        Job {
+            tag: tag.into(),
+            text: text.into(),
+            reply: channel().0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            search: None,
+        }
+    }
+
+    /// Milestone 504 (tentative number): a run ahead goes only when no other job waits, and a
+    /// run that waits for it moves it to its own queue.
+    #[test]
+    fn runs_ahead_go_last_and_move_up_when_needed() {
+        let mut q = Queue::default();
+        q.spare.push_back(job("shrink-2-0-ahead", "a"));
+        q.spare.push_back(job("shrink-2-1-ahead", "b"));
+        q.later.push_back(job("shrink-1-3", "c"));
+        assert_eq!(q.pop().map(|j| j.tag), Some("shrink-1-3".into()));
+        q.later.push_back(job("min-a", "d"));
+        q.promote("b", Prio::Later);
+        assert_eq!(q.pop().map(|j| j.tag), Some("min-a".into()));
+        assert_eq!(q.pop().map(|j| j.tag), Some("shrink-2-1-ahead".into()));
+        q.promote("zzz", Prio::High);
+        assert_eq!(q.pop().map(|j| j.tag), Some("shrink-2-0-ahead".into()));
+        assert!(q.is_empty());
     }
 }
