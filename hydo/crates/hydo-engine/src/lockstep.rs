@@ -322,6 +322,24 @@ impl<'a> Lockstep<'a> {
         }
     }
 
+    /// The resource account of this stop, read by the engine from the guest RAM it maps and
+    /// written to `path` as JSON (`RESOURCES`, Milestone 511, tentative number). It only reads
+    /// the guest. Ok(Ok(bytes)) with the file's length; Ok(Err(reason)) when the engine refuses
+    /// (an engine without it: the caller takes a [`Lockstep::dump`]).
+    pub fn resources(&mut self, path: &str) -> Result<Result<u64, String>, EngineError> {
+        if path.contains('\n') || path.is_empty() {
+            return Err(EngineError::Protocol(
+                "an account's path is one line".into(),
+            ));
+        }
+        self.cmd(HostCmd::Resources(path.to_string()))?;
+        match self.answer()? {
+            Answer::Refused(e) => Ok(Err(e)),
+            Answer::Resources { bytes, .. } => Ok(Ok(bytes)),
+            a => Err(EngineError::Protocol(a.line())),
+        }
+    }
+
     /// Run on to the next stop.
     pub fn cont(&mut self) -> Result<(), EngineError> {
         self.cmd(HostCmd::Cont)

@@ -551,6 +551,66 @@ fn a_kernel_is_taken_out_of_the_release_that_shipped_it() {
     assert!(m.contains("The install cache could not provide it: ") && m.contains("offline"));
 }
 
+/// Milestone 511 (tentative number): a kernel in the store gets the `System.map` and `.btf` that
+/// its release ships beside it, once; a release without them is read once and remembered.
+#[test]
+fn a_kernel_gets_the_symbols_its_release_ships_beside_it() {
+    let f = fixture();
+    let map: &[u8] = b"ffffffff81000000 T _stext\n";
+    let a020 = archive(
+        "0.2.0",
+        &[
+            ("guest/bzImage.System.map", map, 0o644),
+            ("guest/bzImage.btf", b"layouts", 0o644),
+        ],
+    );
+    f.server
+        .file("/releases/v0.2.0/hydo-linux-0.2.0.tar.gz", &a020);
+    f.server.file(
+        "/releases/v0.2.0/SHA256SUMS",
+        format!("{}  hydo-linux-0.2.0.tar.gz\n", sha256_bytes(&a020)).as_bytes(),
+    );
+    let c = f.cache("h", true);
+    let k = FileRef {
+        file: "bzImage".into(),
+        sha256: sha256_bytes(KERNEL),
+    };
+    // the kernel alone in the store, as a hydo before this milestone left it
+    let p = c
+        .home
+        .put_reader(&mut &KERNEL[..], "bzImage", &k.sha256)
+        .unwrap();
+    assert_eq!(c.obtain_kernel(&k).unwrap(), p);
+    assert_eq!(
+        std::fs::read(p.with_file_name("bzImage.System.map")).unwrap(),
+        map
+    );
+    assert_eq!(
+        std::fs::read(p.with_file_name("bzImage.btf")).unwrap(),
+        b"layouts"
+    );
+    // the store still verifies the kernel by its sha256
+    assert_eq!(c.home.get(&k.sha256), Some(p.clone()));
+    let n = f.server.requests();
+    assert_eq!(c.obtain_kernel(&k).unwrap(), p);
+    assert_eq!(f.server.requests(), n, "nothing is fetched again");
+
+    // a release without them: its archive is read once, then the store's kernel is enough
+    let g = fixture();
+    let c = g.cache("h", true);
+    let p = c
+        .home
+        .put_reader(&mut &KERNEL[..], "bzImage", &k.sha256)
+        .unwrap();
+    assert_eq!(c.obtain_kernel(&k).unwrap(), p);
+    assert!(!p.with_file_name("bzImage.System.map").exists());
+    let archive_path = c.archive("0.2.0", "a test").unwrap();
+    std::fs::remove_file(&archive_path).ok();
+    let n = g.server.requests();
+    assert_eq!(c.obtain_kernel(&k).unwrap(), p);
+    assert_eq!(g.server.requests(), n, "the archive is not fetched again");
+}
+
 #[test]
 fn two_versions_share_the_cache_and_an_installed_version_needs_no_network() {
     let f = fixture();

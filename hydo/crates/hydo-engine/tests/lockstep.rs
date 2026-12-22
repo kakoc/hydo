@@ -136,6 +136,9 @@ fn replay(name: &str, text: &str, chan: bool) {
                         HostCmd::Dump(p) => {
                             s.dump(p).unwrap().unwrap();
                         }
+                        HostCmd::Resources(p) => {
+                            s.resources(p).unwrap().unwrap();
+                        }
                         HostCmd::Reboot => {
                             s.reboot().unwrap().unwrap();
                             break;

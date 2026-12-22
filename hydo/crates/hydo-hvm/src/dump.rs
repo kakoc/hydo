@@ -76,9 +76,9 @@ pub fn vcpu_json(r: &Regs, exits: u64) -> String {
     format!("{{{}}}", body.join(","))
 }
 
-/// Write the dump of guest RAM `ram` (at guest-physical `base`) and of the vCPUs `cpus` (vCPU 0
-/// first, as JSON objects of [`vcpu_json`]) to `path`; the file's length.
-pub fn write(ram: &[u8], base: u64, cpus: &[String], path: &str) -> Result<u64, String> {
+/// The dump's header: its first two lines, for guest RAM `ram` at guest-physical `base` and the
+/// vCPUs `cpus`.
+pub fn header(ram: &[u8], base: u64, cpus: &[String]) -> Result<String, String> {
     let off = PAGE as u64;
     let len = ram.len() as u64;
     let head = format!(
@@ -86,8 +86,37 @@ pub fn write(ram: &[u8], base: u64, cpus: &[String], path: &str) -> Result<u64, 
         cpus.join(",")
     );
     if head.len() > PAGE {
-        return Err(format!("{path}: a header of {} bytes", head.len()));
+        return Err(format!("a header of {} bytes", head.len()));
     }
+    Ok(head)
+}
+
+/// Milestone 511 (tentative number): the resource account of the stop of guest RAM `ram` (at
+/// `base`) and the vCPUs `cpus`, read from the RAM in this process with the guest kernel's
+/// `System.map` and BTF (`kernel`, parsed once per engine) and written to `path` as JSON; the
+/// file's length. It reads the bytes that [`write`] would write, so the account is the one the
+/// host reads from the dump file, and nothing is written but the account.
+pub fn resources(
+    ram: &[u8],
+    base: u64,
+    cpus: &[String],
+    kernel: &hydo_contracts::stacks::Parsed,
+    path: &str,
+) -> Result<u64, String> {
+    let head = header(ram, base, cpus)?;
+    let d = hydo_contracts::stacks::mem::Dump::in_memory(head.as_bytes(), ram)?;
+    let a = hydo_contracts::stacks::resources::read_parsed(&d, kernel)?;
+    let text = serde_json::to_string(&a).map_err(|e| format!("the account: {e}"))?;
+    std::fs::write(path, &text).map_err(|e| format!("{path}: {e}"))?;
+    Ok(text.len() as u64)
+}
+
+/// Write the dump of guest RAM `ram` (at guest-physical `base`) and of the vCPUs `cpus` (vCPU 0
+/// first, as JSON objects of [`vcpu_json`]) to `path`; the file's length.
+pub fn write(ram: &[u8], base: u64, cpus: &[String], path: &str) -> Result<u64, String> {
+    let off = PAGE as u64;
+    let len = ram.len() as u64;
+    let head = header(ram, base, cpus).map_err(|e| format!("{path}: {e}"))?;
     let mut f = File::create(path).map_err(|e| format!("{path}: {e}"))?;
     f.write_all(head.as_bytes())
         .map_err(|e| format!("{path}: {e}"))?;

@@ -2170,6 +2170,9 @@ impl Core {
                 HostCmd::Time(_) => refuse(self, "time not on hvx".into()),
                 // Milestone 313: the block faults are the Mac and KVM engines'
                 HostCmd::Disk(_) => refuse(self, "disk not on hvx".into()),
+                // Milestone 511 (tentative number): the Mac engine's account read in the engine;
+                // the host takes a DUMP here
+                HostCmd::Resources(_) => refuse(self, "resources not on hvx".into()),
                 // Milestone 383 (docs/design/inspect-stacks.md): the stop's state for `hydo
                 // inspect stacks`; it only reads the VM
                 HostCmd::Dump(path) => match crate::dump::write(b.vm(), self.o.vcpus, &path) {

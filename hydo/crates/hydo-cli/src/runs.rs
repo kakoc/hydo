@@ -660,10 +660,14 @@ fn run_engine_edited(
     if !quiet {
         println!("hydo: an agent image: the host controller drives the run (/etc/hydo/control)");
     }
-    let run = match a
-        .with_control(&ctx.config.control)
-        .one_with(&spec, &s, policy)
-    {
+    let a = a.with_control(&ctx.config.control);
+    // Milestone 511 (tentative number): a run without its resource account says so
+    if !quiet {
+        if let Some(w) = a.account_off(&spec.kernel) {
+            println!("hydo: {w}");
+        }
+    }
+    let run = match a.one_with(&spec, &s, policy) {
         Ok(r) => r,
         // a schedule the host controller refuses (what it names, a seam): no VM was started
         Err(hydo_engine::EngineError::Unsupported(w)) => return Err(w),

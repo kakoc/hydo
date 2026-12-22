@@ -273,6 +273,13 @@ pub enum HostCmd {
     /// It only reads: the guest, its clock and the run's stops stay as they were. Answer `OK
     /// dump at=<n> bytes=<n>`; an engine without it answers `ERR dump ...`.
     Dump(String),
+    /// `RESOURCES <path>` (Milestone 511, tentative number): read the stop's resource account
+    /// (`hydo_contracts::stacks::resources`) from the guest RAM in the engine's own memory, with
+    /// the `System.map` and `.btf` beside the guest kernel, and write it to the file `path` as
+    /// JSON. It reads what `DUMP` writes, without writing the RAM to a file. Answer `OK resources
+    /// at=<n> bytes=<n>`; an engine without it refuses (`ERR unknown command RESOURCES ...`), and
+    /// the host takes a `DUMP` instead.
+    Resources(String),
     /// `QUIET` (Milestone 467): the host's promise that, from the `CONT` of this stop until the
     /// engine's next reported stop, it would only continue at a stop where the engine has nothing
     /// to tell it: no line, no send typed, no change of the disk's power, a stop that the cadence
@@ -302,6 +309,7 @@ impl HostCmd {
             HostCmd::Time(t) => format!("TIME {t}"),
             HostCmd::Disk(t) => format!("DISK {t}"),
             HostCmd::Dump(p) => format!("DUMP {p}"),
+            HostCmd::Resources(p) => format!("RESOURCES {p}"),
             HostCmd::Quiet => "QUIET".into(),
             HostCmd::Cont => "CONT".into(),
             HostCmd::End(None) => "END".into(),
@@ -333,6 +341,9 @@ impl HostCmd {
         }
         if let Some(v) = line.strip_prefix("DUMP ") {
             return Some(HostCmd::Dump(v.to_string()));
+        }
+        if let Some(v) = line.strip_prefix("RESOURCES ") {
+            return Some(HostCmd::Resources(v.to_string()));
         }
         if let Some(r) = line.strip_prefix("SEND at=") {
             let (at, text) = r.split_once(' ')?;
@@ -480,6 +491,12 @@ pub enum Answer {
         at: u64,
         bytes: u64,
     },
+    /// `OK resources at=<n> bytes=<n>` (Milestone 511, tentative number): the resource account
+    /// of the stop at `at` is in the file, `bytes` long.
+    Resources {
+        at: u64,
+        bytes: u64,
+    },
     /// `OK quiet at=<n>` (Milestone 467): the engine skips the stops that bring nothing until its
     /// next reported stop.
     Quiet {
@@ -505,6 +522,7 @@ impl Answer {
             Answer::Time { at } => format!("OK time at={at}"),
             Answer::Disk { at } => format!("OK disk at={at}"),
             Answer::Dump { at, bytes } => format!("OK dump at={at} bytes={bytes}"),
+            Answer::Resources { at, bytes } => format!("OK resources at={at} bytes={bytes}"),
             Answer::Quiet { at } => format!("OK quiet at={at}"),
             Answer::Refused(r) => format!("ERR {r}"),
         }
@@ -571,6 +589,10 @@ impl Answer {
                 at: kv(w.next(), "at=")?,
             },
             "dump" => Answer::Dump {
+                at: kv(w.next(), "at=")?,
+                bytes: kv(w.next(), "bytes=")?,
+            },
+            "resources" => Answer::Resources {
                 at: kv(w.next(), "at=")?,
                 bytes: kv(w.next(), "bytes=")?,
             },
@@ -1053,6 +1075,7 @@ mod tests {
             "OK snap S1 at=5 retype=1,2",
             "OK diskoff at=7 cut=1",
             "OK cut at=8",
+            "OK resources at=12 bytes=345",
             "ERR snap s unacked=1",
             "ERR unknown command FOO",
             "RESULT one fp=c513f10aee733aae wfp=1111222233334444 secs=12.3 tjk=3-40 tjn=5 verdict=HYDO-ORACLE: OK acked=20",
@@ -1095,6 +1118,7 @@ mod tests {
             HostCmd::Time("pct=5 pctn=3 pctk=100".into()),
             HostCmd::Disk("lse=2048+8:rot".into()),
             HostCmd::Dump("/tmp/hydo inspect/state.dump".into()),
+            HostCmd::Resources("/tmp/hydo run/a.resources.json".into()),
             HostCmd::Quiet,
             HostCmd::Cont,
             HostCmd::End(None),

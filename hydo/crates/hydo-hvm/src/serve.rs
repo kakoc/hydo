@@ -318,6 +318,10 @@ struct Host {
     /// Milestone 462 (tentative number): the guest's clock (counter ticks) where the current phase
     /// or its current boot started, and the guest seconds of its earlier boots
     ph_clock: (u64, f64),
+    /// Milestone 511 (tentative number): the guest kernel this engine booted, and its
+    /// `System.map` and `.btf` beside it once a `RESOURCES` read them (Err: why there is none).
+    kernel: std::path::PathBuf,
+    kernel_syms: Option<Result<hydo_contracts::stacks::Parsed, String>>,
 }
 
 /// The engine: one VM and the explorer's state around it.
@@ -336,6 +340,29 @@ fn lossy(b: &[u8]) -> String {
 }
 
 impl Host {
+    /// Milestone 511 (tentative number): the guest kernel's `System.map` and `.btf` beside it
+    /// (`<kernel>.System.map`, `<kernel>.btf`, where the host's account looks too), read and
+    /// parsed once.
+    fn kernel_syms(&mut self) -> &Result<hydo_contracts::stacks::Parsed, String> {
+        let k = self.kernel.clone();
+        self.kernel_syms.get_or_insert_with(|| {
+            let beside = |ext: &str| {
+                let mut p = k.as_os_str().to_owned();
+                p.push(ext);
+                std::path::PathBuf::from(p)
+            };
+            let map = beside(".System.map");
+            let text = std::fs::read_to_string(&map).map_err(|e| {
+                format!(
+                    "the guest kernel's symbols are not beside it ({}: {e})",
+                    map.display()
+                )
+            })?;
+            let btf = std::fs::read(beside(".btf")).ok();
+            hydo_contracts::stacks::Parsed::new(&text, btf.as_deref())
+        })
+    }
+
     fn emit(&mut self, m: EngineMsg) {
         self.told += 1;
         self.port.emit(m);
@@ -767,6 +794,21 @@ impl Host {
                     }
                     Err(e) => self.refuse(format!("dump {e}")),
                 },
+                // Milestone 511 (tentative number): the resource account read here from guest
+                // RAM, instead of a DUMP of the RAM to a file that the host reads and deletes
+                HostCmd::Resources(path) => {
+                    let r = match self.kernel_syms() {
+                        Ok(k) => vm.resources(k, &path),
+                        Err(e) => Err(e.clone()),
+                    };
+                    match r {
+                        Ok(bytes) => {
+                            let at = self.c.at;
+                            self.answer(Answer::Resources { at, bytes });
+                        }
+                        Err(e) => self.refuse(format!("resources {e}")),
+                    }
+                }
                 HostCmd::Reboot => {
                     let no = if !matches!(self.c.phase, Phase::Workload | Phase::Recovery) {
                         Some("only in the workload and recovery phases")
@@ -2082,6 +2124,8 @@ fn engine_main(
             told: 0,
             spin_hit: false,
             ph_clock: (0, 0.0),
+            kernel: start.kernel.clone(),
+            kernel_syms: None,
         },
     };
     e.vm.max_exits = 200_000_000;
