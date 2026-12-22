@@ -4283,6 +4283,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       another user in its entrypoint script gets `owner:` from `--auto`. `hydo build --check` reads the script from the image's
       layers. A switch in a program that is not a shell script, or in a script that the
       entrypoint calls, is not found.
+    - Done in Milestone 501 (tentative number): the check follows the entrypoint through an init
+      (`tini`, `dumb-init`) and two levels of scripts that it starts (`exec "$@"`, `exec`,
+      `source`, a script by its path, `s6-svscan` and `runsvdir` folders). A switch in a program
+      that is not a shell script (a Python entrypoint) is
+      still not found. A script that a shell function or `$(...)` names is not followed.
     - Vikunja's acknowledged label was gone after a pause, a clock step back and a power cut, in
       5 of 20 schedules. Vikunja keeps its labels in SQLite. Not investigated.
     - A default account counts only when one line of a README or of a page under `docs/` names
@@ -4294,11 +4299,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       up to three `GET`s and keeps it (Metabase's `setup-token`). Without a description, the
       route scan lists no `GET`, so a setup route of the scan gets no token. The scan does not
       read Clojure routes.
+    - Done in Milestone 501 (tentative number): the route scan lists `GET` routes when a setup
+      route's body takes a token, and the plan reads the token from up to three of them. No
+      famous app was found whose setup takes such a token without an OpenAPI description; the
+      proof used hydo's own small example. A token that only the server's log gives (Pangolin)
+      or that a header carries (BookOrbit) is not read.
     - Done in Milestone 496: the trial write takes the collection that looks most like the
       app's main item. A `setup` line makes the item that a required reference names (Docmost's
       pages in a new space). An item that needs another reference is not made. Neither is an
       item under a path parameter (Vikunja's tasks under `/projects/{id}/tasks`). Such a
       collection is left out.
+    - Done in Milestone 501 (tentative number): an item under one or two path parameters is made
+      after its parents, and a required reference of a description's body gets its item from a
+      `setup` line. An item that the README names scores higher than the item that holds it
+      (Vikunja's tasks in projects). A route of the scan under a parameter takes only a parent
+      whose own body names no other item, and a read of one item that the scan lists among the
+      write routes.
     - A default account of the guide is read from any line that names a user and a password next
       to a word such as `login`. Metabase's documentation gives two wrong ones, which the plan
       keeps as later alternatives after the first user.
