@@ -170,6 +170,8 @@ pub struct MemGate {
 
 struct MemState {
     safe: usize,
+    /// The workers past the first ones that the pool has.
+    most: usize,
     avail0: u64,
     /// The machine's available memory now, in MiB ([`hydo_engine::available_mib`]).
     avail: fn() -> Option<u64>,
@@ -180,18 +182,19 @@ struct MemState {
 }
 
 impl MemGate {
-    /// A gate for a pool whose first `safe` workers start at once, sized when the machine had
-    /// `avail0` MiB available.
-    pub fn new(safe: usize, avail0: u64) -> MemGate {
-        MemGate::reading(safe, avail0, hydo_engine::available_mib)
+    /// A gate for a pool whose first `safe` workers start at once and whose `most` others wait,
+    /// sized when the machine had `avail0` MiB available.
+    pub fn new(safe: usize, most: usize, avail0: u64) -> MemGate {
+        MemGate::reading(safe, most, avail0, hydo_engine::available_mib)
     }
 
     /// [`MemGate::new`] with another reader of the available memory (the tests).
-    fn reading(safe: usize, avail0: u64, avail: fn() -> Option<u64>) -> MemGate {
+    fn reading(safe: usize, most: usize, avail0: u64, avail: fn() -> Option<u64>) -> MemGate {
         MemGate {
             g: Some(Arc::new((
                 Mutex::new(MemState {
                     safe: safe.max(1),
+                    most,
                     avail0,
                     avail,
                     reported: 0,
@@ -217,13 +220,18 @@ impl MemGate {
             }
             if st.reported >= st.safe {
                 let now = (st.avail)().unwrap_or(0);
-                let (k, per) = extras_that_fit(st.avail0, now, st.safe, usize::MAX);
+                let (k, per) = extras_that_fit(st.avail0, now, st.safe, st.most);
                 st.extra = Some(k);
                 eprintln!(
-                    "pool: the first {} worker{} use about {per} MiB of this machine's memory each, \
-                     and {now} MiB are available: {k} more may start",
-                    st.safe,
-                    if st.safe == 1 { "" } else { "s" },
+                    "pool: {} uses about {per} MiB of this machine's memory, and {now} MiB are \
+                     available: {k} of {} more worker{} start",
+                    if st.safe == 1 {
+                        "the first worker".to_string()
+                    } else {
+                        format!("each of the first {} workers", st.safe)
+                    },
+                    st.most,
+                    if st.most == 1 { "" } else { "s" },
                 );
                 cv.notify_all();
                 continue;
@@ -1417,7 +1425,7 @@ mod mem_gate_tests {
         assert!(MemGate::default().admit(7, || false), "no gate");
         assert_eq!(MemGate::default().allowed(), None);
         // two workers took 6,000 MiB of 10,000: no third fits beside them
-        let g = MemGate::reading(2, 10000, || Some(4000));
+        let g = MemGate::reading(2, 3, 10000, || Some(4000));
         assert!(g.admit(0, || false));
         assert!(g.admit(1, || false));
         let late = {
@@ -1431,7 +1439,7 @@ mod mem_gate_tests {
         assert!(!late.join().unwrap());
         assert_eq!(g.allowed(), Some(2));
         // a pool whose queue closed before the reports: the waiting worker does not start
-        let g = MemGate::reading(1, 10000, || Some(9000));
+        let g = MemGate::reading(1, 3, 10000, || Some(9000));
         let closed = Arc::new(AtomicBool::new(false));
         let late = {
             let (g, c) = (g.clone(), closed.clone());

@@ -1658,7 +1658,7 @@ fn size_pool(
                 && engine.kind() == hydo_engine::EngineKind::Kvm
                 && free > n =>
         {
-            (pool::MemGate::new(n, av), free)
+            (pool::MemGate::new(n, free - n, av), free)
         }
         _ => (pool::MemGate::default(), n),
     };
