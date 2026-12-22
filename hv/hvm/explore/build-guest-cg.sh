@@ -7,7 +7,8 @@
 # PROCIO=1 (Milestone 376, the fingerprint epoch 7) appends hvm-procio.config too, so the guest
 # has /proc/<pid>/io: Image-explore-io (NETNS=0) or Image-explore-netns-io (NETNS=1).
 # SYNCOOKIES=1 with PROCIO=1 (Milestone 510, the fingerprint epoch 10) appends
-# hvm-syncookies.config after it: Image-explore-io-sc or Image-explore-netns-io-sc.
+# hvm-syncookies.config after it: Image-explore-io-sc or Image-explore-netns-io-sc. Those kernels
+# also take hvm-va48.config, 48 bits of virtual address (Milestone 519).
 # The source, the patches and the compiler are build-guest-netns.sh's: linux-6.6.35.tar.xz from
 # cdn.kernel.org and the Arm GNU Toolchain 13.3.Rel1, both checked by sha256 (docs/BUILD-PINS.md,
 # "Mac guest kernel for service networks"). build-guest.sh takes its compiler from the Nix flake
@@ -60,7 +61,7 @@ echo CONFIG_ARM64_HVM_IDLE_HVC=y >> "$B/allconfig"        # as build-guest.sh's 
 if [ "$NETNS" = 1 ]; then cat "$HERE/hvm-netns.config" >> "$B/allconfig"; fi
 cat "$HERE/hvm-cgroups.config" >> "$B/allconfig"
 if [ "$PROCIO" = 1 ]; then cat "$HERE/hvm-procio.config" >> "$B/allconfig"; fi
-if [ "$SYNCOOKIES" = 1 ]; then cat "$HERE/hvm-syncookies.config" >> "$B/allconfig"; fi
+if [ "$SYNCOOKIES" = 1 ]; then cat "$HERE/hvm-syncookies.config" "$HERE/hvm-va48.config" >> "$B/allconfig"; fi
 python3 "$LX/apply-cntpct.py" "$B/linux-$KVER"
 python3 "$HERE/apply-hvcidle.py" "$B/linux-$KVER"
 cd "$B/linux-$KVER"
@@ -87,7 +88,8 @@ if [ "$PROCIO" = 1 ]; then
   NOT="$NOT $(sed -n 's/^CONFIG_\([A-Z0-9_]*\)=n$/\1/p' "$HERE/hvm-procio.config")"
 fi
 if [ "$SYNCOOKIES" = 1 ]; then
-  NEED="$NEED $(sed -n 's/^CONFIG_\([A-Z0-9_]*\)=y$/\1/p' "$HERE/hvm-syncookies.config")"
+  NEED="$NEED $(sed -n 's/^CONFIG_\([A-Z0-9_]*\)=y$/\1/p' "$HERE/hvm-syncookies.config" "$HERE/hvm-va48.config")"
+  grep -q '^CONFIG_ARM64_VA_BITS=48$' .config || { echo "CONFIG_ARM64_VA_BITS is not 48" >&2; exit 1; }
 fi
 for c in $NEED; do
   grep -q "^CONFIG_$c=y" .config || { echo "missing CONFIG_$c" >&2; exit 1; }

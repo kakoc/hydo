@@ -6,7 +6,8 @@
 # hvm-containers.config names, then hvm-containers.config. PROCIO=1 (Milestone 376, the
 # fingerprint epoch 7) appends hvm-procio.config too: Image-explore-containers-io, with
 # /proc/<pid>/io. SYNCOOKIES=1 with PROCIO=1 (Milestone 510, the fingerprint epoch 10) appends
-# hvm-syncookies.config after it: Image-explore-containers-io-sc.
+# hvm-syncookies.config and hvm-va48.config after it (Milestone 519):
+# Image-explore-containers-io-sc.
 # The source, the patches and the compiler are build-guest-cg.sh's: linux-6.6.35.tar.xz from
 # cdn.kernel.org and the Arm GNU Toolchain 13.3.Rel1, both checked by sha256 (docs/BUILD-PINS.md,
 # "Mac guest kernel for service networks").
@@ -60,7 +61,7 @@ cat "$HERE/hvm-netns.config" "$HERE/hvm-cgroups.config" >> "$B/base"
 grep -v -F -w -f "$B/names" "$B/base" > "$B/allconfig"
 cat "$LIST" >> "$B/allconfig"
 if [ "$PROCIO" = 1 ]; then cat "$HERE/hvm-procio.config" >> "$B/allconfig"; fi
-if [ "$SYNCOOKIES" = 1 ]; then cat "$HERE/hvm-syncookies.config" >> "$B/allconfig"; fi
+if [ "$SYNCOOKIES" = 1 ]; then cat "$HERE/hvm-syncookies.config" "$HERE/hvm-va48.config" >> "$B/allconfig"; fi
 python3 "$LX/apply-cntpct.py" "$B/linux-$KVER"
 python3 "$HERE/apply-hvcidle.py" "$B/linux-$KVER"
 cd "$B/linux-$KVER"
@@ -83,7 +84,8 @@ if [ "$PROCIO" = 1 ]; then
   NOT="$NOT $(sed -n 's/^CONFIG_\([A-Z0-9_]*\)=n$/\1/p' "$HERE/hvm-procio.config")"
 fi
 if [ "$SYNCOOKIES" = 1 ]; then
-  NEED="$NEED $(sed -n 's/^CONFIG_\([A-Z0-9_]*\)=y$/\1/p' "$HERE/hvm-syncookies.config")"
+  NEED="$NEED $(sed -n 's/^CONFIG_\([A-Z0-9_]*\)=y$/\1/p' "$HERE/hvm-syncookies.config" "$HERE/hvm-va48.config")"
+  grep -q '^CONFIG_ARM64_VA_BITS=48$' .config || { echo "CONFIG_ARM64_VA_BITS is not 48" >&2; exit 1; }
 fi
 for c in $NEED; do
   grep -q "^CONFIG_$c=y" .config || { echo "missing CONFIG_$c" >&2; exit 1; }
