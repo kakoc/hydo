@@ -1160,6 +1160,7 @@ fn make_pool(cx: &Cx) -> Pool {
     if let Some((k, v)) = limit(hydo_engine::EngineKind::Hvx) {
         extra.push(format!("{k}={v}"));
     }
+    let mut want_dev = None;
     let (engine, spec): (Arc<dyn ControlledEngine + Send + Sync>, BootSpec) = if cx.kvm {
         let mut e = hydo_engine::kvm::Kvm::for_release(&cx.env.root, cx.env.config.env.clone());
         e.env.extend(limit(hydo_engine::EngineKind::Kvm));
@@ -1230,6 +1231,8 @@ fn make_pool(cx: &Cx) -> Pool {
             env: hvx::wrapper_env(&cx.env.config.engine),
             config: cx.env.config.env.clone(),
         };
+        // Milestone 502 (tentative number): every worker's engine must open this device
+        want_dev = Some(e.device());
         let spec = BootSpec {
             image: cx.build.join(&cx.image),
             ram_mib: cx.ram_mib as u32,
@@ -1312,6 +1315,7 @@ fn make_pool(cx: &Cx) -> Pool {
             None => None,
         },
         boots: crate::pool::BootGate::new(boots),
+        device: want_dev,
     };
     let (cache_image, cache_engine) = if cx.env.config.pool.cache.is_some() {
         cache_identity(cx)

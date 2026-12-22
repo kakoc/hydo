@@ -110,6 +110,19 @@ impl Ctx {
         self.backend_chosen = true;
     }
 
+    /// `--device PATH` names an hvx device: stop when this run uses another engine (KVM, or
+    /// the Mac's), which would ignore it.
+    pub fn device_needs_hvx(&self, dev: &str) {
+        let other = match self.platform {
+            Platform::Linux if !self.kvm => return,
+            Platform::Linux => "the KVM engine",
+            _ => "the Mac engine",
+        };
+        die(&format!(
+            "--device {dev} names an hvx device (HVX_DEV), but this command runs on {other}"
+        ));
+    }
+
     /// Linux without `--backend` or `HYDO_BACKEND`: the engine this machine has. hvx when its
     /// device exists (the module is loaded; a user who cannot open the device runs the engine
     /// through sudo), else KVM when `/dev/kvm` is open to this user. With neither, hvx stays,
@@ -315,6 +328,57 @@ pub fn take(args: &mut Vec<String>, flag: &str) -> Option<String> {
     let v = args.remove(i + 1);
     args.remove(i);
     Some(v)
+}
+
+/// Milestone 502 (tentative number): `--device PATH` of `hydo run` and `hydo explore`, taken
+/// from `argv` (`main` puts it into this process's environment as `HVX_DEV` before the
+/// configuration is read). Before, only `HVX_DEV` chose a side module's device (Milestone 494). The device
+/// is checked where `HVX_DEV` is: `hydo run` stops when the engine opened another device, and
+/// the explorer when a worker's engine did.
+pub fn take_device(argv: &mut Vec<String>) -> Option<String> {
+    if !matches!(argv.get(1).map(String::as_str), Some("run" | "explore")) {
+        return None;
+    }
+    let mut rest = argv.split_off(2);
+    let d = take(&mut rest, "--device");
+    argv.append(&mut rest);
+    let d = d?;
+    if !d.starts_with('/') {
+        die(&format!(
+            "--device {d}: expected the device's path, such as /dev/hvx or /dev/hvxsb"
+        ));
+    }
+    Some(d)
+}
+
+#[cfg(test)]
+mod device_tests {
+    use super::take_device;
+
+    fn words(s: &str) -> Vec<String> {
+        s.split(' ').map(String::from).collect()
+    }
+
+    #[test]
+    fn run_and_explore_take_the_device() {
+        let mut a = words("hydo run --device /dev/hvxsb --out o disk=none|run");
+        assert_eq!(take_device(&mut a).as_deref(), Some("/dev/hvxsb"));
+        assert_eq!(a, words("hydo run --out o disk=none|run"));
+        let mut a = words("hydo explore --seeds 1-2 --device /dev/hvx");
+        assert_eq!(take_device(&mut a).as_deref(), Some("/dev/hvx"));
+        assert_eq!(a, words("hydo explore --seeds 1-2"));
+        let mut a = words("hydo explore --seeds 1-2");
+        assert_eq!(take_device(&mut a), None);
+        assert_eq!(a, words("hydo explore --seeds 1-2"));
+    }
+
+    #[test]
+    fn other_commands_keep_their_words() {
+        // the command's own word is never taken for the option
+        let mut a = words("hydo build --device /dev/hvxsb");
+        assert_eq!(take_device(&mut a), None);
+        assert_eq!(a, words("hydo build --device /dev/hvxsb"));
+    }
 }
 
 /// `os.path.abspath`: absolute and normalised, without resolving symlinks.

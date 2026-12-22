@@ -366,6 +366,10 @@ chooses the device. These four things hold:
   environment.
 - The explorer's record and result cache, and `hydo-bench rebaseline`'s cache, use the module of
   the configured device.
+- `hydo run` and `hydo explore` take `--device PATH`, which sets `HVX_DEV` (M502, tentative
+  number). The explorer and `hydo-bench`'s pools read the device line of each worker's engine
+  when the worker starts. They stop with a message that names the worker, both devices and its
+  `worker-<n>.err` when the engine opened another device.
 
 Before, a `hydo run` started as a user through the bare-metal machine's `~/bin/hvx-run` ran on the
 main module whatever `HVX_DEV` said. `hv/hvx/run-device.sh` checks a run's device in the scripts

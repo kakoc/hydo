@@ -705,6 +705,7 @@ fn pool_for(o: &Opts, image: &Path, workers: usize, outdir: &Path) -> Result<Poo
         .clone()
         .ok_or("--release is needed for the worker pools")?;
     let (ram_mib, cpu, cpu_cache) = guest_of(image)?;
+    let mut want_dev = None;
     let (engine, kernel, initrd): (
         Arc<dyn ControlledEngine + Send + Sync>,
         PathBuf,
@@ -729,6 +730,8 @@ fn pool_for(o: &Opts, image: &Path, workers: usize, outdir: &Path) -> Result<Poo
                 env: hydo_engine::hvx::wrapper_env(&cfg.engine),
                 config: cfg.env.clone(),
             };
+            // Milestone 502 (tentative number): every worker's engine must open this device
+            want_dev = Some(e.device());
             (Arc::new(e), b.kernel, b.initrd)
         }
         "hvm" => {
@@ -774,6 +777,7 @@ fn pool_for(o: &Opts, image: &Path, workers: usize, outdir: &Path) -> Result<Poo
         pool: cfg.pool.clone(),
         contracts: None,
         boots: Default::default(),
+        device: want_dev,
     };
     Ok(Pool::new(
         engine,

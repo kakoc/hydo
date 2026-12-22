@@ -6,7 +6,7 @@
 //! --help` in a project built it. The commands with a help of their own (run, explain, diff,
 //! inspect, ci, sql-gen, setup, migrate, errors, check-history, guide, skill, init) keep it.
 
-use crate::runs::RUN_OPTS_HELP;
+use crate::runs::{DEVICE_HELP, RUN_OPTS_HELP};
 
 /// Whether `args` (the words after the command) ask for its help. The words after `--` belong
 /// to a program the command starts (`hydo inspect exec DIR -- ls --help`).
@@ -31,10 +31,15 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
         "the one *-arm64.cpio.gz"
     };
     let backend = if linux { " [--backend hvx|kvm]" } else { "" };
+    let device = if linux {
+        format!(" [--device PATH]\n{DEVICE_HELP}")
+    } else {
+        String::new()
+    };
     let text = match cmd {
         "explore" => format!(
             "usage: hydo explore [IMG] [--image IMG] [--seeds 1-20] [--strategy random|swarm|swarm-pos|process]
-                    [--workers N] [--out DIR] [--json]{backend} [any other explorer option]
+                    [--workers N] [--out DIR] [--json]{backend} [any other explorer option]{device}
   generates schedules from seeds, runs each from a fresh boot, runs every failure again to check
   that it reproduces, and shrinks it to the fewest faults that still cause it.
   IMG defaults to {img} that `hydo build` wrote in ./hydo-out (or ./.hydo); --set KEY=VALUE
@@ -253,6 +258,7 @@ mod tests {
                 assert!(h.contains(opt), "{opt}: {h}");
             }
             assert_eq!(h.contains("--backend hvx|kvm"), linux, "{h}");
+            assert_eq!(h.contains("--device PATH"), linux, "{h}");
         }
         assert!(of("module", false).is_none());
         assert!(of("run", true).is_none());
