@@ -883,15 +883,24 @@ fn stop_name(s: i32) -> &'static str {
         STOP_SPIN_COUNTER => hydo_engine_proto::SPIN_COUNTER_WORDS,
         STOP_HUNG => hydo_hvm::virtio::HUNG_WORDS,
         STOP_HOST_TIME => "the limit of host time",
+        STOP_SPIN_LOOP => hydo_engine_proto::SPIN_WORDS, // with its address: [`stop_words`]
         _ => "?",
     }
 }
 
 /// Milestone 484 (tentative number): [`stop_name`], and for a used-up exit budget the words of
 /// its class ([`hydo_engine_proto::budget::Class::verdict_words`]) when the window counted it.
-fn stop_words(why: i32, budget: Option<hydo_engine_proto::budget::Class>) -> String {
+fn stop_words(
+    why: i32,
+    budget: Option<hydo_engine_proto::budget::Class>,
+    found: Option<u64>,
+) -> String {
     match (why, budget) {
         (STOP_LIMIT, Some(c)) => format!("{} {}", stop_name(why), c.verdict_words()),
+        (STOP_SPIN_LOOP, _) => match found {
+            Some(at) => hydo_engine_proto::spin_loop_words(at),
+            None => stop_name(why).to_string(),
+        },
         _ => stop_name(why).to_string(),
     }
 }
@@ -1115,7 +1124,10 @@ impl Engine {
             wfp = self.xfp();
             self.h.ctl_verdict(&self.vm, r, 0)
         } else {
-            format!("ERROR boot: {}", stop_words(why, self.h.c.budget))
+            format!(
+                "ERROR boot: {}",
+                stop_words(why, self.h.c.budget, self.vm.loop_found)
+            )
         };
         self.save_log(tag, 0);
         let k = &self.h.c.k;
@@ -1367,7 +1379,10 @@ impl Engine {
     /// The verdict of a phase that the guest's stop `why` ended.
     fn phase_end(&self, why: i32, phase: &str) -> String {
         if why != STOP_HOST_TIME {
-            return format!("ERROR {phase}: {}", stop_words(why, self.h.c.budget));
+            return format!(
+                "ERROR {phase}: {}",
+                stop_words(why, self.h.c.budget, self.vm.loop_found)
+            );
         }
         let guest = self.phase_guest_secs();
         self.h.say(&format!(
@@ -1605,6 +1620,20 @@ fn ram_mib_parse(v: &str, what: &str, diag: &Diag) -> Option<u64> {
 
 /// The run loop's settings from the options (a disk, when there is one, negotiates FLUSH: the
 /// flush-aware fault class at probability 0).
+/// Milestone 514 (tentative number): the addresses of the start schedule's `loop=`
+/// ([`crate::loops`]); a later run's `loop=` changes nothing, because the loop clock counts from
+/// the start of the conversation.
+pub fn start_loops(mode: &Mode) -> Vec<u64> {
+    let s = match mode {
+        Mode::One(s) => Some(s),
+        Mode::Serve { boot } => boot.as_ref(),
+    };
+    match s.and_then(|s| s.host_token("loop")) {
+        Some(HostToken::Loop(l)) => l.clone(),
+        _ => Vec::new(),
+    }
+}
+
 pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
     let virt = virtio::Config {
         disk: disk.map(|d| d.display().to_string()),
@@ -1661,6 +1690,8 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         work_clock: o.work_clock,
         phases: o.phases,
         syscall_clock: None,
+        loops: Vec::new(),
+        loop_clock: (crate::syscalls::DEFAULT_K, crate::syscalls::DEFAULT_STEPS),
     }
 }
 
@@ -1868,6 +1899,9 @@ fn engine_main(
     // set (a number of calls, 0 off), else the image's epoch (on from epoch 10)
     vo.syscall_clock =
         hydo_engine_proto::syscall_clock::choose(o.syscall_clock.as_deref(), d.kvm_syscall_clock);
+    // Milestone 514 (tentative number): the loop clock, at the addresses of the start schedule's
+    // `loop=` (the boot's, or the fresh boot's run), from the start of the conversation
+    vo.loops = start_loops(&start.mode);
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {
@@ -1903,6 +1937,25 @@ fn engine_main(
             "hydo-kvm: the system-call clock is off: the function contracts and the branch tick use the debug registers",
         );
         vm.sc = None;
+    }
+    if vm.lc.is_some() && (o.contracts.is_some() || vo.branch_tick.is_some()) {
+        say(
+            &diag,
+            "hydo-kvm: the loop clock (loop=) is off: the function contracts and the branch tick use the debug registers",
+        );
+        vm.lc = None;
+    }
+    if let Some(lc) = vm.lc.as_ref() {
+        let at: Vec<String> = lc.at.iter().map(|a| format!("{a:#x}")).collect();
+        say(
+            &diag,
+            &format!(
+                "hydo-kvm: the loop clock: every {}th arrival at {} without an exit moves the clock by {} steps",
+                lc.k,
+                at.join(" or "),
+                lc.steps
+            ),
+        );
     }
     // Milestone 255: the function contracts' plan, when the image has one
     if let Some(p) = &o.contracts {

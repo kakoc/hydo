@@ -826,6 +826,26 @@ pub const SPIN_WORDS: &str = "SPIN (guest loops without exits; run invalid)";
 pub const SPIN_COUNTER_WORDS: &str =
     "SPIN (guest loops without exits; run invalid; a counter loop, which the rewind mode resolves)";
 
+/// Milestone 514 (tentative number): the start of the words of a verdict of a run that the Mac
+/// or the KVM engine ended as a SPIN while a thread looped in user code without a system call,
+/// at a loop whose address the engine found ([`spin_loop_words`]). The host runs such a run again
+/// with the address in the schedule's `loop=` (hydo-control's `loop_again`). The words start as
+/// [`SPIN_WORDS`] do, so every reader of a SPIN verdict reads them.
+pub const SPIN_LOOP_WORDS: &str = "SPIN (guest loops without exits; run invalid; a loop at ";
+
+/// The words of a SPIN at the loop at `at` ([`SPIN_LOOP_WORDS`]).
+pub fn spin_loop_words(at: u64) -> String {
+    format!("{SPIN_LOOP_WORDS}{at:#x}, which loop= resolves)")
+}
+
+/// The loop's address in a verdict with [`SPIN_LOOP_WORDS`], or None.
+pub fn spin_loop_at(verdict: &str) -> Option<u64> {
+    let i = verdict.find(SPIN_LOOP_WORDS)? + SPIN_LOOP_WORDS.len();
+    let rest = verdict[i..].strip_prefix("0x")?;
+    let n = rest.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
+    u64::from_str_radix(&rest[..n], 16).ok().filter(|&a| a != 0)
+}
+
 /// `<word> <rest>` with exactly one space between (the engines print single spaces).
 fn split_word(s: &str) -> Option<(&str, &str)> {
     let i = s.find(' ')?;
@@ -987,6 +1007,24 @@ impl EngineMsg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 514 (tentative number): a SPIN at a loop names its address, and the host reads
+    /// it back; the words start as every SPIN's do.
+    #[test]
+    fn a_spin_at_a_loop_names_its_address() {
+        let v = format!("ERROR boot: {}", spin_loop_words(0x7fe7_90ba_b39c));
+        assert_eq!(
+            v,
+            "ERROR boot: SPIN (guest loops without exits; run invalid; a loop at 0x7fe790bab39c, which loop= resolves)"
+        );
+        assert!(v.contains(&SPIN_WORDS[..SPIN_WORDS.len() - 1]));
+        assert_eq!(spin_loop_at(&v), Some(0x7fe7_90ba_b39c));
+        assert_eq!(spin_loop_at(&format!("ERROR boot: {SPIN_WORDS}")), None);
+        assert_eq!(
+            spin_loop_at(&format!("ERROR boot: {SPIN_COUNTER_WORDS}")),
+            None
+        );
+    }
 
     /// Milestone 420: a harness error that the host's lack of memory caused is the host's
     /// verdict, an error and never a violation, and the line that says so is the engine's.

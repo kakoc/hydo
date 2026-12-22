@@ -866,6 +866,15 @@ pub fn host(t: &HostToken, s: &Schedule) -> Said {
             "hydo ends busy waits of the system the same way in every replay.",
             "busy waits end the same way every time",
         ),
+        HostToken::Loop(l) => q(
+            &format!(
+                "hydo lets time pass in {} busy wait{} of the system that never ask the kernel \
+                 for anything, so the other threads get their turn as on a real computer.",
+                l.len(),
+                if l.len() == 1 { "" } else { "s" }
+            ),
+            "busy waits let time pass",
+        ),
         HostToken::Br(_) => q(
             "From a moment of the run on, the timing changes as the next settings say.",
             "from here on, other timing",

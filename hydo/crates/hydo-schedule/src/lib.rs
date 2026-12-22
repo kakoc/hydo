@@ -72,7 +72,7 @@ pub use guest::{
     THREAD_TARGET,
 };
 pub use host::{
-    Disk, HostToken, BLOCK_KEYS, BRANCH_KEYS, HANG_LIMIT_S, HANG_MAX_MS, LSE_MAX_COUNT,
+    Disk, HostToken, BLOCK_KEYS, BRANCH_KEYS, HANG_LIMIT_S, HANG_MAX_MS, LOOP_MAX, LSE_MAX_COUNT,
     LSE_MAX_RANGES, MAX_EXPLICIT, MIS_MAX_DELTA,
 };
 pub use storage::{mix, CorruptKind, Corruption, Edit, MAX_FLIPS, MAX_LEN};

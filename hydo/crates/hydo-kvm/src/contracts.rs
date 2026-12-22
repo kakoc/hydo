@@ -599,9 +599,13 @@ impl Vmm {
         loop {
             if self.ct.is_some() {
                 self.ct_arm();
-            } else if let Some(at) = self.sc.as_ref().and_then(|s| s.entry) {
-                // the system-call clock's breakpoint (Milestone 498, tentative number)
-                self.cpu_mut().set_contract_bps(&[at]);
+            } else {
+                // the system-call clock's breakpoint (Milestone 498, tentative number) and the
+                // loop clock's (Milestone 514, tentative number)
+                let b = self.clock_bps();
+                if !b.is_empty() {
+                    self.cpu_mut().set_contract_bps(&b);
+                }
             }
             let e = self.cpu_mut().run();
             match e {
@@ -609,6 +613,13 @@ impl Vmm {
                     if self.sc.as_mut().is_some_and(|s| s.hit()) {
                         // the clock event: the vCPU stays before the entry's instruction
                         return Exit::SysClock;
+                    }
+                    self.cpu_mut().contract_resume(pc);
+                }
+                Exit::Contract(pc) if self.loop_at(pc) => {
+                    if self.lc.as_mut().is_some_and(|l| l.hit()) {
+                        // the clock event: the vCPU stays before the loop's instruction
+                        return Exit::LoopClock;
                     }
                     self.cpu_mut().contract_resume(pc);
                 }

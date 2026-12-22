@@ -2396,6 +2396,121 @@ fn the_system_call_clock_ends_a_loop_through_system_calls() {
     assert_eq!((p_off.fp, p_off.wfp), (p_on.fp, p_on.wfp));
 }
 
+/// Milestone 514 (tentative number): a guest thread that loops in user code without a system
+/// call and without an exit while it waits for its timer. The loop's state changes in every pass
+/// (`Bump`), so the spin observer proves nothing. Only the timer's handler ends the loop, after
+/// `ticks` ticks.
+fn loop_program(ticks: u64) -> Program {
+    use Op::*;
+    let mut p = program(ticks);
+    let tail = p.ops.split_off(15);
+    let handler = p.ops.len() + 7;
+    p.ops.extend([
+        Sti,                        // 15: the loop, interrupts on
+        Bump,                       // 16
+        JmpIfCountBelow(ticks, 15), // 17
+        InPair(PORT_CLOCK),
+        Print(b"HYDO-ORACLE: OK ticks\n".to_vec()),
+        Cli,
+        Hlt,
+    ]);
+    assert_eq!(p.ops.len(), handler);
+    p.ops.extend(tail[6..].iter().cloned());
+    p.handlers = HashMap::from([(TIMER_VECTOR, handler)]);
+    p
+}
+
+/// The address of instruction `i` of a scripted program.
+fn at_op(i: u64) -> u64 {
+    hydo_kvm::script::ENTRY + i
+}
+
+/// One run of `rb=4 | run` from S1 of a worker booted with `boot`: its result. `spin`: whether
+/// the engine is expected to end the run (it is then driven with CONT to its end).
+fn loop_run(hv: Script, boot_s: &str, tag: &str, spin: bool) -> RunResult {
+    let o = KvmOptions {
+        spin_secs: Some("0.3".into()),
+        ..KvmOptions::default()
+    };
+    let (mut h, _) = Host::start_epoch(
+        Mode::Serve {
+            boot: Some(sched(boot_s)),
+        },
+        hv,
+        1,
+        o,
+        None,
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: tag.into(),
+        schedule: sched("rb=4 | run"),
+    }))
+    .unwrap();
+    let r = h.drive(|h, _, _, why| {
+        if !spin && why == StopWhy::Exit {
+            h.cmd(HostCmd::End(None));
+            return true;
+        }
+        false
+    });
+    eprintln!("{tag}: {} fp={}", r.verdict, r.fp);
+    h.quit();
+    r
+}
+
+#[test]
+fn the_loop_clock_ends_a_loop_in_user_code() {
+    let l = loop_program(3);
+    // without it the loop gets no tick: the run ends as a SPIN
+    let off = loop_run(Script::new(l.clone()), "rb=4 | run", "off", true);
+    assert!(
+        off.verdict.contains(hydo_engine_proto::SPIN_WORDS),
+        "{}",
+        off.verdict
+    );
+    // with the loop clock at the loop's first instruction the ticks come: twice the same run
+    let boot = format!("rb=4 loop={:x} | run", at_op(15));
+    let a = loop_run(Script::new(l.clone()), &boot, "a", false);
+    let b = loop_run(Script::new(l.clone()), &boot, "b", false);
+    assert_eq!(a.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!((&a.fp, &a.wfp), (&b.fp, &b.wfp));
+    // another address of the loop is another run of the guest, as deterministic
+    let boot2 = format!("rb=4 loop={:x} | run", at_op(17));
+    let c = loop_run(Script::new(l.clone()), &boot2, "c", false);
+    let d = loop_run(Script::new(l.clone()), &boot2, "d", false);
+    assert_eq!(c.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!((&c.fp, &c.wfp), (&d.fp, &d.wfp));
+    // an address the guest never runs changes nothing
+    let p_off = loop_run(Script::new(program(3)), "rb=4 | run", "p", false);
+    let never = format!("rb=4 loop={:x} | run", at_op(500));
+    let p_on = loop_run(Script::new(program(3)), &never, "q", false);
+    assert_eq!(p_off.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!((p_off.fp, p_off.wfp), (p_on.fp, p_on.wfp));
+}
+
+#[test]
+fn a_spin_in_user_code_names_the_loop() {
+    // the engine steps the loop and names its smallest address, wherever the kick came
+    let mut s = Script::new(loop_program(3));
+    s.steps = true;
+    let r = loop_run(s, "rb=4 | run", "find", true);
+    assert!(
+        r.verdict
+            .contains(&hydo_engine_proto::spin_loop_words(at_op(15))),
+        "{}",
+        r.verdict
+    );
+    assert_eq!(hydo_engine_proto::spin_loop_at(&r.verdict), Some(at_op(15)));
+    // the run again with that address ends with the guest's verdict
+    let mut s = Script::new(loop_program(3));
+    s.steps = true;
+    let boot = format!("rb=4 loop={:x} | run", at_op(15));
+    let again = loop_run(s, &boot, "again", false);
+    assert_eq!(again.verdict, "HYDO-ORACLE: OK ticks");
+}
+
 #[test]
 fn the_system_call_clock_is_the_default_from_the_epoch_10() {
     let o = KvmOptions {
