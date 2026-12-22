@@ -41898,6 +41898,22 @@ checks:
   `--check --thorough --only kvm/release-redis,kvm/release-redis-netem`. Exit 0: 13 schedules, 26
   runs, every value as recorded.
 
+**The scripted guest's transcripts.** hydo-control's identity corpus and feature tests run the
+explorer's schedules of every example on the scripted guest. A copy of both tests wrote one line
+per schedule with its transcript's hash, on `main` and on this branch. Of 27,924 schedules, 43
+have another transcript. They are exactly the 43 where a restart's check waited for a pause.
+Miniflux's front end waited for PostgreSQL, and the Redis replica for its primary. Services of
+paperless, plane, and the stack examples waited for theirs. Every other transcript is the same.
+The goldens
+`tests/golden/corpus-quick.txt` and `tests/golden/features-quick.txt` move with them, and are left
+for the lead's batch. The first version of the rule took the start order also for a service
+without the key in a manifest where other services have it. Then compose-voting's database
+waited for a pause of the vote service, which it does not use. A service without the key now
+needs none when another service has it.
+
+The command-line golden `equivalence::cli_matches_golden` moves too, because `hydo guide
+manifest` prints `MANIFEST.md`, which has the new section. It is left for the lead's batch.
+
 **The proof.** The one-off workflow `tmp-m513` (run 51116869846, an AMD EPYC 7763) built the
 app's image from campaign S's folder in a fresh clone of the tag `0.95.0`. It ran the schedule of
 seed 24 once with the published 0.14.0 `hydo` and twice with this branch's:
