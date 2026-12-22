@@ -4794,7 +4794,11 @@ mod tests {
         assert_eq!(needs(&plan, "db"), none, "depends_on: [] needs nothing");
         assert_eq!(needs(&plan, "app"), ["db"]);
         assert_eq!(needs(&plan, "worker"), ["db", "app"]);
-        assert_eq!(needs(&plan, "side"), none, "others have the key, side does not");
+        assert_eq!(
+            needs(&plan, "side"),
+            none,
+            "others have the key, side does not"
+        );
         assert_eq!(paused_needs(&plan, "worker", &["db".into()]), ["db"]);
         assert!(paused_needs(&plan, "worker", &["cache".into()]).is_empty());
         assert!(paused_needs(&plan, "worker", &[]).is_empty());
