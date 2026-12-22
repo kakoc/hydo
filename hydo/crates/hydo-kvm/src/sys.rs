@@ -1050,7 +1050,7 @@ impl Cpu for KvmCpu {
     }
 
     fn set_contract_bps(&mut self, addrs: &[u64]) {
-        let want: Vec<u64> = addrs.iter().take(3).copied().collect();
+        let want: Vec<u64> = addrs.iter().take(4).copied().collect();
         if self.ct_bps == want && self.ct_set {
             return;
         }

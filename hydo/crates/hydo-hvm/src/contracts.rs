@@ -476,7 +476,7 @@ impl Vmm {
     }
 
     /// A stage-1 walk of the EL0 page tables (TTBR0_EL1, 4 KiB granule).
-    fn ct_pa(&self, va: u64) -> Option<u64> {
+    pub(crate) fn ct_pa(&self, va: u64) -> Option<u64> {
         let v = self.v();
         if v.sys(sr::SCTLR_EL1, 0) & 1 == 0 {
             return Some(va);

@@ -1395,6 +1395,8 @@ impl Vmm {
         if let Some(lc) = self.lc.as_mut() {
             lc.c.n = 0;
         }
+        // the loop clock: the current process's addresses (Milestone 514, tentative number)
+        self.lc_rearm();
         if self.crawl.on() {
             if self.crawl.kicked() {
                 self.crawl

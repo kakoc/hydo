@@ -117,7 +117,7 @@ fn hand_written_forms() {
     }
 }
 
-/// Milestone 514 (tentative number): `loop=` takes one or two hex addresses, never 0, and keeps
+/// Milestone 514 (tentative number): `loop=` takes up to 16 hex addresses, never 0, and keeps
 /// one copy of an address given twice.
 #[test]
 fn loop_addresses() {
@@ -127,7 +127,11 @@ fn loop_addresses() {
         Some(&HostToken::Loop(vec![0x10, 0x20]))
     );
     assert_eq!(s.to_string(), "disk=none loop=10,20 | run");
-    refused("disk=none loop=1,2,3 | run", "at most 2");
+    let many: Vec<String> = (1..=17).map(|a| format!("{a:x}")).collect();
+    refused(
+        &format!("disk=none loop={} | run", many.join(",")),
+        "at most 16",
+    );
     refused("disk=none loop=0 | run", "not 0");
     refused("disk=none loop=xyz | run", "not a hex number");
 }
