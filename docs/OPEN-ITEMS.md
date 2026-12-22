@@ -3493,7 +3493,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       and Metabase's first start passed it. Since the merge with Milestone 482 the line is
       `127.0.1.1 hvm (none)`, for every engine. Milestone 488 (tentative number) gives a service
       of a `network: bridge` system the Compose file's `hostname:` (`guest.service_hostnames`).
-      The variable `HOSTNAME` stays open.
+      Milestone 512 (tentative number) gives an image service the variable `HOSTNAME` with
+      `guest.hostname_env`, the default from the fingerprint epoch 10.
     - A start script that writes many places of the root gets a hint for the first one only.
       Metabase's adds a user to `/etc/group` and `/etc/passwd`, makes `/metabase.db`, and changes
       the mode of `/app/metabase.jar`; `--auto` named `/etc/group`, and the build warned only
@@ -4124,9 +4125,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       commit. The folder `hydo/onboard/examples/gotify/auto` and its `RESULTS.md` have the runs.
     - `--auto` fitted PhotoPrism's disk with a data disk of 256 MiB beside its root of 3,776
       MiB, too small for photos (item 277).
-    - The variable `HOSTNAME` does not reach a service (item 249). A Compose file's `hostname:`
-      does since Milestone 488 (tentative number), in a `network: bridge` system with
-      `guest.service_hostnames`.
+    - Closed by Milestone 512 (tentative number): the variable `HOSTNAME` reaches an image
+      service with `guest.hostname_env`, the default from the fingerprint epoch 10. A Compose
+      file's `hostname:` does since Milestone 488 (tentative number), in a `network: bridge`
+      system with `guest.service_hostnames`.
 
 280. What Milestone 480 (tentative number) left of the bounds on hvx's loops with interrupts off.
     - Closed by the reload of 2026-12-21: the main module (srcversion
@@ -4327,3 +4329,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Ten examples set `params: arch: arm64` for their client, so a build for hvx or KVM needs
       `--set arch=amd64`; without it the readiness check stops with `Exec format error`. The
       default is the Mac's, and nothing says so but the comment.
+
+294. What Milestone 512 (tentative number) left of a container's setup in the guest. The number
+    may change at the merge.
+    - The epoch-10 defaults `guest.container_sysctls` and `guest.hostname_env` wait for the
+      next fingerprint epoch. Until then a manifest needs the keys. `hydo compose` writes
+      `guest.container_sysctls: true` only for a service whose user is not root and whose port
+      is below 1024.
+    - The open-files limit is not Docker's. The guest gives a service the kernel's 1024 soft and
+      4096 hard limit. Docker 25 and later gives 1024 and 524288, and older Docker 1048576. Redis
+      in the Medusa example logs `You requested maxclients of 10000 requiring at least 10032 max
+      file descriptors` and goes on. No program has stopped for it, so no default was set. `ulimits:` sets a service's limit.
+    - Compose's `init: true` stays a warning. Since the fingerprint epoch 8 an image service's
+      program has a parent of its own (`own_parent`), and the guest's process 1 reaps orphans,
+      but no onboarding has needed tini's own behaviour.
+    - Docker's masks of `/proc` and `/sys` and its dropped capabilities are not modelled. A
+      service of root has every capability in the guest. No program has failed for it.
+    - `hydo k8s` does not read a pod's `securityContext.sysctls`.

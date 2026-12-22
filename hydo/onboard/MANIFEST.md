@@ -159,6 +159,10 @@ guest:
                                #   (default true from fingerprint epoch 9); see "The guest's own host name"
   service_hostnames: true      # optional (network: bridge): each service has its own host name
                                #   (default true from fingerprint epoch 9); see "Each service's own host name"
+  container_sysctls: true      # optional: Docker's network settings in each service's network (ports below
+                               #   1024 for every user; default true from fingerprint epoch 10); see "Kernel settings"
+  hostname_env: true           # optional: each image service gets the variable HOSTNAME, as Docker gives it
+                               #   (default true from fingerprint epoch 10); see "The host name variable"
   reboot: true                 # optional: a guest program may ask for a reboot (console line HYDO-REBOOT); see "Reboots"
   disks:                       # optional (the Mac and KVM engines): disks beside the main one; see "Added disks"
     - {name: emmc, size_mib: 64, cache: volatile}
@@ -288,6 +292,8 @@ services:                      # may be empty ([] or left out): a project that i
                                           #   (see "State for comparisons")
     ulimits: {nofile: 262144}             # resource limits its process starts with, as Compose's
                                           #   ulimits: (see "Resource limits")
+    sysctls: {net.core.somaxconn: 4096}   # kernel settings written before the services start, as
+                                          #   Compose's sysctls: (see "Kernel settings")
 
   - name: cache                # a service whose files come from a Docker/OCI image (see below)
     image: images/redis.tar    # a `docker save` tar or an OCI layout directory, relative to
@@ -582,6 +588,7 @@ inherits them. A limit that cannot be set stops the start with exit status 125, 
 does not start without its limits. `hydo compose` writes the key from a Compose file's
 `ulimits:`, and leaves out a limit that hydo does not set (`rttime`) with a warning. A service
 without the key starts as before, so no recorded value moves.
+
 - **Reproducible:** owners, groups and modes (including setuid) come from the layer tars and
   are written into the ext4 root with the pinned `debugfs` (x86_64) or into the cpio headers
   (arm64); timestamps are normalised like every other file (fixed mtime, zeroed
@@ -595,6 +602,60 @@ without the key starts as before, so no recorded value moves.
   default x86_64 build, `arm64` for `--arch arm64`); anything else is refused with an error.
 - Inside the image: `/etc/hydo/oci/<service>/run` (the launcher), `exec` (used by `hydo-oci`),
   `image.json` (digests, layers, the image config and the effective command/env/workdir/user).
+
+### Kernel settings (`services[].sysctls`, `guest.container_sysctls`)
+
+Docker writes two kernel settings into the network namespace of every container:
+
+- `net.ipv4.ip_unprivileged_port_start=0`, so that a program that runs as a user that is not root
+  may listen on a port below 1024.
+- `net.ipv4.ping_group_range=0 2147483647`, so that every user may send ICMP echo requests.
+
+The guest kernel keeps its own values: the port 1024, and no group. LinkAce's image runs Caddy as
+`www-data` on port 80, and in the guest Caddy stopped at every start (Milestone 512, tentative
+number):
+
+```text
+loading initial config: loading new config: http app module: start: listening on :80: listen tcp :80: bind: permission denied
+```
+
+With `guest.container_sysctls: true`, the host controller writes Docker's two settings before the
+services start. With `network: bridge` it writes them in each service's network namespace, and
+with `network: loopback` in the guest's, which the services share. The key is on by default for an
+image built at the fingerprint epoch 10 or later, because the writes are commands in the guest.
+`guest.container_sysctls: false` turns it off.
+
+`sysctls:` gives a service its own settings, as Compose's `sysctls:` gives a container:
+
+```yaml
+    sysctls:
+      net.core.somaxconn: 4096       # in the service's own network namespace (network: bridge)
+      kernel.shmmax: 68719476736     # in the guest's, which every service shares
+```
+
+A setting whose name starts with `net.` belongs to a network namespace. With `network: bridge`
+it goes into the service's own, after Docker's two settings, so a service may change them. Every
+other setting goes into the guest's, because the services share one kernel. A setting that the
+guest kernel lacks is left out, with a line in the run's log. A value that the kernel refuses
+ends the boot with an ERROR, as a container does not start without its settings. The settings
+are written at the start of every boot, before the first snapshot, so the recovery boot after a
+power cut has them too.
+
+`hydo compose` writes `sysctls:` from a Compose file's `sysctls:`, as a mapping or as a list of
+`name=value`. It writes `guest.container_sysctls: true` when a service runs as a user that is not
+root and listens on a port below 1024, and says so in a comment. `hydo build` warns about such a
+service while the key is off.
+
+### The host name variable (`guest.hostname_env`)
+
+Docker gives every container's processes the variable `HOSTNAME`, the container's host name.
+Appsmith's supervisord names its log file after `%(ENV_HOSTNAME)s` and stopped without it (open
+item 249). With `guest.hostname_env: true`, the launcher and the `hydo-oci` helper of each image
+service set `HOSTNAME` to the host name that the service runs under. With
+`guest.service_hostnames` that is the service's own host name, else the guest's (`hvm` on the
+Mac engine, `(none)` on hvx and KVM). A value of the image's `Env` or the service's `env:` wins,
+as under Docker. The key is on by default for an image built at the fingerprint epoch 10 or
+later, because the launcher is in the image. `guest.hostname_env: false` turns it off.
 
 ### A writable root for image services (`services[].writable`)
 
@@ -4041,8 +4102,12 @@ changes" of `hydo guide workflow` gives the details.
 | known first-start settings (Milestone 437) | a key that a known image needs at its first start, added when the environment lacks it, with a comment: `UPTIME_KUMA_DB_TYPE=sqlite` for Uptime Kuma (version 2 otherwise serves only a page that asks a person for its database). A known one-time command of a guide runs in the service's `setup:` once for the data disk (`/data/.hydo/first.<service>.done`): Chatwoot's `bundle exec rails db:chatwoot_prepare` for its service that runs `rails s`, without which Rails stops because its database does not exist. A PostgreSQL image (also `pgvector`, `postgis`, `timescaledb`) whose `POSTGRES_PASSWORD` is empty gets `POSTGRES_HOST_AUTH_METHOD=trust`, with a warning: the image stops at its first start without a password (Chatwoot's file leaves it for a person to fill in). |
 | `volumes:` bind mount of an existing file or directory | copied into the read-only root (`root.files`, `/etc/hydo/compose/bind/<n>-<name>`) and mounted on the target; read-only in effect (a warning for a directory not marked `:ro`: if the program writes there, make it a named volume). A source that does not exist becomes an empty data-disk directory (Docker creates it). For a service that does not run as root, the directory gets `owner: user` (Milestone 495, tentative number): Docker makes it as root, and an app's documentation has a person run `chown` on it before the first start. Host paths `/etc/localtime`, `/etc/timezone`, `/var/run/docker.sock`, `/proc`, `/sys`, `/dev`, ... are skipped with a warning. |
 | `tmpfs:`, `type: tmpfs` | a tmpfs mount (mode 1777, `size=` kept) |
+| `shm_size:` (Milestone 512, tentative number) | the size of the service's `/dev/shm` tmpfs (`128mb` -> `size: 128m`, a number of bytes in KiB, MiB or GiB), else Docker's 64 MiB; a value that is not a size keeps 64 MiB with a warning |
+| `sysctls:` (Milestone 512, tentative number) | `sysctls:` of the service, from a mapping or a list of `name=value` (see "Kernel settings"); a wrong entry is left out with a warning |
+| `ulimits:` (Milestone 428) | `ulimits:` of the service (see "Resource limits") |
+| a service whose user is not root and that listens below 1024 (Milestone 512, tentative number) | `guest.container_sysctls: true`, with a comment that names the service, its user and its port: Docker lets it listen there (see "Kernel settings") |
 | `secrets:` with `file:` | the file, copied into the root, mounted on `/run/secrets/<name>` (or `target:`) |
-| (every image service) | `mounts:` also gives it a writable `/run` (a tmpfs with a copy of the image's `/run`), a 64 MiB `/dev/shm`, and since Milestone 427 a writable `/var/tmp` (a tmpfs with a copy of the image's `/var/tmp`; Mattermost removes its old socket there at every start): a container has a writable layer and its own `/dev/shm`, the hydo image root is read-only. |
+| (every image service) | `mounts:` also gives it a writable `/run` (a tmpfs with a copy of the image's `/run`), a `/dev/shm` of 64 MiB or the `shm_size:`, and since Milestone 427 a writable `/var/tmp` (a tmpfs with a copy of the image's `/var/tmp`; Mattermost removes its old socket there at every start): a container has a writable layer and its own `/dev/shm`, the hydo image root is read-only. |
 | `restart:`, `deploy.restart_policy` | `restart:` with the same words (see "Restart policies"; `deploy.restart_policy.condition` `none` -> `no`, `any` -> `always`, `on-failure` with `max_attempts` -> `on-failure:<max>`, and it wins over `restart:` as in Compose; its `delay` and `window` are ignored with a warning, hydo waits Docker's own delays); a value that is not a policy is left out with a warning. `restart: "no"` also gives `recovery: false` (not started again after a power cut, as Docker does not restart it after a reboot); every other policy -> started in crash recovery. hydo's kill faults keep their own restart points whatever the policy. |
 | `profiles:` | services in a profile are left out unless `--profile <p>` (as `docker compose up`) |
 | `deploy.replicas: 0` (Milestone 445) | the service is left out with a warning, as `docker compose up` starts none of it (Windmill's `windmill_indexer`, "set to 1 to enable"). A service that depends on it gets a warning. |
@@ -4061,8 +4126,8 @@ install or the error), `build:` keys that `docker build` is not given (for examp
 `secrets`, `dockerfile_inline` and `additional_contexts`), non-default `networks:` (one bridge in the guest: isolation between Compose networks is not
 modelled), `network_mode` (for `host`, the warning says that peers named as
 `0.0.0.0:<port>` or `localhost:<port>` must become their `addr:`), `privileged`, `cap_add`/`cap_drop`, `devices`, `security_opt`,
-`pid`/`ipc`/`uts`/`userns_mode`, `sysctls`, `ulimits`, `dns*`, `init`, `volumes_from`, `extends`,
-`configs`, `scale`, `deploy.replicas` > 1 and other `deploy:` (Swarm) keys, `shm_size`, GPU
+`pid`/`ipc`/`uts`/`userns_mode`, `dns*`, `init`, `volumes_from`, `extends`,
+`configs`, `scale`, `deploy.replicas` > 1 and other `deploy:` (Swarm) keys, GPU
 reservations, `platform:` other than linux/amd64 or linux/arm64, an `include:`. Ignored silently:
 `labels`, `logging`, `stdin_open`, `tty`, `stop_signal`, `stop_grace_period`, CPU shares and quotas,
 `x-*` extension fields. With `--network loopback` or `--no-addr`, a **port collision** -- two

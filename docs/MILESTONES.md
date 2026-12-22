@@ -2108,3 +2108,8 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for byte. The
   tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names
   0.14.0.
+- Milestone 512 (tentative number): Docker's per-container setup in the guest.
+  `guest.container_sysctls` writes `ip_unprivileged_port_start=0` and `ping_group_range` in each
+  service's network, and `guest.hostname_env` gives an image service `HOSTNAME`, both defaults of
+  the epoch 10. Compose's `sysctls:` and `shm_size:` reach the guest. LinkAce's Caddy as
+  `www-data` on port 80 passed on KVM with the key. Nothing recorded moved (open item 294)
