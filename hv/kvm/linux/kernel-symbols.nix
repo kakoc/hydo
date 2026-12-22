@@ -17,17 +17,20 @@
 #
 #   nix-build hv/kvm/linux/kernel-symbols.nix --arg nixpkgs <pinned nixpkgs> \
 #     [--argstr recipe kernel-procio.nix] [--arg smp true] [--arg containers true]
-#   (SYMBOLS=1 PROCIO=1 [SMP=1] [CONTAINERS=1] sh hv/kvm/linux/build-kernel.sh)
+#     [--arg syncookies true]
+#   (SYMBOLS=1 PROCIO=1 [SMP=1] [CONTAINERS=1] [SYNCOOKIES=1] sh hv/kvm/linux/build-kernel.sh)
 #
 # recipe: the pinned kernel's recipe in this folder (default kernel-procio.nix, the kernels of
 # the fingerprint epoch 7). Pins: docs/BUILD-PINS.md "The KVM kernels' symbols and layouts".
-{ nixpkgs, recipe ? "kernel-procio.nix", smp ? false, containers ? false }:
+{ nixpkgs, recipe ? "kernel-procio.nix", smp ? false, containers ? false, syncookies ? false }:
 let
   f = import (./. + "/${recipe}");
   want = builtins.functionArgs f;
   args = { inherit nixpkgs; }
     // (if want ? smp then { inherit smp; } else { })
-    // (if want ? containers then { inherit containers; } else { });
+    // (if want ? containers then { inherit containers; } else { })
+    # only when set, so the symbols of the kernels of the epochs 7 to 9 keep their derivations
+    // (if syncookies then { inherit syncookies; } else { });
   pinned = f args;
   pkgs = import nixpkgs {
     system = "x86_64-linux";
