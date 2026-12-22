@@ -401,4 +401,30 @@ secrets:
     );
     assert!(!j.contains("  - name: transcribe"), "{j}");
     assert!(j.contains("the import takes the profile server"), "{j}");
+    // Ghostfolio's example env file builds its database URL from its own lines above, and
+    // Joplin Server's example is `.env-sample`
+    let g = import(
+        "envfile-interp",
+        r#"services:
+  app:
+    image: ghostfolio/ghostfolio:latest
+    env_file:
+      - .env
+"#,
+        &[(
+            ".env-sample",
+            "POSTGRES_USER=user\nPOSTGRES_PASSWORD=pw\nDATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/db\n",
+        )],
+    );
+    assert!(
+        entry(&g, "app").contains("      DATABASE_URL: \"postgresql://user:pw@postgres:5432/db\""),
+        "{g}"
+    );
+    // a service that names its secrets by `*_FILE` variables gets a BUGGIFY file that is
+    // always there; a database image does not
+    assert!(
+        entry(&w, "app").contains("      HYDO_BUGGIFY_FILE: \"/dev/null\""),
+        "{w}"
+    );
+    assert!(!entry(&w, "db").contains("HYDO_BUGGIFY_FILE"), "{w}");
 }

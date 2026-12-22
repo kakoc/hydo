@@ -468,6 +468,8 @@ fn secret_docs(dir: &str, compose: &str) -> Vec<String> {
         ".env.dist",
         ".env.template",
         ".env.docker",
+        ".env-sample",
+        ".env-example",
         "example.env",
     ] {
         if let Ok(t) = std::fs::read_to_string(join(dir, n)) {
@@ -537,6 +539,8 @@ fn example_beside(p: &str) -> Option<String> {
         .iter()
         .map(|x| format!("{p}.{x}"))
         .collect();
+    // Milestone 499 (tentative number): Joplin Server's `.env-sample`
+    c.extend(["sample", "example"].iter().map(|x| format!("{p}-{x}")));
     let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
     if name.starts_with('.') {
         c.push(if dir.is_empty() {
@@ -2845,7 +2849,28 @@ impl<'a> Importer<'a> {
                 }
             }
             let (e, bare) = parse_env_file(&p, req.truthy())?;
+            // Milestone 499 (tentative number): Compose interpolates an env file's values, from
+            // the file's own lines above and the project's variables (Ghostfolio's example has
+            // `DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/...`);
+            // before, the service got the text `${POSTGRES_USER}` and its database refused it
+            let mut seen_here: Vec<(String, String)> = Vec::new();
             for (k, v) in e {
+                let v = if v.contains('$') && !v.contains("$$") {
+                    let saved = self.interp.env.clone();
+                    for (a, b) in &seen_here {
+                        if !self.interp.env.iter().any(|(x, _)| x == a) {
+                            self.interp.env.push((a.clone(), b.clone()));
+                        }
+                    }
+                    let r =
+                        self.interp
+                            .sub(&v, &format!("{wh}: env_file {path}: {k}"), &mut self.w);
+                    self.interp.env = saved;
+                    r.unwrap_or(v)
+                } else {
+                    v
+                };
+                seen_here.push((k.clone(), v.clone()));
                 put(&mut env, k, unesc(&v));
             }
             for k in bare {
@@ -2984,6 +3009,21 @@ impl<'a> Importer<'a> {
                 "environment",
                 format!("{wh}: the root password is empty: MYSQL_ALLOW_EMPTY_PASSWORD=yes added, so that the image starts"),
             );
+        }
+        // Milestone 499 (tentative number): a program that reads every variable named `*_FILE` as
+        // the path of a Docker secret (Wakapi's `loadSecretFiles`) stopped at the launcher's
+        // `HYDO_BUGGIFY_FILE`, whose file exists only when BUGGIFY is on. A service whose own
+        // environment uses that convention, and that is no database image (their entrypoints
+        // read only their own names), gets a file that is always there
+        let db_image = FAMILIES[..2].iter().any(|f| re(f.0).is_match(&base));
+        if !db_image
+            && env
+                .iter()
+                .any(|(k, _)| k.ends_with("_FILE") && k != "HYDO_BUGGIFY_FILE")
+            && !env.iter().any(|(k, _)| k == "HYDO_BUGGIFY_FILE")
+        {
+            env.push(("HYDO_BUGGIFY_FILE".into(), "/dev/null".into()));
+            svc.comments.push("env HYDO_BUGGIFY_FILE=/dev/null: the service names secrets by `*_FILE` variables, and a program that reads every such variable stops at a file that is missing; hydo's BUGGIFY file exists only when BUGGIFY is on (hydo compose adds it)".into());
         }
         svc.env = env;
         if let Some(wd) = s.get("working_dir").filter(|x| x.truthy()) {
