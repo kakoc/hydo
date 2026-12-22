@@ -4293,8 +4293,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 288. What Milestone 493 (tentative number) left of `--auto`'s first user. The number may change
     at the merge.
     - Done in Milestone 495 (tentative number): an empty data-disk folder of a service that is
-      not root belongs to that service's user. The import writes `owner: user` for it. A create body leaves out the fields that the server sets. Vikunja's first run
-      passes with no hand edit.
+      not root belongs to that service's user. The import writes `owner: user` for it. A create
+      body leaves out the fields that the server sets. Vikunja's first run passes with no hand
+      edit.
     - The owner is given only to an empty folder. A bind of a folder that exists is copied into
       the read-only root, as before, and a service that writes there still needs a volume.
     - Done in Milestone 496 (tentative number): a service that starts as root and switches to
@@ -4302,8 +4303,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       layers. A switch in a program that is not a shell script, or in a script that the
       entrypoint calls, is not found.
     - Done in Milestone 501 (tentative number): the check follows the entrypoint through an init
-      (`tini`, `dumb-init`) and two levels of scripts that it starts (`exec "$@"`, `exec`,
-      `source`, a script by its path, `s6-svscan` and `runsvdir` folders). A switch in a program
+      (`tini`, `dumb-init`) and two levels of scripts that it starts. These are `exec "$@"`,
+      `exec`, `source`, a script by its path, and `s6-svscan` and `runsvdir` folders. A switch in a program
       that is not a shell script (a Python entrypoint) is
       still not found. A script that a shell function or `$(...)` names is not followed.
     - Vikunja's acknowledged label was gone after a pause, a clock step back and a power cut, in
@@ -4318,7 +4319,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       route scan lists no `GET`, so a setup route of the scan gets no token. The scan does not
       read Clojure routes.
     - Done in Milestone 501 (tentative number): the route scan lists `GET` routes when a setup
-      route's body takes a token, and the plan reads the token from up to three of them. No
+      route's body takes a token. The plan reads the token from up to three of them. No
       famous app was found whose setup takes such a token without an OpenAPI description; the
       proof used hydo's own small example. A token that only the server's log gives (Pangolin)
       or that a header carries (BookOrbit) is not read.
@@ -4328,11 +4329,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       item under a path parameter (Vikunja's tasks under `/projects/{id}/tasks`). Such a
       collection is left out.
     - Done in Milestone 501 (tentative number): an item under one or two path parameters is made
-      after its parents, and a required reference of a description's body gets its item from a
+      after its parents. A required reference of a description's body gets its item from a
       `setup` line. An item that the README names scores higher than the item that holds it
       (Vikunja's tasks in projects). A route of the scan under a parameter takes only a parent
-      whose own body names no other item, and a read of one item that the scan lists among the
-      write routes.
+      whose own body names no other item. It also takes a read of one item that the scan lists
+      among the write routes.
     - A default account of the guide is read from any line that names a user and a password next
       to a word such as `login`. Metabase's documentation gives two wrong ones, which the plan
       keeps as later alternatives after the first user.
@@ -4429,8 +4430,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the import reads the image's settings, not its files. Its bind `./data:/data/data` comes
       before `/data` in the mounts.
     - Done in Milestone 503 (tentative number): such a folder gets `copy_up: true` and is
-      mounted before the mounts under it, so an image's own `/data` that holds files stays in
-      place. Linkwarden's run passed.
+      mounted before the mounts under it. An image's own `/data` that holds files stays in place,
+      and Linkwarden's run passed.
     - A pass-through `KEY=${KEY}` that nothing sets becomes empty, as in Compose, and a program
       that refuses an empty value stops. Joplin Server 3.7.27 refuses `TRANSCRIBE_ENABLED=""`.
     - Done in Milestone 503 (tentative number): `--auto` reads the log's refusal of an empty
@@ -4439,7 +4440,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - An env file's example that is not beside it is not found. Rallly's `apps/web/.env` has its
       example at the repository's top (`.env.sample`), and its server refused its environment.
     - Done in Milestone 503 (tentative number): a missing env file takes the example of the same
-      name in the Compose file's folder or above it. Rallly's stop was an empty secret after all,
+      name in the Compose file's folder or in a parent folder. Rallly's stop was an empty secret after all,
       and its run passed.
     - The plan's counted children may need fields that the description marks optional. Homebox's
       maintenance entries need one of two dates, and its trial write got `500`. A refused trial
