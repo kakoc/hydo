@@ -4897,7 +4897,13 @@ pub fn fit_ram(text: &str, check: &str) -> Option<(String, String)> {
 /// block, or a new block goes before `services:` (at the end without one). None when the key is
 /// there, true or false: a person's choice stays.
 pub fn set_clock_jitter(text: &str, why: &str) -> Option<String> {
-    let line = format!("  clock_jitter: true   # {why}\n");
+    set_guest_key(text, "clock_jitter", "true", why)
+}
+
+/// A line `<key>: <value>   # <why>` at the top of hydo.yaml's `guest:` block (made when it is
+/// missing). None when the block has the key already or is written in flow style.
+pub fn set_guest_key(text: &str, key: &str, value: &str, why: &str) -> Option<String> {
+    let line = format!("  {key}: {value}   # {why}\n");
     if let Some(gi) = text
         .find("\nguest:\n")
         .map(|i| i + 1)
@@ -4913,7 +4919,7 @@ pub fn set_clock_jitter(text: &str, why: &str) -> Option<String> {
             + body;
         if text[body..block_end]
             .lines()
-            .any(|l| l.trim_start().starts_with("clock_jitter:"))
+            .any(|l| l.trim_start().starts_with(&format!("{key}:")))
         {
             return None;
         }
@@ -6093,6 +6099,7 @@ pub fn run_auto(
     let mut tmpfs_rounds = 0;
     let mut oom_raises = 0;
     let mut disk_refits = 0;
+    let mut cpu_raised = false;
     let (text, run_s, explored) = loop {
         tries += 1;
         let (ok, _) = step(
@@ -6260,6 +6267,33 @@ pub fn run_auto(
                     if std::fs::write(&y, t).is_ok() {
                         oom_raises += 1;
                         println!("hydo: auto: the run without faults did not pass ({text}): a program ran out of memory ({line}): {what}");
+                        continue;
+                    }
+                }
+            }
+        }
+        // Milestone 499 (tentative number): a program that died of SIGILL, which the diagnosis
+        // explains as an instruction above the default `guest.cpu: v2` (Documenso's server, built
+        // for x86-64-v3): `guest.cpu: v3`, once, as the diagnosis says
+        if !had_hydo && !cpu_raised {
+            let likely = r
+                .as_ref()
+                .and_then(|r| r["diagnosis"]["likely"].as_array())
+                .map(|a| {
+                    a.iter()
+                        .any(|x| x.as_str().is_some_and(|t| t.contains("guest.cpu: v3")))
+                })
+                .unwrap_or(false);
+            if likely {
+                if let Some(t) = set_guest_key(
+                    &manifest,
+                    "cpu",
+                    "v3",
+                    "hydo onboard --auto: a program died of SIGILL at the default x86-64-v2 (no AVX or AVX2)",
+                ) {
+                    if std::fs::write(&y, t).is_ok() {
+                        cpu_raised = true;
+                        println!("hydo: auto: the run without faults did not pass ({text}): a program died of an illegal instruction, one that the default guest.cpu v2 lacks (AVX, AVX2); guest.cpu: v3 in hydo/hydo.yaml, and the image and the run once more");
                         continue;
                     }
                 }
@@ -6775,6 +6809,24 @@ mod tests {
         assert_eq!(said2, "a: writable: overlay");
         // a service that is not an image service
         assert!(add_overlay_on_full_root("services:\n  - name: a\n    cmd: x\n", "a").is_none());
+    }
+
+    /// Milestone 499 (tentative number): `guest.cpu: v3` after a SIGILL, in the guest block or
+    /// a new one, once.
+    #[test]
+    fn a_guest_key_goes_into_the_guest_block() {
+        let y = "name: a\nguest:\n  ram_mib: 1024\n\nservices:\n  - name: s\n";
+        let t = set_guest_key(y, "cpu", "v3", "why").unwrap();
+        assert!(
+            t.contains("guest:\n  cpu: v3   # why\n  ram_mib: 1024\n"),
+            "{t}"
+        );
+        assert!(set_guest_key(&t, "cpu", "v3", "why").is_none());
+        let t = set_guest_key("name: a\nservices:\n  - name: s\n", "cpu", "v3", "why").unwrap();
+        assert!(
+            t.contains("name: a\nguest:\n  cpu: v3   # why\n\nservices:"),
+            "{t}"
+        );
     }
 
     #[test]
