@@ -150,6 +150,10 @@ pub struct VmOpts {
     /// `HYDO_KVM_PHASES` (Milestone 472, tentative number): where the engine's host time goes
     /// ([`crate::phases`]); false: the engine keeps no clock of its own work
     pub phases: bool,
+    /// The system-call clock ([`crate::syscalls`], Milestone 498, tentative number): the system
+    /// calls of a stretch without an exit that make one clock event; None: off, as every
+    /// recorded value was taken
+    pub syscall_clock: Option<(u64, u64)>,
 }
 
 /// The largest seeded amount of a clock read with `guest.clock_jitter`, in ns (Milestone 454).
@@ -275,6 +279,9 @@ pub struct Vmm {
     pub wc_branches: u64,
     /// `HYDO_KVM_PHASES` ([`crate::phases`]): in no snapshot and no fingerprint
     pub ph: Option<Box<crate::phases::Phases>>,
+    /// the system-call clock ([`VmOpts::syscall_clock`]): its count is 0 at every exit, so it is
+    /// in no snapshot and no fingerprint
+    pub sc: Option<crate::syscalls::SysClock>,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -497,6 +504,9 @@ impl Vmm {
             ph: o
                 .phases
                 .then(|| Box::new(crate::phases::Phases::new(0, 0, Vec::new()))),
+            sc: o
+                .syscall_clock
+                .map(|(k, s)| crate::syscalls::SysClock::new(k, s)),
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -1321,6 +1331,11 @@ impl Vmm {
             // of its proven cycle looks before it runs, so that a turn in which it only spins is
             // known to have stored nothing
             let synth = !resume && self.at_parked();
+            if !synth {
+                // the system-call clock (Milestone 498, tentative number): its breakpoint, and
+                // whether a new stretch counts
+                self.sc_arm(!resume);
+            }
             resume = false;
             if let Some(t) = self.rw.target {
                 if !self.rw.armed && self.rw.replay_to == Some(self.m.exits) {
@@ -1341,7 +1356,7 @@ impl Vmm {
             }
             let e = if synth {
                 Exit::Kick
-            } else if self.ct.is_none() {
+            } else if self.ct.is_none() && self.sc.is_none() {
                 self.cpu_mut().run()
             } else {
                 // the function contracts (Milestone 255): a breakpoint's stop is no exit of
@@ -1859,7 +1874,15 @@ impl Vmm {
         if let Some(sm) = self.smp.as_mut() {
             sm.count();
         }
-        self.m.vtime = self.m.vtime.wrapping_add(self.step);
+        // the system-call clock's event moves the clock a step per system call of its batch
+        let steps = match (e, self.sc.as_ref()) {
+            (Exit::SysClock, Some(sc)) => sc.steps,
+            _ => 1,
+        };
+        if let Some(sc) = self.sc.as_mut() {
+            sc.reset();
+        }
+        self.m.vtime = self.m.vtime.wrapping_add(self.step.wrapping_mul(steps));
         self.pct_at_exit();
         if self.bw.counts(self.m.exits) {
             self.budget_exit(e);
@@ -1973,6 +1996,14 @@ impl Vmm {
                     return Some(STOP_HALT);
                 }
                 Exit::Kick | Exit::Debug | Exit::Contract(_) => return None,
+                Exit::SysClock => {
+                    // counted above: the clock moved; the interrupt rule runs at the loop top
+                    if let Some(sc) = self.sc.as_mut() {
+                        sc.events += 1;
+                    }
+                    self.ph_add(part, t_ex);
+                    return None;
+                }
                 Exit::Fail(msg) => {
                     let rip = self.cpu().rip();
                     fatal(
@@ -1992,6 +2023,42 @@ impl Vmm {
             match next {
                 None => return None,
                 Some(next) => e = next,
+            }
+        }
+    }
+
+    /// The system-call clock ([`crate::syscalls`]) before a run: the guest kernel's entry, once
+    /// it has set `LSTAR`, in the vCPU's debug registers; at the start of a stretch (`fresh`, not
+    /// a run that goes on after a kick) whether the breakpoint is in, so that the stretch counts.
+    fn sc_arm(&mut self, fresh: bool) {
+        let Some(sc) = self.sc.as_ref() else { return };
+        if sc.entry.is_none() {
+            // the kernel sets it once at boot, long before its first process makes a call
+            let lstar = self
+                .cpu()
+                .save()
+                .msrs
+                .iter()
+                .find(|m| m.0 == crate::msr::IA32_LSTAR)
+                .map(|m| m.1)
+                .filter(|&a| a != 0);
+            let Some(at) = lstar else { return };
+            if let Some(sc) = self.sc.as_mut() {
+                sc.entry = Some(at);
+            }
+            let (k, st) = self.sc.as_ref().map_or((0, 0), |s| (s.k, s.steps));
+            self.say(&format!(
+                "hydo-kvm: the system-call clock: every {k}th system call without an exit moves the clock by {st} steps (entry {at:#x})"
+            ));
+        }
+        let Some(at) = self.sc.as_ref().and_then(|s| s.entry) else {
+            return;
+        };
+        self.cpu_mut().set_contract_bps(&[at]);
+        if fresh {
+            let on = self.cpu().contract_bps_in();
+            if let Some(sc) = self.sc.as_mut() {
+                sc.armed = on;
             }
         }
     }
@@ -2028,6 +2095,9 @@ impl Vmm {
         }
         self.last_exit = Instant::now();
         self.look_secs = 0.0;
+        if let Some(sc) = self.sc.as_mut() {
+            sc.reset();
+        }
         let cur = self.cur;
         if let Some(bt) = self.bt.as_mut() {
             if self.wc_ns.is_some() {
@@ -2520,6 +2590,16 @@ impl Vmm {
         let shared = self.rw.on && self.rw.valid;
         let s0 = self.cpu().save();
         let r0 = s0.regs.rip;
+        if self.sc.as_ref().is_some_and(|c| c.entry == Some(r0)) {
+            // the system-call clock (Milestone 498, tentative number): a kick at the kernel's
+            // system-call entry, where the clock's breakpoint stops the vCPU too. The look's own
+            // breakpoint there would take that stop, and a call would go uncounted at a point
+            // that the kick's host time chose. Such a loop makes system calls, which the clock
+            // ends anyway.
+            self.state_why = "a kick at the system-call entry (the system-call clock's)";
+            self.state_gave_up += 1;
+            return Outcome::GaveUp;
+        }
         let mut arrivals = 0u64;
         // Milestone 472 (tentative number): first to an arrival in the kick's whole state, without
         // KVM's dirty-page log. A proof needs two such arrivals in a row with the same pages, so a
@@ -2553,6 +2633,8 @@ impl Vmm {
             }
         };
         let logged = first.is_none();
+        // the system calls before the proof's passes ([`crate::syscalls`])
+        let sc_hits0 = self.sc.as_ref().map(|s| s.counted);
         let mut copy: std::collections::BTreeMap<u64, Vec<u8>> = Default::default();
         let mut matches = 0u32;
         let mut period: Vec<u64> = Vec::new();
@@ -2618,6 +2700,12 @@ impl Vmm {
             }
         };
         self.cpu_mut().step_to(None);
+        if out == Outcome::Resolved && self.sc.as_ref().map(|s| s.counted) != sc_hits0 {
+            // the system-call clock: a pass that makes a system call moves the clock, so it is
+            // no cycle; the calls' clock events end the loop at points the guest decides
+            self.state_why = "a system call in the pass (the system-call clock's)";
+            out = Outcome::GaveUp;
+        }
         if out == Outcome::Resolved {
             out = self.state_walk(&s0, &period, t0, budget);
         }
@@ -3392,6 +3480,12 @@ impl Vmm {
         }
         if let Some(bt) = &self.bt {
             t.push_str(&format!(" {}", bt.stats()));
+        }
+        if let Some(sc) = &self.sc {
+            t.push_str(&format!(
+                " system calls {} (clock events {}, every {}th)",
+                sc.hits, sc.events, sc.k
+            ));
         }
         if let Some(ns) = self.wc_ns {
             t.push_str(&format!(

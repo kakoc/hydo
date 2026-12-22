@@ -607,6 +607,20 @@ overflow reach the count, and the timer comes there as at an idle HLT. It needs 
 guest; of GitHub's runners only the Xeon 6975P-C hosts do. The Mac engine refuses the key, and
 hvx ignores it. The design and the measurements are in `docs/design/exit-free-loops.md`.
 
+**Loops through system calls on KVM (M498, tentative number).** A system call is no VM exit,
+so a thread that loops through calls that neither block nor read the clock gets no timer tick.
+Erlang's auxiliary thread `erts_aux_1` loops like this while the schedulers wait for the CPU, so
+RabbitMQ ended as a SPIN on KVM, with or without `+sbwt none`. The KVM engine's system-call clock
+stops the vCPU at the guest kernel's system-call entry with a hardware breakpoint. In a stretch without
+an exit, each call whose count reaches 64 moves the clock by 8 steps, as an exit does with one. It is the
+default for images of the fingerprint epoch 10 (`EpochDefaults::kvm_syscall_clock`), and
+`HYDO_KVM_SYSCALL_CLOCK=64:8` turns it on for older images. With it one RabbitMQ node and a
+three-node cluster pass on KVM, twice with one fingerprint. AMD and Intel hosts give the same values. Zulip and Plane, which
+use RabbitMQ, run too. A
+RabbitMQ boot takes about 40 per cent more host time. The Mac engine does not have it, and
+RabbitMQ's streams do not replicate on the KVM and Mac kernels, which lack SYN cookies (open
+item 292). The design is in `docs/design/exit-free-loops.md`.
+
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine
 (`HYDO_KVM_WALL_SECS`) and the Mac engine (`HVM_WALL_SECS`) have the same limit since M462. Since

@@ -83,6 +83,11 @@ pub struct Script {
     /// [`Script::host_fpu`]: every vCPU is a v3 vCPU (XCR0 7) whose XSAVE image has that header,
     /// and every fresh VM's RAM gets an XSAVE image with it at [`HOST_XSAVE_AT`]. None: as before.
     pub host_xinuse: Option<u8>,
+    /// The guest kernel's system-call entry (Milestone 498, tentative number): Some(v) starts
+    /// every vCPU with `LSTAR` at `v` among its KVM-owned MSRs, as a booted kernel has it, so
+    /// the system-call clock ([`crate::syscalls`]) arms its breakpoint there. None: no MSRs, as
+    /// before.
+    pub lstar: Option<u64>,
 }
 
 /// Where [`Script::host_xinuse`] writes its XSAVE image: its legacy area at the end of one page
@@ -106,6 +111,7 @@ impl Script {
             host_dr6: None,
             host_fpu: None,
             host_xinuse: None,
+            lstar: None,
         }
     }
 }
@@ -116,8 +122,12 @@ fn cpu_of(
     host_dr6: Option<u64>,
     host_fpu: Option<u32>,
     host_xinuse: Option<u8>,
+    lstar: Option<u64>,
 ) -> Box<dyn Cpu> {
     let mut s = CpuState::default();
+    if let Some(v) = lstar {
+        s.msrs = vec![(crate::msr::IA32_LSTAR, v)];
+    }
     if let Some(bv) = host_xinuse {
         s.xcr0 = 7;
         s.xsave = vec![0u32; 1024];
@@ -202,6 +212,7 @@ impl Hypervisor for Script {
             self.host_dr6,
             self.host_fpu,
             self.host_xinuse,
+            self.lstar,
         )];
         for i in 1..n {
             let p = self.aps.get(i - 1).or(self.aps.last());
@@ -214,6 +225,7 @@ impl Hypervisor for Script {
                 self.host_dr6,
                 self.host_fpu,
                 self.host_xinuse,
+                self.lstar,
             ));
         }
         Ok(v)
@@ -227,6 +239,7 @@ impl Hypervisor for Script {
             self.host_dr6,
             self.host_fpu,
             self.host_xinuse,
+            self.lstar,
         ))
     }
     fn describe(&self) -> String {

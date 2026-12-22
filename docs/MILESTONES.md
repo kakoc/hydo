@@ -2121,3 +2121,10 @@ build machine, before 2026-10-13.
   memory allows. On GitHub runners of 4 threads, 40 seeds of Redis took 9.9 s instead of 18.9 s.
   The voting app took 369 s instead of 724 s, and 16 services 365 s instead of 637 s. The
   fingerprints stayed the same.
+- Milestone 498 (tentative number): a thread that loops through system calls gets no tick on KVM,
+  because a system call is no VM exit. Erlang's auxiliary thread does this, so RabbitMQ ended as
+  a SPIN with or without `+sbwt none`. The KVM engine's system-call clock counts each call at a
+  breakpoint on the kernel's entry. It moves the clock 8 steps per 64 calls of a stretch without
+  an exit, by default from the fingerprint epoch 10. One RabbitMQ node and three nodes then pass
+  twice with one fingerprint. AMD and Intel hosts give the same values. The Mac engine and RabbitMQ's
+  streams (SYN cookies) stay open (item 292).

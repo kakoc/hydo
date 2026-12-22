@@ -2272,3 +2272,225 @@ fn a_used_up_exit_budget_says_whether_the_guest_was_stuck_or_busy() {
     assert!(r.verdict.starts_with("HYDO-ORACLE: OK"), "{}", r.verdict);
     assert!(!diag.text().contains("exit budget"), "{}", diag.text());
 }
+
+/// Milestone 498 (tentative number): a guest thread that loops through system calls while it
+/// waits for its timer. Instruction 15 stands for the kernel's system-call entry (`LSTAR`),
+/// entered with interrupts off; the loop makes no exit, and the observer proves nothing (it
+/// steps no CLI or STI). Only the timer's handler ends the loop, after `ticks` ticks.
+fn syscall_program(ticks: u64) -> Program {
+    use Op::*;
+    let mut p = program(ticks);
+    let tail = p.ops.split_off(15);
+    let handler = p.ops.len() + 7;
+    p.ops.extend([
+        Cli, // 15: the system-call entry
+        Sti, // the kernel enables interrupts, works, returns
+        JmpIfCountBelow(ticks, 15),
+        InPair(PORT_CLOCK),
+        Print(b"HYDO-ORACLE: OK ticks\n".to_vec()),
+        Cli,
+        Hlt,
+    ]);
+    assert_eq!(p.ops.len(), handler);
+    p.ops.extend(tail[6..].iter().cloned());
+    p.handlers = HashMap::from([(TIMER_VECTOR, handler)]);
+    p
+}
+
+/// The guest of [`syscall_program`] with its kernel's entry at instruction 15.
+fn syscall_script(ticks: u64) -> Script {
+    let mut s = Script::new(syscall_program(ticks));
+    s.lstar = Some(hydo_kvm::script::ENTRY + 15);
+    s
+}
+
+/// One run of `rb=4 | run` from S1 with options `o`: its result. A run that the engine ends
+/// (a SPIN) is driven with CONT to its end; any other is ended at the guest's exit stop, where
+/// its console has the verdict.
+fn syscall_run(hv: Script, o: KvmOptions, tag: &str) -> RunResult {
+    syscall_run_at(hv, o, None, tag, None)
+}
+
+/// [`syscall_run`] of an image built at `epoch` (None: this hydo's); `spin`: whether the engine
+/// is expected to end the run (None: when the options leave the clock off).
+fn syscall_run_at(
+    hv: Script,
+    o: KvmOptions,
+    epoch: Option<u64>,
+    tag: &str,
+    spin: Option<bool>,
+) -> RunResult {
+    let spin = spin.unwrap_or(o.syscall_clock.is_none());
+    let (mut h, _) = Host::start_epoch(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        hv,
+        1,
+        o,
+        epoch,
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: tag.into(),
+        schedule: sched("rb=4 | run"),
+    }))
+    .unwrap();
+    let r = h.drive(|h, _, _, why| {
+        if !spin && why == StopWhy::Exit {
+            h.cmd(HostCmd::End(None));
+            return true;
+        }
+        false
+    });
+    eprintln!("{tag}: {} fp={}", r.verdict, r.fp);
+    h.quit();
+    r
+}
+
+#[test]
+fn the_system_call_clock_ends_a_loop_through_system_calls() {
+    // without the clock the loop gets no tick: the run ends as a SPIN
+    let off = KvmOptions {
+        spin_secs: Some("0.3".into()),
+        ..KvmOptions::default()
+    };
+    let r = syscall_run(syscall_script(3), off.clone(), "off");
+    assert!(
+        r.verdict.contains(hydo_engine_proto::SPIN_WORDS),
+        "{}",
+        r.verdict
+    );
+    // with it, every 8th call moves the clock by 8 steps: the ticks come, twice the same run
+    let on = KvmOptions {
+        syscall_clock: Some("8".into()),
+        ..off.clone()
+    };
+    let a = syscall_run(syscall_script(3), on.clone(), "a");
+    let b = syscall_run(syscall_script(3), on.clone(), "b");
+    assert_eq!(a.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!((&a.fp, &a.wfp), (&b.fp, &b.wfp));
+    // another batch is another run of the guest, as deterministic
+    let k3 = KvmOptions {
+        syscall_clock: Some("3".into()),
+        ..off.clone()
+    };
+    let c = syscall_run(syscall_script(3), k3.clone(), "c");
+    let d = syscall_run(syscall_script(3), k3, "d");
+    assert_eq!(c.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!((&c.fp, &c.wfp), (&d.fp, &d.wfp));
+    assert_ne!(a.fp, c.fp);
+    // a guest that makes no system call runs as without the clock (`0`: off)
+    let mut plain = Script::new(program(3));
+    plain.lstar = Some(hydo_kvm::script::ENTRY + 15);
+    let zero = KvmOptions {
+        syscall_clock: Some("0".into()),
+        ..KvmOptions::default()
+    };
+    let p_off = syscall_run(plain, zero, "p");
+    let mut plain = Script::new(program(3));
+    plain.lstar = Some(hydo_kvm::script::ENTRY + 15);
+    let p_on = syscall_run(plain, on, "q");
+    assert_eq!(p_off.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!((p_off.fp, p_off.wfp), (p_on.fp, p_on.wfp));
+}
+
+#[test]
+fn the_system_call_clock_is_the_default_from_the_epoch_10() {
+    let o = KvmOptions {
+        spin_secs: Some("0.3".into()),
+        ..KvmOptions::default()
+    };
+    // an image of the epoch 9 runs as before: the loop ends as a SPIN
+    let nine = syscall_run_at(syscall_script(3), o.clone(), Some(9), "nine", Some(true));
+    assert!(
+        nine.verdict.contains(hydo_engine_proto::SPIN_WORDS),
+        "{}",
+        nine.verdict
+    );
+    // an image of the epoch 10 has the clock, with its default batch
+    let ten = syscall_run_at(syscall_script(3), o.clone(), Some(10), "ten", Some(false));
+    assert_eq!(ten.verdict, "HYDO-ORACLE: OK ticks");
+    let k = KvmOptions {
+        syscall_clock: Some(format!(
+            "{}:{}",
+            hydo_kvm::syscalls::DEFAULT_K,
+            hydo_kvm::syscalls::DEFAULT_STEPS
+        )),
+        ..o
+    };
+    let same = syscall_run_at(syscall_script(3), k, Some(9), "same", Some(false));
+    assert_eq!(same.verdict, "HYDO-ORACLE: OK ticks");
+    // the image's epoch is in no fingerprint of the scripted guest: the same run
+    assert_eq!((&ten.fp, &ten.wfp), (&same.fp, &same.wfp));
+}
+
+/// [`s1_and_fresh_at`] for the guest of [`syscall_script`] with the system-call clock on.
+fn syscall_s1_and_fresh_at(k: u64, s: &str) -> (RunResult, RunResult, String) {
+    let o = || KvmOptions {
+        syscall_clock: Some("8".into()),
+        ..KvmOptions::default()
+    };
+    let (mut h, _) = Host::start_machine(
+        Mode::Serve {
+            boot: Some(sched(s)),
+        },
+        syscall_script(3),
+        1,
+        o(),
+    );
+    h.drive(|h, n, _, _| {
+        if n == 1 {
+            h.snap("S0");
+        }
+        if n == k {
+            h.snap("S1");
+            h.cmd(HostCmd::End(None));
+            return true;
+        }
+        false
+    });
+    h.recv(); // READY
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "w".into(),
+        schedule: sched(s),
+    }))
+    .unwrap();
+    let w = to_the_end(&mut h);
+    let wlog = h.log.join("\n");
+    h.quit();
+    let (mut f, _) = Host::start_machine(Mode::One(sched(s)), syscall_script(3), 1, o());
+    let r = f.drive(|h, n, phase, why| {
+        if phase == Phase::Boot && n == 1 {
+            h.snap("S0");
+        }
+        if phase == Phase::Boot && n == k {
+            h.snap("S1");
+        }
+        if why == StopWhy::Exit {
+            h.cmd(HostCmd::End(None));
+            return true;
+        }
+        false
+    });
+    f.join.take().unwrap().join().unwrap();
+    let logs = format!("from S1:\n{wlog}\nfresh boot:\n{}", f.log.join("\n"));
+    (w, r, logs)
+}
+
+#[test]
+fn the_system_call_clock_a_run_from_s1_equals_a_fresh_boot() {
+    // with a stop at every exit, S1 lands on the clock's events too (the loop starts at the
+    // boot's 14th exit), where the vCPU stands at the system-call entry and the count starts
+    // again
+    for k in [2, 14, 15, 16, 17, 18, 19, 20, 30, 40] {
+        let (w, f, logs) = syscall_s1_and_fresh_at(k, "rb=1 | run");
+        assert_eq!(f.verdict, "HYDO-ORACLE: OK ticks", "{logs}");
+        assert_eq!(
+            (w.fp, w.wfp, w.extras),
+            (f.fp, f.wfp, f.extras),
+            "S1 at boot stop {k}: the run from S1 differs from the fresh boot\n{logs}"
+        );
+    }
+}

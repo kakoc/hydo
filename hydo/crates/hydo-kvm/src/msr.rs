@@ -41,6 +41,8 @@ pub const SNAPSHOT: [u32; 9] = [
 ];
 
 pub const IA32_TSC: u32 = 0x10;
+/// Where `SYSCALL` enters the kernel.
+pub const IA32_LSTAR: u32 = 0xc000_0082;
 pub const IA32_PLATFORM_ID: u32 = 0x17;
 pub const IA32_APIC_BASE: u32 = 0x1b;
 pub const IA32_FEAT_CTL: u32 = 0x3a;

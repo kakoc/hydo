@@ -480,6 +480,13 @@ variables! {
     /// is most of the cost of a short conversation (docs/design/agent-environments.md); for
     /// measuring that cost only.
     HYDO_KVM_NO_FP: Kvm, Developer, "flag: set", "", "hydo-kvm";
+    /// The system-call clock (Milestone 498, tentative number; docs/design/exit-free-loops.md):
+    /// every `k`-th system call of a stretch without a VM exit is a clock event that moves the
+    /// guest's clock by `steps` steps, so a thread that loops through system calls while it
+    /// waits for another thread (Erlang's auxiliary thread) gets preempted. `0`: off; `k:steps`;
+    /// a number: `k` with `steps` = `k`; any other value: on with 64 and 8. Unset: the image's
+    /// fingerprint epoch decides (on from 10, with 64 and 8).
+    HYDO_KVM_SYSCALL_CLOCK: Kvm, Developer, "`0` off, `k:steps`, a number, other values on", "the image's epoch", "hydo-kvm";
     /// Set and not `0` (Milestone 457, tentative number): the KVM engine's fingerprints are
     /// portable, the same on AMD and on Intel hosts (docs/design/kvm-engine.md, "Fingerprints
     /// across CPU vendors"); `0`: the host's form. Unset, the image's fingerprint epoch decides:
