@@ -56,7 +56,8 @@ impl T {
             .env("HYDO_SCRIPTED_ENGINE", self.dir.join("engine.sh"))
             .env("HYDO_HOME", self.dir.join("home"))
             .env_remove("HYDO_BACKEND")
-            .env_remove("HYDO_RUN_EXIT_ZERO");
+            .env_remove("HYDO_RUN_EXIT_ZERO")
+            .env_remove("HYDO_STOP_STATUS");
         for (k, v) in env {
             c.env(k, v);
         }
@@ -154,4 +155,74 @@ fn an_exploration_that_stops_after_its_first_schedule_exits_2() {
     let (rc, out, err) = t.hydo(&with(&["--out", "stopped", "--json"]), &[]);
     assert!(err.contains("history checks of"), "{out}{err}");
     assert_eq!(rc, 2, "{out}{err}");
+}
+
+/// Milestone 520: a command that checks nothing never exits 1. Its stops (a missing file, a
+/// step that a person must fix) exit 2, and `HYDO_STOP_STATUS=1` gives back the 1 of hydo 0.14.
+/// A command that checks something keeps 1 for its check and exits 2 when it stops.
+#[test]
+fn a_command_that_checks_nothing_exits_2_when_it_stops() {
+    let t = T::new("stops");
+    std::fs::create_dir_all(t.dir.join("empty")).unwrap();
+    std::fs::write(t.dir.join("history.jsonl"), "not a history\n").unwrap();
+    let stops: &[&[&str]] = &[
+        &["build", "missing.yaml"],
+        &["build", "missing.yaml", "--check"],
+        &["compose", "missing-compose.yaml"],
+        &["onboard", "empty", "--auto"],
+        &["findings", "record", "missing-dir"],
+        &["report", "missing-dir"],
+        &["ci", "accept", "f1:x:1"],
+        &["stats", "missing-dir"],
+        &["save", "missing-dir"],
+        &[
+            "explore",
+            "--merge",
+            "missing-a",
+            "missing-b",
+            "--out",
+            "merged",
+        ],
+        &["repro", "missing-dir"],
+        &["compare-versions", "--images", "missing-arm64.cpio.gz"],
+    ];
+    let mut old = Vec::new();
+    for args in stops {
+        let (rc, out, err) = t.hydo(args, &[]);
+        assert_eq!(rc, 2, "{args:?}: {out}{err}");
+        let (rc, out, err) = t.hydo(args, &[("HYDO_STOP_STATUS", "1")]);
+        assert!(rc == 1 || rc == 2, "{args:?}: {out}{err}");
+        old.push((args.join(" "), rc));
+    }
+    // the stops that exited 1 in hydo 0.14 do so again with the opt-out
+    for want in [
+        "build missing.yaml",
+        "compose missing-compose.yaml",
+        "onboard empty --auto",
+        "findings record missing-dir",
+        "explore --merge missing-a missing-b --out merged",
+        "repro missing-dir",
+    ] {
+        assert!(
+            old.iter().any(|(a, rc)| a == want && *rc == 1),
+            "{want}: {old:?}"
+        );
+    }
+    // a wrong option keeps its own status 2 with the opt-out
+    let (rc, out, err) = t.hydo(
+        &[
+            "explore",
+            "--image",
+            "db-arm64.cpio.gz",
+            "--fail-on",
+            "nothing",
+        ],
+        &[("HYDO_STOP_STATUS", "1")],
+    );
+    assert_eq!(rc, 2, "{out}{err}");
+    // the help of explore and onboard name the statuses
+    let (_, out, _) = t.hydo(&["explore", "--help"], &[]);
+    assert!(out.contains("1 when --fail-on found a"), "{out}");
+    let (_, out, _) = t.hydo(&["onboard", "--help"], &[]);
+    assert!(out.contains("and 2 when a step stopped"), "{out}");
 }

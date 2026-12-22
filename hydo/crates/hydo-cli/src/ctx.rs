@@ -297,17 +297,41 @@ pub fn checkout_of_built(exe: &Path, root: &Path, src: Option<&Path>) -> Option<
     (in_target && is_checkout(c)).then(|| c.to_path_buf())
 }
 
-/// `hydo: <msg>` on stderr and exit with status [`DIE_CODE`] (1 unless the command set another).
+/// `hydo: <msg>` on stderr and exit with status [`DIE_CODE`] (the stop status unless the command
+/// set another).
 pub fn die(msg: &str) -> ! {
     die_rc(msg, DIE_CODE.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-/// The exit status of [`die`]: 1, or 2 inside `hydo ci run` (its status for a run that could not
-/// be completed, kept apart from 1, a run that failed by the team's policy), or 5
-/// ([`hydo_explore::REFUSED`]) while `hydo explore` has run no schedule yet (Milestone 328). Since
-/// Milestone 506 `hydo run`, `hydo repro` and `hydo explore` set 2 as well: their status 1 is a
-/// system that broke a property (`crate::runs::status`).
-pub static DIE_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
+/// The exit status of a command that stops before it could do what was asked (Milestone 520;
+/// `hydo guide workflow`, "Exit statuses"): 2, kept apart from 1, which means only that the
+/// command's check failed (a system that broke a property, versions that differ). With
+/// `HYDO_STOP_STATUS=1` it is 1, the status of every stop before hydo 0.15.0. `main` sets it from
+/// the configuration before any command runs.
+pub static STOP: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(2);
+
+/// The status of a stop ([`STOP`]).
+pub fn stop_status() -> i32 {
+    STOP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Set the status of a stop for this process ([`STOP`], the default of [`DIE_CODE`], and the
+/// statuses of the stops of the explorer and of `hydo check-history`). Status 1 only with `1`,
+/// the opt-out `HYDO_STOP_STATUS=1`; any other value is 2.
+pub fn set_stop_status(code: i32) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let code = if code == 1 { 1 } else { 2 };
+    STOP.store(code, Relaxed);
+    DIE_CODE.store(code, Relaxed);
+    hydo_explore::DIE_CODE.store(code, Relaxed);
+    hydo_history::cli::STOP_STATUS.store(code, Relaxed);
+}
+
+/// The exit status of [`die`]: the stop status ([`STOP`], 2 since Milestone 520, 1 before), or 2
+/// inside `hydo ci run` (its status for a run that could not be completed, kept apart from 1, a
+/// run that failed by the team's policy), or 5 ([`hydo_explore::REFUSED`]) while `hydo explore`
+/// has run no schedule yet (Milestone 328).
+pub static DIE_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(2);
 
 /// A stop with [`hydo_explore::REFUSED`] also prints the refusal as one JSON line on stdout
 /// (`hydo explore --json`, or stdout that is not a terminal; Milestone 328).

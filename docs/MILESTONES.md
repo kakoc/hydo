@@ -2149,3 +2149,6 @@ build machine, before 2026-10-13.
   Linux does. On a GitHub runner of 4 threads, the 16-service system's command took 432 s and
   437 s instead of 503 s and 498 s, with the same fingerprints. Most of the late workers'
   "idle" time was the wait at the gate.
+- Milestone 520 (tentative number): one exit-status contract for every command (0 done, 1 the
+  check failed, 2 hydo could not do it; `HYDO_STOP_STATUS=1` gives stops their old 1), and
+  `hydo explore --fail-on new`, which fails a job on a problem the project does not know yet.

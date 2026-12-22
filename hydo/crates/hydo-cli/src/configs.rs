@@ -56,7 +56,10 @@ pub const HELP: &str = r#"hydo explore --configs -- explore each combination of 
   --seeds the seeds are 1-20.
 
   `hydo report DIR` prints the table again, and `hydo report --html DIR` writes it as a page.
-  The exit status is 0 when every combination was explored, whatever it found, and 1 otherwise.
+  --fail-on STATES      as for hydo explore: judged for each combination's exploration
+  The exit status is 0 when every combination was explored, whatever it found, 1 when --fail-on
+  found a problem in a combination, and 2 when a combination was not explored (its image did not
+  build, or its exploration stopped).
 "#;
 
 // ------------------------------------------------------------------ the combinations (pure)
@@ -553,6 +556,16 @@ pub fn cmd(ctx: &Ctx, argv: &[String]) -> i32 {
         print!("{HELP}");
         return 0;
     }
+    // Milestone 520: --fail-on is judged here for each combination's exploration, not by the
+    // child, whose exit status says only whether the combination was explored
+    let fail_on = match crate::delegated::take_fail_on(&mut args) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("hydo explore --configs: {e}");
+            return 2;
+        }
+    };
+    let mut failed_on = 0usize;
     let mode_flag = take(&mut args, "--configs-mode");
     let cache_flag = take(&mut args, "--cache");
     let out_flag = take(&mut args, "--out");
@@ -738,6 +751,16 @@ pub fn cmd(ctx: &Ctx, argv: &[String]) -> i32 {
             continue;
         };
         r.status = cs::EXPLORED.into();
+        if let Some(states) = &fail_on {
+            match crate::delegated::judge_fail_on(ctx, &dir, states) {
+                0 => {}
+                1 => failed_on += 1,
+                _ => {
+                    r.status = cs::NOT_EXPLORED.into();
+                    r.why = Some("its findings could not be read for --fail-on".into());
+                }
+            }
+        }
         r.schedules = doc.summary.schedules;
         r.failed = doc.summary.failures;
         for f in findings_of_exploration(&doc, &dir) {
@@ -800,8 +823,20 @@ pub fn cmd(ctx: &Ctx, argv: &[String]) -> i32 {
     }
     print!("\n{}", text(&doc, &out.display().to_string()));
     println!("hydo explore --configs: wrote {}", file.display());
+    // Milestone 520: a combination that was not explored is a stop (2; 1 before), and status 1
+    // means only that --fail-on found a problem
     let all = doc.combinations.iter().all(|c| c.status == cs::EXPLORED);
-    i32::from(!all)
+    if !all {
+        crate::ctx::stop_status()
+    } else if failed_on > 0 {
+        println!(
+            "hydo explore --configs: --fail-on found a problem in {failed_on} combination{}",
+            if failed_on == 1 { "" } else { "s" }
+        );
+        1
+    } else {
+        0
+    }
 }
 
 #[cfg(test)]

@@ -348,10 +348,46 @@ lets the exploration run more workers.
 
 ### Exit statuses
 
-A script or a CI job reads the exit status of a command to tell a pass from a failure. The
-statuses are those of a check file (`hydo guide checks`): 0 means the property holds, 1 means
-the system broke it, and 2 means that hydo could not tell. In `hydo run`, `hydo repro` and `hydo
-explore`, status 1 never means that hydo itself failed.
+A script or a CI job reads the exit status of a command to tell a pass from a failure. Every hydo
+command follows the same three statuses, which are those of a check file (`hydo guide checks`):
+
+| Status | Meaning |
+|---|---|
+| 0 | The command did what was asked, and it found nothing wrong. |
+| 1 | The check of the command failed. For most commands this means that the system broke a property. |
+| 2 | hydo could not do what was asked. Examples are a wrong option, a missing file or image, an image that did not build, an engine that did not start, and a step that stopped. |
+
+Only the commands in the next table check something, so only they exit with status 1. A command
+that checks nothing, for example `hydo build`, `hydo compose`, `hydo onboard`, `hydo inspect` or
+`hydo report`, exits with status 2 when it stops.
+
+| Command | Status 1 means |
+|---|---|
+| `hydo run`, and `hydo repro` with a schedule | The verdict is a VIOLATION. |
+| `hydo repro` of a run or exploration directory, `hydo repro --regressions` | A run did not come out as recorded. |
+| `hydo explore --fail-on STATES` | The exploration found a problem in one of these states. |
+| `hydo explore --configs --fail-on STATES` | The exploration of a combination found such a problem. |
+| `hydo ci run`, `hydo ci merge`, `hydo ci compare` | A finding failed the project's policy (`fail_on`, `hydo guide ci`). |
+| `hydo check-history` | The history broke a check. |
+| `hydo fuzz` | A clause broke, or a call failed. |
+| `hydo compare-versions` | The runs of the two versions differ on a schedule. |
+| `hydo perf compare` | A measure of the engine grew by more than the threshold. |
+| `hydo doctor` | A check of this machine or of the installation failed. |
+| `hydo setup --check`, `hydo setup --verify` | The release's files are damaged. |
+| `hydo migrate --check` | The file would be rewritten. |
+
+A few commands have more statuses, and the help of each command lists them:
+
+- 3: `hydo fuzz` tested a function too little. `hydo update --check`, `hydo skill update --check`
+  and `hydo setup --check` found something newer or a step to do. `hydo compose` found no
+  Docker program to build with. `hydo check-history` found no checks.
+- 4: `hydo update --check` could not read the list of releases.
+- 5: `hydo run` or `hydo explore` refused before any VM, and wrote no result.
+- 6: the run of `hydo explore --first-run` did not pass.
+
+Before hydo 0.15.0 most commands exited with status 1 when they stopped, the same status as a
+broken property. `HYDO_STOP_STATUS=1` gives that status back: with it, every command that stops
+exits with status 1. `hydo ci run` keeps its status 2 with the variable, as before.
 
 `hydo run`, and `hydo repro` with a schedule, exit with the status of the run's final verdict.
 The final verdict includes the host's checks, as `result.json` records it in `verdict.kind`:
@@ -384,11 +420,12 @@ esac
 exit with status 0 when every run came out as recorded and 1 when one did not. They exit with
 status 2 when they could not run.
 
-`hydo explore` is a search, so its failures do not change its status:
+`hydo explore` is a search, so without `--fail-on` its failures do not change its status:
 
 | Status | Meaning |
 |---|---|
 | 0 | The exploration ran. Its failures, if any, are in the report and in `exploration.json`. |
+| 1 | `--fail-on` found a problem in one of its states (the next section). |
 | 2 | An option is wrong, or the explorer stopped after it had run schedules, for example because an engine failed. |
 | 5 | The exploration refused before it ran any schedule, and it wrote no report. |
 | 6 | The run of `--first-run` did not pass, so no exploration ran. |
@@ -414,9 +451,46 @@ running `hydo inspect` session with its memory and its age, because each session
 guest. `hydo inspect stop --all` stops them. Inside `hydo ci run` every stop of the explorer is
 that command's status 2.
 
-A CI job that fails on a finding runs `hydo ci run`, which exits with status 1 when a finding
-fails the project's policy (`hydo guide ci`). `hydo onboard --auto` exits with status 0 when its
-run without faults passed, and 1 when it stopped at a step that a person must fix.
+`hydo explore --configs` exits with status 0 when it explored every combination, 1 when
+`--fail-on` found a problem in a combination, and 2 when a combination was not explored. `hydo
+onboard --auto` exits with status 0 when its run without faults passed, and 2 when it stopped at
+a step that a person must fix.
+
+### Fail a CI job on a new problem
+
+`hydo explore --fail-on new` exits with status 1 when the exploration found a problem that the
+project does not know yet. A nightly job can run a long exploration this way, without a base
+commit to compare with:
+
+```sh
+hydo explore --seeds 1-2000 --fail-on new --record-findings
+```
+
+hydo compares each problem that the exploration found with the project's known findings. These
+are the findings that `hydo/known-findings.yaml` accepts, and the findings that the findings
+store (`hydo findings --help`) recorded for the project on any branch. Each problem gets one of
+these states:
+
+| State | Meaning |
+|---|---|
+| `new` | Neither the accepted list nor the store has it. |
+| `present` | The store has it open on a branch. |
+| `reappeared` | The store has it only as fixed: a run of its schedule passed after it was found. |
+| `accepted` | `hydo/known-findings.yaml` accepts it. It never fails the exploration. |
+
+`--fail-on` takes one state or several, for example `--fail-on new,reappeared`. It needs an
+exploration of seeds: with `--schedule` it is refused, because `hydo run` judges one schedule. It prints one
+line on stderr for each problem that fails the exploration. The line names the problem's key and
+the command that runs it again. A last line counts the other problems. hydo decides before `--record-findings`
+records the exploration, so the next exploration counts the same problem as `present`. The store
+is `HYDO_FINDINGS_STORE`, by default `~/.hydo/findings`. A CI job keeps it between runs with its
+cache, or it starts empty and only the accepted list counts. To accept a problem that the team
+expects, run `hydo ci accept KEY --reason TEXT` and commit the file.
+
+`--fail-on` compares with what the project knew before, not with the base commit of a change.
+To fail a pull request only on what the change caused, use `hydo ci run` (`hydo guide ci`). It
+takes the other states of `fail_on`, such as `pre-existing` and `regression`, which `hydo
+explore` refuses.
 
 ### A schedule that ran once runs once
 

@@ -164,6 +164,9 @@ pub struct Cli {
     /// `HYDO_RUN_EXIT_ZERO`: `hydo run` exits with status 0 whenever its run finished, whatever
     /// its verdict (Milestone 506; the status before it). False: the verdict's status.
     pub run_exit_zero: bool,
+    /// `HYDO_STOP_STATUS`: the exit status of a command that stops before it could do what was
+    /// asked (Milestone 520): 2, or 1 when the variable is `1` (the status before hydo 0.15.0).
+    pub stop_status: i32,
 }
 
 /// The default of `HYDO_RELEASE_URL`: the project's GitHub releases.
@@ -258,6 +261,7 @@ impl Cli {
             chrome: e.path_nonempty(HYDO_CHROME),
             ffmpeg: e.path_nonempty(HYDO_FFMPEG),
             run_exit_zero: e.set_not_0(HYDO_RUN_EXIT_ZERO),
+            stop_status: if e.is(HYDO_STOP_STATUS, "1") { 1 } else { 2 },
             findings_store: e
                 .path_nonempty(HYDO_FINDINGS_STORE)
                 .unwrap_or_else(|| Cache::from_env(e).home.join("findings")),

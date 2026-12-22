@@ -41,32 +41,90 @@ pub fn cmd_explore(ctx: &Ctx, argv: &[String]) -> i32 {
     }
     // Milestone 506: a stop of the explorer after its first schedule, and a wrong option, exit
     // with status 2, as every command that judges a system does when it could not finish; status
-    // 1 means only that the system broke a property (`hydo guide workflow`, "Exit statuses")
+    // 1 means only that the system broke a property (`hydo guide workflow`, "Exit statuses"), and
+    // since Milestone 520 that `--fail-on` found a problem. HYDO_STOP_STATUS=1 makes a stop 1.
     if !hydo_explore::NO_REFUSAL.load(std::sync::atomic::Ordering::Relaxed) {
-        crate::ctx::DIE_CODE.store(2, std::sync::atomic::Ordering::Relaxed);
-        hydo_explore::DIE_CODE.store(2, std::sync::atomic::Ordering::Relaxed);
+        let stop = crate::ctx::stop_status();
+        crate::ctx::DIE_CODE.store(stop, std::sync::atomic::Ordering::Relaxed);
+        hydo_explore::DIE_CODE.store(stop, std::sync::atomic::Ordering::Relaxed);
     }
     let json = argv.iter().any(|a| a == "--json");
     // Milestone 365: record the exploration's findings in the findings store at its end
     let record = argv.iter().any(|a| a == "--record-findings");
-    let args: Vec<String> = argv
+    let mut args: Vec<String> = argv
         .iter()
         .filter(|a| *a != "--json" && *a != "--record-findings")
         .cloned()
         .collect();
+    // Milestone 520: `--fail-on new[,reappeared,present]` exits with status 1 when the
+    // exploration found a problem in one of these states against the project's known findings
+    let fail_on = match take_fail_on(&mut args) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("hydo explore: {e}");
+            return 2;
+        }
+    };
+    // a `--schedule` exploration is one run without a list of failures: `hydo run` judges it
+    if fail_on.is_some() && args.iter().any(|a| a == "--schedule") {
+        eprintln!(
+            "hydo explore: --fail-on judges the problems of an exploration of seeds, and \
+             --schedule runs one schedule without them; `hydo run \"<schedule>\"` exits 1 for \
+             its VIOLATION"
+        );
+        return 2;
+    }
     let plain = !json && std::io::stdout().is_terminal();
-    let rc = explore_with(ctx, &args, plain);
+    let mut rc = explore_with(ctx, &args, plain);
+    let out = args
+        .iter()
+        .position(|a| a == "--out")
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .unwrap_or_else(|| pjoin(OUT, "explore"));
+    if let (Some(states), 0) = (&fail_on, rc) {
+        // decided before the record below, which makes this exploration's findings known
+        rc = judge_fail_on(ctx, Path::new(&out), states);
+    }
     if record && rc != hydo_explore::REFUSED {
-        let out = args
-            .iter()
-            .position(|a| a == "--out")
-            .and_then(|i| args.get(i + 1))
-            .cloned()
-            .unwrap_or_else(|| pjoin(OUT, "explore"));
         // a program reads the summary line last on stdout: the record's line goes to stderr
         crate::findings::record_after(ctx, Path::new(&out), !plain);
     }
     rc
+}
+
+/// Take `--fail-on STATES` out of the explorer's options (Milestone 520): None without it.
+pub fn take_fail_on(args: &mut Vec<String>) -> Result<Option<Vec<String>>, String> {
+    let Some(i) = args.iter().position(|a| a == "--fail-on") else {
+        return Ok(None);
+    };
+    let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")).cloned() else {
+        return Err(format!(
+            "--fail-on needs a state: {}",
+            crate::findings::FAIL_ON_STATES.join(", ")
+        ));
+    };
+    args.drain(i..i + 2);
+    crate::findings::parse_fail_on(&v).map(Some)
+}
+
+/// The status of an exploration in `out` that ran, by `--fail-on states` (Milestone 520): 1 when
+/// it found a problem in one of the states, else 0, and the stop status when its findings could
+/// not be read. Its lines go to stderr, so a program still reads the summary line last on stdout.
+pub fn judge_fail_on(ctx: &Ctx, out: &Path, states: &[String]) -> i32 {
+    let store = crate::findings::store_of(ctx, None);
+    match crate::findings::fail_on(&store, out, states, None) {
+        Ok(d) => {
+            for l in crate::findings::fail_on_lines(&d, states, &store, out) {
+                eprintln!("{l}");
+            }
+            i32::from(!d.failing.is_empty())
+        }
+        Err(e) => {
+            eprintln!("hydo explore --fail-on: the findings were not read: {e}");
+            crate::ctx::stop_status()
+        }
+    }
 }
 
 /// `hydo explore` with the end for a person (`plain`) or for a program (the summary line).

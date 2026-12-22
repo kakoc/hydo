@@ -110,7 +110,8 @@ pub fn main_if_asked(argv: &[String], plain_end: bool) -> Option<i32> {
         }
         Err(e) => {
             eprintln!("hydo explore --merge: {e}");
-            1
+            // the stop status (Milestone 520; 1 before)
+            crate::DIE_CODE.load(std::sync::atomic::Ordering::Relaxed)
         }
     })
 }

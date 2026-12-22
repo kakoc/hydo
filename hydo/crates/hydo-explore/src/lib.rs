@@ -58,10 +58,10 @@ pub mod turns;
 pub use run::{main_with, shrink_main, Drawer, Env};
 
 /// The exit status when the explorer cannot go on (a bad option, an engine that does not start).
-/// 1 by default; `hydo ci run` sets 2, its status for a run that could not be completed, so that a
-/// CI job never reads an explorer that stopped as a run that failed by the team's policy. `hydo
-/// explore` sets 2 as well (Milestone 506): status 1 means only that a system broke a property.
-pub static DIE_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
+/// 2 (Milestone 520; 1 before): status 1 means only that a system broke a property. `hydo ci
+/// run` keeps 2, its status for a run that could not be completed; `hydo` sets 1 for
+/// `HYDO_STOP_STATUS=1`, the status before hydo 0.15.0.
+pub static DIE_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(2);
 
 /// Every stop exits with [`DIE_CODE`], also before the first schedule ran: no refusal with
 /// [`REFUSED`]. `hydo ci run` sets it, whose every stop is its status 2 (Milestone 506; before,
