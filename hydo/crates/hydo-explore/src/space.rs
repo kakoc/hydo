@@ -691,6 +691,44 @@ impl Space {
         s
     }
 
+    /// Milestone 521: a warning, when the project's `faults:` list names pauses, clock jumps or
+    /// one-way network faults and the exploration's strategy draws them only with
+    /// `--new-faults` (the default `random` and `swarm`). The default stays: a strategy that
+    /// drew them would give every seed of every recorded exploration another schedule. Campaign
+    /// T explored ten apps with such a list and drew none of them; the first line of the
+    /// exploration named the option among the other kinds, which is easy to miss. `hydo
+    /// explore` prints this before the runs and again at the end. None when the manifest has no
+    /// `faults:` list (every kind is the default), when no such kind is listed, or when the
+    /// options draw them.
+    pub fn listed_not_drawn(&self, o: &Drawn) -> Option<String> {
+        if o.aimed || o.new_faults || matches!(o.strategy.as_str(), "swarm-pos" | "process") {
+            return None;
+        }
+        if !self.m.get("faults").is_some_and(truthy) {
+            return None;
+        }
+        let kinds: Vec<&str> = ["pause", "clock", "oneway"]
+            .into_iter()
+            .filter(|k| self.has_fault(k))
+            .collect();
+        let words: Vec<&str> = kinds.iter().map(|k| kind_words(k)).collect();
+        let list = match words.as_slice() {
+            [] => return None,
+            [x] => x.to_string(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        };
+        Some(format!(
+            "hydo explore: the project's faults: lists {list}, but the strategy {} draws them only \
+             with --new-faults, so this exploration tests none of them; add --new-faults (or use \
+             --strategy process, which draws them itself) to test them too",
+            if o.strategy.is_empty() {
+                "random"
+            } else {
+                o.strategy.as_str()
+            }
+        ))
+    }
+
     /// `describe()`: the fault space as JSON (`fault-space.json` in the exploration's folder).
     pub fn describe(&self) -> Value {
         let mut d = Map::new();

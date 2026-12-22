@@ -335,6 +335,86 @@ pub fn freshness(docker: &str, arch: &str, out: &str, reference: &str) -> Fresh 
     }
 }
 
+/// Milestone 521: the Dockerfiles in a folder and its folders up to three levels down, as
+/// paths relative to it, sorted: files named `Dockerfile`, `Dockerfile.<x>`, `<x>.Dockerfile` or
+/// `<x>.dockerfile`, but not a `.dockerignore` file. Hidden folders, `images/` (the saved image
+/// files) and the folders of other projects' code (`node_modules/`, `vendor/`, `target/`) are
+/// left out.
+pub fn dockerfiles_in(dir: &Path) -> Vec<String> {
+    fn walk(top: &Path, d: &Path, depth: usize, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        let mut es: Vec<_> = rd.flatten().collect();
+        es.sort_by_key(|e| e.file_name());
+        for e in es {
+            let name = e.file_name().to_string_lossy().to_string();
+            let path = e.path();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                if depth < 3
+                    && !name.starts_with('.')
+                    && !matches!(
+                        name.as_str(),
+                        "images" | "node_modules" | "vendor" | "target"
+                    )
+                {
+                    walk(top, &path, depth + 1, out);
+                }
+                continue;
+            }
+            let lower = name.to_ascii_lowercase();
+            let is = !lower.ends_with(".dockerignore")
+                && (lower == "dockerfile"
+                    || lower.starts_with("dockerfile.")
+                    || lower.ends_with(".dockerfile"));
+            if is {
+                if let Ok(rel) = path.strip_prefix(top) {
+                    out.push(rel.display().to_string());
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, 0, &mut out);
+    out.sort();
+    out
+}
+
+/// Milestone 521: what to do when the local Docker does not hold an image that `hydo compose
+/// --from-docker` saved from the Docker of the machine that imported the folder (in `dir`, the
+/// folder of fetch-images.sh). Before, fetch-images.sh stopped with Docker's own error, and a
+/// folder whose image was built by hand from a Dockerfile in it could not make its image on
+/// another machine (campaign T).
+pub fn missing_from_docker(dir: &Path, arch: &str, rf: &str, why: &str) -> String {
+    let files = dockerfiles_in(dir);
+    let plat = format!("linux/{}", plat_key(arch));
+    let build = match files.as_slice() {
+        [f] => format!(
+            "docker build --platform {plat} -t {} -f {} <its build context>",
+            shlex::quote(rf),
+            shlex::quote(f)
+        ),
+        _ => format!(
+            "docker build --platform {plat} -t {} -f <its Dockerfile> <its build context>",
+            shlex::quote(rf)
+        ),
+    };
+    let found = match files.as_slice() {
+        [] => String::new(),
+        [f] => format!(" This folder has the Dockerfile {f}."),
+        fs => format!(" This folder has the Dockerfiles {}.", fs.join(", ")),
+    };
+    format!(
+        "fetch-images.sh: {rf} is not in this machine's Docker ({why}). hydo compose \
+         --from-docker saved it from the Docker of the machine that imported this folder, so here \
+         Docker has to hold it first: pull it (docker pull {q}, after docker login when its \
+         registry needs one), or build it from the Dockerfile it came from ({build}), then run \
+         sh fetch-images.sh again.{found} So that fetch-images.sh builds it on every machine by \
+         itself, give its service in the Compose file `build:` (its context: and dockerfile:) \
+         next to `image: {rf}` and run hydo compose again.",
+        q = shlex::quote(rf)
+    )
+}
+
 const DOCKER_USAGE: &str =
     "hydo-fetch-image docker -- save one image from the local Docker and check it against its pin
 (fetch-images.sh calls it for the images that `hydo compose --from-docker` took from there).
@@ -430,6 +510,10 @@ pub fn docker_main(a: &[String]) -> i32 {
         Ok(x) => x,
         Err(e) => {
             eprintln!("{p}: {rf} for {arch}: {e}");
+            // Milestone 521: the image is not in this machine's Docker at all: say what to do
+            if let Err(why) = docker_image_id(&d, arch, rf) {
+                eprintln!("{}", missing_from_docker(Path::new("."), arch, rf, &why));
+            }
             return 1;
         }
     };

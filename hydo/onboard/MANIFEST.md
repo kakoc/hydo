@@ -886,7 +886,7 @@ each service whose environment comes from Kubernetes Secrets, in a folder with a
 |---|---|
 | `HYDO_FROM`, `HYDO_TO` | the workload step range (`workload.run` only) |
 | `HYDO_STEPS` | `workload.steps` |
-| `HYDO_ACKED` | file: one id per line for every operation the client saw acknowledged. The workload appends; invariants read. Carried across a power cut. |
+| `HYDO_ACKED` | file: one line per operation the client saw acknowledged, usually its id. The workload appends; invariants read. A power cut carries each line into the recovery boot as written, also a line of several words such as `post 1 0` (since Milestone 521; before, each word became a line of its own). |
 | `HYDO_OUTCOMES` | file: `<id> ack|failed|unknown` per attempt (the last line per id wins) |
 | `HYDO_FAILED` | file: ids whose last outcome was `failed` (computed before the check) |
 | `HYDO_FAULTS` | file: one line per fault of the run so far (`guest.faults_file: true` only; see "The run's faults") |
@@ -4604,7 +4604,7 @@ What each line adds:
 
 | line | the command or check | what fails |
 |---|---|---|
-| `keep <name> <path>` after a `setup` line | `hydo-drive init` keeps the field as `{name}`, in `$HYDO_OUTCOMES` as `@<name>~<value> var`. The manifest gets `test.first_records: true`, so the run and the recovery boot after a power cut have it | an answer without the field stops `init` with a line that names the `keep` line |
+| `keep <name> <path>` after a `setup` line | `hydo-drive init` keeps the field as `{name}`, in `$HYDO_OUTCOMES` as `@<name>~<value> var`. The manifest gets `test.first_records: true`, so the run and the recovery boot after a power cut have it. Without that key, the workload's first `hydo-drive` command writes the kept names into the run's `$HYDO_OUTCOMES`, which a power cut carries (Milestone 521) | an answer without the field stops `init` with a line that names the `keep` line |
 | `list <path>`, `count <path>` | `workload/parallel_driver_drive_list` reads the list as a client does. At the end the read-back reads it until every acknowledged item that its own read finds is in it, or `settle` passes | the assertion `drive.<id>.list_shows_acked` (and `drive.<id>.count_counts_acked` when the count is smaller than the number of those items) |
 | `patch <METHOD> <path> <body>` | `workload/parallel_driver_drive_patch` sends it with the command's own `{v}`, while other commands write | the trial patch of `init`, when the server refuses it |
 | `aggregate <path> <field>`, `children <path> <list>` | `init` keeps the field minus the number of children. At the end the read-back reads both until the difference is the same, or `settle` passes | the assertion `drive.<id>.aggregate_matches_children` |

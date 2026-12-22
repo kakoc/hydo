@@ -213,6 +213,13 @@ hydo compose docker-compose.yaml --out hydo/hydo.yaml --images-dir images --from
 - `sh hydo/fetch-images.sh` saves the file again where it is missing, for example in a fresh
   checkout. When the local Docker holds another image under that name, the script stops at the
   pin. `HYDO_ACCEPT_REBUILD=1` takes the new file and records the new pin.
+- On a machine whose Docker does not hold the image, the script stops and says what to do: pull
+  the image, or build it from its Dockerfile, and run the script again.
+
+An image that you built yourself from a Dockerfile is not for `--from-docker`. Give its service
+`build:` (its `context:` and `dockerfile:`) next to `image:` in the Compose file. Then `hydo
+compose` builds it, and `fetch-images.sh` builds it again on every machine where the file is
+missing. With `--from-docker`, `hydo compose` warns when the folder has a Dockerfile.
 
 **From Kubernetes manifests** (a folder of manifests, a Helm chart, or a Kustomize folder):
 

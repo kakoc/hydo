@@ -394,8 +394,15 @@ impl Fake {
     }
 
     /// The workload's effect: ids [from, to) get outcomes, the ok ones are acknowledged. The
-    /// outcomes, in order.
-    fn workload(&mut self, from: u64, to: u64, retry: bool) -> Vec<(u64, &'static str)> {
+    /// outcomes, in order. `words` (Milestone 521: `HYDO_FAKE_ACKED_WORDS` in the workload's
+    /// command): each acknowledgement is a line of three words, `post <id> 0`.
+    fn workload(
+        &mut self,
+        from: u64,
+        to: u64,
+        retry: bool,
+        words: bool,
+    ) -> Vec<(u64, &'static str)> {
         let mut got = Vec::new();
         let acked = "/tmp/hydo/acked".to_string();
         let outc = "/tmp/hydo/outcomes".to_string();
@@ -446,7 +453,11 @@ impl Fake {
                     .files
                     .entry(acked.clone())
                     .or_default()
-                    .push_str(&format!("{i}\n"));
+                    .push_str(&if words {
+                        format!("post {i} 0\n")
+                    } else {
+                        format!("{i}\n")
+                    });
             }
             got.push((i, o));
         }
@@ -888,7 +899,8 @@ impl Fake {
                         1 => 1,
                         _ => 0,
                     };
-                    let got = self.workload(f, t2, h == "retry");
+                    let words = s.argv.join(" ").contains("HYDO_FAKE_ACKED_WORDS");
+                    let got = self.workload(f, t2, h == "retry", words);
                     if h == "workload" {
                         self.sdk_records(t, &got);
                     }

@@ -512,3 +512,80 @@ fn fetch_images_builds_a_file_that_is_there_again() {
     assert!(w[0].contains("HYDO_ACCEPT_REBUILD=1 sh "), "{}", w[0]);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// Milestone 521: an image built by hand from a Dockerfile of the folder and imported with
+/// `--from-docker` (campaign T: a self-contained app image). The import warns that another
+/// machine cannot make the image and names the Dockerfile and `build:`; fetch-images.sh on a
+/// machine whose Docker does not hold the image says what to do instead of Docker's error alone.
+#[test]
+fn a_from_docker_image_built_by_hand_names_its_dockerfile() {
+    let d = dir("from-docker-by-hand");
+    let a = archive(&d.join("img.tar"), host().1, "2026-01-01T00:00:00Z", "/app");
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let docker = bin.join("docker");
+    // the Docker holds shop-app:1 while d/have exists
+    executable(
+        &docker,
+        &format!(
+            "#!/bin/sh\nd={}\ncase \"$1\" in\nversion) exit 0;;\nsave) [ -e \"$d/have\" ] || {{ echo 'Error response from daemon: reference does not exist' >&2; exit 1; }}\n  while [ $# -gt 0 ]; do [ \"$1\" = -o ] && cp \"$d/img.tar\" \"$2\"; shift; done; exit 0;;\nimage) [ -e \"$d/have\" ] || {{ echo 'Error: No such image: shop-app:1' >&2; exit 1; }}; echo \"{a} {}\"; exit 0;;\nesac\nexit 1\n",
+            d.display(),
+            host().1
+        ),
+    );
+    std::fs::write(d.join("have"), "").unwrap();
+    std::fs::create_dir_all(d.join("shop/app-image")).unwrap();
+    std::fs::write(d.join("shop/app-image/Dockerfile"), "FROM scratch\n").unwrap();
+    std::fs::write(d.join("shop/app-image/Dockerfile.dockerignore"), ".git\n").unwrap();
+    let docker = docker.display().to_string();
+    let (rc, m) = compose(
+        &d,
+        "services:\n  app:\n    image: shop-app:1\n",
+        &["--from-docker", "--docker", &docker],
+    );
+    assert_eq!(rc, 0, "{m}");
+    assert_eq!(lock(&d)["images"]["shop-app:1"]["from_docker"], true);
+    assert!(
+        m.contains("the folder has the Dockerfile app-image/Dockerfile"),
+        "{m}"
+    );
+    assert!(m.contains("`build:` (context: and dockerfile:)"), "{m}");
+    // another machine: neither the file nor the image in its Docker
+    std::fs::remove_file(d.join("have")).unwrap();
+    let file = d.join("shop").join(host_file("shop-app-1"));
+    if file.is_dir() {
+        std::fs::remove_dir_all(&file).unwrap();
+    } else {
+        std::fs::remove_file(&file).unwrap();
+    }
+    let (rc, err) = fetch(&d, &[(DOCKER, docker.as_str())]);
+    assert_eq!(rc, 1, "{err}");
+    assert!(
+        err.contains("shop-app:1 is not in this machine's Docker"),
+        "{err}"
+    );
+    assert!(
+        err.contains("This folder has the Dockerfile app-image/Dockerfile."),
+        "{err}"
+    );
+    assert!(
+        err.contains("-t shop-app:1 -f app-image/Dockerfile <its build context>"),
+        "{err}"
+    );
+    assert!(
+        err.contains("`build:` (its context: and dockerfile:)"),
+        "{err}"
+    );
+    // without a Dockerfile in the folder the import says nothing more
+    let d2 = dir("from-docker-no-dockerfile");
+    std::fs::write(d.join("have"), "").unwrap();
+    let (rc, m) = compose(
+        &d2,
+        "services:\n  app:\n    image: shop-app:1\n",
+        &["--from-docker", "--docker", &docker],
+    );
+    assert_eq!(rc, 0, "{m}");
+    assert!(!m.contains("the folder has the Dockerfile"), "{m}");
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_dir_all(&d2);
+}

@@ -45,7 +45,14 @@ pub fn vars() -> BTreeMap<String, String> {
             }
         }
     }
-    for l in outcomes_file().lines() {
+    m.extend(outcome_vars(&outcomes_file()));
+    m
+}
+
+/// The kept names of `$HYDO_OUTCOMES` alone: its `@<name>~<value> var` lines, the last of each.
+fn outcome_vars(outcomes: &str) -> BTreeMap<String, String> {
+    let mut m = BTreeMap::new();
+    for l in outcomes.lines() {
         if let Some(w) = l
             .strip_prefix('@')
             .and_then(|r| r.split_whitespace().next())
@@ -56,6 +63,40 @@ pub fn vars() -> BTreeMap<String, String> {
         }
     }
     m
+}
+
+/// Milestone 521: the kept names that the state folder has and `$HYDO_OUTCOMES` lacks (or has
+/// with another value), as their `@<name>~<value> var` lines. `init` keeps them in both, but
+/// without `test.first_records: true` a run's `$HYDO_OUTCOMES` starts empty, and the state
+/// folder (in `/tmp`) is gone in the recovery boot after a power cut, so a later line's
+/// `{<name>}` was empty there and its request failed (an answer `400 Object not found`), which
+/// hydo reported as the system's failure.
+pub fn missing_var_lines(state_vars: &str, outcomes: &str) -> Vec<String> {
+    let have = outcome_vars(outcomes);
+    let mut want: BTreeMap<&str, &str> = BTreeMap::new();
+    for l in state_vars.lines() {
+        if let Some((k, v)) = l.split_once('\t') {
+            want.insert(k, v);
+        }
+    }
+    want.into_iter()
+        .filter(|(k, v)| have.get(*k).map(String::as_str) != Some(*v))
+        .map(|(k, v)| format!("@{k}~{} var", sid_word(v)))
+        .collect()
+}
+
+/// Milestone 521: a command of the workload first writes the kept names that `$HYDO_OUTCOMES`
+/// lacks into it ([`missing_var_lines`]), so that a power cut carries them into the recovery
+/// boot as it carries the outcomes, with or without `test.first_records`. A run whose
+/// `$HYDO_OUTCOMES` already has them (`hydo onboard --auto` sets `first_records`) writes
+/// nothing.
+pub fn carry_vars() {
+    let Ok(t) = std::fs::read_to_string(state_dir().join("vars")) else {
+        return;
+    };
+    for l in missing_var_lines(&t, &outcomes_file()) {
+        append("HYDO_OUTCOMES", &l);
+    }
 }
 
 fn set_var(name: &str, value: &str) {

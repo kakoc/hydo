@@ -1467,6 +1467,10 @@ pub fn main_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i
             return 2;
         }
     };
+    // Milestone 521: the workload's commands carry the kept names into $HYDO_OUTCOMES
+    if matches!(first, "write" | "list" | "patch" | "job") {
+        ops::carry_vars();
+    }
     match first {
         "write" => cmd_write(&p, &args[1..], out),
         "readback" => cmd_readback(&p, out),

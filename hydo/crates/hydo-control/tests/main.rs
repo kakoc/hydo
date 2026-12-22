@@ -6,6 +6,7 @@
 mod support;
 mod tmpdir;
 
+mod acked_lines;
 mod cgroup2_mount;
 mod clock_cut;
 mod command_out;
