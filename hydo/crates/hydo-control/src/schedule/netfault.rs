@@ -53,6 +53,14 @@ pub(super) struct Net {
     /// NET_DEVS (network: bridge): the devices of the faults in force, as (namespace file or
     /// "-" for the guest's own, device).
     devs: Vec<(String, String)>,
+    /// Milestone 518 (tentative number): the directed links that the N= and the O= fault of
+    /// several links cut ([`Net::net_on_links`]), for [`Net::cuts`]; the last one put on, until
+    /// its token takes it.
+    n_links: Vec<(String, String)>,
+    o_links: Vec<(String, String)>,
+    last_links: Vec<(String, String)>,
+    /// Milestone 518: every fault was healed at the end ([`Net::heal_at_end`]).
+    healed: bool,
 }
 
 impl Default for Net {
@@ -68,6 +76,10 @@ impl Default for Net {
             oneup: false,
             net_args: Vec::new(),
             devs: Vec::new(),
+            n_links: Vec::new(),
+            o_links: Vec::new(),
+            last_links: Vec::new(),
+            healed: false,
         }
     }
 }
@@ -416,6 +428,37 @@ impl Net {
         [self.nfrom, self.nto, self.ofrom, self.oto]
     }
 
+    /// Milestone 518 (tentative number): whether a network fault in force now drops or corrupts
+    /// the packets between the services `a` and `b`, in either direction: an `N=` or `O=` fault
+    /// with `loss` or `corrupt` on `b`'s port, on the link `a-b`, on every link of `a` or of `b`,
+    /// or on links of a partition that puts them on two sides. A fault of delays, duplicates or
+    /// reordering only slows the path, so it does not cut it off.
+    pub(super) fn cuts(&self, a: &str, b: &str) -> bool {
+        let pair = |x: &str, y: &str| (x == a && y == b) || (x == b && y == a);
+        let on = |tok: &Option<NetTok>, up: bool, links: &[(String, String)]| -> bool {
+            let Some(t) = tok else { return false };
+            if !up
+                || !t
+                    .netem
+                    .iter()
+                    .any(|n| matches!(n, Netem::Loss(p) | Netem::Corrupt(p) if *p > 0))
+            {
+                return false;
+            }
+            if t.is_many() {
+                return links.iter().any(|(x, y)| pair(x, y));
+            }
+            match &t.target {
+                NetTarget::Service(x) => x == b,
+                NetTarget::Link(x, y) => pair(x, y),
+                NetTarget::LinkAll(x) => x == a || x == b,
+                _ => links.iter().any(|(x, y)| pair(x, y)),
+            }
+        };
+        !self.healed
+            && (on(&self.n, self.netup, &self.n_links) || on(&self.o, self.oneup, &self.o_links))
+    }
+
     /// Before step p, right after the cut check: `p == nto && netup`.
     pub(super) fn heal_n_at(&mut self, fx: &mut F<'_>, ctx: &Ctx, p: i64) -> Step<()> {
         if p == self.nto && self.netup {
@@ -468,6 +511,7 @@ impl Net {
             };
             if on {
                 self.netup = true;
+                self.n_links = std::mem::take(&mut self.last_links);
                 self.record(fx, m, "network", 'N', faultlog::step(p))?;
             }
         }
@@ -495,6 +539,7 @@ impl Net {
             };
             if on {
                 self.oneup = true;
+                self.o_links = std::mem::take(&mut self.last_links);
                 self.record(fx, m, "oneway", 'O', faultlog::step(p))?;
                 xassert(
                     fx,
@@ -509,6 +554,7 @@ impl Net {
 
     /// No cut: `[ $netup = 1 ] && ...; [ $oneup = 1 ] && ...`.
     pub(super) fn heal_at_end(&mut self, fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
+        self.healed = true;
         if self.netup {
             let m = faultlog::mark(fx)?;
             self.net_off(fx, ctx)?;
@@ -821,6 +867,7 @@ impl Net {
             return Ok(false);
         }
         let links = self.links_of(fx, ctx, tok, m)?;
+        self.last_links = links.clone();
         if links.is_empty() {
             log(
                 fx,

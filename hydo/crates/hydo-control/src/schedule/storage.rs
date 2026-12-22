@@ -39,7 +39,7 @@
 use super::{
     bb, busybox, call, die_oracle, env, log, run, secs, sh, svc_sig, xassert, Conversation, Ctx, F,
 };
-use crate::flow::Step;
+use crate::flow::{Memo, Step};
 use crate::plan::PlanStorage;
 use hydo_agent_proto::msg::{Command, Mkdir, Mount, MountFlag, Read, Reply, Sig, Signal};
 use hydo_schedule::{Corruption, Edit};
@@ -520,6 +520,12 @@ pub(super) fn link_cut_timer(
     }
     log(fx, format!("LINK of {svc} cut (timer, for {dur}ms)"));
     super::faultlog::record(fx, m, "link-cut", svc, &place)?;
+    // Milestone 518 (tentative number): a restart's readiness check waits until the links are back
+    let held = svc.to_string();
+    fx.effect(move |h, _| {
+        h.timed.insert(held, super::Gone::TimedCut);
+        Memo::Unit
+    });
     xassert(
         fx,
         "reachable",
@@ -529,6 +535,11 @@ pub(super) fn link_cut_timer(
     run(fx, vec![bb(ctx), "sleep".into(), secs(dur, 6)], e, None)?;
     let m = super::faultlog::mark(fx)?;
     links(fx, ctx, svc, true)?;
+    let held = svc.to_string();
+    fx.effect(move |h, _| {
+        h.timed.remove(&held);
+        Memo::Unit
+    });
     log(fx, format!("LINK of {svc} back (timer)"));
     super::faultlog::record(fx, m, "link-up", svc, &place)?;
     Ok(())
