@@ -871,10 +871,23 @@ type RedisOf = (u16, &'static str, Option<String>, String, Option<String>);
 pub const KAFKA_NO_FSYNC: &str = "Kafka does not call fsync by default and relies on replication (docs/operations/hardware-and-os.md: \"We recommend using the default flush settings which disable application fsync entirely\"), so a power cut of every replica at once loses acknowledged records";
 pub const REDIS_EVERYSEC: &str = "appendfsync everysec: Redis documents the loss of up to one second of writes when the machine loses its power";
 
+/// Whether a Redis-compatible store's command line asks for a password (`--requirepass`).
+fn redis_with_password(s: &Svc) -> bool {
+    let img = image_name(&s.image);
+    REDIS_IMAGES.iter().any(|k| img.contains(*k)) && s.cmd.iter().any(|a| a.contains("requirepass"))
+}
+
 /// A Redis-compatible store's driver, or None.
 fn redis_of(s: &Svc) -> Option<RedisOf> {
     let img = image_name(&s.image);
     let kind = REDIS_IMAGES.iter().find(|k| img.contains(*k))?;
+    // Milestone 499 (tentative number): a store that asks for a password (`redis-server
+    // --requirepass ...`, Ghostfolio's) answers hydo-drive's PING and writes with NOAUTH, and
+    // hydo-drive sends no AUTH: its readiness check is the import's (`redis-cli --pass`), and
+    // it gets no workload of its own. Before, its probe never passed and the run stopped
+    if redis_with_password(s) {
+        return None;
+    }
     let port = s
         .port
         .or_else(|| opt(&s.cmd, &["--port", "port"]).and_then(|p| p.parse().ok()))
@@ -4098,10 +4111,17 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             .iter()
             .any(|l| l.starts_with(&format!("{}:", s.name)))
         {
-            g.said.push(format!(
-                "{}: no resource (no known protocol, OpenAPI description or write route for it)",
-                s.name
-            ));
+            g.said.push(if redis_with_password(s) {
+                format!(
+                    "{}: no resource: the store asks for a password (requirepass), which hydo-drive does not send; its readiness check is the import's",
+                    s.name
+                )
+            } else {
+                format!(
+                    "{}: no resource (no known protocol, OpenAPI description or write route for it)",
+                    s.name
+                )
+            });
         }
     }
     if res == 0 && !sql {
@@ -4590,8 +4610,38 @@ pub fn refuse_start(dir: &Path, had_hydo: bool, importable: bool) -> Option<Stri
     None
 }
 
+/// The output of `hydo build hydo/hydo.yaml --check` in `dir` (its warnings and refusals).
+fn build_check(dir: &Path) -> Option<String> {
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hydo"));
+    std::process::Command::new(&exe)
+        .args(["build", "hydo/hydo.yaml", "--check"])
+        .current_dir(dir)
+        .output()
+        .ok()
+        .map(|o| {
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            )
+        })
+}
+
 /// One step of `--auto`: `hydo <args>` (or `sh <script>`) in `dir`, its output shown as it comes.
 fn step(n: usize, of: usize, what: &str, dir: &Path, prog: &str, args: &[String]) -> (bool, f64) {
+    step_env(n, of, what, dir, prog, args, &[])
+}
+
+/// [`step`] with more environment variables for the program (shown before its command).
+fn step_env(
+    n: usize,
+    of: usize,
+    what: &str,
+    dir: &Path,
+    prog: &str,
+    args: &[String],
+    env: &[(&str, &str)],
+) -> (bool, f64) {
     let shown: Vec<String> = args
         .iter()
         .map(|a| {
@@ -4602,8 +4652,9 @@ fn step(n: usize, of: usize, what: &str, dir: &Path, prog: &str, args: &[String]
             }
         })
         .collect();
+    let vars: String = env.iter().map(|(k, v)| format!("{k}={v} ")).collect();
     println!(
-        "hydo: auto: step {n} of {of}, {what}: {} {}",
+        "hydo: auto: step {n} of {of}, {what}: {vars}{} {}",
         if prog == "sh" { "sh" } else { "hydo" },
         shown.join(" ")
     );
@@ -4615,6 +4666,7 @@ fn step(n: usize, of: usize, what: &str, dir: &Path, prog: &str, args: &[String]
     };
     let ok = std::process::Command::new(exe)
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(dir)
         .status()
         .map(|s| s.success())
@@ -5921,6 +5973,33 @@ pub fn run_auto(
             "sh",
             &[fetch.display().to_string()],
         );
+        // Milestone 499 (tentative number): the import built each `build:` image and pinned it,
+        // and then `hydo onboard` wrote hydo/, `.gitignore` and `AGENTS.md`, which are inside a
+        // build context of the repository's top (Healthchecks' `..`, Rallly's `.`). The script
+        // builds the image again, gets other bytes, and stops at the pin. For a folder that
+        // this run imported, the new build is the same sources with hydo's files: it is taken
+        // and pinned again, once
+        let local_build = std::fs::read_to_string(hydo.join("hydo-compose.lock.json"))
+            .map(|t| t.contains("\"local_build\": true"))
+            .unwrap_or(false);
+        let ok = ok
+            || {
+                !had_hydo
+                    && local_build
+                    && {
+                        println!("hydo: auto: an image built locally differs from the import's pin, most often because hydo onboard wrote hydo/, .gitignore and AGENTS.md into its build context after the import built it; the new build is taken and pinned again (HYDO_ACCEPT_REBUILD=1)");
+                        step_env(
+                            2,
+                            of,
+                            "the images, a local build pinned again",
+                            dir,
+                            "sh",
+                            &[fetch.display().to_string()],
+                            &[("HYDO_ACCEPT_REBUILD", "1")],
+                        )
+                        .0
+                    }
+            };
         if !ok {
             println!("hydo: auto: fetching the images stopped (above): a person must make them reachable (a registry login, or `hydo compose --from-docker`), then run `hydo onboard --auto` again");
             return 1;
@@ -5928,21 +6007,8 @@ pub fn run_auto(
     }
     // 3. the image, on a disk that the engine maps
     if !had_hydo {
-        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("hydo"));
-        let check = || {
-            std::process::Command::new(&exe)
-                .args(["build", "hydo/hydo.yaml", "--check"])
-                .current_dir(dir)
-                .output()
-                .map(|o| {
-                    format!(
-                        "{}{}",
-                        String::from_utf8_lossy(&o.stdout),
-                        String::from_utf8_lossy(&o.stderr)
-                    )
-                })
-        };
-        if let Ok(mut said) = check() {
+        let check = || build_check(dir);
+        if let Some(mut said) = check() {
             let y = hydo.join("hydo.yaml");
             if let (Ok(text), Some(r)) = (
                 std::fs::read_to_string(&y),
@@ -5955,7 +6021,7 @@ pub fn run_auto(
                         // Milestone 437 (tentative number): the check refuses a disk before it
                         // gives its warnings, so the warnings come from a second check (Twenty's
                         // `/app/.local-storage` got no tmpfs in campaign K)
-                        if let Ok(again) = check() {
+                        if let Some(again) = check() {
                             said = again;
                         }
                     }
@@ -6026,6 +6092,7 @@ pub fn run_auto(
     let mut overlay_fixed = false;
     let mut tmpfs_rounds = 0;
     let mut oom_raises = 0;
+    let mut disk_refits = 0;
     let (text, run_s, explored) = loop {
         tries += 1;
         let (ok, _) = step(
@@ -6036,6 +6103,26 @@ pub fn run_auto(
             "hydo",
             &["build".into(), "hydo/hydo.yaml".into()],
         );
+        // Milestone 499 (tentative number): a fix of the run below that adds a writable layer
+        // (`writable: overlay`) or a tmpfs makes the disk larger, and the disk that fitted
+        // before the first build may not fit any more (Linkwarden's 4,161 MiB). The data disk is
+        // fitted again, as before the first build, at most twice
+        if !ok && !had_hydo && disk_refits < 2 {
+            let y = hydo.join("hydo.yaml");
+            let refit = build_check(dir).and_then(|said| {
+                let r = said
+                    .lines()
+                    .find(|l| l.contains("that the hvx engine maps"))?;
+                fit_disk(&std::fs::read_to_string(&y).ok()?, r)
+            });
+            if let Some((t, what)) = refit {
+                if std::fs::write(&y, t).is_ok() {
+                    disk_refits += 1;
+                    println!("hydo: auto: the build stopped: {what}; the image once more");
+                    continue;
+                }
+            }
+        }
         if !ok {
             println!("hydo: auto: the build stopped (above): a person must fix what it names in hydo/hydo.yaml, then run `hydo onboard --auto` again");
             return 1;

@@ -509,6 +509,10 @@ pub enum SecretForm {
     Hex(usize),
     /// Base64 of `n` bytes (`openssl rand -base64 <n>`).
     Base64(usize),
+    /// Milestone 499 (tentative number): Laravel's application key, which `php artisan
+    /// key:generate` makes: `base64:` and base64 of 32 bytes. Laravel refuses another length
+    /// (`Unsupported cipher or incorrect key length`).
+    Laravel,
 }
 
 /// The number before or after a word in a text: `rand -hex 32`, `64-character`, `32 characters`.
@@ -541,6 +545,9 @@ fn number_before(t: &str, word: &str) -> Option<usize> {
 /// 64-character hex string", "at least 32 characters").
 pub fn form_in(line: &str) -> Option<SecretForm> {
     let l = line.to_ascii_lowercase();
+    if l.contains("key:generate") {
+        return Some(SecretForm::Laravel);
+    }
     if let Some(n) = number_near(&l, "rand -hex") {
         return Some(SecretForm::Hex(2 * n));
     }
@@ -564,10 +571,9 @@ pub fn form_in(line: &str) -> Option<SecretForm> {
     None
 }
 
-/// Milestone 479 (tentative number): the form that the documentation names for the variable
-/// `k`: a line that names it, or the three lines above it (a Compose file's comment), in each
-/// of `docs`.
-pub fn secret_form(k: &str, docs: &[String]) -> Option<SecretForm> {
+/// The lines of `docs` that tell of the variable `k`: each line that names it, then the comment
+/// lines just above it (at most three, nearest first).
+fn lines_of<'a>(k: &str, docs: &'a [String]) -> Vec<&'a str> {
     let named = |l: &str| {
         l.match_indices(k).any(|(i, _)| {
             let before = l[..i].chars().last();
@@ -576,28 +582,41 @@ pub fn secret_form(k: &str, docs: &[String]) -> Option<SecretForm> {
                 && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
         })
     };
+    let mut out = Vec::new();
     for d in docs {
         let lines: Vec<&str> = d.lines().collect();
         for (i, l) in lines.iter().enumerate() {
             if !named(l) {
                 continue;
             }
-            // the line itself, then its comment lines above it, nearest first
-            if let Some(f) = form_in(l) {
-                return Some(f);
-            }
+            out.push(*l);
             for j in (i.saturating_sub(3)..i).rev() {
                 let t = lines[j].trim_start();
                 if !(t.starts_with('#') || t.starts_with("//")) {
                     break;
                 }
-                if let Some(f) = form_in(t) {
-                    return Some(f);
-                }
+                out.push(t);
             }
         }
     }
-    None
+    out
+}
+
+/// Milestone 479 (tentative number): the form that the documentation names for the variable
+/// `k`: a line that names it, or the three lines above it (a Compose file's comment), in each
+/// of `docs`.
+pub fn secret_form(k: &str, docs: &[String]) -> Option<SecretForm> {
+    lines_of(k, docs).into_iter().find_map(form_in)
+}
+
+/// Milestone 499 (tentative number): whether the documentation calls the variable `k` required
+/// or has a person generate it, on a line that names it or in the comment above it (Snipe-IT's
+/// `# REQUIRED. Generate an APP_KEY with ...` over `APP_KEY=`).
+pub fn required_by_docs(k: &str, docs: &[String]) -> bool {
+    lines_of(k, docs).into_iter().any(|l| {
+        let l = l.to_ascii_lowercase();
+        l.contains("required") || l.contains("generate") || l.contains("must be set")
+    })
 }
 
 /// Bytes of a secret: SHA-256 of the variable's name, chained, so that every import gives the
@@ -621,6 +640,7 @@ fn secret_bytes(k: &str, n: usize) -> Vec<u8> {
 /// The test secret of the variable `k` in the form `f`.
 pub fn secret_of_form(k: &str, f: SecretForm) -> String {
     match f {
+        SecretForm::Laravel => format!("base64:{}", secret_of_form(k, SecretForm::Base64(32))),
         SecretForm::Hex(n) => secret_bytes(k, n.div_ceil(2))
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -666,6 +686,9 @@ pub fn documented_secret(k: &str, value: Option<&str>, docs: &[String]) -> (Stri
             match f {
                 SecretForm::Hex(n) => format!(", {n} hexadecimal digits as the documentation asks"),
                 SecretForm::Base64(n) => format!(", base64 of {n} bytes as the documentation asks"),
+                SecretForm::Laravel => {
+                    ", Laravel's form (base64: and 32 bytes) as the documentation's key:generate makes".to_string()
+                }
             },
         ),
         None => (test_secret(k), String::new()),
