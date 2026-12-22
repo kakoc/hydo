@@ -602,6 +602,51 @@ without the stale event fields became the default together, so that the KVM valu
 re-recorded once (docs/REBASELINE.md section 19). The image's epoch decides both
 (`hydo_image::defaults`): an image built before keeps the mode off and the leftovers hashed.
 
+## The guest's debug registers (Milestone 515, tentative number)
+
+The spin observer, the function contracts and the system-call clock stop the vCPU at hardware
+instruction breakpoints (`KVM_SET_GUEST_DEBUG` with `KVM_GUESTDBG_USE_HW_BP`). KVM keeps such
+host breakpoints apart from the guest's own debug registers, but only while the guest's accesses
+to its debug registers exit to KVM. This section describes when they do not, and the rule that
+keeps the two apart.
+
+**What KVM does.** While guest debugging is off, KVM answers the guest's first `MOV` to or from a
+debug register in a different way. It turns the exits of such accesses off, puts the guest's
+values into the hardware, and runs the instruction again
+(`KVM_DEBUGREG_WONT_EXIT`). At the next VM exit it reads the hardware's debug registers back as
+the guest's. A kick of the watchdog between the two leaves that state, with the vCPU at the
+instruction. When the engine then sets a breakpoint, KVM puts it into the hardware for the next
+run. At the run's first VM exit it reads the breakpoint back as the guest's own DR0 and DR7.
+Linux logs a warning for this state on the host (`WARNING: arch/x86/kvm/x86.c:11053 at
+vcpu_enter_guest`).
+
+**What the guest did then.** Linux clears its debug registers in `cpu_init` early in the boot
+(`clear_all_debug_regs`: `mov dr0, rdx`, then DR1, DR2, DR3, DR6 and DR7). A full-state look at a
+kick there armed its breakpoint at the `mov dr0`. The guest then had an enabled breakpoint at that
+instruction in its own registers. It took a debug exception there before the instruction ran, and
+its handler (`exc_debug`) returned to the same instruction without RF, so the exception came
+again. The run ended `ERROR boot: SPIN`. A kick at the `mov dr6` left the look's address in the
+guest's DR0 without the enable bit, and the run gave another fingerprint.
+
+**The rule.** `Cpu::dr_unsettled` says when KVM may have that state: the last run ended at a kick,
+guest debugging was off in that run, and the instruction at RIP moves a debug register
+(`spin::mov_dr`). Then:
+
+- the full-state look gives up, as for any instruction it cannot use, and the guest runs on as in
+  free running;
+- the function contracts' and the system-call clock's breakpoints do not go in, as when KVM
+  refuses them, and go in before a later run;
+- the register look of the observer needs no rule: it does not step a `MOV` of a debug register.
+
+The rule changes only runs that the kick's host time decided, so no recorded value moves. From the
+fingerprint epoch 10 the engine keeps KVM's guest debugging on for the whole run, with
+`KVM_GUESTDBG_ENABLE` and no breakpoint between the engine's breakpoints
+(`EpochDefaults::kvm_guest_debug`, `HYDO_KVM_GUEST_DEBUG`). Every access of the guest to a debug
+register then exits to KVM, so that state never arises. DR6 then reads as KVM models it, not as
+the host's CPU leaves it. Its two host bits are already out of the fingerprint
+("Fingerprints across CPU vendors" below). The code is `KvmCpu::unsettled` and
+`KvmCpu::keep_debug_on` in `hydo/crates/hydo-kvm/src/sys.rs`.
+
 ## Where a run's host time goes (Milestone 472, tentative number)
 
 `HYDO_KVM_PHASES=1` makes the engine add the host time of each part of its run loop to a part and
@@ -664,6 +709,7 @@ What Milestone 472 measured with it on GitHub's runners, and changed:
 | the random pool | seeded only from the exit clock and the guest's own inputs; RDRAND/RDSEED absent | runs twice identical |
 | guest RAM's initial contents | anonymous zero pages | — |
 | a kick (the watchdog's signal) | not an exit: nothing changes in the guest, nothing is counted | the run loop |
+| a kick at an instruction that moves a debug register (a look's breakpoint came back as the guest's own: a SPIN in `cpu_init`, or another fingerprint) | the look gives up there, and other breakpoints wait for the next run (M515, tentative number). From the fingerprint epoch 10 KVM's guest debugging stays on | 1,600 boots with a kick storm: 22 bad runs without the rule, none with it. "The guest's debug registers" |
 | the host's KVM version and CPU microarchitecture (undefined flag results, FPU pointers) | not closed in the host's form: a fingerprint is this engine's on one kind of host; verdicts compare everywhere. The portable form (`HYDO_KVM_PORTABLE_FP=1`, Milestone 457; the default from the fingerprint epoch 9, Milestone 474) reads the vendors' FXSAVE bytes, segments, undefined flags and DR6 alike | see "Where fingerprints compare" and "Fingerprints across CPU vendors" |
 | counter loops without exits (the state at a kick depends on when it came) | the rewind mode: back to a checkpoint, the same exits again, the interrupt at the first arrival at the loop's canonical instruction (M161); without the mode the run ends at once as a SPIN and the host runs it again in the mode | `counter_loop` tests; `a_counter_loop_is_...`; ledger-spin on KVM, each schedule twice on a performance and an efficiency core |
 | loops without exits that store (a polling loop that rewrites the same bytes, calls functions, uses AVX) | the full-state cycles (M194; on by default since the fingerprint epoch 2, M204; `HYDO_KVM_SPIN_STATE=0` turns them off): proven when the whole vCPU state and every page written in a pass repeat, resolved at the period's canonical state as an exact cycle; without them the run ends as SPIN | `saves_flags` test; TigerBeetle's single replica, five schedules twice each and from S1 |

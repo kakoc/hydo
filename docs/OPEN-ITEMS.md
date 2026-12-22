@@ -427,6 +427,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the default from the epoch 10 too. With it the Mac values move: the three runs of the Mac
       quickstart's image that were checked moved, with their verdicts. The next pass re-records
       the Mac list with the epoch 10.
+    - M515 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 the KVM
+      engine keeps KVM's guest debugging on (`EpochDefaults::kvm_guest_debug`). The checked runs
+      kept their values with it: the Redis quickstart's `disk=cut | run C=11 R=everysec` gave
+      `69340308380d36c1` without the system-call clock and `f4a847027479d5d1` with it. A run
+      whose guest reads DR6 can move, because DR6 then reads as KVM models it.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4363,12 +4368,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Done in Milestone 507 (tentative number): the one divergent run of 62. A full-state look at
       a kick where the vCPU had RF set, on AMD hosts, proved a cycle of no length. The look now
       gives up there.
-    - One boot of 600 without the clock ended `ERROR boot: SPIN` on an Intel Xeon 6975P-C, with the
-      watchdog's kicks after 0.2 ms instead of 5 ms (Milestone 507, run 51047070976). The guest
-      looped between `cpu_init`'s writes of its debug registers and its own handler of debug
-      exceptions (`asm_exc_debug`, `exc_debug`). The 4,800 runs with the clock and 3,000 earlier
-      runs without it did not show it, and its cause is not found. A look's breakpoint that
-      reaches the guest as its own `#DB` would give this loop.
+    - Done in Milestone 515 (tentative number): the boot that ended `ERROR boot: SPIN` in
+      `cpu_init` on an Intel Xeon 6975P-C. A kick at the guest's first `MOV` to a debug register
+      came while KVM had given the guest the hardware's debug registers. The full-state look's
+      breakpoint then became the guest's own. The look now gives up at such a kick. From the
+      epoch 10 KVM's guest debugging stays on for the whole run.
 291. What Milestone 507 (tentative number) left of RabbitMQ on every engine, the SYN cookies of the
     KVM and Mac guest kernels. A RabbitMQ stream replica listens with a backlog of 0, so Linux
     drops each connection to it unless the kernel has `CONFIG_SYN_COOKIES` (item 290). The

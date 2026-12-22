@@ -2112,3 +2112,7 @@ build machine, before 2026-10-13.
   clock's one divergent run of 62 came from a full-state look at a kick where the vCPU had RF set
   on AMD hosts. The look now gives up there. SYN cookies for RabbitMQ's streams are planned
   (item 291).
+- Milestone 515 (tentative number): the KVM engine's SPIN in the guest's boot. A kick came at the
+  guest's first `MOV` to a debug register, while the guest owned the hardware's debug registers.
+  A full-state look's breakpoint then became the guest's own. The look gives up there, and from
+  the fingerprint epoch 10 KVM's guest debugging stays on.
